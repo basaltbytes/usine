@@ -276,7 +276,7 @@ const interceptRequests = () => {
   return sent;
 };
 
-it("lists the plugins under the trust sentence, with how the server loaded each", async () => {
+it("lists plugin states under the trust sentence and opens a plugin from its status", async () => {
   await mount("/configuration/plugins");
   await expect.element(page.getByText(trust)).toBeVisible();
   await expect.element(page.getByRole("row", { name: /sentry.*Running/ })).toBeVisible();
@@ -285,6 +285,11 @@ it("lists the plugins under the trust sentence, with how the server loaded each"
   await expect
     .element(page.getByRole("link", { name: "Plugins" }).first())
     .toHaveAttribute("href", "/configuration/plugins");
+  await page
+    .getByRole("row", { name: /sentry.*Running/ })
+    .getByText("Running")
+    .click();
+  await expect.element(page.getByRole("textbox", { name: "Organization" })).toHaveValue("acme");
 });
 
 it("renders a plugin's settings form from its served schema, its reach, and its operations", async () => {

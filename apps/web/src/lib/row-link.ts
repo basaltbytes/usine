@@ -13,7 +13,7 @@ const followRowLink = (event: ReactMouseEvent<HTMLElement>) => {
     return;
 
   const link = currentTarget.querySelector<HTMLAnchorElement>("a[data-row-link]");
-  link?.dispatchEvent(new MouseEvent(event.type, event.nativeEvent));
+  link?.dispatchEvent(new MouseEvent("click", event.nativeEvent));
 };
 
 export const rowLinkEvents = { onClick: followRowLink, onAuxClick: followRowLink };

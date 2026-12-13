@@ -33,6 +33,8 @@ Hover over a board card’s run time to see the exact timestamp and what it meas
 
 In **Tasks**, hover over a task title, status time, or list of loops to see the full text or timestamp. You can also use Tab to focus a task title, a lane’s fold button, or a sidebar project with multiple repositories to see its tooltip.
 
+Middle-click a board card, a task row, or a configuration row with a linked name to open its details in a new tab. Buttons and other links in the card or row keep their own actions.
+
 ## Essential mode
 
 For a local instance or focused workspace, **essential mode** (`settings.web_pages: essential`) shows only the operational screens:

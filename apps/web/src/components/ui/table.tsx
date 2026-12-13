@@ -50,8 +50,6 @@ const tableRowVariants = cva("border-b transition-colors data-[state=selected]:b
       static: "hover:bg-transparent has-aria-expanded:bg-muted/40",
       plain: "hover:bg-transparent has-aria-expanded:bg-transparent",
       interactive:
-        "cursor-pointer hover:bg-muted/60 has-[a:focus-visible]:bg-muted/60 has-aria-expanded:bg-muted/40",
-      linked:
         "cursor-pointer hover:bg-muted/60 has-[a[data-row-link]:focus-visible]:bg-muted/60 has-aria-expanded:bg-muted/40",
     },
   },

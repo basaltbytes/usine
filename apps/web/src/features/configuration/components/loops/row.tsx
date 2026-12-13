@@ -1,5 +1,5 @@
 import { loopParams } from "~/lib/configuration/loops";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import type { LoopFileView } from "@usine/api/configuration";
 import { FillCell } from "~/components/fill-cell";
 import { TableCell } from "~/components/ui/table";
@@ -23,16 +23,15 @@ export const LoopRow = ({ loop, pause, project }: LoopRowProps) => {
   const trigger = triggerConditionEntries(loop)
     .map(([key, value]) => (key === "if" ? value : `${key}: ${value}`))
     .join(" · ");
-  const navigate = useNavigate();
   const params = loopParams(loop.name, project);
   const stream = useStream(loop.stream);
   return (
-    <OpeningRow open={() => void navigate({ to: "/projects/$project/loops/$loop", params })}>
+    <OpeningRow>
       <TableCell size="roomy">
         <Link
           to="/projects/$project/loops/$loop"
           params={params}
-          onClick={(event) => event.stopPropagation()}
+          data-row-link
           className={rowLinkClass}
         >
           {loop.name.split("/").at(-1)}

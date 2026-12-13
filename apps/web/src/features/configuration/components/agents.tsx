@@ -2,7 +2,7 @@ import { loopParams } from "~/lib/configuration/loops";
 import { HarnessName } from "~/components/harness-name";
 import { useCanEditEntity } from "~/features/configuration/hooks/can-edit";
 import { entityKey } from "~/features/configuration/lib/entities";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import type { AgentFileView, ConfigurationView, InvalidAgentView } from "@usine/api/configuration";
 import { FillCell } from "~/components/fill-cell";
 import { Markdown } from "~/components/markdown";
@@ -42,15 +42,14 @@ const agentCounts = (configuration: ConfigurationView): string =>
 type AgentRowProps = { readonly agent: AgentFileView };
 
 const AgentRow = ({ agent }: AgentRowProps) => {
-  const navigate = useNavigate();
   const params = { agent: agent.name };
   return (
-    <OpeningRow open={() => void navigate({ to: "/configuration/agents/$agent", params })}>
+    <OpeningRow>
       <TableCell size="roomy">
         <Link
           to="/configuration/agents/$agent"
           params={params}
-          onClick={(event) => event.stopPropagation()}
+          data-row-link
           className={rowLinkClass}
         >
           {agent.name}
@@ -71,15 +70,14 @@ const AgentRow = ({ agent }: AgentRowProps) => {
 type InvalidAgentRowProps = { readonly agent: InvalidAgentView };
 
 const InvalidAgentRow = ({ agent }: InvalidAgentRowProps) => {
-  const navigate = useNavigate();
   const params = { agent: agent.name };
   return (
-    <OpeningRow open={() => void navigate({ to: "/configuration/agents/$agent", params })}>
+    <OpeningRow>
       <TableCell size="roomy">
         <Link
           to="/configuration/agents/$agent"
           params={params}
-          onClick={(event) => event.stopPropagation()}
+          data-row-link
           className={rowLinkClass}
         >
           {agent.name}

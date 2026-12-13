@@ -1,5 +1,5 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { Link, linkOptions, useNavigate } from "@tanstack/react-router";
+import { Link, linkOptions } from "@tanstack/react-router";
 import type { ConfigurationView } from "@usine/api/configuration";
 import { FillCell } from "~/components/fill-cell";
 import {
@@ -32,7 +32,6 @@ type BindingRowProps = {
 };
 
 const BindingRow = ({ binding, member, project, scoped }: BindingRowProps) => {
-  const navigate = useNavigate();
   const link =
     binding.scope._tag === "Project"
       ? linkOptions({
@@ -41,9 +40,9 @@ const BindingRow = ({ binding, member, project, scoped }: BindingRowProps) => {
         })
       : linkOptions({ to: "/configuration/access/$binding", params: { binding: binding.name } });
   return (
-    <OpeningRow open={() => void navigate(link)}>
+    <OpeningRow>
       <TableCell size="roomy">
-        <Link {...link} onClick={(event) => event.stopPropagation()} className={rowLinkClass}>
+        <Link {...link} data-row-link className={rowLinkClass}>
           {binding.name}
         </Link>
       </TableCell>

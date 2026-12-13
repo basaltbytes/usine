@@ -249,6 +249,14 @@ it("links each Run to the comments it posted, and lists the pull requests with t
     .nth(0)
     .getByRole("img", { name: "Pull request #41, merged", exact: true });
   expect(await tooltipText(merged)).toBe("Pull request #41, merged");
+  const link = pullRequests.getByRole("link", { name: /Plan the reader rework/u }).element();
+  const destinations: string[] = [];
+  link.addEventListener("click", (event) => {
+    event.preventDefault();
+    if (link instanceof HTMLAnchorElement) destinations.push(link.href);
+  });
+  await merged.click();
+  expect(destinations).toEqual([`https://github.com/${taskRepository}/pull/41`]);
   await expect
     .element(pullRequests.getByRole("row").nth(2))
     .toMatchTextContent("Conflicts with base");

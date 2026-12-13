@@ -12,7 +12,7 @@ import { PullRequestMarks } from "~/components/item/pull-request-marks";
 import { StateMark } from "~/components/status-badge";
 import { TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
 import { PoolHover } from "~/features/tasks/components/list/pool-hover";
-import { LinkedRow, rowLink } from "~/features/tasks/components/section";
+import { OpeningRow, rowLinkClass } from "~/components/opening-row";
 import { Status } from "~/features/tasks/components/list/status";
 import { TaskCost } from "~/features/tasks/components/list/cost";
 import { TaskTime } from "~/features/tasks/components/list/time";
@@ -86,7 +86,7 @@ export const TaskListRow = ({
   project,
   showRepository,
 }: TaskListRowProps) => (
-  <LinkedRow>
+  <OpeningRow>
     <FillCell size="roomy" className="align-top">
       <TextTooltip text={row.task.title} repeats>
         <Link
@@ -94,7 +94,7 @@ export const TaskListRow = ({
           to="/projects/$project/tasks/$number"
           params={{ project, number: taskNumber(row.task) }}
           search={{ repository }}
-          className={cn("block min-w-0", rowLink)}
+          className={cn("block min-w-0", rowLinkClass)}
         >
           <ItemHeading
             variant="row"
@@ -141,5 +141,5 @@ export const TaskListRow = ({
     <TableCell size="roomy" variant="total" className={cn(TOTAL_COLUMN, USAGE_COLUMN)}>
       <TaskCost usage={row.task.usage} />
     </TableCell>
-  </LinkedRow>
+  </OpeningRow>
 );

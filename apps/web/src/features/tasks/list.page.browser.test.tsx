@@ -28,10 +28,10 @@ import {
 import "~/index.css";
 import { ChangeNotice } from "@usine/api/changes";
 import { invalidateChanges } from "~/lib/changes";
-import { LinkedRow } from "~/features/tasks/components/section";
+import { OpeningRow } from "~/components/opening-row";
 
-// @ts-expect-error LinkedRow owns the hover and focus treatment of its primary link
-void (<LinkedRow variant="plain" />);
+// @ts-expect-error OpeningRow owns the hover and focus treatment of its primary link
+void (<OpeningRow variant="plain">{null}</OpeningRow>);
 
 declare module "vitest/browser" {
   interface BrowserCommands {
@@ -255,7 +255,7 @@ it("lists only the tasks with runs, in flight first, with their status and last 
   expect(rowOf(/Document the cycle budget reset/u).elements()).toHaveLength(0);
 });
 
-it("marks the priced dollars with an asterisk while a run has no price yet, and says why", async () => {
+it("shows unpriced runs and keeps the task list open when clicking the cost breakdown", async () => {
   seedViews(queryClient, boardOverviewUnpriced());
   await mount(list);
   await expect
@@ -270,9 +270,10 @@ it("marks the priced dollars with an asterisk while a run has no price yet, and 
   );
   const redesign = rowOf(/Redesign the Board columns/u);
   await expect.element(redesign).toMatchTextContent(/#3141 min27\.5K\$9\.95\*$/u);
-  await redesign
-    .getByRole("button", { name: "Estimated cost: at least $9.95. Show per pool" })
-    .hover();
+  const cost = redesign.getByRole("button", {
+    name: "Estimated cost: at least $9.95. Show per pool",
+  });
+  await cost.hover();
   const pools = page.getByRole("region", { name: "Tokens per pool" });
   await expect.element(pools).toMatchTextContent("API keys1,500$0.75");
   await expect.element(pools).toMatchTextContent("Claude plan26,000at least $9.20 estimate");
@@ -283,6 +284,10 @@ it("marks the priced dollars with an asterisk while a run has no price yet, and 
   // The price stays on one line beside the tokens.
   const price = pools.getByText("at least", { exact: true }).element().parentElement;
   expect(price?.getBoundingClientRect().height).toBeLessThan(24);
+  await pools.getByText("at least", { exact: true }).click();
+  expect(router.state.location.pathname).toBe(list);
+  await cost.click();
+  expect(router.state.location.pathname).toBe(list);
 });
 
 it("marks the elapsed time with an asterisk while an attempt has no recorded timing, and says why", async () => {
@@ -342,6 +347,16 @@ it("shows the task, item, time and loop tooltips without blocking row navigation
   expect(await tooltipText(loops)).toBe("plan · implement");
   await loops.click();
   await expect.poll(() => router.state.location.pathname).toBe(`${list}/9`);
+});
+
+it("keeps the task list open when following a row's pull request link", async () => {
+  await mount(list);
+  const row = rowOf(/Redesign the Board columns/u);
+  const pullRequest = row.getByRole("link", { name: "Pull request #31, open" });
+  // Cancel the external navigation after React has handled the click on the row.
+  host.addEventListener("click", (event) => event.preventDefault(), { once: true });
+  await pullRequest.click();
+  expect(router.state.location.pathname).toBe(list);
 });
 
 it("opens the task page from anywhere on a row, under its originating item", async () => {
