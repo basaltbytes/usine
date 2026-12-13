@@ -368,10 +368,9 @@ describe("TriggerCondition", () => {
         ...submissionFor(issueLoop.name, '["github","basaltbytes/usine",28]'),
         itemMode: "shared",
       });
-      const condition = yield* TriggerCondition.pipe(
+      const recheck = yield* TriggerCondition.use((condition) => condition.recheck(queued)).pipe(
         Effect.provide(layerWith(openIssueGitHub, fixedInstanceLayer(edited))),
       );
-      const recheck = yield* condition.recheck(queued);
       assert(recheck._tag === "Matches");
       assert.deepStrictEqual(recheck.settings, { ...savedSettings(queued), itemMode: "exclusive" });
     }),

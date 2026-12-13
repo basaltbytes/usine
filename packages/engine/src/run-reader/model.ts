@@ -236,6 +236,10 @@ export class LoopSighting extends Schema.Class<
   event: Schema.Option(EventId),
   /** The Run of `event`, or `None` while it waits or after it was ignored. */
   run: Schema.Option(RunId),
+  /** A conflicting run of another loop while the event waits in the queue. */
+  behind: Schema.Option(Schema.Struct({ runId: RunId, loop: LoopName })).pipe(
+    Schema.withConstructorDefault(Effect.succeedNone),
+  ),
   /** The Run that suppresses the Item after a question or blocker, or `None`. */
   suppressedBy: Schema.Option(RunId),
 }) {}

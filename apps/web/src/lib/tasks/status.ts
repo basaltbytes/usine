@@ -15,6 +15,7 @@ const stallTone = ({ reason }: StalledItemView): string =>
     RunFailed: () => "Failed",
     ClosedUnchanged: ({ run }) => run.state._tag,
     LoopPaused: () => "paused",
+    BehindRun: () => "Pending",
     WaitingForStop: ({ run }) => run.state._tag,
     QueuedForWorker: ({ run }) => run.state._tag,
     WaitingForUpgrade: () => "Waiting",

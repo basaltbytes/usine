@@ -17,6 +17,8 @@ import { LoopName } from "@usine/core/loop";
 import { RunId } from "@usine/core/run";
 import { Claimed, CycleBlocked } from "@usine/core/run/submission";
 import { RunAgainResult } from "@usine/core/run/again";
+import { BehindRunView, StalledItemView } from "@usine/api/desk";
+import { StallNote } from "./stall-note";
 import { AttemptView, RunView, RunDetailView, RunSummaryView } from "@usine/api/run";
 import { TaskView, TaskItemView, TaskLaneView } from "@usine/api/task";
 import { BoardLaneId, BoardTaskView, boardTaskRuns } from "@usine/api/board";
@@ -189,6 +191,33 @@ it("shows an empty lane at full width with its name, count, and labels", async (
   await expect.element(merge.getByRole("heading", { name: "Merge 0" })).toBeVisible();
   await expect.element(merge.getByText("ready-to-merge", { exact: true })).toBeVisible();
   await expect.element(merge.getByText("No tasks", { exact: true })).toBeVisible();
+});
+
+it("names the loop holding an item in the stall note", async () => {
+  const [entry] = boardStalled();
+  if (entry === undefined) throw new Error("Missing stalled item");
+  const stalled = StalledItemView.make({
+    ...entry,
+    reason: BehindRunView.make({
+      loop: LoopName.make("merge-base"),
+      runId: RunId.make("blocking"),
+    }),
+    action: null,
+  });
+  flushSync(() =>
+    root.render(
+      <QueryClientProvider client={queryClient}>
+        <TextTooltipProvider>
+          <StallNote stalled={stalled} named={false}>
+            {null}
+          </StallNote>
+        </TextTooltipProvider>
+      </QueryClientProvider>,
+    ),
+  );
+  await expect
+    .element(page.getByText("Waiting for merge-base to finish on this item"))
+    .toBeVisible();
 });
 
 it("names why a card is stalled, as the overview page does, with the one action that moves it again", async () => {

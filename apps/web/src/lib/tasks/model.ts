@@ -133,6 +133,7 @@ export interface TaskRow {
 const keepsInFlight = ({ reason }: StalledItemView): boolean =>
   Match.valueTags(reason, {
     AwaitingApproval: () => true,
+    BehindRun: () => true,
     WaitingForStop: () => true,
     QueuedForWorker: () => true,
     WaitingForUpgrade: () => true,

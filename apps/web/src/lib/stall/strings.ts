@@ -51,5 +51,6 @@ export const stallSentence = (
                   ahead === 0 ? "next in queue" : `behind ${ahead} ${ahead === 1 ? "run" : "runs"}`,
                 ]),
           ].join(", "),
+    BehindRun: ({ loop: blocking }) => `Waiting for ${blocking} to finish on this item`,
     AwaitingPoll: () => "Waiting for the next poll",
   });

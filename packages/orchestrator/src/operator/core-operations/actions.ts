@@ -131,6 +131,7 @@ export const stallAction = (
     case "WaitingForStop":
     case "WaitingForUpgrade":
     case "QueuedForWorker":
+    case "BehindRun":
     case "AwaitingPoll":
       return null;
   }

@@ -1,11 +1,15 @@
 import { EventId } from "@usine/core/event";
 import { ItemKey } from "@usine/core/item";
-import { LoopName } from "@usine/core/loop";
+import { CommitSha } from "@usine/core/repository";
+import { cycleQueries } from "../../cycle-budget/queries.ts";
+import { claimRun } from "../../engine/lifecycle.ts";
+import { runQueries } from "./runs.ts";
+import { ItemMode, LoopName } from "@usine/core/loop";
 import { RunId } from "@usine/core/run";
-import { and, desc, eq, inArray, isNotNull } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import { Array as EffectArray, Effect, Option, Schema } from "effect";
 import type { RunDatabaseClient } from "../../database/database.ts";
-import { loopItems, runs, triggerEvents } from "../../database/schema.ts";
+import { ignoredEvents, loopItems, runs, triggerEvents } from "../../database/schema.ts";
 import type { PreviousSighting, StopSuppression, Suppression } from "../../engine/lifecycle.ts";
 import { LoopSighting } from "../../run-reader/model.ts";
 
@@ -27,6 +31,17 @@ const decodeSightingRows = Schema.decodeUnknownEffect(
 );
 const decodeReopeningRows = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ eventId: EventId, reopensEventId: EventId })),
+);
+const decodeQueuedRows = Schema.decodeUnknownEffect(
+  Schema.Array(
+    Schema.Struct({
+      eventId: EventId,
+      itemKey: ItemKey,
+      loop: LoopName,
+      itemMode: ItemMode,
+      ciFailureHead: Schema.OptionFromNullOr(CommitSha),
+    }),
+  ),
 );
 const decodeOwnerRows = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ eventId: EventId, runId: RunId })),
@@ -218,12 +233,58 @@ export const loopItemQueries = (database: RunDatabaseClient) => {
         .flat()
         .map(({ eventId, runId }) => [eventId, runId] as const),
     );
+    const unowned = observed.map(current).filter((id) => !owners.has(id));
+    const queued = (yield* Effect.forEach(EffectArray.chunksOf(unowned, 100), (chunk) =>
+      database
+        .select({
+          eventId: triggerEvents.eventId,
+          itemKey: triggerEvents.itemKey,
+          loop: triggerEvents.loopName,
+          itemMode: triggerEvents.itemMode,
+          ciFailureHead: triggerEvents.ciFailureHead,
+        })
+        .from(triggerEvents)
+        .leftJoin(ignoredEvents, eq(ignoredEvents.eventId, triggerEvents.eventId))
+        .where(
+          and(
+            inArray(triggerEvents.eventId, chunk),
+            isNull(ignoredEvents.eventId),
+            isNotNull(triggerEvents.cycleLimit),
+            cycleQueries(database).currentEvent,
+          ),
+        )
+        .execute()
+        .pipe(Effect.flatMap(decodeQueuedRows)),
+    )).flat();
+    const waiting = new Set(queued.map((entry) => entry.itemKey));
+    const { openOnItems } = runQueries(database);
+    const open = (yield* Effect.forEach(
+      EffectArray.chunksOf([...waiting], 100),
+      openOnItems,
+    )).flat();
+    const blockers = new Map<EventId, { readonly runId: RunId; readonly loop: LoopName }>();
+    for (const candidate of queued) {
+      const decision = claimRun(
+        { ...candidate, itemMode: Option.some(candidate.itemMode) },
+        open.filter((run) => run.itemKey === candidate.itemKey),
+        false,
+      );
+      if (
+        decision._tag === "QueueEvent" &&
+        decision.behind !== undefined &&
+        decision.behind.loop !== candidate.loop
+      ) {
+        const { runId, loop } = decision.behind;
+        blockers.set(candidate.eventId, { runId, loop });
+      }
+    }
     return rows.map(({ loop, itemKey, observedEventId, suppressedByRunId }) => {
       const event = Option.map(Option.fromNullishOr(observedEventId), current);
       return LoopSighting.make({
         loop,
         itemKey,
         event,
+        behind: Option.flatMap(event, (id) => Option.fromNullishOr(blockers.get(id))),
         run: Option.flatMap(event, (eventId) => Option.fromNullishOr(owners.get(eventId))),
         suppressedBy: Option.fromNullishOr(suppressedByRunId),
       });

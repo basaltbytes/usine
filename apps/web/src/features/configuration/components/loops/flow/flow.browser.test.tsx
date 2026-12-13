@@ -901,6 +901,7 @@ it("edits each section of the drawer and saves every field it changed", async ()
   await drawer.getByRole("checkbox", { name: "Wait for CI after the agent pushes" }).click();
   await drawer.getByRole("spinbutton", { name: "Timeout, minutes" }).fill("45");
   await drawer.getByRole("spinbutton", { name: "Cycle limit" }).fill("5");
+  await drawer.getByRole("combobox", { name: "Item access" }).selectOptions("Shared");
   await drawer.getByRole("combobox", { name: "Permissions" }).selectOptions("Read");
   await drawer.getByRole("textbox", { name: "Priority" }).fill("2");
   await drawer.getByRole("textbox", { name: "Check run" }).fill("usine/walkthrough");
@@ -918,6 +919,7 @@ it("edits each section of the drawer and saves every field it changed", async ()
       approval: "required",
       ci: { _tag: "Some", value: { fixLoop: "usine/review-pr", timeoutSeconds: 2700 } },
       maxCycles: 5,
+      item: "shared",
       permissions: "read",
       priority: { _tag: "Some", value: 2 },
       check: { _tag: "Some", value: "usine/walkthrough" },

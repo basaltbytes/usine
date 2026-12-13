@@ -217,6 +217,7 @@ const makeOperatorConfiguration = Effect.gen(function* () {
           .map(({ name }) => name),
         approval: loop.approval,
         maxCycles: loop.maxCycles,
+        ...(loop.item === undefined ? {} : { item: loop.item }),
         permissions: loop.permissions,
         priority: Option.getOrNull(loop.priority),
         check: Option.getOrNull(loop.check),

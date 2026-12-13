@@ -8,6 +8,7 @@ import { Deferred, Effect, Option } from "effect";
 import { RunEngine } from "../src/engine/engine.ts";
 import { claimRun, type OpenRun } from "../src/engine/lifecycle.ts";
 import { Submission, runIdFor } from "../src/engine/submission.ts";
+import { RunReader } from "../src/run-reader/run-reader.ts";
 import { RunStore } from "../src/store/store.ts";
 import { savedSettings, TriggerRecheck } from "../src/trigger-condition.ts";
 import { head, policy, pushed, required } from "./ci-fixtures.ts";
@@ -106,6 +107,11 @@ it.live.each([true, false])(
           const writer = event(3, "writer");
           const reader = event(4, "reader", "shared");
           assert.strictEqual((yield* engine.submit(writer))._tag, "Queued");
+          const sightings = yield* (yield* RunReader).sightings([writer.itemKey]);
+          assert.deepStrictEqual(
+            sightings.find((row) => row.loop === writer.loop)?.behind,
+            Option.some({ runId: first.runId, loop: LoopName.make("a") }),
+          );
           assert.strictEqual((yield* engine.submit(reader))._tag, "Queued");
           yield* engine.reconcile;
           yield* engine.cancel(first.runId);
@@ -243,14 +249,12 @@ it.live("a suppressed writer leaves the next loop free to open", () =>
         assert.strictEqual((yield* engine.submit(next))._tag, "Queued");
         yield* Deferred.succeed(gate, undefined);
         const id = yield* runIdFor(next);
-        yield* engine
-          .inspect(id)
-          .pipe(
-            Effect.retry({
-              while: (error) => error._tag === "RunNotFoundError",
-              schedule: polling,
-            }),
-          );
+        yield* engine.inspect(id).pipe(
+          Effect.retry({
+            while: (error) => error._tag === "RunNotFoundError",
+            schedule: polling,
+          }),
+        );
         yield* waitFor(engine, id, ({ run }) => run.state._tag === "Waiting");
       }).pipe(Effect.provide(engineLayer(directory, worker.executor)));
     }),

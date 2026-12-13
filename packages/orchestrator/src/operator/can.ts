@@ -381,6 +381,7 @@ const personalStall = (viewer: Viewer, stall: StalledItemView): StalledItemView 
       WaitingForStopView.make({ ...reason, run: personalRun(viewer, reason.run) }),
     QueuedForWorker: (reason) =>
       QueuedForWorkerView.make({ ...reason, run: personalRun(viewer, reason.run) }),
+    BehindRun: (reason) => reason,
     AwaitingPoll: (reason) => reason,
   });
   return StalledItemView.make({

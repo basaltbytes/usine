@@ -8,7 +8,7 @@ import { changeRecorder } from "../changes.ts";
 import type { AttemptContext, AttemptId, FailureResolution } from "@usine/core/attempt";
 import type { OperatorRetryStart, StartedAfterRestart } from "@usine/core/attempt/start";
 import type { Event, EventId } from "@usine/core/event";
-import type { ItemKey } from "@usine/core/item";
+import { ItemKey } from "@usine/core/item";
 import { ItemMode, LoopName } from "@usine/core/loop";
 import { RunId } from "@usine/core/run";
 import type { ApprovalSource } from "@usine/core/run/approval";
@@ -59,6 +59,7 @@ import { eventQueries } from "./events.ts";
 const decodeOpenRuns = Schema.decodeUnknownEffect(
   Schema.Array(
     Schema.Struct({
+      itemKey: ItemKey,
       runId: RunId,
       loop: LoopName,
       itemMode: Schema.OptionFromNullOr(ItemMode),
@@ -472,10 +473,12 @@ export const runQueries = (database: RunDatabaseClient, record?: RecordChange) =
     yield* changedRun(runId);
   });
 
-  const blockingRun = Effect.fn("RunStoreQueries.blockingRun")(function* (itemKey: ItemKey) {
-    yield* Effect.annotateCurrentSpan({ itemKey });
+  const openOnItems = Effect.fn("RunStoreQueries.openOnItems")(function* (
+    keys: ReadonlyArray<ItemKey>,
+  ) {
     const rows = yield* database
       .select({
+        itemKey: triggerEvents.itemKey,
         runId: runs.runId,
         loop: triggerEvents.loopName,
         itemMode: sql`case when ${triggerEvents.cycleLimit} is not null then ${triggerEvents.itemMode} end`,
@@ -483,10 +486,15 @@ export const runQueries = (database: RunDatabaseClient, record?: RecordChange) =
       })
       .from(triggerEvents)
       .innerJoin(runs, eq(runs.eventId, triggerEvents.eventId))
-      .where(and(eq(triggerEvents.itemKey, itemKey), openState))
+      .where(and(inArray(triggerEvents.itemKey, keys), openState))
       .orderBy(desc(runs.openedAt), desc(runs.runId))
       .execute();
     return yield* decodeOpenRuns(rows);
+  });
+
+  const blockingRun = Effect.fn("RunStoreQueries.blockingRun")(function* (itemKey: ItemKey) {
+    yield* Effect.annotateCurrentSpan({ itemKey });
+    return yield* openOnItems([itemKey]);
   });
 
   /** Returns the newest Run of `loop` on the Item, open or closed. */
@@ -540,6 +548,7 @@ export const runQueries = (database: RunDatabaseClient, record?: RecordChange) =
     recordApproval,
     approvalExists,
     blockingRun,
+    openOnItems,
     newestRun,
     runIdsToDrive,
     awaitingCiRuns,
