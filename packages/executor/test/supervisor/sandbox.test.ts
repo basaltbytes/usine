@@ -1,4 +1,3 @@
-// @module-tag git
 // @module-tag timing
 import {
   gatewayRoute,
@@ -204,7 +203,8 @@ describe("the supervisor sandbox's container runtime", () => {
     );
     const sourceMounts = args.filter((arg) => arg.includes('"source=/source:'));
     assert.lengthOf(sourceMounts, 2);
-    // The relay uses the runtime's exec channel, so only the workspace and sources need mounts.
+    // The relay goes over the runtime's exec channel: the workspace and the sources are the only
+    // host paths in the sandbox.
     assert.lengthOf(
       args.filter((arg) => arg.startsWith("type=bind")),
       3,

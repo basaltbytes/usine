@@ -1,0 +1,101 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { parse } from "yaml";
+
+const root = new URL("../../.github/workflows/", import.meta.url);
+const workflow = parse(readFileSync(new URL("ci.yml", root), "utf8"));
+const macos = parse(readFileSync(new URL("macos.yml", root), "utf8"));
+
+test("pull requests and main pushes run Git-tagged tests on Debian Bookworm", () => {
+  assert.deepEqual(workflow.on.push.branches, ["main"]);
+  assert.equal(workflow.on.pull_request, null);
+  const job = workflow.jobs["git-oldest"];
+  assert.equal(job.if, "github.event_name == 'pull_request' || github.event_name == 'push'");
+  assert.equal(job["runs-on"], "ubuntu-latest");
+  assert.equal(job.container, "node:22-bookworm");
+  const commands = job.steps.map((step) => step.run).join("\n");
+  assert.match(commands, /apt-get install .*\bgh\b[\s\S]*pnpm turbo run test/u);
+  assert.match(commands, /apt-get install .*\bjq\b[\s\S]*pnpm turbo run test/u);
+  assert.match(commands, /git --version/u);
+  assert.match(commands, /pnpm install --frozen-lockfile[\s\S]*pnpm turbo run test/u);
+  assert.match(commands, /-- --tags-filter=git --passWithNoTests/u);
+});
+
+test("the macOS path check ignores changes made only on the base branch", (t) => {
+  const job = workflow.jobs["macos-changes"];
+  assert.equal(job.if, "github.event_name == 'pull_request'");
+  assert.equal(job["runs-on"], "ubuntu-latest");
+  const checkout = job.steps.find(({ uses }) => uses?.startsWith("actions/checkout@"));
+  assert.equal(checkout.with["fetch-depth"], 0);
+  const paths = job.steps.find(({ id }) => id === "paths");
+  assert.equal(paths.env.BASE, "${{ github.event.pull_request.base.sha }}");
+  assert.equal(paths.env.HEAD, "${{ github.event.pull_request.head.sha }}");
+  assert.equal(job.outputs.changed, "${{ steps.paths.outputs.changed }}");
+
+  const cwd = mkdtempSync(join(tmpdir(), "macos-paths-"));
+  t.after(() => rmSync(cwd, { force: true, recursive: true }));
+  const git = (...args) =>
+    execFileSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", ...args], {
+      cwd,
+      encoding: "utf8",
+    }).trim();
+  git("init", "--quiet");
+  git("commit", "--allow-empty", "-qm", "common ancestor");
+  const ancestor = git("rev-parse", "HEAD");
+  const commitFile = (dir, filename) => {
+    mkdirSync(join(cwd, dir), { recursive: true });
+    writeFileSync(join(cwd, dir, filename), "");
+    git("add", dir);
+    git("commit", "-qm", dir);
+    return git("rev-parse", "HEAD");
+  };
+  const base = commitFile("packages/executor", "base-only");
+  const output = join(cwd, "output");
+  for (const dir of ["packages/agents", "packages/executor", "apps/server", "packages/core"]) {
+    git("checkout", "--quiet", "--detach", ancestor);
+    const head = commitFile(dir, "pr-only");
+    writeFileSync(output, "");
+    execFileSync("bash", ["-e", "-c", paths.run], {
+      cwd,
+      env: {
+        ...process.env,
+        BASE: base,
+        HEAD: head,
+        GITHUB_OUTPUT: output,
+      },
+    });
+    assert.equal(
+      readFileSync(output, "utf8").trim(),
+      dir === "packages/core" ? "" : "changed=true",
+      dir,
+    );
+  }
+});
+
+test("macOS runs the shell-out suites on matching pull requests and nightly on main", () => {
+  const nightly = parse(readFileSync(new URL("macos-nightly.yml", root), "utf8"));
+  assert.deepEqual(nightly.on.schedule, [{ cron: "17 4 * * *" }]);
+  assert.equal(nightly.jobs.macos.if, "github.ref == 'refs/heads/main'");
+  assert.equal(nightly.jobs.macos.uses, "./.github/workflows/macos.yml");
+  assert.equal(workflow.jobs.macos.needs, "macos-changes");
+  assert.equal(workflow.jobs.macos.if, "needs.macos-changes.outputs.changed == 'true'");
+  assert.equal(workflow.jobs.macos.uses, nightly.jobs.macos.uses);
+  assert.equal(macos.on.workflow_call, null);
+  const job = macos.jobs.macos;
+  assert.equal(job["runs-on"], "macos-latest");
+  const commands = job.steps.map((step) => step.run);
+  const chromium = commands.indexOf("pnpm --filter @usine/server exec playwright install chromium");
+  const tests = commands.findIndex((run) => run?.startsWith("pnpm turbo run test"));
+  const install = commands.indexOf("pnpm install --frozen-lockfile");
+  assert.ok(install >= 0 && install < chromium && chromium < tests);
+  assert.deepEqual(commands[tests].match(/--filter=\S+/gu).sort(), [
+    "--filter=@usine/agents",
+    "--filter=@usine/executor",
+    "--filter=@usine/server",
+  ]);
+  assert.doesNotMatch(JSON.stringify(job), /USINE_SANDBOX_TEST_RUNTIME/u);
+});

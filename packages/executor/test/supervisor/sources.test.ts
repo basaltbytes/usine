@@ -1,3 +1,4 @@
+// @module-tag git
 // @module-tag timing
 import { directoryName } from "../../src/supervisor/names.ts";
 import { NodeServices } from "@effect/platform-node";
