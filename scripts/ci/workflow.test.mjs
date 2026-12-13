@@ -610,12 +610,13 @@ test("the watchdog retries a failed jobs poll and cancels only on evidence of qu
   assert.ok(deadline + interval + limits[0] + limits[1] < watchdog["timeout-minutes"] * 60 - 30);
 
   // The last response repeats once the list runs out.
-  const runWatchdog = (responses) => {
+  const runWatchdog = (responses, pollSeconds = 0) => {
     const dir = mkdtempSync(join(tmpdir(), "watchdog-"));
     try {
       const bin = join(dir, "bin");
       mkdirSync(bin);
-      writeFileSync(join(bin, "sleep"), "#!/usr/bin/env bash\n", { mode: 0o755 });
+      // Unsetting SECONDS turns off Bash's wall clock so polls advance time deterministically.
+      const clock = `unset SECONDS; SECONDS=0; sleep() { SECONDS=$((SECONDS + ${pollSeconds})); }\n`;
       writeFileSync(
         join(bin, "timeout"),
         '#!/bin/sh\nwhile [ "$1" = -k ]; do shift 2; done\nshift\nexec "$@"\n',
@@ -637,7 +638,7 @@ jq -r "$4" <<<"$line"
       );
       const lines = responses.map((jobs) => (jobs === "fail" ? jobs : JSON.stringify({ jobs })));
       writeFileSync(join(dir, "responses"), `${lines.join("\n")}\n`);
-      const result = spawnSync("bash", ["-c", script], {
+      const result = spawnSync("bash", ["-c", clock + script], {
         env: {
           ...process.env,
           PATH: `${bin}:${process.env.PATH}`,
@@ -684,6 +685,20 @@ jq -r "$4" <<<"$line"
   const draining = runWatchdog([...Array(24).fill([...queued, active]), [...queued, finished]]);
   assert.equal(draining.cancelled, true);
   assert.equal(draining.polls, 25);
+
+  const busy = [...queued, { name: "flake (node)", status: "in_progress", runner_id: 4 }];
+  const deadlineReached = runWatchdog([busy], 30);
+  assert.equal(deadlineReached.polls, 44);
+  assert.equal(deadlineReached.cancelled, true);
+  assert.match(deadlineReached.stdout, /^::notice::.*ubuntu-latest.*: static, test \(server\)$/m);
+
+  const lastPoll = runWatchdog([busy]);
+  assert.equal(lastPoll.polls, 88);
+  assert.equal(lastPoll.cancelled, true);
+
+  const failedAtDeadline = runWatchdog([...Array(43).fill(busy), "fail"], 30);
+  assert.equal(failedAtDeadline.polls, 44);
+  assert.equal(failedAtDeadline.cancelled, false);
 
   for (const [reason, jobs] of [
     ["a hosted job is queued", [...queued, { name: "packed", status: "queued", runner_id: 0 }]],
