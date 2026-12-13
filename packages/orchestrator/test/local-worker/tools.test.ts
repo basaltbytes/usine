@@ -1,3 +1,4 @@
+// @module-tag timing
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, it } from "@effect/vitest";
 import { harnessesLive } from "@usine/agents/harness/node";

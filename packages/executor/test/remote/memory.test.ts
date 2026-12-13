@@ -1,3 +1,4 @@
+// @module-tag timing
 import { describe, expect, it } from "@effect/vitest";
 import { ContainerId } from "@usine/core/worker";
 import { NodeServices } from "@effect/platform-node";

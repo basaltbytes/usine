@@ -1,3 +1,4 @@
+// @module-tag timing
 import { assert, describe, it } from "@effect/vitest";
 import { SalvagePushed, SalvageRef } from "@usine/core/attempt/salvage";
 import { CommitSha } from "@usine/core/repository";

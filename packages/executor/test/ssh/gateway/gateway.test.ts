@@ -1,3 +1,4 @@
+// @module-tag timing
 import { anthropic, CredentialUpstream, openai } from "@usine/core/agent/provider";
 import { catalog } from "@usine/agents/harness";
 import { jsonKey } from "@usine/core/json-key";

@@ -1,3 +1,4 @@
+// @module-tag timing
 import { adminAccess } from "~/lib/testing/access";
 import { BillingPool } from "@usine/core/agent/pool";
 import { completion } from "~/lib/needs-you/fixture";

@@ -1,3 +1,4 @@
+// @module-tag timing
 import { assert, describe, it } from "@effect/vitest";
 import { Effect } from "effect";
 import { commitIdentity } from "../../src/child-environment.ts";

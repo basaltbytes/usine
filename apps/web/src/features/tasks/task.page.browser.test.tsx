@@ -1,3 +1,4 @@
+// @module-tag timing
 import { LaneName } from "@usine/core/project";
 import { CommitSha, RepositoryName } from "@usine/core/repository";
 import { PullRequestNumber } from "@usine/core/item";

@@ -1,3 +1,4 @@
+// @module-tag timing
 import { NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { TextOutput } from "@usine/core/agent/session";

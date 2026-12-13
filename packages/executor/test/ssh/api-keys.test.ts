@@ -1,3 +1,4 @@
+// @module-tag timing
 import { assert, describe, it } from "@effect/vitest";
 import { catalog } from "@usine/agents/harness";
 import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";

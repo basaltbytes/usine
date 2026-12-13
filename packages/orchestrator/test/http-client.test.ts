@@ -1,3 +1,4 @@
+// @module-tag timing
 // Fetch and agent SDK interfaces require Promise callbacks.
 // @effect-diagnostics asyncFunction:off
 // The Node server adapter requires native HTTP server and connection types.

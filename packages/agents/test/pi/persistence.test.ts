@@ -1,3 +1,4 @@
+// @module-tag timing
 // The fixture runs the public runtime in separate Node processes against a local HTTP provider.
 // @effect-diagnostics newPromise:off
 // @effect-diagnostics-next-line nodeBuiltinImport:off

@@ -1,3 +1,4 @@
+// @module-tag timing
 import { assert, describe, expect, it } from "@effect/vitest";
 import { DateTime, Option, Redacted, Effect, Schema } from "effect";
 import type { CommandLine } from "effect/process";

@@ -1,3 +1,4 @@
+// @module-tag timing
 import { chatgptPlan } from "../src/harness/codex/descriptor.ts";
 import { Harnesses, harnessesLayer, hostPlacement, ProbeTarget } from "../src/harness/node.ts";
 import type { CredentialRoute, Placement } from "../src/harness/capability.ts";

@@ -1,3 +1,4 @@
+// @module-tag timing
 import { anthropic, CredentialUpstream, openai, opencodeGo } from "@usine/core/agent/provider";
 import { assert, describe, it } from "@effect/vitest";
 import { RemoteShell } from "@usine/agents/child-host";

@@ -1,3 +1,4 @@
+// @module-tag timing
 import { StreamName, PluginName } from "@usine/core/plugin";
 import { assert, describe, it } from "@effect/vitest";
 import { SqliteClient } from "@effect/sql-sqlite-node";

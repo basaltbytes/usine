@@ -1,3 +1,4 @@
+// @module-tag timing
 import { harnessesLive } from "@usine/agents/harness/node";
 import { assert, it } from "@effect/vitest";
 import { AttemptId } from "@usine/core/attempt";

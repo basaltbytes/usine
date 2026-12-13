@@ -1,3 +1,4 @@
+// @module-tag timing
 import { jsonKey } from "@usine/core/json-key";
 import { NodeCrypto, NodeFileSystem } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";

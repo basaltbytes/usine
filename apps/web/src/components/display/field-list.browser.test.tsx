@@ -1,3 +1,4 @@
+// @module-tag timing
 import { Field } from "@usine/core/display";
 import { StreamName } from "@usine/core/plugin";
 import { Schema } from "effect";

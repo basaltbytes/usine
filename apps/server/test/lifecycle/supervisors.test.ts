@@ -1,3 +1,4 @@
+// @module-tag timing
 import { Config, Effect, Option, Schema } from "effect";
 import {
   existsSync,

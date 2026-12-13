@@ -1,3 +1,4 @@
+// @module-tag timing
 // The Node server adapter requires native HTTP server and connection types.
 // @effect-diagnostics-next-line nodeBuiltinImport:off
 import { createServer, type IncomingHttpHeaders } from "node:http";

@@ -1,3 +1,4 @@
+// @module-tag timing
 import { assert, it } from "@effect/vitest";
 import { BoundEffect, EffectName } from "@usine/core/effect";
 import { RunId } from "@usine/core/run";

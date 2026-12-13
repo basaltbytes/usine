@@ -1,3 +1,4 @@
+// @module-tag timing
 import { assert, describe, it } from "@effect/vitest";
 import { ContainerImage, MinFreeDiskGib } from "@usine/core/worker";
 import { Effect, Fiber, Layer, Option } from "effect";

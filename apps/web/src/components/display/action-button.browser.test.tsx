@@ -1,3 +1,4 @@
+// @module-tag timing
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Action } from "@usine/core/display";
 import { Message, MessageCode } from "@usine/core/message";

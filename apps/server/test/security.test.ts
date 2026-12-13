@@ -1,3 +1,4 @@
+// @module-tag timing
 import { ServerOrigin } from "../src/deployment.ts";
 import { jsonKey } from "@usine/core/json-key";
 import { NodeHttpPlatform, NodeHttpServer, NodeFileSystem, NodePath } from "@effect/platform-node";

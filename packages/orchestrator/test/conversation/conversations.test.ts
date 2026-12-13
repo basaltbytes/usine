@@ -1,3 +1,4 @@
+// @module-tag timing
 import { NodeCrypto, NodeFileSystem, NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { ExecShell } from "@usine/agents/child-host";

@@ -1,3 +1,4 @@
+// @module-tag timing
 import { adminAccess } from "~/lib/testing/access";
 import { completion } from "~/lib/needs-you/fixture";
 import { AccessContext } from "~/lib/permissions";

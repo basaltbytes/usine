@@ -1,3 +1,4 @@
+// @module-tag timing
 import { testEffects, labelApply } from "./label-writer.ts";
 import { assert, describe, it } from "@effect/vitest";
 import { GitHubPushFailure, InfraFailure } from "@usine/core/attempt/failure";

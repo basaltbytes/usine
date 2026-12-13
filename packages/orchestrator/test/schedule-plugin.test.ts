@@ -1,3 +1,4 @@
+// @module-tag timing
 import { FactoryDepth } from "@usine/core/factory-event";
 import { ISSUE_INSTRUCTIONS } from "../src/trigger-submission.ts";
 import { LoopEffects } from "@usine/engine/effects";

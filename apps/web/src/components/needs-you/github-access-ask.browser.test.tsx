@@ -1,3 +1,4 @@
+// @module-tag timing
 import { accessOf, adminGrants } from "~/lib/testing/access";
 import { completion } from "~/lib/needs-you/fixture";
 import { completedOutcome, coreAction, outcomeBody } from "~/lib/display/fixture";

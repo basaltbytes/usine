@@ -1,3 +1,4 @@
+// @module-tag timing
 import { NodeHttpServer } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { CreateToken } from "@usine/api/auth";

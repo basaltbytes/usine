@@ -119,6 +119,7 @@ jobs:
       # Compares the packed @usine/api's openapi.json and messages/en.json with the latest on npm.
       - run: node scripts/ci/api-compatibility.mjs
       - run: pnpm test:scripts
+      - run: node scripts/ci/test-tags.mjs
       - name: Keep this commit's builds in the turbo cache
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         run: node scripts/ci/turbo-cache.mjs prune
@@ -166,19 +167,23 @@ jobs:
             gcp_vitest_workers: "6"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - &pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - &node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           check-latest: true
           cache: ${{ runner.environment == 'self-hosted' && '' || 'pnpm' }}
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - &turbo-restore
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .turbo
           key: turbo-builds-${{ runner.os }}-${{ github.sha }}
           restore-keys: |
             turbo-builds-${{ runner.os }}-
-      - name: Install dependencies
+      - &install
+        name: Install dependencies
         run: |
           work_root=$(dirname "$(dirname "$GITHUB_WORKSPACE")")
           if [ -d "${work_root}/.pnpm-store" ]; then
@@ -191,20 +196,23 @@ jobs:
       # workflow_dispatch seeds the main cache.
       # The packages depend on the Ubuntu release that the tag names, so the key
       # leaves out the digest and a digest update reuses the cached packages.
-      - name: Name the server test tools cache
+      - &server-key
+        name: Name the server test tools cache
         if: matrix.leg == 'server'
         id: server-tools-key
         env:
           IMAGE: ${{ matrix.container.image }}
         run: echo "key=server-test-tools-${IMAGE%@*}-jq-lsof" >> "$GITHUB_OUTPUT"
-      - name: Restore server test tools
+      - &server-restore
+        name: Restore server test tools
         if: matrix.leg == 'server'
         id: server-tools
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: /var/cache/server-test-tools
           key: ${{ steps.server-tools-key.outputs.key }}
-      - name: Install server test tools
+      - &server-install
+        name: Install server test tools
         if: matrix.leg == 'server'
         timeout-minutes: 6
         env:
@@ -242,7 +250,8 @@ jobs:
             done
           fi
           dpkg -i "$DEBS"/*.deb
-      - name: Save server test tools
+      - &server-save
+        name: Save server test tools
         if: matrix.leg == 'server' && steps.server-tools.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -265,6 +274,45 @@ jobs:
           fi
         timeout-minutes: 10
       - run: node scripts/ci/turbo-cache.mjs verify
+
+  flake:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    container: ${{ matrix.container }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - leg: web
+            container: *playwright-container
+          - leg: server
+            container: *playwright-container
+          - leg: node
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - *pnpm
+      - *node
+      - *turbo-restore
+      - *install
+      - *server-key
+      - *server-restore
+      - *server-install
+      - *server-save
+      - name: Repeat changed timing tests
+        env:
+          USINE_SANDBOX_TEST_RUNTIME: ${{ matrix.leg == 'node' && 'docker' || '' }}
+        run: |
+          if [ "${{ matrix.leg }}" = server ]; then
+            chown -R pwuser:pwuser "$GITHUB_WORKSPACE"
+            runuser -u pwuser -- env "PATH=$PATH" node scripts/ci/flake-gate.mjs server
+          else
+            git config --global --add safe.directory "$GITHUB_WORKSPACE"
+            node scripts/ci/flake-gate.mjs "${{ matrix.leg }}"
+          fi
 
   # Installs examples/plugins/echo, a plugin built outside the workspace, from a tarball in an
   # instance that the packed create-usine scaffolds, and shows that a signed delivery to its
@@ -337,7 +385,7 @@ jobs:
 
   ci:
     if: always()
-    needs: [static, test, packed, mutation, latency]
+    needs: [static, test, flake, packed, mutation, latency]
     runs-on: ubuntu-latest
     steps:
       - name: Require successful jobs
