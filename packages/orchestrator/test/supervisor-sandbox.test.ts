@@ -7,8 +7,12 @@ import { UsineConfig } from "@usine/config/factory";
 import { LoadedInstance } from "@usine/config/instance";
 import { InstanceDirectory, InstanceId } from "@usine/core/instance";
 import { SupervisorPlacement } from "@usine/agents/supervisor";
-import { ConfigProvider, Context, FileSystem, Layer, Schema, Stream } from "effect";
-import { spawning } from "../../executor/test/supervisor/runtime-fixture.ts";
+import { ConfigProvider, Context, FileSystem, Layer, Schema, SubscriptionRef } from "effect";
+import {
+  podman,
+  type RuntimeState,
+  spawning,
+} from "../../executor/test/supervisor/runtime-fixture.ts";
 import {
   fakeUpstream,
   type Received,
@@ -34,7 +38,7 @@ import {
 import { TestClock } from "effect/testing";
 import { assert, describe, it } from "@effect/vitest";
 import { type SupervisorPlacementService, SupervisorUnavailable } from "@usine/agents/supervisor";
-import { Effect, Logger, Option } from "effect";
+import { Effect, Logger, Option, Schedule } from "effect";
 import { reportSupervisorAvailability } from "../src/supervisor-sandbox.ts";
 import { accessProblemText } from "../src/github-access/explanation.ts";
 import { instanceModelRoute } from "../src/model-route.ts";
@@ -60,13 +64,30 @@ const unavailable: SupervisorPlacementService = {
   save: () => Effect.die("the test opens no sandbox"),
 };
 
+const remoteWorker = {
+  name: "remote",
+  kind: "ssh",
+  destination: "worker",
+  root: "/srv/usine",
+  max_concurrent_attempts: 1,
+  gateway: {
+    domain: "gw.internal",
+    destination: "gateway",
+    admin_token_env: "TEST_GATEWAY_TOKEN",
+  },
+} as const;
+const supervisor = { harness: "claude", model: "claude-sonnet-5-5", effort: "medium" } as const;
+
 /** The configuration of an instance with `workers`. */
-const instanceWith = (workers: ReadonlyArray<unknown>) =>
+const instanceWith = (
+  workers: ReadonlyArray<unknown>,
+  settings: (typeof UsineConfig.Encoded)["settings"] = {},
+) =>
   Effect.gen(function* () {
     const config = yield* Schema.decodeUnknownEffect(UsineConfig)({
       version: 1,
       repos: [],
-      settings: {},
+      settings,
       workers,
     });
     return LoadedInstance.make({
@@ -91,20 +112,7 @@ describe("the supervisor's model route", () => {
       const missing = yield* host.missing(Harness.make("codex"), [openai]);
       assert(Option.isSome(missing));
       assert.include(missing.value, "has no OpenAI credential on this orchestrator host");
-      const gateway = yield* instanceWith([
-        {
-          name: "remote",
-          kind: "ssh",
-          destination: "worker",
-          root: "/srv/usine",
-          max_concurrent_attempts: 1,
-          gateway: {
-            domain: "gw.internal",
-            destination: "gateway",
-            admin_token_env: "TEST_GATEWAY_TOKEN",
-          },
-        },
-      ]);
+      const gateway = yield* instanceWith([remoteWorker]);
       // Neither the route nor its credential check opens an SSH forward before a turn.
       const remote = yield* instanceModelRoute(gateway, worker);
       assert.strictEqual(remote.kind, "gateway");
@@ -171,6 +179,80 @@ describe("the supervisor's availability at startup", () => {
   );
 });
 
+const sandboxLayer = (
+  directory: InstanceDirectory,
+  current: SubscriptionRef.SubscriptionRef<LoadedInstance>,
+) =>
+  supervisorSandboxLayer(directory, InstanceId.make("00000000-0000-4000-8000-000000000001")).pipe(
+    Layer.provide(
+      Layer.mock(CurrentInstance)({
+        get: SubscriptionRef.get(current),
+        changes: SubscriptionRef.changes(current),
+      }),
+    ),
+  );
+
+it.effect(
+  "skips image preparation and pull warnings until a reload configures the supervisor",
+  () => {
+    const calls: Array<ReadonlyArray<string>> = [];
+    const warnings: Array<unknown> = [];
+    const runtime: RuntimeState = {
+      starts: true,
+      pull: { stdout: "", stderr: "registry unavailable", exitCode: 1 },
+    };
+    return Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const temporary = yield* fs.makeTempDirectoryScoped();
+      const directory = InstanceDirectory.make(temporary);
+      const unset = yield* instanceWith([remoteWorker]);
+      const current = yield* SubscriptionRef.make(unset);
+      const context = yield* Layer.build(sandboxLayer(directory, current));
+      const sandbox = Context.get(context, SupervisorPlacement);
+      const waitForReason = (text: string) =>
+        TestClock.withLive(
+          sandbox.unavailable.pipe(
+            Effect.repeat({
+              schedule: Schedule.spaced("10 millis"),
+              until: (reason) => Option.exists(reason, ({ message }) => message.includes(text)),
+            }),
+            Effect.timeout("25 seconds"),
+          ),
+        );
+      const paused = waitForReason("waiting for a supervisor configuration");
+      yield* paused;
+      yield* TestClock.adjust("2 minutes");
+      assert.isEmpty(calls.filter(([, command]) => command === "image" || command === "pull"));
+      assert.isEmpty(warnings);
+
+      const configured = yield* instanceWith([remoteWorker], { supervisor });
+      yield* SubscriptionRef.set(current, configured);
+      yield* waitForReason("registry unavailable");
+      assert.lengthOf(
+        calls.filter(([, command]) => command === "pull"),
+        1,
+      );
+      yield* SubscriptionRef.set(current, unset);
+      yield* paused;
+      yield* TestClock.adjust("2 minutes");
+      assert.lengthOf(
+        calls.filter(([, command]) => command === "pull"),
+        1,
+      );
+      assert.lengthOf(warnings, 1);
+
+      runtime.pull = { stdout: "", exitCode: 0 };
+      yield* SubscriptionRef.set(current, configured);
+      const checked = yield* sandbox.checked;
+      assert.deepStrictEqual(checked, Option.none());
+    }).pipe(
+      Effect.scoped,
+      Effect.provide([NodeFileSystem.layer, NodeCrypto.layer, podman(calls, [], runtime)]),
+      Effect.withLogger(warningsIn(warnings)),
+    );
+  },
+);
+
 for (const settings of [
   { supervisor_limits: { conversation_size_mib: 73 } },
   { supervisor_limits: { conversation_size_mib: 73 }, supervisor_image_pull_timeout_minutes: 2 },
@@ -183,33 +265,8 @@ for (const settings of [
         const fs = yield* FileSystem.FileSystem;
         const temporary = yield* fs.makeTempDirectoryScoped();
         const directory = InstanceDirectory.make(temporary);
-        const config = yield* Schema.decodeEffect(UsineConfig)({
-          version: 1,
-          repos: [],
-          settings,
-          workers: [
-            {
-              name: "remote",
-              kind: "ssh",
-              destination: "worker",
-              root: "/srv/usine",
-              max_concurrent_attempts: 1,
-              gateway: {
-                domain: "gw.internal",
-                destination: "gateway",
-                admin_token_env: "TEST_GATEWAY_TOKEN",
-              },
-            },
-          ],
-        });
-        const loaded = LoadedInstance.make({
-          config,
-          agents: [],
-          invalidAgents: [],
-          loops: [],
-          quarantinedLoops: [],
-          warnings: [],
-        });
+        const loaded = yield* instanceWith([remoteWorker], { ...settings, supervisor });
+        const current = yield* SubscriptionRef.make(loaded);
         const calls: Array<ReadonlyArray<string>> = [];
         const commands = spawning((command, args) => {
           if (command === "podman") {
@@ -226,22 +283,7 @@ for (const settings of [
           return undefined;
         }, calls);
         const context = yield* Layer.build(
-          supervisorSandboxLayer(
-            directory,
-            InstanceId.make("00000000-0000-4000-8000-000000000001"),
-          ).pipe(
-            Layer.provide(commands),
-            Layer.provide(
-              Layer.succeed(CurrentInstance)({
-                get: Effect.succeed(loaded),
-                changes: Stream.empty,
-                reload: Effect.die("no reload"),
-                commit: () => Effect.die("no commit"),
-                registerWorkers: () => Effect.void,
-                writes: Effect.succeed([]),
-              }),
-            ),
-          ),
+          sandboxLayer(directory, current).pipe(Layer.provide(commands)),
         );
         const sandbox = Context.get(context, SupervisorPlacement);
         yield* TestClock.withLive(
