@@ -14,6 +14,14 @@ import { makeUpgrades, UpgradeError, type UpgradePlatform } from "../../src/upgr
 const previous = ReleaseVersion.make("1.0.0");
 const target = ReleaseVersion.make("1.0.1-next.42.gabcdef0");
 
+const checkLogs = () => {
+  const entries: Array<unknown> = [];
+  const logger = Logger.make<unknown, void>(({ logLevel, message }) => {
+    entries.push({ logLevel, message });
+  });
+  return { entries, logger };
+};
+
 const fixture = Effect.gen(function* () {
   const drained = yield* Deferred.make<void>();
   const launched = yield* Deferred.make<ReleaseVersion>();
@@ -69,7 +77,21 @@ it.effect("refreshes the offer on demand without starting an automatic upgrade",
       resume: Effect.void,
     });
     expect((yield* upgrades.status).available).toBeNull();
-    const refreshed = yield* upgrades.checkNow;
+    const { entries, logger } = checkLogs();
+    const refreshed = yield* upgrades.checkNow.pipe(Effect.withLogger(logger));
+    expect(entries).toContainEqual({
+      logLevel: "Info",
+      message: [
+        "Server upgrade check completed",
+        expect.objectContaining({
+          trigger: "manual",
+          mode: "automatic",
+          target,
+          result: "newer",
+          automaticInstall: "deferred until the next scheduled check",
+        }),
+      ],
+    });
     expect(refreshed.available).toBe(target);
     expect(refreshed.phase).toBe("idle");
     const cached = yield* upgrades.status;
@@ -193,7 +215,15 @@ it.live("does not check when off, downgrade automatically, or retry a health-che
         resume: Effect.void,
       });
       yield* upgrades.check();
-      expect((yield* upgrades.checkNow).available).toBeNull();
+      const { entries, logger } = checkLogs();
+      expect((yield* upgrades.checkNow.pipe(Effect.withLogger(logger))).available).toBeNull();
+      expect(entries).toContainEqual({
+        logLevel: "Info",
+        message: [
+          "Server upgrade check skipped",
+          expect.objectContaining({ trigger: "manual", mode: "off", reason: "Upgrades are off" }),
+        ],
+      });
       const requestsState = yield* Ref.get(f.requests);
       expect(requestsState).toEqual([]);
       yield* Ref.set(
@@ -512,9 +542,17 @@ it.live("keeps the verified release and install outcome while a newer release is
       expect((yield* upgrades.status).available).toBe(target);
       yield* Deferred.succeed(finishCheck, undefined);
       const loggedMessagesResult = yield* Deferred.await(logged);
-      expect(loggedMessagesResult).toEqual(["Server upgrade check failed", { previous, reason }]);
-      const refused = yield* upgrades.checkNow.pipe(Effect.flip);
+      expect(loggedMessagesResult).toEqual([
+        "Server upgrade check failed",
+        { trigger: "scheduled", previous, reason },
+      ]);
+      const manual = checkLogs();
+      const refused = yield* upgrades.checkNow.pipe(Effect.withLogger(manual.logger), Effect.flip);
       expect(refused.message).toBe(reason);
+      expect(manual.entries).toContainEqual({
+        logLevel: "Warn",
+        message: ["Server upgrade check failed", { trigger: "manual", previous, reason }],
+      });
       const status = yield* upgrades.status;
       expect(status.available).toBe(target);
       expect(status.message).toBeNull();
