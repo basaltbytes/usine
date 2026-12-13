@@ -1,4 +1,5 @@
 import {
+  PermissionRequestNeed,
   ApprovalNeed,
   BackgroundWaitNeed,
   BoardProjectionNeed,
@@ -53,6 +54,7 @@ export type CheckRunsWithheldFact = typeof CheckRunsWithheldFact.Type;
 export const CycleBudgetFact = fact(CycleBudgetNeed.fields);
 export type CycleBudgetFact = typeof CycleBudgetFact.Type;
 export const BackgroundWaitFact = fact(BackgroundWaitNeed.fields);
+export const PermissionRequestFact = fact(PermissionRequestNeed.fields);
 export const ApprovalFact = fact(ApprovalNeed.fields);
 export type ApprovalFact = typeof ApprovalFact.Type;
 export const BoardProjectionFact = fact(BoardProjectionNeed.fields);
@@ -94,6 +96,7 @@ export const NeedFact = Schema.Union([
   ProviderCapacityFact,
   CheckRunsWithheldFact,
   CycleBudgetFact,
+  PermissionRequestFact,
   ApprovalFact,
   BackgroundWaitFact,
   BoardProjectionFact,
@@ -156,6 +159,14 @@ export const completeNeed = (fact: NeedFact, completion: NeedCompletion): KnownN
         ...completion,
         can: { ...completion.can, intervene: allowed },
       }),
+    PermissionRequestNeed: (need) => {
+      const answer = refused(coreMessage("supervisor.answer_required", {}));
+      return PermissionRequestNeed.make({
+        ...need,
+        ...completion,
+        can: { dismissNeed: answer, undoDismissNeed: answer },
+      });
+    },
     // The run waits for approval while the need exists.
     ApprovalNeed: (need) =>
       ApprovalNeed.make({

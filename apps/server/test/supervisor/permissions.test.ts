@@ -49,6 +49,7 @@ import {
 import { decodeWriteRequest, needsMoreThanRead } from "@usine/orchestrator/operator/http";
 import { PluginOperations } from "@usine/orchestrator/plugins/operations";
 import type { OperationCall as PluginOperationCall } from "@usine/plugin/operation";
+import { AttentionView, ReadyOverview } from "@usine/api/overview";
 import { OperatorApi } from "@usine/api/operator";
 import {
   Context,
@@ -157,6 +158,15 @@ const fixture = (
     );
     const operator = Layer.mock(Operator)({
       viewer: testViewer(),
+      overview: Effect.succeed(
+        ReadyOverview.make({
+          projects: [],
+          loops: [],
+          needsYou: [],
+          dismissedNeeds: [],
+          webPages: "all",
+        }),
+      ),
       rerunWorkflow: (input) =>
         Effect.sync(() => {
           reruns.push(input);
@@ -499,6 +509,42 @@ describe("a supervisor turn's calls that need more than read", () => {
       );
       assert.include(names, "approve");
       assert.notInclude(names, "retry");
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("lists a request in attention only while the reader can answer it", () =>
+    Effect.gen(function* () {
+      const grants: MemberGrants = { current: [grant("read")] };
+      const { request, session, stores } = yield* fixture(grants);
+      const waiting = yield* waitingRequest(stores);
+      const attention = request(session)({
+        method: "GET",
+        url: "/api/views/attention",
+        body: Option.none(),
+      }).pipe(
+        Effect.flatMap(({ text }) =>
+          Schema.decodeEffect(Schema.fromJsonString(AttentionView))(text),
+        ),
+        Effect.map(({ needsYou }) => needsYou),
+      );
+      const hidden = yield* attention;
+      assert.isEmpty(hidden);
+      grants.current = [grant("read", beta), grant("operate")];
+      const elsewhere = yield* attention;
+      assert.isEmpty(elsewhere, "the reader can't open the conversation");
+      grants.current = [grant("read"), grant("operate")];
+      const [need] = yield* attention;
+      if (need?._tag !== "PermissionRequestNeed") return assert.fail("Missing permission request");
+      assert.deepStrictEqual([need.conversation, need.request], [waiting.conversation, waiting.id]);
+      assert.include(need.notice.message, approve.target);
+      const denied = yield* request(session)({
+        method: "POST",
+        url: `/api/conversations/c-1/requests/${waiting.id}/answer`,
+        body: Option.some({ answer: "deny" }),
+      });
+      assert.strictEqual(denied.status, 200);
+      const after = yield* attention;
+      assert.isEmpty(after);
     }).pipe(Effect.scoped),
   );
 

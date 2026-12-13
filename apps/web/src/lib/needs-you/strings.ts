@@ -29,6 +29,7 @@ export const workerAttemptLabel = ({
   `${repository} · ${loop} · attempt ${attemptNumber}`;
 
 export const openWorkerLabel = "Open worker";
+export const openConversationLabel = "Open conversation";
 export const needSettingsLabel = "Settings";
 
 export const attentionTitle = "Needs attention";
@@ -41,6 +42,7 @@ export const needKindLabel = {
   GitHubAccessCheckFailedNeed: "GitHub access check failed",
   GitHubTokenNeed: "GitHub token",
   CheckRunsWithheldNeed: "Check run not posted",
+  PermissionRequestNeed: "Supervisor permission requests",
   UpgradeDrainNeed: "Upgrade waiting",
   ProviderCapacityNeed: "Provider at capacity",
   PoolLimitNeed: "Pool rate window",

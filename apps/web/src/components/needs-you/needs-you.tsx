@@ -23,7 +23,12 @@ import { Button } from "~/components/ui/button";
 import { NoticeActions } from "~/components/display/notice-actions";
 import { itemIdentity, useOverview } from "~/components/item/identity";
 import { useOpenRun } from "~/hooks/use-open-run";
-import { needKindLabel, needSettingsLabel, workerAttemptLabel } from "~/lib/needs-you/strings";
+import {
+  openConversationLabel,
+  needKindLabel,
+  needSettingsLabel,
+  workerAttemptLabel,
+} from "~/lib/needs-you/strings";
 import { runActionLabel, runActionProgress } from "~/lib/runs/strings";
 import { isRunOperationRejected, usePendingRunAction, useRunAction } from "~/hooks/runs/actions";
 import { CycleBudgetAsk } from "~/components/needs-you/cycle-budget-ask";
@@ -135,6 +140,21 @@ const NeedEntry = ({ need }: NeedEntryProps) => {
       return <GitHubTokenAsk need={need} dismiss={dismiss} />;
     case "SourceFailureNeed":
       return <SourceFailureAsk need={need} dismiss={dismiss} />;
+    case "PermissionRequestNeed":
+      return (
+        <NeedItem
+          need={need}
+          actions={
+            <Button
+              variant="ghost"
+              nativeButton={false}
+              render={<Link to="/conversations" search={{ conversation: need.conversation }} />}
+            >
+              {openConversationLabel}
+            </Button>
+          }
+        />
+      );
     case "UpgradeDrainNeed":
       return (
         <NeedItem

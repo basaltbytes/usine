@@ -211,6 +211,8 @@ Each posted message queues one sequential turn whose read-only token mirrors the
 
 ### Permission requests
 
+`GET /api/views/attention` includes a `PermissionRequestNeed` for each waiting request the caller can answer in a conversation they can read. Use its `conversation` and `request` IDs to read the conversation and answer the request. Answering clears the entry for everyone.
+
 A supervisor turn has tools for operator actions within the posting token's ceiling (excluding member, token, provider login, setup, auth, and conversation endpoints). Project conversations can only request actions in that project; role binding edits and configuration reverts direct the member to **Settings > Access** or **Settings > History** instead.
 
 `GET /api/conversations/:conversation` returns pending and completed `requests`. `POST /api/conversations/:conversation/requests/:request/answer` accepts `{"answer": "once" | "always" | "deny"}`:

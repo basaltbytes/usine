@@ -29,6 +29,7 @@ export const needContext = (need: NeedView): NeedContext =>
     GitHubAccessNeed: () => none,
     GitHubAccessCheckFailedNeed: () => none,
     GitHubTokenNeed: () => none,
+    PermissionRequestNeed: () => none,
     UpgradeDrainNeed: () => none,
     ProviderCapacityNeed: () => none,
     CheckRunsWithheldNeed: () => none,

@@ -1,4 +1,9 @@
-import { LaneNotFound, ProjectNotFound } from "@usine/api/errors";
+import { Permissions } from "@usine/orchestrator/conversation/permissions";
+import { permitsSomewhere } from "@usine/orchestrator/operator/http";
+import { RequestPermissions } from "@usine/core/access";
+import { conversationPermissions } from "@usine/api/permissions";
+import { conversationReader } from "../supervisor/conversations-http.ts";
+import { LaneNotFound, ProjectNotFound, StoreFailed } from "@usine/api/errors";
 import { apiError } from "@usine/api/messages";
 import type { ConfigurationEntityRequest } from "@usine/api/configuration";
 import type { TranscriptRequest } from "@usine/api/transcript";
@@ -9,6 +14,7 @@ import type { ProjectId } from "@usine/core/project";
 import type { CommitSha, RepositoryName } from "@usine/core/repository";
 import type { RunId } from "@usine/core/run";
 import {
+  withPermissionRequests,
   configurationSummary,
   Operator,
   pageOf,
@@ -82,8 +88,30 @@ export const workersRead = fromOperator((operator) => operator.configuration).pi
   ),
 );
 
+const overviewWithRequests = Effect.gen(function* () {
+  const overview = yield* fromOperator((operator) => operator.overview);
+  if (overview._tag !== "Ready") return overview;
+  const permissions = yield* Effect.serviceOption(Permissions);
+  const member = yield* conversationReader;
+  if (Option.isNone(permissions) || Option.isNone(member)) return overview;
+  const ceiling = yield* RequestOperations;
+  const grants = yield* RequestPermissions;
+  if (
+    !ceilingAdmits(ceiling, "conversation.answerRequest") ||
+    !ceilingAdmits(ceiling, "conversation.conversation") ||
+    !permitsSomewhere(grants, conversationPermissions.answerRequest)
+  )
+    return overview;
+  const waiting = yield* permissions.value
+    .waiting(member.value)
+    .pipe(
+      Effect.mapError(({ operation }) => apiError(StoreFailed, { store: "permission", operation })),
+    );
+  return withPermissionRequests(overview, waiting);
+});
+
 /** Serves `GET /api/views/overview`: the whole overview for the caller. */
-export const fullOverviewRead = fromOperator((operator) => operator.overview).pipe(
+export const fullOverviewRead = overviewWithRequests.pipe(
   Effect.flatMap(forCaller(personalOverview)),
 );
 
@@ -103,7 +131,7 @@ export const attentionRead = Effect.map(fullOverviewRead, attentionView);
 
 /** Serves `GET /api/views/projects/:project`: the whole project for the caller. */
 export const fullProjectRead = (id: ProjectId) =>
-  fromOperator((operator) => operator.overview).pipe(
+  overviewWithRequests.pipe(
     Effect.flatMap((overview) => {
       const project = overview.projects.find((candidate) => candidate.id === id);
       return project === undefined

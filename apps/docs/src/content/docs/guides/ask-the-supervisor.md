@@ -36,6 +36,8 @@ References inside fenced code blocks or outside your read scope stay plain text.
 
 ## Answer a permission request
 
+**Needs attention** lists the waiting requests you can answer. Select **Open conversation** to review a request. The entry disappears when a member answers it.
+
 Pending permission requests appear inline with the operation, target, scope (**Instance** or project), and arguments.
 
 1. Review the operation and exact arguments.

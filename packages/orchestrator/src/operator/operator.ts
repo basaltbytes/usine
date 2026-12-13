@@ -1613,7 +1613,7 @@ export {
 } from "../github-access/explanation.ts";
 export { TranscriptAttemptNotFoundError } from "./errors.ts";
 
-export { attentionAudiences, needProjects } from "./attention.ts";
+export { attentionAudiences, needProjects, withPermissionRequests } from "./attention.ts";
 export { completeNeed, NeedFact } from "./needs/fact.ts";
 
 export {

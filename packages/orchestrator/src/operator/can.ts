@@ -527,6 +527,7 @@ const needCan = (viewer: Viewer, need: KnownNeedView): KnownNeedView => {
       GitHubAccessCheckFailedNeed.make({ ...need, can: personalCan(viewer, need.can, onInstance) }),
     GitHubTokenNeed: (need) =>
       GitHubTokenNeed.make({ ...need, can: personalCan(viewer, need.can, onInstance) }),
+    PermissionRequestNeed: (need) => need,
     UpgradeDrainNeed: (need) =>
       UpgradeDrainNeed.make({ ...need, can: personalCan(viewer, need.can, onInstance) }),
     ProviderCapacityNeed: (need) =>

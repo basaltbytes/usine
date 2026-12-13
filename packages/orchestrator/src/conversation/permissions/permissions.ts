@@ -35,6 +35,7 @@ import {
   outcomeLine,
   type OperationCall,
   type PermissionRequest,
+  type WaitingRequest,
   PermissionRequestId,
   requested,
   settle,
@@ -146,6 +147,10 @@ export class Permissions extends Context.Service<
       | PermissionStoreError
       | ConversationStoreError
     >;
+    /** Waiting requests in readable conversations that the member can answer now. */
+    readonly waiting: (
+      reader: Actor,
+    ) => Effect.Effect<ReadonlyArray<WaitingRequest>, PermissionStoreError>;
     /** The requests of a conversation that the caller can read, oldest first. */
     readonly ofConversation: (
       conversation: ConversationId,
@@ -223,6 +228,12 @@ export const permissionsLayer = Layer.effect(
           target: { kind: "conversation", id: request.conversation },
         },
       ];
+      if (
+        request.state._tag === "Waiting" ||
+        request.state._tag === "Denied" ||
+        (request.state._tag === "Allowed" && request.state.allowance._tag !== "CoveredByGrant")
+      )
+        changes.push({ audience: request.audience, target: { kind: "attention", id: "instance" } });
       if (request.state._tag !== "Waiting" && request.state._tag !== "Denied")
         changes.push({
           audience: request.audience,
@@ -617,6 +628,16 @@ export const permissionsLayer = Layer.effect(
           return yield* detached(apply);
         },
       ),
+      waiting: Effect.fn("Permissions.waiting")(function* (reader) {
+        const grants = yield* RequestPermissions;
+        const visible = (yield* store.waiting).filter(({ audience }) =>
+          permits(grants, "read", audience),
+        );
+        if (visible.length === 0) return [];
+        const current = yield* accessOf(reader);
+        const access = Option.getOrElse(current, () => noAccess);
+        return visible.filter(({ call }) => access.permits(call));
+      }),
       ofConversation: Effect.fn("Permissions.ofConversation")(function* (id, reader) {
         yield* readable(id);
         const requests = yield* store.ofConversation(id);

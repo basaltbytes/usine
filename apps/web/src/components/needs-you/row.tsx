@@ -86,6 +86,7 @@ export const needRow = (need: NeedView): NeedRow =>
     WorkerPreflightNeed: workerMessage,
     WorkerQuotaNeed: workerMessage,
     UnresponsiveWorkerNeed: (need) => ({ ...worker(need), since: need.lastAnsweredAt }),
+    PermissionRequestNeed: (need) => ({ ...titled(need), since: DateTime.formatIso(need.since) }),
     UpgradeDrainNeed: () => ({}),
     BoardProjectionNeed: () => ({}),
     ConfigFileNeed: () => ({}),

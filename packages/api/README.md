@@ -1,5 +1,7 @@
 # @usine/api
 
+`PermissionRequestNeed` identifies a supervisor request the reader can answer. Open `conversation` to review the arguments and answer `request`. The entry stays visible until a member answers.
+
 `BackgroundWaitNeed` identifies the run, item, attempt, and session, with the time the session answered and its latest background work. With `can.intervene.allowed`, send `ReturnAnswer` to the run’s `intervene` endpoint using the need’s `attemptId` and `target`. Cycle budget needs and desk entries report refunded runs separately in each loop’s counts.
 
 The plugin manifest lists the factory events that the plugin receives across the instance. The `plugin.factory_event_skipped` message identifies the plugin, event kind, and sequence after six failed deliveries.

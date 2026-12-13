@@ -176,7 +176,7 @@ const actor = Effect.flatMap(requireMember, ({ id, login }) =>
 );
 
 /** The member who reads, to say what they can answer or revoke; `None` for other credentials. */
-const reader = Effect.flatMap(RequestMember, (member) =>
+export const conversationReader = Effect.flatMap(RequestMember, (member) =>
   Option.match(member, {
     onNone: () => Effect.succeedNone,
     onSome: ({ id, login }) =>
@@ -248,7 +248,7 @@ export const conversationHandlers = HttpApiBuilder.group(OperatorApi, "conversat
         const conversation = yield* conversations;
         const record = yield* conversation.read(params.conversation).pipe(Effect.catch(failure));
         const service = yield* permissions;
-        const viewer = yield* reader;
+        const viewer = yield* conversationReader;
         const requests = yield* service
           .ofConversation(params.conversation, viewer)
           .pipe(Effect.catch(failure));
@@ -312,7 +312,7 @@ export const conversationHandlers = HttpApiBuilder.group(OperatorApi, "conversat
     .handle("supervisorGrants", () =>
       Effect.gen(function* () {
         const service = yield* permissions;
-        const viewer = yield* reader;
+        const viewer = yield* conversationReader;
         const grants = yield* service.grants(viewer).pipe(Effect.catch(failure));
         return { grants: grants.map(grantView) };
       }),

@@ -1,3 +1,5 @@
+import { ConversationId } from "@usine/core/conversation";
+import { CallTarget, PermissionRequestId } from "@usine/core/permission-request";
 import { CycleBudgetAsk, CycleCount, LoopCycleCount } from "@usine/core/cycle-budget";
 import { adminAccess } from "~/lib/testing/access";
 import { completion } from "~/lib/needs-you/fixture";
@@ -27,6 +29,7 @@ import {
 } from "@usine/api/desk";
 import { DegradedCheckView, PassedCheckView, WorkerSlotsView } from "@usine/api/configuration";
 import {
+  PermissionRequestNeed,
   ProviderCapacityNeed,
   RunFailureNeed,
   UnconfiguredWorkerNeed,
@@ -89,6 +92,24 @@ describe("Desk", () => {
     assert.include(html, "Cycle budget exhausted");
     assert.include(html, "Reset cycle budget");
     assert.notInclude(html, "Nothing needs attention");
+  });
+
+  it("links a waiting permission request to its conversation", () => {
+    const need = PermissionRequestNeed.make({
+      id: "permission:r1",
+      conversation: ConversationId.make("c1"),
+      request: PermissionRequestId.make("r1"),
+      summary: "Approve a run",
+      target: CallTarget.make("run run-1"),
+      since: DateTime.makeUnsafe(now),
+      ...completion("permission:r1", {
+        title: "Approve a run",
+        message: "The supervisor needs permission to act on run run-1.",
+      }),
+    });
+    const html = render(<DeskNeedsYou needs={[need]} polls={desk.polls} now={now} />);
+    assert.include(text(html), "Approve a run");
+    assert.include(html, 'href="/conversations?conversation=c1"');
   });
 
   it("says nothing is running and how many worker slots are free", () => {
