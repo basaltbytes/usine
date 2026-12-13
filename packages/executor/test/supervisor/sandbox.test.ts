@@ -73,6 +73,7 @@ describe("the supervisor sandbox's container runtime", () => {
           containerSandboxLayer({
             root: "/unused",
             image: ContainerImage.make("docker.io/library/node:22-slim"),
+            configured: Stream.make(true),
             runtime: Option.none(),
             route: gatewayRoute(unusedRoute),
           }),
@@ -224,6 +225,7 @@ describe("a supervisor sandbox on a container runtime", () => {
     containerSandboxLayer({
       root,
       image: ContainerImage.make("docker.io/library/node:22-slim"),
+      configured: Stream.make(true),
       runtime: Option.none(),
       route: gatewayRoute(modelRoute),
     }).pipe(
@@ -600,7 +602,13 @@ describe("the supervisor model relay", () => {
 describe("a supervisor sandbox on the orchestrator host's model route", () => {
   const image = ContainerImage.make("docker.io/library/node:22-slim");
   const sandboxWith = (root: string, route: SupervisorRoute) =>
-    containerSandboxLayer({ root, image, runtime: Option.none(), route }).pipe(
+    containerSandboxLayer({
+      root,
+      image,
+      configured: Stream.make(true),
+      runtime: Option.none(),
+      route,
+    }).pipe(
       Layer.build,
       Effect.map((context) => Context.get(context, SupervisorPlacement)),
     );

@@ -32,6 +32,8 @@ In the sandbox, `runtimeLayer` gives the supervisor the model route of the first
 
 Without a local worker, the placement is the supervisor sandbox, `supervisorSandboxLayer`: one container per supervisor turn on this host, from `@usine/executor/supervisor`, with conversations under `.usine/supervisor/` in the instance folder, the attempt image, and the same model route, attached as `supervisor-<instance>` on a gateway. A host without Podman or Docker still starts: the sandbox reports why it is unavailable, the orchestrator logs `The configured supervisor is unavailable on this orchestrator` when `settings.supervisor` is set, and the configuration view's `settings.supervisor` carries the reason in `unavailable`. On this host's route, that reason also says when no host login holds a credential for the provider of the supervisor's harness, and how to connect one. When the sandbox's startup check ends, `conversationsLayer` publishes a `configuration` notice for `instance` to readers, so clients read the supervisor's status again. Its `ownTools` carries the descriptor's reason when the supervisor's harness keeps all its own tools.
 
+`supervisorSandboxLayer` starts preparing the image when the instance sets `settings.supervisor`, either at startup or on reload. Clearing the setting cancels any active pull and stops retries. Startup still removes leftover containers even when the supervisor is unset.
+
 `supervisorSandboxLayer` supplies `settings.supervisorLimits`, or `SupervisorLimits` defaults, at startup. Restart after changing limits. Storage prerequisites and cgroup enforcement must succeed before a turn receives a seat; failures report supervisor unavailability without stopping the instance.
 
 ## Conditional approval

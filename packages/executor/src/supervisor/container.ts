@@ -231,6 +231,8 @@ export interface ContainerSandboxOptions {
   readonly root: string;
   /** The image of each sandbox, with Node.js, a POSIX shell, tar, and the harness CLIs. */
   readonly image: ContainerImage;
+  /** Whether a supervisor is configured, initially and on reload. */
+  readonly configured: Stream.Stream<boolean>;
   /** Image pulls have no timeout when omitted. */
   readonly imagePullTimeout?: Duration.Duration | undefined;
   readonly limits?: SupervisorLimits;
@@ -331,11 +333,14 @@ interface OpenTurn {
 /**
  * Opens the sandboxes of supervisor turns on `runtime`, with the harness's model requests sent
  * through `route`. Startup removes the containers and FUSE images that earlier processes left,
- * then prepares the image and checks a container and its model relay in the background; turns
- * wait for that check.
+ * then prepares the image when a supervisor is configured. Turns wait for a background check
+ * of a container and its model relay.
  */
 const makeContainerSandbox = Effect.fn("SupervisorSandbox.make")(function* (
-  options: Pick<ContainerSandboxOptions, "root" | "image" | "limits" | "imagePullTimeout">,
+  options: Pick<
+    ContainerSandboxOptions,
+    "root" | "image" | "limits" | "imagePullTimeout" | "configured"
+  >,
   runtime: SandboxRuntime,
   route: SupervisorRoute,
 ) {
@@ -586,12 +591,10 @@ const makeContainerSandbox = Effect.fn("SupervisorSandbox.make")(function* (
     ),
   );
 
-  const readiness = yield* SubscriptionRef.make<Readiness>({
-    _tag: "Preparing",
-    step: "preparing the supervisor image",
-  });
+  const preparing: Readiness = { _tag: "Preparing", step: "preparing the supervisor image" };
+  const readiness = yield* SubscriptionRef.make<Readiness>(preparing);
   yield* Effect.gen(function* () {
-    yield* prepareImage(
+    const prepare = prepareImage(
       spawner,
       runtime.runtime,
       options.image,
@@ -612,6 +615,28 @@ const makeContainerSandbox = Effect.fn("SupervisorSandbox.make")(function* (
       ),
       Effect.retry({ schedule: Schedule.spaced("1 minute") }),
     );
+    const paused = Effect.logInfo(
+      "Skipping supervisor image preparation because no supervisor is configured",
+    ).pipe(
+      Effect.andThen(
+        SubscriptionRef.set(readiness, {
+          _tag: "Preparing",
+          step: "waiting for a supervisor configuration",
+        }),
+      ),
+    );
+    const prepared = yield* options.configured.pipe(
+      Stream.changes,
+      Stream.switchMap((configured) =>
+        configured
+          ? Stream.fromEffect(
+              SubscriptionRef.set(readiness, preparing).pipe(Effect.andThen(prepare)),
+            )
+          : Stream.fromEffectDrain(paused),
+      ),
+      Stream.runHead,
+    );
+    if (Option.isNone(prepared)) return;
     yield* SubscriptionRef.set(readiness, {
       _tag: "Preparing",
       step: "checking a test container",
