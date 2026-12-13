@@ -463,10 +463,6 @@
       "rules": { "max-lines": ["error", { "max": 2460 }] }
     },
     {
-      "files": ["packages/config/test/configuration.test.ts"],
-      "rules": { "max-lines": ["error", { "max": 1778 }] }
-    },
-    {
       "files": ["packages/core/src/step/harvest.ts"],
       "rules": { "max-lines": ["error", { "max": 1223 }] }
     },
