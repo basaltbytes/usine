@@ -210,9 +210,9 @@ export const memberOperatorToolkit = Effect.fn("Supervisor.memberToolkit")(funct
   tools: ReadonlyArray<OperatorTool>,
   router: HttpRouter.HttpRouter,
   authentication: Authentication["Service"],
+  outcomes: ReadonlyArray<PermissionRequest>,
   gated: ReadonlyArray<OperatorTool> = [],
   gate?: GatedCall,
-  outcomes?: ReadonlyArray<PermissionRequest>,
 ) {
   const access = yield* authentication.authenticate(Redacted.value(secret));
   const visible = visibleTools(tools, access.permissions, access.operations).filter(

@@ -283,7 +283,13 @@ describe("a supervisor turn's credential", () => {
         alpha,
         PostedWithToken.make({ tokenId: poster.id }),
       );
-      const toolkit = yield* memberOperatorToolkit(secret, tools, router, services.authentication);
+      const toolkit = yield* memberOperatorToolkit(
+        secret,
+        tools,
+        router,
+        services.authentication,
+        [],
+      );
       assert.sameMembers(Object.keys(toolkit.toolkit.tools), ["overview"]);
       const approve = yield* request(secret)({
         method: "POST",
@@ -312,6 +318,7 @@ describe("a supervisor turn's credential", () => {
           tools,
           router,
           services.authentication,
+          [],
         );
         const listed = tools.filter(({ name }) => name in toolkit.toolkit.tools);
         assert.isNotEmpty(listed);
@@ -445,6 +452,7 @@ describe("a supervisor turn's credential", () => {
       yield* services.store.revoke(alice.id, poster.id);
       const revoked = yield* turnAccess
         .open(aliceMember, PostedWithToken.make({ tokenId: poster.id }), alpha, {
+          outcomes: [],
           call: () => Effect.die("The turn makes no call"),
         })
         .pipe(Effect.scoped, Effect.flip);

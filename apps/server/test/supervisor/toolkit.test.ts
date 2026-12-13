@@ -97,6 +97,7 @@ describe("the supervisor's operator toolkit", () => {
         tools,
         router,
         services.authentication,
+        [],
       );
       assert.sameMembers(Object.keys(reader.toolkit.tools), permitted(["public", "read"]));
       assert.notProperty(reader.toolkit.tools, "approve");
@@ -106,6 +107,7 @@ describe("the supervisor's operator toolkit", () => {
         tools,
         router,
         services.authentication,
+        [],
       );
       assert.sameMembers(
         Object.keys(operator.toolkit.tools),
@@ -127,10 +129,17 @@ describe("the supervisor's operator toolkit", () => {
         tools,
         router,
         services.authentication,
+        [],
       );
       assert.sameMembers(Object.keys(overview.toolkit.tools), ["overview"]);
       const noneToken = yield* token(grants, Option.some([]));
-      const none = yield* memberOperatorToolkit(noneToken, tools, router, services.authentication);
+      const none = yield* memberOperatorToolkit(
+        noneToken,
+        tools,
+        router,
+        services.authentication,
+        [],
+      );
       assert.isEmpty(Object.keys(none.toolkit.tools));
 
       // The ceiling still binds a toolkit that lists every operator tool.
@@ -156,6 +165,7 @@ describe("the supervisor's operator toolkit", () => {
           tools,
           router,
           services.authentication,
+          [],
         );
         const approved = yield* call(operator, "approve", { runId: "run-1" });
         assert.deepStrictEqual(approved, { isFailure: false, text: '{"ok":true}' });

@@ -333,6 +333,14 @@ describe("configuration write access", () => {
         [form.permission, text.permission, rename.permission],
         ["maintain", "maintain", "admin"],
       );
+      const create = yield* decodeCallRequest("replaceConfigurationEntity", {
+        params: { kind: "project", identifier: "acme-new" },
+        body: { expected: stored.number, value: { ...changed, id: "acme-new" } },
+      }).pipe(
+        Effect.flatMap((request) => editor.resolveWrite(request)),
+        Effect.provideService(RequestPermissions, [grant("admin", instance)]),
+      );
+      assert.strictEqual(create.permission, "admin", "creating a project requires admin");
       const saved = yield* editor.replace(key, { expected: stored.number, value: changed }).pipe(
         Effect.provideService(
           RequestPermissions,
@@ -391,7 +399,13 @@ describe("configuration write access", () => {
           "implement",
           { operation: "deleteConfigurationEntity", input: entity("loop", "implement") },
         ],
-        ["review", { operation: "replaceConfigurationEntity", input: entity("loop", "review") }],
+        [
+          "review",
+          yield* decodeCallRequest("replaceConfigurationEntity", {
+            params: { kind: "loop", identifier: "review" },
+            body: { expected: 1, text: loopText },
+          }),
+        ],
         ["implement", { operation: "checkLoop", input: LoopName.make("implement") }],
       ];
       for (const [name, call] of requests) {

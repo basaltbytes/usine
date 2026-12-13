@@ -26,7 +26,7 @@ export const READ_PERMISSION_RESULT = "readPermissionResult";
 /** Where a turn's calls of operations that need more than `read` go. */
 export interface TurnRequests {
   /** The requests being reported, with their full stored outcomes. */
-  readonly outcomes?: ReadonlyArray<PermissionRequest>;
+  readonly outcomes: ReadonlyArray<PermissionRequest>;
   /**
    * Runs `call` under a standing grant that covers it, or stores a waiting permission request,
    * and returns the request. `toolCall` is the harness's ID of the tool call.

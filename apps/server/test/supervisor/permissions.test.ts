@@ -541,25 +541,59 @@ describe("a supervisor turn's calls that need more than read", () => {
   it.effect("lists a request in attention only while the reader can answer it", () =>
     Effect.gen(function* () {
       const grants: MemberGrants = { current: [grant("read")] };
-      const { request, session, stores } = yield* fixture(grants);
+      const { request, session, stores, services } = yield* fixture(grants);
       const waiting = yield* waitingRequest(stores);
-      const attention = request(session)({
-        method: "GET",
-        url: "/api/views/attention",
-        body: Option.none(),
-      }).pipe(
-        Effect.flatMap(({ text }) =>
-          Schema.decodeEffect(Schema.fromJsonString(AttentionView))(text),
-        ),
-        Effect.map(({ needsYou }) => needsYou),
-      );
-      const hidden = yield* attention;
+      const attention = (secret: Redacted.Redacted<string>) =>
+        request(secret)({
+          method: "GET",
+          url: "/api/views/attention",
+          body: Option.none(),
+        }).pipe(
+          Effect.flatMap(({ text }) =>
+            Schema.decodeEffect(Schema.fromJsonString(AttentionView))(text),
+          ),
+          Effect.map(({ needsYou }) => needsYou),
+        );
+      const hidden = yield* attention(session);
       assert.isEmpty(hidden);
       grants.current = [grant("read", beta), grant("operate")];
-      const elsewhere = yield* attention;
-      assert.isEmpty(elsewhere, "the reader can't open the conversation");
+      const unreadable = yield* attention(session);
+      assert.isEmpty(unreadable, "the reader can't open the conversation");
+      grants.current = [grant("read"), grant("operate", beta)];
+      const elsewhere = yield* attention(session);
+      assert.isEmpty(elsewhere, "the reader can operate only in beta");
       grants.current = [grant("read"), grant("operate")];
-      const [need] = yield* attention;
+      const operations = [
+        OperationId.make("views.attention"),
+        OperationId.make("conversation.answerRequest"),
+        OperationId.make("conversation.conversation"),
+        OperationId.make("operator.approve"),
+      ];
+      const deviceAttention = (name: string, allowed: ReadonlyArray<OperationId>) =>
+        services.authentication
+          .createToken(Redacted.value(session), {
+            name: TokenName.make(name),
+            scopes: grants.current,
+            operations: Option.some(allowed),
+            pluginOperations: [],
+            expiresAt: Option.none(),
+          })
+          .pipe(Effect.flatMap(({ secret }) => attention(secret)));
+      const visible = yield* attention(session);
+      const unrestricted = yield* deviceAttention("All operations", operations);
+      assert.deepStrictEqual(unrestricted, visible);
+      for (const missing of [
+        "conversation.answerRequest",
+        "conversation.conversation",
+        "operator.approve",
+      ]) {
+        const limited = yield* deviceAttention(
+          `Without ${missing}`,
+          operations.filter((operation) => operation !== missing),
+        );
+        assert.isEmpty(limited, `the token lacks ${missing}`);
+      }
+      const [need] = visible;
       if (need?._tag !== "PermissionRequestNeed") return assert.fail("Missing permission request");
       assert.deepStrictEqual([need.conversation, need.request], [waiting.conversation, waiting.id]);
       assert.include(need.notice.message, approve.target);
@@ -569,7 +603,7 @@ describe("a supervisor turn's calls that need more than read", () => {
         body: Option.some({ answer: "deny" }),
       });
       assert.strictEqual(denied.status, 200);
-      const after = yield* attention;
+      const after = yield* attention(session);
       assert.isEmpty(after);
     }).pipe(Effect.scoped),
   );

@@ -130,16 +130,15 @@ const upgradeRequestOf = decodePayload(UpgradeRequest);
 const nothing: Decode<void> = () => Effect.void;
 const loopDraftOf = decodePayload(LoopDraft);
 const entityParamsOf = decodeParams(entityParams);
-const entityRequestWith = <
-  S extends Schema.Codec<ConfigurationDraft | ConfigurationReplacement, unknown>,
->(
-  payload: S,
-): Decode<ConfigurationInputs["replaceConfigurationEntity"]> => {
+const entityRequestWith = <Body extends ConfigurationDraft | ConfigurationReplacement>(
+  payload: Schema.Codec<Body, unknown>,
+) => {
   const payloadOf = decodePayload(payload);
-  return (raw) =>
-    Effect.zipWith(entityParamsOf(raw), payloadOf(raw), (params, body) =>
-      params.kind === "project" ? { ...params, body } : params,
-    );
+  return (raw: RawWriteRequest) =>
+    Effect.zipWith(entityParamsOf(raw), payloadOf(raw), (params, proposed) => ({
+      ...params,
+      proposed,
+    }));
 };
 const configurationWriteOf = decodePayload(ConfigurationWrite);
 
@@ -254,7 +253,7 @@ type ResolvedParameters = {
   readonly [K in CallOperation]?: (input: CallInputs[K]) => Readonly<Record<string, string>>;
 };
 
-const entityIdentifier = (request: ConfigurationInputs["replaceConfigurationEntity"]) => ({
+const entityIdentifier = (request: ConfigurationInputs["deleteConfigurationEntity"]) => ({
   identifier: request.identifier,
 });
 const resolvedParameters: ResolvedParameters = {

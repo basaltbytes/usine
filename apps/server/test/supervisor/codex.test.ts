@@ -115,6 +115,7 @@ const turnTools = Effect.gen(function* () {
     tools,
     router,
     services.authentication,
+    [],
     gatedTools(tools, Option.none()),
   );
   return { tools, toolkit };

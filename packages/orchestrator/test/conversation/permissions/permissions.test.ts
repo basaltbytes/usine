@@ -8,6 +8,7 @@ import {
   permits,
   ProjectScope,
 } from "@usine/core/access";
+import { ChangeBus, changeBusLayer } from "@usine/core/changes";
 import { HarnessSession, HarnessSessionId } from "@usine/core/agent/session";
 import {
   Conversation,
@@ -199,6 +200,16 @@ describe("supervisor permissions", () => {
       const { ran, open } = yield* fixture();
       yield* Effect.gen(function* () {
         const permissions = yield* Permissions;
+        const bus = yield* ChangeBus;
+        const attention = Effect.map(bus.open, ({ history }) =>
+          history.flatMap(({ changes }) =>
+            changes.filter(({ target }) => target.kind === "attention"),
+          ),
+        );
+        const notice = {
+          audience: factory,
+          target: { kind: "attention", id: "instance" },
+        } as const;
         const inFactory = yield* running("c1", factory);
         const first = yield* permissions.gate(
           inFactory.conversation,
@@ -207,7 +218,11 @@ describe("supervisor permissions", () => {
           Option.none(),
         );
         assert.strictEqual(first.state._tag, "Waiting");
+        const waitingNotices = yield* attention;
+        assert.deepStrictEqual(waitingNotices, [notice], "a request started waiting");
         yield* permissions.answer(inFactory.conversation.id, first.id, "always", as(ada), noWake);
+        const answeredNotices = yield* attention;
+        assert.deepStrictEqual(answeredNotices, [notice, notice], "the answer cleared the request");
         const covered = yield* permissions.gate(
           inFactory.conversation,
           inFactory.turn,
@@ -215,6 +230,8 @@ describe("supervisor permissions", () => {
           Option.none(),
         );
         assert.strictEqual(covered.state._tag, "Ran");
+        const coveredNotices = yield* attention;
+        assert.deepStrictEqual(coveredNotices, answeredNotices, "a grant bypassed waiting");
         assert.strictEqual(
           covered.state._tag === "Ran" ? covered.state.allowance._tag : "none",
           "CoveredByGrant",
@@ -236,6 +253,12 @@ describe("supervisor permissions", () => {
           Option.none(),
         );
         assert.strictEqual(elsewhere.state._tag, "Waiting");
+        const instanceNotices = yield* attention;
+        assert.deepStrictEqual(instanceNotices, [
+          notice,
+          notice,
+          { ...notice, audience: onInstance.conversation.scope },
+        ]);
         const outside = yield* permissions
           .gate(inFactory.conversation, inFactory.turn, retry(other), Option.none())
           .pipe(Effect.flip);
@@ -245,7 +268,7 @@ describe("supervisor permissions", () => {
           .pipe(Effect.flip);
         assert.strictEqual(instanceWide._tag, "CallOutsideScope");
         assert.lengthOf(ran, 2);
-      }).pipe(Effect.provide(open));
+      }).pipe(Effect.provide(Layer.provideMerge(open, changeBusLayer)));
     }).pipe(Effect.scoped),
   );
 
