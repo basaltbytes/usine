@@ -528,6 +528,17 @@ impl RuntimeActor {
                 }
             }
             Some(
+                cmd @ (AppCommand::CheckForUpdates
+                | AppCommand::DownloadUpdate
+                | AppCommand::RestartToUpdate
+                | AppCommand::RequestUpdateChannelSwitch(_)
+                | AppCommand::CancelUpdateChannelSwitch
+                | AppCommand::ConfirmUpdateChannelSwitch),
+            ) => {
+                self.handle_updater_command(cmd);
+                None
+            }
+            Some(
                 cmd @ (AppCommand::HandleIncomingUrl(_)
                 | AppCommand::StartRemoteBrowserSignIn { .. }
                 | AppCommand::StartSetupMemberSignIn

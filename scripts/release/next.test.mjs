@@ -5,7 +5,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { publishNext } from "./next.mjs";
+import { publishNext, writeGitHubOutput } from "./next.mjs";
 
 const repositoryUrl = "git+https://github.com/basaltbytes/usine.git";
 const tlogConflict = {
@@ -231,6 +231,7 @@ test("waits for a successful upload to become public without republishing", asyn
     event: "next_publish_completed",
     attempt: 1,
     suffix: "next.312.g1a2b3c4.1.1",
+    server_version: "1.0.1-next.312.g1a2b3c4.1.1",
     check: 5,
     waitedMs: 70_000,
   });
@@ -255,6 +256,7 @@ test("warns without failing or republishing when a successful upload stays priva
     event: "next_publish_slow",
     attempt: 1,
     suffix: "next.312.g1a2b3c4.1.1",
+    server_version: "1.0.1-next.312.g1a2b3c4.1.1",
     waitedMs: 600_000,
     packages: pending,
   });
@@ -335,4 +337,46 @@ test("stops before building when npm doesn't know a package yet", async (t) => {
   assert.deepEqual(logged, [
     { event: "next_publish_unknown_packages", packages: ["@usine-test/cli"] },
   ]);
+});
+
+test("returns the @usine/server snapshot version and emits it in structured logs", async (t) => {
+  const members = [
+    ["@usine-test/core", "1.0.0"],
+    ["@usine/server", "0.10.0"],
+    ["@usine-test/cli", "0.4.0"],
+  ];
+  const f = await fixture(t, [tlogConflict], members);
+  const logged = events(t);
+  const result = await publishNext(f.input, f.services);
+  assert.deepEqual(result, {
+    version: "0.10.1-next.312.g1a2b3c4.1.2",
+    attempt: 2,
+    suffix: "next.312.g1a2b3c4.1.2",
+    versions: [
+      { name: "@usine-test/core", version: "1.0.1-next.312.g1a2b3c4.1.2" },
+      { name: "@usine/server", version: "0.10.1-next.312.g1a2b3c4.1.2" },
+      { name: "@usine-test/cli", version: "0.4.1-next.312.g1a2b3c4.1.2" },
+    ],
+  });
+  assert.equal(logged.at(-1).event, "next_publish_completed");
+  assert.equal(logged.at(-1).server_version, "0.10.1-next.312.g1a2b3c4.1.2");
+});
+
+test("writes server_version to GITHUB_OUTPUT without overwriting existing lines", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "usine-next-output-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const outputFile = join(directory, "github-output");
+  await writeFile(outputFile, "existing=true\n");
+
+  writeGitHubOutput(undefined, "0.10.1-next.312.g1a2b3c4.1.1");
+  writeGitHubOutput(outputFile, "0.10.1-next.312.g1a2b3c4.1.1");
+
+  assert.equal(
+    await readFile(outputFile, "utf8"),
+    "existing=true\nserver_version=0.10.1-next.312.g1a2b3c4.1.1\n",
+  );
+  assert.throws(
+    () => writeGitHubOutput(outputFile, "0.10.1-next.1\ninjected=1"),
+    /Invalid snapshot version/,
+  );
 });
