@@ -21,12 +21,24 @@ function pinned(url) {
   );
 }
 
-function* downloads(line) {
+function* downloadArguments(file, line) {
   if (/^\s*(?:#|\/\/)/u.test(line)) return;
+  if (/(?:^|[/.])Dockerfile(?:\.[^/]+)?$/iu.test(file)) {
+    const add = /^\s*ADD\s+(.+)/iu.exec(line);
+    if (add) {
+      yield add[1];
+      return;
+    }
+  }
   for (const command of line.split(/&&|\||;|\s+#/u)) {
-    const match = /(?:^|[\s(`'"])(?:curl|wget|ADD)\s+(.+)/iu.exec(command);
-    if (!match) continue;
-    const words = match[1].replace(/^\[/u, "").match(/"[^"]*"|'[^']*'|[^\s)`]+/gu) ?? [];
+    const match = /(?:^|[\s(`'"])(?:curl|wget)\s+(.+)/iu.exec(command);
+    if (match) yield match[1];
+  }
+}
+
+function* downloads(file, line) {
+  for (const args of downloadArguments(file, line)) {
+    const words = args.replace(/^\[/u, "").match(/"[^"]*"|'[^']*'|[^\s)`]+/gu) ?? [];
     for (const [i, word] of words.entries()) {
       const url = word.replace(/^--url=/u, "").replace(/^['"]|['"]$/gu, "");
       if (/^https?:\/\//iu.test(url)) yield url;
@@ -41,7 +53,7 @@ for (const file of targets) {
   // A continuation in a JavaScript template literal has two backslashes.
   const source = readFileSync(file, "utf8").replace(/\\{1,2}\r?\n/gu, "");
   for (const line of source.split(/\r?\n/u)) {
-    for (const url of downloads(line)) {
+    for (const url of downloads(file, line)) {
       if (pinned(url) || allowed[file]?.[url]?.trim()) continue;
       console.error(
         `${file}: Pin ${url} or explain the exception in scripts/ci/download-pins.json.`,

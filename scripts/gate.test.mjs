@@ -109,6 +109,17 @@ for (const [directory, state, scripts] of [
 
     const result = project.run();
     assert.equal(result.status, 0, result.stderr);
+    const steps = result.stdout
+      .trim()
+      .split("\n")
+      .map((line) => line.split(" ")[0]);
+    assert.deepEqual(steps, [
+      ...checks,
+      "fetch",
+      ...staticScripts,
+      "affected",
+      ...(scripts ? ["test:scripts"] : []),
+    ]);
     assert.equal(project.read("node_modules/.cache/gate/fetch.log"), "");
     assert.equal(project.read("node_modules/.cache/gate/affected.log"), `running ${affected}\n`);
     const calls = [...checks, affected];

@@ -11,7 +11,7 @@ function checkout(t) {
   git("config", "user.name", "Test");
   git("config", "user.email", "test@example.com");
   function commit(source) {
-    write(path, source);
+    if (source !== undefined) write(path, source);
     git("add", ".");
     git("commit", "-qm", "change");
   }
@@ -36,6 +36,17 @@ test("only added suppressions require a nonempty reason, even when counts match"
   commit(existing + directive + " -- The host supplies the UUID.");
   const allowed = run();
   assert.equal(allowed.status, 0, allowed.stderr);
+});
+
+test("a later unrelated commit cannot hide a suppression without a reason", (t) => {
+  const { commit, write, baseline, run } = checkout(t);
+  baseline({ nodeBuiltinImport: 1, cryptoRandomUUIDInEffect: 1 });
+  commit(existing + directive);
+  write("README.md", "Unrelated change");
+  commit();
+  const refused = run();
+  assert.equal(refused.status, 1);
+  assert.match(refused.stderr, /-- <reason>/u);
 });
 
 test("adding and removing suppressions requires updating each count", (t) => {

@@ -13,7 +13,7 @@ for (const [folder, group] of groups) {
   if (group.length < 2) continue;
   const names = group.map((file) => posix.basename(file));
   const entry = allowed[folder];
-  if (entry?.reason.trim() && names.every((name) => entry.files.includes(name))) continue;
+  if (entry?.reason?.trim() && names.every((name) => entry.files.includes(name))) continue;
 
   console.error(`Move ${names.join(", ")} into ${folder}/ and drop the shared prefix.`);
   process.exitCode = 1;

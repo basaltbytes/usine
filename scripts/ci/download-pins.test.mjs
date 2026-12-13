@@ -16,6 +16,9 @@ test("downloads require a version segment, a version variable or a digest", (t) 
     "install.sh",
     [
       "curl -fsSL https://example.com/tool/v1.2.3/tool",
+      'curl -o "$dir/x" https://example.com/v1.2.3/x',
+      'curl --output "$dir/x" https://example.com/v1.2.3/x',
+      'wget -O "$dir/x" https://example.com/v1.2.3/x',
       "wget 'https://example.com/tool/1.2.3/tool'",
       'curl -f "https://example.com/releases/v${TOOL_VERSION}/tool"',
       `curl https://example.com/tool@sha256:${"a".repeat(64)}`,
@@ -24,6 +27,25 @@ test("downloads require a version segment, a version variable or a digest", (t) 
   );
   const allowed = run();
   assert.equal(allowed.status, 0, allowed.stderr);
+});
+
+test("only a Dockerfile instruction makes ADD a download", (t) => {
+  const { write, baseline, run } = repository(t, "download-pins");
+  baseline({});
+  write("setup.sh", "git remote add origin https://github.com/acme/repo.git");
+  write("tools.sh", `add ${latest} to-list`);
+  write(
+    ".github/workflows/build.yml",
+    "run: git submodule add https://github.com/acme/lib vendor/lib",
+  );
+  write("infra/Dockerfile.dev", `RUN echo "add ${latest} to the list"`);
+  const allowed = run();
+  assert.equal(allowed.status, 0, allowed.stderr);
+
+  write("infra/Dockerfile.dev", `  add ${latest} /bin/tool`);
+  const refused = run();
+  assert.equal(refused.status, 1);
+  assert.ok(refused.stderr.includes(latest), refused.stderr);
 });
 
 test("checks each URL across shell continuations and embedded commands", (t) => {
@@ -37,6 +59,8 @@ test("checks each URL across shell continuations and embedded commands", (t) => 
     ".github/workflows/image.yml": `run: curl https://example.com/1.2.3/ok ${latest}`,
     "infra/install.sh": 'curl -o "$work/tool" "$downloads/tool"',
     "deploy.sh": "curl https://example.com/tool-v1.2.3/latest?tag=/1.2.3/",
+    "variable.sh": 'curl "https://example.com/releases/${TOOL_NAME}/tool"',
+    "digest.sh": `curl https://example.com/tool@sha256:${"a".repeat(63)}`,
   };
   for (const [file, command] of Object.entries(commands)) write(file, command);
   const result = run();

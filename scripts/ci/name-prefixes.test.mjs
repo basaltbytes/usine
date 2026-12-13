@@ -36,3 +36,15 @@ test("an exception covers only the listed files in that folder", (t) => {
   assert.equal(refused.status, 1);
   assert.match(refused.stderr, /loop-c.ts/u);
 });
+
+test("a missing or blank exception reason reports the shared prefix", (t) => {
+  const { write, baseline, run } = repository(t, "name-prefixes");
+  const files = ["loop-a.ts", "loop-b.ts"];
+  for (const file of files) write(`packages/x/src/${file}`);
+  for (const entry of [{ files }, { files, reason: "  " }]) {
+    baseline({ "packages/x/src/loop": entry });
+    const refused = run();
+    assert.equal(refused.status, 1);
+    assert.match(refused.stderr, /Move .* into packages\/x\/src\/loop\//u);
+  }
+});
