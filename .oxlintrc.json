@@ -44,6 +44,10 @@
   },
   "overrides": [
     {
+      "files": ["packages/*/src/**", "apps/server/src/**"],
+      "rules": { "usine/no-effect-run-sync": "error" }
+    },
+    {
       "files": ["packages/cloudflare/src/sandbox/**", "packages/executor/src/supervisor/**"],
       "rules": {
         "no-restricted-globals": [
