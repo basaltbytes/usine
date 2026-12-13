@@ -17,7 +17,7 @@ Ask the supervisor about runs, tasks, and repository source code for a project o
    - Select the conversation icon at the right of the page header to open the supervisor inbox, select **New conversation**, and choose **Scope** (the instance, or a project you can operate on; the current project is preselected).
    - Or open a **run drawer** and type directly into **Message the supervisor about this run** at the bottom to start a conversation anchored to that run.
 2. Type a question and press Enter (Shift+Enter inserts a new line).
-3. Follow the streamed response. Tool calls between text blocks collapse into expandable summary lines showing what ran and whether any call failed; select a call to inspect its input and output.
+3. Follow the streamed response. While the turn runs, its status shows the latest line of reasoning when available. Expand a summary to read the full reasoning text the harness supplied and see the tool calls in order. The summary shows how many calls failed. Select a call to inspect its input and output.
 4. Post follow-up messages in the same thread; messages sent while a turn is active queue and run in order.
 
 To stop an active turn, clear the input box and select the square **Stop** button. To cancel a queued turn, select **Cancel turn** on its row and confirm.

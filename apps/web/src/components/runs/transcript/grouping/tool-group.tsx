@@ -27,6 +27,8 @@ const CurrentCall = ({ call }: CurrentCallProps) => {
 
 type ToolGroupProps = Omit<ComponentProps<typeof Collapsible>, "children"> & {
   readonly tools: ReadonlyArray<ToolCall>;
+  /** Names non-tool activity that opens with the calls, even before the first call. */
+  readonly activityLabel?: string | undefined;
   /** The milliseconds from the first call's start to the last result, when known. */
   readonly span?: Option.Option<number>;
   /**
@@ -44,6 +46,7 @@ type ToolGroupProps = Omit<ComponentProps<typeof Collapsible>, "children"> & {
  */
 export const ToolGroup = ({
   tools,
+  activityLabel,
   span = Option.none(),
   current,
   children,
@@ -67,6 +70,8 @@ export const ToolGroup = ({
       >
         <CaretRightIcon aria-hidden="true" className="shrink-0 transition-transform" />
         <span className="min-w-0">
+          {activityLabel}
+          {activityLabel !== undefined && tools.length > 0 && " · "}
           {burstSummary({ tools })}
           {failed > 0 && <span className="text-destructive">, {failed} failed</span>}
           {running > 0 && (
@@ -84,10 +89,12 @@ export const ToolGroup = ({
               </>
             ),
           })}
-          <span className="sr-only">
-            {" "}
-            · {tools.length} {tools.length === 1 ? "tool call" : "tool calls"}
-          </span>
+          {tools.length > 0 && (
+            <span className="sr-only">
+              {" "}
+              · {tools.length} {tools.length === 1 ? "tool call" : "tool calls"}
+            </span>
+          )}
         </span>
       </CollapsibleTrigger>
       {current !== undefined && <CurrentCall call={current} />}

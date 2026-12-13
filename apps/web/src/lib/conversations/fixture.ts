@@ -4,6 +4,7 @@ import { AgentName } from "@usine/core/agent";
 import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import {
   type AgentSessionEvent,
+  ReasoningOutput,
   RoleName,
   RoleSession,
   SessionTokensUpdated,
@@ -237,10 +238,15 @@ export const supervisorCalls = (count: number): ReadonlyArray<Call> =>
  * The events of one turn: `steps` in order, where a string is a text and a call is started and,
  * unless it is running, finished.
  */
-export const stepEvents = (turn: string, first: number, steps: ReadonlyArray<string | Call>) => {
+export const stepEvents = (
+  turn: string,
+  first: number,
+  steps: ReadonlyArray<string | Call | { readonly reasoning: string }>,
+) => {
   const id = TurnId.make(turn);
   const events = steps.flatMap((step, index): ReadonlyArray<AgentSessionEvent> => {
     if (Schema.is(Schema.String)(step)) return [TextOutput.make({ session, text: step })];
+    if ("reasoning" in step) return [ReasoningOutput.make({ session, text: step.reasoning })];
     const callId = `call-${index + 1}`;
     const started = ToolStarted.make({ session, callId, tool: step.tool, input: step.input });
     if (step.outcome === "running") return [started];
@@ -320,7 +326,7 @@ export interface ConversationServer {
   status: typeof ConversationStatusView.Type;
   conversations: Map<string, typeof ConversationView.Type>;
   events: Map<string, ReadonlyArray<TurnEvent>>;
-  /** Answers a post; the default queues it as the server does. */
+  /** Answers a post. The default response is a 404 for an unknown conversation. */
   post: (conversation: string, body: Schema.Json | undefined) => Promise<Response>;
   /** The read marker of `ada`, the signed-in member, per conversation. */
   readonly reads: Map<string, number>;

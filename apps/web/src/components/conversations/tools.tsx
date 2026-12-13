@@ -1,3 +1,5 @@
+import { Markdown } from "~/components/markdown";
+import { reasoningLabel } from "~/lib/conversations/strings";
 import { Tool, ToolContent, ToolHeader } from "~/components/ai-elements/tool";
 import { ToolGroup } from "~/components/runs/transcript/grouping/tool-group";
 import { ToolDetails, toolIcons } from "~/components/runs/transcript/tool/tool";
@@ -51,10 +53,23 @@ export const ConversationToolGroup = ({ group }: ConversationToolGroupProps) => 
   const hold = useHoldPosition(group.key);
   return (
     <MessageScrollerItem messageId={group.key} className="[content-visibility:visible]">
-      <ToolGroup tools={group.calls} current={currentCall(group.calls)} onOpenChange={hold}>
-        {group.calls.map((call) => (
-          <ConversationToolRow key={call.key} call={call} />
-        ))}
+      <ToolGroup
+        tools={group.calls}
+        current={currentCall(group.calls)}
+        activityLabel={group.rows.length > group.calls.length ? reasoningLabel : undefined}
+        onOpenChange={hold}
+      >
+        {group.rows.map((row) =>
+          row._tag === "Tool" ? (
+            <ConversationToolRow key={row.call.key} call={row.call} />
+          ) : (
+            <MessageScrollerItem key={row.key} inset messageId={row.key}>
+              <Markdown className="py-1 pl-5.5 text-sm text-muted-foreground wrap-anywhere">
+                {row.text}
+              </Markdown>
+            </MessageScrollerItem>
+          ),
+        )}
       </ToolGroup>
     </MessageScrollerItem>
   );

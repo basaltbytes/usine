@@ -316,6 +316,42 @@ const stopButton = () => panel().getByRole("button", { name: "Stop", exact: true
 const sendButton = () => panel().getByRole("button", { name: "Send", exact: true });
 const toolRows = () => messages().getByRole("button", { name: /· (?:Completed|Error|Running)$/u });
 
+it("shows only the latest reasoning line as status and keeps earlier reasoning with the calls", async () => {
+  await page.viewport(390, 844);
+  const first = { reasoning: "Checking the board." };
+  runningWithCalls([first]);
+  await mount(`/tokens?conversation=${conversationId}`);
+  const status = messages().getByRole("status");
+  await expect.element(status).toHaveTextContent(first.reasoning);
+  const reasoning = messages().getByRole("button", { name: "Reasoning", exact: true });
+  await expect.element(reasoning).toHaveAttribute("aria-expanded", "false");
+  expect(reasoning.element().getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+
+  const steps = [
+    first,
+    ...supervisorCalls(1),
+    { reasoning: "Found a task.\nChecking the run.\n\n" },
+    { tool: "detail", input: { runId: "run-7431" }, outcome: "running" as const },
+  ];
+  runningWithCalls(steps);
+  await invalidateChanges(queryClient, notice(2));
+  await expect.element(status).toHaveTextContent("Checking the run.");
+  await expect.element(messages().getByText("Running detail")).toBeVisible();
+  expect(messages().getByText(first.reasoning).elements()).toHaveLength(0);
+  expect(messages().getByText("Found a task.", { exact: false }).elements()).toHaveLength(0);
+  const group = messages().getByRole("button", { name: /Reasoning .*2 tool calls$/u });
+  await group.click();
+  await expect.element(messages().getByText(first.reasoning)).toBeVisible();
+  await expect.element(messages().getByText("Found a task.", { exact: false })).toBeVisible();
+  expect(toolRows().elements()).toHaveLength(2);
+
+  server.conversations.set(conversationId, answeredConversation());
+  await invalidateChanges(queryClient, notice(3));
+  await expect.element(messages().getByText("It waits for approval.")).toBeVisible();
+  await expect.element(status).not.toBeInTheDocument();
+  await expect.element(messages().getByText(first.reasoning)).toBeVisible();
+});
+
 it("stops the running turn from the composer's button while the message box is empty", async () => {
   runningWithCalls(supervisorCalls(3));
   let release: () => void = () => undefined;

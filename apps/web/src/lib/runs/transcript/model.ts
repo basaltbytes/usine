@@ -51,6 +51,7 @@ type NoticeOrigin =
       readonly session: AgentSession;
       readonly event: Exclude<
         AgentSessionEvent["_tag"],
+        | "ReasoningOutput"
         | "ToolStarted"
         | "ToolFinished"
         | "ProviderRetrying"

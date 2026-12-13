@@ -57,6 +57,7 @@ export const cancelingTurnLabel = "Canceling…";
 
 export const queuedLabel = "Queued";
 export const queuedBehindLabel = "Queued after the turn before it";
+export const reasoningLabel = "Reasoning";
 export const runningLabel = "Running";
 export const canceledLabel = (by: string) => `Canceled by ${by}`;
 export const failedLabel = "Failed";

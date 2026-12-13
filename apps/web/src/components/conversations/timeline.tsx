@@ -4,7 +4,7 @@ import type { ProjectId } from "@usine/core/project";
 import type { ReactNode } from "react";
 import { Markdown } from "~/components/markdown";
 import { ReferenceScopeContext } from "~/components/references/scope";
-import { StatusBadge } from "~/components/status-badge";
+import { StateMark, StatusBadge } from "~/components/status-badge";
 import { TwoStepButton } from "~/components/two-step-button";
 import { Bubble, BubbleContent } from "~/components/ui/bubble";
 import { Message, MessageContent, MessageFooter, MessageHeader } from "~/components/ui/message";
@@ -97,8 +97,17 @@ const TurnState = ({ entry, cancel, canceling }: TurnStateProps) => {
       );
     case "Running":
       return (
-        <MessageFooter variant="flush">
-          <StatusBadge state="Running" label={runningLabel} />
+        <MessageFooter variant="metadata" role="status">
+          {entry.latestReasoning === undefined ? (
+            <StatusBadge state="Running" label={runningLabel} />
+          ) : (
+            <>
+              <StateMark state="Running" />
+              <TextTooltip text={entry.latestReasoning} repeats>
+                <span className="truncate">{entry.latestReasoning}</span>
+              </TextTooltip>
+            </>
+          )}
         </MessageFooter>
       );
     case "Failed":
