@@ -19,7 +19,7 @@ import { claimRun, holdsForConfiguration } from "../../engine/lifecycle.ts";
 import type { Submission } from "../../engine/submission.ts";
 import type { RevokeScope } from "@usine/core/run/submission";
 import { cycleQueries } from "../../cycle-budget/queries.ts";
-import { decodeEventRoutes, decodeRunIds, submissionFromRow } from "../codec.ts";
+import { decodeEventRoutes, decodeRunIds, encodeDateTime, submissionFromRow } from "../codec.ts";
 import { eventQueries, eventRouteSelection } from "./events.ts";
 
 import { runQueries, unstartedState } from "./runs.ts";
@@ -89,7 +89,11 @@ export const queueQueries = (database: RunDatabaseClient, record?: RecordChange)
   /** A loop keeps the place of its oldest event, even when a newer one replaces its task. */
   const candidates = Effect.fn("RunStoreQueries.candidates")(function* (itemKey?: ItemKey) {
     const rows = yield* database
-      .select({ loop: triggerEvents.loopName, itemKey: triggerEvents.itemKey })
+      .select({
+        loop: triggerEvents.loopName,
+        itemKey: triggerEvents.itemKey,
+        oldest: sql`min(${events.receivedAt})`,
+      })
       .from(triggerEvents)
       .innerJoin(events, eq(events.eventId, triggerEvents.eventId))
       .leftJoin(runs, eq(runs.eventId, triggerEvents.eventId))
@@ -115,8 +119,8 @@ export const queueQueries = (database: RunDatabaseClient, record?: RecordChange)
       .groupBy(triggerEvents.itemKey, triggerEvents.loopName)
       .orderBy(triggerEvents.itemKey, sql`min(${events.receivedAt})`, triggerEvents.loopName)
       .execute();
-    return yield* Schema.decodeEffect(
-      Schema.Array(Schema.Struct({ loop: LoopName, itemKey: ItemKey })),
+    return yield* Schema.decodeUnknownEffect(
+      Schema.Array(Schema.Struct({ loop: LoopName, itemKey: ItemKey, oldest: Schema.String })),
     )(rows);
   });
 
@@ -142,8 +146,12 @@ export const queueQueries = (database: RunDatabaseClient, record?: RecordChange)
     const open = yield* blockingRun(itemKey);
     const access = accessOf(submission);
     if (Option.contains(access.itemMode, "shared")) {
-      for (const candidate of yield* candidates(itemKey)) {
-        if (candidate.loop === loop) break;
+      const waiting = yield* candidates(itemKey);
+      const oldest =
+        waiting.find((candidate) => candidate.loop === loop)?.oldest ??
+        encodeDateTime(submission.event.receivedAt);
+      for (const candidate of waiting) {
+        if (candidate.oldest >= oldest) break;
         const earlier = yield* queueInfo(candidate.loop, itemKey);
         if (
           earlier !== undefined &&
@@ -164,20 +172,24 @@ export const queueQueries = (database: RunDatabaseClient, record?: RecordChange)
     for (const loops of Arr.groupWith(waiting, (a, b) => a.itemKey === b.itemKey)) {
       const key = loops[0].itemKey;
       const open = yield* blockingRun(key);
-      let earlierExclusive = false;
+      let firstExclusive: string | undefined;
       let earlierReader = false;
-      for (const { loop } of loops) {
+      for (const { loop, oldest } of loops) {
         const info = yield* queueInfo(loop, key);
         if (info === undefined) continue;
         const { queued, closedRunId, held } = info;
         const access = accessOf(queued.submission);
         const exclusive = Option.contains(access.itemMode, "exclusive");
-        const decision = claimRun(access, open, earlierExclusive);
+        const decision = claimRun(
+          access,
+          open,
+          firstExclusive !== undefined && firstExclusive < oldest,
+        );
         if (decision._tag === "OpenRun" && !(exclusive && earlierReader)) {
           pending.push({ queued, closedRunId });
           if (!held && Option.contains(access.itemMode, "shared")) earlierReader = true;
         }
-        if (exclusive && !held) earlierExclusive = true;
+        if (exclusive && !held) firstExclusive ??= oldest;
         if (exclusive && !held && decision._tag === "OpenRun") break;
       }
     }

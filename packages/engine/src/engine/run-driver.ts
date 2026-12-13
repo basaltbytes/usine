@@ -394,7 +394,16 @@ export class RunDriver extends Context.Service<
               queues.every(({ queued }) => queued.submission.itemMode === "shared")
             )
               break;
-            queues = (yield* store.queuesOn(key)).filter(
+            const remaining = yield* store.queuesOn(key).pipe(
+              Effect.tapError((error) =>
+                Effect.logError("Could not read the remaining queues; the next reconcile retries", {
+                  itemKey: key,
+                  errorTag: error._tag,
+                }),
+              ),
+              Effect.orElseSucceed(() => []),
+            );
+            queues = remaining.filter(
               ({ queued }) =>
                 !checked.has(queued.submission.loop) &&
                 (!fixesOnly || Option.isSome(queued.submission.ciFailureHead)),

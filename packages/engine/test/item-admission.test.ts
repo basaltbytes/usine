@@ -2,6 +2,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { QuestionFailure } from "@usine/core/attempt/failure";
 import { CiHandedOff } from "@usine/core/ci";
+import { Event } from "@usine/core/event";
 import { LoopName, type ItemMode } from "@usine/core/loop";
 import { CommitSha } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
@@ -84,6 +85,27 @@ it.effect("only the same loop supersedes its pending run", () =>
       const canceled = yield* store.snapshot(first);
       assert(canceled.run.state._tag === "Canceled");
       assert.strictEqual(canceled.run.state.reason._tag, "Superseded");
+    }),
+  ),
+);
+
+it.effect("a writer received at the same time as a reader has no earlier place", () =>
+  withRunStore(
+    Effect.gen(function* () {
+      const store = yield* RunStore;
+      yield* store.recordAndClaim(event(1, "first", "shared"), RunId.make("first"));
+      const writer = event(2, "a-writer");
+      const queued = yield* store.recordAndClaim(writer, RunId.make("writer"));
+      assert.strictEqual(queued.result._tag, "Queued");
+      const reader = event(3, "b-reader", "shared");
+      const admitted = yield* store.recordAndClaim(
+        Submission.make({
+          ...reader,
+          event: Event.make({ ...reader.event, receivedAt: writer.event.receivedAt }),
+        }),
+        RunId.make("reader"),
+      );
+      assert.strictEqual(admitted.result._tag, "Claimed");
     }),
   ),
 );

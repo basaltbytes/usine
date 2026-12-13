@@ -134,8 +134,8 @@ export const claimOperations = Effect.gen(function* () {
   });
 
   /**
-   * Returns `recorded` with the settings of `sighted` if its Agent changed since the Event was
-   * recorded, as for an Event that a configuration hold kept unclaimed, and saves them.
+   * Refreshes the item mode on a new sighting. If the Agent changed, also save its other
+   * settings so a configuration hold can clear.
    */
   const withSightedAgent = Effect.fn("RunStore.withSightedAgent")(function* (
     tx: RunQueries,

@@ -369,6 +369,8 @@ describe("Run driver migration", () => {
         Effect.gen(function* () {
           yield* seedPendingRun(runId);
           const sql = yield* SqlClient.SqlClient;
+          // Item streams already recorded their cycle limit before item modes existed.
+          yield* sql`UPDATE usine_trigger_events SET cycle_limit = 3 WHERE event_id = ${lifecycleSubmission.event.id}`;
           // The tables that Effect's SingleRunner created next to usine's, and a pending command.
           yield* sql`CREATE TABLE cluster_migrations (migration_id integer PRIMARY KEY)`;
           yield* sql`CREATE TABLE cluster_messages (id text PRIMARY KEY)`;
