@@ -1,7 +1,8 @@
 import { WorkflowRerun } from "@usine/core/ci";
 import { Schema } from "effect";
 import { HttpApiEndpoint, OpenApi } from "effect/http-api";
-import { actionErrors } from "./errors.ts";
+import { UpgradeView } from "../upgrade.ts";
+import { actionErrors, upgradeErrors } from "./errors.ts";
 import { attemptPayload, runParams } from "./requests.ts";
 
 export const acknowledged = Schema.Struct({ ok: Schema.Literal(true) }).annotate({
@@ -32,3 +33,13 @@ export const ciActions = [
       "For a run whose CI wait ended because CI on its head didn't finish, checks that CI on the same head has passed with every workflow run concluded, applies the wait's completion labels, and resolves the supplied failed attempt.",
     ),
 ] as const;
+
+export const checkUpgrade = HttpApiEndpoint.post("checkUpgrade", "/api/upgrade/check", {
+  error: upgradeErrors,
+  success: UpgradeView,
+})
+  .annotate(OpenApi.Summary, "Check for an upgrade")
+  .annotate(
+    OpenApi.Description,
+    "Checks the configured channel and returns the updated upgrade status without requesting installation. Skips the registry lookup when upgrades are off or unsupported. If verification fails, the server keeps the last verified release.",
+  );

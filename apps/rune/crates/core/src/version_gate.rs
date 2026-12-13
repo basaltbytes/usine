@@ -1,4 +1,6 @@
-//! Pre-flight API version handshake evaluation (#1633 / #1634).
+//! Pre-flight API version handshake evaluation and release channel metadata (#1633 / #1634 / #1712).
+
+use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
@@ -7,8 +9,118 @@ use crate::api::types::ApiVersions;
 /// Compile-time usine release version resolved by `build.rs`.
 pub const CLIENT_VERSION: &str = env!("USINE_CLIENT_VERSION");
 
+/// Compile-time desktop build channel resolved by `build.rs` (`"stable"`, `"next"`, or `"dev"`).
+pub const BUILD_CHANNEL: &str = env!("USINE_BUILD_CHANNEL");
+
+/// Compile-time Apple Developer signing Team ID stamped by `build.rs`, or empty for unsigned builds.
+pub const SIGNING_TEAM_ID: &str = env!("USINE_SIGNING_TEAM");
+
+/// Compile-time Linux Ed25519 signing public key hex stamped by `build.rs`, or empty for unsigned builds.
+pub const LINUX_SIGNING_KEY_HEX: &str = env!("USINE_LINUX_SIGNING_KEY");
+
+/// Compile-time Windows Authenticode publisher stamped by `build.rs`, or empty for unsigned builds.
+pub const WINDOWS_PUBLISHER: &str = env!("USINE_WINDOWS_PUBLISHER");
+
 /// Request and response header naming the API version contract (`packages/api/src/versions.ts`).
 pub const API_VERSION_HEADER: &str = "x-usine-api-version";
+
+/// Desktop release update channel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum UpdateChannel {
+    Stable,
+    Next,
+}
+
+impl UpdateChannel {
+    /// Returns the canonical lowercase channel identifier (`"stable"` or `"next"`).
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Stable => "stable",
+            Self::Next => "next",
+        }
+    }
+
+    /// Returns the human-readable channel label (`"Stable"` or `"Next"`).
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Stable => "Stable",
+            Self::Next => "Next",
+        }
+    }
+
+    /// Parses a channel identifier case-insensitively (`"stable"` or `"next"`).
+    pub fn parse(raw: &str) -> Option<Self> {
+        let trimmed = raw.trim();
+        if trimmed.eq_ignore_ascii_case("stable") {
+            Some(Self::Stable)
+        } else if trimmed.eq_ignore_ascii_case("next") {
+            Some(Self::Next)
+        } else {
+            None
+        }
+    }
+
+    /// Returns the opposite update channel.
+    pub const fn other(self) -> Self {
+        match self {
+            Self::Stable => Self::Next,
+            Self::Next => Self::Stable,
+        }
+    }
+
+    /// Returns the npm dist-tag for `@usine/server` matching this channel (`"latest"` or `"next"`).
+    pub const fn npm_dist_tag(self) -> &'static str {
+        match self {
+            Self::Stable => "latest",
+            Self::Next => "next",
+        }
+    }
+}
+
+impl fmt::Display for UpdateChannel {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// Returns whether a semver release string belongs to the Next pre-release channel.
+pub fn is_next_version(version: &str) -> bool {
+    version.contains("-next.")
+}
+
+/// Returns the default update channel inferred from compile-time build metadata.
+pub fn default_update_channel() -> UpdateChannel {
+    default_update_channel_for(BUILD_CHANNEL, CLIENT_VERSION)
+}
+
+fn default_update_channel_for(build_channel: &str, client_version: &str) -> UpdateChannel {
+    if build_channel == "next" || is_next_version(client_version) {
+        UpdateChannel::Next
+    } else {
+        UpdateChannel::Stable
+    }
+}
+
+/// Actionable guidance when a version mismatch crosses the Stable and Next release channels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ChannelMismatchHint {
+    pub current_channel: UpdateChannel,
+    pub suggested_channel: UpdateChannel,
+}
+
+impl ChannelMismatchHint {
+    /// Returns concise guidance explaining which update channel matches the connected instance.
+    pub fn message(&self) -> String {
+        format!(
+            "This instance runs a {} build while this app is on {}. \
+             Switch to the {} update channel to install the matching desktop release.",
+            self.suggested_channel.label(),
+            self.current_channel.label(),
+            self.suggested_channel.label(),
+        )
+    }
+}
 
 /// Result of evaluating a server's `GET /api/versions` response against this desktop client.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -108,6 +220,28 @@ impl VersionGateState {
                  to connect."
             )),
             Self::Checking | Self::Compatible | Self::OneMajorBehind { .. } => None,
+        }
+    }
+
+    /// Returns a channel-switch hint when a pre-v1 version mismatch crosses the Stable/Next boundary.
+    pub fn channel_mismatch_hint(
+        &self,
+        active_channel: UpdateChannel,
+    ) -> Option<ChannelMismatchHint> {
+        let Self::Mismatched { server, .. } = self else {
+            return None;
+        };
+        let server_is_next = is_next_version(server);
+        match (server_is_next, active_channel) {
+            (true, UpdateChannel::Stable) => Some(ChannelMismatchHint {
+                current_channel: UpdateChannel::Stable,
+                suggested_channel: UpdateChannel::Next,
+            }),
+            (false, UpdateChannel::Next) => Some(ChannelMismatchHint {
+                current_channel: UpdateChannel::Next,
+                suggested_channel: UpdateChannel::Stable,
+            }),
+            _ => None,
         }
     }
 }
@@ -349,5 +483,155 @@ mod tests {
     fn client_version_constant_is_non_empty() {
         assert!(!CLIENT_VERSION.trim().is_empty());
         assert_eq!(API_VERSION_HEADER, "x-usine-api-version");
+        assert!(matches!(BUILD_CHANNEL, "stable" | "next" | "dev"));
+        // Signing identifiers compile cleanly even when empty in local dev builds.
+        let _signing = (SIGNING_TEAM_ID, LINUX_SIGNING_KEY_HEX, WINDOWS_PUBLISHER);
+    }
+
+    #[test]
+    fn update_channel_methods_parse_and_serde_round_trip() {
+        assert_eq!(UpdateChannel::Stable.as_str(), "stable");
+        assert_eq!(UpdateChannel::Next.as_str(), "next");
+        assert_eq!(UpdateChannel::Stable.label(), "Stable");
+        assert_eq!(UpdateChannel::Next.label(), "Next");
+        assert_eq!(UpdateChannel::Stable.other(), UpdateChannel::Next);
+        assert_eq!(UpdateChannel::Next.other(), UpdateChannel::Stable);
+        assert_eq!(UpdateChannel::Stable.npm_dist_tag(), "latest");
+        assert_eq!(UpdateChannel::Next.npm_dist_tag(), "next");
+        assert_eq!(UpdateChannel::Stable.to_string(), "stable");
+        assert_eq!(UpdateChannel::Next.to_string(), "next");
+
+        assert_eq!(UpdateChannel::parse("stable"), Some(UpdateChannel::Stable));
+        assert_eq!(
+            UpdateChannel::parse("  STABLE "),
+            Some(UpdateChannel::Stable)
+        );
+        assert_eq!(UpdateChannel::parse("next"), Some(UpdateChannel::Next));
+        assert_eq!(UpdateChannel::parse("NeXt"), Some(UpdateChannel::Next));
+        assert_eq!(UpdateChannel::parse("dev"), None);
+        assert_eq!(UpdateChannel::parse(""), None);
+
+        let stable_json = serde_json::to_string(&UpdateChannel::Stable).unwrap_or_default();
+        assert_eq!(stable_json, "\"stable\"");
+        let parsed_stable: Option<UpdateChannel> = serde_json::from_str(&stable_json).ok();
+        assert_eq!(parsed_stable, Some(UpdateChannel::Stable));
+
+        let next_json = serde_json::to_string(&UpdateChannel::Next).unwrap_or_default();
+        assert_eq!(next_json, "\"next\"");
+        let parsed_next: Option<UpdateChannel> = serde_json::from_str(&next_json).ok();
+        assert_eq!(parsed_next, Some(UpdateChannel::Next));
+    }
+
+    #[test]
+    fn next_version_and_default_channel_detection() {
+        assert!(is_next_version("0.15.0-next.1"));
+        assert!(is_next_version("1.0.0-next.0+abc123"));
+        assert!(!is_next_version("0.15.0"));
+        assert!(!is_next_version("0.15.0-rc.1"));
+        assert!(!is_next_version("next"));
+
+        assert_eq!(
+            default_update_channel_for("next", "0.14.0"),
+            UpdateChannel::Next
+        );
+        assert_eq!(
+            default_update_channel_for("dev", "0.15.0-next.4"),
+            UpdateChannel::Next
+        );
+        assert_eq!(
+            default_update_channel_for("stable", "0.14.0"),
+            UpdateChannel::Stable
+        );
+        assert_eq!(
+            default_update_channel_for("dev", "0.14.0"),
+            UpdateChannel::Stable
+        );
+        assert_eq!(
+            default_update_channel(),
+            default_update_channel_for(BUILD_CHANNEL, CLIENT_VERSION)
+        );
+    }
+
+    #[test]
+    fn channel_mismatch_hint_detects_cross_channel_pre_v1_mismatches() {
+        let stable_client_next_server = evaluate_versions(
+            &pre_v1("0.15.0-next.2"),
+            "0.14.0",
+            None,
+            None,
+            false,
+        );
+        let hint = stable_client_next_server.channel_mismatch_hint(UpdateChannel::Stable);
+        assert_eq!(
+            hint,
+            Some(ChannelMismatchHint {
+                current_channel: UpdateChannel::Stable,
+                suggested_channel: UpdateChannel::Next,
+            })
+        );
+        assert_eq!(
+            hint.map(|h| h.message()).as_deref(),
+            Some(
+                "This instance runs a Next build while this app is on Stable. \
+                 Switch to the Next update channel to install the matching desktop release."
+            )
+        );
+        assert_eq!(
+            stable_client_next_server.channel_mismatch_hint(UpdateChannel::Next),
+            None
+        );
+
+        let next_client_stable_server = evaluate_versions(
+            &pre_v1("0.14.0"),
+            "0.15.0-next.2",
+            None,
+            None,
+            false,
+        );
+        let hint = next_client_stable_server.channel_mismatch_hint(UpdateChannel::Next);
+        assert_eq!(
+            hint,
+            Some(ChannelMismatchHint {
+                current_channel: UpdateChannel::Next,
+                suggested_channel: UpdateChannel::Stable,
+            })
+        );
+        assert_eq!(
+            hint.map(|h| h.message()).as_deref(),
+            Some(
+                "This instance runs a Stable build while this app is on Next. \
+                 Switch to the Stable update channel to install the matching desktop release."
+            )
+        );
+        assert_eq!(
+            next_client_stable_server.channel_mismatch_hint(UpdateChannel::Stable),
+            None
+        );
+
+        // Same-channel mismatches and non-Mismatched states produce no channel-switch hint.
+        let same_channel = evaluate_versions(&pre_v1("0.15.0"), "0.14.0", None, None, false);
+        assert_eq!(
+            same_channel.channel_mismatch_hint(UpdateChannel::Stable),
+            None
+        );
+        assert_eq!(
+            VersionGateState::Compatible.channel_mismatch_hint(UpdateChannel::Stable),
+            None
+        );
+        assert_eq!(
+            VersionGateState::Checking.channel_mismatch_hint(UpdateChannel::Next),
+            None
+        );
+        let post_v1_old = evaluate_versions(
+            &post_v1("2.0.0-next.1", 2, 0, None),
+            "1.0.0",
+            Some(1),
+            Some(0),
+            false,
+        );
+        assert_eq!(
+            post_v1_old.channel_mismatch_hint(UpdateChannel::Stable),
+            None
+        );
     }
 }

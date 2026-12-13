@@ -104,6 +104,7 @@ export const operatorPermissions = {
 /** Minimum route permissions; the conversation's scope is checked when it is read. */
 export const conversationPermissions = {
   conversationStatus: "read",
+  unreadConversations: "read",
   conversations: "read",
   startConversation: "operate",
   conversation: "read",

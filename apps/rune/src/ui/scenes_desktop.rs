@@ -6,7 +6,8 @@ use std::path::PathBuf;
 use usine_rune_core::commands::{BrowserAuthState, ServerPhase, ServerSnapshot, TokenView};
 use usine_rune_core::config::{ConnectionKind, SavedConnection};
 use usine_rune_core::keychain::KeychainStatus;
-use usine_rune_core::version_gate::VersionGateState;
+use usine_rune_core::updater::{InstallSource, UpdaterSnapshot, UpdaterStatus};
+use usine_rune_core::version_gate::{UpdateChannel, VersionGateState};
 
 use crate::state::{AppState, Route};
 use crate::ui::scenes::seed_ready_base;
@@ -112,5 +113,50 @@ pub(crate) fn scene_version_mismatch(state: &mut AppState) {
     state.version_gate = VersionGateState::Mismatched {
         server: "0.11.0".to_owned(),
         client: "0.10.0".to_owned(),
+    };
+}
+
+pub(crate) fn scene_desktop_updates(state: &mut AppState) {
+    seed_ready_base(state);
+    state.deterministic_now_ms = Some(SCENE_NOW_MS);
+    state.route = Route::Overview;
+    state.updater = UpdaterSnapshot {
+        current_version: "0.10.0".to_owned(),
+        build_channel: "stable".to_owned(),
+        active_channel: UpdateChannel::Stable,
+        install_source: InstallSource::DirectAutoUpdate,
+        status: UpdaterStatus::ReadyToRestart {
+            version: "0.11.0".to_owned(),
+            notes_url: Some(
+                "https://github.com/basaltbytes/usine/releases/tag/v0.11.0".to_owned(),
+            ),
+            is_channel_switch: false,
+        },
+        last_checked_at: Some("2026-12-10T17:55:00Z".to_owned()),
+        pending_channel_switch: None,
+    };
+    state.updates_modal_open = true;
+}
+
+pub(crate) fn scene_version_mismatch_channel(state: &mut AppState) {
+    state.mark_scene_fixture();
+    state.deterministic_now_ms = Some(SCENE_NOW_MS);
+    state.server =
+        remote_server_snapshot(ServerPhase::Idle, Some("0.10.1-next.42.g1a2b3c4.1.1"));
+    state.overview = None;
+    state.connections = demo_saved_connections();
+    state.active_connection_id = Some(REMOTE_CONN_ID.to_owned());
+    state.version_gate = VersionGateState::Mismatched {
+        server: "0.10.1-next.42.g1a2b3c4.1.1".to_owned(),
+        client: "0.10.0".to_owned(),
+    };
+    state.updater = UpdaterSnapshot {
+        current_version: "0.10.0".to_owned(),
+        build_channel: "stable".to_owned(),
+        active_channel: UpdateChannel::Stable,
+        install_source: InstallSource::DirectAutoUpdate,
+        status: UpdaterStatus::Idle,
+        last_checked_at: None,
+        pending_channel_switch: None,
     };
 }

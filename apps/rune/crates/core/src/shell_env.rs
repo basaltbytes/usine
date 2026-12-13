@@ -12,7 +12,8 @@ use thiserror::Error;
 use tokio::process::Command;
 use tracing::{debug, info, warn};
 
-use crate::config::atomic_write;
+use crate::config::{atomic_write, bundled_resource_dir_candidates};
+use crate::version_gate::CLIENT_VERSION;
 
 /// Environment variable allowing operators to point explicitly to a `node` binary.
 pub const NODE_BIN_ENV: &str = "USINE_NODE_BIN";
@@ -57,8 +58,23 @@ pub enum EnvError {
     MissingMarkers,
     #[error("configured USINE_NODE_BIN is not an executable file: {}", path.display())]
     ExplicitNodeInvalid { path: PathBuf },
-    #[error("unable to locate an executable `node` binary on PATH ({searched_path})")]
+    #[error("{}", format_node_not_found(searched_path))]
     NodeNotFound { searched_path: String },
+}
+
+fn format_node_not_found(searched_path: &str) -> String {
+    let base = format!(
+        "Unable to locate an executable `node` runtime for local @usine/server (v{ver}). \
+         Install Node.js (and `npm install -g @usine/server@{ver}` if needed), \
+         set {NODE_BIN_ENV} or pass `--server-entry <path>`, or connect to a remote usine \
+         instance (remote instances do not require a local server).",
+        ver = CLIENT_VERSION,
+    );
+    if searched_path.is_empty() {
+        base
+    } else {
+        format!("{base} Searched PATH: {searched_path}")
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -385,14 +401,41 @@ fn fallback_bin_dirs(home_dir: Option<&Path>) -> Vec<PathBuf> {
     dirs
 }
 
-/// Locates an executable `node` binary using `USINE_NODE_BIN` first, then the merged `PATH`.
+/// Locates an executable `node` binary using `USINE_NODE_BIN`, bundled app resources, then `PATH`.
 pub fn resolve_node_binary(env: &HashMap<String, String>) -> Result<PathBuf, EnvError> {
+    let exe = std::env::current_exe()
+        .ok()
+        .map(|path| fs::canonicalize(&path).unwrap_or(path));
+    resolve_node_binary_with_exe(env, exe.as_deref())
+}
+
+/// Locates an executable `node` binary using an explicit executable path for bundled-resource lookup.
+pub fn resolve_node_binary_with_exe(
+    env: &HashMap<String, String>,
+    exe_path: Option<&Path>,
+) -> Result<PathBuf, EnvError> {
     if let Some(explicit) = env.get(NODE_BIN_ENV).filter(|v| !v.trim().is_empty()) {
         let path = PathBuf::from(explicit);
         if is_executable_file(&path) {
+            debug!(node = %path.display(), source = "env_override", "Resolved Node.js binary");
             return Ok(path);
         }
         return Err(EnvError::ExplicitNodeInvalid { path });
+    }
+
+    if let Some(exe) = exe_path {
+        let rel_node = if cfg!(windows) {
+            Path::new("node/node.exe")
+        } else {
+            Path::new("node/bin/node")
+        };
+        for resources_dir in bundled_resource_dir_candidates(exe) {
+            let candidate = resources_dir.join(rel_node);
+            if is_executable_file(&candidate) {
+                info!(node = %candidate.display(), source = "bundled_resources", "Resolved bundled Node.js binary");
+                return Ok(candidate);
+            }
+        }
     }
 
     let path_var = env.get("PATH").map(String::as_str).unwrap_or("");
@@ -400,17 +443,18 @@ pub fn resolve_node_binary(env: &HashMap<String, String>) -> Result<PathBuf, Env
     for dir in std::env::split_paths(path_var) {
         let candidate = dir.join(bin_name);
         if is_executable_file(&candidate) {
-            debug!(node = %candidate.display(), "Resolved Node.js binary");
+            debug!(node = %candidate.display(), source = "path", "Resolved Node.js binary");
             return Ok(candidate);
         }
     }
 
+    warn!(searched_path = %path_var, "Unable to locate executable Node.js binary");
     Err(EnvError::NodeNotFound {
         searched_path: path_var.to_owned(),
     })
 }
 
-fn is_executable_file(path: &Path) -> bool {
+pub(crate) fn is_executable_file(path: &Path) -> bool {
     let Ok(meta) = fs::metadata(path) else {
         return false;
     };
@@ -523,22 +567,100 @@ mod tests {
         assert_eq!(unique.len(), parts.len());
     }
 
-    #[test]
-    fn resolve_node_binary_finds_executable_on_path() {
-        let tmp = TempDir::new().expect("temp dir");
-        let node_path = tmp.path().join("node");
-        fs::write(&node_path, "#!/bin/sh\necho v22.0.0\n").expect("write mock node");
+    fn write_mock_executable(path: &Path, body: &str) {
+        fs::create_dir_all(path.parent().expect("parent")).expect("mkdir");
+        fs::write(path, body).expect("write mock executable");
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            let mut perms = fs::metadata(&node_path).expect("meta").permissions();
+            let mut perms = fs::metadata(path).expect("meta").permissions();
             perms.set_mode(0o755);
-            fs::set_permissions(&node_path, perms).expect("chmod");
+            fs::set_permissions(path, perms).expect("chmod");
         }
+    }
+
+    #[test]
+    fn resolve_node_binary_finds_executable_on_path() {
+        let tmp = TempDir::new().expect("temp dir");
+        let bin_name = if cfg!(windows) { "node.exe" } else { "node" };
+        let node_path = tmp.path().join(bin_name);
+        write_mock_executable(&node_path, "#!/bin/sh\necho v22.0.0\n");
 
         let mut env = HashMap::new();
         env.insert("PATH".to_owned(), tmp.path().to_string_lossy().into_owned());
         let resolved = resolve_node_binary(&env).expect("resolve node");
         assert_eq!(resolved, node_path);
+    }
+
+    #[test]
+    fn resolve_node_binary_prioritizes_env_then_bundled_then_path() {
+        let tmp = TempDir::new().expect("temp dir");
+        let bin_name = if cfg!(windows) { "node.exe" } else { "node" };
+        let rel_bundled = if cfg!(windows) {
+            "node/node.exe"
+        } else {
+            "node/bin/node"
+        };
+
+        let explicit_node = tmp.path().join("explicit").join(bin_name);
+        let mac_exe = tmp.path().join("Usine.app/Contents/MacOS/usine-rune");
+        let mac_bundled_node = tmp
+            .path()
+            .join("Usine.app/Contents/Resources")
+            .join(rel_bundled);
+        let sibling_exe = tmp.path().join("pkg/usine-rune");
+        let sibling_bundled_node = tmp.path().join("pkg/resources").join(rel_bundled);
+        let path_dir = tmp.path().join("path-bin");
+        let path_node = path_dir.join(bin_name);
+
+        for file in [
+            &explicit_node,
+            &mac_bundled_node,
+            &sibling_bundled_node,
+            &path_node,
+        ] {
+            write_mock_executable(file, "#!/bin/sh\necho v22.0.0\n");
+        }
+
+        // 1. Explicit USINE_NODE_BIN beats bundled and PATH.
+        let mut env = HashMap::new();
+        env.insert(
+            NODE_BIN_ENV.to_owned(),
+            explicit_node.to_string_lossy().into_owned(),
+        );
+        env.insert("PATH".to_owned(), path_dir.to_string_lossy().into_owned());
+        assert_eq!(
+            resolve_node_binary_with_exe(&env, Some(&mac_exe)).expect("explicit node"),
+            explicit_node
+        );
+
+        // 2. macOS Contents/Resources bundled Node beats PATH.
+        env.remove(NODE_BIN_ENV);
+        assert_eq!(
+            resolve_node_binary_with_exe(&env, Some(&mac_exe)).expect("mac bundled node"),
+            mac_bundled_node
+        );
+
+        // 3. Sibling resources bundled Node beats PATH.
+        assert_eq!(
+            resolve_node_binary_with_exe(&env, Some(&sibling_exe)).expect("sibling bundled node"),
+            sibling_bundled_node
+        );
+
+        // 4. Falls back to PATH when bundled Node is absent.
+        fs::remove_file(&sibling_bundled_node).expect("rm sibling bundled node");
+        assert_eq!(
+            resolve_node_binary_with_exe(&env, Some(&sibling_exe)).expect("path node"),
+            path_node
+        );
+
+        // 5. Missing Node emits actionable install guidance.
+        let empty_env = HashMap::new();
+        let err = resolve_node_binary_with_exe(&empty_env, Some(&sibling_exe))
+            .expect_err("missing node");
+        let msg = err.to_string();
+        assert!(msg.contains(&format!("npm install -g @usine/server@{CLIENT_VERSION}")));
+        assert!(msg.contains("--server-entry"));
+        assert!(msg.contains("remote"));
     }
 }

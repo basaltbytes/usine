@@ -18,6 +18,7 @@ import {
   ConfigurationEntityId,
   ConfigurationEntityKey,
   ConfigurationStore,
+  revertConfiguration,
 } from "../../src/configuration/store.ts";
 import {
   ConfigurationFolder,
@@ -106,6 +107,40 @@ for (const [name, layer] of adapters)
           ),
         ),
       ),
+    );
+
+    it.effect("records and reverts a multiline supervisor persona in settings history", () =>
+      Effect.gen(function* () {
+        const store = yield* ConfigurationStore;
+        const initial = yield* initialize;
+        const original = yield* fixture;
+        const settings = configurationEntities(original).find(({ key }) => key.kind === "settings");
+        assert(settings !== undefined);
+        const value = yield* decodeObject(settings.value);
+        const previous = yield* decodeObject(value.settings);
+        const instructions = "# Reviews\nAsk the owner before merging.";
+        const edited = ConfigurationEntity.make({
+          key: settings.key,
+          value: { ...value, settings: { ...previous, supervisor_persona: instructions } },
+        });
+        const revision = yield* store.commit({
+          expected: initial.number,
+          changes: configurationDiff([settings], [edited]),
+          ...metadata,
+        });
+        const current = yield* store.read;
+        const persona = ({ instance }: Configuration) =>
+          Option.flatMap(instance, ({ config }) => config.settings.supervisorPersona);
+        expect(persona(current)).toEqual(Option.some(instructions));
+        const history = yield* store.list(Option.some(settings.key));
+        expect(history.map(({ number }) => number)).toEqual([initial.number, revision.number]);
+        const saved = history.at(-1);
+        assert(saved !== undefined);
+        const changes = yield* revertConfiguration(parser, saved, history, current);
+        yield* store.commit({ expected: current.number, changes, ...metadata });
+        const reverted = yield* store.read;
+        expect(persona(reverted)).toEqual(Option.none());
+      }).pipe(Effect.provide(layer)),
     );
 
     it.effect("preserves worker order through imports, value changes, and revision replay", () =>

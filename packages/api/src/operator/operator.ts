@@ -1,4 +1,4 @@
-import { acknowledged, ciActions } from "./actions.ts";
+import { acknowledged, checkUpgrade, ciActions } from "./actions.ts";
 import { StaleOn, staleOn, staleOnAndDaily } from "../changes.ts";
 import { ConfigurationRevisionNumber, ConfigurationEntityId } from "@usine/core/configuration";
 import { RunAgainResult } from "@usine/core/run/again";
@@ -167,6 +167,16 @@ const conversationGroup = HttpApiGroup.make("conversation")
       .annotate(
         OpenApi.Description,
         "Returns `ready`, or `setup-required` with the reason, such as a harness that isn't signed in or a host without a container runtime. `placement` says where the supervisor runs: `host`, on the orchestrator host as local attempts run, or `container`, in the read-only supervisor sandbox. `tools` says which of the harness's own tools its turns keep: `all` on `host`, `read` in the `container`. `refusal` says why the caller can't post there, such as a member who isn't an instance admin on `host`, or is null.",
+      ),
+    HttpApiEndpoint.get("unreadConversations", "/api/conversations/unread", {
+      error: conversationErrors,
+      success: Schema.Struct({ count: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)) }),
+    })
+      .annotate(StaleOn, staleOn({ kind: "conversation" }))
+      .annotate(OpenApi.Summary, "Count unread conversations")
+      .annotate(
+        OpenApi.Description,
+        "Returns the number of readable conversations with unread activity for the calling member. A credential without a member gets zero.",
       ),
     HttpApiEndpoint.get("conversations", "/api/conversations", {
       error: conversationErrors,
@@ -359,15 +369,7 @@ export const OperatorApi = operatorApi.add(
           OpenApi.Description,
           "Returns the running release, available release, and upgrade progress.",
         ),
-      HttpApiEndpoint.post("checkUpgrade", "/api/upgrade/check", {
-        error: upgradeErrors,
-        success: UpgradeView,
-      })
-        .annotate(OpenApi.Summary, "Check for an upgrade")
-        .annotate(
-          OpenApi.Description,
-          "Checks the configured channel and returns the updated upgrade status without requesting installation. Skips the registry lookup when upgrades are off or unsupported. If verification fails, the server keeps the last verified release.",
-        ),
+      checkUpgrade,
       HttpApiEndpoint.delete("cancelUpgrade", "/api/upgrade", {
         error: upgradeErrors,
         success: acknowledged,

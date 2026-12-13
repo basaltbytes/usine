@@ -18,7 +18,8 @@ use usine_rune_core::commands::{AppCommand, BackendEvent, EventSink};
 use usine_rune_core::config::{
     DesktopPaths, LaunchOptions, PersistedConfig, display_origin_host, resolve_instance_dir,
 };
-use usine_rune_core::runtime::{RuntimeHandle, run_smoke_test, start_runtime};
+use usine_rune_core::runtime::{RuntimeHandle, run_smoke_test, start_runtime_with_headless};
+use usine_rune_core::updater::{APPLY_UPDATE_FLAG, platform::run_apply_update_cli};
 
 /// Holds the active background Tokio runtime so `App::on_quit_cleanup` (a plain `fn` pointer)
 /// and post-`run()` teardown both shut down `@usine/server` cleanly without orphaning it.
@@ -254,6 +255,23 @@ fn main() -> ExitCode {
         };
     }
 
+    // Handle detached `--apply-update` helper invocations before single-instance locking, GPU
+    // prewarm, or `LaunchOptions::parse_args`.
+    if raw_args.iter().any(|arg| arg == APPLY_UPDATE_FLAG) {
+        return match run_apply_update_cli(&raw_args) {
+            Some(Ok(())) => {
+                info!("Applied staged desktop update successfully");
+                ExitCode::SUCCESS
+            }
+            Some(Err(err)) => {
+                error!(error = %err, "Failed to apply staged desktop update");
+                eprintln!("apply update failed: {err}");
+                ExitCode::FAILURE
+            }
+            None => ExitCode::FAILURE,
+        };
+    }
+
     let gui_launch = is_gui_launch(&raw_args);
     if gui_launch {
         rune::url_schemes([DESKTOP_URL_SCHEME]);
@@ -346,7 +364,7 @@ fn main() -> ExitCode {
             let sink = Arc::new(RuneEventSink {
                 handle: app_handle.clone(),
             });
-            let runtime = start_runtime(launch_options.clone(), sink);
+            let runtime = start_runtime_with_headless(launch_options.clone(), sink, !gui_launch);
             let cmd_tx = runtime.sender();
             if gui_launch {
                 register_desktop_url_scheme(&app_handle, cmd_tx.clone());

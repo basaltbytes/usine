@@ -87,13 +87,17 @@ it.live(
                 "max-age=31536000",
                 path,
               );
-              assert.include(
-                response.headers.get("content-security-policy") ?? "",
-                path === "/" || path === "/assets/app.css"
-                  ? "script-src 'self'"
-                  : "default-src 'none'",
-                path,
-              );
+              const policy = response.headers.get("content-security-policy") ?? "";
+              if (path === "/" || path === "/assets/app.css") {
+                assert.include(policy, "script-src 'self'", path);
+                assert.deepStrictEqual(
+                  policy.split("; ").filter((directive) => directive.startsWith("img-src ")),
+                  ["img-src 'self' data: https://github.com https://avatars.githubusercontent.com"],
+                  path,
+                );
+              } else {
+                assert.include(policy, "default-src 'none'", path);
+              }
               assert.isNull(response.headers.get("access-control-allow-origin"));
             }
             for (const origin of [services.authentication.origin, "https://client.example"]) {

@@ -10,11 +10,11 @@ use crate::api::client::UsineClient;
 use crate::api::sse::wait_for_initial_change_notice;
 use crate::bootstrap::ensure_essential_instance;
 use crate::config::{
-    DesktopPaths, LaunchOptions, PersistedConfig, discover_server_entry, pick_loopback_port,
-    resolve_instance_dir,
+    DesktopPaths, LaunchOptions, PersistedConfig, discover_server_entry_with_env,
+    pick_loopback_port, resolve_instance_dir,
 };
 use crate::server::{ManagedServer, ServerLaunchSpec};
-use crate::shell_env::{load_runtime_env, resolve_node_binary};
+use crate::shell_env::load_runtime_env;
 use crate::version_gate::CLIENT_VERSION;
 
 const SSE_INITIAL_TIMEOUT: Duration = Duration::from_secs(5);
@@ -113,22 +113,20 @@ async fn run_smoke_test_async(options: LaunchOptions) -> Result<SmokeTestSummary
     let _bootstrap = ensure_essential_instance(&instance_dir)
         .map_err(|err| format!("bootstrap failed: {err}"))?;
 
-    let server_entry = discover_server_entry(options.server_entry.as_deref())
-        .map_err(|err| format!("server discovery failed: {err}"))?;
     let env = load_runtime_env(&paths.env_cache_file).await;
-    let node_bin =
-        resolve_node_binary(&env).map_err(|err| format!("node lookup failed: {err}"))?;
+    let server_entry = discover_server_entry_with_env(options.server_entry.as_deref(), &env)
+        .map_err(|err| format!("server discovery failed: {err}"))?;
     let port = pick_loopback_port(options.preferred_port)
         .map_err(|err| format!("port allocation failed: {err}"))?;
 
-    let spec = ServerLaunchSpec::for_usine_server(
-        node_bin,
+    let spec = ServerLaunchSpec::for_server_entry(
         server_entry,
         instance_dir.clone(),
         port,
         env,
         paths.server_log_file.clone(),
     )
+    .map_err(|err| format!("node lookup failed: {err}"))?
     .with_allow_volatile_instance();
 
     info!(

@@ -61,7 +61,50 @@ pub fn version_gate_view(state: &AppState, theme: &UsineTheme, overlays: &mut Ve
 
     let is_remote = is_remote_connection(state);
     let heading = if is_remote { "Remote instance" } else { "Instance folder" };
-    let switch_btn = open_connections_button("version-gate-switch-connection", "Switch connection…", ButtonVariant::Contrast, theme);
+    let channel_hint = state
+        .version_gate
+        .channel_mismatch_hint(state.updater.active_channel);
+    let can_check_updates = matches!(
+        state.version_gate,
+        VersionGateState::Mismatched { .. } | VersionGateState::ClientTooOld { .. }
+    );
+    let switch_btn = open_connections_button(
+        "version-gate-switch-connection",
+        "Switch connection…",
+        if channel_hint.is_some() { ButtonVariant::Neutral } else { ButtonVariant::Contrast },
+        theme,
+    );
+    let mut actions = row().w_full().gap(8.0).center_y().justify_center().flex_wrap().pt(2.0);
+    if let Some(hint) = channel_hint {
+        let target = hint.suggested_channel;
+        let switch_channel_btn = Button::new(format!("Switch to {}…", target.label()))
+            .icon(&icons::REFRESH)
+            .variant(ButtonVariant::Contrast)
+            .control_size(ControlSize::Large)
+            .on_press(move |s: &mut AppState| {
+                crate::ui::updates::open_updates_modal(s);
+                s.updater.pending_channel_switch = Some(target);
+                s.send(AppCommand::RequestUpdateChannelSwitch(target));
+            })
+            .build(&theme.kit)
+            .key("version-gate-switch-channel-btn");
+        actions = actions.child(switch_channel_btn);
+    }
+    actions = actions.child(switch_btn);
+    if can_check_updates {
+        let check_updates_btn = Button::new("Check for updates…")
+            .icon(&icons::ARROW_DOWN)
+            .variant(ButtonVariant::Neutral)
+            .control_size(ControlSize::Large)
+            .on_press(|s: &mut AppState| {
+                crate::ui::updates::open_updates_modal(s);
+                s.send(AppCommand::CheckForUpdates);
+            })
+            .build(&theme.kit)
+            .key("version-gate-check-updates-btn");
+        actions = actions.child(check_updates_btn);
+    }
+
     let header = centered_header(
         icon(&icons::ALERT, 24.0).color(theme.colors.run_failed).a11y_hidden(),
         theme.colors.run_failed.alpha(0.12),
@@ -74,13 +117,24 @@ pub fn version_gate_view(state: &AppState, theme: &UsineTheme, overlays: &mut Ve
     .child(text(detail).font(theme.kit.ty.ui).color(theme.colors.subtext0).wrap().max_w(480.0))
     .child(row().pt(4.0).child(comparison));
 
-    let card = col()
+    let mut card = col()
         .key("version-gate-screen")
         .w_full().max_w(580.0).padding(28.0).gap(18.0)
         .radius(theme.kit.radius.lg).fill(theme.colors.mantle).border(1.0, theme.colors.border_subtle)
-        .child(header)
+        .child(header);
+    if let Some(hint) = channel_hint {
+        card = card.child(
+            Callout::warning()
+                .role("note")
+                .title("Release channel mismatch")
+                .description(hint.message())
+                .build(&theme.kit)
+                .key("version-gate-channel-hint"),
+        );
+    }
+    let card = card
         .child(target_info_row(is_remote, heading, active_target_label(state), theme))
-        .child(row().w_full().justify_center().pt(2.0).child(switch_btn));
+        .child(actions);
 
     mount_connections_modal(state, theme, overlays);
 
@@ -495,6 +549,7 @@ fn browser_auth_cancel_button(theme: &UsineTheme) -> El {
 fn open_connections_button(key: &'static str, label: &'static str, variant: ButtonVariant, theme: &UsineTheme) -> El {
     Button::new(label).icon(&icons::SERVER).variant(variant).control_size(ControlSize::Large)
         .on_press(|s: &mut AppState| {
+            s.updates_modal_open = false;
             s.add_remote_error = None;
             s.renaming_connection_id = None;
             s.connections_modal_open = true;

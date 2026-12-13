@@ -1,3 +1,4 @@
+import { AccessScope } from "@usine/core/access";
 import {
   Conversation,
   type ConversationId,
@@ -54,6 +55,9 @@ const decodeSummaries = Schema.decodeUnknownEffect(
       unread: Schema.Int,
     }),
   ),
+);
+const decodeUnreadCounts = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ scope: json(AccessScope), count: Schema.Int })),
 );
 const ReadRow = Schema.Struct({ through: Schema.Int, at: Schema.String });
 
@@ -130,6 +134,25 @@ export const sqliteConversationStoreLayer = Layer.effect(
         return Option.some(ConversationRecord.make({ conversation, messages, turns }));
       });
 
+    const unreadActivity = (member: number) => {
+      const unread = sql`(
+          EXISTS (
+            SELECT 1 FROM usine_conversation_messages m
+            LEFT JOIN usine_conversation_turns t ON t.id = json_extract(m.value, '$.turn')
+            WHERE m.conversation_id = c.id
+              AND m.sequence > coalesce(r.through, 0)
+              AND json_extract(m.value, '$.role') <> 'usine'
+              AND NOT (json_extract(m.value, '$.role') = 'member' AND json_extract(t.value, '$.member.id') = ${member})
+          ) OR EXISTS (
+            SELECT 1 FROM usine_conversation_turns t
+            WHERE t.conversation_id = c.id AND t.state = 'Failed'
+              AND (r.read_at IS NULL OR json_extract(t.value, '$.state.endedAt') > r.read_at)
+          )
+        )`;
+      const reads = sql`LEFT JOIN usine_conversation_reads r ON r.conversation_id = c.id AND r.member_id = ${member}`;
+      return { reads, unread };
+    };
+
     return ConversationStore.of({
       create: Effect.fn("ConversationStore.create")(function* (conversation, post) {
         yield* Effect.annotateCurrentSpan({ conversation: conversation.id });
@@ -203,21 +226,7 @@ export const sqliteConversationStoreLayer = Layer.effect(
         const member = Option.getOrElse(reader, () => 0);
         const lastTurn = sql`(SELECT t.value FROM usine_conversation_turns t WHERE t.conversation_id = c.id ORDER BY t.message_sequence DESC LIMIT 1)`;
         const lastMessage = sql`(SELECT m.value FROM usine_conversation_messages m WHERE m.conversation_id = c.id ORDER BY m.sequence DESC LIMIT 1)`;
-        const unread = sql`(
-          EXISTS (
-            SELECT 1 FROM usine_conversation_messages m
-            LEFT JOIN usine_conversation_turns t ON t.id = json_extract(m.value, '$.turn')
-            WHERE m.conversation_id = c.id
-              AND m.sequence > coalesce(r.through, 0)
-              AND json_extract(m.value, '$.role') <> 'usine'
-              AND NOT (json_extract(m.value, '$.role') = 'member' AND json_extract(t.value, '$.member.id') = ${member})
-          ) OR EXISTS (
-            SELECT 1 FROM usine_conversation_turns t
-            WHERE t.conversation_id = c.id AND t.state = 'Failed'
-              AND (r.read_at IS NULL OR json_extract(t.value, '$.state.endedAt') > r.read_at)
-          )
-        )`;
-        const reads = sql`LEFT JOIN usine_conversation_reads r ON r.conversation_id = c.id AND r.member_id = ${member}`;
+        const { reads, unread } = unreadActivity(member);
         const rows = yield* Option.match(key, {
           onNone: () =>
             sql`SELECT c.value AS value, ${lastTurn} AS "lastTurn", ${lastMessage} AS "lastMessage", ${unread} AS unread FROM usine_conversations c ${reads} ORDER BY c.created_at DESC, c.id DESC`,
@@ -234,6 +243,23 @@ export const sqliteConversationStoreLayer = Layer.effect(
             lastMessage: Option.fromNullOr(row.lastMessage),
             unread: Option.map(reader, () => row.unread === 1),
           }),
+        );
+      }),
+      unreadCount: Effect.fn("ConversationStore.unreadCount")(function* (member, canRead) {
+        yield* Effect.annotateCurrentSpan({ member });
+        const { reads, unread } = unreadActivity(member);
+        const counts = yield* sql`
+          SELECT json_extract(c.value, '$.scope') AS scope, count(*) AS count
+          FROM usine_conversations c ${reads}
+          WHERE ${unread}
+          GROUP BY scope
+        `.pipe(
+          Effect.flatMap(decodeUnreadCounts),
+          Effect.catchTag(["SqlError", "SchemaError"], failure("count unread conversations")),
+        );
+        return counts.reduce(
+          (total, { scope, count }) => (canRead(scope) ? total + count : total),
+          0,
         );
       }),
       markRead: Effect.fn("ConversationStore.markRead")(function* (marker) {

@@ -53,8 +53,9 @@ export async function publishNext(
 
     const reason = await publishPackages(packages, versions, { command, wait });
     if (reason === undefined) {
-      await waitUntilPublic(versions, { attempt, suffix }, { wait, registry, warn });
-      return;
+      const version = resolveServerVersion(versions);
+      await waitUntilPublic(versions, { attempt, suffix, version }, { wait, registry, warn });
+      return { version, versions, attempt, suffix };
     }
     if (attempt === maxAttempts) {
       log("next_publish_exhausted", { attempt, suffix, reason });
@@ -108,20 +109,44 @@ async function publishPackages(packages, versions, { command, wait }) {
   return undefined;
 }
 
+function resolveServerVersion(versions) {
+  return versions.find(({ name }) => name === "@usine/server")?.version ?? versions[0]?.version;
+}
+
+export function writeGitHubOutput(file, version) {
+  if (!file || !version) return;
+  if (/[\r\n]/u.test(version)) {
+    throw new Error(`Invalid snapshot version for GITHUB_OUTPUT: ${JSON.stringify(version)}`);
+  }
+  appendFileSync(file, `server_version=${version}\n`);
+}
+
 // Runs only after `pnpm publish` succeeded, so a timeout means npm accepted every version but
 // does not serve some of them yet. Republishing would collide with the accepted versions, so the
 // job ends with a warning that names them instead of failing.
-async function waitUntilPublic(versions, { attempt, suffix }, { wait, registry, warn }) {
+async function waitUntilPublic(versions, { attempt, suffix, version }, { wait, registry, warn }) {
   let waitedMs = 0;
   for (let check = 1; ; check++) {
     const pending = await unpublishedPackages(versions, registry);
     if (pending.length === 0) {
-      log("next_publish_completed", { attempt, suffix, check, waitedMs });
+      log("next_publish_completed", {
+        attempt,
+        suffix,
+        server_version: version,
+        check,
+        waitedMs,
+      });
       return;
     }
     log("next_publish_not_public", { attempt, check, waitedMs, packages: pending });
     if (waitedMs >= visibilityBudgetMs) {
-      log("next_publish_slow", { attempt, suffix, waitedMs, packages: pending });
+      log("next_publish_slow", {
+        attempt,
+        suffix,
+        server_version: version,
+        waitedMs,
+        packages: pending,
+      });
       const minutes = visibilityBudgetMs / 60_000;
       warn({
         title: "Snapshot versions not public yet",
@@ -188,7 +213,7 @@ if (import.meta.main) {
       const file = join(path, "package.json");
       return { file, manifest: JSON.parse(readFileSync(file, "utf8")) };
     });
-  await publishNext(
+  const result = await publishNext(
     { run, sha, runAttempt, packages, root: process.cwd() },
     {
       command,
@@ -197,4 +222,5 @@ if (import.meta.main) {
       warn,
     },
   );
+  writeGitHubOutput(process.env.GITHUB_OUTPUT, result.version);
 }

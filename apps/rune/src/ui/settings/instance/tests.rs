@@ -234,6 +234,7 @@ fn settings_serializer_is_strict_omits_unset_optionals_and_preserves_text_only_b
             "web_pages": "all",
             "upgrade_channel": "latest",
             "upgrade_mode": "propose",
+            "supervisor_persona": "# Reviews\nAsk the owner before merging.",
             "supervisor_limits": { "memory_mib": 2048 },
             "supervisor_image_pull_timeout_minutes": 10,
             "unknown_excess_key": "must-drop"
@@ -288,6 +289,10 @@ fn settings_serializer_is_strict_omits_unset_optionals_and_preserves_text_only_b
     assert!(!settings.contains_key("allow_usage_credits"));
     assert!(!settings.contains_key("supervisor"));
     assert!(!settings.contains_key("unknown_excess_key"));
+    assert_eq!(
+        settings.get("supervisor_persona"),
+        Some(&json!("# Reviews\nAsk the owner before merging."))
+    );
     assert_eq!(
         settings.get("supervisor_limits"),
         Some(&json!({ "memory_mib": 2048 }))

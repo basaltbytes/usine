@@ -8,6 +8,8 @@ The [loop reference](src/content/docs/reference/configuration/loops.md) describe
 
 The [upgrade guide](src/content/docs/guides/upgrade-an-instance.md) explains how to refresh the release that a managed server offers. The [supervisor guide](src/content/docs/guides/ask-the-supervisor.md) covers device tokens for scripts.
 
+The [standing instructions reference](src/content/docs/reference/configuration/settings.md#standing-instructions) describes how to edit and revert the supervisor persona.
+
 ## Build and preview
 
 From the repository root, install dependencies with `pnpm install --frozen-lockfile`, then build workspace dependencies:

@@ -90,6 +90,25 @@ it("writes the supervisor's brain under settings.supervisor and removes it when 
   }
 });
 
+it("keeps the persona when disabling the supervisor and removes it when cleared", async () => {
+  const { changes, unmount } = renderSettings();
+  try {
+    const supervisor = page.getByRole("checkbox", { name: "Run a supervisor", exact: true });
+    await supervisor.click();
+    const persona = page.getByRole("textbox", { name: "Supervisor persona", exact: true });
+    const text = "# Queue\nReview the oldest pull request first.";
+    await persona.fill(text);
+    await supervisor.click();
+    expect(changes.at(-1)).toStrictEqual({
+      settings: { ci_poll_interval: 60, supervisor_persona: text },
+    });
+    await persona.fill("");
+    expect(changes.at(-1)).toStrictEqual({ settings: { ci_poll_interval: 60 } });
+  } finally {
+    unmount();
+  }
+});
+
 it("offers, by label, only the supervisor harnesses that saving admits, and writes the chosen ID", async () => {
   const { changes, unmount } = renderSettings();
   try {

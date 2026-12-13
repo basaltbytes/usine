@@ -16,6 +16,8 @@ The package depends only on `@usine/core` and `effect`, and imports no Node or p
 
 `operator.checkUpgrade` (`POST /api/upgrade/check`) takes no body and returns the refreshed `UpgradeView`. It requires instance `admin` access. Use `operator.upgradeStatus` to read the cached result.
 
+`conversation.unreadConversations` (`GET /api/conversations/unread`) returns `{ count }` for the calling member’s readable conversations. A conversation change invalidates the count and the list. Marking a conversation read updates only that member’s state and sends no change notice.
+
 ## Agent tools
 
 A run’s changes include `ToolActionView` entries for plugin actions. Each entry identifies the application, tool, arguments, start time, state, and any failure. A failed action has an `EffectFailureView` with moment `tool`. Clients can display it but cannot retry it.
