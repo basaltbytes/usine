@@ -1,0 +1,116 @@
+//! Deterministic headless UI scenes (part 4): desktop multi-connection manager,
+//! remote browser PKCE sign-in, and API version gate screens (`#1634` / `#1645`).
+
+use std::path::PathBuf;
+
+use usine_rune_core::commands::{BrowserAuthState, ServerPhase, ServerSnapshot, TokenView};
+use usine_rune_core::config::{ConnectionKind, SavedConnection};
+use usine_rune_core::keychain::KeychainStatus;
+use usine_rune_core::version_gate::VersionGateState;
+
+use crate::state::{AppState, Route};
+use crate::ui::scenes::seed_ready_base;
+
+/// Deterministic anchor instant (`2026-12-10T18:00:00Z`) matching `scenes_full`.
+const SCENE_NOW_MS: i64 = 1_796_925_600_000;
+const REMOTE_CONN_ID: &str = "conn-remote-example";
+const REMOTE_ORIGIN: &str = "https://usine.example.com";
+const REMOTE_HOST: &str = "usine.example.com";
+const DEVICE_TOKEN_NAME: &str = "usine desktop on macbook";
+
+fn demo_saved_connections() -> Vec<SavedConnection> {
+    vec![
+        SavedConnection {
+            id: "conn-local-factory".to_owned(),
+            name: "usine-factory".to_owned(),
+            kind: ConnectionKind::Local {
+                instance_dir: PathBuf::from("/Users/operator/usine-factory"),
+            },
+            last_used_at: Some(SCENE_NOW_MS - 3_600_000),
+        },
+        SavedConnection {
+            id: REMOTE_CONN_ID.to_owned(),
+            name: REMOTE_HOST.to_owned(),
+            kind: ConnectionKind::Remote {
+                origin: REMOTE_ORIGIN.to_owned(),
+                device_token_name: Some(DEVICE_TOKEN_NAME.to_owned()),
+            },
+            last_used_at: Some(SCENE_NOW_MS),
+        },
+    ]
+}
+
+fn remote_server_snapshot(phase: ServerPhase, version: Option<&str>) -> ServerSnapshot {
+    ServerSnapshot {
+        phase,
+        instance_dir: PathBuf::from("/Users/operator/usine-factory"),
+        remote_origin: Some(REMOTE_HOST.to_owned()),
+        url: Some(REMOTE_ORIGIN.to_owned()),
+        port: None,
+        version: version.map(ToOwned::to_owned),
+        pid: None,
+        log_file: None,
+        error: None,
+        restart_attempt: 0,
+        member_login: (phase == ServerPhase::Ready).then(|| "operator".to_owned()),
+    }
+}
+
+pub(crate) fn scene_connections(state: &mut AppState) {
+    seed_ready_base(state);
+    state.deterministic_now_ms = Some(SCENE_NOW_MS);
+    state.route = Route::Overview;
+    state.server = remote_server_snapshot(ServerPhase::Ready, Some("0.10.0"));
+    state.connections = demo_saved_connections();
+    state.active_connection_id = Some(REMOTE_CONN_ID.to_owned());
+    state.keychain_status =
+        KeychainStatus::Unavailable("No OS keychain service found".to_owned());
+    state.current_device_token = Some(TokenView {
+        id: "tok-device-macbook".to_owned(),
+        name: DEVICE_TOKEN_NAME.to_owned(),
+        created_at: SCENE_NOW_MS - 86_400_000 * 7,
+        last_used_at: Some(SCENE_NOW_MS - 600_000),
+        kind: "device".to_owned(),
+        scopes: Vec::new(),
+        operations: None,
+        plugin_operations: Vec::new(),
+        unknown_operations: None,
+        expires_at: Some(SCENE_NOW_MS + 86_400_000 * 90),
+    });
+    state.signed_out = false;
+    state.version_gate = VersionGateState::Compatible;
+    state.connections_modal_open = true;
+}
+
+pub(crate) fn scene_browser_sign_in(state: &mut AppState) {
+    state.mark_scene_fixture();
+    state.deterministic_now_ms = Some(SCENE_NOW_MS);
+    state.server = remote_server_snapshot(ServerPhase::Idle, None);
+    state.overview = None;
+    state.connections = demo_saved_connections();
+    state.active_connection_id = Some(REMOTE_CONN_ID.to_owned());
+    state.signed_out = true;
+    state.keychain_status =
+        KeychainStatus::Unavailable("No OS keychain service found".to_owned());
+    state.browser_auth = BrowserAuthState::Waiting {
+        connection_id: REMOTE_CONN_ID.to_owned(),
+        origin: REMOTE_ORIGIN.to_owned(),
+        request_id: "req-desktop-sign-in-1".to_owned(),
+        authorize_url: format!("{REMOTE_ORIGIN}/auth/link/req-desktop-sign-in-1"),
+        enrolling_first_member: false,
+        expires_at_ms: SCENE_NOW_MS + 600_000,
+    };
+}
+
+pub(crate) fn scene_version_mismatch(state: &mut AppState) {
+    state.mark_scene_fixture();
+    state.deterministic_now_ms = Some(SCENE_NOW_MS);
+    state.server = remote_server_snapshot(ServerPhase::Idle, Some("0.11.0"));
+    state.overview = None;
+    state.connections = demo_saved_connections();
+    state.active_connection_id = Some(REMOTE_CONN_ID.to_owned());
+    state.version_gate = VersionGateState::Mismatched {
+        server: "0.11.0".to_owned(),
+        client: "0.10.0".to_owned(),
+    };
+}

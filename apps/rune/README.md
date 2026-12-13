@@ -1,0 +1,66 @@
+# usine-rune
+
+Native Rust desktop client for `usine` in essential mode, built with [Rune](https://github.com/anomalyco/rune) (`wgpu` / Metal) and `rune-kit`.
+
+## Architecture
+
+The Cargo workspace contains two crates with `#![forbid(unsafe_code)]`:
+
+- **`usine-rune-core` (`crates/core/`)** — Pure-Rust backend crate with no GUI dependencies:
+  - Login-shell `PATH` discovery with marker-delimited parsing and a non-secret allowlist cache (`shell_env.rs`)
+  - Idempotent essential-mode workspace bootstrap (`bootstrap.rs`)
+  - Managed local `@usine/server` child process lifecycle with bounded log rotation, secret redaction, rolling crash-window backoff, and two-stage `SIGTERM` shutdown (`server/`)
+  - Strict loopback-only async HTTP client with automatic member-session upgrade for Supervisor conversations (`api/client/`)
+  - Chunk-safe SSE change stream (`GET /api/changes`) with `Last-Event-ID` reconnection (`api/sse.rs`)
+  - Background Tokio runtime actor and headless live smoke test (`runtime/`)
+- **`usine-rune` (`src/`)** — Native GPU-rendered Rune desktop app:
+  - Catppuccin Mocha palette and 7-tile `usine` mark (`theme.rs`)
+  - Essential-mode screens: Overview (without Statistics), Project Board, Tasks, Task detail with PR merge check and merge, Run detail with Markdown transcript and live Steer composer, Loops, conditional Supervisor Conversations (one-time approval or denial only), Setup, and `⌘K` command palette (`ui/`)
+
+## Prerequisites
+
+1. Build `@usine/server` from the repository root:
+
+   ```bash
+   pnpm install
+   pnpm exec turbo run build --filter=@usine/server
+   ```
+
+2. Ensure Rust (`cargo` / `rustc`) is installed.
+
+## Run
+
+Launch against a specific instance directory (such as `../usine-sandbox`):
+
+```bash
+cargo run --release --manifest-path apps/rune/Cargo.toml -- /path/to/instance
+```
+
+Or run the compiled release binary directly:
+
+```bash
+./apps/rune/target/release/usine-rune /path/to/instance
+```
+
+### Command-line options
+
+- `[instance-dir]` — Optional path to an existing or new `usine` instance directory. Defaults to the last opened folder or `~/usine`.
+- `--port <port>` — Preferred loopback port (defaults to `17332`, falling back to a free loopback port).
+- `--server-entry <path>` — Explicit path to `@usine/server/dist/main.js` (also configurable via `USINE_SERVER_ENTRY`).
+- `--smoke-test` — Run a headless end-to-end check against a real local `@usine/server` process and print a JSON summary.
+
+## Development and verification
+
+```bash
+# Static checks and unit + Rune Runtime interaction tests
+cargo clippy --manifest-path apps/rune/Cargo.toml --workspace --all-targets -- -D warnings
+cargo test --manifest-path apps/rune/Cargo.toml --workspace
+
+# Render a headless screenshot of any registered scene (debug builds or --features tooling)
+cargo run --manifest-path apps/rune/Cargo.toml -- --snap /tmp/overview.png --scene overview --size 1360x860
+
+# Run live end-to-end server + SSE smoke test against a temporary essential instance
+SMOKE_DIR=$(mktemp -d)
+cargo run --manifest-path apps/rune/Cargo.toml -- --smoke-test "$SMOKE_DIR"
+rm -rf "$SMOKE_DIR"
+```

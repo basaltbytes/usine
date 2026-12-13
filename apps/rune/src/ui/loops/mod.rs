@@ -1,0 +1,655 @@
+//! Project Loops workspace: GPU-accelerated Flow canvas diagram, inline popovers, LoopDrawer
+//! editor, List view, New loop creation, Preview/Resume modal, and unsaved-changes LeaveGuard.
+
+pub mod actions;
+pub mod canvas;
+pub mod create;
+pub mod drawer;
+pub mod drawer_settings;
+pub mod drawer_task;
+pub mod drawer_triggers;
+pub mod label_form;
+pub mod list;
+pub mod nodes;
+pub mod popovers;
+pub mod preview;
+pub mod state;
+
+use rune::{Cx, El, col, el, icon, row, text};
+use rune_kit::{Button, ButtonVariant, ControlSize, Dialog, SegmentedControl};
+use usine_rune_core::api::types::{LoopFileView, QuarantinedLoopView};
+use usine_rune_core::commands::AppCommand;
+use usine_rune_core::flow::{EntitySaveStatus, project_loops, project_quarantined, short_name};
+
+use crate::state::AppState;
+use crate::theme::{UsineTheme, icons};
+use crate::ui::components::empty_state;
+use crate::ui::loops::state::{
+    FlowSceneData, discard_flow_changes, open_new_loop_modal, request_view_mode, save_flow_changes,
+};
+
+pub use actions::{handle_key, handle_key_up};
+pub use state::{
+    DrawerEditorMode, LabelFormState, LoopsUiState, LoopsViewMode, PendingLeave,
+    open_label_popover, open_loop_drawer,
+};
+
+/// Main Loops screen entry point rendered inside the application shell.
+pub fn view(
+    state: &AppState,
+    project_id: &str,
+    theme: &UsineTheme,
+    cx: &mut Cx<AppState>,
+    overlays: &mut Vec<El>,
+) -> El {
+    let scene = state
+        .loops_ui
+        .build_scene_data(project_id, state.configuration.as_ref());
+
+    let header = header_bar(state, project_id, theme);
+    let failures_banner = draft_failures_banner(state, project_id, theme);
+
+    let workspace = match state.loops_ui.view_mode {
+        LoopsViewMode::Flow => flow_workspace(state, project_id, &scene, theme, cx, overlays),
+        LoopsViewMode::List => list::view(state, project_id, theme),
+    };
+
+    // Mount overlays in priority order (popovers -> creation/preview -> leave guard).
+    if state.loops_ui.view_mode == LoopsViewMode::Flow {
+        popovers::mount_popovers(state, &scene, theme, overlays);
+    }
+    create::mount_new_loop_dialog(state, project_id, theme, overlays);
+    preview::mount_preview_dialog(state, theme, overlays);
+    mount_leave_guard_dialog(state, theme, overlays);
+
+    let mut page = col()
+        .key("loops-workspace")
+        .w_full()
+        .grow(1.0)
+        .shrink()
+        .min_h(0.0)
+        .on_key_up(|s: &mut AppState, ev, _| handle_key_up(s, ev))
+        .child(header);
+
+    if let Some(banner) = failures_banner {
+        page = page.child(banner);
+    }
+
+    page.child(workspace)
+}
+
+fn header_bar(state: &AppState, project_id: &str, theme: &UsineTheme) -> El {
+    let config = state.configuration.as_ref();
+    let loops_count = config
+        .map(|c| project_loops(c, project_id))
+        .unwrap_or_default();
+    let paused_count = loops_count.iter().filter(|l| l.paused).count();
+    let quarantined_count = config
+        .map(|c| project_quarantined(c, project_id).len())
+        .unwrap_or(0);
+
+    let mut summary_parts = vec![format!(
+        "{} {}",
+        loops_count.len(),
+        if loops_count.len() == 1 {
+            "loop"
+        } else {
+            "loops"
+        }
+    )];
+    if paused_count > 0 {
+        summary_parts.push(format!("{paused_count} paused"));
+    }
+    if quarantined_count > 0 {
+        summary_parts.push(format!("{quarantined_count} not loaded"));
+    }
+
+    let mode_idx = match state.loops_ui.view_mode {
+        LoopsViewMode::Flow => 0,
+        LoopsViewMode::List => 1,
+    };
+    let mode_switch = SegmentedControl::new(&["Flow", "List"], Some(mode_idx))
+        .label("Loops view")
+        .fit()
+        .on_pick(|s: &mut AppState, idx, _| {
+            let target = if idx == 1 {
+                LoopsViewMode::List
+            } else {
+                LoopsViewMode::Flow
+            };
+            request_view_mode(s, target);
+        })
+        .build(&theme.kit)
+        .key("loops-view-switch");
+
+    let left_text = match &state.last_updated {
+        Some(ts) => format!("Last updated {ts}"),
+        None => summary_parts.join(", "),
+    };
+    let left = row().gap(10.0).center_y().child(
+        text(left_text)
+            .font(theme.tabular_xs())
+            .color(theme.colors.subtext0),
+    );
+
+    let dirty = state.loops_ui.has_unsaved_changes();
+    let dirty_total = state.loops_ui.drafts.dirty_counts().total()
+        + usize::from(state.loops_ui.is_yaml_dirty());
+    let saving = state.loops_ui.saving;
+
+    let mut right = row()
+        .key("loops-header-actions")
+        .gap(8.0)
+        .center_y()
+        .motion(rune::Spring::NONE);
+    if dirty {
+        right = right
+            .child(
+                text(if dirty_total == 1 {
+                    "Unsaved change".to_owned()
+                } else {
+                    format!("{dirty_total} unsaved changes")
+                })
+                .key("loops-dirty-badge")
+                .font(theme.kit.ty.small)
+                .color(theme.colors.subtext0),
+            )
+            .child(
+                Button::new(if saving { "Saving…" } else { "Save" })
+                    .icon(&icons::CHECK)
+                    .variant(ButtonVariant::Contrast)
+                    .control_size(ControlSize::Small)
+                    .disabled(saving)
+                    .on_press(|s: &mut AppState| save_flow_changes(s))
+                    .build(&theme.kit)
+                    .key("loops-save-btn")
+                    .motion(rune::Spring::NONE),
+            )
+            .child(
+                Button::new("Discard")
+                    .variant(ButtonVariant::GhostMuted)
+                    .control_size(ControlSize::Small)
+                    .disabled(saving)
+                    .on_press(|s: &mut AppState| discard_flow_changes(s))
+                    .build(&theme.kit)
+                    .key("loops-discard-btn")
+                    .motion(rune::Spring::NONE),
+            );
+    } else if let Some(summary) = &state.loops_ui.save_summary {
+        right = right.child(
+            text(summary.clone())
+                .font(theme.kit.ty.small)
+                .color(theme.colors.subtext0),
+        );
+    }
+
+    right = right
+        .child(mode_switch)
+        .child(
+            Button::new("New loop")
+                .variant(ButtonVariant::Contrast)
+                .control_size(ControlSize::Small)
+                .on_press(|s: &mut AppState| open_new_loop_modal(s))
+                .build(&theme.kit)
+                .key("loops-new-btn")
+                .motion(rune::Spring::NONE),
+        );
+
+    row()
+        .key("loops-header")
+        .w_full()
+        .h(46.0)
+        .px(20.0)
+        .center_y()
+        .justify_between()
+        .gap(12.0)
+        .fill(theme.colors.base)
+        .child(left)
+        .child(right)
+}
+
+fn draft_failures_banner(state: &AppState, project_id: &str, theme: &UsineTheme) -> Option<El> {
+    let mut rows: Vec<El> = Vec::new();
+    let saving = state.loops_ui.saving;
+
+    for (key, draft) in &state.loops_ui.drafts.labels {
+        let Some(failure) = &draft.failure else {
+            continue;
+        };
+        let is_new_label = draft.is_new;
+        let label_name = draft
+            .original_name
+            .as_deref()
+            .unwrap_or(&draft.name)
+            .to_owned();
+        let reason = format_save_failure(failure);
+        let key_reload = key.clone();
+        let proj = project_id.to_owned();
+        let ident = format!("{project_id}/{label_name}");
+        rows.push(
+            row()
+                .key(format!("draft-failure-label-{key}"))
+                .w_full()
+                .center_y()
+                .justify_between()
+                .gap(10.0)
+                .child(
+                    row()
+                        .gap(6.0)
+                        .center_y()
+                        .grow(1.0)
+                        .shrink()
+                        .min_w(0.0)
+                        .child(icon(&icons::ALERT, 13.0).color(theme.colors.run_failed))
+                        .child(
+                            text(format!("Label {label_name} not saved. {reason}"))
+                                .font(theme.kit.ty.small)
+                                .color(theme.colors.run_failed)
+                                .wrap()
+                                .shrink(),
+                        ),
+                )
+                .child(
+                    Button::new(if is_new_label {
+                        "Discard label"
+                    } else {
+                        "Reload label"
+                    })
+                    .icon(&icons::REFRESH)
+                    .variant(ButtonVariant::Neutral)
+                    .control_size(ControlSize::Small)
+                    .disabled(saving)
+                    .on_press(move |s: &mut AppState| {
+                        s.loops_ui.drafts.reload_label(&key_reload);
+                        s.loops_ui
+                            .save_errors
+                            .remove(&format!("label:{key_reload}:create"));
+                        s.loops_ui
+                            .save_errors
+                            .remove(&format!("label:{key_reload}:remove"));
+                        if !is_new_label {
+                            s.send(AppCommand::ReloadFlowEntity {
+                                project: proj.clone(),
+                                kind: "label".to_owned(),
+                                identifier: ident.clone(),
+                            });
+                        }
+                    })
+                    .build(&theme.kit)
+                    .key(format!("reload-label-btn-{key}")),
+                ),
+        );
+    }
+
+    if let Some(lanes_draft) = &state.loops_ui.drafts.lanes
+        && let Some(failure) = &lanes_draft.failure
+    {
+        let reason = format_save_failure(failure);
+        let proj = project_id.to_owned();
+        rows.push(
+            row()
+                .key("draft-failure-lanes")
+                .w_full()
+                .center_y()
+                .justify_between()
+                .gap(10.0)
+                .child(
+                    row()
+                        .gap(6.0)
+                        .center_y()
+                        .grow(1.0)
+                        .shrink()
+                        .min_w(0.0)
+                        .child(icon(&icons::ALERT, 13.0).color(theme.colors.run_failed))
+                        .child(
+                            text(format!("Board lanes not saved. {reason}"))
+                                .font(theme.kit.ty.small)
+                                .color(theme.colors.run_failed)
+                                .wrap()
+                                .shrink(),
+                        ),
+                )
+                .child(
+                    Button::new("Reload lanes")
+                        .icon(&icons::REFRESH)
+                        .variant(ButtonVariant::Neutral)
+                        .control_size(ControlSize::Small)
+                        .disabled(saving)
+                        .on_press(move |s: &mut AppState| {
+                            s.loops_ui.drafts.reload_lanes();
+                            s.send(AppCommand::ReloadFlowEntity {
+                                project: proj.clone(),
+                                kind: "project".to_owned(),
+                                identifier: proj.clone(),
+                            });
+                        })
+                        .build(&theme.kit)
+                        .key("reload-lanes-btn"),
+                ),
+        );
+    }
+
+    if rows.is_empty() {
+        return None;
+    }
+
+    let mut banner = col()
+        .key("flow-draft-failures")
+        .w_full()
+        .px(20.0)
+        .py(10.0)
+        .gap(8.0)
+        .fill(theme.colors.run_failed.alpha(0.12))
+        .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.run_failed.alpha(0.35));
+    for r in rows {
+        banner = banner.child(r);
+    }
+    Some(banner)
+}
+
+fn format_save_failure(status: &EntitySaveStatus) -> String {
+    match status {
+        EntitySaveStatus::Stale { .. } => {
+            "The configuration changed since this page read it. Reload drops this change."
+                .to_owned()
+        }
+        EntitySaveStatus::Invalid { message, problems } => {
+            if problems.is_empty() {
+                message.clone()
+            } else {
+                problems
+                    .iter()
+                    .map(|p| p.message.as_str())
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            }
+        }
+        EntitySaveStatus::Failed { message } => message.clone(),
+        EntitySaveStatus::Skipped { reason } => reason.clone(),
+        EntitySaveStatus::Saved { .. } => String::new(),
+    }
+}
+
+fn flow_workspace(
+    state: &AppState,
+    project_id: &str,
+    scene: &FlowSceneData,
+    theme: &UsineTheme,
+    cx: &mut Cx<AppState>,
+    overlays: &mut Vec<El>,
+) -> El {
+    let config = state.configuration.as_ref();
+    let schedule_loops: Vec<&LoopFileView> = config
+        .map(|cfg| {
+            project_loops(cfg, project_id)
+                .into_iter()
+                .filter(|lp| {
+                    usine_rune_core::flow::FlowStream::from_wire(&lp.stream)
+                        == Some(usine_rune_core::flow::FlowStream::Schedule)
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let quarantined: Vec<&QuarantinedLoopView> = config
+        .map(|cfg| project_quarantined(cfg, project_id))
+        .unwrap_or_default();
+
+    let canvas_area = if scene.effective_loops.is_empty()
+        && scene.labels.is_empty()
+        && !state.loops_ui.loading_entities
+    {
+        col()
+            .key("flow-empty-state")
+            .w_full()
+            .grow(1.0)
+            .padding(24.0)
+            .child(empty_state(
+                &icons::LOOPS,
+                "No loops in this project",
+                "A loop starts an agent run for each item in the project that matches its trigger. New loops start paused.",
+                Some(
+                    Button::new("New loop")
+                        .icon(&icons::PLUS)
+                        .variant(ButtonVariant::Contrast)
+                        .control_size(ControlSize::Regular)
+                        .on_press(|s: &mut AppState| open_new_loop_modal(s))
+                        .build(&theme.kit)
+                        .key("flow-empty-new-loop"),
+                ),
+                theme,
+            ))
+    } else {
+        let mut pane = el()
+            .key("flow-canvas-pane")
+            .w_full()
+            .grow(1.0)
+            .shrink()
+            .min_w(0.0)
+            .min_h(0.0)
+            .child(canvas::view(state, project_id, scene, theme, cx));
+
+        if let Some(loop_id) = &state.loops_ui.drawer_loop
+            && let Some(sheet) = drawer::writing_sheet_overlay(state, loop_id, theme)
+        {
+            pane = pane.child(sheet);
+        }
+        pane
+    };
+
+    let mut left_col = col()
+        .w_full()
+        .h_full()
+        .grow(1.0)
+        .shrink()
+        .min_w(0.0)
+        .min_h(0.0)
+        .child(canvas_area);
+
+    if !schedule_loops.is_empty() || !quarantined.is_empty() {
+        let mut strips = col()
+            .key("flow-bottom-strips")
+            .w_full()
+            .px(20.0)
+            .py(10.0)
+            .gap(10.0)
+            .fill(theme.colors.base)
+            .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle);
+        if !schedule_loops.is_empty() {
+            strips = strips.child(schedule_strip(&schedule_loops, theme));
+        }
+        if !quarantined.is_empty() {
+            strips = strips.child(quarantined_strip(&quarantined, theme));
+        }
+        left_col = left_col.child(strips);
+    }
+
+    let mut stage = el()
+        .key("flow-workspace-split")
+        .w_full()
+        .grow(1.0)
+        .shrink()
+        .min_w(0.0)
+        .min_h(0.0)
+        .child(left_col);
+
+    if let Some(loop_id) = &state.loops_ui.drawer_loop
+        && let Some(drawer_el) =
+            drawer::loop_drawer(state, project_id, loop_id, scene, theme, overlays)
+    {
+        stage = stage.child(drawer_el);
+    }
+
+    stage
+}
+
+fn schedule_strip(loops: &[&LoopFileView], theme: &UsineTheme) -> El {
+    let mut chips = row().gap(10.0).center_y().flex_wrap();
+    for lp in loops {
+        let cron = lp.effective_cron().unwrap_or("schedule");
+        let name_click = lp.name.clone();
+        chips = chips.child(
+            row()
+                .key(format!("schedule-strip-{}", lp.name))
+                .h(24.0)
+                .px(8.0)
+                .gap(6.0)
+                .center_y()
+                .radius(6.0)
+                .hover(theme.colors.surface0)
+                .cursor(rune::Cursor::Pointer)
+                .on_press(move |s: &mut AppState| {
+                    state::open_loop_drawer(s, &name_click);
+                })
+                .child(icon(&icons::CLOCK, 12.0).color(theme.colors.subtext0))
+                .child(
+                    text(lp.short_name().to_owned())
+                        .font(theme.mono_sm())
+                        .color(theme.colors.mauve),
+                )
+                .child(
+                    text(cron.to_owned())
+                        .font(theme.mono_sm())
+                        .color(theme.colors.overlay0),
+                )
+                .children(lp.paused.then(|| {
+                    text("paused")
+                        .font(theme.kit.ty.small)
+                        .color(theme.colors.subtext0)
+                })),
+        );
+    }
+
+    row()
+        .key("flow-schedule-strip")
+        .w_full()
+        .gap(12.0)
+        .center_y()
+        .flex_wrap()
+        .child(
+            row()
+                .gap(6.0)
+                .center_y()
+                .child(
+                    text("Schedule loops")
+                        .font(theme.kit.ty.small_medium)
+                        .color(theme.colors.text),
+                )
+                .child(
+                    text("They start on a clock and change no labels.")
+                        .font(theme.kit.ty.small)
+                        .color(theme.colors.overlay0),
+                ),
+        )
+        .child(chips)
+}
+
+fn quarantined_strip(loops: &[&QuarantinedLoopView], theme: &UsineTheme) -> El {
+    let mut cards = row().gap(8.0).flex_wrap();
+    for q in loops {
+        cards = cards.child(
+            col()
+                .key(format!("quarantined-strip-{}", q.name))
+                .w(280.0)
+                .padding(8.0)
+                .gap(3.0)
+                .radius(6.0)
+                .fill(theme.colors.base)
+                .border(1.0, theme.colors.run_failed.alpha(0.45))
+                .child(
+                    row()
+                        .w_full()
+                        .center_y()
+                        .justify_between()
+                        .child(
+                            text(short_name(&q.name).to_owned())
+                                .font(theme.mono_sm())
+                                .color(theme.colors.text)
+                                .truncate(),
+                        )
+                        .child(
+                            text("Not loaded")
+                                .font(theme.kit.ty.small_medium)
+                                .color(theme.colors.run_failed),
+                        ),
+                )
+                .child(
+                    text(q.error.display_message().to_owned())
+                        .font(theme.kit.ty.small)
+                        .color(theme.colors.run_failed)
+                        .truncate(),
+                ),
+        );
+    }
+
+    col()
+        .key("flow-quarantined-strip")
+        .w_full()
+        .gap(6.0)
+        .child(
+            row()
+                .gap(8.0)
+                .center_y()
+                .child(
+                    text("Not loaded")
+                        .font(theme.kit.ty.small_medium)
+                        .color(theme.colors.run_failed),
+                )
+                .child(
+                    text("No runs until the file loads.")
+                        .font(theme.kit.ty.small)
+                        .color(theme.colors.overlay0),
+                ),
+        )
+        .child(cards)
+}
+
+fn mount_leave_guard_dialog(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El>) {
+    let Some(pending) = state.loops_ui.leave_guard.clone() else {
+        return;
+    };
+
+    let footer = row()
+        .gap(8.0)
+        .child(
+            Button::new("Keep editing")
+                .variant(ButtonVariant::GhostMuted)
+                .control_size(ControlSize::Regular)
+                .on_press(|s: &mut AppState| s.loops_ui.leave_guard = None)
+                .build(&theme.kit)
+                .key("leave-guard-stay-btn"),
+        )
+        .child(
+            Button::new("Discard")
+                .variant(ButtonVariant::Danger)
+                .control_size(ControlSize::Regular)
+                .on_press(move |s: &mut AppState| {
+                    discard_flow_changes(s);
+                    s.loops_ui.leave_guard = None;
+                    match pending.clone() {
+                        PendingLeave::Route(route) => s.navigate(route),
+                        PendingLeave::ViewMode(mode) => {
+                            s.loops_ui.view_mode = mode;
+                            s.loops_ui.live_hover.clear();
+                        }
+                        PendingLeave::SwitchInstance(dir) => s.switch_instance(dir),
+                    }
+                })
+                .build(&theme.kit)
+                .key("leave-guard-discard-btn"),
+        );
+
+    Dialog::new("leave-guard-dialog", "Discard unsaved changes?")
+        .open(true)
+        .width(420.0)
+        .fit()
+        .body_padded(true)
+        .on_close(|s: &mut AppState| s.loops_ui.leave_guard = None)
+        .child(
+            text("Leaving this view drops the changes that you haven't saved.")
+                .font(theme.kit.ty.ui)
+                .color(theme.colors.subtext0)
+                .wrap(),
+        )
+        .footer(footer)
+        .build(&theme.kit, overlays);
+}
