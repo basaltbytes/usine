@@ -773,9 +773,16 @@ test("only the watchdog's first cancellation retries failed CI jobs on hosted ru
   const missingWatchdog = runRetry({ results: jobs.slice(1) });
   assert.match(missingWatchdog, /Skipping retry because the run has no watchdog job/);
   assert.doesNotMatch(missingWatchdog, /^run rerun /m);
-  assert.deepEqual(rerun({ results: [...jobs, { name: "packed", conclusion: "failure" }] }), []);
+  const interrupted = [
+    { name: "flake (node)", conclusion: "cancelled", runner_id: 4 },
+    { name: "test (web)", conclusion: "cancelled", runner_id: 5 },
+  ];
+  const atDeadline = [...jobs, ...interrupted];
+  assert.deepEqual(rerun({ results: atDeadline }), ["run rerun 42 --failed --repo org/repo"]);
+  assert.deepEqual(rerun({ results: atDeadline, attempt: 2 }), []);
+  assert.deepEqual(rerun({ results: [watchdog, ...interrupted] }), []);
   assert.deepEqual(
-    rerun({ results: [...jobs, { name: "test (web)", conclusion: "cancelled", runner_id: 5 }] }),
+    rerun({ results: [...atDeadline, { name: "packed", conclusion: "failure" }] }),
     [],
   );
 });
