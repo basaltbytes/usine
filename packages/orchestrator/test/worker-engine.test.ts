@@ -1,3 +1,4 @@
+// @module-tag timing
 // Fetch and agent SDK interfaces require Promise callbacks.
 // @effect-diagnostics asyncFunction:off
 import { LoopEffects } from "@usine/engine/effects";

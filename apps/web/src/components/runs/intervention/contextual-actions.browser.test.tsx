@@ -1,3 +1,4 @@
+// @module-tag timing
 import { adminAccess } from "~/lib/testing/access";
 import { runCan } from "~/lib/testing/run-can";
 import { AccessContext } from "~/lib/permissions";

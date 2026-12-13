@@ -1,3 +1,4 @@
+// @module-tag timing
 import { NodeCrypto, NodeHttpServer, NodeServices } from "@effect/platform-node";
 import { assert, it } from "@effect/vitest";
 import { Operator } from "@usine/orchestrator/operator";

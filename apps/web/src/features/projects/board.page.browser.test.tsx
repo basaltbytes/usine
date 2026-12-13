@@ -1,3 +1,4 @@
+// @module-tag timing
 import { seedViews } from "~/features/projects/views-fixture";
 import { adminAccess, adminSession } from "~/lib/testing/access";
 import { cardRuns } from "~/lib/testing/card";

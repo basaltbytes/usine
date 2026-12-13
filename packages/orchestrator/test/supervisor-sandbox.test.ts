@@ -1,3 +1,4 @@
+// @module-tag timing
 import { NodeCrypto, NodeFileSystem } from "@effect/platform-node";
 import { Harness } from "@usine/core/agent/brain";
 import { anthropic, openai } from "@usine/core/agent/provider";

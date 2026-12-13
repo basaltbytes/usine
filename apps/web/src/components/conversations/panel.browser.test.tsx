@@ -1,3 +1,4 @@
+// @module-tag timing
 import { seedViews } from "~/features/projects/views-fixture";
 import { overviewViewAnswer } from "~/lib/testing/views";
 import { sessionOf } from "~/lib/testing/access";

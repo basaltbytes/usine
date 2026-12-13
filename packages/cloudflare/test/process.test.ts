@@ -1,3 +1,4 @@
+// @module-tag timing
 import { Effect, Deferred } from "effect";
 import { describe, expect, it } from "@effect/vitest";
 // The Node process boundary uses native process handles and synchronous subprocess operations.

@@ -1,3 +1,4 @@
+// @module-tag timing
 import { apiKeys } from "../../src/harness/pool.ts";
 import { chatgptPlan } from "../../src/harness/codex/descriptor.ts";
 import { jsonKey } from "@usine/core/json-key";

@@ -1,3 +1,4 @@
+// @module-tag timing
 import { testEffectsLayer } from "./label-writer.ts";
 import { testEffects, labelApply } from "./label-writer.ts";
 import { assert, describe, it } from "@effect/vitest";

@@ -1,3 +1,4 @@
+// @module-tag timing
 import { jsonKey } from "@usine/core/json-key";
 import { Effect, Layer, Logger, Sink, Stream } from "effect";
 import { ChildProcessSpawner } from "effect/process";

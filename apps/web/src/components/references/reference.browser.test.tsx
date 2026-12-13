@@ -1,3 +1,4 @@
+// @module-tag timing
 import { seedViews } from "~/features/projects/views-fixture";
 import { cardRuns } from "~/lib/testing/card";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";

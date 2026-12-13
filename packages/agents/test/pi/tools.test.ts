@@ -1,3 +1,4 @@
+// @module-tag timing
 import { apiKeys } from "../../src/harness/pool.ts";
 import { rejects } from "node:assert/strict";
 // The fake Pi session runs its tools through the SDK's Promise callbacks.

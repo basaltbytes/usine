@@ -1,3 +1,4 @@
+// @module-tag timing
 import { seedViews } from "~/features/projects/views-fixture";
 import { adminGrants, adminSession, sessionOf } from "~/lib/testing/access";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";

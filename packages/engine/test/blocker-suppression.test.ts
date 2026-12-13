@@ -1,3 +1,4 @@
+// @module-tag timing
 import { assert, describe, it } from "@effect/vitest";
 import { AgentFailure } from "@usine/core/attempt/failure";
 import { Effect, Ref } from "effect";

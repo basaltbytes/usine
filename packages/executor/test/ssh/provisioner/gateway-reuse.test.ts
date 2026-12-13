@@ -1,3 +1,4 @@
+// @module-tag timing
 import { assert, describe, it } from "@effect/vitest";
 import { AttemptId } from "@usine/core/attempt";
 import { ProvisionerReuse, MachineAttemptLimit, MachineMaxAge } from "@usine/core/worker";

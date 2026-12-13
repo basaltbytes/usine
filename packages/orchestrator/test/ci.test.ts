@@ -1,3 +1,4 @@
+// @module-tag timing
 import { ObservedCheckName } from "@usine/core/check-run";
 import { FactorySource } from "../src/factory/source.ts";
 import { FactoryDepth } from "@usine/core/factory-event";

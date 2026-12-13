@@ -1,3 +1,4 @@
+// @module-tag timing
 import type { ClaudeUserMessage } from "../../src/harness/claude/sdk.ts";
 import { CONTINUATION_MESSAGE } from "../../src/harness/continuation.ts";
 import { jsonKey } from "@usine/core/json-key";

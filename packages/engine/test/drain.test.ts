@@ -1,3 +1,4 @@
+// @module-tag timing
 import { assert, describe, it } from "@effect/vitest";
 import { ReleaseVersion } from "@usine/core/upgrade";
 import { InfraFailure } from "@usine/core/attempt/failure";

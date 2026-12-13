@@ -1,3 +1,4 @@
+// @module-tag timing
 import { rawItemRef } from "@usine/core/item";
 import { seedViews } from "~/features/projects/views-fixture";
 import { encodeOverview } from "~/lib/testing/views";

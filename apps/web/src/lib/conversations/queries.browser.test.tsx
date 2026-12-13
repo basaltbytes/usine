@@ -1,3 +1,4 @@
+// @module-tag timing
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { ConversationId } from "@usine/core/conversation";
 import { ChangeNotice } from "@usine/api/changes";

@@ -1,3 +1,4 @@
+// @module-tag timing
 import { testViewer } from "../support/viewer.ts";
 import { NodeHttpServer, NodeServices } from "@effect/platform-node";
 import { UsineConfig } from "@usine/config/factory";

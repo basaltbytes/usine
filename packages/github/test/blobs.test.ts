@@ -1,3 +1,4 @@
+// @module-tag timing
 import { NodeServices } from "@effect/platform-node";
 import { assert, it } from "@effect/vitest";
 import { BlobSha, RepositoryName } from "@usine/core/repository";

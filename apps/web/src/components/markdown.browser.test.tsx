@@ -1,3 +1,4 @@
+// @module-tag timing
 import { QueryClient } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterContextProvider } from "@tanstack/react-router";
 import { flushSync } from "react-dom";

@@ -1,3 +1,4 @@
+// @module-tag timing
 import { Message, MessageCode, plainText } from "@usine/core/message";
 import { allowed, refused } from "@usine/core/can";
 import { coreMessage } from "@usine/api/messages";

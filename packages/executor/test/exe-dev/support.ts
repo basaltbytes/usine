@@ -1,3 +1,4 @@
+// @stub-spawner
 import { singleAttemptWindows } from "../windows.ts";
 import { harnessesLive } from "@usine/agents/harness/node";
 import { jsonKey } from "@usine/core/json-key";

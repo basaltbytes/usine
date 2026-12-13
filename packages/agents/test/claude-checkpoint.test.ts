@@ -1,3 +1,4 @@
+// @module-tag timing
 import { assert, it } from "@effect/vitest";
 import { Effect, Layer, Logger, References, Schema } from "effect";
 import { claudeOutputCheckpoint } from "../src/harness/claude/sdk.ts";

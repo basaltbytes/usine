@@ -1,3 +1,4 @@
+// @module-tag timing
 import { FetchHttpClient } from "effect/http";
 import { webRequest } from "../../../../tooling/test/http.mts";
 import { NodeCrypto, NodeServices } from "@effect/platform-node";

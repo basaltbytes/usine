@@ -1,3 +1,4 @@
+// @module-tag timing
 import { CredentialUpstream } from "@usine/core/agent/provider";
 import { harnessesLive } from "@usine/agents/harness/node";
 import { jsonKey } from "@usine/core/json-key";

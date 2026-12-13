@@ -1,3 +1,4 @@
+// @module-tag timing
 import { NodeHttpServer, NodeServices } from "@effect/platform-node";
 import { assert, it } from "@effect/vitest";
 import { AppRequestId, AuthApi } from "@usine/api/auth";

@@ -1,3 +1,4 @@
+// @module-tag timing
 import { FactoryDepth } from "@usine/core/factory-event";
 import { Selector } from "@usine/config/selector";
 import { assert, describe, it } from "@effect/vitest";
