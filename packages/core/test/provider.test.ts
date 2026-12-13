@@ -342,13 +342,12 @@ describe("model providers", () => {
   });
 
   it("routes Pi's Responses path only through the ChatGPT subscription", () => {
-    const credential = Option.getOrThrow(openai.credential("subscription"));
-    assert(credential._tag === "Subscription");
-    assert.strictEqual(credential.login, "chatgpt");
+    assert.deepStrictEqual(openai.login, Option.some("chatgpt"));
     const path = "/v1/codex/responses";
     assert.isTrue(Option.isNone(openai.protocolFor(path)));
+    assert.deepStrictEqual(openai.aliasesFor("api-key"), []);
     assert.strictEqual(
-      credential.aliases.find((alias) => alias.path === path)?.target,
+      openai.aliasesFor("subscription").find((alias) => alias.path === path)?.target,
       "/v1/responses",
     );
   });
@@ -453,6 +452,7 @@ describe("model providers", () => {
       assert,
     );
     assert.deepStrictEqual(opencodeGo.kinds, ["api-key"]);
+    assert.deepStrictEqual(opencodeGo.aliasesFor("subscription"), []);
     assert(Option.isNone(opencodeGo.login));
     assert(Option.isNone(opencodeGo.sharedUpstream));
     assert.deepStrictEqual(opencodeGo.hosts, ["opencode.ai"]);

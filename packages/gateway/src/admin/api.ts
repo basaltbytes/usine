@@ -26,7 +26,7 @@ import {
   AttachmentId,
 } from "../attachment/attachment.ts";
 import { CallerToken } from "../caller/caller.ts";
-import { credentialKind, type LlmProviders, loginAliases } from "../llm/llm.ts";
+import { credentialKind, type LlmProviders } from "../llm/llm.ts";
 
 export { AttachmentId, InstallationCredential } from "../attachment/attachment.ts";
 export { CALLER_CREDENTIAL_HEADERS, CallerToken, GATEWAY_TOKEN_HEADER } from "../caller/caller.ts";
@@ -152,10 +152,11 @@ export class LlmProviderList extends Schema.Class<
       const { slot, routes } = provider;
       const held = providers[slot];
       if (held === undefined) return ServedSlot.make({ slot, routes });
+      const credential = credentialKind(held);
       return ServedSlot.make({
         slot,
-        routes: [...routes, ...loginAliases(provider, held).map(({ path }) => path)],
-        credential: credentialKind(held),
+        routes: [...routes, ...provider.aliasesFor(credential).map(({ path }) => path)],
+        credential,
       });
     });
     return LlmProviderList.make({

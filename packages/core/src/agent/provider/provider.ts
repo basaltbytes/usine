@@ -372,6 +372,9 @@ const CONTENT_HEADERS: ReadonlyArray<string> = [
 const kindOf = (credential: AcceptedCredential): GatewayCredentialKind =>
   credential._tag === "ApiKey" ? "api-key" : "subscription";
 
+const aliasesOf = (credential: AcceptedCredential): SubscriptionCredential["aliases"] =>
+  credential._tag === "Subscription" ? credential.aliases : [];
+
 /** The gateway variables that a provider reads: its credentials' and its upstream variable. */
 const variablesOf = ({
   credentials,
@@ -435,9 +438,7 @@ export class ModelProvider extends Schema.Class<
         ) || "A path matches the routes of one protocol",
     ),
     Schema.makeFilter(({ credentials, protocols }) => {
-      const aliases = credentials.flatMap((credential) =>
-        credential._tag === "Subscription" ? credential.aliases : [],
-      );
+      const aliases = credentials.flatMap(aliasesOf);
       return (
         (new Set(aliases.map(({ path }) => path)).size === aliases.length &&
           aliases.every(
@@ -475,6 +476,11 @@ export class ModelProvider extends Schema.Class<
   /** Returns the credential of `kind` that the provider accepts, if any. */
   credential(kind: GatewayCredentialKind): Option.Option<AcceptedCredential> {
     return Arr.findFirst(this.credentials, (credential) => kindOf(credential) === kind);
+  }
+
+  /** Returns the extra paths enabled by the credential in the slot. */
+  aliasesFor(kind: GatewayCredentialKind): SubscriptionCredential["aliases"] {
+    return Option.match(this.credential(kind), { onNone: () => [], onSome: aliasesOf });
   }
 
   /** The subscription login that the provider accepts, if any. */

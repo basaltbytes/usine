@@ -31,8 +31,8 @@ import { githubDownloadClient } from "../github/download.ts";
 import { type ChatGptLoginUnavailable, ChatGptLogins } from "../chatgpt/logins.ts";
 import {
   type ChatGptLogin,
+  credentialKind,
   llmUpstream,
-  loginAliases,
   passingHeaders,
   withChatGptAccess,
   withStaticCredential,
@@ -370,8 +370,8 @@ export class GatewayProxy extends Context.Service<
             "provider-not-configured",
             `The gateway has no credential for ${provider.slot}.`,
           );
-        const rest =
-          loginAliases(provider, held).find((alias) => alias.path === path)?.target ?? path;
+        const aliases = provider.aliasesFor(credentialKind(held));
+        const rest = aliases.find((alias) => alias.path === path)?.target ?? path;
         const protocol = provider.protocolFor(rest);
         if (Option.isNone(protocol))
           return yield* refusedCaller(
