@@ -2,11 +2,11 @@
 import { NodeCrypto, NodeFileSystem, NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { ExecShell } from "@usine/agents/child-host";
-import { catalog, HarnessCatalog, supervisor, supervisorAgent } from "@usine/agents/harness";
-import type { NativeSession, Start } from "@usine/agents/harness/contract";
+import { catalog, HarnessCatalog } from "@usine/agents/harness";
+import type { Start } from "@usine/agents/harness/contract";
 import { Harnesses } from "@usine/agents/harness/registry";
 import type { HarnessRuntime, ProbeTarget } from "@usine/agents/harness/node";
-import { SessionResult, WorkingDirectory } from "@usine/agents/runtime";
+import { WorkingDirectory } from "@usine/agents/runtime";
 import {
   runSupervisorTurn,
   SupervisorPlacement,
@@ -25,20 +25,8 @@ import {
   ProjectScope,
   RequestPermissions,
 } from "@usine/core/access";
-import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { HarnessReady } from "@usine/core/agent/capability";
 import { InstanceDirectory, InstanceId } from "@usine/core/instance";
-import {
-  type AgentSessionEvent,
-  HarnessSession,
-  HarnessSessionId,
-  RoleSession,
-  SessionStarted,
-  SessionTokensUpdated,
-  TextOutput,
-  TokenCount,
-} from "@usine/core/agent/session";
-import * as AttemptChannel from "@usine/core/attempt/channel";
 import { ChangeBus, changeBusLayer, type ScopedChange } from "@usine/core/changes";
 import {
   PostedWithSession,
@@ -70,7 +58,6 @@ import {
   Schedule,
   Schema,
   Scope,
-  Stream,
 } from "effect";
 import { Toolkit } from "effect/ai";
 import { ChildProcessSpawner } from "effect/process";
@@ -91,6 +78,7 @@ import { supervisorPlacementLayer } from "../../src/supervisor-placement.ts";
 import { SupervisorSourceTrees } from "../../src/supervisor-sandbox.ts";
 import { CurrentInstance } from "../../src/current-instance/current-instance.ts";
 import { fixedInstance, fixedInstanceLayer } from "../support/current-instance.ts";
+import { brain, script, type Script, scriptedHarness } from "./harness.ts";
 
 const project = ProjectScope.make({ project: ProjectId.make("factory") });
 const ada = TurnMember.make({ id: GitHubUserId.make(7), login: OperatorLogin.make("ada") });
@@ -101,12 +89,6 @@ const operator = [
 ];
 const viewer = [PermissionGrant.make({ permission: "read", scope: project })];
 const as = (member: TurnMember) => ({ member, credential: PostedWithSession.make({}) });
-const brain = BrainSpec.make({
-  harness: Harness.make("claude"),
-  model: ModelId.make("claude-sonnet-5-5"),
-  effort: "low",
-});
-
 type Settings = NonNullable<(typeof UsineConfig.Encoded)["settings"]>;
 
 const instance = (settings: Settings) =>
@@ -147,88 +129,6 @@ const seat = SupervisorSeat.make({
   credential: "gateway",
   restored: true,
 });
-
-/**
- * One scripted turn: its events, its answer, and a gate that holds the answer until opened. A
- * turn that `dies` dies once its gate opens instead of answering.
- */
-interface Script {
-  readonly events: ReadonlyArray<string>;
-  readonly answer: string;
-  readonly tokens: number;
-  readonly gate: Option.Option<Deferred.Deferred<void>>;
-  readonly dies: boolean;
-}
-
-/** Dies as a Codex session did on an operator tool whose input schema held `undefined`. */
-const notJson = Schema.decodeUnknownEffect(Schema.Json)({ required: undefined }).pipe(
-  Effect.orDie,
-  Effect.asVoid,
-);
-
-/**
- * A Claude Code runtime whose sessions play `scripts` in order. Each session reports its saved
- * conversation, its texts, and its usage, then answers once its gate opens. `starts` collects how
- * each session started.
- */
-const scriptedHarness = (scripts: Array<Script>, starts: Array<Start>) => {
-  const runtime: HarnessRuntime = {
-    id: brain.harness,
-    open: (spec, start) =>
-      Effect.sync((): NativeSession => {
-        starts.push(start);
-        const script = scripts.shift();
-        if (script === undefined) throw new Error("No scripted turn is left");
-        const session = RoleSession.make({
-          id: spec.session.id,
-          role: supervisor.name,
-          agent: supervisorAgent,
-          brain,
-        });
-        const events: ReadonlyArray<AgentSessionEvent> = [
-          SessionStarted.make({
-            session,
-            harnessSession: Option.some(
-              HarnessSession.make({
-                id: HarnessSessionId.make("saved-conversation"),
-                cwd: "/conversation",
-              }),
-            ),
-          }),
-          ...script.events.map((text) => TextOutput.make({ session, text })),
-          SessionTokensUpdated.make({ session, totalTokens: TokenCount.make(script.tokens) }),
-        ];
-        return {
-          running: {
-            session,
-            events: Stream.fromIterable(events),
-            result: Option.match(script.gate, {
-              onNone: () => Effect.void,
-              onSome: Deferred.await,
-            }).pipe(
-              Effect.andThen(script.dies ? notJson : Effect.void),
-              Effect.as(SessionResult.make({ message: script.answer })),
-            ),
-            steer: () => Effect.void,
-            interrupt: Effect.void,
-            intervene: () =>
-              Effect.succeed(AttemptChannel.InterventionState.make({ held: false, paused: false })),
-          },
-          active: false,
-          recover: () => Effect.void,
-        };
-      }),
-    complete: () => Effect.die("The supervisor turn calls only open"),
-    stop: () => Effect.die("The supervisor turn calls only open"),
-    preflight: () => Effect.die("The supervisor turn calls only open"),
-  };
-  return Harnesses.layerFrom(
-    HarnessCatalog.make({
-      descriptors: catalog.descriptors.filter(({ id }) => id === brain.harness),
-    }),
-    [runtime],
-  );
-};
 
 const available: SupervisorPlacementService = {
   kind: "container",
@@ -369,14 +269,6 @@ const request = (text: string): ConversationRequest => ({
   }),
   title: Option.none(),
   message: message(text),
-});
-
-const script = (answer: string, gate = Option.none<Deferred.Deferred<void>>()): Script => ({
-  events: [`Working on: ${answer}`],
-  answer,
-  tokens: answer.length * 10,
-  gate,
-  dies: false,
 });
 
 /** Waits until the stored conversation satisfies `done`. */
