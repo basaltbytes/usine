@@ -714,6 +714,7 @@ describe("the supervisor's source", () => {
       const origin = yield* originRepository();
       const cache = `${root}/repos/${directoryName(repository)}.git`;
       yield* git(root, "init", "--bare", "--quiet", cache);
+      yield* git(cache, "config", "maintenance.strategy", "gc");
       yield* git(cache, "config", "gc.autoPackLimit", "1");
       yield* git(cache, "config", "fetch.unpackLimit", "1");
       yield* git(cache, "config", "maintenance.autoDetach", "true");
