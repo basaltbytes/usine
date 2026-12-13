@@ -5028,6 +5028,7 @@ describe("Operator write access", () => {
       call: Option.some((operator, input) => operator.runPluginPreflight(input)),
     },
     upgradeStatus: onInstance(),
+    checkUpgrade: onInstance(),
     cancelUpgrade: onInstance(),
     requestUpgrade: onInstance({ timing: "idle" }),
     workers: onInstance(),
@@ -5122,7 +5123,7 @@ describe("Operator write access", () => {
         const revision = yield* Ref.make(Option.some(ProjectionRevision.make(1)));
         const loaded = yield* projectLoopsInstance;
         const operations = Object.keys(writeDeclarations).filter(isWriteOperation);
-        assert.lengthOf(operations, 32);
+        assert.sameMembers(operations, Object.keys(samples));
         const unknownField = yield* decodeWriteRequest("resolveFailure", {
           params: { runId },
           body: { attemptId, note: "extra" },

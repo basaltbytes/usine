@@ -255,6 +255,7 @@ export const InstanceCan = Schema.Struct({
   setScopes: Can,
   revokeToken: Can,
   upgradeStatus: Can,
+  checkUpgrade: Can,
   requestUpgrade: Can,
   cancelUpgrade: Can,
   checkGitHubAccess: Can,

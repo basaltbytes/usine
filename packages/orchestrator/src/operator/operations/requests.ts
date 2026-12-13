@@ -186,6 +186,7 @@ const writeInputs: WriteInputDecoders = {
   discardLeftovers: worker,
   runPluginPreflight: plugin,
   upgradeStatus: nothing,
+  checkUpgrade: nothing,
   cancelUpgrade: nothing,
   requestUpgrade: (raw) => Effect.asVoid(upgradeRequestOf(raw)),
   workers: nothing,

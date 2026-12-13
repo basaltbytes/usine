@@ -6,7 +6,9 @@ Give coding agents [llms.txt](https://docs.usine.dev/llms.txt) for a page index 
 
 The [loop reference](src/content/docs/reference/configuration/loops.md) describes cycle refunds. The [background work settings](src/content/docs/reference/configuration/settings.md#background-work) explain how to return an answer while work is running.
 
-The [supervisor guide](src/content/docs/guides/ask-the-supervisor.md) covers permission requests for board moves. The [operator API reference](src/content/docs/reference/operator-api.mdx#move-a-board-item) describes lane IDs, names, and move errors.
+The [supervisor guide](src/content/docs/guides/ask-the-supervisor.md) covers permission requests for board moves and device tokens for scripts. The [operator API reference](src/content/docs/reference/operator-api.mdx#move-a-board-item) describes lane IDs, names, and move errors.
+
+The [upgrade guide](src/content/docs/guides/upgrade-an-instance.md) explains how to refresh the release that a managed server offers.
 
 The [standing instructions reference](src/content/docs/reference/configuration/settings.md#standing-instructions) describes how to edit and revert the supervisor persona.
 

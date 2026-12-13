@@ -45,6 +45,7 @@ import { Project } from "@usine/config/project";
 import { authenticatedRoutes } from "../src/auth/http.ts";
 import { RequestCredentialKind, RequestMember, RequestOperations } from "../src/auth/request.ts";
 import { alice, authFixture, localSecret } from "./auth/fixture.ts";
+import { ReleaseVersion } from "@usine/core/upgrade";
 import { UpgradeView } from "@usine/api/upgrade";
 import { ServerUpgrades } from "../src/upgrade/control.ts";
 import {
@@ -996,22 +997,24 @@ describe("operator HTTP API", () => {
   it.live("reports the running release and validates upgrade requests before accepting them", () =>
     Effect.gen(function* () {
       const requested: Array<string> = [];
+      const initial = UpgradeView.make({
+        running: "1.0.0",
+        channel: "next",
+        mode: "propose",
+        supported: true,
+        available: null,
+        phase: "idle",
+        message: null,
+        outcome: null,
+      });
       const upgradeBackend = Layer.succeed(ServerUpgrades, {
         cancel: Effect.sync(() => {
           requested.push("cancel");
         }),
         polling: Effect.never,
-        status: Effect.succeed(
-          UpgradeView.make({
-            running: "1.0.0",
-            channel: "next",
-            mode: "propose",
-            supported: true,
-            available: null,
-            phase: "idle",
-            message: null,
-            outcome: null,
-          }),
+        status: Effect.succeed(initial),
+        checkNow: Effect.succeed(
+          UpgradeView.make({ ...initial, available: ReleaseVersion.make("1.0.1") }),
         ),
         request: (input) =>
           Effect.sync(() => {
@@ -1045,6 +1048,20 @@ describe("operator HTTP API", () => {
         assert.strictEqual(
           (yield* Schema.decodeUnknownEffect(UpgradeView)(actual2)).channel,
           "next",
+        );
+        const checked = yield* Effect.promise(() =>
+          upgradeApp.handler(
+            new Request("http://localhost/api/upgrade/check", {
+              headers: authorization,
+              method: "POST",
+            }),
+          ),
+        );
+        assert.strictEqual(checked.status, 200);
+        const refreshed = yield* Effect.promise(() => checked.json());
+        assert.strictEqual(
+          (yield* Schema.decodeUnknownEffect(UpgradeView)(refreshed)).available,
+          "1.0.1",
         );
         const invalid = yield* Effect.promise(() =>
           upgradeApp.handler(
@@ -1481,28 +1498,26 @@ describe("operator HTTP API", () => {
           message: `Attempt ${wrongAttempt} doesn't belong to run ${runId}.`,
         });
 
-        const move = yield* Effect.promise(() =>
-          rejectingApp.handler(
-            new Request("http://localhost/api/projects/basaltbytes/usine/items/31/lane", {
-              method: "POST",
-              headers: { "content-type": "application/json" },
-              body: jsonKey({ toLane: BoardLaneId.make("authored:Review") }),
-            }),
-          ),
+        const jsonHeaders = { "content-type": "application/json" };
+        const postMove = (body: string, headers: HeadersInit = {}) =>
+          Effect.promise(() =>
+            rejectingApp.handler(
+              new Request("http://localhost/api/projects/basaltbytes/usine/items/31/lane", {
+                method: "POST",
+                headers,
+                body,
+              }),
+            ),
+          );
+        const move = yield* postMove(
+          jsonKey({ toLane: BoardLaneId.make("authored:Review") }),
+          jsonHeaders,
         );
         assert.strictEqual(move.status, 200);
         assert.strictEqual(moved?.repository, repositoryName);
         assert.strictEqual(moved?.item, 31);
         assert.strictEqual(moved?.toLane, "authored:Review");
-        const unknownLane = yield* Effect.promise(() =>
-          rejectingApp.handler(
-            new Request("http://localhost/api/projects/basaltbytes/usine/items/31/lane", {
-              method: "POST",
-              headers: { "content-type": "application/json" },
-              body: jsonKey({ toLane: "Ready" }),
-            }),
-          ),
-        );
+        const unknownLane = yield* postMove(jsonKey({ toLane: "Ready" }), jsonHeaders);
         assert.strictEqual(unknownLane.status, 404);
         const actual19 = yield* Effect.promise(() => unknownLane.json());
         assert.deepStrictEqual(actual19, {
@@ -1516,15 +1531,7 @@ describe("operator HTTP API", () => {
           message:
             "Lane Ready was not found on the board. Use the writable lane ID authored:Review.",
         });
-        const proposed = yield* Effect.promise(() =>
-          rejectingApp.handler(
-            new Request("http://localhost/api/projects/basaltbytes/usine/items/31/lane", {
-              method: "POST",
-              headers: { "content-type": "application/json" },
-              body: jsonKey({ toLane: "proposed:ready" }),
-            }),
-          ),
-        );
+        const proposed = yield* postMove(jsonKey({ toLane: "proposed:ready" }), jsonHeaders);
         assert.strictEqual(proposed.status, 409);
         const actual20 = yield* Effect.promise(() => proposed.json());
         assert.deepStrictEqual(actual20, {
@@ -1542,27 +1549,13 @@ describe("operator HTTP API", () => {
           '{"toLane":42}',
           '{"toLane":""}',
         ]) {
-          const invalid = yield* Effect.promise(() =>
-            rejectingApp.handler(
-              new Request("http://localhost/api/projects/basaltbytes/usine/items/31/lane", {
-                method: "POST",
-                body,
-              }),
-            ),
-          );
+          const invalid = yield* postMove(body);
           assert.strictEqual(invalid.status, 400);
           const refusal = yield* Effect.promise(() => invalid.json());
           assert.strictEqual(refusal.code, "request.invalid");
           assert.strictEqual(refusal.data.part, "body");
         }
-        const simplePost = yield* Effect.promise(() =>
-          rejectingApp.handler(
-            new Request("http://localhost/api/projects/basaltbytes/usine/items/31/lane", {
-              method: "POST",
-              body: '{"toLane":"authored:Done"}',
-            }),
-          ),
-        );
+        const simplePost = yield* postMove('{"toLane":"authored:Done"}');
         assert.strictEqual(simplePost.status, 200);
         assert.strictEqual(moved?.toLane, "authored:Done");
       } finally {
