@@ -1,9 +1,10 @@
 import { assert, describe, it } from "@effect/vitest";
 import { LoopName } from "@usine/core/loop";
-import { Context, Effect, Fiber, Layer } from "effect";
+import { Clock, Context, Deferred, Duration, Effect, Fiber, Layer } from "effect";
 import { TestClock } from "effect/testing";
 
 import { LoopControl } from "../../src/loop-control/loop-control.ts";
+import { progressTimeout } from "../support.ts";
 import { type PersistenceAdapter } from "./adapter.ts";
 
 export const loopControlContract = (adapter: PersistenceAdapter) => {
@@ -45,22 +46,38 @@ export const loopControlContract = (adapter: PersistenceAdapter) => {
         const waiting = control(waitingServices);
         const writing = control(writingServices);
         yield* writing.pause(loop);
-        const wait = yield* Effect.forkScoped(waiting.awaitUnpaused(loop));
-        yield* TestClock.withLive(Effect.sleep("100 millis"));
-        const waitedForPause = wait.pollUnsafe() === undefined;
+
+        // The first read must see the pause before the other instance unpauses the Loop.
+        const recheckInterval = Duration.minutes(1);
+        const recheckScheduled = yield* Deferred.make<void>();
+        const recheckDue = yield* Deferred.make<void>();
+        const wait = yield* waiting.awaitUnpaused(loop).pipe(
+          Effect.updateService(Clock.Clock, (clock) => ({
+            ...clock,
+            sleep: (duration) => {
+              if (!Duration.equals(duration, recheckInterval)) return clock.sleep(duration);
+              return Effect.gen(function* () {
+                yield* Deferred.succeed(recheckScheduled, undefined);
+                yield* clock.sleep(duration);
+                yield* Deferred.succeed(recheckDue, undefined);
+              });
+            },
+          })),
+          Effect.forkScoped,
+        );
+        yield* Deferred.await(recheckScheduled).pipe(
+          Effect.timeout(progressTimeout),
+          TestClock.withLive,
+        );
+        assert.strictEqual(wait.pollUnsafe(), undefined);
         yield* writing.unpause(loop);
-        yield* TestClock.withLive(Effect.sleep("100 millis"));
-        // The unpause doesn't wake the other instance's wait; a later read of the state ends it.
-        const wokenByWrite = wait.pollUnsafe() !== undefined;
-        assert.isTrue(waitedForPause);
-        assert.isFalse(wokenByWrite);
-        const ended = yield* Effect.gen(function* () {
-          yield* TestClock.adjust("1 minute");
-          yield* Effect.yieldNow;
-          return wait.pollUnsafe() !== undefined;
-        }).pipe(Effect.repeat({ until: (done) => done, times: 20 }));
-        assert.isTrue(ended);
-        yield* Fiber.join(wait);
+        assert.strictEqual(wait.pollUnsafe(), undefined);
+
+        yield* TestClock.adjust(recheckInterval);
+        yield* Fiber.join(wait).pipe(Effect.timeout(progressTimeout), TestClock.withLive);
+        // A write that woke the wait would cancel the timer even if its read was still in flight.
+        const timerElapsed = yield* Deferred.isDone(recheckDue);
+        assert.isTrue(timerElapsed);
       }).pipe(Effect.scoped),
     );
   });
