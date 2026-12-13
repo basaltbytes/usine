@@ -31,16 +31,6 @@ const marks = (stamp: string, section: string) => ({
   files: { [`${section}//src/index.ts`]: { hash: "file", at: "2026-12-06T10:01:00.000Z" } },
 });
 
-/** Serves the operator API with `reads`, as the guard would for a request with `context`. */
-const appFor = (reads: OperatorObservation["Service"], context: Layer.Layer<never>) =>
-  HttpRouter.toWebHandler(
-    apiRoutes.pipe(
-      Layer.provide(apiCatalogs),
-      HttpRouter.provideRequest(Layer.merge(Layer.mock(Operator)(reads), context)),
-    ),
-    { disableLogger: true },
-  );
-
 it.live("keeps each member's review marks to them, and refuses another commit's marks", () =>
   Effect.gen(function* () {
     const fixtureInstance = yield* instance;
@@ -65,27 +55,27 @@ it.live("keeps each member's review marks to them, and refuses another commit's 
       ),
     );
     const reads = Context.get(services, OperatorObservation);
-    const member = (login: string) =>
-      Layer.succeed(ActingMember, Option.some(OperatorLogin.make(login)));
-    const apps = {
-      alice: appFor(reads, member("alice")),
-      bob: appFor(reads, member("bob")),
-      turn: appFor(
-        reads,
-        Layer.merge(
-          member("alice"),
-          Layer.succeed(RequestCredentialKind, Option.some("turn" as const)),
-        ),
+    const app = HttpRouter.toWebHandler(
+      apiRoutes.pipe(
+        Layer.provide(apiCatalogs),
+        HttpRouter.provideRequest(Layer.mock(Operator)(reads)),
       ),
-    };
-    yield* Effect.addFinalizer(() =>
-      Effect.promise(() => Promise.all(Object.values(apps).map((app) => app.dispose()))),
+      { disableLogger: true },
     );
-    const call = (as: keyof typeof apps, method: "GET" | "PUT", body?: Schema.Json) => {
+    yield* Effect.addFinalizer(() => Effect.promise(app.dispose));
+    const member = (login: string) =>
+      Context.make(ActingMember, Option.some(OperatorLogin.make(login)));
+    const alice = member("alice");
+    const callers = {
+      alice,
+      bob: member("bob"),
+      turn: Context.add(alice, RequestCredentialKind, Option.some("turn" as const)),
+    };
+    const call = (as: keyof typeof callers, method: "GET" | "PUT", body?: Schema.Json) => {
       const init: RequestInit = { method, headers: { "content-type": "application/json" } };
       if (body !== undefined) init.body = jsonKey(body);
       return Effect.promise(() =>
-        apps[as].handler(new Request(`http://localhost${path}`, init)),
+        app.handler(new Request(`http://localhost${path}`, init), callers[as]),
       ).pipe(
         Effect.flatMap((response) =>
           Effect.promise(() => response.json()).pipe(
