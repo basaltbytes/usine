@@ -108,6 +108,7 @@ import { LocalWorker, Settings, UsineConfig } from "@usine/config/factory";
 import { ActingMember, OperatorLogin, type OperatorActor } from "@usine/core/operator";
 import {
   AgentSessionId,
+  type AgentSessionEvent,
   ChildSession,
   ParentSession,
   PoolLogin,
@@ -441,63 +442,39 @@ const child = ChildSession.make({
   agent: AgentName.make("researcher"),
   brain,
 });
+const sessionEntry = (attemptId: AttemptId, sequence: number, event: AgentSessionEvent) =>
+  TranscriptEntry.make({
+    sequence: TranscriptSequence.make(sequence),
+    attemptId,
+    direction: "outbound",
+    envelope: AttemptChannel.OutboundEnvelope.make({
+      version: AttemptChannel.PROTOCOL_VERSION,
+      attemptId,
+      sequence: AttemptChannel.Sequence.make(sequence),
+      sentAt: now,
+      payload: AttemptChannel.SessionEvent.make({ event }),
+    }),
+    receivedAt: now,
+  });
+
+const parentUpdate = (sequence: number, text: string) =>
+  sessionEntry(attemptId, sequence, TextOutput.make({ session: parent, text }));
+
 const transcript = [
-  TranscriptEntry.make({
-    sequence: TranscriptSequence.make(1),
+  parentUpdate(1, "Parent update"),
+  sessionEntry(
     attemptId,
-    direction: "outbound",
-    envelope: AttemptChannel.OutboundEnvelope.make({
-      version: AttemptChannel.PROTOCOL_VERSION,
-      attemptId,
-      sequence: AttemptChannel.Sequence.make(1),
-      sentAt: now,
-      payload: AttemptChannel.SessionEvent.make({
-        event: TextOutput.make({ session: parent, text: "Parent update" }),
-      }),
+    2,
+    ToolStarted.make({
+      session: child,
+      callId: "call-1",
+      tool: "search",
+      input: { issue: 31 },
     }),
-    receivedAt: now,
-  }),
-  TranscriptEntry.make({
-    sequence: TranscriptSequence.make(2),
-    attemptId,
-    direction: "outbound",
-    envelope: AttemptChannel.OutboundEnvelope.make({
-      version: AttemptChannel.PROTOCOL_VERSION,
-      attemptId,
-      sequence: AttemptChannel.Sequence.make(2),
-      sentAt: now,
-      payload: AttemptChannel.SessionEvent.make({
-        event: ToolStarted.make({
-          session: child,
-          callId: "call-1",
-          tool: "search",
-          input: { issue: 31 },
-        }),
-      }),
-    }),
-    receivedAt: now,
-  }),
-  ...Array.from({ length: 500 }, (_, index) => {
-    const sequence = index + 3;
-    return TranscriptEntry.make({
-      sequence: TranscriptSequence.make(sequence),
-      attemptId,
-      direction: "outbound",
-      envelope: AttemptChannel.OutboundEnvelope.make({
-        version: AttemptChannel.PROTOCOL_VERSION,
-        attemptId,
-        sequence: AttemptChannel.Sequence.make(sequence),
-        sentAt: now,
-        payload: AttemptChannel.SessionEvent.make({
-          event: TextOutput.make({
-            session: parent,
-            text: `Parent update ${sequence}`,
-          }),
-        }),
-      }),
-      receivedAt: now,
-    });
-  }),
+  ),
+  ...Array.from({ length: 500 }, (_, index) =>
+    parentUpdate(index + 3, `Parent update ${index + 3}`),
+  ),
 ];
 
 const retryAttemptId = AttemptId.make("running-retry");
@@ -559,26 +536,16 @@ const tokenReport = (
   sequence: number,
   breakdown: Option.Option<TokenBreakdown> = Option.none(),
 ) =>
-  TranscriptEntry.make({
-    sequence: TranscriptSequence.make(sequence),
-    attemptId: attempt,
-    direction: "outbound",
-    envelope: AttemptChannel.OutboundEnvelope.make({
-      version: AttemptChannel.PROTOCOL_VERSION,
-      attemptId: attempt,
-      sequence: AttemptChannel.Sequence.make(sequence),
-      sentAt: now,
-      payload: AttemptChannel.SessionEvent.make({
-        event: SessionTokensUpdated.make({
-          session,
-          totalTokens: TokenCount.make(tokens),
-          costUsd: usd === null ? Option.none() : Option.some(UsdAmount.make(usd)),
-          breakdown,
-        }),
-      }),
+  sessionEntry(
+    attempt,
+    sequence,
+    SessionTokensUpdated.make({
+      session,
+      totalTokens: TokenCount.make(tokens),
+      costUsd: usd === null ? Option.none() : Option.some(UsdAmount.make(usd)),
+      breakdown,
     }),
-    receivedAt: now,
-  });
+  );
 /**
  * Returns the token reports that the usage query returns: each session's reports, including the
  * highest. Codex reports no price, so the OpenAI price table prices its breakdown at $0.10.
@@ -1135,37 +1102,27 @@ describe("Operator", () => {
         const resetsAt = DateTime.add(now, { hours: 1 });
         const append = (usedPercent: number, resetTime = resetsAt) =>
           reports.push(
-            TranscriptEntry.make({
-              sequence: TranscriptSequence.make(3000 + reports.length),
+            sessionEntry(
               attemptId,
-              direction: "outbound",
-              receivedAt: now,
-              envelope: AttemptChannel.OutboundEnvelope.make({
-                version: AttemptChannel.PROTOCOL_VERSION,
-                attemptId,
-                sequence: AttemptChannel.Sequence.make(3000 + reports.length),
-                sentAt: now,
-                payload: AttemptChannel.SessionEvent.make({
-                  event: PoolRateLimitsUpdated.make({
-                    session: parent,
-                    pool: BillingPool.make("chatgptPlan"),
-                    login: Option.some(PoolLogin.make("operator@example.com")),
-                    rateLimits: RateLimitsSnapshot.make({
-                      limitId: Option.none(),
-                      limitName: Option.none(),
-                      secondary: Option.none(),
-                      primary: Option.some(
-                        RateLimitWindow.make({
-                          usedPercent,
-                          resetsAt: Option.some(resetTime),
-                          windowDurationMinutes: Option.some(300),
-                        }),
-                      ),
+              3000 + reports.length,
+              PoolRateLimitsUpdated.make({
+                session: parent,
+                pool: BillingPool.make("chatgptPlan"),
+                login: Option.some(PoolLogin.make("operator@example.com")),
+                rateLimits: RateLimitsSnapshot.make({
+                  limitId: Option.none(),
+                  limitName: Option.none(),
+                  secondary: Option.none(),
+                  primary: Option.some(
+                    RateLimitWindow.make({
+                      usedPercent,
+                      resetsAt: Option.some(resetTime),
+                      windowDurationMinutes: Option.some(300),
                     }),
-                  }),
+                  ),
                 }),
               }),
-            }),
+            ),
           );
         yield* Effect.gen(function* () {
           const operator = yield* Operator;

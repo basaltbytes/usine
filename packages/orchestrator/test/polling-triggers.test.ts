@@ -103,6 +103,7 @@ import {
   alwaysHoldsLayer,
   inertGitHubLabelWriterLayer,
   itemProjectionWriterLayer,
+  pollingRunEngine,
   itemProjectionReaderLayer,
   loopControlLayer,
   memoryCursorStore,
@@ -1525,25 +1526,7 @@ describe("TestPolling", () => {
         write: () => Effect.void,
       });
       const runs = Layer.succeed(RunEngine)({
-        awaitingCi: Effect.succeed([]),
-        watchCiRerun: () => Effect.void,
-        settleCi: () => Effect.void,
-        resolveFailure: () => Effect.void,
-        pickOutcome: () => Effect.void,
-        intervene: () => Effect.void,
-        approve: () => Effect.die("unused"),
-        cancel: () => Effect.die("unused"),
-        discardLeftovers: () => Effect.die("unused"),
-        inspect: () => Effect.die("unused"),
-        reconcile: Effect.die("unused"),
-        admitCiFixes: Effect.die("unused"),
-        drain: Effect.void,
-        waitForUpgrade: () => Effect.void,
-        cancelUpgrade: Effect.void,
-        upgradeDrain: Effect.succeedNone,
-        capacityWaits: Effect.succeed([]),
-        retry: () => Effect.die("unused"),
-        runAgain: () => Effect.die("unused"),
+        ...pollingRunEngine,
         revoke: () => Effect.succeed([]),
         submit: (submission) =>
           Effect.succeed(
@@ -1552,7 +1535,6 @@ describe("TestPolling", () => {
               runId: RunId.make(`run-${submission.event.id}`),
             }),
           ),
-        transcript: () => Effect.die("unused"),
       });
       const parser = ConfigParser.layer.pipe(Layer.provide(celWithStreams));
       const layer = testPollingLayer().pipe(
@@ -1675,26 +1657,7 @@ describe("TestPolling", () => {
           ),
       };
       const runs = Layer.succeed(RunEngine)({
-        awaitingCi: Effect.succeed([]),
-        watchCiRerun: () => Effect.void,
-        settleCi: () => Effect.void,
-        resolveFailure: () => Effect.void,
-        pickOutcome: () => Effect.void,
-        intervene: () => Effect.void,
-        approve: () => Effect.die("unused"),
-        cancel: () => Effect.die("unused"),
-        discardLeftovers: () => Effect.die("unused"),
-        inspect: () => Effect.die("unused"),
-        reconcile: Effect.die("unused"),
-        admitCiFixes: Effect.die("unused"),
-        drain: Effect.void,
-        waitForUpgrade: () => Effect.void,
-        cancelUpgrade: Effect.void,
-        upgradeDrain: Effect.succeedNone,
-        capacityWaits: Effect.succeed([]),
-        retry: () => Effect.die("unused"),
-        runAgain: () => Effect.die("unused"),
-        transcript: () => Effect.die("unused"),
+        ...pollingRunEngine,
         submit: (submission) =>
           Effect.gen(function* () {
             if (phase === "interrupted") {
@@ -1809,25 +1772,7 @@ describe("TestPolling", () => {
           }),
       });
       const runs = Layer.succeed(RunEngine)({
-        awaitingCi: Effect.succeed([]),
-        watchCiRerun: () => Effect.void,
-        settleCi: () => Effect.void,
-        resolveFailure: () => Effect.void,
-        pickOutcome: () => Effect.void,
-        intervene: () => Effect.void,
-        approve: () => Effect.die("unused"),
-        cancel: () => Effect.die("unused"),
-        discardLeftovers: () => Effect.die("unused"),
-        inspect: () => Effect.die("unused"),
-        reconcile: Effect.die("unused"),
-        admitCiFixes: Effect.die("unused"),
-        drain: Effect.void,
-        waitForUpgrade: () => Effect.void,
-        cancelUpgrade: Effect.void,
-        upgradeDrain: Effect.succeedNone,
-        capacityWaits: Effect.succeed([]),
-        retry: () => Effect.die("unused"),
-        runAgain: () => Effect.die("unused"),
+        ...pollingRunEngine,
         revoke: () => Effect.succeed([]),
         submit: (submission) =>
           Effect.succeed(
@@ -1836,7 +1781,6 @@ describe("TestPolling", () => {
               runId: RunId.make(`run-${submission.loop}`),
             }),
           ),
-        transcript: () => Effect.die("unused"),
       });
       const parser = Layer.succeed(ConfigParser)({
         configWarnings: () => Effect.die("unused"),

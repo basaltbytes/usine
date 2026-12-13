@@ -1,4 +1,4 @@
-import { WorkflowRerun } from "@usine/core/ci";
+import { acknowledged, ciActions } from "./actions.ts";
 import { StaleOn, staleOn, staleOnAndDaily } from "../changes.ts";
 import { ConfigurationRevisionNumber, ConfigurationEntityId } from "@usine/core/configuration";
 import { RunAgainResult } from "@usine/core/run/again";
@@ -136,10 +136,6 @@ import { CatalogGroup } from "../catalog.ts";
 const taskDescription =
   "Returns the task's items, its lane, whether it needs the operator, `runsTotal`, and its newest runs that fit 10 KB of JSON, without task prompts or result text. Read the other runs with taskRuns from offset `runs.length`, a run's prompt and transcript with detail, and an item's body and comments with item.";
 
-const acknowledged = Schema.Struct({ ok: Schema.Literal(true) }).annotate({
-  title: "Acknowledgement",
-  description: "The request was accepted. An asynchronous action may still be running.",
-});
 const statisticsQuery = Schema.Struct({
   window: queryValue.pipe(
     Schema.decodeTo(StatisticsWindow),
@@ -640,27 +636,7 @@ export const OperatorApi = operatorApi.add(
           OpenApi.Description,
           "Retries a failed effect after the run recorded its moment. The request keeps the original arguments and delivery key.",
         ),
-      HttpApiEndpoint.post("rerunWorkflow", "/api/github/actions/rerun", {
-        error: actionErrors,
-        payload: WorkflowRerun,
-        success: acknowledged,
-      })
-        .annotate(OpenApi.Summary, "Rerun a GitHub Actions workflow")
-        .annotate(
-          OpenApi.Description,
-          "Reruns all jobs or only failed jobs of a pull request or default branch run in a project repository. Requires actions: write. GitHub counts all attempts toward the limit of two reruns.",
-        ),
-      HttpApiEndpoint.post("applyCiLabels", "/api/runs/:runId/apply-ci-labels", {
-        error: actionErrors,
-        params: runParams,
-        payload: attemptPayload,
-        success: acknowledged,
-      })
-        .annotate(OpenApi.Summary, "Apply CI labels after CI passes")
-        .annotate(
-          OpenApi.Description,
-          "For a run whose CI wait ended because CI on its head didn't finish, checks that CI on the same head has passed with every workflow run concluded, applies the wait's completion labels, and resolves the supplied failed attempt.",
-        ),
+      ...ciActions,
       HttpApiEndpoint.post("pickOutcome", "/api/runs/:runId/pick-outcome", {
         error: actionErrors,
         params: runParams,

@@ -440,7 +440,7 @@ it("resumes all setup states, exchanges the redirect once, and saves complete ow
     const currentAvailable = yield* f.github.available;
     assert.equal(currentAvailable, false);
     const begun = yield* f.begin;
-    const json1 = yield* Schema.decodeEffect(
+    const manifest = yield* Schema.decodeEffect(
       Schema.fromJsonString(
         Schema.Struct({
           default_permissions: Schema.Record(Schema.String, Schema.String),
@@ -454,7 +454,6 @@ it("resumes all setup states, exchanges the redirect once, and saves complete ow
     )(begun.manifest).pipe(Effect.orDie);
     const start = yield* f.request("/api/setup/app/start?state=" + begun.state, undefined, {});
     assert.equal(start.status, 404);
-    const manifest = json1;
     assert.deepEqual(manifest.default_permissions, {
       ...REQUIRED_REPOSITORY_PERMISSIONS,
       actions: "write",

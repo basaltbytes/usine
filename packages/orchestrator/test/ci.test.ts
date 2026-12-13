@@ -1,4 +1,5 @@
 // @module-tag timing
+import { failedCheck, gateJob, gateRunId, makeChecks } from "./support/checks.ts";
 import { FactorySource } from "../src/factory/source.ts";
 import { FactoryDepth } from "@usine/core/factory-event";
 import { gitHubLabelHandler } from "@usine/plugin-github";
@@ -31,7 +32,7 @@ import { AttemptTask } from "@usine/core/attempt";
 import { declaredWorkers, runSummaryView, runView } from "../src/operator/projection.ts";
 import { MissingLabelsFailureView } from "@usine/api/run";
 import { runNeedsAttention } from "../src/board/items.ts";
-import { CiPolicy, WorkflowRunId, WorkflowRerun, WorkflowRunFacts } from "@usine/core/ci";
+import { CiPolicy, WorkflowRunId, WorkflowRerun } from "@usine/core/ci";
 import { CycleGeneration, CycleLimit } from "@usine/core/cycle-budget";
 import { DedupKey, Event, EventId } from "@usine/core/event";
 import { InstanceDirectory } from "@usine/core/instance";
@@ -52,14 +53,9 @@ import { type StepExecution, StepExecutor } from "@usine/engine/step-executor";
 import { ExpressionEngine, Source } from "@usine/expression/expression-engine";
 import {
   ActionsJobRef,
-  CheckFailureEvidence,
   CheckSnapshot,
-  FailedCheck,
-  GitHubChecks,
   FailedWorkflowRun,
   HeadWorkflowRunState,
-  PendingCheck,
-  PendingCheckReport,
   RunningWorkflowRun,
   UnfinishedCheck,
   WorkflowJob,
@@ -127,13 +123,8 @@ import { intakeLayer } from "./support/intake.ts";
 
 const repository = RepositoryName.make("basaltbytes/usine");
 const head = CommitSha.make("a".repeat(40));
-// The CI run on #1193 whose gate job failed because the jobs it needs stayed queued.
-const gateRunId = 43098104121;
-const gateJob = ActionsJobRef.make({ runId: gateRunId, jobId: 9001 });
 const job = (id: number, name: string, status: string, conclusion?: string) =>
   WorkflowJob.make({ id, name, status, conclusion: Option.fromUndefinedOr(conclusion) });
-const failedCheck = (name: string, actionsJob?: ActionsJobRef) =>
-  FailedCheck.make({ name, actionsJob: Option.fromNullishOr(actionsJob) });
 const agent = AgentFile.make({
   name: AgentName.make("developer"),
   harness: Harness.make("codex"),
@@ -225,11 +216,8 @@ const scenario = Effect.fn("test.ciScenario")(function* (
   });
   const directory = InstanceDirectory.make(currentDirectory);
   const currentInstance = yield* Ref.make(selectedInstance);
-  const observed = yield* Ref.make(
-    CheckSnapshot.make({ pullRequestState: "open", head, state: "pending" }),
-  );
+  const { checks, ...controls } = yield* makeChecks(head);
   const itemState = yield* Ref.make<"OPEN" | "CLOSED" | "MERGED" | "gone">("OPEN");
-  const observationFailure = yield* Ref.make(Option.none<GitHubApiError | GitHubRateLimitError>());
   const snapshotFailure = yield* Ref.make(Option.none<GitHubApiError>());
   const snapshotIsDraft = yield* Ref.make(false);
   const mergeable = yield* Ref.make<PullRequestPayload["mergeable"]>("CONFLICTING");
@@ -270,112 +258,6 @@ const scenario = Effect.fn("test.ciScenario")(function* (
         Effect.map(StepCompletion.fromResult),
       ),
   });
-  const pendingStarted = yield* Deferred.make<void>();
-  const pendingStalled = yield* Ref.make(false);
-  const pendingHistoryDeadline = yield* Ref.make(Option.none<DateTime.Utc>());
-  const workflowRuns = yield* Ref.make<
-    Effect.Effect<HeadWorkflowRunState, GitHubApiError | GitHubRateLimitError>
-  >(Effect.succeed(HeadWorkflowRunState.make({ failed: [], running: [] })));
-  const unfinishedChecks = yield* Ref.make<ReadonlyArray<UnfinishedCheck>>([]);
-  const failedChecks = yield* Ref.make<ReadonlyArray<FailedCheck>>([failedCheck("ci", gateJob)]);
-  const failedStatuses = yield* Ref.make<ReadonlyArray<string>>([]);
-  // Runs while `failures` reads the failed checks, such as a rerun that concludes meanwhile.
-  const duringFailures = yield* Ref.make<Effect.Effect<void>>(Effect.void);
-  // Runs just after `failures` returns, such as a check that fails then.
-  const afterFailures = yield* Ref.make<Effect.Effect<void>>(Effect.void);
-  // Fails the `failedStatuses` read. GitHub refuses it without the `statuses` permission; the
-  // adapter's `unfinishedChecks` then reports the check runs alone, so it reads `unfinishedChecks`.
-  const statusReadFailure = yield* Ref.make(Option.none<GitHubApiError | GitHubRateLimitError>());
-  // Fails the whole `unfinishedChecks` read.
-  const unfinishedReadFailure = yield* Ref.make(
-    Option.none<GitHubApiError | GitHubRateLimitError>(),
-  );
-  const readOr = <A, E>(failure: Ref.Ref<Option.Option<E>>, read: Effect.Effect<A>) =>
-    Ref.get(failure).pipe(
-      Effect.flatMap(Option.match({ onNone: () => read, onSome: Effect.fail })),
-    );
-  const checks = Layer.succeed(GitHubChecks)({
-    prepareRerun: ({ repository, workflowRunId }) =>
-      Effect.succeed({
-        run: WorkflowRunFacts.make({
-          repository,
-          workflowRunId,
-          head,
-          scope: "pull_request",
-          completed: true,
-          attempt: 1,
-        }),
-        submit: Effect.void,
-      }),
-    workflowRuns: () => workflowRuns.pipe(Ref.get, Effect.flatten),
-    unfinishedChecks: () => readOr(unfinishedReadFailure, Ref.get(unfinishedChecks)),
-    pendingDetails: (_repository, _head, historyDeadline) =>
-      Effect.gen(function* () {
-        yield* Ref.set(pendingHistoryDeadline, Option.some(historyDeadline));
-        yield* Deferred.succeed(pendingStarted, undefined);
-        if (yield* Ref.get(pendingStalled)) return yield* Effect.never;
-        return PendingCheckReport.make({
-          checks: [
-            PendingCheck.make({
-              name: "test (web)",
-              status: "in_progress",
-              startedAt: Option.some(DateTime.makeUnsafe("2026-11-05T19:54:00Z")),
-              elapsedMilliseconds: Option.some(31 * 60000),
-              previousDurationMilliseconds: Option.some(6 * 60000),
-            }),
-            PendingCheck.make({
-              name: "test (lint)",
-              status: "in_progress",
-              startedAt: Option.none(),
-              elapsedMilliseconds: Option.none(),
-              previousDurationMilliseconds: Option.none(),
-            }),
-            PendingCheck.make({
-              name: "test (server)",
-              status: "queued",
-              startedAt: Option.none(),
-              elapsedMilliseconds: Option.none(),
-              previousDurationMilliseconds: Option.none(),
-            }),
-          ],
-          omitted: 2,
-        });
-      }),
-    snapshot: () =>
-      Effect.gen(function* () {
-        const failure = yield* Ref.get(observationFailure);
-        if (Option.isSome(failure)) return yield* failure.value;
-        return yield* Ref.get(observed);
-      }),
-    failures: () =>
-      duringFailures.pipe(
-        Ref.get,
-        Effect.flatten,
-        Effect.andThen(Ref.get(observed)),
-        Effect.flatMap(({ state }) =>
-          state === "conflict"
-            ? Effect.die("A merge conflict has no failed check logs")
-            : Ref.get(failedChecks).pipe(
-                Effect.map((checks) =>
-                  CheckFailureEvidence.make({
-                    checks,
-                    excerpt: checks.length === 0 ? "" : "TypeError: failing CI log",
-                  }),
-                ),
-              ),
-        ),
-        Effect.tap(() => afterFailures.pipe(Ref.get, Effect.flatten)),
-      ),
-    failedStatuses: () =>
-      readOr(statusReadFailure, Ref.get(failedStatuses)).pipe(
-        Effect.map((contexts) =>
-          CheckFailureEvidence.make({
-            checks: contexts.map((context) => failedCheck(context)),
-            excerpt: contexts.map((context) => `${context}\nBuild failed`).join("\n\n"),
-          }),
-        ),
-      ),
-  });
   const writer = Layer.succeed(GitHubItemWriter)({
     updateLabels: (_repository, item, mutation) =>
       Ref.update(mutations, (all) => [...all, { item, mutation }]).pipe(Effect.as([])),
@@ -406,7 +288,7 @@ const scenario = Effect.fn("test.ciScenario")(function* (
       Effect.gen(function* () {
         const failure = yield* Ref.get(snapshotFailure);
         if (Option.isSome(failure)) return yield* failure.value;
-        const { head, state } = yield* Ref.get(observed);
+        const { head, state } = yield* Ref.get(controls.observed);
         const currentState = yield* Ref.get(itemState);
         if (currentState === "gone")
           return yield* GitHubItemNotFoundError.make({
@@ -490,22 +372,10 @@ const scenario = Effect.fn("test.ciScenario")(function* (
   return {
     dependencies,
     currentInstance,
-    observed,
+    ...controls,
     itemState,
-    observationFailure,
     snapshotFailure,
     snapshotIsDraft,
-    pendingStarted,
-    pendingStalled,
-    pendingHistoryDeadline,
-    workflowRuns,
-    unfinishedChecks,
-    failedChecks,
-    failedStatuses,
-    duringFailures,
-    afterFailures,
-    statusReadFailure,
-    unfinishedReadFailure,
     mergeable,
     tasks,
     executions,
@@ -2533,6 +2403,7 @@ it.live("a conflicting head without checks starts one fix before the CI deadline
         assert.include(fix.task, "CONFLICTING and no checks exist");
         assert.include(fix.task, "Merge the base branch");
         assert.include(fix.task, head);
+        yield* waitForFixTask(setup);
         yield* engine.drain;
 
         assert.strictEqual((yield* Ref.get(setup.tasks)).length, 2);

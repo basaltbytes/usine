@@ -622,6 +622,31 @@ export const testPollingLayer = (settings: GitHubSettings = testGitHubSettings) 
 export const gitHubHostLayer = (cursorStore: CursorStore["Service"] = forgetfulCursorStore) =>
   gitHubHostOverStore.pipe(Layer.provide(Layer.succeed(CursorStore)(cursorStore)));
 
+export const pollingRunEngine: RunEngine["Service"] = {
+  awaitingCi: Effect.succeed([]),
+  watchCiRerun: () => Effect.void,
+  settleCi: () => Effect.void,
+  resolveFailure: () => Effect.void,
+  pickOutcome: () => Effect.void,
+  intervene: () => Effect.void,
+  approve: () => Effect.die("unused"),
+  cancel: () => Effect.die("unused"),
+  discardLeftovers: () => Effect.die("unused"),
+  inspect: () => Effect.die("unused"),
+  reconcile: Effect.die("unused"),
+  admitCiFixes: Effect.die("unused"),
+  drain: Effect.void,
+  waitForUpgrade: () => Effect.void,
+  cancelUpgrade: Effect.void,
+  upgradeDrain: Effect.succeedNone,
+  capacityWaits: Effect.succeed([]),
+  retry: () => Effect.die("unused"),
+  runAgain: () => Effect.die("unused"),
+  revoke: () => Effect.die("unused"),
+  submit: () => Effect.die("unused"),
+  transcript: () => Effect.die("unused"),
+};
+
 export const pollingTestLayer = (
   github: GitHubPolling["Service"],
   states: ReadonlyArray<LoopRuntimeState> = [],
@@ -642,30 +667,7 @@ export const pollingTestLayer = (
     evaluateBooleanEach: () => Effect.die("unused"),
     evaluateScalar: () => Effect.die("unused"),
   });
-  const runs = Layer.succeed(RunEngine)({
-    awaitingCi: Effect.succeed([]),
-    watchCiRerun: () => Effect.void,
-    settleCi: () => Effect.void,
-    resolveFailure: () => Effect.void,
-    pickOutcome: () => Effect.void,
-    intervene: () => Effect.void,
-    approve: () => Effect.die("unused"),
-    cancel: () => Effect.die("unused"),
-    discardLeftovers: () => Effect.die("unused"),
-    inspect: () => Effect.die("unused"),
-    reconcile: Effect.die("unused"),
-    admitCiFixes: Effect.die("unused"),
-    drain: Effect.void,
-    waitForUpgrade: () => Effect.void,
-    cancelUpgrade: Effect.void,
-    upgradeDrain: Effect.succeedNone,
-    capacityWaits: Effect.succeed([]),
-    retry: () => Effect.die("unused"),
-    runAgain: () => Effect.die("unused"),
-    revoke: () => Effect.die("unused"),
-    submit: () => Effect.die("unused"),
-    transcript: () => Effect.die("unused"),
-  });
+  const runs = Layer.succeed(RunEngine)(pollingRunEngine);
   const parser = ConfigParser.layer.pipe(
     Layer.provide(expressions),
     Layer.provide(shippedStreamCatalog),

@@ -4,10 +4,17 @@ import { allowed, refused } from "@usine/core/can";
 import { coreMessage } from "@usine/api/messages";
 import { completedOutcome, coreAction, outcomeBody } from "~/lib/display/fixture";
 import { adminAccess, adminSession } from "~/lib/testing/access";
-import { runCan } from "~/lib/testing/run-can";
+import {
+  approvalOf,
+  approvalReason,
+  loop,
+  repository,
+  runId,
+  running,
+  waiting,
+} from "~/lib/needs-you/approval";
 import { completion } from "~/lib/needs-you/fixture";
 import { AccessContext, sessionQuery } from "~/lib/permissions";
-import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -18,8 +25,6 @@ import {
 } from "@tanstack/react-router";
 import { AttemptId, AttemptNumber } from "@usine/core/attempt";
 import { WorkerName } from "@usine/core/worker";
-import { AgentName } from "@usine/core/agent";
-import { rawItemRef, ItemKey, PullRequestNumber } from "@usine/core/item";
 import { EventId } from "@usine/core/event";
 import {
   CycleBudgetAsk,
@@ -29,7 +34,6 @@ import {
   LoopCycleCount,
 } from "@usine/core/cycle-budget";
 import { LoopName, OutcomeName } from "@usine/core/loop";
-import { RepositoryName } from "@usine/core/repository";
 import { RunId, CiFixRun } from "@usine/core/run";
 import {
   RunSummaryView,
@@ -40,7 +44,6 @@ import {
   RunView,
 } from "@usine/api/run";
 import {
-  ApprovalNeed,
   OutcomePickView,
   RunFailureNeed,
   CycleBudgetNeed,
@@ -49,7 +52,7 @@ import {
   WorkerPreflightNeed,
   type NeedView,
 } from "@usine/api/needs";
-import { BoardItemLink, BoardView } from "@usine/api/board";
+import { BoardView } from "@usine/api/board";
 import { FactoryOverview, ProjectView, ReadyOverview } from "@usine/api/overview";
 import { OperationAction } from "@usine/core/display";
 import { OperationName } from "@usine/core/plugin";
@@ -62,7 +65,6 @@ import { overviewQuery } from "~/lib/overview";
 import { routeTree } from "~/route-tree.gen";
 import { NotificationTray } from "./notification-tray";
 import "~/index.css";
-import { runState } from "~/lib/testing/run-state";
 
 declare module "vitest/browser" {
   interface BrowserCommands {
@@ -82,73 +84,6 @@ declare module "vitest/browser" {
   }
 }
 
-const repository = RepositoryName.make("approval/project");
-const runId = RunId.make("approval-run");
-const loop = LoopName.make("start-dev");
-const approvalReason =
-  "Approval required: condition evaluated to true. Label ready-for-agent was set by usine-phildl (Bot)";
-const waiting = RunView.make({
-  item: rawItemRef(ItemKey.make("github:approval/project:367")),
-  agentBrain: BrainSpec.make({
-    harness: Harness.make("codex"),
-    model: ModelId.make("test-model"),
-    effort: "high",
-  }),
-  id: runId,
-  itemKey: ItemKey.make("github:approval/project:367"),
-  repository,
-  loop,
-  agent: AgentName.make("developer"),
-  state: runState("Waiting"),
-  loopPaused: false,
-  openedAt: "2026-10-21T14:40:00Z",
-  closedAt: null,
-  task: "Complete the issue",
-  attempts: [],
-  approval: null,
-  approvalReason,
-  runAgain: null,
-  resultMessage: null,
-  pullRequestUrl: null,
-  failureUnresolved: false,
-  can: runCan({
-    approve: true,
-    cancel: true,
-    runAgain: false,
-    retry: false,
-    retryWithCurrentAgent: false,
-    editAndRetry: false,
-    resolveFailure: false,
-  }),
-});
-const running = RunView.make({
-  ...waiting,
-  state: runState("Running"),
-  can: runCan({ approve: false }, waiting.can),
-});
-const approvalOf = (id: RunId, number: number, title: string) =>
-  ApprovalNeed.make({
-    id: `approval-${id}`,
-    repository,
-    runId: id,
-    approvalReason,
-    loop,
-    item: BoardItemLink.make({
-      itemKey: ItemKey.make(`github:approval/project:${number}`),
-      kind: "issue",
-      number: PullRequestNumber.make(number),
-      title,
-      url: `https://github.com/approval/project/issues/${number}`,
-      state: "issue-open",
-    }),
-    ...completion(`approval-${id}`, {
-      severity: "information",
-      title: `${loop}: approval needed`,
-      message: approvalReason,
-      operations: [coreAction("usine.approve", { runId: id }, {})],
-      actions: [["Open item", `https://github.com/approval/project/issues/${number}`]],
-    }),
-  });
 const approval = approvalOf(runId, 367, "Keep Needs attention current");
 const unrelated = approvalOf(RunId.make("other-run"), 12, "Wait for the operator");
 // The Project has no Runs, so the overview polls at its idle interval and the slow stub only

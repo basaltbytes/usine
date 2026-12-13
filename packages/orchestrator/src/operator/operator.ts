@@ -13,7 +13,6 @@ import { filterOverview, loopScope, repositoryScope } from "./access.ts";
 import type { Caller, Viewer } from "./can.ts";
 import {
   type SameTargetErrors,
-  type TargetErrors,
   type WriteInputs,
   type WriteOperation,
   type WriteRequest,
@@ -56,12 +55,9 @@ import { CiMonitor, type CiNotPassedError } from "../ci/ci.ts";
 import type { ConfigurationStoreError } from "@usine/config/configuration";
 import { boardRepositories, resolveLoopName } from "@usine/config/project";
 import { requestActor } from "@usine/core/operator";
-import {
-  AttentionAcknowledgements,
-  AttentionAcknowledgement,
-  type AttentionKey,
-} from "@usine/engine/attention";
-import { attentionAudiences, taskNeedsAttention } from "./attention.ts";
+import { AttentionAcknowledgements, type AttentionKey } from "@usine/engine/attention";
+import { dismissalActions } from "./dismissals.ts";
+import { taskNeedsAttention } from "./attention.ts";
 import { TranscriptSequence } from "@usine/engine/transcript";
 import { BillingPools } from "@usine/core/agent/pool";
 import { AttemptContext, AttemptId } from "@usine/core/attempt";
@@ -568,40 +564,6 @@ const resolveLoop = (instance: LoadedInstance, loop: LoopName) =>
         ),
       ),
     onSome: Effect.succeed,
-  });
-
-/**
- * The attention dismissals, which both the running and the setup Operator answer, with the targets
- * of `targetsOf` the instance.
- */
-const makeDismissals = <E extends TargetErrors>(
-  targetsOf: (instance: LoadedInstance) => WriteTargets<E>,
-) =>
-  Effect.gen(function* () {
-    const acknowledgements = yield* AttentionAcknowledgements;
-    const instances = yield* CurrentInstance;
-
-    const dismissNeed = Effect.fn("Operator.dismissNeed")(function* (key: AttentionKey) {
-      const instance = yield* instances.get;
-      yield* authorizeWrite(targetsOf(instance), "dismissNeed", key);
-      yield* Effect.annotateCurrentSpan({ needId: key.id });
-
-      yield* acknowledgements.dismiss(
-        AttentionAcknowledgement.make({
-          ...key,
-          dismissedBy: yield* requestActor(instance.config.operator),
-          dismissedAt: yield* DateTime.now,
-        }),
-        attentionAudiences(key),
-      );
-    });
-    const undoDismissNeed = Effect.fn("Operator.undoDismissNeed")(function* (key: AttentionKey) {
-      const instance = yield* instances.get;
-      yield* authorizeWrite(targetsOf(instance), "undoDismissNeed", key);
-      yield* Effect.annotateCurrentSpan({ needId: key.id });
-      yield* acknowledgements.undo(key, attentionAudiences(key));
-    });
-    return { dismissNeed, undoDismissNeed } as const;
   });
 
 const makeOperator = Effect.gen(function* () {
@@ -1235,7 +1197,7 @@ const makeOperator = Effect.gen(function* () {
     intervene,
     unpause,
     resetCycleBudget,
-    ...(yield* makeDismissals(executingTargets)),
+    ...(yield* dismissalActions(executingTargets)),
   } as const;
 });
 
@@ -1286,7 +1248,7 @@ const makeSetupOperator = (errorTag: string) =>
 
     return {
       ...observation,
-      ...(yield* makeDismissals(() => targets)),
+      ...(yield* dismissalActions(() => targets)),
       overview: Effect.map(
         observation.overview,
         ({ projects, loops, needsYou, dismissedNeeds, webPages }): FactoryOverview =>
