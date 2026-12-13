@@ -84,6 +84,7 @@ describe("the session's can", () => {
     );
     const entries = {
       upgradeStatus: can.upgradeStatus,
+      checkUpgrade: can.checkUpgrade,
       requestUpgrade: can.requestUpgrade,
       cancelUpgrade: can.cancelUpgrade,
       checkGitHubAccess: can.checkGitHubAccess,

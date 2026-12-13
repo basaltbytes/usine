@@ -45,6 +45,7 @@ import { Project } from "@usine/config/project";
 import { authenticatedRoutes } from "../src/auth/http.ts";
 import { RequestCredentialKind, RequestMember, RequestOperations } from "../src/auth/request.ts";
 import { alice, authFixture, localSecret } from "./auth/fixture.ts";
+import { ReleaseVersion } from "@usine/core/upgrade";
 import { UpgradeView } from "@usine/api/upgrade";
 import { ServerUpgrades } from "../src/upgrade/control.ts";
 import {
@@ -996,22 +997,24 @@ describe("operator HTTP API", () => {
   it.live("reports the running release and validates upgrade requests before accepting them", () =>
     Effect.gen(function* () {
       const requested: Array<string> = [];
+      const initial = UpgradeView.make({
+        running: "1.0.0",
+        channel: "next",
+        mode: "propose",
+        supported: true,
+        available: null,
+        phase: "idle",
+        message: null,
+        outcome: null,
+      });
       const upgradeBackend = Layer.succeed(ServerUpgrades, {
         cancel: Effect.sync(() => {
           requested.push("cancel");
         }),
         polling: Effect.never,
-        status: Effect.succeed(
-          UpgradeView.make({
-            running: "1.0.0",
-            channel: "next",
-            mode: "propose",
-            supported: true,
-            available: null,
-            phase: "idle",
-            message: null,
-            outcome: null,
-          }),
+        status: Effect.succeed(initial),
+        checkNow: Effect.succeed(
+          UpgradeView.make({ ...initial, available: ReleaseVersion.make("1.0.1") }),
         ),
         request: (input) =>
           Effect.sync(() => {
@@ -1045,6 +1048,20 @@ describe("operator HTTP API", () => {
         assert.strictEqual(
           (yield* Schema.decodeUnknownEffect(UpgradeView)(actual2)).channel,
           "next",
+        );
+        const checked = yield* Effect.promise(() =>
+          upgradeApp.handler(
+            new Request("http://localhost/api/upgrade/check", {
+              headers: authorization,
+              method: "POST",
+            }),
+          ),
+        );
+        assert.strictEqual(checked.status, 200);
+        const refreshed = yield* Effect.promise(() => checked.json());
+        assert.strictEqual(
+          (yield* Schema.decodeUnknownEffect(UpgradeView)(refreshed)).available,
+          "1.0.1",
         );
         const invalid = yield* Effect.promise(() =>
           upgradeApp.handler(

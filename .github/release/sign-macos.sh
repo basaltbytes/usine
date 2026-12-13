@@ -122,7 +122,7 @@ printf '%s\n' "$sig_info" | grep -q "runtime" || die "signed app missing Hardene
 
 # Submit Usine.app for Apple notarization, then staple and validate.
 notary_app_zip="$workdir/notary-app.zip"
-/usr/bin/ditto -c -k --keepParent "$app" "$notary_app_zip"
+/usr/bin/ditto -c -k --sequesterRsrc --keepParent "$app" "$notary_app_zip"
 
 xcrun notarytool submit "$notary_app_zip" \
   --key "$USINE_NOTARY_KEY" \
@@ -137,7 +137,7 @@ xcrun stapler validate -v "$app"
 # Produce the signed, notarized, stapled update zip.
 out_zip="$out_dir/usine-${USINE_VERSION}-macos-${arch}.zip"
 rm -f "$out_zip"
-/usr/bin/ditto -c -k --keepParent "$app" "$out_zip"
+/usr/bin/ditto -c -k --sequesterRsrc --keepParent "$app" "$out_zip"
 
 # Produce, sign, notarize, staple, and validate the distributable DMG.
 dmg_stage="$workdir/dmg-stage"
@@ -150,11 +150,11 @@ rm -f "$out_dmg"
 dmg_created=0
 for attempt in 1 2 3 4 5; do
   if hdiutil create \
+    -fs APFS \
+    -format ULFO \
     -volname "Usine" \
     -srcfolder "$dmg_stage" \
     -ov \
-    -format UDZO \
-    -imagekey zlib-level=9 \
     "$out_dmg"; then
     dmg_created=1
     break

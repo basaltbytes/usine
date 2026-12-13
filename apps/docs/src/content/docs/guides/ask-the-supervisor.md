@@ -22,6 +22,27 @@ Ask the supervisor about runs, tasks, and repository source code for a project o
 
 To stop an active turn, clear the input box and select the square **Stop** button. To cancel a queued turn, select **Cancel turn** on its row and confirm.
 
+## Post from a script
+
+[Create a device token](/guides/create-a-device-token/) for a member who can post in the conversation's scope. The local admin token has no member identity, so the server refuses its messages with HTTP 403 `access.denied` and `data.reason` set to `member_required`.
+
+Set `USINE_TOKEN` to the member's device token. To start a [conversation](/reference/operator-api/#conversations), replace the URL and project ID in this example with your own.
+
+```sh
+curl --fail-with-body https://usine.example.com/api/conversations \
+  -H "Authorization: Bearer $USINE_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"scope":{"_tag":"Project","project":"alpha"},"message":{"body":"Which runs need attention?"}}'
+```
+
+Use the returned `conversation.id` in `GET /api/conversations/:conversation` to read the answer and in `POST /api/conversations/:conversation/messages` to send a follow-up.
+
+If you restrict **Operations** on the device token, the same limits apply to the supervisor's reads on each turn. Allow the operations the script and the supervisor need.
+
+- To start a thread, allow `conversation.startConversation`. To send follow-ups, allow `conversation.postMessage`.
+- To read the answer, allow `conversation.conversation`. If the script reads turn events instead, allow `conversation.conversationEvents`.
+- For the question above, allow `operator.desk` so the supervisor can see which runs need attention. Add `operator.detail` if it needs to inspect individual runs.
+
 ## Links in answers
 
 Supervisor answers, messages, and run transcripts automatically link recognized references:
