@@ -14,7 +14,11 @@ import { page } from "vitest/browser";
 import { entityKey } from "~/features/configuration/lib/entities";
 import { entityQuery, pluginEntryQuery, pluginsQuery } from "~/features/configuration/queries";
 import { capabilitiesQuery } from "~/lib/configuration/capabilities";
-import { capabilitiesFixture, configurationFixture } from "~/lib/configuration/fixture";
+import {
+  capabilitiesFixture,
+  configurationFixture,
+  configurationJson,
+} from "~/lib/configuration/fixture";
 import { configurationQuery } from "~/lib/configuration/queries";
 import { seedViews } from "~/features/projects/views-fixture";
 import { AccessContext, sessionQuery } from "~/lib/permissions";
@@ -167,6 +171,14 @@ const entry = {
   projects: ["web"],
 };
 
+const stored = ConfigurationEntityView.make({
+  key: entityKey("plugin", "sentry"),
+  value: entry,
+  text: "",
+  number: ConfigurationRevisionNumber.make(4),
+  can: { replaceConfigurationEntity: allowed, deleteConfigurationEntity: allowed },
+});
+
 let host: HTMLDivElement;
 let root: Root;
 let queryClient: QueryClient;
@@ -184,13 +196,6 @@ beforeEach(() => {
   queryClient.setQueryData(configurationQuery().queryKey, configurationFixture());
   queryClient.setQueryData(sessionQuery().queryKey, adminSession);
   queryClient.setQueryData(pluginsQuery().queryKey, view);
-  const stored = ConfigurationEntityView.make({
-    key: entityKey("plugin", "sentry"),
-    value: entry,
-    text: "",
-    number: ConfigurationRevisionNumber.make(4),
-    can: { replaceConfigurationEntity: allowed, deleteConfigurationEntity: allowed },
-  });
   queryClient.setQueryData(entityQuery(entityKey("plugin", "sentry")).queryKey, stored);
   queryClient.setQueryData(pluginEntryQuery(sentry.name).queryKey, {
     entity: stored,
@@ -227,21 +232,32 @@ const mount = async (path: string) => {
 
 type Sent = { readonly method: string; readonly path: string; readonly body: unknown };
 
-/** Answers the plugin's save and preflight requests, and records each. */
+const storeFailure =
+  "usine couldn't use its configuration store. Try again; the server log has the cause.";
+
+/** Records saves and preflights and answers the reads they invalidate from the same revision. */
 const interceptRequests = () => {
   const sent: Sent[] = [];
   const send = globalThis.fetch;
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const request = input instanceof Request ? input : new Request(String(input), init);
     const path = new URL(request.url, location.origin).pathname;
+    if (request.method === "GET") {
+      if (path === "/api/conversations") return Response.json({ conversations: [] });
+      if (path === "/api/changes") return new Response(null, { status: 204 });
+      if (path === "/api/views/configuration") return Response.json(configurationJson);
+      if (path === "/api/configuration/plugins") return Response.json(view);
+      if (path === "/api/configuration/revisions")
+        return Response.json({ revisions: [], nextBefore: null });
+      if (path === "/api/configuration/entities/plugin/sentry") return Response.json(stored);
+    }
     if (path === "/api/configuration/entities/plugin/sentry" && request.method === "PUT") {
       sent.push({ method: request.method, path, body: await request.clone().json() });
       return Response.json(
         {
           code: "usine.store_failed",
           data: { store: "configuration", operation: "save entity" },
-          message:
-            "usine couldn't use its configuration store. Try again; the server log has the cause.",
+          message: storeFailure,
         },
         { status: 500 },
       );
@@ -305,7 +321,8 @@ it("saves the settings as the plugin's entity, keeping the entry's other keys", 
   await mount("/configuration/plugins/sentry");
   const save = page.getByRole("button", { name: "Save settings" });
   await expect.element(save).toBeDisabled();
-  await page.getByRole("textbox", { name: "Organization" }).fill("globex");
+  const organization = page.getByRole("textbox", { name: "Organization" });
+  await organization.fill("globex");
   await page.getByRole("spinbutton", { name: "Poll interval" }).fill("30");
   await page.getByRole("checkbox", { name: "Verbose" }).click();
   await page.getByRole("combobox", { name: "Mode" }).selectOptions("webhook");
@@ -319,8 +336,9 @@ it("saves the settings as the plugin's entity, keeping the entry's other keys", 
       expected: 4,
     },
   });
-  // The server's refusal shows under the form.
-  await expect.element(page.getByRole("alert").first()).toBeVisible();
+  const section = page.getByRole("region", { name: "Settings" });
+  await expect.element(section.getByRole("alert").first().getByText(storeFailure)).toBeVisible();
+  await expect.element(organization).toHaveValue("globex");
 });
 
 it("runs a plugin's preflight on demand, and offers none for a refused plugin", async () => {
@@ -427,8 +445,7 @@ it("shows the defaults of unset settings, and offers Add entry, which opens a ne
         {
           code: "usine.store_failed",
           data: { store: "configuration", operation: "save entity" },
-          message:
-            "usine couldn't use its configuration store. Try again; the server log has the cause.",
+          message: storeFailure,
         },
         { status: 500 },
       ),

@@ -9,10 +9,10 @@ import { CardGrid, LinkCard, Steps } from "@astrojs/starlight/components";
 
 :::note
 This page describes commit [`7c0c3d3`](https://github.com/basaltbytes/usine/tree/7c0c3d3696123d11e3d5b9cc3d27e18bb21e84e9) of basaltbytes/usine as it was on 2026-10-16. Code links point at that commit.
-Configuration storage and revision behavior on this page describe commit [`06a10bf`](https://github.com/basaltbytes/usine/tree/06a10bf04c2c7cb366ec6ad912ae7c0b0a5c268b) (2026-10-29). See [Storage and configuration](./storage-and-config.mdx#configuration-store). Other sections retain the source versions cited above.
+Configuration storage and revision behavior on this page describe commit [`06a10bf`](https://github.com/basaltbytes/usine/tree/06a10bf04c2c7cb366ec6ad912ae7c0b0a5c268b) (2026-10-29). See [Storage and configuration](./storage-and-config.mdx#configuration-store). Native desktop app entries (`apps/rune` and `apps/rune/crates/core`) reflect the Cargo workspace added on 2026-12-12. Other sections retain the source versions cited above.
 :::
 
-usine is one long-running Node process, the orchestrator. It polls the issues and pull requests of the operator's repositories and, when one matches a loop, opens a run in which a coding agent works on it. The runtime database stores loops and agents with configuration revisions. Markdown files are their import and export format. The process also serves the web UI on `127.0.0.1`.
+usine is one long-running Node process, the orchestrator. It polls the issues and pull requests of the operator's repositories and, when one matches a loop, opens a run in which a coding agent works on it. The runtime database stores loops and agents with configuration revisions. Markdown files are their import and export format. The process also serves the web UI on `127.0.0.1`. Operators connect through the web UI (`apps/web`), the `usine` CLI (`apps/server`), or the native desktop app (`apps/rune`), which speaks the operator HTTP API and SSE change stream over loopback (managing a local `@usine/server` child process) or HTTPS.
 
 Each try of a run is an attempt. Its event-driven coordinator runs in the orchestrator, applies rules to the attempt's lifecycle events, and delegates the coding to Claude Code, Codex, OpenCode, or Pi children on a worker: the orchestrator's machine, or an SSH machine, optionally behind a gateway VM that adds the GitHub token to its requests.
 
@@ -23,6 +23,7 @@ Each try of a run is an attempt. Its event-driven coordinator runs in the orches
 ```mermaid
 flowchart TB
   browser["Browser<br/>apps/web"]
+  desktop["Desktop app<br/>apps/rune"]
   github["GitHub"]
 
   subgraph process["Orchestrator process: usine up"]
@@ -39,6 +40,7 @@ flowchart TB
   workers["Workers"]
 
   browser -- "HTTP :7331" --> api
+  desktop -- "HTTP/SSE<br/>loopback or HTTPS" --> api
   triggers -- "polls, label writes" --> github
   api --> engine
   triggers -- "submit" --> engine
@@ -78,24 +80,26 @@ The run host is gone: [#176](https://github.com/basaltbytes/usine/issues/176) de
 
 ## Packages and apps
 
-Dependencies are workspace packages only. `effect` is a peer dependency of every published library and a direct one of `apps/server` and `apps/web`.
+Dependencies are workspace packages only. `effect` is a peer dependency of every published library and a direct one of `apps/server` and `apps/web`. The native desktop app lives in a separate Rust Cargo workspace under `apps/rune` and talks to `@usine/server` over the operator HTTP API and SSE stream rather than importing TypeScript workspace packages.
 
-| Package                                              | Responsibility                                                                                                                                    | Depends on                                                      |
-| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| `@usine/core` 0.3.0, `packages/core`                 | Domain model: event, run state machine, step, attempt, failures, salvage, attempt channel envelopes, worker and repository identities.            | none                                                            |
-| `@usine/expression` 0.2.0, `packages/expression`     | Checks and evaluates CEL with `@marcbachmann/cel-js` 8.0.0.                                                                                       | none                                                            |
-| `@usine/config` 0.2.1, `packages/config`             | Validates configuration, stores entities and revisions, and imports and exports YAML and Markdown files.                                          | core, expression                                                |
-| `@usine/github` 0.1.2, `packages/github`             | GitHub App authentication and token minting, change detection, GraphQL payload slices, label writes.                                              | core                                                            |
-| `@usine/engine` 0.3.0, `packages/engine`             | Event ledger, run claims, supersede and revoke, one fiber per open run, cycle budgets, attempt admission and drain, the SQLite store.             | core                                                            |
-| `@usine/agents` 0.3.0, `packages/agents`             | Claude Code, Codex, and Pi child backends, where children run (`ChildHost`), prompt assembly, harness preflight.                                  | core                                                            |
-| `@usine/durable` 0.0.0, `packages/durable`           | Runs each attempt with the event-driven coordinator on the attempt journal, forwards its activity as envelopes, resumes it after a restart. | agents, core                                                    |
-| `@usine/executor` 0.2.1, `packages/executor`         | Worker contract for local, SSH, and exe.dev workers: preflight, checkout, credentials, launch, cancel, interventions, salvage, harvest, recovery. | agents, core, durable, gateway                                  |
-| `@usine/gateway` 0.0.0, `packages/gateway`           | Gateway service: reverse proxy for GitHub and LLM providers, allowlisted forward proxy, admin API for attachments. Binary `usine-gateway`.        | core                                                            |
-| `@usine/orchestrator` 0.2.1, `packages/orchestrator` | Polling and schedule triggers, worker scheduling, the operator service and HTTP contract, the board projection, the runtime layer.                | config, core, durable, engine, executor, expression, github     |
-| `@usine/server` 0.2.1, `apps/server`                 | The `usine` CLI (`up`, `backup`, `export-run`); serves the operator API and the web build.                                                        | config, core, durable, engine, expression, github, orchestrator |
-| `@usine/web`, `apps/web`, private                    | React web UI: projects, boards, the run drawer, loop pause controls.                                                                              | core, orchestrator                                              |
+| Package                                               | Responsibility                                                                                                                                                              | Depends on                                                      |
+| ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| `@usine/core` 0.3.0, `packages/core`                  | Domain model: event, run state machine, step, attempt, failures, salvage, attempt channel envelopes, worker and repository identities.                                      | none                                                            |
+| `@usine/expression` 0.2.0, `packages/expression`      | Checks and evaluates CEL with `@marcbachmann/cel-js` 8.0.0.                                                                                                                 | none                                                            |
+| `@usine/config` 0.2.1, `packages/config`              | Validates configuration, stores entities and revisions, and imports and exports YAML and Markdown files.                                                                    | core, expression                                                |
+| `@usine/github` 0.1.2, `packages/github`              | GitHub App authentication and token minting, change detection, GraphQL payload slices, label writes.                                                                        | core                                                            |
+| `@usine/engine` 0.3.0, `packages/engine`              | Event ledger, run claims, supersede and revoke, one fiber per open run, cycle budgets, attempt admission and drain, the SQLite store.                                       | core                                                            |
+| `@usine/agents` 0.3.0, `packages/agents`              | Claude Code, Codex, and Pi child backends, where children run (`ChildHost`), prompt assembly, harness preflight.                                                            | core                                                            |
+| `@usine/durable` 0.0.0, `packages/durable`            | Runs each attempt with the event-driven coordinator on the attempt journal, forwards its activity as envelopes, resumes it after a restart.                                 | agents, core                                                    |
+| `@usine/executor` 0.2.1, `packages/executor`          | Worker contract for local, SSH, and exe.dev workers: preflight, checkout, credentials, launch, cancel, interventions, salvage, harvest, recovery.                           | agents, core, durable, gateway                                  |
+| `@usine/gateway` 0.0.0, `packages/gateway`            | Gateway service: reverse proxy for GitHub and LLM providers, allowlisted forward proxy, admin API for attachments. Binary `usine-gateway`.                                  | core                                                            |
+| `@usine/orchestrator` 0.2.1, `packages/orchestrator`  | Polling and schedule triggers, worker scheduling, the operator service and HTTP contract, the board projection, the runtime layer.                                          | config, core, durable, engine, executor, expression, github     |
+| `@usine/server` 0.2.1, `apps/server`                  | The `usine` CLI (`up`, `backup`, `export-run`); serves the operator API and the web build.                                                                                  | config, core, durable, engine, expression, github, orchestrator |
+| `@usine/web`, `apps/web`, private                     | React web UI: projects, boards, the run drawer, loop pause controls.                                                                                                        | core, orchestrator                                              |
+| `usine-rune-core`, `apps/rune/crates/core`, Rust      | Pure-Rust desktop backend: managed local `@usine/server` child process, multi-connection config, OS keychain token store, PKCE browser sign-in, version gate, HTTP/SSE.     | none (HTTP/SSE to `@usine/server`)                              |
+| `usine-rune`, `apps/rune`, Rust                       | Native desktop app built with Rune (`wgpu`) for macOS, Windows, and Linux: connections, local setup, boards, tasks, runs, loops, conversations, and settings.               | `usine-rune-core`                                               |
 
-The public subpaths are the `exports` of each `package.json`:
+The public subpaths are the `exports` of each `package.json` (and top-level modules or binary targets for the Rust crates):
 
 | Package               | Public subpaths                                                                                                                                                                                                                                                                                                 |
 | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -105,12 +109,14 @@ The public subpaths are the `exports` of each `package.json`:
 | `@usine/github`       | `/github-app`, `/item-writer`, `/label-writer`, `/local-secrets`, `/polling`                                                                                                                                                                                                                                    |
 | `@usine/engine`       | `/completion-check`, `/cursor`, `/cycle-budget`, `/database`, `/engine`, `/item-projection`, `/local-sqlite`, `/loop-control`, `/repository-label-projection`, `/run-reader`, `/step-executor`, `/transcript`, `/trigger-condition`                                                                             |
 | `@usine/agents`       | `/child-host`, `/children`, `/claude`, `/codex`, `/pi`, `/pi/authentication`, `/preflight`, `/prompt`, `/runtime`                                                                                                                                                                                               |
-| `@usine/durable`      | `/attempt-runtime`, `/coordinator/journal`, `/coordinator/memory`, `/coordinator/sqlite`, `/live`, `/testing`                                                                                                                                                                                                                                                  |
+| `@usine/durable`      | `/attempt-runtime`, `/coordinator/journal`, `/coordinator/memory`, `/coordinator/sqlite`, `/live`, `/testing`                                                                                                                                                                                                   |
 | `@usine/executor`     | `.`, `/local`, `/ssh`, `/exe-dev`                                                                                                                                                                                                                                                                               |
 | `@usine/gateway`      | `.`, `/admin`, `/node`                                                                                                                                                                                                                                                                                          |
 | `@usine/orchestrator` | `/board/projection`, `/credentials`, `/current-instance`, `/exe-dev`, `/idle-triggers`, `/label-reconciler`, `/local`, `/operator`, `/operator/http`, `/orchestrator`, `/polling-triggers`, `/runtime`, `/schedule-triggers`, `/scheduler`, `/ssh`                                                              |
 | `@usine/server`       | none, binary `usine`                                                                                                                                                                                                                                                                                            |
 | `@usine/web`          | none                                                                                                                                                                                                                                                                                                            |
+| `usine-rune-core`     | Rust library (`api`, `auth_flow`, `bootstrap`, `commands`, `config`, `conversations`, `flow`, `keychain`, `references`, `runtime`, `server`, `shell_env`, `transcript`, `version_gate`, `walkthrough`)                                                                                                          |
+| `usine-rune`          | Rust app, binary `usine-rune`                                                                                                                                                                                                                                                                                   |
 
 Arrows point from a package to its imports; arrows that a longer path implies are omitted.
 
@@ -118,6 +124,7 @@ Arrows point from a package to its imports; arrows that a longer path implies ar
 flowchart TB
   server["server"] --> orchestrator["orchestrator"]
   web["web"] --> orchestrator
+  rune["usine-rune"] --> runeCore["usine-rune-core"]
   orchestrator --> config["config"]
   orchestrator --> engine["engine"]
   orchestrator --> executor["executor"]

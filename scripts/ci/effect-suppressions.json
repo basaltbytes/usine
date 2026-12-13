@@ -1,0 +1,21 @@
+{
+  "anyUnknownInErrorContext": 3,
+  "asyncFunction": 26,
+  "cryptoRandomUUIDInEffect": 1,
+  "globalConsole": 2,
+  "globalDate": 3,
+  "globalFetch": 5,
+  "globalJson": 12,
+  "globalTimers": 9,
+  "missingEffectContext": 1,
+  "missingLayerContext": 1,
+  "newPromise": 14,
+  "nodeBuiltinImport": 191,
+  "processEnv": 33,
+  "processEnvInEffect": 2,
+  "returnEffectInGen": 7,
+  "schemaSync": 64,
+  "strictBooleanExpressions": 4,
+  "strictEffectProvide": 2,
+  "unstableApiUsage": 2
+}

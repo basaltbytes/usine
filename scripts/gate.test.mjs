@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 
 const gate = fileURLToPath(new URL("./gate.mjs", import.meta.url));
 const checks = ["lint", "format:check", "knip", "check"];
+const staticScripts = ["name-prefixes", "download-pins", "effect-suppressions"];
 const affected =
   "exec turbo run test --concurrency=1 --filter=[origin/main] -- --changed origin/main";
 
@@ -16,6 +17,10 @@ function fixture(t) {
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const bin = join(root, "bin");
   mkdirSync(bin);
+  mkdirSync(join(root, "scripts/ci"), { recursive: true });
+  for (const name of staticScripts) {
+    writeFileSync(join(root, `scripts/ci/${name}.mjs`), `console.log("running ${name}");`);
+  }
   writeFileSync(
     join(bin, "pnpm"),
     `#!/bin/sh
@@ -62,14 +67,15 @@ test("a failed check reports its last 60 lines and log, preserves the status and
   assert.doesNotMatch(result.stdout, /diagnostic/u);
 });
 
-test("--static runs only the four checks and reports each duration without a repository", (t) => {
+test("--static runs the pnpm and repository checks and reports each duration", (t) => {
   const project = fixture(t);
   const result = project.run("--static");
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(project.read("calls").trim().split("\n"), checks);
   const lines = result.stdout.trim().split("\n");
-  assert.equal(lines.length, checks.length);
-  for (const [i, name] of checks.entries()) {
+  const steps = [...checks, ...staticScripts];
+  assert.equal(lines.length, steps.length);
+  for (const [i, name] of steps.entries()) {
     assert.match(lines[i], new RegExp(`^${name} passed in [0-9.]+s$`, "u"));
     assert.equal(project.read(`node_modules/.cache/gate/${name}.log`), `running ${name}\n`);
   }
@@ -89,6 +95,7 @@ for (const [directory, state, scripts] of [
     git("init", "-q", "-b", "main");
     git("config", "user.name", "Test");
     git("config", "user.email", "test@example.com");
+    git("add", "scripts/ci");
     if (state !== "untracked") {
       project.write(directory, "base");
       git("add", directory);
@@ -102,6 +109,17 @@ for (const [directory, state, scripts] of [
 
     const result = project.run();
     assert.equal(result.status, 0, result.stderr);
+    const steps = result.stdout
+      .trim()
+      .split("\n")
+      .map((line) => line.split(" ")[0]);
+    assert.deepEqual(steps, [
+      ...checks,
+      "fetch",
+      ...staticScripts,
+      "affected",
+      ...(scripts ? ["test:scripts"] : []),
+    ]);
     assert.equal(project.read("node_modules/.cache/gate/fetch.log"), "");
     assert.equal(project.read("node_modules/.cache/gate/affected.log"), `running ${affected}\n`);
     const calls = [...checks, affected];

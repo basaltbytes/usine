@@ -13,7 +13,13 @@ pnpm lint      # oxlint
 pnpm format    # oxfmt
 ```
 
-Run `pnpm gate` before you push. It runs lint, formatting checks, Knip, and type checks, fetches `origin/main`, and runs affected tests. Changes under `scripts/`, `tooling/`, `infra/`, `apps/docs/`, or `.github/` also run `pnpm test:scripts`. Use `pnpm gate --static` for the static checks alone. If a step fails, the gate prints the last 60 lines of output and the path to the full log in `node_modules/.cache/gate/`.
+Run `pnpm gate` before you push. It runs lint, formatting checks, Knip, and type checks, fetches `origin/main`, checks file names, download pins, and Effect suppressions, and runs affected tests. Changes under `scripts/`, `tooling/`, `infra/`, `apps/docs/`, or `.github/` also run `pnpm test:scripts`. Use `pnpm gate --static` for the static checks alone with your local `origin/main` reference. If a step fails, the gate prints the last 60 lines of output and the path to the full log in `node_modules/.cache/gate/`.
+
+Keep files under `packages/`, `apps/`, and `tooling/` at 1,000 lines or fewer. Existing longer files have individual limits in `.oxlintrc.json`. In package and server source directories, group files with a shared prefix in a folder named after it, such as `loop/{trigger,matches}.ts`.
+
+Pin download URLs with a version path segment such as `/v1.2.3/`, a `${TOOL_VERSION}` variable, or a SHA-256 digest. Record exceptions by file and URL with a reason in `scripts/ci/download-pins.json`.
+
+When adding or removing an Effect suppression, update the diagnostic's count in `scripts/ci/effect-suppressions.json`. Remove the entry when its count reaches zero. End each new suppression with `:off -- <reason>`. The gate checks new lines in `git diff origin/main...HEAD`.
 
 When the workspace root is the root of a Git work tree and `CI` is unset, `pnpm install` sets `core.hooksPath` to `.githooks` for the repository. The pre-push hook runs `pnpm gate` and stops the push if a check fails.
 
@@ -41,6 +47,8 @@ The PR suite checks overview response size, task detail, and concurrent overview
 
 Add `// @module-tag timing` at the top of a Vitest file that starts a server, a child process, or a browser, or waits in real time. To repeat only one test in a file, give it the option `{ tags: ["timing"] }`. Run `node scripts/ci/test-tags.mjs` to check the required tags. The check follows relative imports through test helpers in the same package outside `src/`. If a helper imports `effect/process` only to stub the spawner, add `// @stub-spawner` to that helper. The check still follows its other imports.
 
-On a pull request, the `flake` job repeats tagged tests in added or modified test files 10 times with no added load and 10 times with one busy worker per CPU. It skips files whose only change adds or removes the `// @module-tag timing` line. It stops at the first failure in each group. To reproduce a group locally, run `node scripts/ci/flake-gate.mjs web`, `server`, or `node` with `origin/main` up to date.
+On a pull request, the `flake` job repeats tagged tests in added or modified test files. It skips files whose only change adds or removes the `// @module-tag timing` line. Each group runs up to 10 times with no added load and 10 times with one busy worker per CPU. The gate uses the slowest run so far to estimate how many runs fit in 15 minutes. It runs each group at least 3 times, including once under load, unless a test fails. The job summary shows the count when the budget shortens a group.
+
+The gate stops at the first failure in each group. To reproduce a group locally, run `node scripts/ci/flake-gate.mjs web`, `server`, or `node` with `origin/main` up to date.
 
 At 03:00 UTC, the nightly workflow runs the tagged tests in the package test scripts on `main` twice with no added load and three times under load. It records failing runs in one GitHub issue per test with the `flaky-test` label. You can also run **Nightly timing tests** manually on a branch.

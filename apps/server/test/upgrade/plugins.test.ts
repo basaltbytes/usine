@@ -21,7 +21,7 @@ import { NodeServices } from "@effect/platform-node";
 import { InstanceDirectory } from "@usine/core/instance";
 import { jsonKey } from "@usine/core/json-key";
 import { pluginAdapters } from "@usine/orchestrator/plugins/adapters";
-import { Duration, Effect, Layer, Option, Schema } from "effect";
+import { Console, Duration, Effect, Layer, Option, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { afterEach, assert, beforeEach, describe, it } from "@effect/vitest";
 import { LifecycleOptions, UpgradeCommand } from "../../src/cli.ts";
@@ -253,17 +253,27 @@ describe("usine upgrade with declared plugins", { timeout: SCENARIO_TIMEOUT_MS }
       }),
   );
 
-  it.live("refuses, at 1.0.0, a declared plugin that accepts only 0.x, with no adapter", () =>
+  it.live("omits the upgrade hint and refuses 1.0.0 when a plugin accepts only 0.x", () =>
     Effect.gen(function* () {
       const manifest = { name: "factory", dependencies: { "@usine/server": "0.9.0" } };
       const directory = instance(manifest, { fixture: "fixture-plugin" });
       installFixture(directory, "^0.9.0");
+      const command = upgradeTo("1.0.0");
+      const release = sources("1.0.0");
 
-      const refused = yield* upgrade(directory, upgradeTo("1.0.0")).pipe(
-        Effect.flip,
-        Effect.provide(sources("1.0.0")),
+      const lines: Array<string> = [];
+      yield* upgrade(directory, UpgradeCommand.make({ ...command, check: true })).pipe(
+        Effect.provide(release),
+        Effect.provideService(Console.Console, {
+          ...globalThis.console,
+          log: (line) => lines.push(String(line)),
+        }),
       );
+      const output = lines.join("\n");
+      assert.include(output, "fixture (fixture-plugin) refuses this release");
+      assert.notInclude(output, "Run usine upgrade");
 
+      const refused = yield* upgrade(directory, command).pipe(Effect.flip, Effect.provide(release));
       assert(refused._tag === "PluginRefusedError");
       assert.strictEqual(refused.contract, "1.0.0");
       assert.deepEqual(

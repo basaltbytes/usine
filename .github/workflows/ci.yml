@@ -37,44 +37,57 @@ jobs:
   watchdog:
     if: vars.CI_EPHEMERAL_RUNNERS == 'true' && github.run_attempt == '1' && inputs.hosted != true && github.actor != 'dependabot[bot]' && github.triggering_actor != 'dependabot[bot]' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
     runs-on: ubuntu-latest
-    timeout-minutes: 18
+    timeout-minutes: 24
     permissions:
       actions: write
     steps:
-      - name: Cancel run if an ephemeral runner does not connect
+      - name: Check for jobs waiting for ephemeral runners
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          queued=0
-          polled=false
-          # Each call has its own time limit so that 24 slow failures and the cancel fit in the job timeout.
-          for _ in $(seq 1 24); do
+          # After six minutes, allow jobs with runners to finish before cancelling
+          # the attempt. GitHub can only cancel the entire run.
+          # Leave time for the last poll and cancellation within the job timeout.
+          queued=
+          for poll in $(seq 1 88); do
+            if (( SECONDS >= 1320 )); then break; fi
             sleep 15
-            if ! counts=$(timeout -k 5 20 gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/attempts/${GITHUB_RUN_ATTEMPT}/jobs?per_page=100" \
-              --jq '[.jobs[] | select(.name == "static" or (.name | startswith("test (")))] | "\(length) \([.[] | select(.status == "queued")] | length)"'); then
-              echo "Could not list the run's jobs; polling again."
+            if ! snapshot=$(timeout -k 5 20 gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/attempts/${GITHUB_RUN_ATTEMPT}/jobs?per_page=100" \
+              --jq '
+                def ephemeral: .name == "static" or (.name | startswith("test ("));
+                def waiting: ephemeral and .status == "queued" and (.runner_id // 0) == 0;
+                [.jobs[] | select(.name != "watchdog" and .name != "ci")] |
+                [(map(select(ephemeral)) | length),
+                 (map(select(.status != "completed" and (waiting | not))) | length),
+                 (map(select(waiting) | .name) | join(", "))] | join(" ")'); then
+              if (( poll >= 24 )) && [[ -z "$queued" ]]; then break; fi
+              echo "Could not list the run's jobs. Polling again."
               continue
             fi
-            read -r total queued <<<"$counts"
-            polled=true
-            if [ "$total" -gt 0 ] && [ "$queued" -eq 0 ]; then
+            read -r total busy queued <<<"$snapshot"
+            if (( total > 0 )) && [[ -z "$queued" ]]; then
               echo "All jobs have started."
               exit 0
             fi
-          done
-          if [ "$polled" = false ]; then
-            echo "::warning::Every poll of the run's jobs failed for 6 minutes; the watchdog can't tell whether a job is stuck."
+            if (( poll < 24 || total == 0 )); then continue; fi
+            if (( busy > 0 )); then
+              echo "Waiting for $busy other job(s) to finish before retrying $queued."
+              continue
+            fi
+            echo "::notice::Requesting ubuntu-latest for queued jobs after 6 minutes: $queued"
+            timeout -k 5 20 gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/cancel"
             exit 0
-          fi
-          echo "::error::${queued} job(s) remained queued after 6 minutes; cancelling run. Re-run the workflow to fall back to ubuntu-latest."
-          timeout -k 5 20 gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/cancel"
+          done
+          echo "::warning::Could not confirm that only queued jobs remain. Leaving the run in progress."
 
   static:
     runs-on: ${{ (vars.CI_EPHEMERAL_RUNNERS == 'true' && github.run_attempt == '1' && inputs.hosted != true && github.actor != 'dependabot[bot]' && github.triggering_actor != 'dependabot[bot]' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))) && format('ci-{0}-{1}-static', github.run_id, github.run_attempt) || 'ubuntu-latest' }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -120,6 +133,10 @@ jobs:
       - run: node scripts/ci/api-compatibility.mjs
       - run: pnpm test:scripts
       - run: node scripts/ci/test-tags.mjs
+      - run: node scripts/ci/github-writes.mjs
+      - run: node scripts/ci/name-prefixes.mjs
+      - run: node scripts/ci/download-pins.mjs
+      - run: node scripts/ci/effect-suppressions.mjs
       - name: Keep this commit's builds in the turbo cache
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         run: node scripts/ci/turbo-cache.mjs prune
@@ -278,7 +295,7 @@ jobs:
   flake:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 25
     container: ${{ matrix.container }}
     strategy:
       fail-fast: false
@@ -308,6 +325,7 @@ jobs:
         run: |
           if [ "${{ matrix.leg }}" = server ]; then
             chown -R pwuser:pwuser "$GITHUB_WORKSPACE"
+            chown pwuser:pwuser "$GITHUB_STEP_SUMMARY"
             runuser -u pwuser -- env "PATH=$PATH" node scripts/ci/flake-gate.mjs server
           else
             git config --global --add safe.directory "$GITHUB_WORKSPACE"
@@ -337,6 +355,31 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm check:plugin-install
 
+  mutation:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - id: changes
+        run: node scripts/ci/mutation.mjs --check
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        if: steps.changes.outputs.changed == 'true'
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: steps.changes.outputs.changed == 'true'
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          check-latest: true
+          cache: pnpm
+      - name: Test mutations on changed lines
+        if: steps.changes.outputs.changed == 'true'
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm turbo run build --filter='@usine/config^...' --filter='@usine/core^...'
+          node scripts/ci/mutation.mjs
+
   latency:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
@@ -358,9 +401,62 @@ jobs:
       - run: pnpm turbo run build --filter=@usine/server
       - run: pnpm --filter @usine/server exec vitest run --project=latency
 
+  rune:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Linux libraries and Vulkan lavapipe
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            mesa-vulkan-drivers \
+            libvulkan1 \
+            libxkbcommon-dev \
+            libwayland-dev \
+            ripgrep
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
+          components: clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: "apps/rune -> target"
+      - name: Run Clippy
+        run: cargo clippy --manifest-path apps/rune/Cargo.toml --workspace --all-targets -- -D warnings
+      - name: Run tests
+        run: cargo test --manifest-path apps/rune/Cargo.toml --workspace
+      - name: Check Rune pins and run app-audit
+        run: |
+          set -euo pipefail
+          host_triple=$(rustc -vV | sed -n 's/^host: //p')
+          rune_manifest=$(cargo metadata --manifest-path apps/rune/Cargo.toml --format-version 1 --filter-platform "$host_triple" --locked --offline \
+            | jq -r '[.packages[] | select(.name == "rune") | .manifest_path][0] // empty')
+          if [ -z "$rune_manifest" ]; then
+            echo "::error::Could not locate the pinned Rune checkout from Cargo metadata." >&2
+            exit 1
+          fi
+          rune_dir=$(dirname "$(dirname "$(dirname "$rune_manifest")")")
+          if [ ! -f "$rune_dir/scripts/check_rune_pins.py" ]; then
+            echo "::error::Missing $rune_dir/scripts/check_rune_pins.py." >&2
+            exit 1
+          fi
+          if [ ! -f "$rune_dir/scripts/app-audit" ]; then
+            echo "::error::Missing $rune_dir/scripts/app-audit." >&2
+            exit 1
+          fi
+          python3 "$rune_dir/scripts/check_rune_pins.py" \
+            --rune-manifest "$rune_dir/Cargo.toml" \
+            --manifest apps/rune/Cargo.toml \
+            --lock apps/rune/Cargo.lock
+          bash "$rune_dir/scripts/app-audit" --strict apps/rune
+
   ci:
     if: always()
-    needs: [static, test, flake, packed, latency]
+    needs: [static, test, flake, packed, mutation, latency, rune]
     runs-on: ubuntu-latest
     steps:
       - name: Require successful jobs

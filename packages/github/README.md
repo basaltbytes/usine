@@ -164,6 +164,8 @@ Enable the App webhook to record deliveries. A delivery with a failed HTTP statu
 
 ## Merges
 
+Only `src/merge.ts` calls the GitHub merge and branch deletion endpoints. The static CI job runs `scripts/ci/github-writes.mjs` to check package and server sources for those paths.
+
 `GitHubMerges` from `/merge` merges pull requests with the installation token, which needs **Contents** and **Pull requests: read and write**. `candidate(repository, pullRequest)` reads, in one GraphQL request, the pull request's state, draft flag, head branch and commit, whether the head is in another repository, its mergeability, its combined check state without the App's own check runs (`none` before any other check reports), computed as for the CI wait, the merge methods that the repository allows, and whether GitHub deletes a merged branch. `merge(repository, pullRequest, head, method)` merges only while the head is `head` and returns the merge commit; GitHub's refusal, such as a moved head or a branch protection rule, fails with `GitHubMergeRefusedError` and GitHub's reason. `deleteBranch(repository, branch, head)` deletes the branch only while its tip is `head`, and returns `false`, keeping the branch, when it no longer exists, moved, is the default branch, is protected, or is the base of an open pull request.
 
 ## Schema contracts

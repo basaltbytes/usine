@@ -33,6 +33,9 @@ describe("walkthroughPayload", () => {
   });
 
   it("returns content of another shape as it is", () => {
+    const payload = compiled(pin, head, 0);
+    expect(walkthroughPayload({ payload })).toStrictEqual({ payload });
+    expect(walkthroughPayload({ payload, source: 0 })).toStrictEqual({ payload, source: 0 });
     expect(walkthroughPayload({ lines: 0.9 })).toStrictEqual({ lines: 0.9 });
     expect(walkthroughPayload("text")).toBe("text");
   });

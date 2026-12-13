@@ -1,4 +1,4 @@
-import { Effect, Option, Ref, Schema } from "effect";
+import { MutableRef, Option, Schema } from "effect";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
 import { parentPort, workerData } from "node:worker_threads";
 import { isReadQuery } from "./query.ts";
@@ -15,7 +15,7 @@ const Diagnostic = Schema.Struct({
   message: Schema.String,
   errcode: Schema.optionalKey(Schema.Finite),
 });
-const session = Ref.makeUnsafe<number | null>(null);
+const session = MutableRef.make<number | null>(null);
 const statements = new Map<string, StatementSync>();
 const port = parentPort;
 if (port === null) throw new Error("SQLite reader requires a worker message port");
@@ -28,20 +28,20 @@ port.on("message", (message) => {
   try {
     const command = request.command;
     if (command._tag === "BeginSnapshot") {
-      if (Ref.getUnsafe(session) !== null) throw new Error("SQLite snapshot already open");
+      if (MutableRef.get(session) !== null) throw new Error("SQLite snapshot already open");
       db.exec("BEGIN");
       // The snapshot starts at the first read, including an empty database.
       db.prepare("SELECT count(*) FROM sqlite_schema").get();
-      Effect.runSync(Ref.set(session, request.id));
+      MutableRef.set(session, request.id);
       response = { id: request.id, ok: true, result: request.id };
     } else if (command._tag === "EndSnapshot") {
-      if (Ref.getUnsafe(session) !== command.session)
+      if (MutableRef.get(session) !== command.session)
         throw new Error("SQLite snapshot session mismatch");
       db.exec(command.commit ? "COMMIT" : "ROLLBACK");
-      Effect.runSync(Ref.set(session, null));
+      MutableRef.set(session, null);
       response = { id: request.id, ok: true, result: null };
     } else {
-      if (Ref.getUnsafe(session) !== command.session)
+      if (MutableRef.get(session) !== command.session)
         throw new Error("SQLite snapshot session mismatch");
       if (!isReadQuery(command.sql))
         throw new Error("SQLite read worker requires a read-only statement");

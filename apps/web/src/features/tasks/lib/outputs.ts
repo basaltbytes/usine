@@ -26,8 +26,8 @@ export const pullRequestHead = (
   task.items.find(({ kind, number }) => kind === "pr" && number === output.pullRequest)?.pullRequest
     ?.head;
 
-// The content of a walkthrough output: the compiled payload beside the Markdoc source it came from.
-const WalkthroughContent = Schema.Struct({ payload: Schema.Json });
+/** A compiled walkthrough and the Markdoc source it came from. */
+export const WalkthroughContent = Schema.Struct({ payload: Schema.Json, source: Schema.String });
 const decodeWalkthroughContent = Schema.decodeUnknownOption(WalkthroughContent);
 
 /**

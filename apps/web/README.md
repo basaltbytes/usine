@@ -20,7 +20,7 @@ A task is named after its originating item: the earliest issue, or else, for a t
 
 A mark is the item's GitHub icon and number in GitHub's state colour: an issue icon or a pull request icon, open, merged, or closed. It links to the item on GitHub, and its tooltip says the kind, number, and state, such as `Pull request #530, closed`. A mark inside a row, card, or entry that opens something else doesn't link. While a state is unknown, the mark shows the kind's icon in the muted colour.
 
-A task whose run stored a `balade.walkthrough` output opens on **Walkthrough**, which renders the pull request's newest walkthrough with `WalkthroughView` from `@balade/viewer`, in a chunk that loads with the tab. `features/tasks/components/balade.css` maps the app's tokens onto the viewer's for both the walkthrough and the diff. The `tab` and `section` search parameters of the task route select the tab and the walkthrough section; the viewer tracks the section in the root's scroll container, which has `data-scroll-root`. **Result** lists the other outputs through a renderer registry keyed by type, with a JSON download for a type without a renderer. `viewer.browser.test.tsx` renders a hostile payload under the web UI's Content-Security-Policy from `security.ts`.
+A task whose run stored a `balade.walkthrough` output opens on **Walkthrough**, which renders the pull request's newest walkthrough with `WalkthroughView` from `@balade/viewer`, in a chunk that loads with the tab. `features/tasks/components/balade.css` maps the app's tokens onto the viewer's for both the walkthrough and the diff. The `tab` and `section` search parameters of the task route select the tab and the walkthrough section; the viewer tracks the section in the root's scroll container, which has `data-scroll-root`. **Result** lists the other outputs through a renderer registry keyed by type, with a JSON download for a type without a renderer. The reader and its fixtures share `WalkthroughContent` in `features/tasks/lib/outputs.ts`. It pairs the compiled payload with the Markdoc source. `viewer.browser.test.tsx` renders a hostile payload under the web UI's Content-Security-Policy from `security.ts`.
 
 Each pull request on the task page has a **Changes** disclosure. **Compare** selects the whole pull request or an attempt with new commits between its recorded checkout base and pushed head. It shows plain text when no attempt comparisons are available. Files start collapsed, show added and removed counts, and mark test and generated files. Missing and truncated patches and GitHub's file-list limits are reported in the view. The latest polled checks and review decision appear only for the whole pull request. Long file paths wrap on phones. Older open PRs refresh once on the next poll to record their comparison bases. Commit-based reads remain cached while navigating and do not poll GitHub.
 
@@ -339,6 +339,8 @@ Polling pages show **Last updated** in the heading, using the newest successful 
 
 ## Browser tests
 
+Vitest omits the development server's `/api` proxy and returns 404 for unstubbed API requests. Stub API calls with Playwright routes so a test can run independently of a local usine instance.
+
 Install the pinned Chromium once with `pnpm --filter @usine/web exec playwright install chromium`, then run `pnpm --filter @usine/web test`. Unit tests run in Node, and interaction tests in Chromium with the real MessageScroller, Base UI disclosures, sidebar, and layout. Board move tests replay stale refreshes, failures, concurrent card moves, and navigation during a request through the real HTTP client with controlled responses. CI installs Chromium and its OS dependencies first.
 
 To run the reader browser tests alone:
@@ -364,6 +366,8 @@ pnpm --filter @usine/web exec vitest run src/features/tasks/list.page.browser.te
 ```
 
 The task list tests serve a failed avatar response and wait for the repository's fallback letter before checking sidebar navigation. Sidebar links use role locators because the fallback changes the sidebar's text.
+
+The plugin settings test serves the same configuration and plugin entry before and after a refused save. A different revision resets the form and clears the error. The test checks that the Settings section shows the server's message and keeps the edited organization.
 
 The checkpoint navigation test waits for startup scrolling to finish, then allows up to five seconds for navigation frames to position the selected row. It checks both offset bounds on the same measurement before adding new activity and checking that the reading position stays unchanged.
 
