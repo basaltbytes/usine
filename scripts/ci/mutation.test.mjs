@@ -77,7 +77,7 @@ test("each added Stryker disable directive needs a nonempty reason after a colon
   const plan = mutationTargets(
     diff(
       core,
-      `@@ -4 +4,10 @@
+      `@@ -4 +4,11 @@
 -// Stryker disable all
 +// Stryker disable next-line ConditionalExpression
 +// Stryker disable all:
@@ -88,12 +88,13 @@ test("each added Stryker disable directive needs a nonempty reason after a colon
 +/* Stryker disable all */ const x: number = 1;
 +/* Stryker disable next-line EqualityOperator: Both inputs are integers. */
 +/*
-+Stryker disable all */`,
++Stryker disable all */
++/* Stryker disable next-line StringLiteral: probe reason */ /* Stryker disable next-line all */`,
     ),
   );
   const result = await checkMutations(plan, assert.fail);
   assert.equal(result.exitCode, 1);
-  const missingReasons = [4, 5, 8, 9, 10, 13];
+  const missingReasons = [4, 5, 8, 9, 10, 13, 14];
   assert.equal(result.annotations.length, missingReasons.length);
   for (const [index, line] of missingReasons.entries()) {
     assert.match(result.annotations[index], new RegExp(`line=${line}::.*reason`, "u"));
