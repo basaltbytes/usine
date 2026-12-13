@@ -54,6 +54,10 @@ On macOS, [install the two LaunchAgents](https://docs.usine.dev/guides/host-usin
 
 Without GitHub App credentials, `usine up` serves setup with idle pollers. Open its one-time sign-in link, or run `usine sign-in-link` from the instance folder. `/setup` creates the App through GitHub's manifest flow, saves its credentials with mode 0600, discovers its installation, and opens the repository picker after the first admin signs in. It resumes missing-key and missing-installation states and accepts restored credential JSON. Setup reads saved credentials live. After sign-in, its final action activates the runtime and waits for readiness before opening the repository picker. Existing environment overrides and manual credential files remain supported; restart after changing those outside setup.
 
+## Rerun a workflow
+
+Use `usine rerun-workflow acme/api 43098104121` in the running instance folder. Add `--failed` for failed jobs and their dependents. With `--origin <url>`, the command uses `USINE_TOKEN` and requires project `operate` access. The GitHub App needs the optional `actions: write` permission.
+
 ## Configuration commands
 
 The first start imports `usine.yaml`, `agents/`, and `loops/` as revision 1, with the operator as actor and the message `Imported from the instance folder`. Invalid files prevent the import. Later starts read configuration only from `.usine/runtime.sqlite`. Keep `.env`, `.usine/github-app.json`, and the listen address in files or environment variables.

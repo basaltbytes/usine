@@ -1,3 +1,4 @@
+import { WorkflowRunId } from "@usine/core/ci";
 import { EffectFailureState, EffectMoment, EffectName } from "@usine/core/effect";
 import { ConfigFileError } from "@usine/core/configuration";
 import { UpgradeWait } from "@usine/core/upgrade";
@@ -224,6 +225,8 @@ export class RunFailureNeed extends Schema.TaggedClass<
    * head passes, applying the wait's completion labels names it. Absent for other failures.
    */
   unfinishedCiAttemptId: Schema.optionalKey(AttemptId),
+  /** GitHub Actions runs that did not finish in full on this attempt's head. */
+  incompleteWorkflowRunIds: WorkflowRunId.pipe(Schema.Array, Schema.optionalKey),
   /**
    * The newest label change of the failed Attempt that GitHub refused, such as the change of its
    * question or blocker. Absent when every change applied.
@@ -244,6 +247,7 @@ export class RunFailureNeed extends Schema.TaggedClass<
     retry: Can,
     resolveFailure: Can,
     applyCiLabels: Can,
+    rerunWorkflow: Can,
     pickOutcome: Can,
   }),
 }) {}

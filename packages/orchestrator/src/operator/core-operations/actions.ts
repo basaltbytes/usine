@@ -187,6 +187,14 @@ export const withNeedActions = (
       });
     case "RunFailureNeed": {
       const { runId, unfinishedCiAttemptId, outcomePick } = need;
+      const reruns = (need.incompleteWorkflowRunIds ?? []).map((workflowRunId) =>
+        coreAction(
+          "usine.rerun_workflow",
+          { repository: need.repository, workflowRunId, failedOnly: false },
+          through(need.can.rerunWorkflow, route),
+          { workflowRunId: String(workflowRunId) },
+        ),
+      );
       const labels =
         unfinishedCiAttemptId === undefined
           ? []
@@ -212,7 +220,7 @@ export const withNeedActions = (
             );
       return RunFailureNeed.make({
         ...need,
-        notice: withActions(need.notice, [...labels, ...outcomes]),
+        notice: withActions(need.notice, [...reruns, ...labels, ...outcomes]),
       });
     }
     case "CycleBudgetNeed":

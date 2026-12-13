@@ -13,7 +13,7 @@ The 0.x APIs can change between minor releases.
 
 ## Set up the App
 
-[Quickstart](https://docs.usine.dev/get-started/quickstart/) gives the steps under Connect a GitHub App: an App installable only on your account, with an active webhook for deliveries mode, with Contents, Issues, and Pull requests read and write, Checks and Metadata read-only, optionally Workflows read and write, Actions read-only for CI job logs, and Commit statuses read-only for private CI comparisons, and **No access** for everything else, including Administration and all organization and account permissions.
+[Quickstart](https://docs.usine.dev/get-started/quickstart/) gives the steps under Connect a GitHub App: an App installable only on your account, with an active webhook for deliveries mode, with Contents, Issues, and Pull requests read and write, Checks and Metadata read-only, optionally Workflows read and write, Actions read-only for CI job logs or read and write for workflow reruns, and Commit statuses read-only for private CI comparisons, and **No access** for everything else, including Administration and all organization and account permissions.
 
 GitHub grants Metadata read access automatically. Contents lets installation tokens use Git over HTTPS; Workflows lets write-access attempts push changes under `.github/workflows/`. If the installation withholds Workflows, tokens omit it and GitHub refuses any agent push that adds, changes, or deletes a workflow file. GitHub can also refuse a push that brings workflow changes into a branch, such as a merge of the base branch after a workflow changed there, so a fix or rebase run on such a branch fails until a person updates the branch. Installation checks report a missing required permission as `AppPermissionError`. User authorization isn't required. Install the App once, on the account that owns the managed repos, for every repo in `usine.yaml`; a factory expects one installation. GitHub's references are [Registering a GitHub App](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app) and [Choosing permissions for a GitHub App](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/choosing-permissions-for-a-github-app).
 
@@ -173,6 +173,8 @@ Only `src/merge.ts` calls the GitHub merge and branch deletion endpoints. The st
 GitHub response records and errors use nominal Schema brands. Use their schema constructors for typed values, and decode external responses with `Schema.decodeUnknownEffect`.
 
 Run `pnpm --filter @usine/github check` after building dependencies to check TypeScript and Effect diagnostics with the patched compiler.
+
+`GitHubChecks.prepareRerun` reads the run, identifies pull request and default branch runs, and returns the facts and an effect that submits the rerun. The monitor submits it only when `rerunEligibility` accepts the run. GitHub's `run_attempt` limits each run to the original attempt plus two reruns. Only the shared App token requests the optional `actions: write` permission. Without the grant, reruns fail with `AppPermissionError`.
 
 ## CI failure evidence
 

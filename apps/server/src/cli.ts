@@ -16,6 +16,8 @@ import { tmpdir } from "node:os";
 // @effect-diagnostics-next-line nodeBuiltinImport:off
 import { resolve } from "node:path";
 import { isUnder } from "./path.ts";
+import { WorkflowRerun, WorkflowRunId } from "@usine/core/ci";
+import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import {
   type Brand,
@@ -72,6 +74,7 @@ export const CLI_USAGE = `Usage:
   usine sign-in [<instance-url>] [--browser | --code]
   usine sign-in-link
   usine mcp [--origin <url>]
+  usine rerun-workflow <owner/repo> <run-id> [--failed] [--origin <url>]
   usine stop [--timeout <seconds>] [--force]
   usine restart [--timeout <seconds>] [--force]
   usine upgrade [<version> | --channel <latest|next>] [--check] [--timeout <seconds>] [--force]
@@ -84,7 +87,8 @@ export const CLI_USAGE = `Usage:
 Options:
   -p, --port <port>            Listen on this port (default: 7331)
   --host <address>             Listen address (default 127.0.0.1, USINE_HOST)
-  --origin <url>               Public server origin for up, or instance to contact for mcp
+  --origin <url>               Public server origin for up, or instance to contact for mcp or rerun-workflow
+  --failed                     Rerun only failed jobs and their dependents
   --ui-url <url>               Public same-site UI origin (USINE_UI_URL)
   --web <dir>                  Serve a matching web build (USINE_WEB)
   --no-web                     Serve only the API (USINE_NO_WEB=1)
@@ -116,7 +120,7 @@ Environment:
   USINE_ALLOW_INSECURE_HTTP      Set to 1 for the same effect as --allow-insecure-http
   USINE_LOG_LEVEL                Log at this level if --log-level is not set
   USINE_ALLOW_VOLATILE_INSTANCE  Set to 1 for the same effect as --allow-volatile-instance
-  USINE_TOKEN                    The instance token that usine mcp --origin sends
+  USINE_TOKEN                    The instance token for mcp or rerun-workflow with --origin
 
 Every command reads .env in the instance folder for the variables that the environment doesn't set.`;
 
@@ -269,6 +273,14 @@ export class McpCommand extends Schema.TaggedClass<
   origin: Schema.Option(UiOrigin),
 }) {}
 
+export class RerunWorkflowCommand extends Schema.TaggedClass<
+  RerunWorkflowCommand,
+  Brand.Brand<"@usine/server/cli/RerunWorkflowCommand">
+>()("RerunWorkflowCommand", {
+  origin: Schema.Option(UiOrigin),
+  request: WorkflowRerun,
+}) {}
+
 export class ProviderCommand extends Schema.TaggedClass<
   ProviderCommand,
   { readonly brand: unique symbol }
@@ -297,6 +309,7 @@ export const CliCommand = Schema.Union([
   ConfigCommand,
   SignInCommand,
   McpCommand,
+  RerunWorkflowCommand,
   ProviderCommand,
   HelpCommand,
   VersionCommand,
@@ -594,9 +607,9 @@ const upgradeCommand = (args: ReadonlyArray<string>) =>
     );
   });
 
-const mcpCommandOf = (args: ReadonlyArray<string>) => {
+const commandOrigin = (args: ReadonlyArray<string>) => {
   const [flag, value, ...rest] = args;
-  if (args.length === 0) return Effect.succeed(McpCommand.make({ origin: Option.none() }));
+  if (args.length === 0) return Effect.succeedNone;
   const origin =
     flag === "--origin" && rest.length === 0
       ? value
@@ -604,14 +617,33 @@ const mcpCommandOf = (args: ReadonlyArray<string>) => {
         ? flag.slice("--origin=".length)
         : undefined;
   if (origin === undefined) return Effect.fail(usageError());
-  return Effect.map(decodeUiOrigin("--origin", origin), (decoded) =>
-    McpCommand.make({ origin: Option.some(decoded) }),
-  );
+  return Effect.asSome(decodeUiOrigin("--origin", origin));
 };
+
+const rerunCommandOf = (args: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const [name, id, ...flags] = args;
+    const failedOnly = flags.includes("--failed");
+    if (failedOnly) flags.splice(flags.indexOf("--failed"), 1);
+    const origin = yield* commandOrigin(flags);
+    const repository = yield* Schema.decodeUnknownEffect(RepositoryName)(name);
+    const workflowRunId = yield* Schema.decodeUnknownEffect(
+      Schema.FiniteFromString.pipe(Schema.decodeTo(WorkflowRunId)),
+    )(id);
+    return RerunWorkflowCommand.make({
+      origin,
+      request: WorkflowRerun.make({ repository, workflowRunId, failedOnly }),
+    });
+  }).pipe(
+    Effect.mapError(() =>
+      usageError("Usage: usine rerun-workflow <owner/repo> <run-id> [--failed] [--origin <url>]"),
+    ),
+  );
 
 const SUBCOMMANDS: ReadonlySet<string> = new Set([
   "config",
   "mcp",
+  "rerun-workflow",
   "login",
   "logout",
   "up",
@@ -694,7 +726,9 @@ export const parseCli = Effect.fn("Cli.parse")((
         });
       });
     case "mcp":
-      return mcpCommandOf(rest);
+      return Effect.map(commandOrigin(rest), (origin) => McpCommand.make({ origin }));
+    case "rerun-workflow":
+      return rerunCommandOf(rest);
     case "config":
       return parseConfigCommand(rest).pipe(Effect.mapError(({ message }) => usageError(message)));
     case "backup":

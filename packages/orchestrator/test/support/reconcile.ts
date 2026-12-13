@@ -17,7 +17,7 @@ import { Trigger } from "@usine/config/stream";
 import { AgentName, AgentPersona } from "@usine/core/agent";
 import { Harness, ModelId } from "@usine/core/agent/brain";
 import { AttemptTask } from "@usine/core/attempt";
-import { CiPolicy } from "@usine/core/ci";
+import { CiPolicy, type WorkflowRerun, WorkflowRunFacts } from "@usine/core/ci";
 import { CycleGeneration, CycleLimit } from "@usine/core/cycle-budget";
 import { DedupKey } from "@usine/core/event";
 import { InstanceDirectory } from "@usine/core/instance";
@@ -92,6 +92,15 @@ export const gateRunId = 43098104121;
 export const gateJob = ActionsJobRef.make({ runId: gateRunId, jobId: 9001 });
 export const job = (id: number, name: string, status: string, conclusion?: string) =>
   WorkflowJob.make({ id, name, status, conclusion: Option.fromUndefinedOr(conclusion) });
+// The jobs of CI run 43098104121 on 2026-11-11: the gate job failed because the jobs it needs
+// stayed queued after GitHub Actions stalled.
+export const gateJobs = [
+  job(gateJob.jobId, "ci", "completed", "failure"),
+  job(9002, "static", "queued"),
+  job(9003, "test (rest)", "queued"),
+  job(9004, "test (web)", "completed", "success"),
+];
+
 export const failedCheck = (name: string, actionsJob?: ActionsJobRef) =>
   FailedCheck.make({
     name: ObservedCheckName.make(name),
@@ -267,7 +276,23 @@ export const scenario = Effect.fn("test.ciScenario")(function* (
     Ref.get(failure).pipe(
       Effect.flatMap(Option.match({ onNone: () => read, onSome: Effect.fail })),
     );
+  const rerunFacts = yield* Ref.make<Pick<WorkflowRunFacts, "scope" | "attempt">>({
+    scope: "pull_request",
+    attempt: 1,
+  });
+  const submittedReruns = yield* Ref.make<ReadonlyArray<WorkflowRerun>>([]);
   const checks = Layer.succeed(GitHubChecks)({
+    prepareRerun: (request) =>
+      Effect.map(Ref.get(rerunFacts), (facts) => ({
+        run: WorkflowRunFacts.make({
+          repository: request.repository,
+          workflowRunId: request.workflowRunId,
+          head,
+          completed: true,
+          ...facts,
+        }),
+        submit: Ref.update(submittedReruns, (requests) => [...requests, request]),
+      })),
     workflowRuns: () => workflowRuns.pipe(Ref.get, Effect.flatten),
     unfinishedChecks: () => readOr(unfinishedReadFailure, Ref.get(unfinishedChecks)),
     pendingDetails: (_repository, _head, historyDeadline) =>
@@ -468,6 +493,8 @@ export const scenario = Effect.fn("test.ciScenario")(function* (
   const runtime = CiMonitor.layer.pipe(Layer.provideMerge(dependencies));
   return {
     dependencies,
+    rerunFacts,
+    submittedReruns,
     currentInstance,
     observed,
     itemState,

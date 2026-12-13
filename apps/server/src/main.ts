@@ -49,6 +49,11 @@ const runCommand = Effect.fnUntraced(function* (directory: InstanceDirectory) {
         Effect.promise(() => import("./providers/cli.ts")),
         ({ providerCommand }) => providerCommand(directory, command),
       ),
+    RerunWorkflowCommand: (command) =>
+      Effect.flatMap(
+        Effect.promise(() => import("./rerun-workflow.ts")),
+        ({ rerunWorkflow }) => rerunWorkflow(directory, command),
+      ),
     McpCommand: (command) =>
       Effect.flatMap(
         Effect.promise(() => import("./mcp/cli.ts")),

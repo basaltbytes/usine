@@ -199,6 +199,8 @@ const fakeLayer = (
 ) => {
   const runs = Layer.succeed(RunEngine)({
     awaitingCi: Effect.succeed([]),
+    expireCiRerunWatches: Effect.succeed([]),
+    watchCiRerun: () => Effect.void,
     settleCi: () => Effect.void,
     resolveFailure: () => Effect.void,
     pickOutcome: () => Effect.void,

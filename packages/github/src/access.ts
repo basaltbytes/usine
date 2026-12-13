@@ -29,6 +29,8 @@ export type RequiredRepositoryPermission = keyof typeof REQUIRED_REPOSITORY_PERM
 /** Setup requests these permissions. Installations can withhold the optional grants. */
 export const APP_REPOSITORY_PERMISSIONS = {
   ...REQUIRED_REPOSITORY_PERMISSIONS,
+  /** Only the orchestrator can rerun workflows. */
+  actions: "write",
   /** Allows the orchestrator to post the check runs of Loops that name one. */
   checks: "write",
   /** Lets the orchestrator compare commit statuses on private repositories. */
@@ -98,6 +100,7 @@ export const tokenPermissions = <E>(
     return Effect.succeed(requested);
   return Effect.map(grants, (grant) => {
     const permissions = { ...requested };
+    if (grant.actions === "withheld") delete permissions.actions;
     if (grant.checks === "withheld") permissions.checks = "read";
     if (grant.statuses === "withheld") delete permissions.statuses;
     if (grant.workflows === "withheld") delete permissions.workflows;
@@ -113,7 +116,12 @@ export const installationGrants = (
 ): InstallationGrants => {
   const grant = (key: keyof InstallationGrants) =>
     grants(permissions[key], APP_REPOSITORY_PERMISSIONS[key]) ? "granted" : "withheld";
-  return { workflows: grant("workflows"), checks: grant("checks"), statuses: grant("statuses") };
+  return {
+    actions: grant("actions"),
+    workflows: grant("workflows"),
+    checks: grant("checks"),
+    statuses: grant("statuses"),
+  };
 };
 
 /** Returns the required repository permissions that `granted` doesn't satisfy, as `name:level` strings. */

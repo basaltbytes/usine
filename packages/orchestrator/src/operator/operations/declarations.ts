@@ -1,3 +1,4 @@
+import { type WorkflowRerun } from "@usine/core/ci";
 import { type AttentionKey } from "@usine/core/attention";
 import { type AccessScope, InstanceScope } from "@usine/core/access";
 import type { CycleBudgetAskId } from "@usine/core/cycle-budget";
@@ -21,6 +22,7 @@ export interface WriteInputs {
   readonly cancel: RunId;
   readonly resolveFailure: RunId;
   readonly applyCiLabels: RunId;
+  readonly rerunWorkflow: WorkflowRerun;
   readonly retryEffect: RunId;
   readonly pickOutcome: RunId;
   readonly editAndRetry: RunId;
@@ -90,6 +92,7 @@ export interface WriteLookups {
   readonly cancel: "run";
   readonly resolveFailure: "run";
   readonly applyCiLabels: "run";
+  readonly rerunWorkflow: "repository";
   readonly retryEffect: "run";
   readonly pickOutcome: "run";
   readonly editAndRetry: "run";
@@ -226,6 +229,16 @@ export const writeDeclarations: WriteDeclarations = {
   cancel: { ...run, grantable: true },
   resolveFailure: { ...run, grantable: true },
   applyCiLabels: { ...run, grantable: true },
+  rerunWorkflow: {
+    permission: "operate",
+    grantable: true,
+    resolve: (input, targets) =>
+      Effect.map(targets.repository(input.repository), (scope) => ({
+        target: `${input.repository} workflow run ${input.workflowRunId} (${input.failedOnly ? "failed jobs" : "all jobs"})`,
+        scope,
+        input,
+      })),
+  },
   retryEffect: { ...run, grantable: true },
   pickOutcome: { ...run, grantable: true },
   editAndRetry: { ...run, grantable: false },

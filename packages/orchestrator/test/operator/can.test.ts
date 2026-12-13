@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import { mergeRefusalReason, reasonData } from "@usine/api/messages";
+import { AgentFailureView } from "@usine/api/run";
 import { InstanceScope, PermissionGrant, ProjectScope } from "@usine/core/access";
 import { refused } from "@usine/core/can";
 import { LoopName } from "@usine/core/loop";
@@ -19,7 +20,7 @@ import {
   ReleasePullRequest,
 } from "@usine/core/merge";
 import { ProjectId } from "@usine/core/project";
-import { CommitSha } from "@usine/core/repository";
+import { CommitSha, RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import * as RunState from "@usine/core/run/state";
 import { WorkerName } from "@usine/core/worker";
@@ -32,7 +33,8 @@ import {
   runStateCan,
   workerStateCan,
 } from "../../src/operator/can.ts";
-import { dismissalCan } from "../../src/operator/needs/fact.ts";
+import { partitionNeeds } from "../../src/operator/attention.ts";
+import { dismissalCan, RunFailureFact } from "../../src/operator/needs/fact.ts";
 import { assertCatalogReason } from "../support/can.ts";
 
 const name = WorkerName.make("local");
@@ -72,7 +74,15 @@ describe("the reasons of refused entries", () => {
   const alpha = ProjectScope.make({ project: ProjectId.make("alpha") });
   const runFacts = (state: RunState.RunState, unresolved = true) =>
     Object.values(runStateCan({ state, unresolved, waitingForCapacity: false }));
+  const failure = RunFailureFact.make({
+    id: "run-failure",
+    repository: RepositoryName.make("acme/alpha"),
+    runId: RunId.make("run-1"),
+    loop: LoopName.make("alpha/review"),
+    failure: AgentFailureView.make({ message: "The agent stopped." }),
+  });
   const entries = [
+    ...partitionNeeds([failure], [], []).needsYou.flatMap((need) => Object.values(need.can)),
     refused(accessDenied("operate", alpha, "operator.cancel")),
     refused(accessDenied("admin", InstanceScope.make(), "operator.replaceConfigurationEntity")),
     refused(operationNotGranted("operator.approve", "operate")),

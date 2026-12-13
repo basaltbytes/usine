@@ -461,6 +461,9 @@ const handlers = HttpApiBuilder.group(
           acknowledge,
         ),
       )
+      .handle("rerunWorkflow", ({ payload }) =>
+        fromOperator((operator) => operator.rerunWorkflow(payload)).pipe(acknowledge),
+      )
       .handle("applyCiLabels", ({ params, payload }) =>
         fromOperator((operator) => operator.applyCiLabels(params.runId, payload.attemptId)).pipe(
           acknowledge,

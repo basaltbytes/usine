@@ -4,6 +4,7 @@ import {
   AttemptNotFound,
   CancellationUnconfirmed,
   CiNotPassed,
+  WorkflowRerunRefused,
   EffectNotRetryable,
   EffectDeliveryFailed,
   CodeHostItemNotFound,
@@ -55,6 +56,7 @@ interface ApiErrorByTag {
   readonly GitHubMergeRefusedError: MergeRefusedByGitHub;
   readonly EffectRefusedError: EffectDeliveryFailed;
   readonly EffectNotRetryable: EffectNotRetryable;
+  readonly WorkflowRerunRefusedError: WorkflowRerunRefused;
   readonly CiNotPassedError: CiNotPassed;
   readonly OutcomeLabelsRefusedError: OutcomeLabelsRefused;
   readonly WorkerPreflightRejectedError: WorkerPreflightRejected;
@@ -134,6 +136,12 @@ const apiErrorOf = (error: OperatorError, operation: string) => {
       return apiError(EffectNotRetryable, {
         applicationId: error.applicationId,
         state: error.state,
+      });
+    case "WorkflowRerunRefusedError":
+      return apiError(WorkflowRerunRefused, {
+        workflowRunId: error.workflowRunId,
+        head: error.head,
+        reason: error.reason,
       });
     case "CiNotPassedError":
       return apiError(CiNotPassed, { runId: error.runId, head: error.head, detail: error.message });

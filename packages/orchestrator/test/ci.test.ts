@@ -25,12 +25,12 @@ import { AttemptTask } from "@usine/core/attempt";
 import { declaredWorkers, runSummaryView, runView } from "../src/operator/projection.ts";
 import { MissingLabelsFailureView } from "@usine/api/run";
 import { runNeedsAttention } from "../src/board/items.ts";
-import { CiPolicy } from "@usine/core/ci";
+import { CiPolicy, WorkflowRunId, WorkflowRerun } from "@usine/core/ci";
 import { CycleGeneration, CycleLimit } from "@usine/core/cycle-budget";
 import { DedupKey, Event, EventId } from "@usine/core/event";
 import { GitHubLabelName } from "@usine/core/label";
 import { LoopGreenLabels, LoopLabelChange, LoopName } from "@usine/core/loop";
-import { CommitSha, RepositoryRevision } from "@usine/core/repository";
+import { CommitSha, RepositoryName, RepositoryRevision } from "@usine/core/repository";
 import * as RunState from "@usine/core/run/state";
 import { ApprovalSource } from "@usine/core/run/approval";
 import { PullRequest, StepResult } from "@usine/core/step/result";
@@ -83,6 +83,7 @@ import {
   head,
   gateRunId,
   gateJob,
+  gateJobs,
   job,
   failedCheck,
   agent,
@@ -808,15 +809,6 @@ it.effect("a workflow run still queued at the deadline names the run and how to 
     }),
   ).pipe(Effect.provide(NodeServices.layer)),
 );
-
-// The jobs of CI run 43098104121 on 2026-11-11: the gate job failed because the jobs it needs
-// stayed queued after GitHub Actions stalled.
-const gateJobs = [
-  job(gateJob.jobId, "ci", "completed", "failure"),
-  job(9002, "static", "queued"),
-  job(9003, "test (rest)", "queued"),
-  job(9004, "test (web)", "completed", "success"),
-];
 
 const gateRun = (state: "concluded" | "running", others: Array<RunningWorkflowRun> = []) => {
   const fields = {
@@ -1553,6 +1545,133 @@ it.live.each([
         }).pipe(Effect.provide(setup.runtime));
       }),
     ).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("only eligible reruns submit and watch matching waits until expiry or green CI", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const project = Effect.fn("test.ciProject")(function* (name: RepositoryName) {
+        const config = yield* Schema.decodeEffect(UsineConfig)({
+          version: 2,
+          repos: [{ name }],
+          projects: [{ id: "demo", name: "Demo", repositories: [name] }],
+        });
+        return LoadedInstance.make({ ...(yield* instance), config, loops: [] });
+      });
+      const fixtureInstance = yield* project(repository);
+      const other = RepositoryName.make("other/project");
+      const otherInstance = yield* project(other);
+      const setup = yield* scenario(60);
+      yield* Effect.gen(function* () {
+        const engine = yield* RunEngine;
+        const monitor = yield* CiMonitor;
+        const runId = yield* TestClock.withLive(openWait(setup.timeoutSeconds));
+        const now = yield* TestClock.withLive(DateTime.now);
+        yield* now.pipe(DateTime.toEpochMillis, TestClock.setTime);
+        const poll = monitor.reconcile(fixtureInstance, Option.none());
+        yield* Ref.set(
+          setup.observed,
+          CheckSnapshot.make({ pullRequestState: "open", head, state: "success" }),
+        );
+        yield* Ref.set(
+          setup.workflowRuns,
+          Effect.succeed(HeadWorkflowRunState.make({ failed: [partialRun], running: [] })),
+        );
+        yield* poll;
+        const incomplete = yield* engine.inspect(runId);
+        const { attemptId } = failedAttempt(incomplete);
+        const request = WorkflowRerun.make({
+          repository,
+          workflowRunId: WorkflowRunId.make(partialRun.id),
+          failedOnly: false,
+        });
+        const eligible = yield* Ref.get(setup.rerunFacts);
+        for (const { scope, attempt, reason } of [
+          { scope: "pull_request", attempt: 3, reason: "limit" },
+          { scope: "other", attempt: 1, reason: "out_of_scope" },
+        ] as const) {
+          yield* Ref.set(setup.rerunFacts, { scope, attempt });
+          const refusal = yield* Effect.flip(monitor.rerunWorkflow(request));
+          assert(refusal._tag === "WorkflowRerunRefusedError");
+          assert.strictEqual(refusal.reason, reason);
+          assert.strictEqual((yield* Ref.get(setup.submittedReruns)).length, 0);
+          assert.strictEqual((yield* engine.awaitingCi).length, 0);
+        }
+        yield* Ref.set(setup.rerunFacts, { ...eligible, attempt: 2 });
+        yield* monitor.rerunWorkflow(
+          WorkflowRerun.make({ ...request, workflowRunId: WorkflowRunId.make(1) }),
+        );
+        yield* monitor.rerunWorkflow(WorkflowRerun.make({ ...request, repository: other }));
+        yield* engine.watchCiRerun(request, CommitSha.make("b".repeat(40)));
+        assert.strictEqual((yield* engine.awaitingCi).length, 0);
+        yield* monitor.rerunWorkflow(request);
+        assert.deepStrictEqual((yield* Ref.get(setup.submittedReruns)).at(-1), request);
+        assert.strictEqual((yield* engine.awaitingCi)[0]?._tag, "RerunWatch");
+        yield* poll;
+        assert.strictEqual((yield* Ref.get(setup.mutations)).length, 0);
+        yield* Ref.set(
+          setup.workflowRuns,
+          Effect.succeed(
+            HeadWorkflowRunState.make({
+              failed: [
+                FailedWorkflowRun.make({
+                  ...partialRun,
+                  jobs: [job(9001, "ci", "completed", "failure")],
+                }),
+              ],
+              running: [],
+            }),
+          ),
+        );
+        yield* poll;
+        assert.strictEqual((yield* Ref.get(setup.mutations)).length, 0);
+        yield* Ref.set(
+          setup.workflowRuns,
+          Effect.fail(
+            GitHubApiError.make({
+              operation: "read-ci-checks",
+              status: Option.some(403),
+              message: "Resource not accessible by integration",
+            }),
+          ),
+        );
+        assert.strictEqual((yield* poll).failures[0]?.errorTag, "GitHubApiError");
+        assert.strictEqual((yield* Ref.get(setup.mutations)).length, 0);
+        yield* Ref.set(
+          setup.workflowRuns,
+          Effect.succeed(HeadWorkflowRunState.make({ failed: [], running: [] })),
+        );
+        yield* monitor.reconcile(otherInstance, Option.none());
+        assert.strictEqual((yield* Ref.get(setup.mutations)).length, 0);
+        yield* TestClock.adjust("60 seconds");
+        assert.strictEqual((yield* engine.expireCiRerunWatches).length, 0);
+        assert.strictEqual((yield* engine.awaitingCi)[0]?._tag, "RerunWatch");
+        yield* TestClock.adjust("1 milli");
+        assert.strictEqual((yield* engine.awaitingCi).length, 0);
+        const expiries: Array<string> = [];
+        const logger = Logger.make<unknown, void>(({ logLevel, message }) => {
+          const line = jsonKey(message);
+          if (logLevel === "Info" && line.includes("CI rerun watch expired")) expiries.push(line);
+        });
+        yield* poll.pipe(Effect.provide(Logger.layer([logger])));
+        assert.strictEqual(expiries.length, 1);
+        assert.include(expiries[0] ?? "", runId);
+        assert.strictEqual((yield* engine.expireCiRerunWatches).length, 0);
+        assert.strictEqual((yield* Ref.get(setup.mutations)).length, 0);
+        const expired = yield* engine.inspect(runId);
+        assert.isTrue(Option.isNone(expired.resolvedFailureAttemptId));
+        assert.isTrue(runView(expired, new Set(), declaredWorkers([])).can.applyCiLabels.allowed);
+        yield* monitor.rerunWorkflow(request);
+        yield* poll;
+        yield* poll;
+        const resolved = yield* engine.inspect(runId);
+        assert.isTrue(Option.contains(resolved.resolvedFailureAttemptId, attemptId));
+        assert.strictEqual((yield* Ref.get(setup.mutations)).length, 1);
+        yield* engine.watchCiRerun(request, head);
+        assert.strictEqual((yield* engine.awaitingCi).length, 0);
+      }).pipe(Effect.provide(setup.runtime));
+    }),
+  ).pipe(Effect.provide(NodeServices.layer)),
 );
 
 it.effect("a later green run on the same head applies labels and resolves the run", () =>

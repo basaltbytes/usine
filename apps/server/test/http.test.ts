@@ -87,6 +87,7 @@ import {
 import { rawItemRef, ItemKey } from "@usine/core/item";
 import { GitHubItemNumber } from "@usine/github/item";
 import { LoopName } from "@usine/core/loop";
+import { WorkflowRerun, WorkflowRunId, WorkflowRerunRefusedError } from "@usine/core/ci";
 import { CommitSha, RepositoryName } from "@usine/core/repository";
 import { OperatorLogin } from "@usine/core/operator";
 import { EventId } from "@usine/core/event";
@@ -210,13 +211,8 @@ import {
   ConfigurationRevisionNumber,
 } from "@usine/config/configuration";
 import { HeadMoved } from "@usine/core/merge";
-import {
-  NeedsAttentionView,
-  OutcomeCountsView,
-  RunStatisticsView,
-  StatisticsView,
-  type StatisticsWindow,
-} from "@usine/api/statistics";
+import { RunStatisticsView, StatisticsView } from "@usine/api/statistics";
+import { runStatisticsOf, statisticsOf } from "./support/statistics.ts";
 import { isApiError } from "@usine/api/errors";
 import { OperatorApi } from "@usine/api/operator";
 import { FileChanges } from "@usine/github/file-changes";
@@ -475,50 +471,6 @@ const desk = DeskView.make({
   workers: [],
   polls: [RepositoryPollView.make({ repository: repositoryName, polledAt: null })],
 });
-const statisticsOf = (window: StatisticsWindow) =>
-  StatisticsView.make({
-    window,
-    from: "2026-09-01T00:00:00.000Z",
-    to: "2026-09-01T12:00:00.000Z",
-    bucket: "day",
-    loops: [],
-    tasks: [],
-    medianMillis: null,
-    periods: [],
-    firstTimeRight: 0,
-    operatorActions: 0,
-    time: null,
-    tokens: null,
-    untimed: null,
-    unmetered: 0,
-  });
-const runStatisticsOf = (window: StatisticsWindow) =>
-  RunStatisticsView.make({
-    window,
-    from: "2026-09-01T00:00:00.000Z",
-    to: "2026-09-01T12:00:00.000Z",
-    bucket: "day",
-    runs: OutcomeCountsView.make({ succeeded: 0, failed: 0, canceled: 0 }),
-    runTime: null,
-    attemptTime: null,
-    unmeasuredAttempts: 0,
-    throughput: [],
-    loops: [],
-    agents: [],
-    brains: [],
-    queueWait: [],
-    attemptsPerRun: [],
-    utilization: [],
-    needsAttention: NeedsAttentionView.make({
-      approvals: 0,
-      failures: 0,
-      periods: [],
-      approvalWait: null,
-      retryWait: null,
-      resolutionWait: null,
-      failureWait: null,
-    }),
-  });
 const configurationView = ConfigurationView.make({
   projects: [
     Project.make({
@@ -1625,6 +1577,14 @@ describe("operator HTTP API", () => {
                     state: "Failed",
                   }),
                 ),
+          rerunWorkflow: ({ workflowRunId }) =>
+            Effect.fail(
+              WorkflowRerunRefusedError.make({
+                workflowRunId,
+                head: CommitSha.make("a".repeat(40)),
+                reason: "limit",
+              }),
+            ),
           applyCiLabels: (id, attemptId) =>
             attemptId === "attempt/1"
               ? record(`ci-labels:${id}:${attemptId}`)
@@ -1810,6 +1770,18 @@ describe("operator HTTP API", () => {
             isApiError(staleResolution, "run.operation_rejected"),
             staleResolution.message,
           );
+          const refused = yield* Effect.flip(
+            client.rerunWorkflow({
+              payload: WorkflowRerun.make({
+                repository: repositoryName,
+                workflowRunId: WorkflowRunId.make(42),
+                failedOnly: false,
+              }),
+            }),
+          );
+          assert(isApiError(refused, "workflow.rerun_refused"), refused.message);
+          assert.strictEqual(refused.data.reason, "limit");
+          assert.include(refused.message, "two reruns");
           const labelled = yield* client.applyCiLabels({
             params: { runId },
             payload: { attemptId: AttemptId.make("attempt/1") },
@@ -2824,6 +2796,7 @@ describe("what the operator HTTP API answers for the caller", () => {
         retry: allowed,
         resolveFailure: allowed,
         applyCiLabels: allowed,
+        rerunWorkflow: allowed,
         pickOutcome: allowed,
       },
     }),

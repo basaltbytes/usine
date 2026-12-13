@@ -298,6 +298,12 @@ export class GitHubApp extends Context.Service<
             { installationId: found.id },
           );
         }
+        if (grants.actions === "withheld") {
+          yield* Effect.logInfo(
+            "The GitHub App installation withholds actions: write. Tokens omit it, so usine cannot rerun workflows.",
+            { installationId: found.id },
+          );
+        }
         if (grants.checks === "withheld") {
           yield* Effect.logInfo(
             "The GitHub App installation withholds checks: write; usine posts no check run for the loops that name one",
@@ -334,6 +340,7 @@ export class GitHubApp extends Context.Service<
           operation,
           scope: scope._tag,
           permissions: scope._tag === "SingleRepository" ? scope.permissions : "installation",
+          actions: permissions.actions ?? "none",
           workflows: permissions.workflows !== undefined,
           checks: permissions.checks ?? "none",
           statuses: permissions.statuses ?? "none",
@@ -376,6 +383,7 @@ export class GitHubApp extends Context.Service<
           });
         }
         return InstallationToken.make({
+          actionsWrite: permissions.actions === "write",
           value: Redacted.make(response.token),
           expiresAt: DateTime.makeUnsafe(now + Math.min(lifetime, TOKEN_MAX_LIFETIME_MS)),
           scope,

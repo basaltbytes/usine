@@ -34,6 +34,7 @@ export const GitHubOperation = Schema.Literals([
   "read-pull-request-files",
   "read-repository",
   "read-user",
+  "rerun-workflow",
   "send-rest-request",
   "update-check-run",
   "update-item-labels",
