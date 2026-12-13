@@ -195,7 +195,7 @@ const running = (id: string, scope: AccessScope, poster: TurnMember = ada) =>
   });
 
 describe("supervisor permissions", () => {
-  it.effect("runs a call that a grant covers in its project, and asks again in another", () =>
+  it.effect("runs a granted call and clears attention on denial in another project", () =>
     Effect.gen(function* () {
       const { ran, open } = yield* fixture();
       yield* Effect.gen(function* () {
@@ -253,12 +253,18 @@ describe("supervisor permissions", () => {
           Option.none(),
         );
         assert.strictEqual(elsewhere.state._tag, "Waiting");
+        const instanceNotice = { ...notice, audience: onInstance.conversation.scope };
         const instanceNotices = yield* attention;
-        assert.deepStrictEqual(instanceNotices, [
-          notice,
-          notice,
-          { ...notice, audience: onInstance.conversation.scope },
-        ]);
+        assert.deepStrictEqual(instanceNotices, [...coveredNotices, instanceNotice]);
+        yield* permissions.answer(
+          onInstance.conversation.id,
+          elsewhere.id,
+          "deny",
+          as(ada),
+          noWake,
+        );
+        const deniedNotices = yield* attention;
+        assert.deepStrictEqual(deniedNotices, [...instanceNotices, instanceNotice]);
         const outside = yield* permissions
           .gate(inFactory.conversation, inFactory.turn, retry(other), Option.none())
           .pipe(Effect.flip);
