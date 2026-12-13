@@ -164,10 +164,7 @@ it.live(
         yield* capture("usage pool limits", reader.latestPoolRateLimits);
         yield* capture("CI wait reconciliation", store.awaitingCi);
         yield* capture("polling admitted event", reader.runForEvent(DedupKey.make("dedup-0")));
-        yield* capture(
-          "polling blocking run",
-          query.blockingRun(lifecycleSubmission.loop, itemKey),
-        );
+        yield* capture("polling blocking run", query.blockingRun(itemKey));
         yield* capture("polling next queued", query.nextQueued(runId));
         yield* capture("reconciliation runs to drive", query.runIdsToDrive());
       }).pipe(
@@ -189,6 +186,8 @@ it.live(
             `EXPLAIN QUERY PLAN ${statement.sql}`,
             statement.params,
           )).map(({ detail }) => detail);
+          if (statement.reader === "polling blocking run")
+            assert.match(plan.join("\n"), /usine_trigger_events_item_history .*item_key=\?/iu);
           const samples: Array<number> = [];
           let rows = 0;
           for (let repeat = 0; repeat < 5; repeat++) {

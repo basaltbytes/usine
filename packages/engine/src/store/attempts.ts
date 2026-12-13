@@ -123,7 +123,7 @@ export const attemptOperations = Effect.gen(function* () {
     suppression: StopSuppression,
   ) {
     const runId = current.run.id;
-    const queuedRun = yield* tx.nextQueued(runId);
+    const queuedRun = yield* tx.queuedOn(current.run.loop, current.itemKey);
     const queued = Option.map(queuedRun, ({ submission }) => submission.event.id);
     const fields = { runId, loop: current.run.loop, itemKey: current.itemKey, stop, suppression };
     if (

@@ -1,6 +1,6 @@
 import type { BoundEffect } from "@usine/core/effect";
 import { type Agent, sameAgent } from "@usine/core/agent";
-import type { OutcomeName } from "@usine/core/loop";
+import type { ItemMode, LoopName, OutcomeName } from "@usine/core/loop";
 import type { CommitSha } from "@usine/core/repository";
 import { PullRequestNumber } from "@usine/core/item";
 import type { OperatorActor } from "@usine/core/operator";
@@ -596,34 +596,71 @@ export const suppressionDecision = (
       suppressed === eventId ? { _tag: "Suppress" } : { _tag: "Lift" },
   });
 
+export interface OpenRun {
+  readonly runId: RunId;
+  readonly loop: LoopName;
+  readonly itemMode: Option.Option<ItemMode>;
+  readonly state: RunState.RunState;
+}
+
+interface ItemAccess {
+  readonly loop: LoopName;
+  readonly itemMode: Option.Option<ItemMode>;
+}
+
+/** Operator actions require the loop itself to be idle, even for an unstarted run. */
+export const conflictingRun = (access: ItemAccess, runs: ReadonlyArray<OpenRun>) =>
+  runs.find(
+    (run) =>
+      run.loop === access.loop ||
+      (Option.isSome(access.itemMode) &&
+        Option.isSome(run.itemMode) &&
+        (access.itemMode.value === "exclusive" || run.itemMode.value === "exclusive")),
+  );
+
 type ClaimDecision =
   | { readonly _tag: "OpenRun" }
-  | { readonly _tag: "QueueEvent" }
+  | { readonly _tag: "QueueEvent"; readonly behind?: OpenRun }
   | { readonly _tag: "SupersedeRun"; readonly runId: RunId; readonly state: RunState.Canceled };
 
-/**
- * Returns what an unclaimed Event does: open a Run, queue behind the Item's running Run, or
- * supersede the Item's unstarted Run.
- */
+/** A CI fix can overlap only the waits that requested that fix for that head. */
 export const claimRun = (
-  blocking: Option.Option<Run>,
-  eventId: EventId,
-  ciFailureHead: Option.Option<CommitSha> = Option.none(),
+  event: ItemAccess & {
+    readonly eventId: EventId;
+    readonly ciFailureHead: Option.Option<CommitSha>;
+  },
+  open: ReadonlyArray<OpenRun>,
+  earlierExclusive: boolean,
 ): ClaimDecision => {
-  if (Option.isNone(blocking)) return { _tag: "OpenRun" };
-  const run = blocking.value;
+  const others = open.filter(
+    ({ state }) =>
+      !(
+        state._tag === "AwaitingCi" &&
+        state.handoff.fixLoop === event.loop &&
+        Option.contains(event.ciFailureHead, state.handoff.head)
+      ),
+  );
+  const behind = conflictingRun(
+    event,
+    others.filter((run) => run.loop !== event.loop),
+  );
+  if (behind !== undefined) return { _tag: "QueueEvent", behind };
   if (
-    run.state._tag === "AwaitingCi" &&
-    run.state.handoff.fixLoop === run.loop &&
-    Option.contains(ciFailureHead, run.state.handoff.head)
+    Option.contains(event.itemMode, "shared") &&
+    earlierExclusive &&
+    others.length === open.length
   )
-    return { _tag: "OpenRun" };
-  if (run.state._tag === "Running" || run.state._tag === "AwaitingCi")
     return { _tag: "QueueEvent" };
-  if (RunState.isUnstarted(run.state)) {
-    return { _tag: "SupersedeRun", runId: run.id, state: RunState.supersede(run.state, eventId) };
+  const same = others.find((run) => run.loop === event.loop);
+  if (same === undefined) return { _tag: "OpenRun" };
+  if (RunState.isUnstarted(same.state)) {
+    return {
+      _tag: "SupersedeRun",
+      runId: same.runId,
+      state: RunState.supersede(same.state, event.eventId),
+    };
   }
-  return { _tag: "OpenRun" };
+  return { _tag: "QueueEvent", behind: same };
 };
 
 /** Why the operator can't pick `outcome` for an Attempt. */

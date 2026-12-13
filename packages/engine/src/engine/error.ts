@@ -34,14 +34,14 @@ export class RunOperationRejectedError extends Schema.TaggedError<
   state: Schema.String,
 }) {}
 
-/** An error for a retry or run again while `openRunId`, another Run of the same Loop and Item, is open. */
+/** An error for a retry or run again while `openRunId`, a conflicting Run on the Item, is open. */
 export class RunRetryBlockedError extends Schema.TaggedError<
   RunRetryBlockedError,
   Brand.Brand<"@usine/engine/engine/error/RunRetryBlockedError">
 >("@usine/engine/RunRetryBlockedError")("RunRetryBlockedError", {
   /** The closed run for which a retry or run-again request was rejected. */
   runId: RunId,
-  /** The other open run of the same loop and item that prevents admission. */
+  /** The open run on the item that prevents admission. */
   openRunId: RunId,
   /** An operator-facing explanation; its wording is not a stable error code. */
   message: Schema.NonEmptyString,

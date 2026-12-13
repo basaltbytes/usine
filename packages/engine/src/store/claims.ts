@@ -24,7 +24,7 @@ import { RunOperationRejectedError, RunRetryBlockedError } from "../engine/error
 import { type RunAgainRequest, runAgainSubmission } from "../engine/run-again.ts";
 import {
   cameBack,
-  claimRun,
+  conflictingRun,
   holdsForConfiguration,
   resightEvent,
   suppressionDecision,
@@ -116,7 +116,7 @@ export const claimOperations = Effect.gen(function* () {
     agent: Agent,
   ) {
     const [newest] = yield* tx.newestRun(submission.loop, submission.itemKey);
-    if (newest === undefined) return Option.none<RunId>();
+    if (newest?.tag !== "Failed") return Option.none<RunId>();
     const snapshot = yield* tx.snapshot(newest.runId);
     if (!holdsForConfiguration(snapshot, agent)) return Option.none<RunId>();
     yield* Effect.logInfo(
@@ -142,7 +142,12 @@ export const claimOperations = Effect.gen(function* () {
     recorded: Submission,
     sighted: Submission,
   ) {
-    if (sameAgent(recorded.agent, sighted.agent)) return recorded;
+    if (sameAgent(recorded.agent, sighted.agent)) {
+      if (recorded.itemMode === sighted.itemMode) return recorded;
+      const refreshed = Submission.make({ ...recorded, itemMode: sighted.itemMode });
+      yield* tx.recordSettings(refreshed);
+      return refreshed;
+    }
     const refreshed = Submission.make({ ...recorded, ...savedSettings(sighted) });
     yield* tx.recordSettings(refreshed);
     yield* Effect.logInfo(
@@ -214,21 +219,24 @@ export const claimOperations = Effect.gen(function* () {
         result: Suppressed.make({ eventId: recorded.event.id, runId: held.value }),
       });
     const opening = yield* withSightedAgent(tx, recorded, sighted);
-    const blocking = yield* tx.blockingRun(opening.loop, opening.itemKey);
-    const blockedBy = blocking[0];
-    const decision = claimRun(
-      blockedBy === undefined
-        ? Option.none()
-        : Option.some((yield* tx.snapshot(blockedBy.runId)).run),
-      opening.event.id,
-      opening.ciFailureHead,
-    );
+    const decision = yield* tx.admission(opening);
     yield* Effect.logInfo("Event claim decided", {
       eventId: opening.event.id,
       decision: decision._tag,
+      ...(decision._tag === "QueueEvent" && decision.behind !== undefined
+        ? { blockingRunId: decision.behind.runId, blockingLoop: decision.behind.loop }
+        : {}),
     });
     switch (decision._tag) {
       case "QueueEvent":
+        // A different loop can exhaust its own budget while this item is busy.
+        if (decision.behind?.loop !== opening.loop) {
+          const ask = yield* tx.cycles.admit(opening);
+          if (Option.isSome(ask))
+            return Claim.make({
+              result: CycleBlocked.make({ eventId: opening.event.id, ask: ask.value }),
+            });
+        }
         return Claim.make({ result: Queued.make({ eventId: opening.event.id }) });
       case "SupersedeRun":
         yield* tx.updateState(decision.runId, decision.state);
@@ -329,7 +337,11 @@ export const claimOperations = Effect.gen(function* () {
             state: current.run.state._tag,
           });
         }
-        const blocking = (yield* tx.blockingRun(loop, itemKey))[0];
+        const open = yield* tx.blockingRun(itemKey);
+        const blocking = conflictingRun(
+          { loop, itemMode: Option.as(request.cycleLimit, request.itemMode) },
+          open,
+        );
         if (blocking !== undefined) {
           yield* Effect.logInfo("Run again rejected; another Run is open on the Item", {
             runId,
@@ -340,7 +352,7 @@ export const claimOperations = Effect.gen(function* () {
           return yield* RunRetryBlockedError.make({
             runId,
             openRunId: blocking.runId,
-            message: `Run ${runId} cannot run again: run ${blocking.runId} of loop "${loop}" is open on the same item. Cancel run ${blocking.runId}, or try again after it closes.`,
+            message: `Run ${runId} cannot run again: run ${blocking.runId} of loop "${blocking.loop}" is open on the same item. Cancel run ${blocking.runId}, or try again after it closes.`,
           });
         }
         const reopenedEvent = yield* tx.reopenedEvent(current.event.id);
@@ -448,9 +460,6 @@ export const claimOperations = Effect.gen(function* () {
         if ((yield* tx.ignoredEvent(submission.event.id)).length > 0) {
           return Option.none<RunId>();
         }
-        if ((yield* tx.blockingRun(submission.loop, submission.itemKey)).length > 0) {
-          return Option.none<RunId>();
-        }
         const suppression = yield* tx.loopItems.suppression(submission.loop, submission.itemKey);
         if (Option.isSome(suppression)) {
           return Option.none<RunId>();
@@ -458,7 +467,15 @@ export const claimOperations = Effect.gen(function* () {
         const held = yield* configurationHold(tx, submission, submission.agent);
         if (Option.isSome(held)) return Option.none<RunId>();
         if (!(yield* tx.cycles.isCurrentEvent(submission))) return Option.none<RunId>();
+        const newest = yield* tx.queuedOn(submission.loop, submission.itemKey);
+        if (Option.isNone(newest) || newest.value.submission.event.id !== submission.event.id) {
+          yield* Effect.logInfo("A newer event replaced the queued event during recheck", {
+            eventId: submission.event.id,
+          });
+          return Option.none<RunId>();
+        }
         yield* tx.recordSettings(submission);
+        if ((yield* tx.admission(submission))._tag !== "OpenRun") return Option.none<RunId>();
         return (yield* openRun(tx, submission, runId)).openedRun;
       }),
     );

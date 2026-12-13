@@ -49,6 +49,60 @@ const historyOf = (item: string) =>
   });
 
 describe("Run again", () => {
+  it.live.each([
+    ["exclusive", "shared"],
+    ["exclusive", "exclusive"],
+    ["shared", "exclusive"],
+    ["shared", "shared"],
+  ] as const)("checks retry and run again for %s beside %s", ([itemMode, otherMode]) =>
+    withInstance((directory) =>
+      Effect.gen(function* () {
+        const plans = yield* Ref.make<ReadonlyArray<AttemptPlan>>([
+          Effect.fail(AgentFailure.make({ message: "Failed" })),
+          Effect.succeed(stepResult("Done")),
+          Effect.succeed(stepResult("Retried")),
+          Effect.succeed(stepResult("Ran again")),
+        ]);
+        yield* Effect.gen(function* () {
+          const engine = yield* RunEngine;
+          const failed = yield* engine.submit(
+            Submission.make({ ...submission({ number: 1 }), itemMode }),
+          );
+          assert(failed._tag === "Claimed");
+          yield* waitFor(engine, failed.runId, ({ run }) => run.state._tag === "Failed");
+          const done = yield* engine.submit(
+            Submission.make({ ...submission({ number: 2 }), itemMode }),
+          );
+          assert(done._tag === "Claimed");
+          yield* waitFor(engine, done.runId, ({ run }) => run.state._tag === "Succeeded");
+          const other = yield* engine.submit(
+            Submission.make({
+              ...submission({ number: 3, approval: "required" }),
+              loop: LoopName.make("other"),
+              itemMode: otherMode,
+            }),
+          );
+          assert(other._tag === "Claimed");
+          const retry = engine.retry(failed.runId);
+          const again = engine.runAgain(done.runId, request({ itemMode }));
+          if (itemMode === "shared" && otherMode === "shared") {
+            yield* retry;
+            yield* waitFor(engine, failed.runId, ({ run }) => run.state._tag === "Succeeded");
+            assert.strictEqual((yield* again)._tag, "Claimed");
+          } else {
+            const refused = yield* Effect.flip(retry);
+            const blocked = yield* Effect.flip(again);
+            for (const error of [refused, blocked]) {
+              assert(error._tag === "RunRetryBlockedError");
+              assert.strictEqual(error.openRunId, other.runId);
+              assert.include(error.message, other.runId);
+              assert.include(error.message, '"other"');
+            }
+          }
+        }).pipe(Effect.provide(engineLayer(directory, executorLayer(plans))));
+      }),
+    ),
+  );
   it.live("opens a new Run for a succeeded Run's Item state, which an unchanged poll joins", () =>
     withInstance((directory) =>
       Effect.gen(function* () {

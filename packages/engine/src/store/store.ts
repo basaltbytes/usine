@@ -229,6 +229,10 @@ const makeRunStore = Effect.gen(function* () {
     ...attempts,
     ...actions,
     appendTranscript,
+    queuesAfter: (runId: RunId) =>
+      queries.queuesAfter(runId).pipe(persistence("find queues on the closed run's item")),
+    queuesOn: (itemKey: ItemKey) =>
+      queries.pendingQueues(itemKey).pipe(persistence("find queues on the item")),
     nextQueued: (runId: RunId) => queries.nextQueued(runId).pipe(persistence("find queued event")),
     admissibleQueue: (loop: LoopName, itemKey: ItemKey) =>
       queries
@@ -298,7 +302,7 @@ export class RunStore extends Context.Service<
     ) => Effect.Effect<AttemptStarted | AttemptRecoveryFailed | RunClosed, RunStoreError>;
     readonly cancel: (runId: RunId) => Effect.Effect<CancelOutcome, RunStoreError>;
     /**
-     * Opens the queued Event's Run as `runId` if the Item has no open Run, or returns `None`. The
+     * Opens the queued Event's Run as `runId` if the item admits it, or returns `None`. The
      * Event keeps the Loop settings of `submission`, which a recheck may have refreshed.
      */
     readonly claimQueued: (
@@ -327,13 +331,20 @@ export class RunStore extends Context.Service<
       runId: RunId,
       attemptId: AttemptId,
     ) => Effect.Effect<"RetryAttempt" | "RunFailed" | "Unchanged", RunStoreError>;
-    /** Returns the queued Events of the Run's Loop and Item, newest first, or `None` during a suppression. */
+    /** The first compatible group of queues on a closed run's item. */
+    readonly queuesAfter: (
+      runId: RunId,
+    ) => Effect.Effect<ReadonlyArray<PendingQueue>, RunStoreError>;
+    readonly queuesOn: (
+      itemKey: ItemKey,
+    ) => Effect.Effect<ReadonlyArray<PendingQueue>, RunStoreError>;
+    /** The next queue on the item, or the loop's own queue for a stream without items. */
     readonly nextQueued: (
       runId: RunId,
     ) => Effect.Effect<Option.Option<QueuedEvents>, RunStoreError>;
     /**
-     * Returns the queued Events of the Loop's Item, newest first, or `None` while the Item has an
-     * open Run or a suppression.
+     * Returns the queued Events of the Loop's Item, newest first, or `None` while the queue
+     * cannot open a run.
      */
     readonly admissibleQueue: (
       loop: LoopName,
@@ -343,8 +354,8 @@ export class RunStore extends Context.Service<
     readonly parkForApproval: (runId: RunId) => Effect.Effect<RunState.RunState, RunStoreError>;
     /**
      * The queues of the current cycle generation that no admission opened or revoked, each with
-     * the newest closed Run of its Loop's Item. Excludes Items with an open Run, an open budget
-     * ask, or a suppression.
+     * the newest closed Run of its Loop's Item. Excludes conflicting runs, open budget
+     * asks, and suppressed queues.
      */
     readonly pendingQueues: Effect.Effect<ReadonlyArray<PendingQueue>, RunStoreError>;
     /** The open Runs that a fiber drives: pending, queued, or running, but not waiting for approval. */
@@ -424,7 +435,7 @@ export class RunStore extends Context.Service<
      * Reopens a failed Run for its next Attempt, or records that a Run waiting after a capacity
      * refusal or for `wait` starts its next Attempt now, and returns what changed. `wait` is the
      * capacity group that the engine lists the Run as waiting for without an Attempt, or `None`.
-     * Fails with `RunRetryBlockedError` while another Run of the same Loop and Item is open.
+     * Fails with `RunRetryBlockedError` while a conflicting Run on the Item is open.
      */
     readonly retry: (
       runId: RunId,
@@ -434,7 +445,7 @@ export class RunStore extends Context.Service<
     /**
      * Opens a new Run for the Item state of a succeeded or canceled Run as an operator Event
      * (#152). Fails with `RunOperationRejectedError` for a Run in another state, or with
-     * `RunRetryBlockedError` while another Run of the same Loop and Item is open.
+     * `RunRetryBlockedError` while a conflicting Run on the Item is open.
      */
     readonly runAgain: (
       runId: RunId,

@@ -2277,7 +2277,8 @@ describe("Streams", () => {
       const trigger = "  on: github.issue\n  label: ready\n";
       expect((yield* parse(trigger)).item).toBe("exclusive");
       expect((yield* parse(trigger, "item: shared\n")).item).toBe("shared");
-      expect(paths(yield* parse(trigger, "item: other\n").pipe(Effect.flip))).toEqual([["item"]]);
+      const invalid = yield* parse(trigger, "item: other\n").pipe(Effect.flip);
+      expect(paths(invalid)).toEqual([["item"]]);
       const tick = "  on: schedule\n  if: 'true'\n  cron: '0 9 * * *'\n";
       expect((yield* parse(tick)).item).toBeUndefined();
       for (const mode of ["shared", "exclusive"]) {
