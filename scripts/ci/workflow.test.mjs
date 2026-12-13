@@ -682,6 +682,77 @@ jq -r "$4" <<<"$line"
   assert.equal(started.polls, 25);
 });
 
+test("only the watchdog's first cancellation retries failed CI jobs on hosted runners", () => {
+  const retry = parse(readFileSync(new URL(".github/workflows/ci-rerun.yml", root), "utf8"));
+  assert.deepEqual(retry.on, {
+    workflow_run: { workflows: [workflow.name], types: ["completed"] },
+  });
+  assert.deepEqual(retry.permissions, { actions: "write", checks: "read" });
+  const job = retry.jobs.rerun;
+  assert.match(job.if, /github\.event\.workflow_run\.conclusion == 'cancelled'/u);
+  assert.match(job.if, /github\.event\.workflow_run\.run_attempt == 1\b/u);
+  assert.match(
+    job.if,
+    /github\.event\.workflow_run\.head_repository\.full_name == github\.repository/u,
+  );
+  assert.equal(job.steps.length, 1, "the privileged workflow runs without checking out PR code");
+  const [step] = job.steps;
+  assert.equal(step.env.GH_TOKEN, "${{ secrets.GITHUB_TOKEN }}");
+  assert.equal(step.env.RUN_ID, "${{ github.event.workflow_run.id }}");
+
+  const watchdog = { name: "watchdog", id: 8, conclusion: "cancelled" };
+  const jobs = [
+    watchdog,
+    { name: "test (server)", conclusion: "cancelled", runner_id: 0 },
+    { name: "static", conclusion: "success" },
+    { name: "latency", conclusion: "skipped" },
+    { name: "ci", conclusion: "failure" },
+  ];
+  const notice = workflow.jobs.watchdog.steps[0].run.match(/::notice::(.*)\$queued/u)[1];
+  const request = { message: notice + "test (server)" };
+  const bot = { message: "The run was canceled by @github-actions[bot]." };
+  const rerun = ({ attempt = 1, results = jobs, annotations = [bot, request] } = {}) => {
+    const stub = `
+      gh() {
+        case "$*" in
+          "api repos/org/repo/actions/runs/42/attempts/1/jobs?per_page=100") echo "$JOBS" ;;
+          "api repos/org/repo/check-runs/8/annotations") echo "$ANNOTATIONS" ;;
+          "api repos/org/repo/actions/runs/42") echo "$CURRENT" ;;
+          "run rerun "*) echo "$*" ;;
+          *) echo "Unexpected gh command: $*" >&2; return 1 ;;
+        esac
+      }
+    `;
+    const result = spawnSync("bash", ["-c", stub + step.run], {
+      env: {
+        ...process.env,
+        RUN_ID: "42",
+        GITHUB_REPOSITORY: "org/repo",
+        JOBS: JSON.stringify({ jobs: results }),
+        ANNOTATIONS: JSON.stringify(annotations),
+        CURRENT: JSON.stringify({ run_attempt: attempt, conclusion: "cancelled" }),
+      },
+      encoding: "utf8",
+    });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.split("\n").filter((line) => line.startsWith("run rerun "));
+  };
+
+  assert.deepEqual(rerun(), ["run rerun 42 --failed --repo org/repo"]);
+  assert.deepEqual(rerun({ attempt: 2 }), []);
+  assert.deepEqual(rerun({ annotations: [bot] }), []);
+  assert.deepEqual(
+    rerun({ annotations: [request, { message: "The run was canceled by @user." }] }),
+    [],
+  );
+  assert.deepEqual(rerun({ results: jobs.slice(1) }), []);
+  assert.deepEqual(rerun({ results: [...jobs, { name: "packed", conclusion: "failure" }] }), []);
+  assert.deepEqual(
+    rerun({ results: [...jobs, { name: "test (web)", conclusion: "cancelled", runner_id: 5 }] }),
+    [],
+  );
+});
+
 test("the CI aggregate fails for failed or cancelled dependencies, including matrix failures", () => {
   const gate = workflow.jobs.ci;
   for (const dependency of gate.needs) {

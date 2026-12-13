@@ -1,0 +1,60 @@
+name: Retry queued CI jobs
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions:
+  actions: write
+  checks: read
+
+jobs:
+  rerun:
+    if: >-
+      github.event.workflow_run.conclusion == 'cancelled' &&
+      github.event.workflow_run.run_attempt == 1 &&
+      github.event.workflow_run.path == '.github/workflows/ci.yml' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Retry jobs cancelled by the CI watchdog
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          set -euo pipefail
+          run="repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID"
+          jobs=$(gh api "$run/attempts/1/jobs?per_page=100")
+          # --failed would also retry genuine failures. Only the aggregate and
+          # watchdog may have failed alongside the jobs that never got a runner.
+          if ! jq -e '
+            [.jobs[] | select(.name != "watchdog" and .name != "ci" and
+              .conclusion != "success" and .conclusion != "skipped")] |
+            length > 0 and all(.[];
+              .conclusion == "cancelled" and (.runner_id // 0) == 0 and
+              (.name == "static" or (.name | startswith("test ("))))
+          ' <<<"$jobs" >/dev/null; then
+            echo "Skipping retry because the run has no isolated queue failure."
+            exit 0
+          fi
+
+          watchdog=$(jq -r '.jobs[] | select(.name == "watchdog") | .id' <<<"$jobs")
+          if [[ -z "$watchdog" ]]; then exit 0; fi
+          annotations=$(gh api "repos/$GITHUB_REPOSITORY/check-runs/$watchdog/annotations")
+          if ! jq -e '
+            any(.[]; .message == "The run was canceled by @github-actions[bot].") and
+            any(.[]; .message | startswith("Requesting ubuntu-latest for queued jobs after 6 minutes: "))
+          ' <<<"$annotations" >/dev/null; then
+            echo "The watchdog did not cancel this run."
+            exit 0
+          fi
+
+          # A maintainer can rerun CI before this workflow starts.
+          current=$(gh api "$run")
+          if ! jq -e '.run_attempt == 1 and .conclusion == "cancelled"' <<<"$current" >/dev/null; then
+            echo "CI has already been retried."
+            exit 0
+          fi
+          gh run rerun "$RUN_ID" --failed --repo "$GITHUB_REPOSITORY"
