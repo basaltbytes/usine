@@ -15,6 +15,7 @@ import { CodexAppServer, type CodexNotification } from "../../../src/harness/cod
 import { codexRuntime } from "../../../src/harness/codex/codex.ts";
 import { codex } from "../../../src/harness/codex/descriptor.ts";
 import { request, successfulResponses, userMessage } from "./fixture.ts";
+import { operatorTurn, taskTurn } from "../../../src/harness/user-turn.ts";
 
 const noDelivery: OnDelivery = () => Effect.void;
 
@@ -181,7 +182,7 @@ it.effect("drops an ended turn's own input when a bare steer queues during an in
       const running = yield* sessions.launch(req);
       const interrupting = yield* running.interrupt.pipe(Effect.forkChild);
       yield* Deferred.await(interruptStarted);
-      yield* running.steer("Check the diff");
+      yield* running.steer(taskTurn("Check the diff"));
       const repeated = OperatorMessage.make({ message: req.prompt });
       yield* running.intervene(repeated, (state) =>
         Effect.sync(() => {
@@ -606,7 +607,9 @@ it.effect("holds the conversation lock across turnEnded until Codex resets its t
       assert(Option.isSome(resumed));
       const session = resumed.value;
 
-      const steering = yield* session.running.steer("In-flight steer").pipe(Effect.forkChild);
+      const steering = yield* session.running
+        .steer(taskTurn("In-flight steer"))
+        .pipe(Effect.forkChild);
       yield* Deferred.await(steerStarted);
       yield* Queue.offer(notifications, turn1Completed);
       yield* Deferred.await(turnCompletedRead);
@@ -665,7 +668,7 @@ it.effect("reads no operator message at the record of a bare steer with the same
           if (Option.isSome(state)) reads.push(guidance.id);
         }),
       );
-      yield* running.steer(guidance.message);
+      yield* running.steer(operatorTurn(guidance));
       yield* recordInTurn(notifications, receipts, "thread-1", "turn-1", "first", guidance.message);
       assert.deepStrictEqual(reads, [], "the record may be the bare steer's");
       yield* recordInTurn(
@@ -739,7 +742,7 @@ it.effect("leaves no own input behind a bare steer that Codex refuses", () =>
           ),
         ),
       );
-      yield* Effect.flip(running.steer("Check the diff"));
+      yield* Effect.flip(running.steer(taskTurn("Check the diff")));
       const guidance = OperatorMessage.make({ message: "Check the diff" });
       yield* running.intervene(guidance, (state) =>
         Effect.sync(() => {

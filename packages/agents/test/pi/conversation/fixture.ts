@@ -15,6 +15,7 @@ import { sessionChannel } from "../../../src/harness/session.ts";
 import { sessionConversation } from "../../../src/harness/conversation/conversation.ts";
 import { type ReadPoint, Receipt } from "../../../src/harness/receipts.ts";
 import type { ContinuationPolicy } from "../../../src/harness/continuation.ts";
+import { taskTurn } from "../../../src/harness/user-turn.ts";
 
 const parent = ParentSession.make({
   id: AgentSessionId.make("parent"),
@@ -37,7 +38,7 @@ export const policyOf = (restored: RestartState): ContinuationPolicy => ({
   restored,
   journal: ChildSessionJournal.noop,
   reopen: (native) => native,
-  recover: (_state, _tools, _unread, _emit, send) => send("Continue the task."),
+  recover: (_state, _tools, _unread, _emit, send) => send(taskTurn("Continue the task.")),
 });
 
 /**

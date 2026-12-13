@@ -11,6 +11,7 @@ import {
   oldExecutionEnds,
   SESSION,
 } from "./scripted-bridge.ts";
+import { taskTurn } from "../../src/harness/user-turn.ts";
 
 describe("OpenCode runtime", () => {
   it.live("sets the command environment of its session before it posts the task", () =>
@@ -146,7 +147,7 @@ describe("OpenCode runtime", () => {
       const interrupt = yield* bridge.request;
       assert.strictEqual(interrupt.path, `/api/session/${SESSION}/interrupt`);
       // The steer goes out before OpenCode answers the interrupt, so it starts no successor.
-      const steering = yield* Effect.forkScoped(running.steer("Use the other approach."));
+      const steering = yield* Effect.forkScoped(running.steer(taskTurn("Use the other approach.")));
       const posted = yield* bridge.request;
       assertPrompt(posted, "Use the other approach.");
       yield* bridge.reply(posted, 200, { data: { id: "msg_early" } });

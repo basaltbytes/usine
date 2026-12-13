@@ -9,6 +9,7 @@ import {
 } from "../../../src/harness/conversation/conversation.ts";
 import { Receipt } from "../../../src/harness/receipts.ts";
 import { child, policyOf, noDelivery } from "./fixture.ts";
+import { taskTurn } from "../../../src/harness/user-turn.ts";
 
 describe("own inputs", () => {
   /**
@@ -72,7 +73,7 @@ describe("own inputs", () => {
     Effect.gen(function* () {
       const { saving, saved, received } = yield* blockedSaves;
       const session = yield* ownInputs("turn-end-order", { received });
-      yield* session.sendOwn("Do the task", () => Effect.void);
+      yield* session.sendOwn(taskTurn("Do the task"), () => Effect.void);
       const other = yield* session.record("Look around first.", "item-1").pipe(Effect.forkChild);
       yield* Deferred.await(saving);
       const turnEnd = yield* session.turnEnded().pipe(Effect.forkChild({ startImmediately: true }));
@@ -111,7 +112,7 @@ describe("own inputs", () => {
         const session = yield* ownInputs("turn-end-during-send");
         const sending = yield* Deferred.make<void>();
         const sent = yield* Deferred.make<void>();
-        const send = yield* session[method]("Continue the task.", () =>
+        const send = yield* session[method](taskTurn("Continue the task."), () =>
           Deferred.succeed(sending, undefined).pipe(
             Effect.andThen(Deferred.await(sent)),
             Effect.as("after-turn" as const),
@@ -142,9 +143,9 @@ describe("own inputs", () => {
     () =>
       Effect.gen(function* () {
         const session = yield* ownInputs("latest-held-inputs");
-        yield* session.sendOwn("Old input", () => Effect.void);
+        yield* session.sendOwn(taskTurn("Old input"), () => Effect.void);
         for (const text of ["Held one", "Held two"])
-          yield* session.sendOwn(text, () => Effect.succeed("after-turn" as const));
+          yield* session.sendOwn(taskTurn(text), () => Effect.succeed("after-turn" as const));
         yield* session.turnEnded();
         const messages = ["Old input", "Held one", "Held two"].map((message) =>
           OperatorMessage.make({ message }),
@@ -169,7 +170,9 @@ describe("own inputs", () => {
       Effect.gen(function* () {
         let disposition: MessageTaken = "after-turn";
         const session = yield* ownInputs("delayed-receipt", { taken: () => disposition });
-        yield* session.sendOwn("Continue the task.", () => Effect.succeed("after-turn" as const));
+        yield* session.sendOwn(taskTurn("Continue the task."), () =>
+          Effect.succeed("after-turn" as const),
+        );
         const repeated = OperatorMessage.make({ message: "Continue the task." });
         yield* session.intervene(repeated, noDelivery);
         const delayed = yield* session.record("Continue the task.", "old-turn-record");
@@ -189,7 +192,7 @@ describe("own inputs", () => {
       const session = yield* ownInputs("send-during-save", { received });
       const other = yield* session.record("Look around first.", "item-1").pipe(Effect.forkChild);
       yield* Deferred.await(saving);
-      const send = yield* session[method]("Do the task", () => Effect.void).pipe(
+      const send = yield* session[method](taskTurn("Do the task"), () => Effect.void).pipe(
         Effect.forkChild({ startImmediately: true }),
       );
       yield* Deferred.succeed(saved, undefined);
@@ -237,7 +240,7 @@ describe("own inputs", () => {
           ...policy,
           recover: (_state, _tools, unread, _emit, send) =>
             Effect.gen(function* () {
-              yield* send("Continue the task.");
+              yield* send(taskTurn("Continue the task."));
               for (const message of unread) yield* send(message.message, message.id);
             }),
         },

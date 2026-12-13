@@ -93,6 +93,7 @@ import {
   type ClaudeUserMessage,
   userMessage,
 } from "./sdk.ts";
+import type { UserTurnText } from "../user-turn.ts";
 
 export {
   ClaudeSdk,
@@ -585,12 +586,10 @@ const makeClaudeSessions = Effect.gen(function* () {
         sessionId: session.id,
         harnessSessionId: reference.id,
       });
-    /**
-     * Sends `message` to Claude. During a turn, Claude queues it until a tool call returns or the
-     * turn ends; between turns, it starts the next turn.
-     */
+    // Claude queues input until a tool call returns or the turn ends. Between turns,
+    // the input starts the next turn.
     const send = Effect.fn("ClaudeRuntime.send")(function* (
-      message: string,
+      message: UserTurnText,
       id?: OperatorMessageId,
     ) {
       yield* Effect.annotateCurrentSpan({ sessionId: session.id });
@@ -932,7 +931,7 @@ const makeClaudeSessions = Effect.gen(function* () {
     });
     yield* Effect.forkScoped(recovery.loop);
 
-    const steer = Effect.fn("ClaudeRuntime.steer")((message: string) =>
+    const steer = Effect.fn("ClaudeRuntime.steer")((message: UserTurnText) =>
       Effect.logDebug("Steering Claude child session", {
         sessionId: session.id,
       }).pipe(Effect.andThen(send(message)), Effect.asVoid),

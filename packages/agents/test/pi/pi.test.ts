@@ -60,6 +60,7 @@ import {
   type PiStartResult,
 } from "../../src/harness/pi/sdk.ts";
 import { resolvePiPool } from "../../src/harness/pi/authentication.ts";
+import { operatorTurn, taskTurn } from "../../src/harness/user-turn.ts";
 
 /** The Pi backend, whose children save nothing. */
 const piChild = piChildLayer.pipe(Layer.provideMerge(ChildSessionJournal.layerNoop));
@@ -616,7 +617,7 @@ describe("Pi child backend", () => {
             reads.push(Option.isSome(delivered) ? "read" : "unread");
           }),
         );
-        yield* running.steer(guidance.message);
+        yield* running.steer(operatorTurn(guidance));
         // Pi starts the bare steer's message only.
         const message: PiMessage = { role: "user", content: guidance.message, timestamp: 0 };
         for (const listener of listeners) listener({ type: "message_start", message });
@@ -661,7 +662,7 @@ describe("Pi child backend", () => {
       const reads: Array<string> = [];
       yield* Effect.gen(function* () {
         const running = yield* (yield* ChildBackend).launch(childRequest);
-        yield* Effect.flip(running.steer(guidance.message));
+        yield* Effect.flip(running.steer(operatorTurn(guidance)));
         yield* running.intervene(guidance, (delivered) =>
           Effect.sync(() => {
             reads.push(Option.isSome(delivered) ? "read" : "unread");
@@ -801,9 +802,8 @@ describe("Pi child backend", () => {
 
     return Effect.scoped(
       Effect.gen(function* () {
-        const backend = yield* ChildBackend;
-        const running = yield* backend.launch(childRequest);
-        yield* running.steer("Check the test output.");
+        const running = yield* (yield* ChildBackend).launch(childRequest);
+        yield* running.steer(taskTurn("Check the test output."));
         yield* running.interrupt;
         const [events, result] = yield* Effect.all([
           Stream.runCollect(running.events),
