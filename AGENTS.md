@@ -70,3 +70,13 @@ CI is the test gate: it runs the full suite on every pushed head. Before you pus
 - While you work, run single files: `pnpm --filter <package> exec vitest run <files>`. Workspace packages import each other through `dist/`, so in a new worktree, first run `pnpm install && pnpm exec turbo run build --filter='<package>^...'`. To type-check one package, run `pnpm exec turbo run check --filter=<package>`, which builds its dependencies first.
 - Run `pnpm test` or a package's whole suite only to reproduce a CI failure, and then only the failing package. On a loaded machine, a full local run can time out in tests that pass alone and in CI, so the local gate is the affected tests above.
 - A test that waits in real time for background work bounds the wait below the package's test timeout, not at a few seconds: in `@usine/engine`, poll with `polling` or time out with `progressTimeout` from `test/support.ts`. Move a test whose subject is a duration to `TestClock`.
+
+### Tests
+
+Test behavior that a user or a caller can observe, not implementation details such as call order, private helpers or internal state. Each test names the bug it catches. Don't write:
+
+- tombstone tests, which assert that removed code stays removed;
+- tautological tests, which restate the implementation and pass by construction;
+- tests that duplicate another test or catch no bug you can name.
+
+When a change makes a test one of these, delete it rather than rewrite it. Section 6 of `.agents/skills/coding-guidelines/CODING_GUIDELINES.md` has the details.
