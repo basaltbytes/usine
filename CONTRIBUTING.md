@@ -13,7 +13,13 @@ pnpm lint      # oxlint
 pnpm format    # oxfmt
 ```
 
-Run `pnpm gate` before you push. It runs lint, formatting checks, Knip, and type checks, fetches `origin/main`, and runs affected tests. Changes under `scripts/`, `tooling/`, `infra/`, `apps/docs/`, or `.github/` also run `pnpm test:scripts`. Use `pnpm gate --static` for the static checks alone. If a step fails, the gate prints the last 60 lines of output and the path to the full log in `node_modules/.cache/gate/`.
+Run `pnpm gate` before you push. It runs lint, formatting checks, Knip, and type checks, fetches `origin/main`, checks file names, download pins, and Effect suppressions, and runs affected tests. Changes under `scripts/`, `tooling/`, `infra/`, `apps/docs/`, or `.github/` also run `pnpm test:scripts`. Use `pnpm gate --static` for the static checks alone with your local `origin/main` reference. If a step fails, the gate prints the last 60 lines of output and the path to the full log in `node_modules/.cache/gate/`.
+
+Keep files under `packages/`, `apps/`, and `tooling/` at 1,000 lines or fewer. Existing longer files have individual limits in `.oxlintrc.json`. In package and server source directories, group files with a shared prefix in a folder named after it, such as `loop/{trigger,matches}.ts`.
+
+Pin download URLs with a version path segment such as `/v1.2.3/`, a `${TOOL_VERSION}` variable, or a SHA-256 digest. Record exceptions by file and URL with a reason in `scripts/ci/download-pins.json`.
+
+When adding or removing an Effect suppression, update the diagnostic's count in `scripts/ci/effect-suppressions.json`. Remove the entry when its count reaches zero. End each new suppression with `:off -- <reason>`. The gate checks new lines in `git diff origin/main...HEAD`.
 
 When the workspace root is the root of a Git work tree and `CI` is unset, `pnpm install` sets `core.hooksPath` to `.githooks` for the repository. The pre-push hook runs `pnpm gate` and stops the push if a check fails.
 
