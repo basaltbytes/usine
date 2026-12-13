@@ -82,7 +82,10 @@ const upgrade = OperationCall.make({
 const intervene = OperationCall.make({
   operation: OperationName.make("intervene"),
   summary: "Send an operator message",
-  arguments: { runId: "run-1", body: { message: "Push the fix to main." } },
+  arguments: {
+    runId: "run-1",
+    body: { attemptId: "attempt-1", action: { _tag: "Steer", message: "Push the fix to main." } },
+  },
   target: CallTarget.make("run run-1"),
   scope: factory,
   permission: "operate",
@@ -425,6 +428,39 @@ describe("supervisor permissions", () => {
         const again = yield* permissions.gate(conversation, turn, loopWrite, Option.none());
         assert.strictEqual(again.state._tag, "Waiting");
         assert.isEmpty(ran);
+      }).pipe(Effect.provide(open));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("reports a defective call as failed without waiting for a restart", () =>
+    Effect.gen(function* () {
+      const { open } = yield* fixture(Effect.die(new Error("internal details")));
+      yield* Effect.gen(function* () {
+        const permissions = yield* Permissions;
+        const { conversation, turn } = yield* running("c1", factory);
+        const request = yield* permissions.gate(conversation, turn, retry(factory), Option.none());
+        const conversations = yield* ConversationStore;
+        const session = HarnessSession.make({
+          id: HarnessSessionId.make("saved-conversation"),
+          cwd: "/conversation",
+        });
+        yield* conversations.transition(turn, succeedTurn(turn, at, session, Option.none()));
+        const woken: Array<ConversationId> = [];
+        yield* permissions.answer(conversation.id, request.id, "once", as(ada), (id) =>
+          Effect.sync(() => {
+            woken.push(id);
+          }),
+        );
+        const [entry] = yield* permissions.ofConversation(conversation.id, Option.none());
+        const state = entry?.request.state;
+        if (state?._tag !== "Failed") return assert.fail("Expected a stored failure");
+        assert.notInclude(state.error, "internal details");
+        assert.deepStrictEqual(woken, [conversation.id]);
+        const record = yield* conversations.get(conversation.id);
+        assert.deepStrictEqual(
+          Option.map(record, ({ turns }) => turns.map(({ state }) => state._tag)),
+          Option.some(["Succeeded", "Queued"]),
+        );
       }).pipe(Effect.provide(open));
     }).pipe(Effect.scoped),
   );

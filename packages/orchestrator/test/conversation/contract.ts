@@ -24,6 +24,8 @@ import {
   defaultFormat,
   EventSequence,
   failTurn,
+  FollowUpPost,
+  followUpOf,
   Interrupted,
   isQueued,
   MemberPost,
@@ -149,6 +151,53 @@ export const conversationStoreContract = (adapter: StoreAdapter) =>
           );
         }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])),
       ),
+    );
+
+    it.effect(
+      "retries a follow-up after a stop before reporting without a second message or turn",
+      () =>
+        withStore((store, fixture) =>
+          Effect.gen(function* () {
+            const conversation = conversationOf("c1", 1);
+            const post = postTo(conversation, "t1", 1, "Retry run 1");
+            const created = yield* store.create(conversation, post);
+            const queued = yield* queuedOf(created.turns[0]);
+            const running = startTurn(queued, at(2));
+            yield* store.transition(queued, running);
+            const saved = HarnessSession.make({
+              id: HarnessSessionId.make("saved-conversation"),
+              cwd: "/conversation",
+            });
+            yield* store.transition(running, succeedTurn(running, at(3), saved, spent(10)));
+            const report = FollowUpPost.make({
+              conversation: conversation.id,
+              reports: running.id,
+              member,
+              credential: post.credential,
+              reply: post.reply,
+              body: MessageBody.make("Retry denied."),
+              at: at(4),
+            });
+            yield* store.followUp(report);
+            // The permission store still lists this turn as unreported at restart.
+            yield* Effect.gen(function* () {
+              const reopened = yield* ConversationStore;
+              const retried = yield* reopened.followUp(FollowUpPost.make({ ...report, at: at(5) }));
+              assert.isTrue(Option.isNone(retried));
+              const record = yield* reopened.get(conversation.id);
+              assert.deepStrictEqual(
+                Option.map(record, ({ messages, turns }) => [
+                  messages.map(({ role }) => role),
+                  turns.map(({ id }) => id),
+                ]),
+                Option.some([
+                  ["member", "usine"],
+                  [running.id, followUpOf(running.id)],
+                ]),
+              );
+            }).pipe(Effect.provide(fixture.open));
+          }),
+        ),
     );
 
     it.effect("appends member messages in order and refuses an unknown conversation", () =>

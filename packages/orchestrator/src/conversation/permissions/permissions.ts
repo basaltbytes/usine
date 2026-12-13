@@ -356,7 +356,20 @@ export const permissionsLayer = Layer.effect(
     /** Runs the allowed call of `request` as `actor` and stores its outcome. */
     const settleCall = (request: AllowedRequest, actor: Actor) =>
       Effect.gen(function* () {
-        const outcome = yield* acting.run(actor, request.call);
+        const outcome = yield* Effect.suspend(() => acting.run(actor, request.call)).pipe(
+          Effect.catchDefect((defect) =>
+            Effect.logError("Allowed supervisor call failed unexpectedly", {
+              request: request.id,
+              operation: request.call.operation,
+              defect,
+            }).pipe(
+              Effect.as({
+                _tag: "Refused" as const,
+                error: "The call failed unexpectedly. Check the target before trying again.",
+              }),
+            ),
+          ),
+        );
         const at = yield* now;
         const settled = settle(request, at, outcome);
         yield* store.transition(request, settled, Option.none());
