@@ -54,6 +54,18 @@ jobs:
             exit 0
           fi
 
+          # GitHub also marks jobs that hit timeout-minutes as cancelled.
+          interrupted=$(jq -r '.jobs[] | select(.name != "watchdog" and
+            .conclusion == "cancelled" and (.runner_id // 0) != 0) | .id' <<<"$jobs")
+          for job in $interrupted; do
+            timed_out=$(gh api --paginate "repos/$GITHUB_REPOSITORY/check-runs/$job/annotations" |
+              jq -s 'any(.[][]; .message | contains("exceeded the maximum execution time"))')
+            if [[ "$timed_out" == true ]]; then
+              echo "Skipping retry because job $job timed out."
+              exit 0
+            fi
+          done
+
           # A maintainer can rerun CI before this workflow starts.
           current=$(gh api "$run")
           if ! jq -e '.run_attempt == 1 and .conclusion == "cancelled"' <<<"$current" >/dev/null; then

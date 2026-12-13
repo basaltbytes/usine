@@ -631,7 +631,11 @@ n=$(( $(cat "${dir}/count" 2>/dev/null || echo 0) + 1 ))
 echo "$n" >"${dir}/count"
 line=$(sed -n "\${n}p" "${dir}/responses")
 [ -n "$line" ] || line=$(tail -n 1 "${dir}/responses")
-if [ "$line" = fail ]; then echo "gh: Server Error (HTTP 502)" >&2; exit 1; fi
+if [ "$line" = fail ]; then
+  printf '2 1 test (ser'
+  echo "gh: Server Error (HTTP 502)" >&2
+  exit 1
+fi
 jq -r "$4" <<<"$line"
 `,
         { mode: 0o755 },
@@ -697,8 +701,15 @@ jq -r "$4" <<<"$line"
   assert.equal(lastPoll.cancelled, true);
 
   const failedAtDeadline = runWatchdog([...Array(43).fill(busy), "fail"], 30);
+  assert.equal(failedAtDeadline.status, 0);
   assert.equal(failedAtDeadline.polls, 44);
   assert.equal(failedAtDeadline.cancelled, false);
+
+  const hostedOnly = [{ name: "packed", status: "in_progress" }];
+  const missingAtDeadline = runWatchdog([...Array(43).fill(busy), hostedOnly], 30);
+  assert.equal(missingAtDeadline.status, 0);
+  assert.equal(missingAtDeadline.polls, 44);
+  assert.equal(missingAtDeadline.cancelled, false);
 
   for (const [reason, jobs] of [
     ["a hosted job is queued", [...queued, { name: "packed", status: "queued", runner_id: 0 }]],
@@ -747,12 +758,19 @@ test("only the watchdog's first cancellation retries failed CI jobs on hosted ru
   const notice = workflow.jobs.watchdog.steps[0].run.match(/::notice::(.*)\$queued/u)[1];
   const request = { message: notice + "test (server)" };
   const bot = { message: "The run was canceled by @github-actions[bot]." };
-  const runRetry = ({ attempt = 1, results = jobs, annotations = [bot, request] } = {}) => {
+  const runRetry = ({
+    attempt = 1,
+    results = jobs,
+    annotations = [bot, request],
+    webAnnotations = [bot],
+  } = {}) => {
     const stub = `
       gh() {
         case "$*" in
           "api repos/org/repo/actions/runs/42/attempts/1/jobs?per_page=100") echo "$JOBS" ;;
           "api repos/org/repo/check-runs/8/annotations") echo "$ANNOTATIONS" ;;
+          "api --paginate repos/org/repo/check-runs/9/annotations") echo '[]' ;;
+          "api --paginate repos/org/repo/check-runs/10/annotations") echo "$WEB_ANNOTATIONS" ;;
           "api repos/org/repo/actions/runs/42") echo "$CURRENT" ;;
           "run rerun "*) echo "$*" ;;
           *) echo "Unexpected gh command: $*" >&2; return 1 ;;
@@ -766,6 +784,7 @@ test("only the watchdog's first cancellation retries failed CI jobs on hosted ru
         GITHUB_REPOSITORY: "org/repo",
         JOBS: JSON.stringify({ jobs: results }),
         ANNOTATIONS: JSON.stringify(annotations),
+        WEB_ANNOTATIONS: JSON.stringify(webAnnotations),
         CURRENT: JSON.stringify({ run_attempt: attempt, conclusion: "cancelled" }),
       },
       encoding: "utf8",
@@ -789,12 +808,15 @@ test("only the watchdog's first cancellation retries failed CI jobs on hosted ru
   assert.match(missingWatchdog, /Skipping retry because the run has no watchdog job/);
   assert.doesNotMatch(missingWatchdog, /^run rerun /m);
   const interrupted = [
-    { name: "flake (node)", conclusion: "cancelled", runner_id: 4 },
-    { name: "test (web)", conclusion: "cancelled", runner_id: 5 },
+    { name: "flake (node)", id: 9, conclusion: "cancelled", runner_id: 4 },
+    { name: "test (web)", id: 10, conclusion: "cancelled", runner_id: 5 },
   ];
   const atDeadline = [...jobs, ...interrupted];
   assert.deepEqual(rerun({ results: atDeadline }), ["run rerun 42 --failed --repo org/repo"]);
-  assert.deepEqual(rerun({ results: atDeadline, attempt: 2 }), []);
+  const timeout = {
+    message: "The job running on runner 5 has exceeded the maximum execution time of 15 minutes.",
+  };
+  assert.deepEqual(rerun({ results: atDeadline, webAnnotations: [timeout] }), []);
   assert.deepEqual(rerun({ results: [watchdog, ...interrupted] }), []);
   assert.deepEqual(
     rerun({ results: [...atDeadline, { name: "packed", conclusion: "failure" }] }),
