@@ -21,7 +21,11 @@ import { engineLayer, submission, withInstance } from "./support.ts";
 
 /** Two Loops' Runs of the developer Agent on pull request 71 (#429). */
 const onPullRequest = (number: number, loop: string) =>
-  Submission.make({ ...submission({ number, item: "pull-71" }), loop: LoopName.make(loop) });
+  Submission.make({
+    ...submission({ number, item: "pull-71" }),
+    itemMode: "shared",
+    loop: LoopName.make(loop),
+  });
 
 const executorWith = (
   execute: StepExecutor["Service"]["execute"],

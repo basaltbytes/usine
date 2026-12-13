@@ -90,7 +90,10 @@ it.effect.each([
       const runId = RunId.make("fix");
       const begin = (id: RunId) =>
         store.beginAttempt(id, WorkerName.make("local"), "local", Option.none());
-      yield* store.recordAndClaim(submission({ number: 1 }), runId);
+      yield* store.recordAndClaim(
+        Submission.make({ ...submission({ number: 1 }), itemMode: "shared" }),
+        runId,
+      );
       const first = yield* begin(runId);
       assert(first._tag === "AttemptStarted");
       yield* TestClock.adjust("1 second");
@@ -98,7 +101,11 @@ it.effect.each([
       const overlapWithOriginalAgent = Effect.gen(function* () {
         const other = RunId.make("triage");
         yield* store.recordAndClaim(
-          Submission.make({ ...submission({ number: 2 }), loop: LoopName.make("triage") }),
+          Submission.make({
+            ...submission({ number: 2 }),
+            itemMode: "shared",
+            loop: LoopName.make("triage"),
+          }),
           other,
         );
         const concurrent = yield* begin(other);

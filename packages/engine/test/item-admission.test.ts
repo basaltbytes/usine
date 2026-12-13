@@ -1,7 +1,9 @@
+// @module-tag timing
 import { assert, describe, it } from "@effect/vitest";
 import { QuestionFailure } from "@usine/core/attempt/failure";
 import { CiHandedOff } from "@usine/core/ci";
 import { LoopName, type ItemMode } from "@usine/core/loop";
+import { CommitSha } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import * as RunState from "@usine/core/run/state";
 import { Deferred, Effect, Option } from "effect";
@@ -86,20 +88,20 @@ it.effect("only the same loop supersedes its pending run", () =>
   ),
 );
 
-it.live.each([true, false])(
-  "a running reader holds the writer and later readers (another reader first %s)",
-  (another) =>
+it.live.each(["shared", "exclusive"] as const)(
+  "a running %s loop holds the writer and later readers",
+  (mode) =>
     withInstance((directory) =>
       Effect.gen(function* () {
         const worker = yield* slottedExecutor([Effect.never]);
         yield* Effect.gen(function* () {
           const engine = yield* RunEngine;
           const first = yield* engine.submit(
-            Submission.make({ ...event(1, "a", "shared"), approval: "none" }),
+            Submission.make({ ...event(1, "a", mode), approval: "none" }),
           );
           assert(first._tag === "Claimed");
           yield* waitFor(engine, first.runId, ({ run }) => run.state._tag === "Running");
-          if (another) {
+          if (mode === "shared") {
             const second = yield* engine.submit(event(2, "b", "shared"));
             assert(second._tag === "Claimed");
             yield* engine.cancel(second.runId);
@@ -270,8 +272,15 @@ it.live("admits the requested fix loop on the waiting head and hands off its sou
         const source = yield* engine.submit(required());
         assert(source._tag === "Claimed");
         yield* waitFor(engine, source.runId, ({ run }) => run.state._tag === "AwaitingCi");
+        const stale = yield* engine.submit(
+          Submission.make({
+            ...event(2, policy.fixLoop),
+            ciFailureHead: Option.some(CommitSha.make("b".repeat(40))),
+          }),
+        );
+        assert.strictEqual(stale._tag, "Queued");
         const fix = yield* engine.submit(
-          Submission.make({ ...event(2, policy.fixLoop), ciFailureHead: Option.some(head) }),
+          Submission.make({ ...event(3, policy.fixLoop), ciFailureHead: Option.some(head) }),
         );
         assert(fix._tag === "Claimed");
         yield* engine.settleCi(

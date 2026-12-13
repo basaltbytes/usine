@@ -383,7 +383,9 @@ describe("Run driver migration", () => {
         assert.deepStrictEqual(remaining, []);
         const store = yield* RunStore;
 
-        assert.strictEqual((yield* store.snapshot(runId)).run.state._tag, "Pending");
+        const upgraded = yield* store.snapshot(runId);
+        assert.strictEqual(upgraded.run.state._tag, "Pending");
+        assert.deepStrictEqual(upgraded.itemMode, Option.some("exclusive"));
       }).pipe(
         Effect.provide(
           RunStore.layer.pipe(

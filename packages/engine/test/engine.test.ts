@@ -825,7 +825,10 @@ describe("durable run engine", () => {
           yield* Effect.gen(function* () {
             const engine = yield* RunEngine;
             const unconfirmed = yield* UnconfirmedStops;
-            const canceled = submission({ number: 46, item: "unstoppable-cancel" });
+            const canceled = Submission.make({
+              ...submission({ number: 46, item: "unstoppable-cancel" }),
+              itemMode: "shared",
+            });
             const running = yield* engine.submit(canceled);
             assert(running._tag === "Claimed");
             const [attempt] = (yield* waitFor(
@@ -834,7 +837,10 @@ describe("durable run engine", () => {
               ({ attempts }) => attempts.length === 1,
             )).attempts;
             assert(attempt !== undefined);
-            const behind = submission({ number: 47, item: "unstoppable-cancel" });
+            const behind = Submission.make({
+              ...submission({ number: 47, item: "unstoppable-cancel" }),
+              itemMode: "shared",
+            });
 
             assert.strictEqual((yield* engine.submit(behind))._tag, "Queued");
 
@@ -856,6 +862,7 @@ describe("durable run engine", () => {
             const otherLoop = yield* engine.submit(
               Submission.make({
                 ...submission({ number: 49, item: "unstoppable-cancel" }),
+                itemMode: "shared",
                 loop: LoopName.make("another-loop"),
               }),
             );
