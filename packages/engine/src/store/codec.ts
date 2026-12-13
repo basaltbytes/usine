@@ -46,7 +46,7 @@ export const EventRouteRow = Schema.Struct({
   approval: ApprovalRequirement,
   approvalReason: Schema.NullOr(Schema.NonEmptyString),
   lane: Schema.NullOr(Schema.NonEmptyString),
-  itemMode: ItemMode,
+  itemMode: Schema.OptionFromNullOr(ItemMode),
   permissions: LoopPermissions,
   check: Schema.NullOr(CheckRunName),
   ciPolicy: Schema.NullOr(CiPolicy),

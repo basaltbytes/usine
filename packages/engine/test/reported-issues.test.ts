@@ -91,7 +91,7 @@ it.effect.each([
       const begin = (id: RunId) =>
         store.beginAttempt(id, WorkerName.make("local"), "local", Option.none());
       yield* store.recordAndClaim(
-        Submission.make({ ...submission({ number: 1 }), itemMode: "shared" }),
+        Submission.make({ ...submission({ number: 1 }), itemMode: Option.some("shared") }),
         runId,
       );
       const first = yield* begin(runId);
@@ -103,7 +103,7 @@ it.effect.each([
         yield* store.recordAndClaim(
           Submission.make({
             ...submission({ number: 2 }),
-            itemMode: "shared",
+            itemMode: Option.some("shared"),
             loop: LoopName.make("triage"),
           }),
           other,

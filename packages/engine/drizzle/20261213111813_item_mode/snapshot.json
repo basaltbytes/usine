@@ -2315,9 +2315,9 @@
       "table": "usine_trigger_events",
       "name": "item_mode",
       "type": "text",
-      "notNull": true,
+      "notNull": false,
       "autoincrement": false,
-      "default": "'exclusive'",
+      "default": null,
       "generated": null,
       "entityType": "columns"
     },

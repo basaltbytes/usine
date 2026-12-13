@@ -165,7 +165,7 @@ it.live(
         yield* capture("CI wait reconciliation", store.awaitingCi);
         yield* capture("polling admitted event", reader.runForEvent(DedupKey.make("dedup-0")));
         yield* capture("polling blocking run", query.blockingRun(itemKey));
-        yield* capture("polling next queued", query.nextQueued(runId));
+        yield* capture("queues after close", query.queuesAfter(runId));
         yield* capture("reconciliation runs to drive", query.runIdsToDrive());
       }).pipe(
         Effect.provide(

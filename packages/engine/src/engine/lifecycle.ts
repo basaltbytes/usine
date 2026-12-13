@@ -44,7 +44,7 @@ import { EventId } from "@usine/core/event";
 import { Run, RunId } from "@usine/core/run";
 import * as RunState from "@usine/core/run/state";
 import { StepResult } from "@usine/core/step/result";
-import { Array as EffectArray, Data, Effect, Match, Option, Result } from "effect";
+import { Array as EffectArray, Data, DateTime, Effect, Match, Option, Result } from "effect";
 import type { RunSnapshot } from "../run-reader/model.ts";
 import type { CapacityWait } from "./capacity/state.ts";
 import type { IgnoreReason } from "@usine/core/run/submission";
@@ -633,49 +633,86 @@ export const conflictingRun = (access: ItemAccess, runs: ReadonlyArray<OpenRun>)
         (access.itemMode.value === "exclusive" || run.itemMode.value === "exclusive")),
   );
 
-type ClaimDecision =
+export interface AdmissionCandidate extends ItemAccess {
+  readonly eventId: EventId;
+  readonly ciFailureHead: Option.Option<CommitSha>;
+  readonly oldest: DateTime.Utc;
+  readonly held: boolean;
+  readonly source: "sighting" | "queue";
+}
+
+export type ClaimDecision =
   | { readonly _tag: "OpenRun" }
-  | { readonly _tag: "QueueEvent"; readonly behind?: OpenRun }
+  | { readonly _tag: "BehindOwnRun"; readonly run: OpenRun }
+  | { readonly _tag: "BehindRun"; readonly run: OpenRun }
+  | { readonly _tag: "BehindWriter"; readonly loop: LoopName }
+  | { readonly _tag: "BehindReader"; readonly loop: LoopName }
   | { readonly _tag: "SupersedeRun"; readonly runId: RunId; readonly state: RunState.Canceled };
 
-/** A CI fix can overlap only the waits that requested that fix for that head. */
-export const claimRun = (
-  event: ItemAccess & {
-    readonly eventId: EventId;
-    readonly ciFailureHead: Option.Option<CommitSha>;
-  },
+/** A reader tied with a writer has no earlier writer. */
+const byArrival = (a: AdmissionCandidate, b: AdmissionCandidate) =>
+  DateTime.Order(a.oldest, b.oldest) ||
+  Number(Option.contains(a.itemMode, "exclusive")) -
+    Number(Option.contains(b.itemMode, "exclusive")) ||
+  a.loop.localeCompare(b.loop);
+
+/** Derives the group to recheck and the decision for each loop on one item. */
+export const claimRun = <A extends AdmissionCandidate>(
+  candidates: ReadonlyArray<A>,
   open: ReadonlyArray<OpenRun>,
-  earlierExclusive: boolean,
-): ClaimDecision => {
-  const others = open.filter(
-    ({ state }) =>
-      !(
-        state._tag === "AwaitingCi" &&
-        state.handoff.fixLoop === event.loop &&
-        Option.contains(event.ciFailureHead, state.handoff.head)
-      ),
-  );
-  const behind = conflictingRun(
-    event,
-    others.filter((run) => run.loop !== event.loop),
-  );
-  if (behind !== undefined) return { _tag: "QueueEvent", behind };
-  if (
-    Option.contains(event.itemMode, "shared") &&
-    earlierExclusive &&
-    others.length === open.length
-  )
-    return { _tag: "QueueEvent" };
-  const same = others.find((run) => run.loop === event.loop);
-  if (same === undefined) return { _tag: "OpenRun" };
-  if (RunState.isUnstarted(same.state)) {
-    return {
-      _tag: "SupersedeRun",
-      runId: same.runId,
-      state: RunState.supersede(same.state, event.eventId),
-    };
+) => {
+  const admissible: A[] = [];
+  const decisions = new Map<LoopName, ClaimDecision>();
+  let writer: A | undefined;
+  let reader: A | undefined;
+
+  const decide = (event: A): ClaimDecision => {
+    const others = open.filter(
+      ({ state }) =>
+        !(
+          state._tag === "AwaitingCi" &&
+          state.handoff.fixLoop === event.loop &&
+          Option.contains(event.ciFailureHead, state.handoff.head)
+        ),
+    );
+    const behind = conflictingRun(
+      event,
+      others.filter((run) => run.loop !== event.loop),
+    );
+    if (behind !== undefined) return { _tag: "BehindRun", run: behind };
+
+    const same = others.find((run) => run.loop === event.loop);
+    const earlierWriter = others.length === open.length ? writer : undefined;
+    if (earlierWriter !== undefined && Option.contains(event.itemMode, "shared"))
+      return { _tag: "BehindWriter", loop: earlierWriter.loop };
+    if (same !== undefined) {
+      if (event.source === "sighting" && RunState.isUnstarted(same.state)) {
+        return {
+          _tag: "SupersedeRun",
+          runId: same.runId,
+          state: RunState.supersede(same.state, event.eventId),
+        };
+      }
+      return { _tag: "BehindOwnRun", run: same };
+    }
+    if (Option.contains(event.itemMode, "exclusive")) {
+      if (reader !== undefined) return { _tag: "BehindReader", loop: reader.loop };
+      if (earlierWriter !== undefined) return { _tag: "BehindWriter", loop: earlierWriter.loop };
+    }
+    return { _tag: "OpenRun" };
+  };
+
+  for (const candidate of [...candidates].sort(byArrival)) {
+    const decision = decide(candidate);
+    decisions.set(candidate.loop, decision);
+    if (decision._tag === "OpenRun") admissible.push(candidate);
+    // Recheck held queues for agent edits without reserving the item for them.
+    if (candidate.held) continue;
+    if (Option.contains(candidate.itemMode, "exclusive")) writer ??= candidate;
+    if (decision._tag === "OpenRun" && Option.contains(candidate.itemMode, "shared"))
+      reader ??= candidate;
   }
-  return { _tag: "QueueEvent", behind: same };
+  return { admissible, decisions };
 };
 
 /** Why the operator can't pick `outcome` for an Attempt. */

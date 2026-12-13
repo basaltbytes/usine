@@ -23,7 +23,7 @@ import { engineLayer, submission, withInstance } from "./support.ts";
 const onPullRequest = (number: number, loop: string) =>
   Submission.make({
     ...submission({ number, item: "pull-71" }),
-    itemMode: "shared",
+    itemMode: Option.some("shared"),
     loop: LoopName.make(loop),
   });
 

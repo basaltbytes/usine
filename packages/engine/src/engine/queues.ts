@@ -51,11 +51,6 @@ export const queueAdmission = (
         for (const { queued } of queues) checked.add(queued.submission.loop);
         const admitted = yield* admitGroup(queues);
         opened.push(...admitted);
-        if (
-          admitted.length === queues.length &&
-          queues.every(({ queued }) => queued.submission.itemMode === "shared")
-        )
-          break;
         const remaining = yield* queuesOn(key).pipe(
           Effect.tapError((error) =>
             Effect.logError("Could not read the remaining queues; the next reconcile retries", {

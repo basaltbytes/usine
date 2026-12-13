@@ -232,8 +232,7 @@ const makeRunStore = Effect.gen(function* () {
     queuesAfter: (runId: RunId) =>
       queries.queuesAfter(runId).pipe(persistence("find queues on the closed run's item")),
     queuesOn: (itemKey: ItemKey) =>
-      queries.pendingQueues(itemKey).pipe(persistence("find queues on the item")),
-    nextQueued: (runId: RunId) => queries.nextQueued(runId).pipe(persistence("find queued event")),
+      queries.queuesOn(itemKey).pipe(persistence("find queues on the item")),
     admissibleQueue: (loop: LoopName, itemKey: ItemKey) =>
       queries
         .admissibleQueue(loop, itemKey)
@@ -338,10 +337,6 @@ export class RunStore extends Context.Service<
     readonly queuesOn: (
       itemKey: ItemKey,
     ) => Effect.Effect<ReadonlyArray<PendingQueue>, RunStoreError>;
-    /** The next queue on the item, or the loop's own queue for a stream without items. */
-    readonly nextQueued: (
-      runId: RunId,
-    ) => Effect.Effect<Option.Option<QueuedEvents>, RunStoreError>;
     /**
      * Returns the queued Events of the Loop's Item, newest first, or `None` while the queue
      * cannot open a run.

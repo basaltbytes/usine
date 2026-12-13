@@ -56,6 +56,9 @@ import {
 import { attemptQueries } from "./attempts.ts";
 import { eventQueries } from "./events.ts";
 
+const decodeNewestRun = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ runId: RunId, tag: Schema.Literals(RunState.STATE_TAGS) })),
+);
 const decodeOpenRuns = Schema.decodeUnknownEffect(
   Schema.Array(
     Schema.Struct({
@@ -170,7 +173,7 @@ export const runQueries = (database: RunDatabaseClient, record?: RecordChange) =
       revision: storedRun.revision,
       task: storedRun.task,
       agent: storedRun.agent,
-      itemMode: route.cycleLimit === null ? Option.none() : Option.some(route.itemMode),
+      itemMode: route.itemMode,
       permissions: route.permissions,
       ciPolicy: Option.fromNullishOr(route.ciPolicy),
       check: Option.fromNullishOr(route.check),
@@ -481,7 +484,7 @@ export const runQueries = (database: RunDatabaseClient, record?: RecordChange) =
         itemKey: triggerEvents.itemKey,
         runId: runs.runId,
         loop: triggerEvents.loopName,
-        itemMode: sql`case when ${triggerEvents.cycleLimit} is not null then ${triggerEvents.itemMode} end`,
+        itemMode: triggerEvents.itemMode,
         state: runs.stateJson,
       })
       .from(triggerEvents)
@@ -510,9 +513,7 @@ export const runQueries = (database: RunDatabaseClient, record?: RecordChange) =
       .orderBy(desc(runs.openedAt))
       .limit(1)
       .execute();
-    return yield* Schema.decodeUnknownEffect(
-      Schema.Array(Schema.Struct({ runId: RunId, tag: Schema.Literals(RunState.STATE_TAGS) })),
-    )(rows);
+    return yield* decodeNewestRun(rows);
   });
 
   const runIdsToDrive = Effect.fn("RunStoreQueries.runIdsToDrive")(function* () {

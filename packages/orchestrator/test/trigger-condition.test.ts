@@ -346,7 +346,8 @@ describe("TriggerCondition", () => {
         yield* Effect.gen(function* () {
           const condition = yield* TriggerCondition;
           const triggerMatch = yield* condition.recheck(submission);
-          assert.strictEqual(triggerMatch._tag, "Matches");
+          assert(triggerMatch._tag === "Matches");
+          assert.deepStrictEqual(triggerMatch.settings.itemMode, Option.none());
           yield* SubscriptionRef.set(
             current,
             LoadedInstance.make({ ...fixtureInstance, loops: [issueLoop] }),
@@ -366,13 +367,16 @@ describe("TriggerCondition", () => {
       });
       const queued = Submission.make({
         ...submissionFor(issueLoop.name, '["github","basaltbytes/usine",28]'),
-        itemMode: "shared",
+        itemMode: Option.some("shared"),
       });
       const recheck = yield* TriggerCondition.use((condition) => condition.recheck(queued)).pipe(
         Effect.provide(layerWith(openIssueGitHub, fixedInstanceLayer(edited))),
       );
       assert(recheck._tag === "Matches");
-      assert.deepStrictEqual(recheck.settings, { ...savedSettings(queued), itemMode: "exclusive" });
+      assert.deepStrictEqual(recheck.settings, {
+        ...savedSettings(queued),
+        itemMode: Option.some("exclusive"),
+      });
     }),
   );
 

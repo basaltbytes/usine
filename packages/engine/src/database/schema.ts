@@ -31,7 +31,6 @@ import {
   type ApprovalRequirement,
   type OutcomeName,
   ITEM_MODES,
-  DEFAULT_ITEM_MODE,
   LOOP_PERMISSIONS,
   type LoopPermissions,
 } from "@usine/core/loop";
@@ -124,7 +123,7 @@ export const triggerEvents = snakeCase.table(
     // The name of the check run that usine posts on the pull request's head for the Run, from the
     // Loop at match time, or null.
     checkName: text().$type<CheckRunName>(),
-    itemMode: text({ enum: ITEM_MODES }).notNull().default(DEFAULT_ITEM_MODE),
+    itemMode: text({ enum: ITEM_MODES }),
     // The Loop's permissions at match time, used by every Attempt of the Run.
     permissions: text({ enum: LOOP_PERMISSIONS })
       .$type<LoopPermissions>()

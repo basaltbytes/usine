@@ -829,7 +829,7 @@ describe("durable run engine", () => {
               Submission.make({
                 ...submission({ number, item: "unstoppable-cancel" }),
                 loop: LoopName.make(loop),
-                itemMode: "shared",
+                itemMode: Option.some("shared"),
               });
             const canceled = shared(46);
             const running = yield* engine.submit(canceled);

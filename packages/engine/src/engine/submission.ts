@@ -125,10 +125,10 @@ export class Submission extends Schema.Class<
     Schema.withDecodingDefaultTypeKey(Effect.succeedNone),
     Schema.withConstructorDefault(Effect.succeedNone),
   ),
-  /** Branch access for item streams. Streams without a cycle limit have no item. */
-  itemMode: ItemMode.pipe(
+  /** Branch access, or None for a stream without items. */
+  itemMode: Schema.OptionFromNullOr(ItemMode).pipe(
     Schema.withDecodingDefaultKey(Effect.succeed<ItemMode>(DEFAULT_ITEM_MODE)),
-    Schema.withConstructorDefault(Effect.succeed<ItemMode>(DEFAULT_ITEM_MODE)),
+    Schema.withConstructorDefault(Effect.succeedSome<ItemMode>(DEFAULT_ITEM_MODE)),
   ),
   /** The repository access of the Run's Attempts, from the Loop at match time. */
   permissions: LoopPermissions.pipe(

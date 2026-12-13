@@ -559,7 +559,7 @@ export const runStoreContract = (adapter: PersistenceAdapter) => {
                       dedupKey: DedupKey.make(`${name}/revision`),
                     }),
                     loop: LoopName.make(loop),
-                    itemMode: "shared",
+                    itemMode: Option.some("shared"),
                     itemKey: ItemKey.make(item),
                     agent,
                   }),

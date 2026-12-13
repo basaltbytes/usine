@@ -747,10 +747,10 @@ it.live.each([
             const fixes = queues
               .map(({ queued }) => queued)
               .filter(({ submission }) => Option.isSome(submission.ciFailureHead));
-            const next = yield* store.nextQueued(sourceId);
-            assert(Option.isSome(next));
-            assert.strictEqual(next.value.submission.event.id, newer.event.id);
-            assert.deepStrictEqual(next.value.eventIds, [newer.event.id, older.event.id]);
+            const [next] = yield* store.queuesAfter(sourceId);
+            assert(next !== undefined);
+            assert.strictEqual(next.queued.submission.event.id, newer.event.id);
+            assert.deepStrictEqual(next.queued.eventIds, [newer.event.id, older.event.id]);
 
             if (newest === "CI fix") {
               assert.deepStrictEqual(

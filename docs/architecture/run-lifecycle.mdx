@@ -123,7 +123,7 @@ flowchart TB
 
 3. Return `Ignored` for an older cycle generation, and `Suppressed` during the suppression that an operator question or blocker starts ([Operator questions and blockers](#operator-questions-and-blockers)), unless the event shows the item changed again.
 
-4. In the claim transaction, `blockingRun(itemKey)` reads all open runs through `usine_trigger_events_item_history`. `claimRun` compares the event's `item_mode` with those runs. A matching CI fix ignores the `AwaitingCi` run whose handoff names the event's loop and failed head. An exclusive loop waits for every other loop. A shared loop waits for exclusive runs and earlier queued exclusive loops. Within the same loop, a new event waits behind `Running` or `AwaitingCi` and supersedes a `Pending`, `Waiting`, or `Queued` run.
+4. In the claim transaction, `blockingRun(itemKey)` reads all open runs through `usine_trigger_events_item_history`. `claimRun` uses each loop's oldest queued time and newest event settings to decide which loops can open together. Queue continuation and desk sightings use the same decisions. A null `item_mode` means the stream has no item. A matching CI fix ignores the `AwaitingCi` run whose handoff names the event's loop and failed head. An exclusive loop waits for every other loop. A shared loop waits for exclusive runs and earlier queued exclusive loops. Within the same loop, a new event waits behind `Running` or `AwaitingCi` and supersedes a `Pending`, `Waiting`, or `Queued` run.
 
 5. Before opening a run, check the item's cycle budget ([queries.ts:84](https://github.com/basaltbytes/usine/blob/7c0c3d3696123d11e3d5b9cc3d27e18bb21e84e9/packages/engine/src/cycle-budget/queries.ts#L84)). If it's used up, return `CycleBlocked` and open nothing; a supersede from step 4 still commits, so no run replaces the canceled one.
 
@@ -292,7 +292,7 @@ An agent starts its final answer with `[usine:question]` after posting a questio
 In the failure's transaction, `RunStore.finishAttempt` starts a suppression of the item for the run's loop in `usine_loop_items` ([#241](https://github.com/basaltbytes/usine/issues/241), [#341](https://github.com/basaltbytes/usine/issues/341)), unless the loop last saw the item not matching. While the suppression lasts:
 
 - The first event the loop sees afterward, or one already queued behind the run, is the suppressed state, whose sightings return `Suppressed`.
-- `nextQueued` and `pendingQueues` skip the loop and item, so neither the closing fiber nor `reconcile` opens their queued events.
+- `queuesAfter` and `pendingQueues` skip the loop and item, so neither the closing fiber nor `reconcile` opens their queued events.
 - An event with other content, such as after the operator's reply or a pushed commit, lifts the suppression and is claimed as usual.
 - `revoke` lifts the suppression, and the item's return opens a run as for a canceled run.
 - An operator retry or edit-and-retry lifts the suppression.

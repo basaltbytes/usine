@@ -68,7 +68,7 @@ const loopSettingColumns = Effect.fnUntraced(function* (submission: Submission) 
   return {
     approval: submission.approval,
     approvalReason: Option.getOrNull(submission.approvalReason),
-    itemMode: submission.itemMode,
+    itemMode: Option.getOrNull(submission.itemMode),
     permissions: submission.permissions,
     checkName: Option.getOrNull(submission.check),
     ciPolicyJson,

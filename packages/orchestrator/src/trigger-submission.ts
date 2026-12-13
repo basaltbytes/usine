@@ -231,7 +231,7 @@ const cycleLimitOf = (
   stream.subject === "none" ? Option.none() : Option.some(loop.maxCycles);
 
 export const runSettings = (loop: LoopFile, stream: Pick<StreamDescriptor, "subject">) => ({
-  itemMode: loop.item ?? DEFAULT_ITEM_MODE,
+  itemMode: stream.subject === "none" ? Option.none() : Option.some(loop.item ?? DEFAULT_ITEM_MODE),
   permissions: loop.permissions,
   ciPolicy: loop.ci,
   check: loop.check,

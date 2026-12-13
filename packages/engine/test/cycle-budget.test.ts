@@ -147,8 +147,8 @@ describe("Item cycle budgets", () => {
           );
           assert(blocked.result._tag === "CycleBlocked");
           yield* budgets.reset(blocked.result.ask.id, event("reset-ordering"));
-          const queuedRun = yield* store.nextQueued(idFor(running));
-          assert(Option.isNone(queuedRun));
+          const queuedRun = yield* store.queuesAfter(idFor(running));
+          assert.deepStrictEqual(queuedRun, []);
           const fresh = afterReset(older);
           yield* store.recordAndClaim(fresh, idFor(fresh));
           yield* store.finishAttempt(
@@ -157,12 +157,12 @@ describe("Item cycle budgets", () => {
             "UnlessUnmatched",
             noGreenLabels,
           );
-          const eligible = yield* store.nextQueued(idFor(running));
-          assert(Option.isSome(eligible));
-          assert.strictEqual(eligible.value.submission.event.id, fresh.event.id);
+          const [eligible] = yield* store.queuesAfter(idFor(running));
+          assert(eligible !== undefined);
+          assert.strictEqual(eligible.queued.submission.event.id, fresh.event.id);
           const claimedRun = yield* store.claimQueued(
-            eligible.value.submission,
-            idFor(eligible.value.submission),
+            eligible.queued.submission,
+            idFor(eligible.queued.submission),
           );
           assert(Option.isSome(claimedRun));
         }),
@@ -181,6 +181,7 @@ describe("Item cycle budgets", () => {
           const json1 = jsonKey(["github", "basaltbytes/usine"]);
           const scheduled = Submission.make({
             ...submission("schedule", 1, json1),
+            itemMode: Option.none(),
             cycleLimit: Option.none(),
           });
           yield* inDatabase(
@@ -205,9 +206,21 @@ describe("Item cycle budgets", () => {
                 noGreenLabels,
               );
               yield* store.recordAndClaim(scheduled, idFor(scheduled));
-              yield* store.beginAttempt(idFor(scheduled), worker, "local", Option.none());
+              const tick = yield* store.beginAttempt(
+                idFor(scheduled),
+                worker,
+                "local",
+                Option.none(),
+              );
+              assert(tick._tag === "AttemptStarted");
               const nextTick = Submission.make({ ...scheduled, event: event("legacy-next-tick") });
               yield* store.recordAndClaim(nextTick, idFor(nextTick));
+              yield* store.finishAttempt(
+                tick.execution.attempt,
+                success,
+                "UnlessUnmatched",
+                noGreenLabels,
+              );
             }),
           );
           // Rebuilds the schema from before cycle budgets around real Run history; the local
@@ -223,6 +236,7 @@ describe("Item cycle budgets", () => {
             DROP TABLE usine_cycle_resets;
             DROP TABLE usine_cycle_reservations;
             DROP TABLE usine_item_cycle_budgets;
+            ALTER TABLE usine_trigger_events DROP COLUMN item_mode;
             ALTER TABLE usine_trigger_events DROP COLUMN cycle_limit;
             ALTER TABLE usine_trigger_events DROP COLUMN cycle_generation;
             ALTER TABLE usine_trigger_events DROP COLUMN ci_refund_json;
@@ -234,6 +248,7 @@ describe("Item cycle budgets", () => {
             DELETE FROM usine_migrations WHERE name = '20260905150403_item_cycle_budgets';
             DELETE FROM usine_migrations WHERE name = '20261210202151_reset_ci_seen';
             DELETE FROM usine_migrations WHERE name = '20261212205057_cycle_refunds';
+            DELETE FROM usine_migrations WHERE name = '20261213111813_item_mode';
           `);
             } finally {
               database.close();
@@ -243,25 +258,27 @@ describe("Item cycle budgets", () => {
             directory,
             Effect.gen(function* () {
               const store = yield* RunStore;
-              const queued = yield* store.nextQueued(idFor(third));
-              assert(Option.isSome(queued));
+              const [pending] = yield* store.queuesAfter(idFor(third));
+              assert(pending !== undefined);
               assert.deepStrictEqual(
-                queued.value.submission.cycleLimit,
+                pending.queued.submission.cycleLimit,
                 Option.some(CycleLimit.make(3)),
               );
               const claimedRun = yield* store.claimQueued(
-                queued.value.submission,
-                idFor(queued.value.submission),
+                pending.queued.submission,
+                idFor(pending.queued.submission),
               );
               assert(Option.isNone(claimedRun));
 
               const [ask] = yield* (yield* CycleBudgets).asks;
               assert.strictEqual(ask?.completedCycles, 3);
               assert.strictEqual(ask?.counts[0].refunded, 0);
-              const tick = yield* store.nextQueued(idFor(scheduled));
-              assert(Option.isSome(tick) && Option.isNone(tick.value.submission.cycleLimit));
+              const [tick] = yield* store.queuesAfter(idFor(scheduled));
+              assert(tick !== undefined);
+              assert.deepStrictEqual(tick.queued.submission.cycleLimit, Option.none());
+              assert.deepStrictEqual(tick.queued.submission.itemMode, Option.none());
               assert.strictEqual(
-                tick.value.submission.itemKey,
+                tick.queued.submission.itemKey,
                 jsonKey(["schedule", "basaltbytes/usine"]),
               );
             }),
@@ -609,6 +626,7 @@ describe("Item cycle budgets", () => {
             yield* complete(
               Submission.make({
                 ...submission("schedule", tick, "repository-schedule"),
+                itemMode: Option.none(),
                 cycleLimit: Option.none(),
               }),
             );
