@@ -10,13 +10,11 @@ import { routedOperatorCall } from "../mcp/http.ts";
 import {
   CALL_OPERATION,
   CALL_OPERATION_TOOL,
-  loadOperatorTools,
+  OperatorToolCatalog,
   operationTool,
   operatorRequest,
-  PublishedApi,
   toolResult,
 } from "../mcp/tools.ts";
-import { operatorOpenApi } from "@usine/api/openapi";
 
 /**
  * The OpenAPI operation ID of the operation `name`: the operations route for `callOperation`, and
@@ -43,10 +41,7 @@ export const actingCallsLayer = Layer.effect(
   Effect.gen(function* () {
     const router = yield* HttpRouter.HttpRouter;
     const authentication = yield* Authentication;
-    const document = yield* Schema.decodeUnknownEffect(PublishedApi)(operatorOpenApi()).pipe(
-      Effect.orDie,
-    );
-    const tools = new Map((yield* loadOperatorTools(document)).map((tool) => [tool.name, tool]));
+    const { document, byName } = yield* OperatorToolCatalog;
     return ActingCalls.of({
       access: Effect.fn("Supervisor.actorAccess")(function* ({ member, credential }) {
         yield* Effect.annotateCurrentSpan({ member: member.login });
@@ -70,7 +65,7 @@ export const actingCallsLayer = Layer.effect(
                   operationTool(document, [], [name], "supervisor"),
                 ),
               )
-            : tools.get(call.operation);
+            : byName.get(call.operation);
         if (tool === undefined)
           return {
             _tag: "Refused",

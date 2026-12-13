@@ -71,7 +71,7 @@ import { OperationId, TokenName } from "../../src/auth/model.ts";
 import { apiRoutes } from "../../src/http.ts";
 import { apiCatalogs } from "../streams.ts";
 import { routedOperatorCall } from "../../src/mcp/http.ts";
-import { loadOperatorTools, PublishedApi } from "../../src/mcp/tools.ts";
+import { loadOperatorTools, OperatorToolCatalog, PublishedApi } from "../../src/mcp/tools.ts";
 import { operatorOpenApi } from "@usine/api/openapi";
 import { ProviderApi } from "@usine/api/providers";
 import { SetupApi } from "@usine/api/setup";
@@ -220,6 +220,7 @@ const fixture = (
     });
     const permissions = permissionsLayer.pipe(
       Layer.provide(actingCallsLayer),
+      Layer.provide(OperatorToolCatalog.layer),
       Layer.provide(Layer.succeedContext(stores)),
       Layer.provide(Layer.succeed(Authentication, services.authentication)),
       Layer.provide([NodeServices.layer, NodeCrypto.layer]),

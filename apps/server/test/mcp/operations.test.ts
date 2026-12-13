@@ -1,3 +1,4 @@
+import { OperatorToolCatalog } from "../../src/mcp/tools.ts";
 // @module-tag timing
 import { NodeHttpServer } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
@@ -110,6 +111,7 @@ const withServer = <A, E>(
       const routes = Layer.mergeAll(
         apiRoutes.pipe(Layer.provide(apiCatalogs), Layer.provide(authenticated.guard.layer)),
         mcpRoutes([]).pipe(
+          Layer.provide(OperatorToolCatalog.layer),
           Layer.provide(authenticated.guard.layer),
           Layer.provide(NodeHttpServer.layerHttpServices),
         ),

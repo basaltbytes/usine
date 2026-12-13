@@ -43,7 +43,7 @@ import { ConfigurationEditor, Operator } from "@usine/orchestrator/operator";
 import { apiRoutes } from "../../src/http.ts";
 import { apiCatalogs } from "../streams.ts";
 import { routedOperatorCall } from "../../src/mcp/http.ts";
-import { loadOperatorTools, PublishedApi } from "../../src/mcp/tools.ts";
+import { loadOperatorTools, OperatorToolCatalog, PublishedApi } from "../../src/mcp/tools.ts";
 import { operatorOpenApi } from "@usine/api/openapi";
 import { memberOperatorToolkit } from "../../src/supervisor/toolkit.ts";
 import { turnAccessLayer } from "../../src/supervisor/turns.ts";
@@ -166,6 +166,7 @@ const fixture = (grants: MemberGrants = { current: administratorPermissions }) =
     // Built on demand: loading the operator tools again is slow.
     const turnAccess = Layer.build(
       turnAccessLayer.pipe(
+        Layer.provide(OperatorToolCatalog.layer),
         Layer.provide(Layer.succeed(HttpRouter.HttpRouter, router)),
         Layer.provide(Layer.succeed(Authentication, services.authentication)),
         Layer.provide(Layer.mock(Operator)({ viewer: testViewer() })),

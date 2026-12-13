@@ -1,3 +1,4 @@
+import { OperatorToolCatalog } from "../../src/mcp/tools.ts";
 // @module-tag timing
 import { testViewer } from "../support/viewer.ts";
 import { NodeHttpServer, NodeServices } from "@effect/platform-node";
@@ -219,6 +220,7 @@ const makeFixture = () =>
     const routes = Layer.mergeAll(
       apiRoutes.pipe(Layer.provide(apiCatalogs), Layer.provide(authenticated.guard.layer)),
       mcpRoutes([]).pipe(
+        Layer.provide(OperatorToolCatalog.layer),
         Layer.provide(authenticated.guard.layer),
         Layer.provide(NodeHttpServer.layerHttpServices),
       ),
