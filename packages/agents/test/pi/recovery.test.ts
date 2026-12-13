@@ -32,6 +32,7 @@ import {
   loggedTimes,
   noDelivery,
 } from "./conversation/fixture.ts";
+import { taskTurn } from "../../src/harness/user-turn.ts";
 
 const remote = RemoteShell.make({
   ssh: { command: "ssh", args: [] },
@@ -123,7 +124,11 @@ const scripted = (
           ? (state, tools, _unread, emit, send) =>
               Effect.forEach(tools, (tool) =>
                 emit(ToolFinished.make({ session, ...tool, output: "interrupted", isError: true })),
-              ).pipe(Effect.andThen(send(state.empty === true ? "The task" : "Continue the task.")))
+              ).pipe(
+                Effect.andThen(
+                  send(taskTurn(state.empty === true ? "The task" : "Continue the task.")),
+                ),
+              )
           : shared.recover,
     };
     const controls = yield* conversation(session, {}, Option.none(), () => policy);

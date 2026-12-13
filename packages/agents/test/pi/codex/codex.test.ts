@@ -69,6 +69,7 @@ import {
 import { ChildProcessLost } from "../../../src/child-host/process.ts";
 import { codexChildLayer } from "../../../src/harness/codex/codex.ts";
 import { collectLogs } from "../../logs.ts";
+import { taskTurn } from "../../../src/harness/user-turn.ts";
 
 /** The Codex backend, whose children save nothing. */
 const codexChild = codexChildLayer.pipe(Layer.provideMerge(ChildSessionJournal.layerNoop));
@@ -3394,13 +3395,12 @@ describe("Codex child backend", () => {
 
     return Effect.scoped(
       Effect.gen(function* () {
-        const backend = yield* ChildBackend;
-        const running = yield* backend.launch(request());
+        const running = yield* (yield* ChildBackend).launch(request());
         assert.deepStrictEqual(
           clients.map(({ environment, host }) => [environment, host]),
           [[request().environment, LocalProcess.make()]],
         );
-        yield* running.steer("Check the test output.");
+        yield* running.steer(taskTurn("Check the test output."));
         yield* running.interrupt;
         const [events, result] = yield* Effect.all([
           Stream.runCollect(running.events),
@@ -4195,7 +4195,7 @@ describe("Codex child backend", () => {
       const appServer = yield* CodexAppServer;
       const reply = yield* codexCompletion(appServer)({
         spec: completionSpec("gpt-5.6-terra"),
-        prompt: "Approve?",
+        prompt: taskTurn("Approve?"),
         schema: { type: "object" },
         spent: (report) => Effect.sync(() => reports.push(report)),
       }).pipe(Effect.scoped);
@@ -4225,7 +4225,7 @@ describe("Codex child backend", () => {
       const appServer = yield* CodexAppServer;
       const error = yield* codexCompletion(appServer)({
         spec,
-        prompt: "Approve?",
+        prompt: taskTurn("Approve?"),
         schema: { type: "object" },
         spent: () => Effect.void,
       }).pipe(Effect.scoped, Effect.flip);

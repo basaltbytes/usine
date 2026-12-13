@@ -13,6 +13,7 @@ import { failedPiTurn } from "./refusal.ts";
 import type { PiMessage, PiSession } from "./sdk.ts";
 import { Receipt } from "../receipts.ts";
 import { lastPiMessageText, piUserMessageText, type SessionChannel } from "../session.ts";
+import type { UserTurnText } from "../user-turn.ts";
 
 /** Creates a gate that blocks Pi tool calls and provider requests at their next boundary while an operator pause is active. */
 export const piPauseGate = Effect.gen(function* () {
@@ -62,7 +63,7 @@ export const piTurns = Effect.fn("PiTurns.start")(function* (options: {
   readonly session: AgentSession;
   readonly sdk: PiSession;
   readonly channel: SessionChannel;
-  readonly prompt: Option.Option<string>;
+  readonly prompt: Option.Option<UserTurnText>;
   readonly policy: ContinuationPolicy;
   readonly lastText: () => string | undefined;
   /** The wait for background work after an answer, in minutes, or `None` for no limit. */
@@ -77,7 +78,7 @@ export const piTurns = Effect.fn("PiTurns.start")(function* (options: {
   const context = yield* Effect.context<never>();
   /** Whether the session has sent Pi a prompt; later input steers its conversation. */
   const launched = yield* Ref.make(Option.isSome(options.prompt));
-  const startTurn = (message: string): Effect.Effect<void> =>
+  const startTurn = (message: UserTurnText): Effect.Effect<void> =>
     Ref.set(launched, true).pipe(
       Effect.andThen(
         Effect.tryPromise({
@@ -118,7 +119,7 @@ export const piTurns = Effect.fn("PiTurns.start")(function* (options: {
     );
   // Pi delivers a steering message after the running tool calls return, before its next model
   // request, unless an input hook handles it at once.
-  const queueSteer = (message: string) =>
+  const queueSteer = (message: UserTurnText) =>
     Effect.tryPromise({
       try: () => options.sdk.steer(message),
       catch: (cause) => options.error("steer", cause),
@@ -182,11 +183,11 @@ export const piTurns = Effect.fn("PiTurns.start")(function* (options: {
   const { restored } = options.policy;
   if (!restored.paused && Option.isNone(restored.idle) && Option.isSome(options.prompt))
     yield* conversation.sendOwn(options.prompt.value, startTurn);
-  const send = (message: string) =>
+  const send = (message: UserTurnText) =>
     Effect.flatMap(Ref.get(launched), (started) =>
       started ? queueSteer(message) : startTurn(message).pipe(Effect.as("read" as const)),
     );
-  const steer = (message: string) => conversation.steer(message, send).pipe(Effect.asVoid);
+  const steer = (message: UserTurnText) => conversation.steer(message, send).pipe(Effect.asVoid);
   return {
     recover: (tools: ReadonlyArray<InterruptedTool>) => conversation.recover(tools, send),
     intervene: conversation.intervene,

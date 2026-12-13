@@ -1,5 +1,6 @@
 // SDK hooks, transactions, and async iterators require Promise callbacks.
 // @effect-diagnostics asyncFunction:off
+import type { UserTurnText } from "../user-turn.ts";
 import {
   type Api,
   type AssistantMessage,
@@ -49,9 +50,9 @@ export interface PiSession {
   /** Registers an SDK event listener and returns the function that removes it. */
   readonly subscribe: (listener: (event: PiSessionEvent) => void) => () => void;
   /** Sends the task text and waits for the turn to settle; SDK failures reject the promise. */
-  readonly prompt: (prompt: string) => Promise<void>;
+  readonly prompt: (prompt: UserTurnText) => Promise<void>;
   /** Queues guidance for the next model call; `handled` means an input hook consumed it. The backend treats `queued` and `void` as awaiting delivery. */
-  readonly steer: (message: string) => Promise<"handled" | "queued" | void>;
+  readonly steer: (message: UserTurnText) => Promise<"handled" | "queued" | void>;
   /** Stops the active turn and waits for the agent to become idle. */
   readonly abort: () => Promise<void>;
   /** Releases SDK resources and listeners when the caller is done with the session. */
@@ -145,7 +146,7 @@ export interface PiCompleteOptions {
   readonly model: ModelId;
   /** The requested reasoning effort, checked against the model's supported levels. */
   readonly thinkingLevel: Effort;
-  readonly prompt: string;
+  readonly prompt: UserTurnText;
   /** The JSON Schema of the value, which the model returns as the output tool's arguments. */
   readonly schema: CompletionSchema;
   /** When the prompt was sent, in epoch milliseconds, as Pi stamps every message. */

@@ -20,6 +20,7 @@ import { SessionSpec, StartPrompt, StartResume } from "../contract.ts";
 import { Harnesses } from "../registry.ts";
 import { admitSupervisor, supervisor, supervisorAgent } from "./role.ts";
 import { SupervisorSeat } from "./placement.ts";
+import { taskTurn } from "../user-turn.ts";
 
 export {
   refusingPlacement,
@@ -107,7 +108,7 @@ const nextTurnPolicy = (
       sessionId: spec.session.id,
       interruptedTools: tools.length,
     });
-    yield* send(message);
+    yield* send(taskTurn(message));
   }),
 });
 

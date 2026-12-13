@@ -29,6 +29,7 @@ import {
   type OnDelivery,
   SessionOperationError,
 } from "../../runtime.ts";
+import { restoredOperatorTurn } from "../adapter.ts";
 import type { ContinuationPolicy } from "../continuation.ts";
 import {
   advanceTurn,
@@ -42,6 +43,7 @@ import {
 } from "../receipts.ts";
 import type { SessionChannel } from "../session.ts";
 import { Answer, backgroundWait, type WaitState, type WaitTimer, waitEnded } from "./background.ts";
+import { operatorTurn, type UserTurnText } from "../user-turn.ts";
 
 /**
  * How the harness accepted an operator message or own input: `read` if it starts the next turn of
@@ -79,7 +81,7 @@ interface ConversationOptions<S> {
    * `read`, the harness reports the read later in a signal for `observe`.
    */
   readonly send: (
-    message: string,
+    message: UserTurnText,
     activity: "running" | "idle",
     id: OperatorMessageId,
   ) => Effect.Effect<MessageTaken, AgentSessionError>;
@@ -102,6 +104,7 @@ interface Recovery {
 
 /** An operator message that the harness hasn't read, and what to run when it is read or not. */
 interface QueuedMessage extends Unread {
+  readonly message: UserTurnText;
   readonly onDelivery: OnDelivery;
 }
 
@@ -164,7 +167,8 @@ const makeConversation = Effect.fn("SessionConversation.make")(function* <S>(
     recovery: Option.none(),
     inbox: {
       unread: restored.unread.map((message) => ({
-        ...message,
+        id: message.id,
+        message: restoredOperatorTurn(message),
         onDelivery: (delivered) => journal.delivered(message.id, delivered),
         queuedAfter: restoredAfter,
         delivery: submitted.includes(message.id) ? ("sent" as const) : ("unsent" as const),
@@ -329,8 +333,8 @@ const makeConversation = Effect.fn("SessionConversation.make")(function* <S>(
    * process restart clears the own inputs, unless `failed` is `forget`. The caller holds the mutex.
    */
   const sendOwn = <A extends MessageTaken | void, E>(
-    message: string,
-    send: (message: string) => Effect.Effect<A, E>,
+    message: UserTurnText,
+    send: (message: UserTurnText) => Effect.Effect<A, E>,
     failed: "keep" | "forget" = "keep",
   ) =>
     send(message).pipe(
@@ -547,6 +551,7 @@ const makeConversation = Effect.fn("SessionConversation.make")(function* <S>(
     onDelivery: OnDelivery,
   ) {
     const before = yield* Ref.get(state);
+    const text = operatorTurn(action);
     const stopped = Option.exists(before.answer, Answer.$is("Idle")) || before.paused;
     // No turn runs after an answer, even one that waits for background work, until operator input
     // during that wait asks for a turn.
@@ -570,7 +575,7 @@ const makeConversation = Effect.fn("SessionConversation.make")(function* <S>(
           : "The operator's input joins the turn that runs or starts",
         { sessionId: session.id, action: action._tag, activity, replayed: replayed.length },
       );
-      return yield* options.send(action.message, activity, action.id);
+      return yield* options.send(text, activity, action.id);
     });
     // Completion takes the same lock, so an accepted message sets the Hold before a running turn
     // can return; a rejected message changes no state.
@@ -614,7 +619,7 @@ const makeConversation = Effect.fn("SessionConversation.make")(function* <S>(
           ...inbox.unread,
           {
             id: action.id,
-            message: action.message,
+            message: text,
             onDelivery,
             queuedAfter,
             delivery: deliveryOf(taken),
@@ -764,8 +769,8 @@ const makeConversation = Effect.fn("SessionConversation.make")(function* <S>(
      * activates `message` if `send` returned `after-turn`.
      */
     sendOwn: <A extends MessageTaken | void, E>(
-      message: string,
-      send: (message: string) => Effect.Effect<A, E>,
+      message: UserTurnText,
+      send: (message: UserTurnText) => Effect.Effect<A, E>,
     ) => mutex.withPermits(1)(sendOwn(message, send)),
     /**
      * Sends a steer without an operator message ID as the session's own input, as `sendOwn` does.
@@ -773,13 +778,13 @@ const makeConversation = Effect.fn("SessionConversation.make")(function* <S>(
      * text is read at its record.
      */
     steer: <A extends MessageTaken | void, E>(
-      message: string,
-      send: (message: string) => Effect.Effect<A, E>,
+      message: UserTurnText,
+      send: (message: UserTurnText) => Effect.Effect<A, E>,
     ) => mutex.withPermits(1)(sendOwn(message, send, "forget")),
     recover: Effect.fn("SessionConversation.recover")(function* (
       tools: ReadonlyArray<InterruptedTool>,
       send: (
-        message: string,
+        message: UserTurnText,
         id?: OperatorMessageId,
       ) => Effect.Effect<MessageTaken, AgentSessionError>,
       empty: boolean = false,

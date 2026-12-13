@@ -16,7 +16,6 @@ import {
   SessionInterruptedError,
   type AgentSessionError,
   type InterruptedTool,
-  type QueuedOperatorMessage,
   type RestartState,
 } from "../runtime.ts";
 import {
@@ -30,6 +29,20 @@ import { startReference } from "./adapter.ts";
 import type { HarnessCatalog } from "./harness.ts";
 import { admitChild, childRestart, childRoute, childSpec } from "./launch.ts";
 import type { HarnessRuntime } from "./runtime.ts";
+import {
+  CONTINUATION_TURN,
+  joinTurns,
+  recoveredToolNote,
+  taskTurn,
+  type UserTurnText,
+} from "./user-turn.ts";
+
+export {
+  CONTINUATION_TURN as CONTINUATION_MESSAGE,
+  operatorTurn,
+  taskTurn,
+  type UserTurnText,
+} from "./user-turn.ts";
 
 export const checkContinuation = Effect.fn("HarnessContinuation.check")(function* (
   spec: SessionSpec,
@@ -77,10 +90,6 @@ export const environmentHome = (
     home: Option.orElse(configured(variable), () => defaultHome),
   };
 };
-
-/** The instruction used whenever interrupted work needs another turn. */
-export const CONTINUATION_MESSAGE =
-  "usine resumed this saved conversation after an interruption. Check the checkout and the results of any commands or tool calls you started before repeating work. Continue the task and return your final report. If the task is complete, return the final report again.";
 
 const CONTINUATION_WINDOW = 10 * 60 * 1_000;
 const MAX_CONTINUATIONS = 3;
@@ -133,10 +142,10 @@ export interface ContinuationPolicy {
   readonly recover: (
     state: ContinuationState,
     tools: ReadonlyArray<InterruptedTool>,
-    unread: ReadonlyArray<QueuedOperatorMessage>,
+    unread: ReadonlyArray<{ readonly id: OperatorMessageId; readonly message: UserTurnText }>,
     emit: (event: AgentSessionEvent) => Effect.Effect<void>,
     /** Sends an input: the operator message `id`, or the session's own input without one. */
-    send: (message: string, id?: OperatorMessageId) => Effect.Effect<void, AgentSessionError>,
+    send: (message: UserTurnText, id?: OperatorMessageId) => Effect.Effect<void, AgentSessionError>,
   ) => Effect.Effect<void, AgentSessionError>;
 }
 
@@ -151,6 +160,7 @@ export const continuationPolicy = Effect.fn("HarnessContinuation.make")(function
   restored: RestartState,
   hostTools?: HostToolSet,
 ) {
+  const firstTurn = taskTurn(task);
   const journal = yield* ChildSessionJournal;
   const session = spec.session;
   /** The times of the continuation turns within the window, in epoch milliseconds. */
@@ -177,19 +187,14 @@ export const continuationPolicy = Effect.fn("HarnessContinuation.make")(function
       ),
     recover: Effect.fn("HarnessContinuation.recover")(function* (state, tools, unread, emit, send) {
       yield* Effect.annotateCurrentSpan({ sessionId: session.id });
-      const recovered: string[] = [];
+      const recovered: UserTurnText[] = [];
       for (const tool of tools) {
         const recover = hostTools?.tools.find((entry) => entry.name === tool.tool)?.recover;
         const result =
           recover === undefined
             ? { text: "The session was interrupted before this call returned", isError: true }
             : yield* recover(tool.callId);
-        if (recover !== undefined)
-          recovered.push(
-            result.isError
-              ? `The ${tool.tool} call failed or was interrupted. Check whether it applied before retrying.`
-              : `The ${tool.tool} call was applied.`,
-          );
+        if (recover !== undefined) recovered.push(recoveredToolNote(tool, !result.isError));
         yield* emit(
           ToolFinished.make({
             session,
@@ -226,7 +231,7 @@ export const continuationPolicy = Effect.fn("HarnessContinuation.make")(function
         tools: tools.length,
         unread: unread.length,
       });
-      yield* send([state.empty === true ? task : CONTINUATION_MESSAGE, ...recovered].join("\n"));
+      yield* send(joinTurns([state.empty === true ? firstTurn : CONTINUATION_TURN, ...recovered]));
       if (state.paused) {
         yield* Effect.logInfo("Recovered paused child keeps unread guidance queued", {
           sessionId: session.id,

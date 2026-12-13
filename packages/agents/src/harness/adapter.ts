@@ -9,14 +9,21 @@ import {
   ParentSession,
   RoleSession,
 } from "@usine/core/agent/session";
+import { Steer } from "@usine/core/attempt/channel";
 import type { GatewayCredentialKind } from "@usine/core/worker";
 import { Match, Option } from "effect";
+import type { QueuedOperatorMessage } from "../runtime.ts";
 import type { CredentialRoute } from "./capability.ts";
 import type { Start } from "./contract.ts";
+import { operatorTurn, taskTurn, type UserTurnText } from "./user-turn.ts";
+
+/** The journal saves the hold separately, so a replay needs only the operator's guidance. */
+export const restoredOperatorTurn = (message: QueuedOperatorMessage): UserTurnText =>
+  operatorTurn(Steer.make(message));
 
 /** The first message of `start`, or `None` when it reopens a saved conversation. */
-export const startPrompt = (start: Start): Option.Option<string> =>
-  start._tag === "StartPrompt" ? Option.some(start.text) : Option.none();
+export const startPrompt = (start: Start): Option.Option<UserTurnText> =>
+  start._tag === "StartPrompt" ? Option.some(taskTurn(start.text)) : Option.none();
 
 /** The saved conversation that `start` reopens, or `None` for a new conversation. */
 export const startReference = (start: Start): Option.Option<HarnessSession> =>

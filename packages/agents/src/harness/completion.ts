@@ -19,6 +19,7 @@ import {
   type SessionSpec,
 } from "./contract.ts";
 import type { HarnessCatalog } from "./harness.ts";
+import { taskTurn, type UserTurnText } from "./user-turn.ts";
 
 /** The JSON Schema of a completion's value, as a harness receives it. */
 export const CompletionSchema = Schema.Record(Schema.String, Schema.Json);
@@ -150,7 +151,7 @@ export type HarnessCompletionError =
 /** One completion request, as a harness adapter runs it. */
 export interface CompletionRequest {
   readonly spec: SessionSpec;
-  readonly prompt: string;
+  readonly prompt: UserTurnText;
   /** The JSON Schema of the value, with closed objects. */
   readonly schema: CompletionSchema;
   /**
@@ -240,7 +241,7 @@ export const structuredCompletion =
       const schema = yield* completionJsonSchema(output);
       const outcome = yield* run({
         spec,
-        prompt,
+        prompt: taskTurn(prompt),
         schema,
         spent: (usage) => Ref.set(spent, Option.some(usage)),
       }).pipe(

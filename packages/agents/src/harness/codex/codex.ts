@@ -11,6 +11,7 @@ import {
   gatewayCredential,
   parentFields,
   resolvedSession,
+  restoredOperatorTurn,
   startPrompt,
   startReference,
 } from "../adapter.ts";
@@ -107,6 +108,7 @@ import {
   initializeCodex,
   verifyCodexAccount,
 } from "./account.ts";
+import type { UserTurnText } from "../user-turn.ts";
 
 export { CodexAppServer, codexAppServerLive, type CodexConnection } from "./app-server.ts";
 
@@ -115,8 +117,8 @@ export { CodexAppServer, codexAppServerLive, type CodexConnection } from "./app-
  * or the session's own input, such as its task, a continuation, or a steer without an ID.
  */
 type TurnInput =
-  | { readonly kind: "operator"; readonly message: string; readonly id: OperatorMessageId }
-  | { readonly kind: "own"; readonly message: string };
+  | { readonly kind: "operator"; readonly message: UserTurnText; readonly id: OperatorMessageId }
+  | { readonly kind: "own"; readonly message: UserTurnText };
 
 /** What a Codex child session tracks about its app-server and turns. */
 interface CodexState {
@@ -306,10 +308,10 @@ const makeCodexSessions = Effect.gen(function* () {
       interrupting: false,
       pending: [],
       submitted: Option.isSome(thread.activeTurn)
-        ? policy.restored.unread.map(({ id, message }): TurnInput => ({
+        ? policy.restored.unread.map((message): TurnInput => ({
             kind: "operator",
-            id,
-            message,
+            id: message.id,
+            message: restoredOperatorTurn(message),
           }))
         : [],
       retries: 0,
@@ -528,7 +530,7 @@ const makeCodexSessions = Effect.gen(function* () {
           ),
       });
 
-    const recoverInput = (message: string, id?: OperatorMessageId) =>
+    const recoverInput = (message: UserTurnText, id?: OperatorMessageId) =>
       steer(id === undefined ? { kind: "own", message } : { kind: "operator", message, id }).pipe(
         Effect.tap(() =>
           Effect.all([conversation.isPaused, runsTools]).pipe(
@@ -888,7 +890,7 @@ const makeCodexSessions = Effect.gen(function* () {
       events: Stream.fromQueue(channel.events),
       interrupt,
       result: Deferred.await(channel.result),
-      steer: (message: string) =>
+      steer: (message: UserTurnText) =>
         conversation
           .steer(message, (own) => steer({ kind: "own", message: own }))
           .pipe(Effect.asVoid),

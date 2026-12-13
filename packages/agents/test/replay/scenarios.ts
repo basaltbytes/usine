@@ -17,6 +17,7 @@ import { ChildProcessLost } from "../../src/child-host/process.ts";
 import { ConversationFactory } from "../../src/harness/conversation/conversation.ts";
 import { holdSend, endBackgroundWork } from "./waiting.ts";
 import type { SessionScenario } from "./transcript.ts";
+import { taskTurn } from "../../src/harness/user-turn.ts";
 
 export const waitScript = `const fs = require('node:fs');
 fs.writeFileSync('started', 'ready');
@@ -146,7 +147,7 @@ export const runScenario = (
       const releaseCommand = control.releaseCommand;
       if (usesTool) yield* until("ToolStarted");
       if (scenario === "transport-loss") yield* control.drop;
-      if (scenario === "steer") yield* running.steer(guidance);
+      if (scenario === "steer") yield* running.steer(taskTurn(guidance));
       if (scenario === "cancelled-input") {
         assert(duringSend !== undefined);
         yield* duringSend.intervene(running, guidance, scenario);

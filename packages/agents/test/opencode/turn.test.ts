@@ -13,6 +13,7 @@ import {
   SESSION,
   shell,
 } from "./scripted-bridge.ts";
+import { taskTurn } from "../../src/harness/user-turn.ts";
 
 const CHILD = "ses_child";
 
@@ -102,7 +103,9 @@ describe("OpenCode turn", () => {
     () =>
       Effect.gen(function* () {
         const { bridge, running } = yield* launched("OLD");
-        const steering = yield* Effect.forkScoped(running.steer("Reply STEERED instead."));
+        const steering = yield* Effect.forkScoped(
+          running.steer(taskTurn("Reply STEERED instead.")),
+        );
         const posted = yield* bridge.request;
         yield* bridge.reply(posted, 200, { data: { id: "msg_own" } });
         yield* Fiber.join(steering);
@@ -137,7 +140,9 @@ describe("OpenCode turn", () => {
           const { bridge, running, until } = yield* launched("OLD");
           yield* interrupted(bridge, running);
           // A steer without an operator message ID gets its inbox ID only from the post's answer.
-          const steering = yield* Effect.forkScoped(running.steer("Reply STEERED instead."));
+          const steering = yield* Effect.forkScoped(
+            running.steer(taskTurn("Reply STEERED instead.")),
+          );
           const posted = yield* bridge.request;
           const steerEnds = event(
             end === "delivered" ? "session.inbox.delivered" : "session.inbox.cancelled",
@@ -210,7 +215,7 @@ describe("OpenCode turn", () => {
   it.live("pauses an execution that starts while a re-run done check reads the jobs", () =>
     Effect.gen(function* () {
       const { bridge, running, until } = yield* launched("OLD");
-      const steering = yield* Effect.forkScoped(running.steer("Reply STEERED instead."));
+      const steering = yield* Effect.forkScoped(running.steer(taskTurn("Reply STEERED instead.")));
       const posted = yield* bridge.request;
       for (const line of firstExecutionEnds) yield* bridge.emit(line);
       yield* Effect.sleep("50 millis");
@@ -259,7 +264,7 @@ describe("OpenCode turn", () => {
   it.live("answers after a steer whose post was interrupted", () =>
     Effect.gen(function* () {
       const { bridge, running } = yield* launched("OLD");
-      const steering = yield* Effect.forkScoped(running.steer("Reply STEERED instead."));
+      const steering = yield* Effect.forkScoped(running.steer(taskTurn("Reply STEERED instead.")));
       yield* bridge.request;
       yield* Fiber.interrupt(steering);
       for (const line of firstExecutionEnds) yield* bridge.emit(line);

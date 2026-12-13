@@ -26,7 +26,13 @@ import {
   type RunningSession,
   SessionOperationError,
 } from "../../runtime.ts";
-import { parentFields, resolvedSession, startPrompt, startReference } from "../adapter.ts";
+import {
+  parentFields,
+  resolvedSession,
+  restoredOperatorTurn,
+  startPrompt,
+  startReference,
+} from "../adapter.ts";
 import { CompletionError, CompletionRefused, type SessionSpec, type Start } from "../contract.ts";
 import {
   checkContinuationHome,
@@ -83,6 +89,7 @@ import {
   trackInput,
 } from "./state.ts";
 import { type OpenCodeTools, serveOpenCodeTools } from "./tools.ts";
+import type { UserTurnText } from "../user-turn.ts";
 
 export { openCodeServerLive } from "./server.ts";
 
@@ -257,10 +264,10 @@ const makeOpenCodeSessions = Effect.gen(function* () {
      * `session.inbox.delivered`. The input counts as unread from before the post until then.
      */
     const post: (
-      message: string,
+      message: UserTurnText,
       messageId: Option.Option<OperatorMessageId>,
     ) => Effect.Effect<MessageTaken, AgentSessionError> = Effect.fn("OpenCodeRuntime.post")(
-      function* (message: string, messageId: Option.Option<OperatorMessageId>) {
+      function* (message: UserTurnText, messageId: Option.Option<OperatorMessageId>) {
         yield* Effect.annotateCurrentSpan({ sessionId });
         const openCodeId = Option.map(messageId, (operator) =>
           openCodeMessageId(sessionId, operator),
@@ -310,7 +317,7 @@ const makeOpenCodeSessions = Effect.gen(function* () {
 
     const inputs = yield* Semaphore.make(1);
     const steer = (
-      message: string,
+      message: UserTurnText,
       messageId?: OperatorMessageId,
     ): Effect.Effect<MessageTaken, AgentSessionError> =>
       inputs.withPermits(1)(post(message, Option.fromUndefinedOr(messageId)));
@@ -504,7 +511,7 @@ const makeOpenCodeSessions = Effect.gen(function* () {
 
     /** Resends unread input and reconciles delivery events lost before the session reopened. */
     const recoverInput = Effect.fn("OpenCodeRuntime.recoverInput")(function* (
-      message: string,
+      message: UserTurnText,
       messageId?: OperatorMessageId,
     ) {
       yield* Effect.annotateCurrentSpan({ sessionId, messageId });
@@ -596,7 +603,7 @@ const makeOpenCodeSessions = Effect.gen(function* () {
         sessionId,
         messageId: message.id,
       });
-      yield* steer(message.message, message.id);
+      yield* steer(restoredOperatorTurn(message), message.id);
     }
 
     const prompt = startPrompt(start);
@@ -617,7 +624,7 @@ const makeOpenCodeSessions = Effect.gen(function* () {
       events: Stream.fromQueue(channel.events),
       interrupt: stopExecution,
       result: Deferred.await(channel.result),
-      steer: (message: string) => steer(message).pipe(Effect.asVoid),
+      steer: (message: UserTurnText) => steer(message).pipe(Effect.asVoid),
       intervene: conversation.intervene,
     } satisfies RunningSession;
     return {

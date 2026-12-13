@@ -2,6 +2,7 @@
 // @effect-diagnostics newPromise:off
 // SDK hooks, transactions, and async iterators require Promise callbacks.
 // @effect-diagnostics asyncFunction:off
+import type { UserTurnText } from "../user-turn.ts";
 import {
   query as openClaudeQuery,
   type Options,
@@ -27,7 +28,7 @@ export interface ClaudeUserMessage {
     /** The conversation role required by the SDK for input. */
     readonly role: "user";
     /** The task or guidance text, passed unchanged to Claude Code. */
-    readonly content: string;
+    readonly content: UserTurnText;
   };
   /** Always `null`: this input is not a response to a tool call. */
   readonly parent_tool_use_id: null;
@@ -230,7 +231,7 @@ export class AsyncInput implements AsyncIterable<ClaudeUserMessage> {
   }
 }
 
-export const userMessage = (content: string, uuid?: string): ClaudeUserMessage => {
+export const userMessage = (content: UserTurnText, uuid?: string): ClaudeUserMessage => {
   const input: ClaudeUserMessage = {
     type: "user",
     message: { role: "user", content },

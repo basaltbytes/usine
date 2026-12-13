@@ -10,6 +10,7 @@ import {
 import type { ContinuationPolicy } from "./continuation.ts";
 import type { MessageTaken, sessionConversation } from "./conversation/conversation.ts";
 import type { SessionChannel } from "./session.ts";
+import type { UserTurnText } from "./user-turn.ts";
 
 /**
  * Whether `error` reports a lost harness process, on any host. The recovery reopens only a remote
@@ -53,7 +54,7 @@ export interface RecoveryOptions<A, R> {
   readonly history: (reopened: A) => Effect.Effect<boolean, AgentSessionError, R>;
   /** Sends an input for `conversation.recover`. */
   readonly send: (
-    message: string,
+    message: UserTurnText,
     id?: OperatorMessageId,
   ) => Effect.Effect<MessageTaken, AgentSessionError>;
   /** Fails the session. */

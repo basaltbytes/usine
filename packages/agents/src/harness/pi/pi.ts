@@ -48,6 +48,7 @@ import { piMessageUsage } from "../usage.ts";
 import { CompletionReply, type CompletionRequest, structuredCompletion } from "../completion.ts";
 import { piPauseGate, piTurns } from "./turns.ts";
 import { requiredPiPool, splitPiModel } from "./authentication.ts";
+import type { UserTurnText } from "../user-turn.ts";
 
 export {
   PiSdk,
@@ -209,7 +210,7 @@ const makePiSessions = Effect.gen(function* () {
     function* (
       spec: SessionSpec,
       storage: PiSessionStorage,
-      prompt: Option.Option<string>,
+      prompt: Option.Option<UserTurnText>,
       policy: ContinuationPolicy,
       hostTools: HostToolSet,
     ) {
