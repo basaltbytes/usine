@@ -6,7 +6,7 @@ import { commands, page } from "vitest/browser";
 import { ProjectId } from "@usine/core/project";
 import { fileLoader } from "~/features/tasks/lib/file-loader";
 import { taskRepository } from "~/lib/tasks/fixture";
-import { hostileWalkthroughPayload } from "~/lib/tasks/walkthrough-fixture";
+import { hostileWalkthroughPayload } from "~/features/tasks/lib/walkthrough-fixture";
 import { WalkthroughViewer } from "./viewer";
 import "~/index.css";
 
