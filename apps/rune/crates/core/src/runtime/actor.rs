@@ -30,6 +30,9 @@ use crate::runtime::fetch::{
 use crate::runtime::invalidation::{RefreshPlan, plan_invalidation};
 use crate::runtime::mutations::run_action_label;
 use crate::runtime::refresh::{RefreshCoordinator, RefreshSlot, SlotOptions};
+use crate::runtime::updates::UpdaterHandle;
+#[cfg(test)]
+use crate::runtime::updates::UpdaterTestOverride;
 use crate::server::{CrashWindow, ManagedServer};
 use crate::version_gate::VersionGateState;
 use crate::walkthrough::WalkthroughReviewState;
@@ -202,8 +205,12 @@ pub(super) struct RuntimeActor {
     pub(super) in_flight_avatars: HashSet<String>,
     pub(super) config_save_in_flight: usize,
     pub(super) deferred_commands: VecDeque<AppCommand>,
+    pub(super) headless: bool,
+    pub(super) updater: Option<UpdaterHandle>,
     #[cfg(test)]
     pub(super) preconnected_local: Option<(String, String)>,
+    #[cfg(test)]
+    pub(super) updater_override: Option<UpdaterTestOverride>,
 }
 
 pub(crate) async fn run_actor(
@@ -290,8 +297,12 @@ pub(crate) async fn run_actor(
         in_flight_avatars: HashSet::new(),
         config_save_in_flight: 0,
         deferred_commands: VecDeque::new(),
+        headless: config.headless,
+        updater: None,
         #[cfg(test)]
         preconnected_local: config.preconnected_local,
+        #[cfg(test)]
+        updater_override: config.updater_override,
     };
 
     actor.emit_snapshot();
@@ -299,6 +310,7 @@ pub(crate) async fn run_actor(
     actor.sink.emit(BackendEvent::PreferencesLoaded {
         folded_lanes: actor.persisted.folded_lanes.clone(),
     });
+    actor.start_updater();
 
     if !actor.boot_loop(0, &mut cmd_rx).await {
         actor.shutdown().await;
@@ -1314,6 +1326,14 @@ impl RuntimeActor {
             AppCommand::CancelSetupManifest => {
                 self.cancel_setup_manifest();
             }
+            cmd @ (AppCommand::CheckForUpdates
+            | AppCommand::DownloadUpdate
+            | AppCommand::RestartToUpdate
+            | AppCommand::RequestUpdateChannelSwitch(_)
+            | AppCommand::CancelUpdateChannelSwitch
+            | AppCommand::ConfirmUpdateChannelSwitch) => {
+                self.handle_updater_command(cmd);
+            }
             AppCommand::SignOut { revoke_remote } => {
                 if let Some(ctx) = self.fetch_ctx() {
                     tokio::spawn(async move {
@@ -1795,6 +1815,9 @@ impl RuntimeActor {
             }
             InternalEvent::OwnerAvatarDone { owner_key } => {
                 self.in_flight_avatars.remove(&owner_key);
+            }
+            InternalEvent::UpdateChannelPersisted(channel) => {
+                self.persisted.update_channel = Some(channel);
             }
             InternalEvent::SignedOutComplete {
                 generation,
@@ -2647,7 +2670,10 @@ mod tests {
             in_flight_avatars: HashSet::new(),
             config_save_in_flight: 0,
             deferred_commands: VecDeque::new(),
+            headless: true,
+            updater: None,
             preconnected_local: None,
+            updater_override: None,
         };
 
         // Initial reset frame is consumed without arming a refresh.
@@ -2854,7 +2880,10 @@ mod tests {
             in_flight_avatars: HashSet::new(),
             config_save_in_flight: 0,
             deferred_commands: VecDeque::new(),
+            headless: true,
+            updater: None,
             preconnected_local: None,
+            updater_override: None,
         };
         let (_cmd_tx, mut cmd_rx) = mpsc::unbounded_channel();
         let gen0 = actor.current_gen();
@@ -3059,7 +3088,10 @@ mod tests {
             in_flight_avatars: HashSet::new(),
             config_save_in_flight: 0,
             deferred_commands: VecDeque::new(),
+            headless: true,
+            updater: None,
             preconnected_local: None,
+            updater_override: None,
         };
         let (_cmd_tx, mut cmd_rx) = mpsc::unbounded_channel();
         let gen0 = actor.current_gen();
@@ -3326,7 +3358,10 @@ mod tests {
             in_flight_avatars: HashSet::new(),
             config_save_in_flight: 2,
             deferred_commands: VecDeque::new(),
+            headless: true,
+            updater: None,
             preconnected_local: None,
+            updater_override: None,
         };
         let (_cmd_tx, mut cmd_rx) = mpsc::unbounded_channel();
 

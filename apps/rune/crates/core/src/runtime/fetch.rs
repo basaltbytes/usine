@@ -24,6 +24,7 @@ use crate::runtime::browser_auth::{
     BrowserAuthExchangedEvent, BrowserAuthPreparedEvent, RedactedUrl,
 };
 use crate::runtime::refresh::RefreshSlot;
+use crate::version_gate::UpdateChannel;
 
 /// Internal notifications sent from async fetch/SSE/timer tasks back to the runtime actor.
 #[derive(Debug)]
@@ -90,6 +91,7 @@ pub(crate) enum InternalEvent {
     OwnerAvatarDone {
         owner_key: String,
     },
+    UpdateChannelPersisted(UpdateChannel),
     SignedOutComplete {
         generation: u64,
         error: Option<String>,

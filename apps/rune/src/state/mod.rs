@@ -39,7 +39,10 @@ use usine_rune_core::commands::{
 use usine_rune_core::config::SavedConnection;
 use usine_rune_core::keychain::KeychainStatus;
 use usine_rune_core::references::ReferenceCatalog;
-use usine_rune_core::version_gate::VersionGateState;
+use usine_rune_core::updater::{InstallSource, UpdaterSnapshot, UpdaterStatus};
+use usine_rune_core::version_gate::{
+    BUILD_CHANNEL, CLIENT_VERSION, VersionGateState, default_update_channel,
+};
 
 use crate::theme::UsineTheme;
 use crate::ui::live_clock::LiveClockStore;
@@ -107,6 +110,8 @@ pub struct AppState {
     pub setup_manifest: SetupManifestState,
     pub setup_identity_refusal: Option<Vec<SetupIdentityRefusedRepo>>,
     pub connections_modal_open: bool,
+    pub updater: UpdaterSnapshot,
+    pub updates_modal_open: bool,
     pub renaming_connection_id: Option<String>,
     pub rename_connection_input: TextEdit,
     pub add_remote_origin: TextEdit,
@@ -226,6 +231,16 @@ impl AppState {
             setup_manifest: SetupManifestState::Idle,
             setup_identity_refusal: None,
             connections_modal_open: false,
+            updater: UpdaterSnapshot {
+                current_version: CLIENT_VERSION.to_owned(),
+                build_channel: BUILD_CHANNEL.to_owned(),
+                active_channel: default_update_channel(),
+                install_source: InstallSource::SourceCheckout,
+                status: UpdaterStatus::Idle,
+                last_checked_at: None,
+                pending_channel_switch: None,
+            },
+            updates_modal_open: false,
             renaming_connection_id: None,
             rename_connection_input: TextEdit::default(),
             add_remote_origin: TextEdit::default(),
