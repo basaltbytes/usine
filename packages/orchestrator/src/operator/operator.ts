@@ -74,7 +74,7 @@ import { Event, DedupKey, EventId } from "@usine/core/event";
 import { CycleBudgetAskId } from "@usine/core/cycle-budget";
 import { BoardMoveRecord, BoardMoves } from "@usine/engine/board-moves";
 import { CycleBudgets, CycleBudgetResetRejectedError } from "@usine/engine/cycle-budget";
-import { LoopName, type OutcomeName } from "@usine/core/loop";
+import { DEFAULT_ITEM_MODE, LoopName, type OutcomeName } from "@usine/core/loop";
 import { RunId } from "@usine/core/run";
 import { ApprovalSource } from "@usine/core/run/approval";
 import type { WorkerName } from "@usine/core/worker";
@@ -883,6 +883,7 @@ const makeOperator = Effect.gen(function* () {
             current.event.payload,
           )),
           cycleLimit: cycleLimitOf(loop, stream),
+          itemMode: loop.item ?? DEFAULT_ITEM_MODE,
           permissions: loop.permissions,
           ciPolicy: loop.ci,
           check: loop.check,

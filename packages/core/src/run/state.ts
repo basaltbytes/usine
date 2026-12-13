@@ -19,7 +19,7 @@ export class OperatorCanceled extends Schema.TaggedClass<
   ),
 }) {}
 
-/** Cancellation because a newer Event for the same Item arrived before any Attempt started. */
+/** Cancellation because a newer Event for the same Loop and Item arrived before any Attempt started. */
 export class Superseded extends Schema.TaggedClass<
   Superseded,
   Brand.Brand<"@usine/core/run/state/Superseded">

@@ -17,7 +17,13 @@ import { CycleGeneration, type CycleLimit } from "@usine/core/cycle-budget";
 import type { PluginName } from "@usine/core/plugin";
 import { ItemKey } from "@usine/core/item";
 import type { GitHubLabelName } from "@usine/core/label";
-import { LoopName, type LoopOutcomes, OutcomeName, outcomeMarker } from "@usine/core/loop";
+import {
+  DEFAULT_ITEM_MODE,
+  LoopName,
+  type LoopOutcomes,
+  OutcomeName,
+  outcomeMarker,
+} from "@usine/core/loop";
 import {
   canonicalRepositoryName,
   type RepositoryName,
@@ -240,6 +246,7 @@ export const loopSettings = Effect.fn("TriggerRouting.loopSettings")(function* (
   const decision = yield* approvalFor(expressions, approvalNotes, loop, repository, payload);
   return {
     ...decision,
+    itemMode: loop.item ?? DEFAULT_ITEM_MODE,
     permissions: loop.permissions,
     ciPolicy: loop.ci,
     check: loop.check,

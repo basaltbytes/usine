@@ -37,6 +37,7 @@ export const eventRouteSelection = {
   approval: triggerEvents.approval,
   approvalReason: triggerEvents.approvalReason,
   lane: triggerEvents.lane,
+  itemMode: triggerEvents.itemMode,
   permissions: triggerEvents.permissions,
   check: triggerEvents.checkName,
   ciPolicy: triggerEvents.ciPolicyJson,
@@ -65,6 +66,7 @@ const loopSettingColumns = Effect.fnUntraced(function* (submission: Submission) 
   return {
     approval: submission.approval,
     approvalReason: Option.getOrNull(submission.approvalReason),
+    itemMode: submission.itemMode,
     permissions: submission.permissions,
     checkName: Option.getOrNull(submission.check),
     ciPolicyJson,

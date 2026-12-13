@@ -6,7 +6,7 @@ import { Agent } from "@usine/core/agent";
 import { Attempt, AttemptId, AttemptTask } from "@usine/core/attempt";
 import { Event, EventId } from "@usine/core/event";
 import { ItemKey } from "@usine/core/item";
-import { LoopName, LoopPermissions } from "@usine/core/loop";
+import { ItemMode, DEFAULT_ITEM_MODE, LoopName, LoopPermissions } from "@usine/core/loop";
 import { RepositoryName, RepositoryRevision } from "@usine/core/repository";
 import { Run, RunId } from "@usine/core/run";
 import { RunState } from "@usine/core/run/state";
@@ -70,6 +70,10 @@ export class RunSnapshot extends Schema.Class<
   task: AttemptTask,
   /** The effective agent definition, including the latest edit-and-retry amendment. */
   agent: Agent,
+  /** Branch access saved with the event. Streams without an item have no mode. */
+  itemMode: Schema.Option(ItemMode).pipe(
+    Schema.withConstructorDefault(Effect.succeedSome(DEFAULT_ITEM_MODE)),
+  ),
   /** The repository access of the Run's Attempts, from the Loop at match time. */
   permissions: LoopPermissions,
   /** The loop CI policy saved when the event matched. */

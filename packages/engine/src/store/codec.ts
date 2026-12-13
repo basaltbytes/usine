@@ -17,7 +17,7 @@ import { AttemptOutcome } from "@usine/core/attempt/outcome";
 import { AttemptSalvage } from "@usine/core/attempt/salvage";
 import { AttemptStart, OperatorRetryStart, StartedAfterRestart } from "@usine/core/attempt/start";
 import { Event, DedupKey, EventId } from "@usine/core/event";
-import { ApprovalRequirement, LoopName, LoopPermissions } from "@usine/core/loop";
+import { ApprovalRequirement, ItemMode, LoopName, LoopPermissions } from "@usine/core/loop";
 import { ItemKey } from "@usine/core/item";
 import { CommitSha, RepositoryName, RepositoryRevision } from "@usine/core/repository";
 import { OperatorActor } from "@usine/core/operator";
@@ -46,6 +46,7 @@ export const EventRouteRow = Schema.Struct({
   approval: ApprovalRequirement,
   approvalReason: Schema.NullOr(Schema.NonEmptyString),
   lane: Schema.NullOr(Schema.NonEmptyString),
+  itemMode: ItemMode,
   permissions: LoopPermissions,
   check: Schema.NullOr(CheckRunName),
   ciPolicy: Schema.NullOr(CiPolicy),
@@ -230,6 +231,7 @@ export const submissionFromRow = (row: EventRouteRow): Submission =>
     approval: row.approval,
     approvalReason: Option.fromNullishOr(row.approvalReason),
     lane: Option.fromNullishOr(row.lane),
+    itemMode: row.itemMode,
     permissions: row.permissions,
     check: Option.fromNullishOr(row.check),
     ciPolicy: Option.fromNullishOr(row.ciPolicy),

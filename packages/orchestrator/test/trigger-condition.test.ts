@@ -357,6 +357,26 @@ describe("TriggerCondition", () => {
       }),
   );
 
+  it.effect("refreshes item access without rendering the queued task again", () =>
+    Effect.gen(function* () {
+      const fixtureInstance = yield* instance;
+      const edited = LoadedInstance.make({
+        ...fixtureInstance,
+        loops: [LoopFile.make({ ...issueLoop, item: "exclusive" })],
+      });
+      const queued = Submission.make({
+        ...submissionFor(issueLoop.name, '["github","basaltbytes/usine",28]'),
+        itemMode: "shared",
+      });
+      const condition = yield* TriggerCondition.pipe(
+        Effect.provide(layerWith(openIssueGitHub, fixedInstanceLayer(edited))),
+      );
+      const recheck = yield* condition.recheck(queued);
+      assert(recheck._tag === "Matches");
+      assert.deepStrictEqual(recheck.settings, { ...savedSettings(queued), itemMode: "exclusive" });
+    }),
+  );
+
   it.effect("opens a queued trigger match with its saved settings after the Loop changes", () =>
     Effect.gen(function* () {
       const fixtureInstance = yield* instance;

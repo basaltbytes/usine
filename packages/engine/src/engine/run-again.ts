@@ -29,6 +29,7 @@ export class RunAgainRequest extends Schema.Class<
   cycleLimit: Schema.Option(CycleLimit),
   /** The current loop repository access granted to the new run's attempts. */
   permissions: LoopPermissions,
+  itemMode: Submission.fields.itemMode,
   ciPolicy: Submission.fields.ciPolicy,
   check: Submission.fields.check,
   /** The task, agent, and parent model to save as the new run's effective context. */
@@ -76,6 +77,7 @@ export const runAgainSubmission = (
     approvalReason: request.approvalReason,
     lane: ran.lane,
     permissions: request.permissions,
+    itemMode: request.itemMode,
     ciPolicy: request.ciPolicy,
     check: request.check,
     cycleLimit: request.cycleLimit,

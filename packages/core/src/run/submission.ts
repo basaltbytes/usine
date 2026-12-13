@@ -18,12 +18,12 @@ export class Claimed extends Schema.TaggedClass<
   runId: RunId,
 }) {}
 
-/** A result for an Event that waits until a running Attempt on the same Item finishes. */
+/** A result for an Event that waits behind an open Run or an earlier exclusive Loop on the Item. */
 export class Queued extends Schema.TaggedClass<
   Queued,
   Brand.Brand<"@usine/core/run/submission/Queued">
 >("@usine/engine/Queued")("Queued", {
-  /** The recorded event waiting behind an active attempt on this loop and item. */
+  /** The recorded event waiting to open a run. */
   eventId: EventId,
 }) {}
 

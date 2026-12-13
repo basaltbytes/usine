@@ -5,6 +5,7 @@ import type { LoadedInstance } from "@usine/config/instance";
 import type { LoopFile } from "@usine/config/loop";
 import { matchesLoop } from "@usine/config/project";
 import { StreamCatalog } from "@usine/config/stream";
+import { DEFAULT_ITEM_MODE } from "@usine/core/loop";
 import { sameAgent } from "@usine/core/agent";
 import { canonicalRepositoryName } from "@usine/core/repository";
 import type { Submission } from "@usine/engine/engine";
@@ -78,7 +79,7 @@ export const triggerConditionLayer: Layer.Layer<
       loop: LoopFile,
       submission: Submission,
     ) {
-      const saved = savedSettings(submission);
+      const saved = { ...savedSettings(submission), itemMode: loop.item ?? DEFAULT_ITEM_MODE };
       const resolved = yield* Effect.result(resolveTriggerLoop(instance, loop));
       if (Result.isFailure(resolved)) {
         yield* Effect.logWarning(

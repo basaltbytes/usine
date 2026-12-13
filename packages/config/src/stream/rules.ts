@@ -101,13 +101,18 @@ const triggerProblems = (trigger: Trigger, descriptor: StreamDescriptor) => {
  * and no pull request change in `on_green` on a pull request stream.
  */
 const loopKeyProblems = (
-  loop: Pick<LoopFile, "ci" | "check" | "labels" | "repository" | "outcomes">,
+  loop: Pick<LoopFile, "item" | "ci" | "check" | "labels" | "repository" | "outcomes">,
   descriptor: StreamDescriptor,
   keys: LoopKeyNames,
 ): ReadonlyArray<Problem> => {
   const problems: Array<Problem> = [];
   const label = descriptor.label;
   const lists = (key: "labels" | "ci" | "check") => descriptor.loopKeys.includes(key);
+  if (descriptor.subject === "none" && loop.item !== undefined)
+    problems.push({
+      path: ["item"],
+      message: `Expected no \`item\` on ${withArticle(label)} loop, whose events have no item`,
+    });
   if (descriptor.repository === "none" && Option.isNone(loop.repository))
     problems.push({
       path: ["repository"],

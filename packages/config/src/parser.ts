@@ -15,7 +15,12 @@ import { boardRepositories, loopProject, repositoryProject } from "./project/ope
 import type { Project } from "./project/project.ts";
 import { StepName } from "@usine/core/step";
 import { CiPolicy } from "@usine/core/ci";
-import { ApprovalRequirement, LoopGreenLabels, LoopName } from "@usine/core/loop";
+import {
+  DEFAULT_ITEM_MODE,
+  ApprovalRequirement,
+  LoopGreenLabels,
+  LoopName,
+} from "@usine/core/loop";
 import {
   ExpressionEngine,
   type ExpressionCheckError,
@@ -146,6 +151,7 @@ class LoopFrontmatter extends Schema.Class<
     approval: LoopApproval.pipe(Schema.withDecodingDefaultKey(Effect.succeed("none"))),
     step: StepName.pipe(Schema.withDecodingDefaultKey(Effect.succeed("run"))),
     agent: AgentName,
+    item: LoopFile.fields.item,
     maxCycles: LoopFile.fields.maxCycles,
     permissions: LoopFile.fields.permissions,
     ci: Schema.OptionFromOptionalKey(
@@ -625,7 +631,12 @@ const checkStream = (
   streamRules(loop, descriptor, keys).pipe(
     Result.mapBoth({
       onFailure: (problems) => problemsError(file, problems),
-      onSuccess: (trigger) => LoopFile.make({ ...loop, trigger }),
+      onSuccess: (trigger) =>
+        LoopFile.make({
+          ...loop,
+          trigger,
+          ...(descriptor.subject === "item" ? { item: loop.item ?? DEFAULT_ITEM_MODE } : {}),
+        }),
     }),
   );
 
