@@ -1,3 +1,4 @@
+// @module-tag timing
 import { apiKeys } from "../../src/harness/pool.ts";
 import { claudePlan } from "../../src/harness/claude/descriptor.ts";
 import { chatgptPlan } from "../../src/harness/codex/descriptor.ts";

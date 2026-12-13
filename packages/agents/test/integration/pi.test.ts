@@ -1,3 +1,4 @@
+// @module-tag timing
 import { recordContracts } from "../replay/record.ts";
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { describe, it } from "@effect/vitest";

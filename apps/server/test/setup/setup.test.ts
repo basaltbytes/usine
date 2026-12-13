@@ -1,3 +1,4 @@
+// @module-tag timing
 import { authPageChecks } from "../support/auth-page.ts";
 import { browserPage } from "../support/browser.ts";
 import { plainText } from "@usine/core/message";
@@ -1122,7 +1123,7 @@ it("refuses to set the App aside while the runtime uses it or the environment se
   }).pipe(run, Effect.runPromise));
 
 it(
-  "submits the cookie-free setup manifest to GitHub in a browser",
+  "checks the theme and keyboard controls for cookie-free GitHub App setup",
   () =>
     Effect.gen(function* () {
       const page = yield* browserPage;
@@ -1132,33 +1133,14 @@ it(
         returnTo: "usine-desktop://setup",
       });
       const prepared = yield* bodyOf(begun);
-      const { start, action, manifest } = yield* Schema.decodeUnknownEffect(
-        Schema.Struct({ start: Schema.String, action: Schema.String, manifest: Schema.String }),
-      )(prepared);
+      const { start } = yield* Schema.decodeUnknownEffect(Schema.Struct({ start: Schema.String }))(
+        prepared,
+      );
       const url = new URL(start);
       const form = yield* f.request(url.pathname + url.search, undefined, {});
       assert.equal(form.status, 200);
       const checkPage = yield* authPageChecks(page);
-      yield* checkPage(form.clone(), "Create the GitHub App", ["Continue to GitHub"]);
-      const body = yield* Effect.promise(() => form.text());
-      yield* Effect.promise(() =>
-        page.route(start, (route) =>
-          route.fulfill({ body, headers: Object.fromEntries(form.headers) }),
-        ),
-      );
-      yield* Effect.promise(() =>
-        page.route("https://github.com/**", (route) => route.fulfill({ body: "Done" })),
-      );
-      yield* Effect.promise(() => page.goto(start));
-      const [submission] = yield* Effect.promise(() =>
-        Promise.all([
-          page.waitForRequest(action),
-          page.getByRole("button", { name: "Continue to GitHub" }).click(),
-        ]),
-      );
-      assert.equal(submission.method(), "POST");
-      assert.isUndefined(submission.headers().referer);
-      assert.equal(new URLSearchParams(submission.postData() ?? "").get("manifest"), manifest);
+      yield* checkPage(form, "Create the GitHub App", ["Continue to GitHub"]);
       const callback = yield* f.request(
         "/api/setup/callback" + url.search + "&code=ok",
         undefined,

@@ -1,5 +1,12 @@
 import { definePlugin, PluginName, StreamName } from "@usine/plugin";
-import { PluginSecrets, PluginSettings, SecretId } from "@usine/plugin/host";
+import { FactoryEventListener, FactoryEventSequence } from "@usine/plugin/factory-events";
+import {
+  CursorKey,
+  PluginCursors,
+  PluginSecrets,
+  PluginSettings,
+  SecretId,
+} from "@usine/plugin/host";
 import { type MessageDeclaration, MessageCode, MessageTemplate } from "@usine/plugin/message";
 import { type OperationCall, OperationName, Operations } from "@usine/plugin/operation";
 import { type PluginPreflight, preflight } from "@usine/plugin/preflight";
@@ -302,6 +309,25 @@ const echoWebhook: WebhookDeclaration = {
   maxBody: 64 * 1024,
 };
 
+const listener = Layer.effect(
+  FactoryEventListener,
+  Effect.gen(function* () {
+    const cursors = yield* PluginCursors;
+    const key = CursorKey.make("closed-runs");
+    const counter = Schema.Struct({ sequence: FactoryEventSequence, count: Schema.Int });
+    return {
+      handle: Effect.fn("Echo.countClosedRuns")(function* (event) {
+        if (event._tag !== "RunClosed") return;
+        const previous = yield* cursors.read(key, counter);
+        if (Option.exists(previous, (value) => value.sequence >= event.sequence)) return;
+        const count = (Option.getOrUndefined(previous)?.count ?? 0) + 1;
+        yield* cursors.write(key, counter, { sequence: event.sequence, count });
+        yield* Effect.logInfo("Counted a closed run", { count, sequence: event.sequence });
+      }),
+    };
+  }),
+);
+
 /** The `echo` plugin. */
 export const echoPlugin = definePlugin({
   name: echo,
@@ -316,7 +342,7 @@ export const echoPlugin = definePlugin({
   egress: [],
   uses: [],
   streams: [pingStream],
-  factoryEvents: [],
+  factoryEvents: ["run.closed"],
   messages,
   webhook: Option.some(echoWebhook),
   operations: [
@@ -330,7 +356,9 @@ export const echoPlugin = definePlugin({
     },
   ],
   checkSettings: Option.none(),
-  layer: Layer.mergeAll(echoSource, echoOperations, echoPreflight).pipe(Layer.provide(Pings.layer)),
+  layer: Layer.mergeAll(echoSource, echoOperations, echoPreflight, listener).pipe(
+    Layer.provide(Pings.layer),
+  ),
 });
 
 export default echoPlugin;

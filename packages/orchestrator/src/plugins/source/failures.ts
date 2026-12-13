@@ -14,16 +14,22 @@ export interface PluginSourceFailure {
  * about it, such as a loop that couldn't evaluate one of its items or a source that stopped.
  */
 interface PluginFailureLists {
+  readonly preflight: ReadonlyArray<SourceFailure>;
   readonly reported: ReadonlyArray<SourceFailure>;
   readonly core: ReadonlyArray<SourceFailure>;
 }
 
-const noFailures: PluginFailureLists = { reported: [], core: [] };
+const noFailures: PluginFailureLists = { reported: [], core: [], preflight: [] };
 
 type FailuresByPlugin = ReadonlyMap<PluginName, PluginFailureLists>;
 
-const listed = ({ reported, core }: PluginFailureLists): ReadonlyArray<SourceFailure> => [
-  ...reported,
+const listed = ({
+  reported,
+  core,
+  preflight,
+}: PluginFailureLists): ReadonlyArray<SourceFailure> => [
+  ...reported.filter(({ key }) => !preflight.some((finding) => finding.key === key)),
+  ...preflight,
   ...core,
 ];
 
@@ -69,10 +75,11 @@ const changesBetween = (
 export class SourceFailures extends Context.Service<
   SourceFailures,
   {
-    /**
-     * Replaces the failures that `plugin` reported with `failures`; the failures the core reported
-     * about it stay.
-     */
+    readonly preflight: (
+      plugin: PluginName,
+      failures: ReadonlyArray<SourceFailure>,
+    ) => Effect.Effect<void>;
+    /** Replaces source reports and any initial failures from the preflight. */
     readonly replace: (
       plugin: PluginName,
       failures: ReadonlyArray<SourceFailure>,
@@ -109,15 +116,23 @@ export class SourceFailures extends Context.Service<
             const previous = listed(lists);
             const next = listed(updated);
             const changes = changesBetween(previous, next);
-            if (changes.length === 0) return [[], byPlugin] as const;
-            yield* Effect.logDebug("Source failures changed", {
-              plugin,
-              previous: previous.length,
-              current: next.length,
-            });
+            if (changes.length > 0)
+              yield* Effect.logDebug("Source failures changed", {
+                plugin,
+                previous: previous.length,
+                current: next.length,
+              });
             return [changes, new Map(byPlugin).set(plugin, updated)] as const;
           }),
         ).pipe(Effect.flatMap(bus.publish));
+
+      const preflight = Effect.fn("SourceFailures.preflight")(function* (
+        plugin: PluginName,
+        findings: ReadonlyArray<SourceFailure>,
+      ) {
+        yield* Effect.annotateCurrentSpan({ plugin, findings: findings.length });
+        yield* update(plugin, (lists) => ({ ...lists, preflight: findings }));
+      });
 
       const replace = Effect.fn("SourceFailures.replace")(function* (
         plugin: PluginName,
@@ -125,7 +140,11 @@ export class SourceFailures extends Context.Service<
       ) {
         yield* Effect.annotateCurrentSpan({ plugin, failures: failures.length });
         const byKey = new Map(failures.map((failure) => [failure.key, failure]));
-        yield* update(plugin, (lists) => ({ ...lists, reported: [...byKey.values()] }));
+        yield* update(plugin, (lists) => ({
+          ...lists,
+          preflight: [],
+          reported: [...byKey.values()],
+        }));
         yield* Ref.update(replaced, (plugins) =>
           plugins.has(plugin) ? plugins : new Set([...plugins, plugin]),
         );
@@ -136,11 +155,11 @@ export class SourceFailures extends Context.Service<
         failure: SourceFailure,
       ) {
         yield* Effect.annotateCurrentSpan({ plugin, key: failure.key });
-        yield* update(plugin, ({ reported, core }) => ({
-          reported,
-          core: core.some(({ key }) => key === failure.key)
-            ? core.map((current) => (current.key === failure.key ? failure : current))
-            : [...core, failure],
+        yield* update(plugin, (lists) => ({
+          ...lists,
+          core: lists.core.some(({ key }) => key === failure.key)
+            ? lists.core.map((current) => (current.key === failure.key ? failure : current))
+            : [...lists.core, failure],
         }));
       });
 
@@ -151,9 +170,9 @@ export class SourceFailures extends Context.Service<
         yield* Effect.annotateCurrentSpan({ plugin, keys: keys.length });
         if (keys.length === 0) return;
         const cleared = new Set(keys);
-        yield* update(plugin, ({ reported, core }) => ({
-          reported,
-          core: core.filter(({ key }) => !cleared.has(key)),
+        yield* update(plugin, (lists) => ({
+          ...lists,
+          core: lists.core.filter(({ key }) => !cleared.has(key)),
         }));
       });
 
@@ -165,7 +184,7 @@ export class SourceFailures extends Context.Service<
         ),
       );
 
-      return { replace, report, clear, current, reported: Ref.get(replaced) };
+      return { preflight, replace, report, clear, current, reported: Ref.get(replaced) };
     }),
   );
 }

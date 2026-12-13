@@ -1,3 +1,4 @@
+// @module-tag timing
 import { Code, ConnectError, createRouterTransport } from "@connectrpc/connect";
 import { assert, it } from "@effect/vitest";
 import { BoxdEndpoint, BoxdRegion } from "@usine/core/worker";

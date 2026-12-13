@@ -1,3 +1,4 @@
+// @module-tag timing
 import { attemptRecordsContract } from "./attempt-records.ts";
 import { attentionContract } from "./attention.ts";
 import { boardMovesContract } from "./board-moves.ts";

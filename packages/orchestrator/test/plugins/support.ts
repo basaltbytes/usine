@@ -39,7 +39,8 @@ import type { HostServiceEntry } from "../../src/plugins/host/services.ts";
 import { HostServices } from "../../src/plugins/host/services.ts";
 import { PluginSettingsSource } from "../../src/plugins/host/host.ts";
 import type { AnyPlugin } from "../../src/plugins/registry.ts";
-import { bundledRegistry } from "../support/registry.ts";
+import { emptyOutbox } from "../support/sources.ts";
+import { bundledRegistry, loadedBundled } from "../support/registry.ts";
 import { PluginOperations } from "../../src/plugins/operations/operations.ts";
 import { PluginSettingsChecks } from "../../src/plugins/settings-check/settings-check.ts";
 import { PluginSupervisor, TriggerSources } from "../../src/plugins/supervisor.ts";
@@ -247,6 +248,8 @@ export const supervisedRuntime = (
     Layer.provide(
       Layer.mergeAll(
         settings,
+        emptyOutbox,
+        loadedBundled(plugins),
         Layer.succeed(CursorStore)(memoryCursorStore().store),
         http,
         fixedInstanceLayer(instance),

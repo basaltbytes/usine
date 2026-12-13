@@ -15,6 +15,10 @@
   "type": "module",
   "sideEffects": false,
   "exports": {
+    "./factory-events": {
+      "types": "./dist/factory-events.d.ts",
+      "default": "./dist/factory-events.js"
+    },
     ".": {
       "types": "./dist/plugin.d.ts",
       "default": "./dist/plugin.js"

@@ -1,3 +1,4 @@
+// @module-tag timing
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, describe, expect, it } from "@effect/vitest";
 import type { AgentSessionEvent } from "@usine/core/agent/session";

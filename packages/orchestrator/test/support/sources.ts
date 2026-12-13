@@ -1,3 +1,6 @@
+import { FactoryEvents } from "@usine/engine/factory-events";
+import { CursorStore } from "@usine/engine/cursor";
+import { FactoryDepth } from "@usine/core/factory-event";
 import { rawItemRef } from "@usine/core/item";
 import type { GitHubIdentityKind } from "@usine/core/github-identity";
 import { InvalidItemLabelsError } from "@usine/core/label";
@@ -5,7 +8,7 @@ import type { PluginName, SourceFailure, StreamName } from "@usine/core/plugin";
 import { GitHubPolling } from "@usine/github/polling";
 import type { TriggerSource } from "@usine/plugin/source";
 import { Effect, Layer, Option, Stream } from "effect";
-import { itemProjectionReaderLayer, TestPolling } from "./polling.ts";
+import { itemProjectionReaderLayer, TestPolling, memoryCursorStore } from "./polling.ts";
 import { GitHubBackoff } from "../../src/github-client/backoff.ts";
 import { GitHubTokenRecord, type TokenUnavailability } from "../../src/github-client/token.ts";
 import { RunningSources, TriggerSources } from "../../src/plugins/supervisor.ts";
@@ -66,6 +69,7 @@ export interface CycleFailures {
  */
 export const cycleFailuresLayer = ({ poll, schedule, failures: others, ci }: CycleFailures = {}) =>
   Layer.succeed(SourceFailures)({
+    preflight: () => Effect.void,
     replace: () => Effect.die("unused"),
     report: () => Effect.die("unused"),
     clear: () => Effect.die("unused"),
@@ -82,6 +86,7 @@ export const cycleFailuresLayer = ({ poll, schedule, failures: others, ci }: Cyc
     current: Effect.gen(function* () {
       const reported = new Map<PluginName, ReadonlyArray<SourceFailure>>();
       const store: SourceFailures["Service"] = {
+        preflight: () => Effect.void,
         replace: (plugin, failures) => Effect.sync(() => void reported.set(plugin, failures)),
         report: () => Effect.die("unused"),
         clear: () => Effect.die("unused"),
@@ -124,7 +129,12 @@ const sourcesWith = (
     isGitHubStream(loop.stream)
       ? gitHubApproval("app")(loop, policy, payload)
       : { required: Option.none(), notes: [] },
-  handlers: () => ({ labels: Option.none(), approval: Option.none() }),
+  handlers: () => ({
+    describe: () => Option.none(),
+    factoryDepth: () => Effect.succeed(FactoryDepth.make(0)),
+    labels: Option.none(),
+    approval: Option.none(),
+  }),
   takesDeliveries: () => Effect.succeedNone,
   attached: Effect.succeed(new Set()),
   attachedChanges: Stream.make(new Set<PluginName>()),
@@ -150,6 +160,16 @@ export const pollingSourcesLayer = Layer.effect(
   TriggerSources,
   Effect.map(TestPolling, (polling) => sourcesWith((_stream, hint) => polling.refresh(hint))),
 );
+
+export const emptyOutbox = Layer.succeed(FactoryEvents)({
+  latest: Effect.succeed(0),
+  after: () => Effect.succeed([]),
+  current: () => Effect.succeedNone,
+  prune: () => Effect.void,
+  unwatch: Effect.void,
+  reconcile: () => Effect.void,
+  sweep: Effect.void,
+});
 
 /** A running plugin's source, as the supervisor attaches it. */
 export interface AttachedSource {
@@ -180,7 +200,13 @@ export const attachedSourcesLayer = (
     }),
   ).pipe(
     Layer.provideMerge(TriggerSources.layer),
-    Layer.provide(bundledRegistry(plugins)),
+    Layer.provide(
+      Layer.mergeAll(
+        bundledRegistry(plugins),
+        emptyOutbox,
+        Layer.sync(CursorStore, () => memoryCursorStore().store),
+      ),
+    ),
     Layer.provideMerge(sourceStateLayer),
     Layer.orDie,
   );

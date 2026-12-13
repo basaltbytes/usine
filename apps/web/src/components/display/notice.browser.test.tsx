@@ -1,3 +1,4 @@
+// @module-tag timing
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Notice } from "@usine/core/display";
 import { Schema } from "effect";

@@ -1,3 +1,4 @@
+// @module-tag timing
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useState } from "react";
 import { flushSync } from "react-dom";

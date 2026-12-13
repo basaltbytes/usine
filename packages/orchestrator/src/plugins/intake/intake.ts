@@ -1,3 +1,4 @@
+import { streamValues } from "../../stream-environment.ts";
 import { CodeHost } from "@usine/executor";
 import { workContext } from "../../credentials.ts";
 import type { ManagedRepo } from "@usine/config/factory";
@@ -10,7 +11,8 @@ import { StreamCatalog } from "@usine/config/stream";
 import { AttemptTask } from "@usine/core/attempt";
 import type { CycleGeneration } from "@usine/core/cycle-budget";
 import { DedupKey } from "@usine/core/event";
-import { isSourceItemKey, type ItemKey } from "@usine/core/item";
+import type { FactoryDepth } from "@usine/core/factory-event";
+import { isSourceItemKey, type ItemKey, type ItemRef } from "@usine/core/item";
 import { GitHubItemKey } from "@usine/github/item";
 import { jsonKey } from "@usine/core/json-key";
 import { InvalidItemLabelsError, type RepositoryLabel } from "@usine/core/label";
@@ -79,6 +81,8 @@ import { evaluateTrigger, type LabelsReader } from "./evaluation.ts";
 
 /** The handlers of a source that the intake calls while it evaluates the source's observations. */
 export interface SourceHandlers {
+  readonly describe: (observation: Observation) => Option.Option<ItemRef>;
+  readonly factoryDepth: (observation: Observation) => Effect.Effect<FactoryDepth>;
   readonly labels: TriggerSource["labels"];
   readonly approval: TriggerSource["approval"];
 }
@@ -519,7 +523,7 @@ const makeIntakes = Effect.gen(function* () {
     /** Evaluates one loop on the observation: a failure, a revoke, or a submission. */
     const evaluateLoop = Effect.fn("TriggerIntake.evaluateLoop")(function* (
       observation: Observation,
-      stream: StreamDescriptor,
+      stream: StreamDescriptor & { readonly projectsItem: boolean },
       repository: ManagedRepo | undefined,
       { agent, loop }: ResolvedLoop,
       subscription: SubscribedLoop,
@@ -553,8 +557,7 @@ const makeIntakes = Effect.gen(function* () {
         } as const;
       }
       if (matches.success !== "matched") {
-        // Without an item there is nothing to revoke, and a tick that doesn't match is routine.
-        if (stream.subject === "none") {
+        if (!stream.projectsItem) {
           yield* Effect.logDebug("Observation did not match its loop trigger", {
             ...fields,
             reason: matches.success,
@@ -586,7 +589,7 @@ const makeIntakes = Effect.gen(function* () {
       );
       if (Result.isFailure(resolved)) return { _tag: "Failed", failure: resolved.failure } as const;
       const work = resolved.success;
-      const context = { repo: yield* workContext(work), item: payload };
+      const context = { repo: yield* workContext(work), ...streamValues(loop.trigger.on, payload) };
       const rendered = yield* Effect.result(config.renderPrompt(loop, context));
       if (Result.isFailure(rendered)) {
         return {
@@ -605,7 +608,12 @@ const makeIntakes = Effect.gen(function* () {
         canonicalRepositoryName(work.name) === canonicalRepositoryName(repository.name)
           ? Option.getOrElse(observation.revision, () => DEFAULT_BRANCH_REVISION)
           : DEFAULT_BRANCH_REVISION;
+      const subject =
+        stream.subject === "none" ? Option.none<ItemRef>() : handlers.describe(observation);
+      const factoryDepth = yield* handlers.factoryDepth(observation);
       const submission = yield* triggerSubmission(expressions, {
+        subject,
+        factoryDepth,
         source: plugin,
         agent,
         loop,
@@ -655,7 +663,9 @@ const makeIntakes = Effect.gen(function* () {
         item: observation.item,
       });
       const stream = yield* descriptorOf(observation.stream);
-      yield* checkKey(observation.item);
+      if (stream.owner !== plugin)
+        return yield* PluginError.make({ message: `${plugin} cannot observe ${stream.name}` });
+      if (stream.ownsKey) yield* checkKey(observation.item);
       if (!Schema.is(Schema.Int)(observation.ordinal))
         return yield* PluginError.make({
           message: `Observation on ${stream.name} needs an integer ordinal`,
@@ -670,7 +680,7 @@ const makeIntakes = Effect.gen(function* () {
             message: `The observation of ${observation.item} on ${observation.stream} has no changedAt, which every item stream needs`,
           });
         }
-        yield* upsertProjection(observation, observation.changedAt.value);
+        if (stream.projectsItem) yield* upsertProjection(observation, observation.changedAt.value);
       }
       const empty: IntakeResult = { submissions: [], revokedRuns: 0, failures: [] };
       const repository = Option.flatMap(observation.repository, (name) =>
@@ -804,6 +814,16 @@ const makeIntakes = Effect.gen(function* () {
       return { revokedRuns, projectionMarkedGone } satisfies GoneItem;
     });
 
+    const previous = Effect.fn("TriggerIntake.previous")(function* (item: ItemKey) {
+      yield* Effect.annotateCurrentSpan({ plugin, item });
+      yield* checkKey(item);
+      const projection = yield* projections.get(item);
+      return Option.map(
+        Option.filter(projection, (row) => row.source === plugin),
+        (row) => row.payload,
+      );
+    });
+
     const unsettled = Effect.fn("TriggerIntake.unsettled")(function* (
       stream: StreamName,
       repository: Option.Option<RepositoryName>,
@@ -927,6 +947,7 @@ const makeIntakes = Effect.gen(function* () {
         observe: (observation) => observe(observation).pipe(Effect.mapError(toPluginError)),
         gone: (stream, repository, item) =>
           gone(stream, repository, item).pipe(Effect.asVoid, Effect.mapError(toPluginError)),
+        previous: (item) => previous(item).pipe(Effect.mapError(toPluginError)),
         unsettled: (stream, repository) =>
           unsettled(stream, repository).pipe(Effect.mapError(toPluginError)),
         resets: resets.pipe(Effect.mapError(toPluginError)),

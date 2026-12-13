@@ -1,3 +1,4 @@
+// @module-tag timing
 import { harnessesLive } from "@usine/agents/harness/node";
 import { jsonKey } from "@usine/core/json-key";
 import { NodeCrypto, NodeServices } from "@effect/platform-node";

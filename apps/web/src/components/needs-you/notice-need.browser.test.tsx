@@ -1,3 +1,4 @@
+// @module-tag timing
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { CheckRunsWithheldNeed, EffectExpansionFailureNeed, type NeedView } from "@usine/api/needs";
 import { AttemptId } from "@usine/core/attempt";

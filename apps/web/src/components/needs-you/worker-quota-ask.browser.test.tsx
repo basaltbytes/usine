@@ -1,3 +1,4 @@
+// @module-tag timing
 import { rawItemRef } from "@usine/core/item";
 import { adminAccess, adminSession } from "~/lib/testing/access";
 import { runCan } from "~/lib/testing/run-can";

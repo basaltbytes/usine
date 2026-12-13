@@ -1,0 +1,1175 @@
+{
+  "protocol": "opencode-bridge",
+  "harnessVersion": "2.3.2",
+  "model": "gpt-5.4-mini",
+  "scenario": "interrupt-during-send",
+  "environment": {
+    "HOME": "$HOME",
+    "USINE_OPENCODE_HOME": "$OPENCODE_HOME",
+    "USINE_OPENCODE_BASE_URL": "$MODEL_URL",
+    "OPENAI_API_KEY": "sk-replay",
+    "PATH": "$PATH"
+  },
+  "entries": [
+    {
+      "type": "expect_outbound",
+      "port": "process:1",
+      "payload": {
+        "command": "$NODE",
+        "args": [
+          "-e",
+          "$CHILD_LIFELINE",
+          "$WORKTREE.child-1.pid",
+          "",
+          "node",
+          "-e",
+          "$OPENCODE_BRIDGE",
+          "30000",
+          "opencode"
+        ],
+        "cwd": "$WORKTREE",
+        "env": {
+          "HOME": "$HOME",
+          "USINE_OPENCODE_HOME": "$OPENCODE_HOME",
+          "USINE_OPENCODE_BASE_URL": "$MODEL_URL",
+          "OPENAI_API_KEY": "sk-replay",
+          "PATH": "$PATH",
+          "USINE_OPENCODE_SERVE_XDG_DATA_HOME": "$OPENCODE_HOME/replay-parent_child_1",
+          "USINE_OPENCODE_SERVE_XDG_CONFIG_HOME": "$OPENCODE_HOME/replay-parent_child_1/config",
+          "USINE_OPENCODE_SERVE_XDG_STATE_HOME": "$OPENCODE_HOME/replay-parent_child_1/state",
+          "USINE_OPENCODE_SERVE_XDG_CACHE_HOME": "$OPENCODE_HOME/replay-parent_child_1/cache",
+          "USINE_OPENCODE_SERVE_OPENCODE_DB": "$OPENCODE_HOME/replay-parent_child_1/opencode/opencode.db",
+          "USINE_OPENCODE_SERVE_OPENCODE_CONFIG_PROJECT_DISABLE": "1",
+          "USINE_OPENCODE_SERVE_OPENCODE_DISABLE_CLAUDE_CODE": "1",
+          "USINE_OPENCODE_SERVE_OPENCODE_DISABLE_MODELS_FETCH": "1",
+          "USINE_OPENCODE_SERVE_OPENCODE_DISABLE_FREE_MODELS": "1",
+          "USINE_OPENCODE_SERVE_OPENCODE_CONFIG_CONTENT": "{\"model\":\"openai/gpt-5.4-mini\",\"providers\":{\"openai\":{\"env\":[],\"settings\":{\"apiKey\":\"{env:OPENAI_API_KEY}\",\"transport\":\"http\",\"baseURL\":\"{env:USINE_OPENCODE_BASE_URL}\"}},\"lmstudio\":{\"settings\":{\"baseURL\":\"\"}},\"ollama\":{\"settings\":{\"baseURL\":\"\"}},\"vllm\":{\"settings\":{\"baseURL\":\"\"}}},\"policies\":[{\"action\":\"provider.use\",\"resource\":\"*\",\"effect\":\"deny\"},{\"action\":\"provider.use\",\"resource\":\"openai\",\"effect\":\"allow\"},{\"action\":\"plugin.use\",\"resource\":\"*\",\"effect\":\"deny\"},{\"action\":\"mcp.use\",\"resource\":\"*\",\"effect\":\"deny\"},{\"action\":\"websearch.use\",\"resource\":\"*\",\"effect\":\"deny\"}],\"permissions\":[{\"action\":\"*\",\"resource\":\"*\",\"effect\":\"allow\"},{\"action\":\"read\",\"resource\":\"*.env\",\"effect\":\"allow\"},{\"action\":\"read\",\"resource\":\"*.env.*\",\"effect\":\"allow\"},{\"action\":\"question\",\"resource\":\"*\",\"effect\":\"deny\"},{\"action\":\"webfetch\",\"resource\":\"*\",\"effect\":\"deny\"},{\"action\":\"websearch\",\"resource\":\"*\",\"effect\":\"deny\"}],\"websearch\":false,\"formatter\":false,\"warming\":false,\"agents\":{\"title\":{\"disabled\":true}},\"instructions\":[\"$WORKTREE/AGENTS.md\"]}"
+        }
+      }
+    },
+    { "type": "emit_inbound", "port": "process:1/stdout", "payload": { "ready": true } },
+    {
+      "type": "expect_outbound",
+      "port": "process:1/stdin",
+      "payload": {
+        "id": 1,
+        "method": "GET",
+        "path": "/api/model?location%5Bdirectory%5D=$ENCODED_WORKTREE"
+      }
+    },
+    {
+      "type": "emit_inbound",
+      "port": "process:1/stdout",
+      "payload": {
+        "event": { "id": "evt_26c42d489001vtqO3bIDSNEMPZ", "type": "server.connected", "data": {} }
+      }
+    },
+    {
+      "type": "emit_inbound",
+      "port": "process:1/stdout",
+      "payload": {
+        "event": {
+          "id": "evt_26c42d4a8001V4OB2DmCnXWfaf",
+          "created": 1797112648872,
+          "type": "project.updated",
+          "location": { "directory": "$WORKTREE" },
+          "data": {
+            "id": "0f5f25780ed36ba61643b5bdb1dd592e051fcebd",
+            "canonical": "$WORKTREE",
+            "time": { "created": 1797112648869, "updated": 1797112648869, "active": 1797112648871 },
+            "sandboxes": []
+          }
+        }
+      }
+    },
+    {
+      "type": "emit_inbound",
+      "port": "process:1/stdout",
+      "payload": {
+        "id": 1,
+        "status": 200,
+        "body": {
+          "location": { "directory": "$WORKTREE" },
+          "data": [
+            {
+              "id": "gpt-5.4-mini",
+              "modelID": "gpt-5.4-mini",
+              "providerID": "openai",
+              "type": "chat",
+              "family": "gpt-mini",
+              "name": "GPT-5.4 mini",
+              "package": "@opencode/ai/providers/openai/responses",
+              "settings": { "apiKey": "sk-replay", "baseURL": "$MODEL_URL" },
+              "capabilities": {
+                "tools": true,
+                "freeform": ["text", "lark", "regex"],
+                "input": ["text", "image"],
+                "output": ["text"],
+                "temperature": true
+              },
+              "variants": [
+                {
+                  "id": "none",
+                  "settings": {
+                    "reasoningEffort": "none",
+                    "reasoningSummary": "auto",
+                    "include": ["reasoning.encrypted_content"]
+                  }
+                },
+                {
+                  "id": "low",
+                  "settings": {
+                    "reasoningEffort": "low",
+                    "reasoningSummary": "auto",
+                    "include": ["reasoning.encrypted_content"]
+                  }
+                },
+                {
+                  "id": "medium",
+                  "settings": {
+                    "reasoningEffort": "medium",
+                    "reasoningSummary": "auto",
+                    "include": ["reasoning.encrypted_content"]
+                  }
+                },
+                {
+                  "id": "high",
+                  "settings": {
+                    "reasoningEffort": "high",
+                    "reasoningSummary": "auto",
+                    "include": ["reasoning.encrypted_content"]
+                  }
+                },
+                {
+                  "id": "xhigh",
+                  "settings": {
+                    "reasoningEffort": "xhigh",
+                    "reasoningSummary": "auto",
+                    "include": ["reasoning.encrypted_content"]
+                  }
+                }
+              ],
+              "time": { "released": 1773705600000 },
+              "cost": [{ "input": 0.75, "output": 4.5, "cache": { "read": 0.075, "write": 0 } }],
+              "status": "active",
+              "enabled": true,
+              "limit": { "context": 400000, "input": 272000, "output": 128000 }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "expect_outbound",
+      "port": "process:1/stdin",
+      "payload": {
+        "id": 2,
+        "method": "POST",
+        "path": "/api/session",
+        "body": {
+          "title": "usine replay",
+          "location": { "directory": "$WORKTREE" },
+          "model": { "providerID": "openai", "id": "gpt-5.4-mini", "variant": "low" },
+          "permissions": [
+            { "action": "*", "resource": "*", "effect": "allow" },
+            { "action": "read", "resource": "*.env", "effect": "allow" },
+            { "action": "read", "resource": "*.env.*", "effect": "allow" },
+            { "action": "question", "resource": "*", "effect": "deny" },
+            { "action": "webfetch", "resource": "*", "effect": "deny" },
+            { "action": "websearch", "resource": "*", "effect": "deny" }
+          ]
+        }
+      }
+    },
+    {
+      "type": "emit_inbound",
+      "port": "process:1/stdout",
+      "payload": {
+        "event": {
+          "id": "evt_26c42d79f001ahi5RKs1QfWnoU",
+          "created": 1797112649631,
+          "type": "integration.updated",
+          "location": { "directory": "$WORKTREE" },
+          "data": {}
+        }
+      }
+    },
+    {
+      "type": "emit_inbound",
+      "port": "process:1/stdout",
+      "payload": {
+        "event": {
+          "id": "evt_26c42d7a6001GCtD9KccNDC1Bt",
+          "created": 1797112649638,
+          "type": "provider.updated",
+          "location": { "directory": "$WORKTREE" },
+          "data": {}
+        }
+      }
+    },
+    {
+      "type": "emit_inbound",
+      "port": "process:1/stdout",
+      "payload": {
+        "event": {
+          "id": "evt_26c42d7b1001nvorkrjMxCmA5B",
+          "created": 1797112649649,
+          "type": "model.updated",
+          "location": { "directory": "$WORKTREE" },
+          "data": {}
+        }
+      }
+    },
+    {
+      "type": "emit_inbound",
+      "port": "process:1/stdout",
+      "payload": {
+        "event": {
+          "id": "evt_26c42d7b4001tsB5auOizfvvE0",
+          "created": 1797112649652,
+          "type": "agent.updated",
+          "location": { "directory": "$WORKTREE" },
+          "data": {}
+        }
+      }
+    },
+    {
+      "type": "emit_inbound",
+      "port": "process:1/stdout",
+      "payload": {
+        "event": {
+          "id": "evt_26c42d7b4002wI4DhYapp55k9B",
+          "created": 1797112649652,
+          "type": "command.updated",
+          "location": { "directory": "$WORKTREE" },
+          "data": {}
+        }
+      }
+    },
+    {
+      "type": "emit_inbound",
+      "port": "process:1/stdout",
+      "payload": {
+        "event": {
+          "id": "evt_26c42d7b4003oXkmtf8HChZ3n6",
+          "created": 1797112649652,
+          "type": "skill.updated",
+          "location": { "directory": "$WORKTREE" },
+          "data": {}
+        }
+      }
+    },
+    {
+      "type": "emit_inbound",
+      "port": "process:1/stdout",
+      "payload": {
+        "event": {
+          "id": "evt_26c42d7d3001IFqnhfhU8tV7mr",
+          "created": 1797112649683,
+          "type": "artifact.updated",
+          "location": { "directory": "$WORKTREE" },
+          "data": {}
+        }
+      }
+    },
+    {
+      "type": "emit_inbound",
+      "port": "process:1/stdout",
+      "payload": {
+        "event": {
+          "id": "evt_26c42d7e2001I3TsSXMXb4X85D",
+          "created": 1797112649698,
+          "type": "websearch.updated",
+          "location": { "directory": "$WORKTREE" },
+          "data": {}
+        }
+      }
+    },
+    {
+      "type": "emit_inbound",
+      "port": "process:1/stdout",
+      "payload": {
+        "event": {
+          "id": "evt_26c42d7e3001dgbhjJxtXnZs4X",
+          "created": 1797112649699,
+          "type": "reference.updated",
+          "location": { "directory": "$WORKTREE" },
+          "data": {}
+        }
+      }
+    },
+    {
+      "type": "emit_inbound",
+      "port": "process:1/stdout",
+      "payload": {
+        "event": {
+          "id": "evt_26c42d7e3002psvG0rDt3RJctb",
+          "created": 1797112649699,
+          "type": "plugin.updated",
+          "location": { "directory": "$WORKTREE" },
+          "data": {}
+        }
+      }
+    },
+    {
+      "type": "emit_inbound",
+      "port": "process:1/stdout",
+      "payload": {
+        "id": 2,
+        "status": 200,
+        "body": {
+          "data": {
+            "id": "ses_d93bd2803ffeX474k4KfQaMcOG",
+            "projectID": "0f5f25780ed36ba61643b5bdb1dd592e051fcebd",
+            "model": { "id": "gpt-5.4-mini", "providerID": "openai", "variant": "low" },
+            "cost": 0,
+            "tokens": {
+              "input": 0,
+              "output": 0,
+              "reasoning": 0,
+              "cache": { "read": 0, "write": 0 }
+            },
+            "time": { "created": 1797112649726, "updated": 1797112649726 },
+            "title": "usine replay",
+            "permissions": [
+              { "action": "*", "resource": "*", "effect": "allow" },
+              { "action": "read", "resource": "*.env", "effect": "allow" },
+              { "action": "read", "resource": "*.env.*", "effect": "allow" },
+              { "action": "question", "resource": "*", "effect": "deny" },
+              { "action": "webfetch", "resource": "*", "effect": "deny" },
+              { "action": "websearch", "resource": "*", "effect": "deny" }
+            ],
+            "location": { "directory": "$WORKTREE" }
+          }
+        }
+      }
+    },
+    {
+      "type": "expect_outbound",
+      "port": "process:1/stdin",
+      "payload": { "id": 3, "environment": "ses_d93bd2803ffeX474k4KfQaMcOG" }
+    },
+    {
+      "type": "emit_inbound",
+      "port": "process:1/stdout",
+      "payload": {
+        "event": {
+          "id": "evt_26c42d7fe001prOd3aMC55EOdz",
+          "created": 1797112649726,
+          "type": "session.created",
+          "location": { "directory": "$WORKTREE" },
+          "data": {
+            "sessionID": "ses_d93bd2803ffeX474k4KfQaMcOG",
+            "slug": "gentle-harbor",
+            "version": "2.3.2",
+            "projectID": "0f5f25780ed36ba61643b5bdb1dd592e051fcebd",
+            "location": { "directory": "$WORKTREE" },
+            "subpath": "",
+            "title": "usine replay",
+            "permissions": [
+              { "action": "*", "resource": "*", "effect": "allow" },
+              { "action": "read", "resource": "*.env", "effect": "allow" },
+              { "action": "read", "resource": "*.env.*", "effect": "allow" },
+              { "action": "question", "resource": "*", "effect": "deny" },
+              { "action": "webfetch", "resource": "*", "effect": "deny" },
+              { "action": "websearch", "resource": "*", "effect": "deny" }
+            ],
+            "model": { "id": "gpt-5.4-mini", "providerID": "openai", "variant": "low" }
+          },
+          "durable": { "aggregateID": "ses_d93bd2803ffeX474k4KfQaMcOG", "seq": 0, "version": 1 }
+        }
+      }
+    },
+    {
+      "type": "emit_inbound",
+      "port": "process:1/stdout",
+      "payload": { "id": 3, "status": 204, "body": null }
+    },
+    {
+      "type": "expect_outbound",
+      "port": "process:1/stdin",
+      "payload": {
+        "id": 4,
+        "method": "POST",
+        "path": "/api/session/ses_d93bd2803ffeX474k4KfQaMcOG/prompt",
+        "body": {
+          "text": "Run exactly `node wait.cjs` with your command tool and wait for it to finish. Then reply with exactly REPLAY_DONE. The test controls the command. Do not use any other tools.",
+          "delivery": "steer"
+        }
+      }
+    },
+    {
+      "type": "emit_inbound",
+      "port": "process:1/stdout",
+      "payload": {
+        "id": 4,
+        "status": 200,
+        "body": {
+          "data": {
+            "id": "msg_26c42d81d001xc4FCeM5ZRSZAJ",
+            "sessionID": "ses_d93bd2803ffeX474k4KfQaMcOG",
+            "time": { "created": 1797112649758 },
+            "type": "user",
+            "payload": {
+              "text": "Run exactly `node wait.cjs` with your command tool and wait for it to finish. Then reply with exactly REPLAY_DONE. The test controls the command. Do not use any other tools."
+            },
+            "delivery": "steer"
+          }
+        }
+      }
+    },
+    {
+      "type": "emit_inbound",
+      "port": "process:1/stdout",
+      "payload": {
+        "event": {
+          "id": "evt_26c42d81e001bMPua1ZXrWDWjz",
+          "created": 1797112649758,
+          "type": "session.inbox.enqueued",
+          "location": { "directory": "$WORKTREE" },
+          "data": {
+            "inboxID": "msg_26c42d81d001xc4FCeM5ZRSZAJ",
+            "sessionID": "ses_d93bd2803ffeX474k4KfQaMcOG",
+            "item": {
+              "type": "user",
+              "payload": {
+                "text": "Run exactly `node wait.cjs` with your command tool and wait for it to finish. Then reply with exactly REPLAY_DONE. The test controls the command. Do not use any other tools."
+              },
+              "delivery": "steer"
+            }
+          },
+          "durable": { "aggregateID": "ses_d93bd2803ffeX474k4KfQaMcOG", "seq": 1, "version": 1 }
+        }
+      }
+    },
+    {
+      "type": "emit_inbound",
+      "port": "model:1/requests",
+      "payload": {
+        "tools": [
+          "experimental_image_generate",
+          "glob",
+          "grep",
+          "patch",
+          "read",
+          "shell",
+          "skill",
+          "subagent",
+          "execute"
+        ]
+      }
+    },
+    {
+      "type": "emit_inbound",
+      "port": "process:1/stdout",
+      "payload": {
+        "event": {
+          "id": "evt_26c42d821001DSlMHT9olyzm5E",
+          "created": 1797112649761,
+          "type": "session.execution.started",
+          "data": { "sessionID": "ses_d93bd2803ffeX474k4KfQaMcOG" },
+          "durable": { "aggregateID": "ses_d93bd2803ffeX474k4KfQaMcOG", "seq": 2, "version": 1 }
+        }
+      }
+    },
+    {
+      "type": "emit_inbound",
+      "port": "process:1/stdout",
+      "payload": {
+        "event": {
+          "id": "evt_26c42d8470015Quds3fzi770OJ",
+          "created": 1797112649799,
+          "metadata": { "instructions": { "initial": true } },
+          "type": "session.instructions.updated",
+          "location": { "directory": "$WORKTREE" },
+          "data": {
+            "sessionID": "ses_d93bd2803ffeX474k4KfQaMcOG",
+            "delta": {
+              "core/codemode": "72ca3fdf406e907043554434594d5d88ba02e2a7fbedfb7d9fe9ab80539c75da",
+              "core/skill-guidance": "0fcf81582b0bdb08251c185c9c8f477ff4fba0fdecbb4a499f3d6e18ae6a8ed7",
+              "core/date": "a88196fae1d3ef5cf995aed0570e975f59b1e55ec87aba52508c92986e7f3b8f",
+              "core/environment": "c12bcb1e24c9be87ed0272784b70a3983bdcf8fa773b08ea1683ea80c0832c6f"
+            }
+          },
+          "durable": { "aggregateID": "ses_d93bd2803ffeX474k4KfQaMcOG", "seq": 3, "version": 2 }
+        }
+      }
+    },
+    {
+      "type": "emit_inbound",
+      "port": "process:1/stdout",
+      "payload": {
+        "event": {
+          "id": "evt_26c42d84b001137834IcWgZKO7",
+          "created": 1797112649803,
+          "type": "session.inbox.delivered",
+          "location": { "directory": "$WORKTREE" },
+          "data": {
+            "sessionID": "ses_d93bd2803ffeX474k4KfQaMcOG",
+            "inboxID": "msg_26c42d81d001xc4FCeM5ZRSZAJ"
+          },
+          "durable": { "aggregateID": "ses_d93bd2803ffeX474k4KfQaMcOG", "seq": 4, "version": 1 }
+        }
+      }
+    },
+    {
+      "type": "emit_inbound",
+      "port": "process:1/stdout",
+      "payload": {
+        "event": {
+          "id": "evt_26c42d8830018ZLSiNy4QYZli6",
+          "created": 1797112649859,
+          "type": "session.step.started",
+          "location": { "directory": "$WORKTREE" },
+          "data": {
+            "sessionID": "ses_d93bd2803ffeX474k4KfQaMcOG",
+            "agent": "build",
+            "model": { "id": "gpt-5.4-mini", "providerID": "openai", "variant": "low" },
+            "assistantMessageID": "msg_26c42d85d001YTnRyEwxwJ44I5",
+            "started": 1797112649830
+          },
+          "durable": { "aggregateID": "ses_d93bd2803ffeX474k4KfQaMcOG", "seq": 5, "version": 1 }
+        }
+      }
+    },
+    {
+      "type": "emit_inbound",
+      "port": "process:1/stdout",
+      "payload": {
+        "event": {
+          "id": "evt_26c42d888001Bx5W6f93N73Cl0",
+          "created": 1797112649864,
+          "type": "session.step.first-token",
+          "location": { "directory": "$WORKTREE" },
+          "data": {
+            "sessionID": "ses_d93bd2803ffeX474k4KfQaMcOG",
+            "assistantMessageID": "msg_26c42d85d001YTnRyEwxwJ44I5"
+          },
+          "durable": { "aggregateID": "ses_d93bd2803ffeX474k4KfQaMcOG", "seq": 6, "version": 1 }
+        }
+      }
+    },
+    {
+      "type": "emit_inbound",
+      "port": "process:1/stdout",
+      "payload": {
+        "event": {
+          "id": "evt_26c42d88c001YT3UpsB5rHl8gS",
+          "created": 1797112649868,
+          "type": "session.tool.input.started",
+          "location": { "directory": "$WORKTREE" },
+          "data": {
+            "sessionID": "ses_d93bd2803ffeX474k4KfQaMcOG",
+            "assistantMessageID": "msg_26c42d85d001YTnRyEwxwJ44I5",
+            "id": "call_1",
+            "name": "shell"
+          },
+          "durable": { "aggregateID": "ses_d93bd2803ffeX474k4KfQaMcOG", "seq": 7, "version": 1 }
+        }
+      }
+    },
+    {
+      "type": "emit_inbound",
+      "port": "process:1/stdout",
+      "payload": {
+        "event": {
+          "id": "evt_26c42d891001Pc9vfjw4u0h1ZG",
+          "created": 1797112649873,
+          "type": "session.tool.input.ended",
+          "location": { "directory": "$WORKTREE" },
+          "data": {
+            "sessionID": "ses_d93bd2803ffeX474k4KfQaMcOG",
+            "assistantMessageID": "msg_26c42d85d001YTnRyEwxwJ44I5",
+            "id": "call_1",
+            "text": "{\"command\":\"node wait.cjs\",\"description\":\"Wait for the test\"}"
+          },
+          "durable": { "aggregateID": "ses_d93bd2803ffeX474k4KfQaMcOG", "seq": 8, "version": 1 }
+        }
+      }
+    },
+    {
+      "type": "emit_inbound",
+      "port": "process:1/stdout",
+      "payload": {
+        "event": {
+          "id": "evt_26c42d894001Og7fwx8h7yCEzw",
+          "created": 1797112649876,
+          "type": "session.tool.called",
+          "location": { "directory": "$WORKTREE" },
+          "data": {
+            "sessionID": "ses_d93bd2803ffeX474k4KfQaMcOG",
+            "assistantMessageID": "msg_26c42d85d001YTnRyEwxwJ44I5",
+            "id": "call_1",
+            "input": { "command": "node wait.cjs", "description": "Wait for the test" },
+            "executed": false,
+            "native": { "itemId": "fc_1" }
+          },
+          "durable": { "aggregateID": "ses_d93bd2803ffeX474k4KfQaMcOG", "seq": 9, "version": 1 }
+        }
+      }
+    },
+    {
+      "type": "emit_inbound",
+      "port": "process:1/stdout",
+      "payload": {
+        "event": {
+          "id": "evt_26c42d89f0011JuotfvK3yCd9A",
+          "created": 1797112649887,
+          "type": "session.step.streamed",
+          "location": { "directory": "$WORKTREE" },
+          "data": {
+            "sessionID": "ses_d93bd2803ffeX474k4KfQaMcOG",
+            "assistantMessageID": "msg_26c42d85d001YTnRyEwxwJ44I5"
+          },
+          "durable": { "aggregateID": "ses_d93bd2803ffeX474k4KfQaMcOG", "seq": 10, "version": 1 }
+        }
+      }
+    },
+    {
+      "type": "emit_inbound",
+      "port": "process:1/stdout",
+      "payload": {
+        "event": {
+          "id": "evt_26c42d8fd001V9qpoP0uxqz4bW",
+          "created": 1797112649981,
+          "type": "shell.created",
+          "location": { "directory": "$WORKTREE" },
+          "data": {
+            "info": {
+              "id": "sh_26c42d8a2001N8kWYBvSQtib92",
+              "status": "running",
+              "command": "node wait.cjs",
+              "cwd": "$WORKTREE",
+              "shell": "/usr/bin/bash",
+              "file": "$OPENCODE_HOME/replay-parent_child_1/opencode/shell/0f5f25780ed36ba61643b5bdb1dd592e051fcebd/sh_26c42d8a2001N8kWYBvSQtib92.out",
+              "metadata": { "sessionID": "ses_d93bd2803ffeX474k4KfQaMcOG" },
+              "time": { "started": 1797112649978 },
+              "pid": 1946
+            }
+          }
+        }
+      }
+    },
+    {
+      "type": "emit_inbound",
+      "port": "process:1/stdout",
+      "payload": {
+        "event": {
+          "id": "evt_26c42d8fe001dsTGf38EIKluY6",
+          "created": 1797112649982,
+          "type": "session.tool.progress",
+          "location": { "directory": "$WORKTREE" },
+          "data": {
+            "sessionID": "ses_d93bd2803ffeX474k4KfQaMcOG",
+            "assistantMessageID": "msg_26c42d85d001YTnRyEwxwJ44I5",
+            "id": "call_1",
+            "metadata": { "shellID": "sh_26c42d8a2001N8kWYBvSQtib92" }
+          }
+        }
+      }
+    },
+    {
+      "type": "expect_outbound",
+      "port": "process:1/stdin",
+      "payload": {
+        "id": 5,
+        "method": "POST",
+        "path": "/api/session/ses_d93bd2803ffeX474k4KfQaMcOG/prompt",
+        "body": {
+          "id": "msg_usine_replay_1",
+          "text": "Keep waiting for the command.",
+          "delivery": "steer"
+        }
+      }
+    },
+    {
+      "type": "emit_inbound",
+      "port": "process:1/stdout",
+      "payload": {
+        "id": 5,
+        "status": 200,
+        "body": {
+          "data": {
+            "id": "msg_usine_replay_1",
+            "sessionID": "ses_d93bd2803ffeX474k4KfQaMcOG",
+            "time": { "created": 1797112650025 },
+            "type": "user",
+            "payload": { "text": "Keep waiting for the command." },
+            "delivery": "steer"
+          }
+        }
+      }
+    },
+    {
+      "type": "emit_inbound",
+      "port": "process:1/stdout",
+      "payload": {
+        "event": {
+          "id": "evt_26c42d929001uD3G73yVKgKIer",
+          "created": 1797112650025,
+          "type": "session.inbox.enqueued",
+          "location": { "directory": "$WORKTREE" },
+          "data": {
+            "inboxID": "msg_usine_replay_1",
+            "sessionID": "ses_d93bd2803ffeX474k4KfQaMcOG",
+            "item": {
+              "type": "user",
+              "payload": { "text": "Keep waiting for the command." },
+              "delivery": "steer"
+            }
+          },
+          "durable": { "aggregateID": "ses_d93bd2803ffeX474k4KfQaMcOG", "seq": 11, "version": 1 }
+        }
+      }
+    },
+    {
+      "type": "expect_outbound",
+      "port": "process:1/stdin",
+      "payload": {
+        "id": 6,
+        "method": "POST",
+        "path": "/api/session/ses_d93bd2803ffeX474k4KfQaMcOG/interrupt"
+      }
+    },
+    {
+      "type": "emit_inbound",
+      "port": "process:1/stdout",
+      "payload": { "id": 6, "status": 200, "body": { "interrupted": true } }
+    },
+    {
+      "type": "emit_inbound",
+      "port": "process:1/stdout",
+      "payload": {
+        "event": {
+          "id": "evt_26c42d93e001FwW4Z9dBtiF11X",
+          "created": 1797112650046,
+          "type": "shell.exited",
+          "location": { "directory": "$WORKTREE" },
+          "data": { "id": "sh_26c42d8a2001N8kWYBvSQtib92", "status": "killed" }
+        }
+      }
+    },
+    {
+      "type": "emit_inbound",
+      "port": "process:1/stdout",
+      "payload": {
+        "event": {
+          "id": "evt_26c42d941001AozlHcgGNki0Og",
+          "created": 1797112650049,
+          "type": "session.tool.failed",
+          "location": { "directory": "$WORKTREE" },
+          "data": {
+            "sessionID": "ses_d93bd2803ffeX474k4KfQaMcOG",
+            "assistantMessageID": "msg_26c42d85d001YTnRyEwxwJ44I5",
+            "id": "call_1",
+            "error": {
+              "type": "tool.execution",
+              "message": "[no output; output file: $OPENCODE_HOME/replay-parent_child_1/opencode/shell/0f5f25780ed36ba61643b5bdb1dd592e051fcebd/sh_26c42d8a2001N8kWYBvSQtib92.out]\n\nCommand interrupted by the user (shell ID: sh_26c42d8a2001N8kWYBvSQtib92)."
+            },
+            "metadata": {
+              "shellID": "sh_26c42d8a2001N8kWYBvSQtib92",
+              "interrupted": true,
+              "truncated": false,
+              "notice": "[no output; output file: $OPENCODE_HOME/replay-parent_child_1/opencode/shell/0f5f25780ed36ba61643b5bdb1dd592e051fcebd/sh_26c42d8a2001N8kWYBvSQtib92.out]\n\nCommand interrupted by the user (shell ID: sh_26c42d8a2001N8kWYBvSQtib92)."
+            },
+            "executed": false
+          },
+          "durable": { "aggregateID": "ses_d93bd2803ffeX474k4KfQaMcOG", "seq": 12, "version": 2 }
+        }
+      }
+    },
+    {
+      "type": "emit_inbound",
+      "port": "process:1/stdout",
+      "payload": {
+        "event": {
+          "id": "evt_26c42d946001FIgCfVVvfjlQFp",
+          "created": 1797112650054,
+          "type": "session.step.failed",
+          "location": { "directory": "$WORKTREE" },
+          "data": {
+            "sessionID": "ses_d93bd2803ffeX474k4KfQaMcOG",
+            "assistantMessageID": "msg_26c42d85d001YTnRyEwxwJ44I5",
+            "error": { "type": "aborted", "message": "Step interrupted" },
+            "native": { "responseId": "resp_1" },
+            "tokens": {
+              "input": 1000,
+              "output": 20,
+              "reasoning": 0,
+              "cache": { "read": 200, "write": 0 }
+            },
+            "cost": 0.000855
+          },
+          "durable": { "aggregateID": "ses_d93bd2803ffeX474k4KfQaMcOG", "seq": 13, "version": 1 }
+        }
+      }
+    },
+    {
+      "type": "emit_inbound",
+      "port": "process:1/stdout",
+      "payload": {
+        "event": {
+          "id": "evt_26c42d94b001oP19keWBAZfJbR",
+          "created": 1797112650059,
+          "type": "session.usage.updated",
+          "data": {
+            "sessionID": "ses_d93bd2803ffeX474k4KfQaMcOG",
+            "cost": 0.000855,
+            "tokens": {
+              "input": 1000,
+              "output": 20,
+              "reasoning": 0,
+              "cache": { "read": 200, "write": 0 }
+            }
+          }
+        }
+      }
+    },
+    {
+      "type": "emit_inbound",
+      "port": "process:1/stdout",
+      "payload": {
+        "event": {
+          "id": "evt_26c42d94d001wQ7mjMFYGt52kp",
+          "created": 1797112650061,
+          "type": "session.execution.interrupted",
+          "data": { "sessionID": "ses_d93bd2803ffeX474k4KfQaMcOG", "reason": "user" },
+          "durable": { "aggregateID": "ses_d93bd2803ffeX474k4KfQaMcOG", "seq": 14, "version": 1 }
+        }
+      }
+    },
+    {
+      "type": "expect_outbound",
+      "port": "process:1/stdin",
+      "payload": {
+        "id": 7,
+        "method": "POST",
+        "path": "/api/session/ses_d93bd2803ffeX474k4KfQaMcOG/prompt",
+        "body": {
+          "id": "msg_usine_replay_2",
+          "text": "Change the final reply to exactly REPLAY_GUIDED. Do not use any more tools.",
+          "delivery": "steer"
+        }
+      }
+    },
+    {
+      "type": "emit_inbound",
+      "port": "process:1/stdout",
+      "payload": {
+        "id": 7,
+        "status": 200,
+        "body": {
+          "data": {
+            "id": "msg_usine_replay_2",
+            "sessionID": "ses_d93bd2803ffeX474k4KfQaMcOG",
+            "time": { "created": 1797112650079 },
+            "type": "user",
+            "payload": {
+              "text": "Change the final reply to exactly REPLAY_GUIDED. Do not use any more tools."
+            },
+            "delivery": "steer"
+          }
+        }
+      }
+    },
+    {
+      "type": "emit_inbound",
+      "port": "process:1/stdout",
+      "payload": {
+        "event": {
+          "id": "evt_26c42d95f001UvRUs4pOTO9StM",
+          "created": 1797112650079,
+          "type": "session.inbox.enqueued",
+          "location": { "directory": "$WORKTREE" },
+          "data": {
+            "inboxID": "msg_usine_replay_2",
+            "sessionID": "ses_d93bd2803ffeX474k4KfQaMcOG",
+            "item": {
+              "type": "user",
+              "payload": {
+                "text": "Change the final reply to exactly REPLAY_GUIDED. Do not use any more tools."
+              },
+              "delivery": "steer"
+            }
+          },
+          "durable": { "aggregateID": "ses_d93bd2803ffeX474k4KfQaMcOG", "seq": 15, "version": 1 }
+        }
+      }
+    },
+    {
+      "type": "emit_inbound",
+      "port": "process:1/stdout",
+      "payload": {
+        "event": {
+          "id": "evt_26c42d962001i0sTcsyeXWnLEe",
+          "created": 1797112650082,
+          "type": "session.execution.started",
+          "data": { "sessionID": "ses_d93bd2803ffeX474k4KfQaMcOG" },
+          "durable": { "aggregateID": "ses_d93bd2803ffeX474k4KfQaMcOG", "seq": 16, "version": 1 }
+        }
+      }
+    },
+    {
+      "type": "emit_inbound",
+      "port": "process:1/stdout",
+      "payload": {
+        "event": {
+          "id": "evt_26c42d967001jJm344iSewlKBJ",
+          "created": 1797112650087,
+          "type": "session.inbox.delivered",
+          "location": { "directory": "$WORKTREE" },
+          "data": {
+            "sessionID": "ses_d93bd2803ffeX474k4KfQaMcOG",
+            "inboxID": "msg_usine_replay_1"
+          },
+          "durable": { "aggregateID": "ses_d93bd2803ffeX474k4KfQaMcOG", "seq": 17, "version": 1 }
+        }
+      }
+    },
+    {
+      "type": "emit_inbound",
+      "port": "process:1/stdout",
+      "payload": {
+        "event": {
+          "id": "evt_26c42d96800113Xmb4pGIRERJS",
+          "created": 1797112650088,
+          "type": "session.inbox.delivered",
+          "location": { "directory": "$WORKTREE" },
+          "data": {
+            "sessionID": "ses_d93bd2803ffeX474k4KfQaMcOG",
+            "inboxID": "msg_usine_replay_2"
+          },
+          "durable": { "aggregateID": "ses_d93bd2803ffeX474k4KfQaMcOG", "seq": 18, "version": 1 }
+        }
+      }
+    },
+    {
+      "type": "emit_inbound",
+      "port": "model:1/requests",
+      "payload": {
+        "tools": [
+          "experimental_image_generate",
+          "glob",
+          "grep",
+          "patch",
+          "read",
+          "shell",
+          "skill",
+          "subagent",
+          "execute"
+        ]
+      }
+    },
+    {
+      "type": "emit_inbound",
+      "port": "process:1/stdout",
+      "payload": {
+        "event": {
+          "id": "evt_26c42d97a001EcT1bubRXJmhZL",
+          "created": 1797112650106,
+          "type": "session.step.started",
+          "location": { "directory": "$WORKTREE" },
+          "data": {
+            "sessionID": "ses_d93bd2803ffeX474k4KfQaMcOG",
+            "agent": "build",
+            "model": { "id": "gpt-5.4-mini", "providerID": "openai", "variant": "low" },
+            "assistantMessageID": "msg_26c42d96e001cr8HDEsPipCrqY",
+            "started": 1797112650099
+          },
+          "durable": { "aggregateID": "ses_d93bd2803ffeX474k4KfQaMcOG", "seq": 19, "version": 1 }
+        }
+      }
+    },
+    {
+      "type": "emit_inbound",
+      "port": "process:1/stdout",
+      "payload": {
+        "event": {
+          "id": "evt_26c42d97c001TXE3XAA3VCgANJ",
+          "created": 1797112650108,
+          "type": "session.step.first-token",
+          "location": { "directory": "$WORKTREE" },
+          "data": {
+            "sessionID": "ses_d93bd2803ffeX474k4KfQaMcOG",
+            "assistantMessageID": "msg_26c42d96e001cr8HDEsPipCrqY"
+          },
+          "durable": { "aggregateID": "ses_d93bd2803ffeX474k4KfQaMcOG", "seq": 20, "version": 1 }
+        }
+      }
+    },
+    {
+      "type": "emit_inbound",
+      "port": "process:1/stdout",
+      "payload": {
+        "event": {
+          "id": "evt_26c42d97e00186DRxotkgjz7CX",
+          "created": 1797112650110,
+          "type": "session.text.started",
+          "location": { "directory": "$WORKTREE" },
+          "data": {
+            "sessionID": "ses_d93bd2803ffeX474k4KfQaMcOG",
+            "assistantMessageID": "msg_26c42d96e001cr8HDEsPipCrqY",
+            "ordinal": 0
+          },
+          "durable": { "aggregateID": "ses_d93bd2803ffeX474k4KfQaMcOG", "seq": 21, "version": 1 }
+        }
+      }
+    },
+    {
+      "type": "emit_inbound",
+      "port": "process:1/stdout",
+      "payload": {
+        "event": {
+          "id": "evt_26c42d980001N7PyyUEVmfAxaw",
+          "created": 1797112650112,
+          "type": "session.text.delta",
+          "location": { "directory": "$WORKTREE" },
+          "data": {
+            "sessionID": "ses_d93bd2803ffeX474k4KfQaMcOG",
+            "assistantMessageID": "msg_26c42d96e001cr8HDEsPipCrqY",
+            "ordinal": 0,
+            "delta": "REPLAY_GUIDED"
+          }
+        }
+      }
+    },
+    {
+      "type": "emit_inbound",
+      "port": "process:1/stdout",
+      "payload": {
+        "event": {
+          "id": "evt_26c42d980002UHz7YKl21SQbwL",
+          "created": 1797112650112,
+          "type": "session.text.ended",
+          "location": { "directory": "$WORKTREE" },
+          "data": {
+            "sessionID": "ses_d93bd2803ffeX474k4KfQaMcOG",
+            "assistantMessageID": "msg_26c42d96e001cr8HDEsPipCrqY",
+            "ordinal": 0,
+            "text": "REPLAY_GUIDED",
+            "native": { "itemId": "msg_2" }
+          },
+          "durable": { "aggregateID": "ses_d93bd2803ffeX474k4KfQaMcOG", "seq": 22, "version": 1 }
+        }
+      }
+    },
+    {
+      "type": "emit_inbound",
+      "port": "process:1/stdout",
+      "payload": {
+        "event": {
+          "id": "evt_26c42d9840012h9TJ27QIp31F2",
+          "created": 1797112650116,
+          "type": "session.step.streamed",
+          "location": { "directory": "$WORKTREE" },
+          "data": {
+            "sessionID": "ses_d93bd2803ffeX474k4KfQaMcOG",
+            "assistantMessageID": "msg_26c42d96e001cr8HDEsPipCrqY"
+          },
+          "durable": { "aggregateID": "ses_d93bd2803ffeX474k4KfQaMcOG", "seq": 23, "version": 1 }
+        }
+      }
+    },
+    {
+      "type": "emit_inbound",
+      "port": "process:1/stdout",
+      "payload": {
+        "event": {
+          "id": "evt_26c42d9860017MWe0DuN6SWtNx",
+          "created": 1797112650118,
+          "type": "session.step.ended",
+          "location": { "directory": "$WORKTREE" },
+          "data": {
+            "sessionID": "ses_d93bd2803ffeX474k4KfQaMcOG",
+            "assistantMessageID": "msg_26c42d96e001cr8HDEsPipCrqY",
+            "finish": "stop",
+            "native": { "responseId": "resp_2" },
+            "tokens": {
+              "input": 1000,
+              "output": 20,
+              "reasoning": 0,
+              "cache": { "read": 200, "write": 0 }
+            },
+            "cost": 0.000855
+          },
+          "durable": { "aggregateID": "ses_d93bd2803ffeX474k4KfQaMcOG", "seq": 24, "version": 1 }
+        }
+      }
+    },
+    {
+      "type": "emit_inbound",
+      "port": "process:1/stdout",
+      "payload": {
+        "event": {
+          "id": "evt_26c42d988001rd1uS15OLcWALb",
+          "created": 1797112650120,
+          "type": "session.usage.updated",
+          "data": {
+            "sessionID": "ses_d93bd2803ffeX474k4KfQaMcOG",
+            "cost": 0.00171,
+            "tokens": {
+              "input": 2000,
+              "output": 40,
+              "reasoning": 0,
+              "cache": { "read": 400, "write": 0 }
+            }
+          }
+        }
+      }
+    },
+    {
+      "type": "emit_inbound",
+      "port": "process:1/stdout",
+      "payload": {
+        "event": {
+          "id": "evt_26c42d98b001CbpXPQPTOwAhrp",
+          "created": 1797112650123,
+          "type": "session.execution.succeeded",
+          "data": { "sessionID": "ses_d93bd2803ffeX474k4KfQaMcOG" },
+          "durable": { "aggregateID": "ses_d93bd2803ffeX474k4KfQaMcOG", "seq": 25, "version": 1 }
+        }
+      }
+    },
+    {
+      "type": "expect_outbound",
+      "port": "process:1/stdin",
+      "payload": {
+        "id": 8,
+        "method": "GET",
+        "path": "/api/experimental/job?sessionID=ses_d93bd2803ffeX474k4KfQaMcOG&descendants=true&status=running"
+      }
+    },
+    {
+      "type": "emit_inbound",
+      "port": "process:1/stdout",
+      "payload": { "id": 8, "status": 200, "body": { "data": [] } }
+    },
+    {
+      "type": "expect_outbound",
+      "port": "process:1/stdin",
+      "payload": {
+        "id": 9,
+        "method": "GET",
+        "path": "/api/session/ses_d93bd2803ffeX474k4KfQaMcOG/inbox"
+      }
+    },
+    {
+      "type": "emit_inbound",
+      "port": "process:1/stdout",
+      "payload": { "id": 9, "status": 200, "body": { "data": [] } }
+    },
+    {
+      "type": "expect_outbound",
+      "port": "process:1/stdin",
+      "payload": { "id": 10, "method": "GET", "path": "/api/session/active" }
+    },
+    {
+      "type": "emit_inbound",
+      "port": "process:1/stdout",
+      "payload": { "id": 10, "status": 200, "body": { "data": {} } }
+    },
+    { "type": "expect_outbound", "port": "process:1/stdin", "payload": { "eof": true } },
+    { "type": "runtime_exit", "port": "process:1/stdout", "code": 0, "error": null },
+    { "type": "runtime_exit", "port": "process:1/exit", "code": 0, "error": null }
+  ]
+}

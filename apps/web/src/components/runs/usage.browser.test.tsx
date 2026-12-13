@@ -1,3 +1,4 @@
+// @module-tag timing
 import { TokenCount } from "@usine/core/agent/session";
 import { RunUsageView } from "@usine/api/run";
 import { flushSync } from "react-dom";

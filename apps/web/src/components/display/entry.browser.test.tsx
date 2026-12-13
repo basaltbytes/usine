@@ -1,3 +1,4 @@
+// @module-tag timing
 import { Entry } from "@usine/core/display";
 import { Schema } from "effect";
 import { flushSync } from "react-dom";

@@ -39,7 +39,7 @@ describe("@usine/plugin-schedule", () => {
         ...Object.keys(manifest.peerDependencies),
       ].filter((name) => name.startsWith("@usine/"));
       expect(usine).toEqual(["@usine/core", "@usine/plugin"]);
-      expect(Object.keys(manifest.peerDependencies)).toEqual(["effect"]);
+      expect(Object.keys(manifest.peerDependencies)).toEqual(["@usine/plugin", "effect"]);
 
       const sources = yield* fs.readDirectory(path.join(root, "src"), { recursive: true });
       const imported = new Set<string>();

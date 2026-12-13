@@ -1,3 +1,5 @@
+// @module-tag timing
+import { FactoryDepth } from "@usine/core/factory-event";
 import { ISSUE_INSTRUCTIONS } from "../src/trigger-submission.ts";
 import { LoopEffects } from "@usine/engine/effects";
 import { jsonKey } from "@usine/core/json-key";
@@ -6,6 +8,7 @@ import { NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { Harness, ModelId } from "@usine/core/agent/brain";
 import { AgentName, AgentPersona } from "@usine/core/agent";
+import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { StepName } from "@usine/core/step";
 import { WorkerName } from "@usine/core/worker";
@@ -165,7 +168,12 @@ const startSchedules = (instance: LoadedInstance) =>
       },
       schedulePlugin.name,
       source.streams,
-      () => ({ labels: source.labels, approval: source.approval }),
+      () => ({
+        describe: () => Option.none(),
+        factoryDepth: () => Effect.succeed(FactoryDepth.make(0)),
+        labels: source.labels,
+        approval: source.approval,
+      }),
     );
     yield* Effect.forkScoped(source.run(context));
   });
@@ -332,6 +340,31 @@ describe("The schedule plugin in the core", () => {
     }),
   );
 
+  it.effect("opens one run per tick for a schedule with an explicit work repository", () =>
+    Effect.gen(function* () {
+      const config = yield* Schema.decodeEffect(UsineConfig)({
+        version: 2,
+        repos: [{ name: "acme/one" }, { name: "acme/two" }],
+        projects: [{ id: "app", name: "App", repositories: ["acme/one"] }],
+      });
+      const loop = LoopFile.make({
+        ...(yield* scheduleLoop(config, { cron: "0 3 * * *", name: "app/nightly" })),
+        repository: Option.some(RepositoryName.make("acme/one")),
+      });
+      const submissions = yield* Ref.make<ReadonlyArray<Submission>>([]);
+      yield* TestClock.setTime(Date.parse("2026-08-31T03:00:30.000Z"));
+      yield* startSchedules(instanceWith(config, [loop])).pipe(
+        Effect.andThen(TestClock.adjust("1 second")),
+        Effect.scoped,
+        Effect.provide(fakeLayer(submissions)),
+      );
+      assert.deepStrictEqual(
+        (yield* Ref.get(submissions)).map(({ repository }) => repository),
+        ["acme/one"],
+      );
+    }),
+  );
+
   it.effect("keeps the scheduled event dedup key and uses a schedule item key", () =>
     Effect.gen(function* () {
       const config = yield* configWith([{ name: "BasaltBytes/Usine" }]);
@@ -458,6 +491,7 @@ describe("The schedule plugin in the core", () => {
         parseLoopFile: () => Effect.die("unused"),
         parseUsineYaml: () => Effect.die("unused"),
         invalidEffects: () => Option.none(),
+        allowsLabelChanges: () => false,
         unknownStream: () => Option.none(),
         unloadedStream: () => Option.none(),
         configWarnings: () => Effect.succeed([]),

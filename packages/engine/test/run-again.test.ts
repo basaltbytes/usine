@@ -1,3 +1,4 @@
+// @module-tag timing
 import { jsonKey } from "@usine/core/json-key";
 import { assert, describe, it } from "@effect/vitest";
 import { AttemptContext, AttemptTask } from "@usine/core/attempt";

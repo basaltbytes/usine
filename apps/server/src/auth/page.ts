@@ -20,14 +20,24 @@ export const validReturn = (value: string, desktop: string) => {
   return port !== undefined && Number(port) > 0 && URL.canParse(value);
 };
 
+export type FormPage = "sign-in" | "approval" | "github-app-manifest";
+
 type Content =
   | { readonly status: 200 | 404 }
-  | { readonly body: string; readonly formAction: "self" | "github" }
+  | { readonly body: string }
   | { readonly redirect: { readonly url: string; readonly label: string } };
 
 export const page = (sentence: string, content: Content = { status: 200 }) => {
-  const formAction =
-    "formAction" in content && content.formAction === "github" ? "https://github.com" : "'self'";
+  if ("body" in content && /<form/iu.test(content.body))
+    throw new Error("Use formPage to render a form.");
+  return render(sentence, content);
+};
+
+export const formPage = (name: FormPage, sentence: string, body: string) =>
+  render(sentence, { body }, name === "github-app-manifest" ? "github" : "self");
+
+const render = (sentence: string, content: Content, formAction?: "self" | "github") => {
+  const destination = formAction === "github" ? "https://github.com" : "'self'";
   const nonce = Redacted.value(randomSecret());
   const text = escapeHtml(sentence);
   const target = "redirect" in content ? content.redirect : undefined;
@@ -55,10 +65,9 @@ ${"body" in content ? content.body : ""}${link}
       contentType: "text/html; charset=utf-8",
       status: "status" in content ? content.status : 200,
       headers: {
-        "content-security-policy": `default-src 'none'; style-src 'nonce-${nonce}'; form-action ${formAction}; base-uri 'none'; frame-ancestors 'none'`,
+        "content-security-policy": `default-src 'none'; style-src 'nonce-${nonce}'; form-action ${destination}; base-uri 'none'; frame-ancestors 'none'`,
         "cache-control": "no-store",
-        "referrer-policy":
-          "formAction" in content && content.formAction === "self" ? "same-origin" : "no-referrer",
+        "referrer-policy": formAction === "self" ? "same-origin" : "no-referrer",
         "x-content-type-options": "nosniff",
         "x-frame-options": "DENY",
       },

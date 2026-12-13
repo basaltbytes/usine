@@ -1,3 +1,4 @@
+// @module-tag timing
 import { assert, describe, it } from "@effect/vitest";
 import { StubStorage } from "@usine/durable/testing";
 import { Cause, Effect, Exit, Option } from "effect";

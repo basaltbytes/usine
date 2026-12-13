@@ -16,6 +16,10 @@
   "type": "module",
   "sideEffects": false,
   "exports": {
+    "./factory-events": {
+      "types": "./dist/factory-events.d.ts",
+      "default": "./dist/factory-events.js"
+    },
     "./cycle-budget": {
       "types": "./dist/cycle-budget/cycle-budget.d.ts",
       "default": "./dist/cycle-budget/cycle-budget.js"

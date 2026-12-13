@@ -204,6 +204,55 @@ const withoutResume = (harness: string) =>
   });
 
 describe("configuration domain without layers", () => {
+  it.effect.each(["acme/one", `{ expression: '"acme/one"' }`])(
+    "refuses a second schedule match when saving the loop or its project with repository %s",
+    (repository) =>
+      Effect.gen(function* () {
+        const instance = yield* fixture;
+        const loop = yield* parser.parseLoopFile(
+          InstancePath.make("projects/app/loops/nightly.md"),
+          `---
+trigger: { on: schedule, cron: '0 3 * * *', if: 'true' }
+agent: developer
+repository: ${repository}
+---
+Check the build.
+`,
+        );
+        const entities = (repositories: [string, ...string[]]) =>
+          Schema.decodeEffect(UsineConfig)({
+            version: 2,
+            repos: [{ name: "acme/one" }, { name: "acme/two" }],
+            projects: [{ id: "app", name: "App", repositories }],
+          }).pipe(
+            Effect.map((config) =>
+              configurationEntities(LoadedInstance.make({ ...instance, config, loops: [loop] })),
+            ),
+          );
+        const one = yield* entities(["acme/one"]);
+        const two = yield* entities(["acme/one", "acme/two"]);
+        const saved = yield* commit(
+          parser,
+          Configuration.empty,
+          zero,
+          configurationDiff([], one),
+          metadata,
+        );
+        for (const [current, changes] of [
+          [Configuration.empty, configurationDiff([], two)],
+          [saved.configuration, configurationDiff(one, two)],
+        ] as const) {
+          const error = yield* commit(parser, current, current.number, changes, metadata).pipe(
+            Effect.flip,
+          );
+          assert(error._tag === "ConfigurationInvalid");
+          expect(error.problems.map(({ message }) => message)).toEqual([
+            'Loop "app/nightly" matches 2 repositories in its project. A schedule loop with `repository:` must match exactly one repository.',
+          ]);
+        }
+      }),
+  );
+
   it.effect(
     "admits an OpenCode Go agent only on a worker whose gateway holds the plan's slot",
     () =>

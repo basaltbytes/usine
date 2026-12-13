@@ -41,7 +41,9 @@ The run page links to each GitHub issue the agent opened and reported. The issue
 
 The agent reports each issue on its own line, for example `[usine:issue 7]`. If the loop requires an outcome marker, that marker comes first. usine ignores examples in fenced code blocks and repeated numbers. It checks only the issues the agent names in a successful report.
 
-usine verifies that each number belongs to an issue the attempt's GitHub account created in the work repository during the attempt. A malformed line or failed check fails the attempt and records none of the reported issues. If GitHub is unavailable during verification, usine lists the reported numbers and waits for you to retry.
+If an attempt reports the wrong number, a retry of the same run can report the correct number for the issue it already opened. usine verifies that the attempt's GitHub account created the issue in the work repository during any attempt of that run. It rejects issues created between attempts or while the same agent was working on the same item in another run.
+
+A malformed line or failed check fails the attempt and records none of the reported issues. If GitHub is unavailable during verification, usine lists the reported numbers and waits for you to retry.
 
 If a Git or GitHub read fails while collecting results after verification, **Needs attention** shows an infrastructure failure. The failure message lists the reported issues. Check those numbers on GitHub before retrying to avoid opening duplicates.
 

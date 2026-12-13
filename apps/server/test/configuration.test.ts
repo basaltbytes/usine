@@ -1,3 +1,4 @@
+// @module-tag timing
 import { jsonKey } from "@usine/core/json-key";
 import { HttpClient, FetchHttpClient } from "effect/http";
 

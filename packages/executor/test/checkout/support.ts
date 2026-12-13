@@ -1,3 +1,4 @@
+import { singleAttemptWindows } from "../windows.ts";
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { Agent, AgentName, AgentPersona, githubSignature } from "@usine/core/agent";
 import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
@@ -7,7 +8,7 @@ import {
   ChildSessionBudget,
   SessionFinished,
 } from "@usine/core/agent/session";
-import { AttemptId, AttemptTask, AttemptWindow, AttemptWindows } from "@usine/core/attempt";
+import { AttemptId, AttemptTask } from "@usine/core/attempt";
 import * as AttemptChannel from "@usine/core/attempt/channel";
 import { InfraFailure } from "@usine/core/attempt/failure";
 import type { AttemptRecovery, AttemptSalvage, RecoverySink } from "@usine/core/attempt/salvage";
@@ -107,18 +108,7 @@ export const reattaching = (checkout: CheckoutRequest = request) =>
   CheckoutRequest.make({ ...checkout, reattach: true });
 
 /** The windows of `ATTEMPT_ID` alone on its Item, open since before any test time. */
-export const aloneOnItem = Effect.succeed(
-  AttemptWindows.make({
-    own: Option.some(
-      AttemptWindow.make({
-        attemptId: ATTEMPT_ID,
-        startedAt: DateTime.makeUnsafe(0),
-        endedAt: Option.none(),
-      }),
-    ),
-    overlapping: [],
-  }),
-);
+export const aloneOnItem = singleAttemptWindows(ATTEMPT_ID, Option.none());
 
 /** A sink that records the salvages and comments of one Attempt. */
 export const recordingSink = (overrides: Partial<AttemptChannel.Sink> = {}) => {

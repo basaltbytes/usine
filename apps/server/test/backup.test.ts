@@ -1,3 +1,4 @@
+// @module-tag timing
 import { NodeFileSystem } from "@effect/platform-node";
 import { Effect, FileSystem } from "effect";
 import { sqliteTempDirectory } from "../../../tooling/test/sqlite.mts";

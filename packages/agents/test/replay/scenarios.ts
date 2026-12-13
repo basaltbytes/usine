@@ -14,6 +14,8 @@ import {
   SessionOperationError,
 } from "../../src/runtime.ts";
 import { ChildProcessLost } from "../../src/child-host/process.ts";
+import { ConversationFactory } from "../../src/harness/conversation/conversation.ts";
+import { holdSend, endBackgroundWork } from "./waiting.ts";
 import type { SessionScenario } from "./transcript.ts";
 
 export const waitScript = `const fs = require('node:fs');
@@ -99,9 +101,18 @@ export const runScenario = (
         sessionReleased: Effect.void,
       };
       if (scenario === "restart") return yield* restart(base);
-      if (scenario !== "simple") yield* fs.writeFileString(`${base.cwd}/wait.cjs`, waitScript);
-      const request =
-        scenario === "simple" ? base : ChildRequest.make({ ...base, prompt: waitingPrompt });
+      const background = scenario === "background-ends-while-waiting";
+      const usesTool = scenario !== "simple" && !background;
+      const duringSend =
+        scenario === "interrupt-during-send" || scenario === "cancelled-input"
+          ? yield* holdSend
+          : undefined;
+      if (usesTool) yield* fs.writeFileString(`${base.cwd}/wait.cjs`, waitScript);
+      const request = usesTool
+        ? ChildRequest.make({ ...base, prompt: waitingPrompt })
+        : background
+          ? ChildRequest.make({ ...base, maxBackgroundWaitMinutes: Option.some(10) })
+          : base;
       if (scenario === "early-exit") {
         const failure = yield* backend.launch(base).pipe(Effect.flip);
         assert(Schema.is(SessionOperationError)(failure), "early exit is a transport failure");
@@ -110,7 +121,11 @@ export const runScenario = (
         assert.include(failure.cause.stderrTail, "replayed early exit");
         return [];
       }
-      const running = yield* backend.launch(request);
+      const factory = background ? yield* endBackgroundWork : duringSend?.factory;
+      const launch = backend.launch(request);
+      const running = yield* factory === undefined
+        ? launch
+        : launch.pipe(Effect.provideService(ConversationFactory, factory));
       const events: Array<AgentSessionEvent> = [];
       const pending = yield* Queue.unbounded<AgentSessionEvent>();
       const collected = yield* running.events.pipe(
@@ -129,10 +144,18 @@ export const runScenario = (
           }
         }).pipe(Effect.timeout("90 seconds"));
       const releaseCommand = control.releaseCommand;
-      if (scenario !== "simple") yield* until("ToolStarted");
+      if (usesTool) yield* until("ToolStarted");
       if (scenario === "transport-loss") yield* control.drop;
       if (scenario === "steer") yield* running.steer(guidance);
-      if (scenario === "queued-message" || scenario === "hold-release") {
+      if (scenario === "cancelled-input") {
+        assert(duringSend !== undefined);
+        yield* duringSend.intervene(running, guidance, scenario);
+      }
+      if (
+        scenario === "queued-message" ||
+        scenario === "hold-release" ||
+        scenario === "pause-idle"
+      ) {
         const delivery = yield* Queue.unbounded<Option.Option<InterventionState>>();
         const state = yield* running.intervene(
           OperatorMessage.make({ message: guidance }),
@@ -152,13 +175,20 @@ export const runScenario = (
           assert.deepStrictEqual(reports, [], "legacy traffic contains no native receipts");
         }
         assert(!events.some((event) => event._tag === "SessionFinished"));
-        if (scenario === "hold-release") {
+        if (scenario === "pause-idle") {
+          const paused = yield* running.intervene(Interrupt.make(), () => Effect.void);
+          assert(paused.paused && paused.held);
+          const released = yield* running.intervene(Release.make(), () => Effect.void);
+          assert(released.paused && !released.held);
+        }
+        if (scenario === "hold-release" || scenario === "pause-idle") {
           const second = yield* running.intervene(
             OperatorMessage.make({
               message: "Reply with exactly REPLAY_SECOND. Do not use tools.",
             }),
             (taken) => Queue.offer(delivery, taken).pipe(Effect.asVoid),
           );
+          assert(!second.paused && second.held);
           yield* until("SessionResumed");
           yield* until("SessionIdle");
           // A harness that starts the turn with the message reads it at once, with no later receipt.
@@ -174,9 +204,12 @@ export const runScenario = (
         }
         yield* running.intervene(Release.make(), () => Effect.void);
         yield* control.sessionReleased;
-      } else if (scenario === "interrupt-guidance") {
+      } else if (scenario === "interrupt-guidance" || scenario === "interrupt-during-send") {
         yield* control.toolReady;
-        yield* running.intervene(Interrupt.make(), () => Effect.void);
+        if (scenario === "interrupt-during-send") {
+          assert(duringSend !== undefined);
+          yield* duringSend.intervene(running, "Keep waiting for the command.", scenario);
+        } else yield* running.intervene(Interrupt.make(), () => Effect.void);
         yield* releaseCommand;
         const harness = base.session.brain.harness;
         // Claude Code and Pi hold the turn at their next tool or model boundary; Codex ends it.
@@ -195,17 +228,26 @@ export const runScenario = (
         }
         yield* running.intervene(Release.make(), () => Effect.void);
         yield* control.sessionReleased;
-      } else if (scenario !== "simple") {
+      } else if (usesTool) {
         yield* releaseCommand;
       }
       const result = yield* running.result.pipe(Effect.timeout("90 seconds"));
       yield* Fiber.join(collected);
       const expected =
-        scenario === "hold-release"
+        scenario === "hold-release" || scenario === "pause-idle"
           ? "REPLAY_SECOND"
-          : scenario === "simple" || scenario === "transport-loss"
+          : !usesTool || scenario === "transport-loss"
             ? "REPLAY_DONE"
             : "REPLAY_GUIDED";
+      if (background) {
+        const work = events.filter((event) => event._tag === "BackgroundWorkUpdated");
+        assert.deepEqual(
+          work.slice(-2).map(({ work }) => Option.map(work, (tasks) => tasks.length)),
+          [Option.some(1), Option.some(0)],
+        );
+        const finished = events.at(-1);
+        assert(finished?._tag === "SessionFinished" && !finished.backgroundWaitLimitPassed);
+      }
       assert.include(result.message, expected);
       assert.strictEqual(events[0]?._tag, "SessionStarted");
       assert.lengthOf(

@@ -1,3 +1,4 @@
+// @module-tag timing
 import { ChangeBus, changeBusLayer, type CommittedChanges } from "@usine/core/changes";
 import { MachineQuotaWait } from "@usine/api/workers";
 import { quotaWaits } from "../src/operator/machines/projection.ts";

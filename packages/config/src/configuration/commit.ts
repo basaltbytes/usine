@@ -10,6 +10,7 @@ import { referenceIndex } from "../instance/references.ts";
 import { LoopFile, loopPath, QuarantinedStoredLoop } from "../loop.ts";
 import { LoopName } from "@usine/core/loop";
 import { type ConfigParser, formatAgent } from "../parser.ts";
+import { matchesLoop } from "../project/operations.ts";
 import { writeYaml } from "../yaml/writer.ts";
 import {
   AgentJson,
@@ -18,7 +19,7 @@ import {
   labelIdentifier,
   quarantinedStoredLoops,
 } from "./entities.ts";
-import { withMovedGitHubSettings, withoutRemovedKeys } from "./upgrade.ts";
+import { depthQuarantine, withMovedGitHubSettings, withoutRemovedKeys } from "./upgrade.ts";
 import {
   Configuration,
   ConfigurationChange,
@@ -287,8 +288,9 @@ export const validateConfiguration = (
 
 /**
  * Validates and applies changes without storage or clock access.
- * Rejects a mismatched revision with `StaleRevision`; invalid before values, positions,
- * schemas, expressions, or references, and exe.dev workers, fail with `ConfigurationInvalid`.
+ * Rejects a mismatched revision with `StaleRevision`. Invalid before values, positions,
+ * schemas, expressions, or references fail with `ConfigurationInvalid`, as do exe.dev workers
+ * and schedule loops that set `repository` and match multiple repositories.
  *
  * @param parser - The parser used to validate the candidate configuration.
  * @param current - The snapshot to which changes apply.
@@ -308,10 +310,23 @@ export const commit = (
     Effect.flatMap((result) => {
       const problems = Option.match(result.configuration.instance, {
         onNone: () => [],
-        onSome: ({ config }) =>
-          config.workers
+        onSome: ({ config, loops }) => {
+          const errors = config.workers
             .filter(({ kind }) => kind === "exe.dev")
-            .map(({ name }) => problem(`worker:${name}`, exeDevWorkerRefusal(name))),
+            .map(({ name }) => problem(`worker:${name}`, exeDevWorkerRefusal(name)));
+          for (const loop of loops) {
+            if (loop.trigger.on !== "schedule" || Option.isNone(loop.repository)) continue;
+            const count = config.repos.filter((repo) => matchesLoop(config, loop, repo)).length;
+            if (count > 1)
+              errors.push(
+                problem(
+                  `loop:${loop.name}`,
+                  `Loop "${loop.name}" matches ${count} repositories in its project. A schedule loop with \`repository:\` must match exactly one repository.`,
+                ),
+              );
+          }
+          return errors;
+        },
       });
       return Arr.isArrayNonEmpty(problems)
         ? Effect.fail(ConfigurationInvalid.make({ problems }))
@@ -459,8 +474,29 @@ const apply = (
         onSome: (error) => [QuarantinedStoredLoop.make({ file, error, entity })],
       });
     });
+    const tooDeep = depthQuarantine([...entities.values()]);
+    const exceeded = [...entities.values()].flatMap((entity) => {
+      if (
+        seen.has(entity.key.key) ||
+        quarantined.some((old) => old.entity.key.key === entity.key.key)
+      )
+        return [];
+      return Option.toArray(
+        Option.map(tooDeep(entity), (error) =>
+          QuarantinedStoredLoop.make({ file: error.file, error, entity }),
+        ),
+      );
+    });
     const kept = [
-      ...quarantined.filter(({ entity }) => !seen.has(entity.key.key)),
+      ...exceeded,
+      ...quarantined.filter(
+        ({ entity, error }) =>
+          !seen.has(entity.key.key) &&
+          (!(error.details ?? []).some(
+            ({ path }) => path[0] === "trigger" && path[1] === "depth",
+          ) ||
+            Option.isSome(tooDeep(entity))),
+      ),
       ...unregistered,
     ];
     for (const { entity } of kept) entities.delete(entity.key.key);

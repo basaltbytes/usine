@@ -1,3 +1,4 @@
+// @module-tag timing
 import { head, policy, pushed, required } from "./ci-fixtures.ts";
 import { ciLabels } from "./label-writer.ts";
 import { jsonKey } from "@usine/core/json-key";

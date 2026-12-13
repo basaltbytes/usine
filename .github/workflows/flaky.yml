@@ -1,0 +1,64 @@
+name: Nightly timing tests
+
+on:
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+# Serialize manual and scheduled runs so two reports can't open the same issue.
+concurrency: flaky-tests
+
+jobs:
+  flaky:
+    if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    container: ${{ matrix.container }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - leg: web
+            container: &playwright-container
+              image: mcr.microsoft.com/playwright:v1.65.2-noble@sha256:d25b33f3d4d72b7cdc149823ebe8ced8df5d9cd2ceb543cfc92e1bfac071d2e5
+              options: --init
+          - leg: server
+            container: *playwright-container
+          - leg: node
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+          check-latest: true
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Install server test tools
+        if: matrix.leg == 'server'
+        timeout-minutes: 6
+        run: |
+          apt-get -o Acquire::Retries=3 update
+          apt-get -o Acquire::Retries=3 install -y --no-install-recommends jq lsof
+      - name: Repeat timing tests
+        id: timing
+        env:
+          USINE_SANDBOX_TEST_RUNTIME: ${{ matrix.leg == 'node' && 'docker' || '' }}
+        run: |
+          if [ "${{ matrix.leg }}" = server ]; then
+            chown -R pwuser:pwuser "$GITHUB_WORKSPACE"
+            runuser -u pwuser -- env "PATH=$PATH" node scripts/ci/flaky.mjs server
+          else
+            node scripts/ci/flaky.mjs "${{ matrix.leg }}"
+          fi
+      - name: Report failing tests
+        if: failure() && steps.timing.outcome == 'failure'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node scripts/ci/flaky-issues.mjs "${{ matrix.leg }}"

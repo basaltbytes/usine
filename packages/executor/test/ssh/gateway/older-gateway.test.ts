@@ -1,3 +1,4 @@
+// @module-tag timing
 import { CredentialUpstream, openai } from "@usine/core/agent/provider";
 import { assert, it } from "@effect/vitest";
 import { Agent } from "@usine/core/agent";

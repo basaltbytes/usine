@@ -1,3 +1,4 @@
+// @module-tag timing
 import { Effect, Layer, Option, Sink, Stream } from "effect";
 import { ChildProcessSpawner } from "effect/process";
 import { assert, describe, it } from "@effect/vitest";

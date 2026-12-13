@@ -18,6 +18,7 @@ import {
   Schedule,
   Schema,
 } from "effect";
+import { durableWorker } from "./workers.ts";
 import { RunDatabase } from "../database/database.ts";
 import {
   attempts,
@@ -250,5 +251,5 @@ export class ToolCalls extends Context.Service<
     ) => Effect.Effect<Option.Option<Answer>, EnginePersistenceError>;
   }
 >()("@usine/engine/effects/tools/ToolCalls") {
-  static readonly layer = Layer.effect(ToolCalls, make);
+  static readonly layer = Layer.effect(ToolCalls, durableWorker("tool-calls", make));
 }

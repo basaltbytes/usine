@@ -1,5 +1,7 @@
 # @usine/config
 
+`settings.max_factory_depth` limits `trigger.depth` on `usine.run` and `usine.need`. The ceiling defaults to 5. Lowering it quarantines stored loops that exceed it. The draft checker reports the problem at `trigger.depth`.
+
 The loop parser validates `effects` against the plugin registry and checks endpoint names against the instance settings. `labelEffects` expands existing label declarations in memory. `loopOutcomes` reads either top-level outcome descriptions or `labels.outcomes`.
 
 SSH `gateway.llm_providers` lists the slots of providers in the harness catalog, such as `anthropic-messages` and `openai-responses`, and refuses a slot that the catalog doesn't declare. Saved configurations and imports that name a provider by its ID, as before slots, decode to its slot; exports write slots. `ProviderApiKeys`, a provisioner's `api_keys`, maps a catalog provider ID, such as `anthropic` or `openai`, to the variable with its key, and refuses an unknown ID. A Cloudflare worker's `llm_providers` record names a catalog provider ID that takes an API key, such as `anthropic` or `openai`, and refuses another.
@@ -25,6 +27,8 @@ A loop lists plugin tools by name or as `{ use, with }`. `ConfigParser` checks e
 ## Work repository
 
 A loop's optional `repository` holds a registered name or `{ expression: <CEL> }`. The parser checks the expression in the trigger stream's environment. Streams without repository scope require this field. Loops that post a `check` must omit it.
+
+`commit` rejects a schedule loop that sets `repository` and matches more than one repository in its project. It checks the loop's selector against the proposed configuration, including changes to project membership.
 
 ## Labels and lanes
 

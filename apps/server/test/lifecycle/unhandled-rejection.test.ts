@@ -1,3 +1,4 @@
+// @module-tag timing
 import { Duration, Effect, Option, Schedule } from "effect";
 // The synchronous fixture filesystem has no Effect FileSystem equivalent.
 // @effect-diagnostics-next-line nodeBuiltinImport:off

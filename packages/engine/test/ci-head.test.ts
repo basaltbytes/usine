@@ -1,3 +1,4 @@
+// @module-tag timing
 import { testEffectsLayer } from "./label-writer.ts";
 import { ciLabels } from "./label-writer.ts";
 import { labelApply } from "./label-writer.ts";

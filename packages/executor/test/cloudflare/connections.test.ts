@@ -1,3 +1,4 @@
+// @module-tag timing
 import type { CloudflareWorkerAddress } from "../../src/cloudflare/model.ts";
 import type { AttemptId } from "@usine/core/attempt";
 import { NodeCrypto, NodeServices } from "@effect/platform-node";

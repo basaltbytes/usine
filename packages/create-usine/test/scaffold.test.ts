@@ -1,3 +1,4 @@
+// @module-tag timing
 import { jsonKey } from "@usine/core/json-key";
 import { FetchHttpClient } from "effect/http";
 import { webRequest } from "../../../tooling/test/http.mts";

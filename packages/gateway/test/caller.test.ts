@@ -1,3 +1,4 @@
+// @module-tag timing
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Option, Redacted, Schema, Layer } from "effect";
 import { Base64, Base64Url } from "effect/encoding";

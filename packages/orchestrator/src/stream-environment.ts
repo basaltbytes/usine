@@ -1,3 +1,5 @@
+import { isFactoryStream } from "@usine/core/factory-event";
+import { Schema } from "effect";
 import { loopEnvironment } from "@usine/config/payload-slices";
 import { StreamCatalog } from "@usine/config/stream";
 import type { StreamName } from "@usine/core/plugin";
@@ -17,3 +19,7 @@ export const streamEnvironment = Effect.fn("StreamCatalog.environment")(function
     return yield* Effect.die(`A loaded loop listens to ${stream}, which isn't a registered stream`);
   return loopEnvironment(descriptor.value.environment);
 });
+
+/** Factory streams expose their event fields as root variables. */
+export const streamValues = (stream: StreamName, payload: Schema.Json): Schema.JsonObject =>
+  isFactoryStream(stream) && Schema.is(Schema.JsonObject)(payload) ? payload : { item: payload };

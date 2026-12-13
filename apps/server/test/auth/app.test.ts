@@ -1,3 +1,4 @@
+// @module-tag timing
 import { jsonKey } from "@usine/core/json-key";
 import { NodeServices } from "@effect/platform-node";
 import { InstanceDirectory } from "@usine/core/instance";
@@ -113,7 +114,7 @@ it.live(
         "link",
         "Sign in",
       ]);
-      const { headers } = yield* signIn;
+      const { headers, csrf } = yield* signIn;
       const confirmation = yield* send(path, undefined, headers);
       yield* checkPage(confirmation, "Authorize this app?", ["Approve", "Deny"]);
       const details = yield* Effect.promise(() => page.locator("dd").allTextContents());
@@ -125,6 +126,17 @@ it.live(
         "read (Instance)",
         "When you revoke the token",
       ]);
+      for (const decision of ["approve", "deny"]) {
+        const id = yield* create(DESKTOP_APP_RETURN);
+        const answer = yield* send(
+          authorize,
+          new URLSearchParams({ request: id, csrf, decision }),
+          headers,
+        );
+        yield* checkPage(answer, decision === "deny" ? "denied" : "approved", [
+          "<script>alert(1)</script>",
+        ]);
+      }
       const setup = yield* send(path, undefined, { authorization: "Bearer " + localSecret });
       yield* checkPage(setup, "Finish setup", []);
       yield* services.authentication.setSoleMember(

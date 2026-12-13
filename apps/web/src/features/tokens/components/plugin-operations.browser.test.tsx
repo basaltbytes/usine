@@ -1,3 +1,4 @@
+// @module-tag timing
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { PluginOperationView } from "@usine/api/operations";
 import { Schema } from "effect";

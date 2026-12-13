@@ -37,8 +37,8 @@ const proven = (...names: readonly [Scenario, ...Array<Scenario>]): Proof => ({
 /** The scenarios that prove each capability. A descriptor may declare only what they prove. */
 export const capabilityProofs = {
   "resume-session": proven("restart"),
-  steer: proven("steer"),
-  interrupt: proven("interrupt-guidance"),
+  steer: proven("steer", "cancelled-input"),
+  interrupt: proven("interrupt-guidance", "interrupt-during-send", "pause-idle"),
   "token-usage": proven("simple"),
   "cost-usd": proven("simple"),
   "usine-tools": proven("host-tool"),
