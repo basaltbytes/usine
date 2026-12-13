@@ -1,14 +1,8 @@
 // @module-tag timing
-import { failedCheck, gateJob, gateJobs, gateRunId, job, makeChecks } from "./support/checks.ts";
 import { FactorySource } from "../src/factory/source.ts";
 import { FactoryDepth } from "@usine/core/factory-event";
-import { gitHubLabelHandler } from "@usine/plugin-github";
-import { GITHUB_LABELS } from "@usine/core/effect";
-import { rawItemRef } from "@usine/core/item";
-import { itemProjectionReaderLayer } from "./support/polling.ts";
 import { gitHubPluginName } from "@usine/github/items";
 import { gitHubHostOverStore } from "./support/polling.ts";
-import { LoopEffects } from "@usine/engine/effects";
 import { jsonKey } from "@usine/core/json-key";
 import { assert, it } from "@effect/vitest";
 // The retention assertion must run after Node’s check phase releases native async handles.
@@ -23,11 +17,10 @@ import { NodeServices } from "@effect/platform-node";
 import { AgentFile } from "@usine/config/agent";
 import { UsineConfig } from "@usine/config/factory";
 import { LoadedInstance } from "@usine/config/instance";
-import { LoopFile, LoopLabels, PromptTemplate } from "@usine/config/loop";
-import { ConfigParser } from "@usine/config/parser";
+import { LoopFile, PromptTemplate } from "@usine/config/loop";
 import { Trigger } from "@usine/config/stream";
 import { AgentName, AgentPersona } from "@usine/core/agent";
-import { Harness, ModelId } from "@usine/core/agent/brain";
+import { ModelId } from "@usine/core/agent/brain";
 import { AttemptTask } from "@usine/core/attempt";
 import { declaredWorkers, runSummaryView, runView } from "../src/operator/projection.ts";
 import { MissingLabelsFailureView } from "@usine/api/run";
@@ -35,21 +28,16 @@ import { runNeedsAttention } from "../src/board/items.ts";
 import { CiPolicy, WorkflowRunId, WorkflowRerun } from "@usine/core/ci";
 import { CycleGeneration, CycleLimit } from "@usine/core/cycle-budget";
 import { DedupKey, Event, EventId } from "@usine/core/event";
-import { InstanceDirectory } from "@usine/core/instance";
 import { GitHubLabelName } from "@usine/core/label";
 import { LoopGreenLabels, LoopLabelChange, LoopName } from "@usine/core/loop";
 import { CommitSha, RepositoryName, RepositoryRevision } from "@usine/core/repository";
 import * as RunState from "@usine/core/run/state";
 import { ApprovalSource } from "@usine/core/run/approval";
-import { StepName } from "@usine/core/step";
-import { PullRequest, StepCompletion, StepResult } from "@usine/core/step/result";
-import { WorkerName } from "@usine/core/worker";
+import { PullRequest, StepResult } from "@usine/core/step/result";
 import { CycleBudgets } from "@usine/engine/cycle-budget";
 import { RunReader, type RunSnapshot, summarizeRun } from "@usine/engine/run-reader";
 import { LoopControl } from "@usine/engine/loop-control";
 import { EnginePersistenceError, RunEngine, Submission } from "@usine/engine/engine";
-import { layer as engineLayer } from "@usine/engine/local-sqlite";
-import { type StepExecution, StepExecutor } from "@usine/engine/step-executor";
 import { ExpressionEngine, Source } from "@usine/expression/expression-engine";
 import {
   ActionsJobRef,
@@ -60,37 +48,11 @@ import {
   UnfinishedCheck,
   WorkflowJob,
 } from "@usine/github/checks";
-import { GitHubItemWriter, type ItemLabelMutation } from "@usine/github/item-writer";
 import { GitHubApiError, GitHubRateLimitError } from "@usine/github/github-app";
-import {
-  ChangedPullRequest,
-  ContentHash,
-  GitHubPolling,
-  GitHubItemNotFoundError,
-  IssuePayload,
-  PullRequestPayload,
-  PullRequestSnapshot,
-  RepositoryChanges,
-  RepositoryNotModified,
-  RepositoryLabelCatalog,
-} from "@usine/github/polling";
-import {
-  DateTime,
-  Deferred,
-  Effect,
-  FileSystem,
-  Fiber,
-  Layer,
-  Logger,
-  Option,
-  Ref,
-  Schedule,
-  Schema,
-} from "effect";
+import { IssuePayload } from "@usine/github/polling";
+import { DateTime, Deferred, Effect, Fiber, Layer, Logger, Option, Ref, Schema } from "effect";
 import { TestClock } from "effect/testing";
-import { sqliteTempDirectory } from "../../../tooling/test/sqlite.mts";
-import { triggerConditionLayer } from "../src/trigger-condition.ts";
-import { attachedSourcesLayer, gitHubSourcesLayer } from "./support/sources.ts";
+import { attachedSourcesLayer } from "./support/sources.ts";
 import { gitHubPlugin } from "@usine/plugin-github";
 import { schedulePlugin } from "@usine/plugin-schedule";
 import { Orchestrator } from "../src/orchestrator.ts";
@@ -104,7 +66,6 @@ import { SourceFailures } from "../src/plugins/source/failures.ts";
 import type { SourceFailure } from "@usine/core/plugin";
 import { SourceStatus } from "../src/plugins/source/status.ts";
 import { CiMonitor } from "../src/ci/ci.ts";
-import { CiFixRecheck } from "../src/ci/fix-recheck.ts";
 import { TestPolling, testPollingLayer } from "./support/polling.ts";
 import { noApprovalNotes } from "../src/approval.ts";
 import {
@@ -114,340 +75,31 @@ import {
   withGeneratedInstructions,
 } from "../src/trigger-submission.ts";
 import { GitHubItemNumber, gitHubItemKey } from "@usine/github/item";
-import { inertGitHubLabelWriterLayer, unmovedBaseRefHead } from "./support/polling.ts";
-import { catalogPools } from "./support/pools.ts";
-import { appIdentityKind } from "./support/github-app.ts";
-import { celWithStreams } from "./support/streams.ts";
+import { inertGitHubLabelWriterLayer } from "./support/polling.ts";
 import { issueStream, pullRequestStream } from "./support/streams.ts";
 import { intakeLayer } from "./support/intake.ts";
-
-const repository = RepositoryName.make("basaltbytes/usine");
-const head = CommitSha.make("a".repeat(40));
-const agent = AgentFile.make({
-  name: AgentName.make("developer"),
-  harness: Harness.make("codex"),
-  model: ModelId.make("gpt-6.1-sol"),
-  effort: "high",
-  persona: AgentPersona.make("Implement changes."),
-});
-const loop = LoopFile.make({
-  name: LoopName.make("fix"),
-  maxCycles: CycleLimit.make(2),
-  trigger: Trigger.make({ on: pullRequestStream.name, if: Source.make("false") }),
-  selector: Option.none(),
-  approval: "none",
-  step: StepName.make("run"),
-  agent: agent.name,
-  body: PromptTemplate.make("Fix the failing checks."),
-});
-const instance = Effect.gen(function* () {
-  const decodedValue1 = yield* Schema.decodeEffect(UsineConfig)({
-    version: 1,
-    repos: [
-      { name: repository, lanes: [{ name: "In review", sources: [{ label: "in-review" }] }] },
-    ],
-  });
-  return LoadedInstance.make({
-    config: decodedValue1,
-    agents: [agent],
-    invalidAgents: [],
-    loops: [loop],
-    quarantinedLoops: [],
-    warnings: [],
-  });
-});
-const payload = Schema.decodeEffect(PullRequestPayload)({
-  number: 815,
-  title: "Change",
-  body: "",
-  url: `https://github.com/${repository}/pull/815`,
-  state: "OPEN",
-  isDraft: false,
-  merged: false,
-  createdAt: "2026-11-01T00:00:00Z",
-  updatedAt: "2026-11-01T00:00:00Z",
-  mergedAt: null,
-  author: null,
-  baseRefName: "main",
-  headRefName: "change",
-  headRefOid: head,
-  additions: 1,
-  deletions: 0,
-  changedFiles: 1,
-  reviewDecision: null,
-  statusCheckRollup: { state: "FAILURE" },
-  labels: { totalCount: 1, nodes: [{ name: "in-review" }] },
-  reviewRequests: { totalCount: 0, nodes: [] },
-  reviews: { totalCount: 0, nodes: [] },
-  comments: { totalCount: 0, nodes: [] },
-  closingIssuesReferences: { totalCount: 0, nodes: [] },
-  reviewThreads: { totalCount: 0, nodes: [] },
-});
-
-// The development loop's labels for a passed CI, which change the item that started its run.
-const developmentGreen = LoopGreenLabels.make({
-  add: [GitHubLabelName.make("implemented")],
-  remove: [GitHubLabelName.make("agent-in-progress")],
-});
-
-/** Returns `labels.on_green` with `green`, which a loop with a CI policy declares. */
-const greenLabels = (green: LoopGreenLabels = LoopGreenLabels.make({})) =>
-  Option.some(LoopLabels.make({ onGreen: Option.some(green) }));
-
-const scenario = Effect.fn("test.ciScenario")(function* (
-  timeoutSeconds: number,
-  configured: LoadedInstance | undefined = undefined,
-  fixCompletion: Effect.Effect<StepResult> = Effect.succeed(
-    StepResult.make({ message: "Fixed", facts: [] }),
-  ),
-  report: "handoff" | "prose" = "handoff",
-  green: Readonly<Record<string, LoopGreenLabels>> = { development: developmentGreen },
-  sources: typeof gitHubSourcesLayer = gitHubSourcesLayer,
-) {
-  const fixtureInstance = yield* instance;
-  const fixturePayload = yield* payload;
-  const selectedInstance = configured ?? fixtureInstance;
-  const fs = yield* FileSystem.FileSystem;
-  const currentDirectory = yield* fs.makeTempDirectoryScoped({
-    directory: sqliteTempDirectory(),
-    prefix: "usine-ci-",
-  });
-  const directory = InstanceDirectory.make(currentDirectory);
-  const currentInstance = yield* Ref.make(selectedInstance);
-  const { checks, ...controls } = yield* makeChecks(head);
-  const itemState = yield* Ref.make<"OPEN" | "CLOSED" | "MERGED" | "gone">("OPEN");
-  const snapshotFailure = yield* Ref.make(Option.none<GitHubApiError>());
-  const snapshotIsDraft = yield* Ref.make(false);
-  const mergeable = yield* Ref.make<PullRequestPayload["mergeable"]>("CONFLICTING");
-  const tasks = yield* Ref.make<ReadonlyArray<string>>([]);
-  const executions = yield* Ref.make<ReadonlyArray<StepExecution>>([]);
-  const mutations = yield* Ref.make<
-    ReadonlyArray<{ readonly item: number; readonly mutation: ItemLabelMutation }>
-  >([]);
-  const result = StepResult.make({
-    message:
-      report === "handoff"
-        ? `[usine:awaiting-ci]\n${jsonKey({ pull_request: 815, head, fix_loop: "fix", timeout_seconds: timeoutSeconds, on_green: [{ item: 815, add: ["implemented"], remove: ["agent-in-progress"] }] })}`
-        : "Implemented #811 and opened pull request #815.",
-    facts: [
-      PullRequest.make({
-        number: 815,
-        url: new URL(fixturePayload.url),
-        head: Option.some(head),
-      }),
-    ],
-  });
-  const executor = Layer.succeed(StepExecutor)({
-    workers: Effect.succeed([WorkerName.make("local")]),
-    isLive: () => Effect.succeed(false),
-    outcome: () => Effect.succeedNone,
-    recover: () => Effect.succeed("found" as const),
-    intervene: () => Effect.void,
-    interrupt: () => Effect.void,
-    occupy: (worker) => Effect.succeed({ worker, kind: "local", release: Effect.void }),
-    sweep: Effect.void,
-    discard: () => Effect.void,
-    reserve: () =>
-      Effect.succeed({ worker: WorkerName.make("local"), kind: "local", release: Effect.void }),
-    execute: (execution) =>
-      Ref.update(executions, (all) => [...all, execution]).pipe(
-        Effect.andThen(Ref.updateAndGet(tasks, (all) => [...all, execution.task])),
-        Effect.flatMap((all) => (all.length === 1 ? Effect.succeed(result) : fixCompletion)),
-        Effect.map(StepCompletion.fromResult),
-      ),
-  });
-  const writer = Layer.succeed(GitHubItemWriter)({
-    updateLabels: (_repository, item, mutation) =>
-      Ref.update(mutations, (all) => [...all, { item, mutation }]).pipe(Effect.as([])),
-  });
-  const polling = Layer.succeed(GitHubPolling)({
-    itemLabels: () => Effect.die("unused item labels"),
-    baseRefHead: unmovedBaseRefHead,
-    changes: (_repository, cursor) =>
-      Effect.gen(function* () {
-        if ((yield* Ref.get(itemState)) === "gone")
-          return RepositoryNotModified.make({ cursor, nextPollAt: Option.none() });
-        return RepositoryChanges.make({
-          cursor,
-          items: [
-            ChangedPullRequest.make({
-              number: fixturePayload.number,
-              updatedAt: DateTime.makeUnsafe(fixturePayload.updatedAt),
-            }),
-          ],
-          backlog: false,
-          nextPollAt: Option.none(),
-        });
-      }),
-    checkOpenIssues: () => Effect.succeed({ missing: [], changed: [] }),
-    labels: () =>
-      Effect.succeed(RepositoryLabelCatalog.make({ labels: [], entityTag: Option.none() })),
-    snapshot: () =>
-      Effect.gen(function* () {
-        const failure = yield* Ref.get(snapshotFailure);
-        if (Option.isSome(failure)) return yield* failure.value;
-        const { head, state } = yield* Ref.get(controls.observed);
-        const currentState = yield* Ref.get(itemState);
-        if (currentState === "gone")
-          return yield* GitHubItemNotFoundError.make({
-            operation: "fetch-pull-request-snapshot",
-            item: 815,
-            message: "Pull request no longer exists",
-          });
-        return PullRequestSnapshot.make({
-          payload: PullRequestPayload.make({
-            ...fixturePayload,
-            state: currentState,
-            isDraft: yield* Ref.get(snapshotIsDraft),
-            merged: currentState === "MERGED",
-            headRefOid: head,
-            mergeable: state === "conflict" ? yield* Ref.get(mergeable) : "UNKNOWN",
-            statusCheckRollup:
-              state === "conflict" ? null : { state: state === "success" ? "SUCCESS" : "FAILURE" },
-          }),
-          contentHash: ContentHash.make("b".repeat(64)),
-        });
-      }),
-  });
-  const engine = engineLayer(directory).pipe(
-    Layer.provide(catalogPools),
-    Layer.provide(executor),
-    Layer.provide(
-      Layer.effect(
-        LoopEffects,
-        Effect.gen(function* () {
-          const items = yield* GitHubItemWriter;
-          const handler = gitHubLabelHandler(items);
-          const plan = gitHubPlugin.effects?.[0]?.plan;
-          assert(plan !== undefined);
-          return LoopEffects.of({
-            ...LoopEffects.empty,
-            declared: (run, context, deferred) =>
-              Effect.sync(() => {
-                const change = green[run.loop];
-                if (context.moment !== "ci_green" || deferred) return Option.some([]);
-                if (change === undefined) return Option.none();
-                const ctx = { ...context, item: Option.some(rawItemRef(run.itemKey)) };
-                const entries = [
-                  Option.getSuccess(plan.bind({ ...change, target: "item" }, ctx)),
-                  Option.flatMap(change.pullRequest, (value) =>
-                    Option.getSuccess(plan.bind({ ...value, target: "pull_request" }, ctx)),
-                  ),
-                ];
-                return Option.some(
-                  entries
-                    .flatMap(Option.toArray)
-                    .map((bound) => ({ bound, idempotent: true, refusal: Option.none<string>() })),
-                );
-              }),
-            idempotent: (name) => name === GITHUB_LABELS,
-            apply: handler.apply,
-          });
-        }),
-      ).pipe(Layer.provide(writer)),
-    ),
-    Layer.provide(
-      triggerConditionLayer.pipe(
-        Layer.provide(itemProjectionReaderLayer),
-        Layer.provide(CiFixRecheck.layer),
-        Layer.provide(sources),
-        Layer.provide(polling),
-        Layer.provide(celWithStreams),
-        Layer.provide(
-          Layer.succeed(CurrentInstance)({
-            ...fixedInstance(selectedInstance),
-            get: Ref.get(currentInstance),
-          }),
-        ),
-      ),
-    ),
-  );
-  const parser = ConfigParser.layer.pipe(Layer.provide(celWithStreams));
-  const dependencies = Layer.mergeAll(engine, checks, writer, polling, parser, celWithStreams).pipe(
-    Layer.provideMerge(appIdentityKind),
-  );
-  const runtime = CiMonitor.layer.pipe(Layer.provideMerge(dependencies));
-  return {
-    dependencies,
-    currentInstance,
-    ...controls,
-    itemState,
-    snapshotFailure,
-    snapshotIsDraft,
-    mergeable,
-    tasks,
-    executions,
-    mutations,
-    runtime,
-    timeoutSeconds,
-    directory,
-  };
-});
-
-// A handoff commits as soon as the engine claims the fix. Its worker starts asynchronously.
-const waitForFixTask = (setup: CiScenario) =>
-  Ref.get(setup.tasks).pipe(
-    Effect.repeat({ until: (tasks) => tasks.length >= 2, schedule: Schedule.spaced("10 millis") }),
-    Effect.timeout("25 seconds"),
-  );
-
-// Opens a Run of `triggered` for the Item numbered `item` and waits until it waits for CI.
-const openWaitOf = Effect.fn("test.openCiWaitOf")(function* (
-  triggered: LoopFile,
-  item: number,
-  itemPayload: Schema.Json,
-) {
-  const fixtureInstance = yield* instance;
-  const engine = yield* RunEngine;
-  const expressions = yield* ExpressionEngine;
-
-  const submission = yield* triggerSubmission(expressions, {
-    source: gitHubPluginName,
-    subject: Option.none(),
-    factoryDepth: FactoryDepth.make(2),
-    loop: triggered,
-    agent: agent.agent,
-    dedupKey: DedupKey.make("ci-development"),
-    cycleGeneration: CycleGeneration.make(0),
-    itemKey: gitHubItemKey(repository, item),
-    lanes: Option.none(),
-    labels: Option.none(),
-    stream: { labels: true, subject: "item" },
-    approvalNotes: noApprovalNotes,
-    payload: itemPayload,
-    receivedAt: yield* DateTime.now,
-    repository: fixtureInstance.config.repos[0] ?? assert.fail("missing repo"),
-    revision: RepositoryRevision.make(head),
-    task: AttemptTask.make("Implement"),
-  });
-  const accepted = yield* engine.submit(submission);
-  assert(accepted._tag === "Claimed");
-  yield* engine.inspect(accepted.runId).pipe(
-    Effect.repeat({
-      until: ({ run }) => run.state._tag === "AwaitingCi",
-      schedule: Schedule.spaced("10 millis"),
-    }),
-    Effect.timeout("5 seconds"),
-  );
-  return accepted.runId;
-});
-
-// The head of pull request 815 when its Run started, before the Attempt pushed `head`.
-const startingHead = CommitSha.make("0".repeat(40));
-
-const openWait = Effect.fn("test.openCiWait")(function* (timeoutSeconds: number, sameLoop = false) {
-  const fixturePayload = yield* payload;
-  return yield* openWaitOf(
-    LoopFile.make({
-      ...loop,
-      name: sameLoop === true ? loop.name : LoopName.make("development"),
-      ci: Option.some(CiPolicy.make({ fixLoop: loop.name, timeoutSeconds })),
-      labels: greenLabels(developmentGreen),
-    }),
-    815,
-    PullRequestPayload.make({ ...fixturePayload, headRefOid: startingHead }),
-  );
-});
+import {
+  repository,
+  head,
+  gateRunId,
+  gateJob,
+  gateJobs,
+  job,
+  failedCheck,
+  agent,
+  loop,
+  instance,
+  payload,
+  developmentGreen,
+  greenLabels,
+  scenario,
+  waitForProgress,
+  waitForFixTask,
+  passCiDeadline,
+  openWaitOf,
+  openWait,
+  type CiScenario,
+} from "./support/reconcile.ts";
 
 const issuePayload = Schema.decodeEffect(IssuePayload)({
   number: 811,
@@ -751,12 +403,9 @@ it.live("the core reconciles a CI wait to green while no plugin source is attach
           CheckSnapshot.make({ pullRequestState: "open", head, state: "success" }),
         );
         yield* Effect.forkScoped((yield* Orchestrator).run);
-        const settled = yield* engine.inspect(runId).pipe(
-          Effect.repeat({
-            until: ({ run }) => run.state._tag !== "AwaitingCi",
-            schedule: Schedule.spaced("10 millis"),
-          }),
-          Effect.timeout("5 seconds"),
+        const settled = yield* waitForProgress(
+          engine.inspect(runId),
+          ({ run }) => run.state._tag !== "AwaitingCi",
         );
         assert.strictEqual(settled.run.state._tag, "Succeeded");
         const applied = yield* Ref.get(setup.mutations);
@@ -821,10 +470,12 @@ it.effect("polling an open CI wait releases response bodies across six simulated
         for (let request = 0; request < 8; request++) {
           yield* poll;
         }
-        yield* Effect.promise(() => setImmediate());
-        queryObjects(ResponseBody, { format: "count" });
-        yield* Effect.promise(() => setImmediate());
-        assert.strictEqual(queryObjects(ResponseBody, { format: "count" }), 0);
+        // Native async handles can keep the last response alive across several check phases.
+        const retained = yield* Effect.promise(() => setImmediate()).pipe(
+          Effect.map(() => queryObjects(ResponseBody, { format: "count" })),
+          Effect.repeat({ until: (count) => count === 0, times: 4 }),
+        );
+        assert.strictEqual(retained, 0);
 
         assert.strictEqual((yield* engine.inspect(runId)).run.state._tag, "AwaitingCi");
 
@@ -837,7 +488,7 @@ it.effect("polling an open CI wait releases response bodies across six simulated
   }).pipe(Effect.provide(NodeServices.layer)),
 );
 
-it.live("green CI observed after the deadline applies the recorded labels once", () =>
+it.effect("green CI observed after the deadline applies the recorded labels once", () =>
   Effect.scoped(
     Effect.gen(function* () {
       const fixtureInstance = yield* instance;
@@ -856,7 +507,7 @@ it.live("green CI observed after the deadline applies the recorded labels once",
           setup.observed,
           CheckSnapshot.make({ pullRequestState: "open", head, state: "success" }),
         );
-        yield* Effect.sleep("1100 millis");
+        yield* passCiDeadline(setup);
 
         yield* monitor.reconcile(fixtureInstance, Option.none());
 
@@ -1060,7 +711,7 @@ const runningRun = RunningWorkflowRun.make({
   url: `https://github.com/${repository}/actions/runs/42672750451`,
 });
 
-it.live("a workflow run that has not concluded keeps green CI waiting until the deadline", () =>
+it.effect("a workflow run that has not concluded keeps green CI waiting until the deadline", () =>
   Effect.scoped(
     Effect.gen(function* () {
       const fixtureInstance = yield* instance;
@@ -1083,7 +734,7 @@ it.live("a workflow run that has not concluded keeps green CI waiting until the 
         assert.strictEqual((yield* engine.inspect(runId)).run.state._tag, "AwaitingCi");
         assert.strictEqual((yield* Ref.get(setup.mutations)).length, 0);
 
-        yield* Effect.sleep("1100 millis");
+        yield* passCiDeadline(setup);
         yield* monitor.reconcile(fixtureInstance, Option.none());
 
         const timedOut = yield* engine.inspect(runId);
@@ -1114,7 +765,7 @@ const failedAttempt = (snapshot: RunSnapshot) => {
   return { attemptId: attempt.id, failure: outcome.failure };
 };
 
-it.live("a workflow run still queued at the deadline names the run and how to rerun it", () =>
+it.effect("a workflow run still queued at the deadline names the run and how to rerun it", () =>
   Effect.scoped(
     Effect.gen(function* () {
       const fixtureInstance = yield* instance;
@@ -1130,7 +781,7 @@ it.live("a workflow run still queued at the deadline names the run and how to re
         yield* monitor.reconcile(fixtureInstance, Option.none());
         assert.strictEqual((yield* engine.inspect(runId)).run.state._tag, "AwaitingCi");
 
-        yield* Effect.sleep("1100 millis");
+        yield* passCiDeadline(setup);
         yield* monitor.reconcile(fixtureInstance, Option.none());
 
         const stalled = yield* engine.inspect(runId);
@@ -1177,7 +828,7 @@ const gateRun = (state: "concluded" | "running", others: Array<RunningWorkflowRu
       });
 };
 
-it.live("a failed gate job with queued siblings is incomplete CI and starts no fix", () =>
+it.effect("a failed gate job with queued siblings is incomplete CI and starts no fix", () =>
   Effect.scoped(
     Effect.gen(function* () {
       const fixtureInstance = yield* instance;
@@ -1227,7 +878,7 @@ it.live("a failed gate job with queued siblings is incomplete CI and starts no f
   ).pipe(Effect.provide(NodeServices.layer)),
 );
 
-it.live("a failed gate job whose siblings stay queued past the deadline is incomplete CI", () =>
+it.effect("a failed gate job whose siblings stay queued past the deadline is incomplete CI", () =>
   Effect.scoped(
     Effect.gen(function* () {
       const fixtureInstance = yield* instance;
@@ -1240,7 +891,7 @@ it.live("a failed gate job whose siblings stay queued past the deadline is incom
           CheckSnapshot.make({ pullRequestState: "open", head, state: "failure" }),
         );
         yield* Ref.set(setup.workflowRuns, Effect.succeed(gateRun("running")));
-        yield* Effect.sleep("1100 millis");
+        yield* passCiDeadline(setup);
 
         yield* (yield* CiMonitor).reconcile(fixtureInstance, Option.none());
 
@@ -1262,7 +913,7 @@ it.live("a failed gate job whose siblings stay queued past the deadline is incom
   ).pipe(Effect.provide(NodeServices.layer)),
 );
 
-it.live("a gate failure from an earlier attempt of a rerun run keeps the wait pending", () =>
+it.effect("a gate failure from an earlier attempt of a rerun run keeps the wait pending", () =>
   Effect.scoped(
     Effect.gen(function* () {
       const fixtureInstance = yield* instance;
@@ -1300,7 +951,7 @@ it.live("a gate failure from an earlier attempt of a rerun run keeps the wait pe
         assert.strictEqual((yield* engine.inspect(runId)).run.state._tag, "AwaitingCi");
         assert.strictEqual((yield* Ref.get(setup.tasks)).length, 1);
 
-        yield* Effect.sleep("1100 millis");
+        yield* passCiDeadline(setup);
         yield* monitor.reconcile(fixtureInstance, Option.none());
 
         const stalled = yield* engine.inspect(runId);
@@ -1478,7 +1129,7 @@ it.live("a failed job named like a lone gate job in another workflow run starts 
   ).pipe(Effect.provide(NodeServices.layer)),
 );
 
-it.live("at the deadline, CI that ran only in part also names every run that didn't finish", () =>
+it.effect("at the deadline, CI that ran only in part also names every run that didn't finish", () =>
   Effect.scoped(
     Effect.gen(function* () {
       const fixtureInstance = yield* instance;
@@ -1497,7 +1148,7 @@ it.live("at the deadline, CI that ran only in part also names every run that did
           ),
         );
         yield* Ref.set(setup.failedChecks, []);
-        yield* Effect.sleep("1100 millis");
+        yield* passCiDeadline(setup);
 
         yield* (yield* CiMonitor).reconcile(fixtureInstance, Option.none());
 
@@ -2023,7 +1674,7 @@ it.effect("only eligible reruns submit and watch matching waits until expiry or 
   ).pipe(Effect.provide(NodeServices.layer)),
 );
 
-it.live("a later green run on the same head applies the recorded labels and resolves the run", () =>
+it.effect("a later green run on the same head applies labels and resolves the run", () =>
   Effect.scoped(
     Effect.gen(function* () {
       const fixtureInstance = yield* instance;
@@ -2036,7 +1687,7 @@ it.live("a later green run on the same head applies the recorded labels and reso
           setup.workflowRuns,
           Effect.succeed(HeadWorkflowRunState.make({ failed: [], running: [queuedRun] })),
         );
-        yield* Effect.sleep("1100 millis");
+        yield* passCiDeadline(setup);
         yield* monitor.reconcile(fixtureInstance, Option.none());
         const { attemptId } = yield* engine.inspect(runId).pipe(Effect.map(failedAttempt));
 
@@ -2102,7 +1753,7 @@ it.live("a later green run on the same head applies the recorded labels and reso
 
 // The development loop isn't configured when its Attempt ends, so the wait lacks its labels and
 // Apply CI labels can't apply them either.
-it.live("Apply CI labels on a wait without the loop's labels resolves it with a warning", () =>
+it.effect("Apply CI labels on a wait without the loop's labels resolves it with a warning", () =>
   Effect.scoped(
     Effect.gen(function* () {
       const fixtureInstance = yield* instance;
@@ -2119,7 +1770,7 @@ it.live("Apply CI labels on a wait without the loop's labels resolves it with a 
           setup.workflowRuns,
           Effect.succeed(HeadWorkflowRunState.make({ failed: [], running: [queuedRun] })),
         );
-        yield* Effect.sleep("1100 millis");
+        yield* passCiDeadline(setup);
         yield* monitor.reconcile(fixtureInstance, Option.none());
         const failed = yield* engine.inspect(runId);
         assert(failed.run.state._tag === "Failed");
@@ -2149,7 +1800,7 @@ it.live("Apply CI labels on a wait without the loop's labels resolves it with a 
   ).pipe(Effect.provide(NodeServices.layer)),
 );
 
-it.live("unreadable workflow runs leave Apply CI labels to the check rollup", () =>
+it.effect("unreadable workflow runs leave Apply CI labels to the check rollup", () =>
   Effect.scoped(
     Effect.gen(function* () {
       const fixtureInstance = yield* instance;
@@ -2169,7 +1820,7 @@ it.live("unreadable workflow runs leave Apply CI labels to the check rollup", ()
             }),
           ),
         );
-        yield* Effect.sleep("1100 millis");
+        yield* passCiDeadline(setup);
         yield* monitor.reconcile(fixtureInstance, Option.none());
         const timedOut = yield* engine.inspect(runId);
         assert(timedOut.run.state._tag === "Failed");
@@ -2203,7 +1854,7 @@ it.live("unreadable workflow runs leave Apply CI labels to the check rollup", ()
   ).pipe(Effect.provide(NodeServices.layer)),
 );
 
-it.live("a new head after an unfinished CI wait leaves its labels unapplied", () =>
+it.effect("a new head after an unfinished CI wait leaves its labels unapplied", () =>
   Effect.scoped(
     Effect.gen(function* () {
       const fixtureInstance = yield* instance;
@@ -2216,7 +1867,7 @@ it.live("a new head after an unfinished CI wait leaves its labels unapplied", ()
           setup.workflowRuns,
           Effect.succeed(HeadWorkflowRunState.make({ failed: [], running: [queuedRun] })),
         );
-        yield* Effect.sleep("1100 millis");
+        yield* passCiDeadline(setup);
         yield* monitor.reconcile(fixtureInstance, Option.none());
         const { attemptId } = yield* engine.inspect(runId).pipe(Effect.map(failedAttempt));
         const pushed = CommitSha.make("c".repeat(40));
@@ -2238,7 +1889,7 @@ it.live("a new head after an unfinished CI wait leaves its labels unapplied", ()
   ).pipe(Effect.provide(NodeServices.layer)),
 );
 
-it.live("green CI on a closed pull request after an unfinished CI wait applies no labels", () =>
+it.effect("green CI on a closed pull request after an unfinished CI wait applies no labels", () =>
   Effect.scoped(
     Effect.gen(function* () {
       const fixtureInstance = yield* instance;
@@ -2251,7 +1902,7 @@ it.live("green CI on a closed pull request after an unfinished CI wait applies n
           setup.workflowRuns,
           Effect.succeed(HeadWorkflowRunState.make({ failed: [], running: [queuedRun] })),
         );
-        yield* Effect.sleep("1100 millis");
+        yield* passCiDeadline(setup);
         yield* monitor.reconcile(fixtureInstance, Option.none());
         const { attemptId } = yield* engine.inspect(runId).pipe(Effect.map(failedAttempt));
         yield* Ref.set(
@@ -2277,7 +1928,7 @@ it.live("green CI on a closed pull request after an unfinished CI wait applies n
   ).pipe(Effect.provide(NodeServices.layer)),
 );
 
-it.live("an earlier failed attempt doesn't apply the labels of a later unfinished CI wait", () =>
+it.effect("an earlier failed attempt doesn't apply the labels of a later unfinished CI wait", () =>
   Effect.scoped(
     Effect.gen(function* () {
       const fixtureInstance = yield* instance;
@@ -2306,19 +1957,13 @@ it.live("an earlier failed attempt doesn't apply the labels of a later unfinishe
           setup.workflowRuns,
           Effect.succeed(HeadWorkflowRunState.make({ failed: [], running: [queuedRun] })),
         );
-        yield* Effect.sleep("1100 millis");
+        yield* passCiDeadline(setup);
         yield* monitor.reconcile(fixtureInstance, Option.none());
         const earlier = yield* engine.inspect(runId).pipe(Effect.map(failedAttempt));
 
         yield* engine.retry(runId);
-        yield* engine.inspect(runId).pipe(
-          Effect.repeat({
-            until: ({ run }) => run.state._tag === "AwaitingCi",
-            schedule: Schedule.spaced("10 millis"),
-          }),
-          Effect.timeout("5 seconds"),
-        );
-        yield* Effect.sleep("1100 millis");
+        yield* waitForProgress(engine.inspect(runId), ({ run }) => run.state._tag === "AwaitingCi");
+        yield* passCiDeadline(setup);
         yield* monitor.reconcile(fixtureInstance, Option.none());
         const later = yield* engine.inspect(runId).pipe(Effect.map(failedAttempt));
         assert.notStrictEqual(later.attemptId, earlier.attemptId);
@@ -2428,79 +2073,6 @@ it.live("a conflicting head without checks starts one fix before the CI deadline
   ).pipe(Effect.provide(NodeServices.layer)),
 );
 
-it.live("red CI observed after the deadline starts one budgeted fix with failure diagnostics", () =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const fixtureInstance = yield* instance;
-      const fixturePayload = yield* payload;
-      const setup = yield* scenario(1);
-      yield* Effect.gen(function* () {
-        const monitor = yield* CiMonitor;
-        const engine = yield* RunEngine;
-        const runId = yield* openWait(setup.timeoutSeconds);
-        yield* Ref.set(
-          setup.observed,
-          CheckSnapshot.make({ pullRequestState: "open", head, state: "failure" }),
-        );
-        yield* Effect.sleep("1100 millis");
-
-        yield* monitor.reconcile(fixtureInstance, Option.none());
-
-        yield* monitor.reconcile(fixtureInstance, Option.none());
-        yield* Ref.get(setup.tasks).pipe(
-          Effect.repeat({
-            until: (all) => all.length === 2,
-            schedule: Schedule.spaced("10 millis"),
-          }),
-          Effect.timeout("5 seconds"),
-        );
-        const tasks = yield* Ref.get(setup.tasks);
-        assert.include(tasks[1] ?? "", "ci");
-        assert.include(tasks[1] ?? "", "TypeError: failing CI log");
-        assert.strictEqual(tasks.length, 2);
-        const settled = yield* engine.inspect(runId);
-        assert(settled.run.state._tag === "HandedOff");
-        assert.strictEqual(settled.run.state.head, head);
-        assert.strictEqual(settled.run.state.fixLoop, loop.name);
-        const fix = yield* engine.inspect(settled.run.state.fixRunId);
-        assert.strictEqual(fix.run.loop, loop.name);
-        // The fix is triggered from the lane of the pull request as the failed CI left it.
-        assert.deepStrictEqual(fix.lane, Option.some("In review"));
-        const projected = runView(settled, new Set(), declaredWorkers([]));
-        assert.strictEqual(runNeedsAttention(projected, false), false);
-
-        assert.strictEqual((yield* Ref.get(setup.mutations)).length, 0);
-        yield* engine.drain;
-        const expressions = yield* ExpressionEngine;
-
-        const another = yield* triggerSubmission(expressions, {
-          source: gitHubPluginName,
-          subject: Option.none(),
-          factoryDepth: FactoryDepth.make(0),
-          loop: LoopFile.make({ ...loop, maxCycles: CycleLimit.make(1) }),
-          agent: agent.agent,
-          dedupKey: DedupKey.make("another-fix"),
-          cycleGeneration: CycleGeneration.make(0),
-          itemKey: gitHubItemKey(repository, 815),
-          lanes: Option.none(),
-          labels: Option.none(),
-          stream: { labels: true, subject: "item" },
-          approvalNotes: noApprovalNotes,
-          payload: fixturePayload,
-          receivedAt: yield* DateTime.now,
-          repository: fixtureInstance.config.repos[0] ?? assert.fail("missing repo"),
-          revision: RepositoryRevision.make(head),
-          task: AttemptTask.make("Fix again"),
-        });
-
-        assert.strictEqual((yield* engine.submit(another))._tag, "CycleBlocked");
-
-        assert.strictEqual((yield* (yield* CycleBudgets).asks).length, 1);
-      }).pipe(Effect.provide(setup.runtime));
-    }),
-  ).pipe(Effect.provide(NodeServices.layer)),
-);
-
 it.live(
   "the loops' label changes for a passed CI survive an initial failure and successive CI fixes",
   () =>
@@ -2567,12 +2139,9 @@ it.live(
             const source = yield* engine.inspect(sourceId);
             assert(source.run.state._tag === "HandedOff");
             sourceId = source.run.state.fixRunId;
-            const fix = yield* engine.inspect(sourceId).pipe(
-              Effect.repeat({
-                until: ({ run }) => run.state._tag === "AwaitingCi",
-                schedule: Schedule.spaced("10 millis"),
-              }),
-              Effect.timeout("5 seconds"),
+            const fix = yield* waitForProgress(
+              engine.inspect(sourceId),
+              ({ run }) => run.state._tag === "AwaitingCi",
             );
             assert(fix.run.state._tag === "AwaitingCi");
             assert.strictEqual(fix.run.state.handoff.head, fixedHead);
@@ -2660,12 +2229,9 @@ it.live("a CI fix of a wait without the loop's labels keeps them missing at gree
         const source = yield* engine.inspect(sourceId);
         assert(source.run.state._tag === "HandedOff");
         const fixId = source.run.state.fixRunId;
-        const waiting = yield* engine.inspect(fixId).pipe(
-          Effect.repeat({
-            until: ({ run }) => run.state._tag === "AwaitingCi",
-            schedule: Schedule.spaced("10 millis"),
-          }),
-          Effect.timeout("5 seconds"),
+        const waiting = yield* waitForProgress(
+          engine.inspect(fixId),
+          ({ run }) => run.state._tag === "AwaitingCi",
         );
         assert(waiting.run.state._tag === "AwaitingCi");
         assert.strictEqual(waiting.run.state.handoff.loopLabels, "unconfigured");
@@ -2702,7 +2268,7 @@ it.live("a CI fix of a wait without the loop's labels keeps them missing at gree
   ).pipe(Effect.provide(NodeServices.layer)),
 );
 
-it.live("a pending check timeout records infrastructure failure with job diagnostics", () =>
+it.effect("a pending check timeout records infrastructure failure with job diagnostics", () =>
   Effect.scoped(
     Effect.gen(function* () {
       const fixtureInstance = yield* instance;
@@ -2713,7 +2279,7 @@ it.live("a pending check timeout records infrastructure failure with job diagnos
           setup.workflowRuns,
           Effect.succeed(HeadWorkflowRunState.make({ failed: [], running: [runningRun] })),
         );
-        yield* Effect.sleep("1100 millis");
+        yield* passCiDeadline(setup);
 
         yield* (yield* CiMonitor).reconcile(fixtureInstance, Option.none());
 
@@ -2829,13 +2395,7 @@ it.live("CI fixes from their own loop are admitted before the source hands off",
         );
 
         yield* (yield* CiMonitor).reconcile(fixtureInstance, Option.none());
-        yield* Ref.get(setup.tasks).pipe(
-          Effect.repeat({
-            until: (all) => all.length === 2,
-            schedule: Schedule.spaced("10 millis"),
-          }),
-          Effect.timeout("5 seconds"),
-        );
+        yield* waitForFixTask(setup);
         yield* (yield* RunEngine).drain;
 
         assert.strictEqual((yield* Ref.get(setup.tasks)).length, 2);
@@ -3094,8 +2654,6 @@ const blockedFixInstance = (approval: "none" | "required") =>
     });
   });
 
-type CiScenario = Effect.Success<ReturnType<typeof scenario>>;
-
 /**
  * Reconciles CI for `polled`, as the core's CI fiber does, then polls it, as the GitHub source
  * does, so that the CI fixes replayed by a reset are admitted before the poll reads the reset.
@@ -3168,12 +2726,9 @@ it.live.each(["CLOSED", "gone"] as const)(
           yield* engine.reconcile;
           const fixId = yield* reader.runForEvent(DedupKey.make(reset.blocked.eventId));
           assert(Option.isSome(fixId));
-          yield* engine.inspect(fixId.value).pipe(
-            Effect.repeat({
-              until: ({ run }) => run.state._tag === "Waiting",
-              schedule: Schedule.spaced("10 millis"),
-            }),
-            Effect.timeout("5 seconds"),
+          yield* waitForProgress(
+            engine.inspect(fixId.value),
+            ({ run }) => run.state._tag === "Waiting",
           );
           yield* Ref.set(setup.itemState, state);
 
@@ -3272,12 +2827,9 @@ it.live("a cycle reset opens a replayed CI fix without a trigger label once it i
         assert.deepStrictEqual((yield* pollAfterCi(limited)).failures, []);
         const fixId = yield* reader.runForEvent(DedupKey.make(reset.blocked.eventId));
         assert(Option.isSome(fixId));
-        const waiting = yield* engine.inspect(fixId.value).pipe(
-          Effect.repeat({
-            until: ({ run }) => run.state._tag === "Waiting" || run.state._tag === "Canceled",
-            schedule: Schedule.spaced("10 millis"),
-          }),
-          Effect.timeout("5 seconds"),
+        const waiting = yield* waitForProgress(
+          engine.inspect(fixId.value),
+          ({ run }) => run.state._tag === "Waiting" || run.state._tag === "Canceled",
         );
         assert.strictEqual(waiting.run.state._tag, "Waiting");
         assert.deepStrictEqual(waiting.attempts, []);
@@ -3291,13 +2843,7 @@ it.live("a cycle reset opens a replayed CI fix without a trigger label once it i
           }),
           ApprovalSource.make({ channel: "ui", approver: Option.none() }),
         );
-        yield* Ref.get(setup.tasks).pipe(
-          Effect.repeat({
-            until: (tasks) => tasks.length === 2,
-            schedule: Schedule.spaced("10 millis"),
-          }),
-          Effect.timeout("5 seconds"),
-        );
+        yield* waitForFixTask(setup);
 
         yield* answerResetAgain(setup, limited, reset, 2);
         const fix = yield* engine.inspect(fixId.value);
@@ -3326,13 +2872,7 @@ it.live("a cycle reset keeps a replayed CI fix queued while its loop is paused",
           yield* budgets.acknowledgeReset(pending);
         yield* controls.unpause(loop.name);
         yield* engine.admitCiFixes;
-        yield* Ref.get(setup.tasks).pipe(
-          Effect.repeat({
-            until: (tasks) => tasks.length === 2,
-            schedule: Schedule.spaced("10 millis"),
-          }),
-          Effect.timeout("5 seconds"),
-        );
+        yield* waitForFixTask(setup);
 
         yield* answerResetAgain(setup, limited, reset, 2);
         const fixId = yield* (yield* RunReader).runForEvent(DedupKey.make(reset.blocked.eventId));
@@ -3419,15 +2959,12 @@ it.live.each([
           assert.deepStrictEqual(replayed, [blocked.eventId]);
           const fixId = yield* reader.runForEvent(DedupKey.make(blocked.eventId));
           assert(Option.isSome(fixId));
-          const fix = yield* engine.inspect(fixId.value).pipe(
-            Effect.repeat({
-              until: ({ run }) =>
-                run.state._tag === "Waiting" ||
-                run.state._tag === "Succeeded" ||
-                run.state._tag === "Failed",
-              schedule: Schedule.spaced("10 millis"),
-            }),
-            Effect.timeout("5 seconds"),
+          const fix = yield* waitForProgress(
+            engine.inspect(fixId.value),
+            ({ run }) =>
+              run.state._tag === "Waiting" ||
+              run.state._tag === "Succeeded" ||
+              run.state._tag === "Failed",
           );
           const reason = Option.getOrElse(fix.approvalReason, () => "");
           if (expected === "required") {
@@ -3534,12 +3071,9 @@ it.live.each(["removed", "changed"] as const)(
           yield* engine.reconcile;
           const fixId = yield* reader.runForEvent(DedupKey.make(blocked.eventId));
           assert(Option.isSome(fixId));
-          const fix = yield* engine.inspect(fixId.value).pipe(
-            Effect.repeat({
-              until: ({ run }) => run.state._tag === "Waiting",
-              schedule: Schedule.spaced("10 millis"),
-            }),
-            Effect.timeout("5 seconds"),
+          const fix = yield* waitForProgress(
+            engine.inspect(fixId.value),
+            ({ run }) => run.state._tag === "Waiting",
           );
           assert.deepStrictEqual(fix.agent, editedAgent.agent);
           assert.strictEqual(fix.permissions, "read");
@@ -3554,12 +3088,8 @@ it.live.each(["removed", "changed"] as const)(
             }),
             ApprovalSource.make({ channel: "ui", approver: Option.none() }),
           );
-          const executed = yield* Ref.get(setup.executions).pipe(
-            Effect.repeat({
-              until: (all) => all.some(({ run }) => run.id === fixId.value),
-              schedule: Schedule.spaced("10 millis"),
-            }),
-            Effect.timeout("5 seconds"),
+          const executed = yield* waitForProgress(Ref.get(setup.executions), (all) =>
+            all.some(({ run }) => run.id === fixId.value),
           );
           const execution =
             executed.find(({ run }) => run.id === fixId.value) ??
@@ -3696,12 +3226,9 @@ it.live(
           yield* engine.reconcile;
           const fixId = yield* reader.runForEvent(DedupKey.make(blocked.eventId));
           assert(Option.isSome(fixId));
-          const fix = yield* engine.inspect(fixId.value).pipe(
-            Effect.repeat({
-              until: ({ run }) => run.state._tag === "Waiting",
-              schedule: Schedule.spaced("10 millis"),
-            }),
-            Effect.timeout("5 seconds"),
+          const fix = yield* waitForProgress(
+            engine.inspect(fixId.value),
+            ({ run }) => run.state._tag === "Waiting",
           );
           assert.include(stored.prompt, "TypeError: failing CI log");
           assert.strictEqual(
@@ -3797,12 +3324,9 @@ it.live("polling revokes an approval-waiting CI fix after green checks", () =>
         const reader = yield* RunReader;
         const fixId = yield* reader.runForEvent(DedupKey.make(blocked.eventId));
         assert(Option.isSome(fixId));
-        const waiting = yield* engine.inspect(fixId.value).pipe(
-          Effect.repeat({
-            until: ({ run }) => run.state._tag === "Waiting",
-            schedule: Schedule.spaced("10 millis"),
-          }),
-          Effect.timeout("5 seconds"),
+        const waiting = yield* waitForProgress(
+          engine.inspect(fixId.value),
+          ({ run }) => run.state._tag === "Waiting",
         );
         assert.deepStrictEqual(waiting.attempts, []);
 
@@ -3831,7 +3355,7 @@ it.live("polling revokes an approval-waiting CI fix after green checks", () =>
   ).pipe(Effect.provide(NodeServices.layer)),
 );
 
-it.live.each([
+it.effect.each([
   { state: "failure", outcome: "admitted" },
   { state: "failure", outcome: "admitted and pushed" },
   { state: "failure", outcome: "timed out" },
@@ -3875,13 +3399,7 @@ it.live.each([
           Submission.make({ ...existing, ciFailureHead: Option.some(head) }),
         );
         assert(active._tag === "Claimed");
-        yield* Ref.get(setup.tasks).pipe(
-          Effect.repeat({
-            until: (all) => all.length === 2,
-            schedule: Schedule.spaced("10 millis"),
-          }),
-          Effect.timeout("5 seconds"),
-        );
+        yield* waitForFixTask(setup);
         yield* Ref.set(
           setup.observed,
           CheckSnapshot.make({ pullRequestState: "open", head, state }),
@@ -3892,7 +3410,7 @@ it.live.each([
 
         assert.strictEqual((yield* engine.inspect(sourceId)).run.state._tag, "AwaitingCi");
         if (outcome === "timed out") {
-          yield* Effect.sleep("1100 millis");
+          yield* passCiDeadline(setup);
 
           yield* monitor.reconcile(fixtureInstance, Option.none());
 
@@ -3902,13 +3420,7 @@ it.live.each([
           yield* Ref.set(setup.mergeable, "UNKNOWN");
         }
         yield* Deferred.succeed(completion, StepResult.make({ message: "Fixed", facts: [] }));
-        yield* Ref.get(setup.tasks).pipe(
-          Effect.repeat({
-            until: (all) => all.length === 3,
-            schedule: Schedule.spaced("10 millis"),
-          }),
-          Effect.timeout("5 seconds"),
-        );
+        yield* waitForProgress(Ref.get(setup.tasks), (all) => all.length === 3);
         yield* engine.drain;
         yield* Ref.set(setup.mergeable, "CONFLICTING");
         if (outcome === "admitted and pushed") {

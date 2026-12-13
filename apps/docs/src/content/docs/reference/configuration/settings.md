@@ -22,8 +22,8 @@ Fields in this table belong to `settings`.
 | `supervisor_image_pull_timeout_minutes` | integer ≥ 1 | unlimited | Timeout in minutes for each supervisor sandbox image pull (requires restart). |
 | `supervisor_limits` | object | defaults below | Resource limits for supervisor sandbox containers (requires restart). See [Host limits](#host-limits). |
 | `output_retention_days` | integer ≥ 1 | keep all | Days after an issue or pull request closes or merges before usine deletes the content of its [step outputs](/reference/configuration/agents/#step-outputs). See [Output retention](#output-retention). |
-| `upgrade_channel` | `latest` or `next` | `latest` | npm channel checked for managed global installations. |
-| `upgrade_mode` | `off`, `propose`, or `automatic` | `propose` | Upgrade behavior: disable checks, propose upgrades, or install once active attempts finish. |
+| `upgrade_channel` | `latest` or `next` | `latest` | npm channel for instance-local `@usine/server` pins and managed global installations. |
+| `upgrade_mode` | `off`, `propose`, or `automatic` | `propose` | For managed global installations, disable checks, propose upgrades, or install once active attempts finish. |
 | `web_pages` | `all` or `essential` | `all` | Pages shown in the web UI: every page, or essential operational pages only. See [Web pages](#web-pages). |
 
 usine ignores obsolete `coordinator`, `parent_model`, and `parent_effort` keys in imported files and strips them from stored settings; every attempt runs on the event-driven [coordinator](/reference/configuration/agents/#coordinator).
@@ -42,6 +42,8 @@ When a runaway limit is set, usine sends a warning at 80% and fails the attempt 
 ### Background work
 
 When a harness that reports background work (such as Claude Code running tests or a CI watch) answers while background tasks are still running, usine keeps the child session open until the tasks finish and any triggered follow-up turn completes (or until five minutes pass after background work ends with no new turn). Codex and Pi report no background work and return immediately.
+
+After 15 minutes, **Needs attention** lists each remaining task with its kind and description. Select **Return the answer now** to stop the background work and return the stored answer. This has the same effect as reaching the configured wait limit. If operator input has already requested a new turn, the session refuses to return the previous answer. By default the session can wait indefinitely.
 
 Set `max_background_wait_minutes` to cap that wait. When the limit expires while background work is still running, usine returns the child's last answer, stops the background tasks, logs a warning, and salvages uncommitted work on write-access checkouts. Changes apply to new attempts; operator holds and pauses keep the child open past the limit.
 

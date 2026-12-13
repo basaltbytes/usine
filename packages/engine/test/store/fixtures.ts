@@ -9,7 +9,7 @@ import { RepositoryName, RepositoryRevision } from "@usine/core/repository";
 import { StepName } from "@usine/core/step";
 import { DateTime, Option } from "effect";
 
-import type { CiGreenLabels } from "../../src/engine/lifecycle.ts";
+import type { AttemptEffects } from "../../src/engine/lifecycle.ts";
 import { Submission } from "../../src/engine/submission.ts";
 
 export const testAgent = Agent.make({
@@ -41,8 +41,7 @@ export const lifecycleSubmission = Submission.make({
 });
 
 /** The label changes of a Run whose Loop changes no label when CI passes and inherited none. */
-export const noGreenLabels: CiGreenLabels = {
-  inherited: [],
-  inheritedMissing: Option.none(),
-  loop: Option.some([]),
+export const noGreenLabels: AttemptEffects = {
+  picked: Option.none(),
+  greenLabels: { inherited: [], inheritedMissing: Option.none(), loop: Option.some([]) },
 };

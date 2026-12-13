@@ -1,8 +1,27 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
-import { CycleBudgetAsk, CycleLimit, LoopCycleCount } from "../src/cycle-budget.ts";
+import { CycleBudgetAsk, CycleLimit, CycleRefund, LoopCycleCount } from "../src/cycle-budget.ts";
 
 describe("cycle budget boundaries", () => {
+  it.effect("preserves the outcome or base commit and failed checks in a stored refund", () =>
+    Effect.gen(function* () {
+      const base = "a".repeat(40);
+      for (const stored of [
+        { _tag: "OutcomeRefund", outcome: "head-moved" },
+        { _tag: "BaseBranchFailsRefund", base, checks: ["test (web)", "lint"] },
+      ] as const) {
+        const refund = yield* Schema.decodeEffect(CycleRefund)(stored);
+        const encoded = yield* Schema.encodeEffect(CycleRefund)(refund);
+        assert.deepStrictEqual(encoded, stored);
+      }
+      const decode = Schema.decodeUnknownEffect(CycleRefund);
+      for (const checks of [[], [""]]) {
+        const error = yield* Effect.flip(decode({ _tag: "BaseBranchFailsRefund", base, checks }));
+        assert.strictEqual(error._tag, "SchemaError");
+      }
+    }),
+  );
+
   it.effect("rejects impossible counts and inconsistent or unknown Ask fields", () =>
     Effect.gen(function* () {
       const count = { loop: "review", admitted: 3, completed: 3 };

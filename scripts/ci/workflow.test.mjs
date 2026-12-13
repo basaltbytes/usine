@@ -26,6 +26,7 @@ const workflowText = readFileSync(
 );
 const workflow = parse(workflowText);
 const root = new URL("../../", import.meta.url);
+const macos = parse(readFileSync(new URL(".github/workflows/macos.yml", root), "utf8"));
 const testTasks = (plan) =>
   plan.tasks.filter(({ task }) => task === "test").map(({ taskId }) => taskId);
 
@@ -386,6 +387,7 @@ test("every test leg hashes its builds as the static job does, so the build cach
 
 test("the turbo cache carries builds only, and every job that runs checks or tests verifies it", () => {
   assert.equal(workflow.env.TURBO_RUN_SUMMARY, true);
+  assert.equal(macos.env.TURBO_RUN_SUMMARY, true);
   const turboSteps = Object.entries(workflow.jobs).flatMap(([name, job]) =>
     (job.steps ?? [])
       .filter(({ with: inputs }) => inputs?.path === ".turbo")
@@ -414,8 +416,9 @@ test("the turbo cache carries builds only, and every job that runs checks or tes
   assert.ok(pruneStep >= 0 && pruneStep === save - 1);
   assert.equal(steps[pruneStep].if, saves[0].step.if);
   assert.match(saves[0].step.if, /github\.ref == 'refs\/heads\/main'/u);
-  for (const name of ["static", "test"]) {
-    const jobSteps = workflow.jobs[name].steps;
+  const jobs = { ...workflow.jobs, macos: macos.jobs.macos };
+  for (const name of ["static", "test", "git-oldest", "macos"]) {
+    const jobSteps = jobs[name].steps;
     const lastTurbo = jobSteps.findLastIndex(({ run }) =>
       /pnpm (build|check)$|turbo run (build|check|test)/u.test(run ?? ""),
     );
@@ -580,6 +583,9 @@ test("ephemeral GCP runners are scoped to same-repo runs, isolated, bounded, and
   assert.deepEqual(workflow.jobs.ci.needs, [
     "static",
     "test",
+    "git-oldest",
+    "macos-changes",
+    "macos",
     "flake",
     "packed",
     "mutation",
@@ -610,12 +616,13 @@ test("the watchdog retries a failed jobs poll and cancels only on evidence of qu
   assert.ok(deadline + interval + limits[0] + limits[1] < watchdog["timeout-minutes"] * 60 - 30);
 
   // The last response repeats once the list runs out.
-  const runWatchdog = (responses) => {
+  const runWatchdog = (responses, pollSeconds = 0) => {
     const dir = mkdtempSync(join(tmpdir(), "watchdog-"));
     try {
       const bin = join(dir, "bin");
       mkdirSync(bin);
-      writeFileSync(join(bin, "sleep"), "#!/usr/bin/env bash\n", { mode: 0o755 });
+      // Unsetting SECONDS turns off Bash's wall clock so polls advance time deterministically.
+      const clock = `unset SECONDS; SECONDS=0; sleep() { SECONDS=$((SECONDS + ${pollSeconds})); }\n`;
       writeFileSync(
         join(bin, "timeout"),
         '#!/bin/sh\nwhile [ "$1" = -k ]; do shift 2; done\nshift\nexec "$@"\n',
@@ -630,14 +637,18 @@ n=$(( $(cat "${dir}/count" 2>/dev/null || echo 0) + 1 ))
 echo "$n" >"${dir}/count"
 line=$(sed -n "\${n}p" "${dir}/responses")
 [ -n "$line" ] || line=$(tail -n 1 "${dir}/responses")
-if [ "$line" = fail ]; then echo "gh: Server Error (HTTP 502)" >&2; exit 1; fi
+if [ "$line" = fail ]; then
+  printf '2 1 test (ser'
+  echo "gh: Server Error (HTTP 502)" >&2
+  exit 1
+fi
 jq -r "$4" <<<"$line"
 `,
         { mode: 0o755 },
       );
       const lines = responses.map((jobs) => (jobs === "fail" ? jobs : JSON.stringify({ jobs })));
       writeFileSync(join(dir, "responses"), `${lines.join("\n")}\n`);
-      const result = spawnSync("bash", ["-c", script], {
+      const result = spawnSync("bash", ["-c", clock + script], {
         env: {
           ...process.env,
           PATH: `${bin}:${process.env.PATH}`,
@@ -684,6 +695,27 @@ jq -r "$4" <<<"$line"
   const draining = runWatchdog([...Array(24).fill([...queued, active]), [...queued, finished]]);
   assert.equal(draining.cancelled, true);
   assert.equal(draining.polls, 25);
+
+  const busy = [...queued, { name: "flake (node)", status: "in_progress", runner_id: 4 }];
+  const deadlineReached = runWatchdog([busy], 30);
+  assert.equal(deadlineReached.polls, 44);
+  assert.equal(deadlineReached.cancelled, true);
+  assert.match(deadlineReached.stdout, /^::notice::.*ubuntu-latest.*: static, test \(server\)$/m);
+
+  const lastPoll = runWatchdog([busy]);
+  assert.equal(lastPoll.polls, 88);
+  assert.equal(lastPoll.cancelled, true);
+
+  const failedAtDeadline = runWatchdog([...Array(43).fill(busy), "fail"], 30);
+  assert.equal(failedAtDeadline.status, 0);
+  assert.equal(failedAtDeadline.polls, 44);
+  assert.equal(failedAtDeadline.cancelled, false);
+
+  const hostedOnly = [{ name: "packed", status: "in_progress" }];
+  const missingAtDeadline = runWatchdog([...Array(43).fill(busy), hostedOnly], 30);
+  assert.equal(missingAtDeadline.status, 0);
+  assert.equal(missingAtDeadline.polls, 44);
+  assert.equal(missingAtDeadline.cancelled, false);
 
   for (const [reason, jobs] of [
     ["a hosted job is queued", [...queued, { name: "packed", status: "queued", runner_id: 0 }]],
@@ -732,12 +764,19 @@ test("only the watchdog's first cancellation retries failed CI jobs on hosted ru
   const notice = workflow.jobs.watchdog.steps[0].run.match(/::notice::(.*)\$queued/u)[1];
   const request = { message: notice + "test (server)" };
   const bot = { message: "The run was canceled by @github-actions[bot]." };
-  const runRetry = ({ attempt = 1, results = jobs, annotations = [bot, request] } = {}) => {
+  const runRetry = ({
+    attempt = 1,
+    results = jobs,
+    annotations = [bot, request],
+    webAnnotationPages = [[bot]],
+  } = {}) => {
     const stub = `
       gh() {
         case "$*" in
           "api repos/org/repo/actions/runs/42/attempts/1/jobs?per_page=100") echo "$JOBS" ;;
           "api repos/org/repo/check-runs/8/annotations") echo "$ANNOTATIONS" ;;
+          "api --paginate repos/org/repo/check-runs/9/annotations") echo '[]' ;;
+          "api --paginate repos/org/repo/check-runs/10/annotations") echo "$WEB_ANNOTATIONS" ;;
           "api repos/org/repo/actions/runs/42") echo "$CURRENT" ;;
           "run rerun "*) echo "$*" ;;
           *) echo "Unexpected gh command: $*" >&2; return 1 ;;
@@ -751,6 +790,7 @@ test("only the watchdog's first cancellation retries failed CI jobs on hosted ru
         GITHUB_REPOSITORY: "org/repo",
         JOBS: JSON.stringify({ jobs: results }),
         ANNOTATIONS: JSON.stringify(annotations),
+        WEB_ANNOTATIONS: webAnnotationPages.map((page) => JSON.stringify(page)).join("\n"),
         CURRENT: JSON.stringify({ run_attempt: attempt, conclusion: "cancelled" }),
       },
       encoding: "utf8",
@@ -773,9 +813,24 @@ test("only the watchdog's first cancellation retries failed CI jobs on hosted ru
   const missingWatchdog = runRetry({ results: jobs.slice(1) });
   assert.match(missingWatchdog, /Skipping retry because the run has no watchdog job/);
   assert.doesNotMatch(missingWatchdog, /^run rerun /m);
-  assert.deepEqual(rerun({ results: [...jobs, { name: "packed", conclusion: "failure" }] }), []);
+  const interrupted = [
+    { name: "flake (node)", id: 9, conclusion: "cancelled", runner_id: 4 },
+    { name: "test (web)", id: 10, conclusion: "cancelled", runner_id: 5 },
+  ];
+  const atDeadline = [...jobs, ...interrupted];
+  assert.deepEqual(rerun({ results: atDeadline }), ["run rerun 42 --failed --repo org/repo"]);
+  const timeout = {
+    message: "The job running on runner 5 has exceeded the maximum execution time of 15 minutes.",
+  };
+  const warnings = Array(30).fill({ message: "Warning" });
   assert.deepEqual(
-    rerun({ results: [...jobs, { name: "test (web)", conclusion: "cancelled", runner_id: 5 }] }),
+    rerun({ results: atDeadline, webAnnotationPages: [warnings, [timeout]] }),
+    [],
+    "a job timeout on the second annotation page blocks the retry",
+  );
+  assert.deepEqual(rerun({ results: [watchdog, ...interrupted] }), []);
+  assert.deepEqual(
+    rerun({ results: [...atDeadline, { name: "packed", conclusion: "failure" }] }),
     [],
   );
 });
@@ -820,6 +875,7 @@ test("the CI aggregate fails for failed or cancelled dependencies, including mat
     }
   }
 });
+
 const assertTimingLegs = (job) => {
   const legs = job.strategy.matrix.include;
   assert.equal(job.container, "${{ matrix.container }}");
@@ -836,12 +892,23 @@ const assertTimingLegs = (job) => {
   assert.match(commands, /runuser -u pwuser/u);
 };
 
+test("static checks have the merge base and run after the script tests", () => {
+  const steps = workflow.jobs.static.steps;
+  assert.equal(steps[0].with["fetch-depth"], 0);
+  const scripts = steps.findIndex(({ run }) => run === "pnpm test:scripts");
+  assert.ok(scripts >= 0);
+  for (const check of ["name-prefixes", "download-pins", "effect-suppressions"]) {
+    assert.ok(steps.findIndex(({ run }) => run === `node scripts/ci/${check}.mjs`) > scripts);
+  }
+});
+
 test("CI checks timing tags and requires the repeat gate on pull requests", () => {
   const steps = workflow.jobs.static.steps;
   const scripts = steps.findIndex(({ run }) => run === "pnpm test:scripts");
   assert.equal(steps[scripts + 1].run, "node scripts/ci/test-tags.mjs");
   const job = workflow.jobs.flake;
   assert.equal(job.if, "github.event_name == 'pull_request'");
+  assert.equal(job["timeout-minutes"], 25);
   assertTimingLegs(job);
   assert.equal(job.steps[0].with["fetch-depth"], 0);
   assert.ok(job.steps.some(({ run }) => run?.includes("node scripts/ci/flake-gate.mjs")));

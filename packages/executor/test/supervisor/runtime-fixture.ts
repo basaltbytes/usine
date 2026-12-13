@@ -8,7 +8,9 @@ import { memoryHomesLayer } from "../../src/supervisor/homes/memory.ts";
 import type { ModelRoute, SupervisorRoute } from "../../src/supervisor/route.ts";
 
 /** Returns the command's arguments with any `Redacted` value revealed. */
-const plainArgs = (command: { readonly args: ReadonlyArray<CommandLine.Word> }): Array<string> =>
+export const plainArgs = (command: {
+  readonly args: ReadonlyArray<CommandLine.Word>;
+}): Array<string> =>
   command.args.map((arg) => (Redacted.isRedacted(arg) ? Redacted.value(arg) : arg));
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();

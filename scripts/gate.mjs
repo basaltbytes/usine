@@ -49,8 +49,14 @@ for (const name of ["lint", "format:check", "knip", "check"]) {
   run(name, "pnpm", name);
 }
 
-if (!process.argv.includes("--static")) {
-  run("fetch", "git", "fetch", "-q", "origin", "main");
+const staticOnly = process.argv.includes("--static");
+if (!staticOnly) run("fetch", "git", "fetch", "-q", "origin", "main");
+
+for (const name of ["name-prefixes", "download-pins", "effect-suppressions"]) {
+  run(name, process.execPath, `scripts/ci/${name}.mjs`);
+}
+
+if (!staticOnly) {
   run(
     "affected",
     "pnpm",

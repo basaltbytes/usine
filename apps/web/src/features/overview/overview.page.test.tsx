@@ -1,3 +1,4 @@
+import { CycleBudgetAsk, CycleCount, LoopCycleCount } from "@usine/core/cycle-budget";
 import { adminAccess } from "~/lib/testing/access";
 import { completion } from "~/lib/needs-you/fixture";
 import { AccessContext } from "~/lib/permissions";
@@ -18,6 +19,7 @@ import { capabilitiesQuery } from "~/lib/configuration/capabilities";
 import { capabilitiesFixture } from "~/lib/configuration/fixture";
 import { ConfigurationFailureView } from "@usine/api/run";
 import {
+  CycleBudgetUsedUpView,
   ConfigurationHeldView,
   QueuedForWorkerView,
   StalledItemView,
@@ -116,6 +118,24 @@ describe("Desk", () => {
       text(render(<NotMoving stalled={[]} now={now} readOnly={false} polled={false} />)),
       "Not checked yet",
     );
+  });
+
+  it("shows refunded runs separately from charged runs on the desk", () => {
+    const stall = desk.notMoving.find(({ reason }) => reason._tag === "CycleBudgetUsedUp");
+    assert(stall?.reason._tag === "CycleBudgetUsedUp");
+    const { ask } = stall.reason;
+    const refunded = CycleBudgetAsk.make({
+      ...ask,
+      counts: [LoopCycleCount.make({ ...ask.counts[0], refunded: CycleCount.make(2) })],
+    });
+    const stalled = [
+      StalledItemView.make({
+        ...stall,
+        reason: CycleBudgetUsedUpView.make({ ask: refunded }),
+      }),
+    ];
+    const visible = text(render(<NotMoving stalled={stalled} now={now} readOnly={false} polled />));
+    assert.include(visible, "Cycle budget used, 3 charged, 2 refunded");
   });
 
   it("gives each stalled Item its reason and only the action that moves it", () => {

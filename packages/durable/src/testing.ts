@@ -236,7 +236,7 @@ const launchStub = Effect.fn("StubChildBackend.launch")(function* (request: Chil
       } else if (action._tag === "Release") {
         held = false;
         if (Option.isSome(pending)) yield* finish(pending.value);
-      } else {
+      } else if (action._tag === "Interrupt") {
         paused = true;
       }
       return stateNow(false);

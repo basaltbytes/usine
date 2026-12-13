@@ -1,3 +1,4 @@
+import { BaseBranchFailsRefund } from "@usine/core/cycle-budget";
 import { CiMissingLoopLabels, CiPolicy } from "@usine/core/ci";
 import { EventId, type DedupKey } from "@usine/core/event";
 import type { RunAgain } from "@usine/core/run/again";
@@ -41,6 +42,7 @@ export const eventRouteSelection = {
   check: triggerEvents.checkName,
   ciPolicy: triggerEvents.ciPolicyJson,
   ciInstructions: triggerEvents.ciInstructions,
+  ciRefund: triggerEvents.ciRefundJson,
   ciFailureHead: triggerEvents.ciFailureHead,
   ciOnGreen: triggerEvents.ciOnGreenJson,
   ciInheritedMissingLabels: triggerEvents.ciInheritedMissingLabelsJson,
@@ -208,6 +210,10 @@ export const eventQueries = (database: RunDatabaseClient) => {
           stepName: submission.step,
           ...settings,
           lane: Option.getOrNull(submission.lane),
+          ciRefundJson: yield* Option.match(submission.ciRefund, {
+            onNone: () => Effect.succeed(null),
+            onSome: Schema.encodeEffect(BaseBranchFailsRefund),
+          }).pipe(Effect.orDie),
           ciFailureHead: Option.getOrNull(submission.ciFailureHead),
           ciOnGreenJson: ciOnGreenJson,
           ciInheritedMissingLabelsJson,

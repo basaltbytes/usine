@@ -1,9 +1,18 @@
+import { AgentFailure } from "@usine/core/attempt/failure";
+import { ObservedCheckName } from "@usine/core/check-run";
+import { RejectedCompletion } from "../../src/engine/lifecycle.ts";
 import { PluginName, StreamName } from "@usine/core/plugin";
 import { assert, describe, it } from "@effect/vitest";
-import { CycleBudgetAskId, CycleGeneration, CycleLimit } from "@usine/core/cycle-budget";
+import {
+  BaseBranchFailsRefund,
+  CycleBudgetAskId,
+  CycleGeneration,
+  CycleLimit,
+} from "@usine/core/cycle-budget";
 import { DedupKey, Event, EventId } from "@usine/core/event";
+import { LoopName, LoopOutcome, OutcomeName } from "@usine/core/loop";
 import { ItemKey } from "@usine/core/item";
-import { RepositoryName } from "@usine/core/repository";
+import { CommitSha, RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { StepResult } from "@usine/core/step/result";
 import { WorkerName } from "@usine/core/worker";
@@ -18,8 +27,234 @@ import { RunStore } from "../../src/store/store.ts";
 import { lifecycleSubmission, noGreenLabels } from "../store/fixtures.ts";
 import { type PersistenceAdapter, withPersistence } from "./adapter.ts";
 
+const cycle = (id: string, limit: number) =>
+  Submission.make({
+    ...lifecycleSubmission,
+    cycleLimit: Option.some(CycleLimit.make(limit)),
+    event: Event.make({
+      ...lifecycleSubmission.event,
+      id: EventId.make(id),
+      dedupKey: DedupKey.make(id),
+    }),
+  });
+
+const begin = (runId: RunId) =>
+  Effect.gen(function* () {
+    const started = yield* (yield* RunStore).beginAttempt(
+      runId,
+      WorkerName.make("local"),
+      "local",
+      Option.none(),
+    );
+    assert(started._tag === "AttemptStarted");
+    return started.execution.attempt;
+  });
+
+const done = StepResult.make({ message: "Done", facts: [] });
+const moved = OutcomeName.make("head-moved");
+const passed = OutcomeName.make("passed");
+const ciRefund = Option.some(
+  BaseBranchFailsRefund.make({
+    base: CommitSha.make("a".repeat(40)),
+    checks: [ObservedCheckName.make("test (web)")],
+  }),
+);
+
 export const cycleBudgetContract = (adapter: PersistenceAdapter) => {
   describe(`${adapter.name} CycleBudgets contract`, () => {
+    for (const charge of [false, true]) {
+      it.effect(
+        `${charge ? "blocks" : "admits"} the fourth run when head-moved has charge ${charge}`,
+        () =>
+          withPersistence(
+            adapter,
+            Effect.gen(function* () {
+              const store = yield* RunStore;
+              const claim = (index: number) => {
+                const id = `cycle-${index}`;
+                return store.recordAndClaim(cycle(id, 3), RunId.make(id));
+              };
+              const outcomes = [moved, passed] as const;
+              const headMoved = {
+                name: moved,
+                declaration: LoopOutcome.make({ when: "The head moved.", charge }),
+                outcomes,
+              };
+              const approved = {
+                name: passed,
+                declaration: LoopOutcome.make({ when: "The review passed." }),
+                outcomes,
+              };
+              const allowed = charge ? 3 : 4;
+              for (let index = 1; index <= allowed; index++) {
+                const { result } = yield* claim(index);
+                assert(result._tag === "Claimed");
+                const picked = index === 2 ? headMoved : approved;
+                const attempt = yield* begin(result.runId);
+                const decision = yield* store.finishAttempt(
+                  attempt,
+                  Result.succeed(done),
+                  "UnlessUnmatched",
+                  { ...noGreenLabels, picked: Option.some(picked) },
+                );
+                assert(decision._tag === "RunSucceeded");
+                assert.deepStrictEqual(decision.result.outcome, Option.some(picked.name));
+              }
+              const { result } = yield* claim(allowed + 1);
+              assert(result._tag === "CycleBlocked");
+              const [counts] = result.ask.counts;
+              assert.strictEqual(counts.admitted, 3);
+              assert.strictEqual(counts.completed, 3);
+              assert.strictEqual(counts.refunded, charge ? 0 : 1);
+            }),
+          ),
+      );
+    }
+
+    it.effect("shares three refunds across CI and outcomes, then charges until CycleBlocked", () =>
+      withPersistence(
+        adapter,
+        Effect.gen(function* () {
+          const store = yield* RunStore;
+          const picked = Option.some({
+            name: moved,
+            declaration: LoopOutcome.make({ when: "The head moved.", charge: false }),
+            outcomes: [moved, passed] as const,
+          });
+          const budgets = yield* CycleBudgets;
+          for (const generation of [0, 1]) {
+            const claim = (index: number, ci: boolean) => {
+              const id = RunId.make(`refundable-${generation}-${index}`);
+              return store.recordAndClaim(
+                Submission.make({
+                  ...cycle(id, 1),
+                  cycleGeneration: CycleGeneration.make(generation),
+                  ciRefund: ci ? ciRefund : Option.none(),
+                }),
+                id,
+              );
+            };
+            for (let index = 1; index <= 4; index++) {
+              const ci = (generation + index) % 2 === 0;
+              const { result } = yield* claim(index, ci);
+              assert(result._tag === "Claimed");
+              const attempt = yield* begin(result.runId);
+              yield* store.finishAttempt(
+                attempt,
+                Result.succeed(done),
+                "UnlessUnmatched",
+                ci ? noGreenLabels : { ...noGreenLabels, picked },
+              );
+            }
+            const { result } = yield* claim(5, false);
+            assert(result._tag === "CycleBlocked");
+            const [counts] = result.ask.counts;
+            assert.strictEqual(counts.refunded, 3);
+            assert.strictEqual(counts.admitted, 1);
+            assert.strictEqual(counts.completed, 1);
+            if (generation === 0)
+              yield* budgets.reset(result.ask.id, cycle("reset-refunds", 1).event);
+          }
+        }),
+      ),
+    );
+
+    it.effect("refunds a failed report when the operator picks an uncharged outcome", () =>
+      withPersistence(
+        adapter,
+        Effect.gen(function* () {
+          const store = yield* RunStore;
+          const id = RunId.make("unmarked");
+          yield* store.recordAndClaim(cycle("unmarked", 1), id);
+          const attempt = yield* begin(id);
+          const failed = yield* store.finishAttempt(
+            attempt,
+            Result.fail(
+              new RejectedCompletion({
+                failure: AgentFailure.make({ message: "Missing outcome marker" }),
+                result: done,
+                outcomes: [moved, passed],
+              }),
+            ),
+            "UnlessUnmatched",
+            noGreenLabels,
+          );
+          assert(failed._tag === "RunFailed");
+          yield* store.pickOutcome(
+            id,
+            attempt.id,
+            moved,
+            Option.none(),
+            LoopOutcome.make({
+              when: "The head moved.",
+              charge: false,
+            }),
+          );
+
+          // Exhaust another loop to read this loop's counts before charging its next run.
+          const other = (id: string) =>
+            Submission.make({ ...cycle(id, 1), loop: LoopName.make("other") });
+          const first = RunId.make("other-first");
+          yield* store.recordAndClaim(other(first), first);
+          const otherAttempt = yield* begin(first);
+          yield* store.finishAttempt(
+            otherAttempt,
+            Result.succeed(done),
+            "UnlessUnmatched",
+            noGreenLabels,
+          );
+          const { result } = yield* store.recordAndClaim(
+            other("other-next"),
+            RunId.make("other-next"),
+          );
+          assert(result._tag === "CycleBlocked");
+          const counts = result.ask.counts.find(({ loop }) => loop === lifecycleSubmission.loop);
+          assert(counts !== undefined);
+          assert.strictEqual(counts.admitted, 0);
+          assert.strictEqual(counts.completed, 0);
+          assert.strictEqual(counts.refunded, 1);
+        }),
+      ),
+    );
+
+    it.effect("reserves a queued CI fix with its stored base failure refund", () =>
+      withPersistence(
+        adapter,
+        Effect.gen(function* () {
+          const store = yield* RunStore;
+          const first = RunId.make("first");
+          yield* store.recordAndClaim(cycle(first, 2), first);
+          const attempt = yield* begin(first);
+          const fix = Submission.make({ ...cycle("queued-fix", 2), ciRefund });
+          yield* store.recordAndClaim(fix, RunId.make("queued-fix"));
+          yield* store.finishAttempt(
+            attempt,
+            Result.succeed(done),
+            "UnlessUnmatched",
+            noGreenLabels,
+          );
+          const queued = yield* store.nextQueued(first);
+          assert(Option.isSome(queued));
+          assert.deepStrictEqual(queued.value.submission.ciRefund, ciRefund);
+          const claimed = yield* store.claimQueued(queued.value.submission, RunId.make("fix"));
+          assert(Option.isSome(claimed));
+          const fixAttempt = yield* begin(claimed.value);
+          yield* store.finishAttempt(
+            fixAttempt,
+            Result.succeed(done),
+            "UnlessUnmatched",
+            noGreenLabels,
+          );
+          const { result } = yield* store.recordAndClaim(cycle("next", 1), RunId.make("next"));
+          assert(result._tag === "CycleBlocked");
+          const [counts] = result.ask.counts;
+          assert.strictEqual(counts.admitted, 1);
+          assert.strictEqual(counts.completed, 1);
+          assert.strictEqual(counts.refunded, 1);
+        }),
+      ),
+    );
+
     it.effect("rejects a replay with neither a budget owner nor an item projection", () =>
       withPersistence(
         adapter,

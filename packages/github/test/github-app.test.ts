@@ -454,6 +454,25 @@ describe("GitHubApp", () => {
     },
   );
 
+  it.live.each(["read", "write"])(
+    "limits commit statuses to read access on the shared token for a %s grant",
+    (statuses) => {
+      const bodies: Array<typeof TokenRequestBody.Type> = [];
+      const granted = { ...withoutWorkflows, statuses };
+
+      return Effect.gen(function* () {
+        const app = yield* GitHubApp;
+        yield* app.installationToken;
+        yield* app.workerToken(project, "write");
+        yield* app.workerToken(project, "read");
+        assert.deepStrictEqual(
+          bodies.map(({ permissions }) => permissions.statuses),
+          ["read", undefined, undefined],
+        );
+      }).pipe(Effect.provide(appLayer(installationClient(() => granted, bodies))));
+    },
+  );
+
   it.live("reads checks: write as withheld when the installation grants checks: read", () =>
     Effect.gen(function* () {
       const app = yield* GitHubApp;

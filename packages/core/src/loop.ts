@@ -85,6 +85,11 @@ export class LoopOutcome extends Schema.Class<
   when: Schema.String.check(
     Schema.isPattern(/\S/u, { message: "Expected a non-blank description of the outcome" }),
   ),
+  /** Whether a run that succeeds with this outcome uses a cycle. */
+  charge: Schema.Boolean.pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(true)),
+    Schema.withConstructorDefault(Effect.succeed(true)),
+  ),
   add: ChangedLabels,
   remove: ChangedLabels,
 }) {}

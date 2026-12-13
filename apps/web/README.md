@@ -367,6 +367,8 @@ pnpm --filter @usine/web exec vitest run src/features/tasks/list.page.browser.te
 
 The task list tests serve a failed avatar response and wait for the repository's fallback letter before checking sidebar navigation. Sidebar links use role locators because the fallback changes the sidebar's text.
 
+The plugin settings test serves the same configuration and plugin entry before and after a refused save. A different revision resets the form and clears the error. The test checks that the Settings section shows the server's message and keeps the edited organization.
+
 The checkpoint navigation test waits for startup scrolling to finish, then allows up to five seconds for navigation frames to position the selected row. It checks both offset bounds on the same measurement before adding new activity and checking that the reading position stays unchanged.
 
 If the machine has its own Chromium, such as a worker built by [`infra/hetzner/cloud-init.yaml`](../../infra/hetzner/cloud-init.yaml), set `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` to its path instead. `vitest.config.ts` passes it to Playwright as `executablePath`, and `turbo.json` lists it in the `test` task's `env`, so `pnpm test` from the repository root sees it.
@@ -483,6 +485,10 @@ Provisioned machines on Overview and Instance > Workers show their assigned atte
 Each button reads the `can` entry of the action it calls, on the object it draws: a run, a card, a stalled item, a need, a loop, a project, a configuration entity or revision, or the merge check. A page or a menu entry that only some members see reads the session's instance entry of the read it loads (`useInstanceCan` in `lib/permissions.tsx`), and token scopes come from the session's `grantable`. The web checks no permission itself. Project viewers read data, operators act on runs and boards, and maintainers edit loops and lanes. Instance admins manage role bindings under Configuration. Tokens shows and edits permission ceilings and displays a new token secret once.
 
 Members without role bindings can still open Tokens and sign out. Other pages explain that an instance admin must grant access.
+
+## Waiting answers and cycle refunds
+
+After a session waits 15 minutes for background work, Needs attention lists the work and offers **Return the answer now** to project operators. Cycle budget details and the desk distinguish refunded runs from charged runs.
 
 ## CI waits
 

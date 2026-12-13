@@ -288,13 +288,24 @@ export const needNotice = (
           itemLabel,
           repository: ask.repository,
           completedCycles: ask.completedCycles,
-          counts: ask.counts.map(({ loop, admitted }) => ({ loop, admitted })),
+          counts: ask.counts.map(({ loop, admitted, refunded }) => ({ loop, admitted, refunded })),
           runsByLoop: ask.counts
-            .map(({ loop, admitted }) => `${loop}: ${admitted} ${plural(admitted, "run", "runs")}`)
+            .map(({ loop, admitted, refunded }) =>
+              refunded === 0
+                ? `${loop}: ${admitted} ${plural(admitted, "run", "runs")}`
+                : `${loop}: ${admitted} charged, ${refunded} refunded`,
+            )
             .join("; "),
         },
         itemAction(itemUrl),
       ),
+    BackgroundWaitNeed: ({ loop, work }) =>
+      notice("run.background_wait", "warning", {
+        loop,
+        work: work
+          .map(({ kind, description }) => (description === "" ? kind : `${kind} — ${description}`))
+          .join(", "),
+      }),
     ApprovalNeed: ({ loop, repository, runId, item, approvalReason }) => {
       const reason = approvalReason === null || approvalReason === "" ? null : approvalReason;
       const title = item === null || item.title === "" ? null : item.title;

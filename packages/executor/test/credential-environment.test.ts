@@ -1,3 +1,4 @@
+// @module-tag git
 // @module-tag timing
 // The test runs the real git and gh binaries with the credential environment and standard input.
 // @effect-diagnostics-next-line nodeBuiltinImport:off
