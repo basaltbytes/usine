@@ -1,3 +1,4 @@
+// @module-tag timing
 import { ModelRuntime, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { NodeFileSystem, NodeServices } from "@effect/platform-node";
 import { assert, it } from "@effect/vitest";

@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Option, Schema } from "effect";
+import { Option, Result, Schema } from "effect";
 import {
   anthropic,
   ApiKeyCredential,
@@ -21,6 +21,7 @@ import {
   upstreamSearch,
   WireProtocol,
 } from "../src/agent/provider/catalog.ts";
+import { GATEWAY_TOKEN_HEADER } from "../src/worker.ts";
 
 /** Returns the protocol of the test plan that serves `route` and `others`. */
 const serving = (protocol: string, route: string, ...others: ReadonlyArray<string>) =>
@@ -336,20 +337,60 @@ describe("model providers", () => {
     }).pipe(Option.isNone, assert);
   });
 
-  it("refuses subscription aliases that shadow a route or target an unserved path", () => {
-    const withAlias = (path: string, target: string) =>
-      ModelProvider.makeOption({
+  it("keeps the gateway caller token in a valid header separate from every provider key", () => {
+    assert.notInclude(modelProviders.keyHeaders, HeaderName.make(GATEWAY_TOKEN_HEADER));
+  });
+
+  it("routes Pi's Responses path only through the ChatGPT subscription", () => {
+    const credential = Option.getOrThrow(openai.credential("subscription"));
+    assert(credential._tag === "Subscription");
+    assert.strictEqual(credential.login, "chatgpt");
+    const path = "/v1/codex/responses";
+    assert.isTrue(Option.isNone(openai.protocolFor(path)));
+    assert.strictEqual(
+      credential.aliases.find((alias) => alias.path === path)?.target,
+      "/v1/responses",
+    );
+  });
+
+  it("decodes a subscription written before aliases without adding routes", () => {
+    const credential = Schema.decodeOption(SubscriptionCredential)({
+      _tag: "Subscription",
+      login: "claude",
+      variable: "TEST_TOKEN",
+    });
+    assert.deepStrictEqual(Option.getOrThrow(credential).aliases, []);
+  });
+
+  it("requires literal, distinct alias paths outside all protocols and a target served by one", () => {
+    const withAliases = (...aliases: ReadonlyArray<{ path: string; target: string }>) =>
+      Schema.decodeResult(ModelProvider)({
         ...openai,
+        protocols: [...openai.protocols, serving("plan-messages", "/v1/messages")],
         credentials: [
-          SubscriptionCredential.make({
-            login: "chatgpt",
-            variable: GatewayVariable.make("TEST_AUTH_FILE"),
-            aliases: [{ path: RoutePattern.make(path), target: RoutePattern.make(target) }],
-          }),
+          { _tag: "Subscription", login: "chatgpt", variable: "TEST_AUTH_FILE", aliases },
         ],
       });
-    withAlias("/v1/models", "/v1/responses").pipe(Option.isNone, assert);
-    withAlias("/send", "/v1/files").pipe(Option.isNone, assert);
+    const send = { path: "/send", target: "/v1/responses" };
+    const chat = { path: "/chat", target: "/v1/messages" };
+    assert.isTrue(Result.isSuccess(withAliases(send, chat)));
+    for (const invalid of [
+      { ...chat, path: send.path },
+      { ...chat, path: "/v1/models" },
+      { ...chat, target: "/v1/files" },
+    ]) {
+      const result = withAliases(send, invalid);
+      assert(Result.isFailure(result));
+      assert.include(result.failure.message, "distinct new path");
+    }
+    for (const invalid of [
+      { ...chat, path: "/chat/{id}" },
+      { ...chat, target: "/v1/{id}" },
+    ]) {
+      const result = withAliases(invalid);
+      assert(Result.isFailure(result));
+      assert.include(result.failure.message, "without placeholders");
+    }
   });
 
   it("refuses two credentials of one kind", () => {
