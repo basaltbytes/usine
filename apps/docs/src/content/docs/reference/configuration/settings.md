@@ -19,6 +19,7 @@ Fields in this table belong to `settings`.
 | `max_background_wait_minutes` | integer ≥ 1 | unlimited | Maximum minutes an answered child waits for background work before returning its last answer. See [Background work](#background-work). |
 | `allow_usage_credits` | boolean | `false` | Whether Claude Code children continue on usage credits after the Claude subscription plan hits its limit. Ignored by other harnesses. See [Usage credits](#usage-credits). |
 | `supervisor` | object | unset | Brain spec (`harness`, `model`, `effort`) for the supervisor. See [Supervisor](#supervisor). |
+| `supervisor_persona` | nonblank string | unset | Markdown instructions for every supervisor turn. See [Standing instructions](#standing-instructions). |
 | `supervisor_image_pull_timeout_minutes` | integer ≥ 1 | unlimited | Timeout in minutes for each supervisor sandbox image pull (requires restart). |
 | `supervisor_limits` | object | defaults below | Resource limits for supervisor sandbox containers (requires restart). See [Host limits](#host-limits). |
 | `output_retention_days` | integer ≥ 1 | keep all | Days after an issue or pull request closes or merges before usine deletes the content of its [step outputs](/reference/configuration/agents/#step-outputs). See [Output retention](#output-retention). |
@@ -81,9 +82,20 @@ settings:
     harness: claude
     model: claude-sonnet-5-5
     effort: medium
+  supervisor_persona: |-
+    Review the oldest pull requests first.
+    Ask the owner before merging a release.
 ```
 
 Configure the supervisor in `/setup` (accessible to instance admins in both `all` and `essential` mode), in **Instance > Settings**, or via `usine config edit settings instance`. Saving rejects harnesses that cannot serve the supervisor role (Claude Code, Codex, and Pi are supported).
+
+### Standing instructions
+
+As an instance admin, enter Markdown in **Instance > Settings > Supervisor persona** or set `settings.supervisor_persona` with `usine config edit settings instance`. Clear the field or omit the key to remove the instructions. Turning off **Run a supervisor** preserves them.
+
+The supervisor receives the same trusted instructions in every project and instance conversation. Changes apply on the next turn, including when a conversation resumes after a permission request. The persona grants no permissions. Keep secrets and project-specific confidential information out of it.
+
+To view or revert a change, open **Instance > Settings > History**. Reverting a settings revision also reverts the other settings changed in that revision.
 
 ### Supervisor placement
 
