@@ -31,6 +31,20 @@
           "replacement": "{}",
           "location": { "start": { "line": 15, "column": 5 }, "end": { "line": 18, "column": 2 } },
           "status": "Survived"
+        },
+        {
+          "id": "4",
+          "mutatorName": "EqualityOperator",
+          "replacement": "n >= 3",
+          "location": { "start": { "line": 20, "column": 5 }, "end": { "line": 20, "column": 10 } },
+          "status": "NoCoverage"
+        },
+        {
+          "id": "5",
+          "mutatorName": "UpdateOperator",
+          "replacement": "n--",
+          "location": { "start": { "line": 21, "column": 5 }, "end": { "line": 21, "column": 8 } },
+          "status": "Timeout"
         }
       ]
     }

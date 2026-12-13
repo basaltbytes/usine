@@ -51,8 +51,18 @@ test("mutates only the new lines of each hunk and runs Vitest once per changed p
   assert.match(result.summary, /\| @usine\/core \| 0 \|/u);
 });
 
-test("survivors outside the changed lines leave the job green", async () => {
-  const plan = mutationTargets(diff(config, "@@ -10 +10 @@"));
+test("an uncovered mutant alone fails the job and identifies the changed line", async () => {
+  const plan = mutationTargets(diff(config, "@@ -20 +20 @@"));
+  const result = await checkMutations(plan, () => report);
+  assert.equal(result.exitCode, 1);
+  assert.deepEqual(result.annotations, [
+    "::error file=packages/config/src/x.ts,line=20::EqualityOperator not covered: n >= 3",
+  ]);
+  assert.match(result.summary, /\| @usine\/config \| 1 \| 0 \| 0 \| 1 \| 0 \|/u);
+});
+
+test("the job passes when changed mutants are killed or time out", async () => {
+  const plan = mutationTargets(diff(config, "@@ -10 +10 @@\n@@ -21 +21 @@"));
   const result = await checkMutations(plan, () => report);
   assert.deepEqual(result.annotations, []);
   assert.equal(result.exitCode, 0);
@@ -67,19 +77,27 @@ test("each added Stryker disable directive needs a nonempty reason after a colon
   const plan = mutationTargets(
     diff(
       core,
-      `@@ -4 +4,4 @@
+      `@@ -4 +4,10 @@
 -// Stryker disable all
 +// Stryker disable next-line ConditionalExpression
 +// Stryker disable all:
 +// Stryker disable next-line EqualityOperator: Both inputs are integers.
-+// Stryker restore all`,
++// Stryker restore all
++/* Stryker disable next-line all */
++/* Stryker disable all:   */
++/* Stryker disable all */ const x: number = 1;
++/* Stryker disable next-line EqualityOperator: Both inputs are integers. */
++/*
++Stryker disable all */`,
     ),
   );
   const result = await checkMutations(plan, assert.fail);
   assert.equal(result.exitCode, 1);
-  assert.equal(result.annotations.length, 2);
-  assert.match(result.annotations[0], /line=4::.*reason/u);
-  assert.match(result.annotations[1], /line=5::.*reason/u);
+  const missingReasons = [4, 5, 8, 9, 10, 13];
+  assert.equal(result.annotations.length, missingReasons.length);
+  for (const [index, line] of missingReasons.entries()) {
+    assert.match(result.annotations[index], new RegExp(`line=${line}::.*reason`, "u"));
+  }
 });
 
 test("the workflow preflight checks committed TypeScript changes against origin/main", (t) => {

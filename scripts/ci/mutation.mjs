@@ -26,17 +26,22 @@ export function mutationTargets(diff) {
     if (!name) continue;
 
     let line;
+    let opensBlock = false;
     for (const text of patch.split("\n")) {
       const hunk = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/u.exec(text);
       if (hunk) {
+        opensBlock = false;
         const [, start, count = "1"] = hunk;
         if (count === "0") continue;
         line = Number(start);
         if (!targets.has(name)) targets.set(name, []);
         targets.get(name).push({ path, start: line, end: line + Number(count) - 1 });
       } else if (line !== undefined && text.startsWith("+")) {
-        const directive = /\/\/\s*Stryker\s+disable\b(.*)/u.exec(text);
-        if (directive && !/:\s*\S/u.test(directive[1])) {
+        const source = opensBlock ? `/*${text.slice(1)}` : text;
+        opensBlock = text.trimEnd().endsWith("/*");
+        const directives = source.matchAll(/\/[/*]\s*Stryker\s+disable\b(.*?)(?:\*\/|$)/gmu);
+        for (const [, directive] of directives) {
+          if (/:\s*\S/u.test(directive)) continue;
           errors.push(
             annotation(path, line, "Add a reason after the colon in the Stryker disable comment."),
           );
@@ -99,14 +104,15 @@ export async function checkMutations({ targets, errors }, run = runStryker) {
       reporters: ["json"],
     });
     const mutants = changedMutants(report, ranges);
-    const survivors = mutants.filter(({ status }) => status === "Survived");
-    for (const { path, line, mutatorName, replacement } of survivors) {
-      annotations.push(annotation(path, line, `${mutatorName} survived: ${replacement}`));
+    for (const { path, line, status, mutatorName, replacement } of mutants) {
+      if (status !== "Survived" && status !== "NoCoverage") continue;
+      const outcome = status === "Survived" ? "survived" : "not covered";
+      annotations.push(annotation(path, line, `${mutatorName} ${outcome}: ${replacement}`));
     }
     const count = (status) => mutants.filter((mutant) => mutant.status === status).length;
     const minutes = ((performance.now() - start) / 60000).toFixed(2);
     summary.push(
-      `| ${name} | ${mutants.length} | ${count("Killed")} | ${survivors.length} | ${count("NoCoverage")} | ${count("Ignored")} | ${minutes} |`,
+      `| ${name} | ${mutants.length} | ${count("Killed")} | ${count("Survived")} | ${count("NoCoverage")} | ${count("Ignored")} | ${minutes} |`,
     );
   }
   return { annotations, exitCode: annotations.length ? 1 : 0, summary: summary.join("\n") + "\n" };
