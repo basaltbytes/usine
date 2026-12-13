@@ -56,12 +56,14 @@ const spec = AttemptChannel.RunSpec.make({
 });
 
 describe("attempt channel", () => {
-  it("publishes distinct JSON Schema definitions for the wait events and operator action", () => {
+  it("publishes distinct JSON Schema definitions for session events and the operator action", () => {
     const { definitions } = AttemptChannel.Envelope.pipe(
       Schema.toCodecJson,
       Schema.toJsonSchemaDocument,
     );
     assert.containsAllKeys(definitions, [
+      "Agent/TextOutputEncoded",
+      "Agent/ReasoningOutputEncoded",
       "Agent/AnswerWaitingEncoded",
       "Agent/AnswerWaitEndedEncoded",
       "AttemptChannel/ReturnAnswerEncoded",
