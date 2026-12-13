@@ -16,6 +16,7 @@ export const guideGroups = [
       { slug: "guides/keep-the-orchestrator-running" },
       { slug: "guides/expose-an-instance" },
       { slug: "guides/open-the-web-ui" },
+      { slug: "guides/use-the-desktop-app" },
       { slug: "guides/upgrade-an-instance" },
       { slug: "guides/install-a-plugin" },
       { slug: "guides/back-up-instance-state" },
