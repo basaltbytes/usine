@@ -80,7 +80,7 @@ The server derives HTTPS and origin policy from `USINE_ORIGIN` rather than forwa
 For example, serve the UI at `https://app.example.com` and the API at `https://usine.example.com`. The session cookie requires both addresses to share a site.
 
 1. Copy the contents of `dist` from the matching release of `@usine/web` to the static host. Serve `index.html` for client routes.
-2. Serve `{"api":"https://usine.example.com"}` as `/usine-client.json`. Set the response headers from `webSecurityHeaders("https://usine.example.com")`, exported by `@usine/web`, on the shell and assets.
+2. Serve `{"api":"https://usine.example.com"}` as `/usine-client.json`. Set the response headers from `webSecurityHeaders("https://usine.example.com")`, exported by `@usine/web`, on the shell and assets. The image policy allows the UI origin, data URLs, and the GitHub hosts `https://github.com` and `https://avatars.githubusercontent.com` for repository marks and avatars.
 3. Start the server with `usine up --origin https://usine.example.com --ui-url https://app.example.com --no-web`. Keep OAuth callbacks and webhooks on the API origin.
 4. Run `usine sign-in-link` and open the link. Verify that Overview loads and you can sign out.
 

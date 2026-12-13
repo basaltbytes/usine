@@ -212,6 +212,15 @@ export const conversationHandlers = HttpApiBuilder.group(OperatorApi, "conversat
           : { state: "setup-required" as const, reason: status.reason, ...facts };
       }),
     )
+    .handle("unreadConversations", () =>
+      Effect.gen(function* () {
+        const conversation = yield* conversations;
+        const member = yield* RequestMember;
+        if (Option.isNone(member)) return { count: 0 };
+        const count = yield* conversation.unreadCount(member.value.id).pipe(Effect.catch(failure));
+        return { count };
+      }),
+    )
     .handle("conversations", ({ query }) =>
       Effect.gen(function* () {
         const conversation = yield* conversations;

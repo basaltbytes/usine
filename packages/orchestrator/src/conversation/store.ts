@@ -1,4 +1,4 @@
-import { GitHubUserId } from "@usine/core/access";
+import { type AccessScope, GitHubUserId } from "@usine/core/access";
 import type { AgentSessionEvent } from "@usine/core/agent/session";
 import {
   type AnchorKey,
@@ -81,6 +81,11 @@ export class ConversationStore extends Context.Service<
       key: Option.Option<AnchorKey>,
       reader: Option.Option<GitHubUserId>,
     ) => Effect.Effect<ReadonlyArray<ConversationSummary>, ConversationStoreError>;
+    /** Counts unread conversations for `member` in the scopes that `canRead` accepts. */
+    readonly unreadCount: (
+      member: GitHubUserId,
+      canRead: (scope: AccessScope) => boolean,
+    ) => Effect.Effect<number, ConversationStoreError>;
     /**
      * Stores `marker` unless the member's stored marker is further along, and returns the stored
      * marker. A marker never moves back.

@@ -601,27 +601,26 @@ describe("conversations with the supervisor", () => {
           const asViewer = Effect.provideService(RequestPermissions, viewer);
           const read = yield* service.read(id).pipe(asViewer);
           assert.strictEqual(read.conversation.id, id);
-          const listed = yield* service.list(Option.none(), Option.some(grace.id)).pipe(asViewer);
+          const outsider = Effect.provideService(RequestPermissions, []);
+          const list = service.list(Option.none(), Option.some(grace.id)).pipe(asViewer);
           assert.deepStrictEqual(
-            listed.map(({ conversation, unread }) => [conversation.id, unread]),
+            (yield* list).map(({ conversation, unread }) => [conversation.id, unread]),
             [[id, Option.some(true)]],
           );
+          const visible = yield* service.unreadCount(grace.id).pipe(asViewer);
+          const restricted = yield* service.unreadCount(grace.id).pipe(outsider);
+          assert.strictEqual(visible, 1);
+          assert.strictEqual(restricted, 0);
           const marker = yield* service
             .markRead(id, MessageSequence.make(99), grace.id)
             .pipe(asViewer);
           assert.strictEqual(marker.through, 1);
-          const afterRead = yield* service
-            .list(Option.none(), Option.some(grace.id))
-            .pipe(asViewer);
-          assert.deepStrictEqual(
-            afterRead.map(({ unread }) => unread),
-            [Option.some(false)],
-          );
+          const afterRead = yield* list;
+          assert.deepStrictEqual(afterRead[0]?.unread, Option.some(false));
           const refused = yield* service
             .post(id, message("Me too"), as(grace))
             .pipe(asViewer, Effect.flip);
           assert.strictEqual(refused._tag, "AccessDenied");
-          const outsider = Effect.provideService(RequestPermissions, []);
           const hidden = yield* service.read(id).pipe(outsider, Effect.flip);
           assert.strictEqual(hidden._tag, "ConversationNotFound");
           const none = yield* service.list(Option.none(), Option.none()).pipe(outsider);
