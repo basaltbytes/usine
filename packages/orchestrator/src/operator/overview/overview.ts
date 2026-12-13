@@ -524,9 +524,13 @@ const makeOverviewReader = Effect.gen(function* () {
           fixRun: fixRuns.get(run.id) ?? null,
         };
         // The keys stay absent for other failures, so their attention revisions don't change.
-        const withCi = run.can.applyCiLabels.allowed
+        const withAttempt = run.can.applyCiLabels.allowed
           ? { ...failed, unfinishedCiAttemptId: attempt.id }
           : failed;
+        const withCi =
+          run.incompleteWorkflowRunIds === undefined
+            ? withAttempt
+            : { ...withAttempt, incompleteWorkflowRunIds: run.incompleteWorkflowRunIds };
         needsYou.push(
           RunFailureFact.make(
             run.pickableOutcomes === undefined

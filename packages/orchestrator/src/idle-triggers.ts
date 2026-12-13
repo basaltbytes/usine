@@ -1,3 +1,4 @@
+import { GitHubApiError } from "@usine/github/github-app";
 import { RunNotFoundError } from "@usine/engine/engine";
 import { Effect, Layer, Option } from "effect";
 import { CiMonitor } from "./ci/ci.ts";
@@ -14,6 +15,14 @@ import { TriggerSources } from "./plugins/supervisor.ts";
 export const idleTriggersLayer = Layer.mergeAll(
   Layer.succeed(CiMonitor)({
     reconcile: () => Effect.succeed({ outcomes: [], failures: [], nextPollAt: Option.none() }),
+    rerunWorkflow: () =>
+      Effect.fail(
+        GitHubApiError.make({
+          operation: "rerun-workflow",
+          status: Option.none(),
+          message: "Finish GitHub setup before rerunning workflows.",
+        }),
+      ),
     applyLabelsAfterGreen: (runId) => Effect.fail(RunNotFoundError.make({ runId })),
   }),
   TriggerSources.empty,

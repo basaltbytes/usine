@@ -11,6 +11,7 @@ import {
   CancellationUnconfirmed,
   ChangesNotFound,
   CiNotPassed,
+  WorkflowRerunRefused,
   EffectNotRetryable,
   EffectDeliveryFailed,
   CodeHostItemNotFound,
@@ -227,6 +228,10 @@ export const errorEntries = {
   "effect.not_retryable": error(
     EffectNotRetryable,
     "Effect application {applicationId} cannot be retried in state {state}.",
+  ),
+  "workflow.rerun_refused": error(
+    WorkflowRerunRefused,
+    "{reason, select, mismatch {Workflow run {workflowRunId} doesn't match the requested run and repository.} out_of_scope {Only workflow runs for a pull request or the default branch can rerun.} unfinished {Wait until GitHub finishes workflow run {workflowRunId} before rerunning it.} other {Workflow run {workflowRunId} has reached its limit of two reruns on {head}.}}",
   ),
   "run.ci_not_passed": error(
     CiNotPassed,

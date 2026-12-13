@@ -5,6 +5,7 @@ import {
   Effect,
   Match,
   Option,
+  Result,
   Schema,
   SchemaTransformation,
 } from "effect";
@@ -13,7 +14,61 @@ import { PullRequestNumber } from "./item.ts";
 import { jsonKey } from "./json-key.ts";
 import { LoopName } from "./loop.ts";
 import { RunId } from "./run/id.ts";
-import { CommitSha, RepositoryName } from "./repository.ts";
+import { canonicalRepositoryName, CommitSha, RepositoryName } from "./repository.ts";
+
+/** GitHub's ID of a workflow run, shared by all attempts on the same head. */
+export const WorkflowRunId = Schema.Int.check(Schema.isGreaterThan(0)).pipe(
+  Schema.brand("WorkflowRunId"),
+);
+export type WorkflowRunId = typeof WorkflowRunId.Type;
+
+/** A request to repeat a GitHub Actions run on its original commit. */
+export class WorkflowRerun extends Schema.Class<
+  WorkflowRerun,
+  Brand.Brand<"@usine/core/ci/WorkflowRerun">
+>("WorkflowRerun")({
+  repository: RepositoryName,
+  workflowRunId: WorkflowRunId,
+  failedOnly: Schema.Boolean,
+}) {}
+
+export class WorkflowRunFacts extends Schema.Class<
+  WorkflowRunFacts,
+  Brand.Brand<"@usine/core/ci/WorkflowRunFacts">
+>("WorkflowRunFacts")({
+  repository: RepositoryName,
+  workflowRunId: WorkflowRunId,
+  head: CommitSha,
+  attempt: Schema.Int.check(Schema.isGreaterThan(0)),
+  completed: Schema.Boolean,
+  scope: Schema.Literals(["pull_request", "default_branch", "other"]),
+}) {}
+
+export class WorkflowRerunRefusedError extends Schema.TaggedError<
+  WorkflowRerunRefusedError,
+  Brand.Brand<"@usine/core/ci/WorkflowRerunRefusedError">
+>("@usine/core/WorkflowRerunRefusedError")("WorkflowRerunRefusedError", {
+  workflowRunId: WorkflowRunId,
+  head: CommitSha,
+  reason: Schema.Literals(["mismatch", "out_of_scope", "unfinished", "limit"]),
+}) {}
+
+export const rerunEligibility = (
+  { repository, workflowRunId }: WorkflowRerun,
+  run: WorkflowRunFacts,
+): Result.Result<CommitSha, WorkflowRerunRefusedError> => {
+  const refuse = (reason: WorkflowRerunRefusedError["reason"]) =>
+    Result.fail(WorkflowRerunRefusedError.make({ workflowRunId, head: run.head, reason }));
+  if (
+    run.workflowRunId !== workflowRunId ||
+    canonicalRepositoryName(run.repository) !== canonicalRepositoryName(repository)
+  )
+    return refuse("mismatch");
+  if (run.scope === "other") return refuse("out_of_scope");
+  if (!run.completed) return refuse("unfinished");
+  if (run.attempt >= 3) return refuse("limit");
+  return Result.succeed(run.head);
+};
 
 const Labels = Schema.Array(Schema.NonEmptyString).check(Schema.isUnique());
 
@@ -157,6 +212,7 @@ export class CiIncomplete extends Schema.TaggedClass<
   CiIncomplete,
   Brand.Brand<"@usine/core/ci/CiIncomplete">
 >()("CiIncomplete", {
+  workflowRunIds: Schema.Array(WorkflowRunId),
   message: Schema.NonEmptyString,
 }) {}
 

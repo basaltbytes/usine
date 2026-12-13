@@ -58,6 +58,7 @@ const everyNeedAction = {
   retry: allowed,
   resolveFailure: allowed,
   applyCiLabels: allowed,
+  rerunWorkflow: allowed,
   pickOutcome: allowed,
   resetCycleBudget: allowed,
   discardLeftovers: allowed,

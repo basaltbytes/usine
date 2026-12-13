@@ -37,6 +37,7 @@ import { LoopName } from "@usine/core/loop";
 import { UsineConfig } from "@usine/config/factory";
 import {
   AgentSessionId,
+  type AgentSessionEvent,
   ChildSession,
   ParentSession,
   SessionTokensUpdated,
@@ -245,63 +246,39 @@ export const child = ChildSession.make({
   agent: AgentName.make("researcher"),
   brain,
 });
+export const sessionEntry = (attemptId: AttemptId, sequence: number, event: AgentSessionEvent) =>
+  TranscriptEntry.make({
+    sequence: TranscriptSequence.make(sequence),
+    attemptId,
+    direction: "outbound",
+    envelope: AttemptChannel.OutboundEnvelope.make({
+      version: AttemptChannel.PROTOCOL_VERSION,
+      attemptId,
+      sequence: AttemptChannel.Sequence.make(sequence),
+      sentAt: now,
+      payload: AttemptChannel.SessionEvent.make({ event }),
+    }),
+    receivedAt: now,
+  });
+
+const parentUpdate = (sequence: number, text: string) =>
+  sessionEntry(attemptId, sequence, TextOutput.make({ session: parent, text }));
+
 export const transcript = [
-  TranscriptEntry.make({
-    sequence: TranscriptSequence.make(1),
+  parentUpdate(1, "Parent update"),
+  sessionEntry(
     attemptId,
-    direction: "outbound",
-    envelope: AttemptChannel.OutboundEnvelope.make({
-      version: AttemptChannel.PROTOCOL_VERSION,
-      attemptId,
-      sequence: AttemptChannel.Sequence.make(1),
-      sentAt: now,
-      payload: AttemptChannel.SessionEvent.make({
-        event: TextOutput.make({ session: parent, text: "Parent update" }),
-      }),
+    2,
+    ToolStarted.make({
+      session: child,
+      callId: "call-1",
+      tool: "search",
+      input: { issue: 31 },
     }),
-    receivedAt: now,
-  }),
-  TranscriptEntry.make({
-    sequence: TranscriptSequence.make(2),
-    attemptId,
-    direction: "outbound",
-    envelope: AttemptChannel.OutboundEnvelope.make({
-      version: AttemptChannel.PROTOCOL_VERSION,
-      attemptId,
-      sequence: AttemptChannel.Sequence.make(2),
-      sentAt: now,
-      payload: AttemptChannel.SessionEvent.make({
-        event: ToolStarted.make({
-          session: child,
-          callId: "call-1",
-          tool: "search",
-          input: { issue: 31 },
-        }),
-      }),
-    }),
-    receivedAt: now,
-  }),
-  ...Array.from({ length: 500 }, (_, index) => {
-    const sequence = index + 3;
-    return TranscriptEntry.make({
-      sequence: TranscriptSequence.make(sequence),
-      attemptId,
-      direction: "outbound",
-      envelope: AttemptChannel.OutboundEnvelope.make({
-        version: AttemptChannel.PROTOCOL_VERSION,
-        attemptId,
-        sequence: AttemptChannel.Sequence.make(sequence),
-        sentAt: now,
-        payload: AttemptChannel.SessionEvent.make({
-          event: TextOutput.make({
-            session: parent,
-            text: `Parent update ${sequence}`,
-          }),
-        }),
-      }),
-      receivedAt: now,
-    });
-  }),
+  ),
+  ...Array.from({ length: 500 }, (_, index) =>
+    parentUpdate(index + 3, `Parent update ${index + 3}`),
+  ),
 ];
 
 export const retryAttemptId = AttemptId.make("running-retry");
@@ -368,26 +345,16 @@ export const tokenReport = (
   sequence: number,
   breakdown: Option.Option<TokenBreakdown> = Option.none(),
 ) =>
-  TranscriptEntry.make({
-    sequence: TranscriptSequence.make(sequence),
-    attemptId: attempt,
-    direction: "outbound",
-    envelope: AttemptChannel.OutboundEnvelope.make({
-      version: AttemptChannel.PROTOCOL_VERSION,
-      attemptId: attempt,
-      sequence: AttemptChannel.Sequence.make(sequence),
-      sentAt: now,
-      payload: AttemptChannel.SessionEvent.make({
-        event: SessionTokensUpdated.make({
-          session,
-          totalTokens: TokenCount.make(tokens),
-          costUsd: usd === null ? Option.none() : Option.some(UsdAmount.make(usd)),
-          breakdown,
-        }),
-      }),
+  sessionEntry(
+    attempt,
+    sequence,
+    SessionTokensUpdated.make({
+      session,
+      totalTokens: TokenCount.make(tokens),
+      costUsd: usd === null ? Option.none() : Option.some(UsdAmount.make(usd)),
+      breakdown,
     }),
-    receivedAt: now,
-  });
+  );
 /**
  * Returns the token reports that the usage query returns: each session's reports, including the
  * highest. Codex reports no price, so the OpenAI price table prices its breakdown at $0.10.
@@ -501,6 +468,8 @@ export const testLayer = (
     );
   const runs = Layer.succeed(RunEngine)({
     awaitingCi: Effect.succeed([]),
+    expireCiRerunWatches: Effect.succeed([]),
+    watchCiRerun: () => Effect.void,
     settleCi: () => Effect.void,
     resolveFailure: () => Effect.void,
     pickOutcome: commands.pickOutcome ?? (() => Effect.void),

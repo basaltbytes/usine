@@ -1,6 +1,6 @@
 import { LoopPermissions } from "@usine/core/loop";
 import { RepositoryName } from "@usine/core/repository";
-import { type Brand, Schema } from "effect";
+import { type Brand, Effect, Schema } from "effect";
 
 const PositiveInt = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));
 
@@ -36,6 +36,10 @@ export class Installation extends Schema.Class<
    * workflow files.
    */
   workflows: Schema.Literals(["granted", "withheld"]),
+  /** Whether the shared token can rerun GitHub Actions workflows. */
+  actions: Schema.Literals(["granted", "withheld"]).pipe(
+    Schema.withConstructorDefault(Effect.succeed("withheld" as const)),
+  ),
   /**
    * Whether the installation grants `checks: write`. Without it, the shared token reads check runs
    * only, and usine posts no check run for a Loop that names one.
@@ -46,7 +50,10 @@ export class Installation extends Schema.Class<
 }) {}
 
 /** The optional permissions that an installation grants. */
-export type InstallationGrants = Pick<Installation, "workflows" | "checks" | "statuses">;
+export type InstallationGrants = Pick<
+  Installation,
+  "workflows" | "checks" | "statuses" | "actions"
+>;
 
 /** A token scope that covers every repository of the installation. */
 export class InstallationWide extends Schema.TaggedClass<
@@ -82,6 +89,7 @@ export class InstallationToken extends Schema.Class<
   expiresAt: Schema.DateTimeUtc,
   /** The repository scope requested when minting this token. */
   scope: TokenScope,
+  actionsWrite: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),
 }) {}
 
 /** The reason installation discovery couldn't select one usable installation. */

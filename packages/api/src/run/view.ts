@@ -1,6 +1,6 @@
 import { SettledItemState } from "@usine/core/project";
 import { UpgradeWait } from "@usine/core/upgrade";
-import { CiHandoff } from "@usine/core/ci";
+import { CiHandoff, WorkflowRunId } from "@usine/core/ci";
 import { AgentName } from "@usine/core/agent";
 import { BrainSpec } from "@usine/core/agent/brain";
 import { TokenCount } from "@usine/core/agent/session";
@@ -207,6 +207,8 @@ export class RunView extends Schema.Class<RunView, Brand.Brand<"@usine/api/run/R
    * for other runs, so Run lists stay small.
    */
   pickableOutcomes: OutcomeName.pipe(Schema.NonEmptyArray, Schema.optionalKey),
+  /** GitHub Actions runs named by an unresolved incomplete CI wait. */
+  incompleteWorkflowRunIds: WorkflowRunId.pipe(Schema.Array, Schema.optionalKey),
 }) {}
 
 /** Run metadata for polling views; prompts and result text are available on run detail. */

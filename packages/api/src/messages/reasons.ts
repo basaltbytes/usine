@@ -24,6 +24,7 @@ export const reasonData = {
   "run.not_retryable": NoData,
   "run.not_failed": NoData,
   "run.failure_resolved": NoData,
+  "run.no_workflow_to_rerun": NoData,
   "run.ci_not_unfinished": NoData,
   "run.no_outcome_to_pick": NoData,
   "run.closed": NoData,
@@ -65,6 +66,7 @@ export const reasonEntries: {
   },
   "run.not_failed": { template: "This run hasn't failed." },
   "run.failure_resolved": { template: "The latest failure of this run is already resolved." },
+  "run.no_workflow_to_rerun": { template: "This failure lists no incomplete workflow runs." },
   "run.ci_not_unfinished": {
     template: "This run's failure didn't end a CI wait whose CI didn't finish.",
   },

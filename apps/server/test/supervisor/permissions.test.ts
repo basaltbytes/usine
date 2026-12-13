@@ -1,3 +1,4 @@
+import { WorkflowRerun } from "@usine/core/ci";
 import { testViewer } from "../support/viewer.ts";
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
@@ -142,6 +143,7 @@ const fixture = (
   plugins: Option.Option<PluginOperations["Service"]> = Option.none(),
 ) =>
   Effect.gen(function* () {
+    const reruns: Array<WorkflowRerun> = [];
     const approvals: Array<{ readonly runId: RunId; readonly actor: Option.Option<string> }> = [];
     const services = yield* authFixture([alice], alice, () => grants.current);
     const link = yield* services.authentication.link;
@@ -155,6 +157,10 @@ const fixture = (
     );
     const operator = Layer.mock(Operator)({
       viewer: testViewer(),
+      rerunWorkflow: (input) =>
+        Effect.sync(() => {
+          reruns.push(input);
+        }),
       approve: (runId) =>
         Effect.map(ActingMember, (actor) => {
           approvals.push({ runId, actor });
@@ -167,6 +173,12 @@ const fixture = (
             permission: "operate" as const,
             request,
           });
+        if (
+          request.operation === "rerunWorkflow" &&
+          Schema.is(WorkflowRerun)(request.input) &&
+          request.input.repository === repository
+        )
+          return found(`${repository} workflow run ${request.input.workflowRunId} (all jobs)`);
         if (request.operation === "approve" && request.input === "run-1")
           return found(approve.target);
         if (request.operation === "pause" && request.input === "deploy")
@@ -308,7 +320,7 @@ const fixture = (
           }).pipe(Effect.provide(toolkit.handlers));
         return { names: Object.keys(toolkit.toolkit.tools), handle, calls };
       });
-    return { approvals, services, stores, tools, session, request, toolsOfTurn };
+    return { approvals, reruns, services, stores, tools, session, request, toolsOfTurn };
   });
 
 /**
@@ -418,6 +430,34 @@ describe("a supervisor turn's calls that need more than read", () => {
       assert.match(draft, /^The arguments are invalid:/);
       assert.lengthOf(calls, 4, "an unreadable target or invalid arguments make no request");
       assert.isEmpty(approvals, "nothing ran");
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("reruns a workflow only after the member grants permission for its project", () =>
+    Effect.gen(function* () {
+      const { reruns, request, session, stores, toolsOfTurn } = yield* fixture({
+        current: [grant("read"), grant("operate")],
+      });
+      const { handle, calls } = yield* toolsOfTurn(alpha);
+      const body = { repository, workflowRunId: 43098104121, failedOnly: false };
+      const stored = yield* handle("rerunWorkflow", { body });
+      assert.include(stored, "stored permission request");
+      assert.isEmpty(reruns);
+      const [call] = calls;
+      assert(call !== undefined);
+      assert.deepStrictEqual(call.arguments, { body });
+      const waiting = yield* waitingRequest(stores, call);
+      const allowed = yield* request(session)({
+        method: "POST",
+        url: `/api/conversations/c-1/requests/${waiting.id}/answer`,
+        body: Option.some({ answer: "always" }),
+      });
+      assert.strictEqual(allowed.status, 200, allowed.text);
+      assert.include(allowed.text, '"_tag":"Ran"');
+      assert.deepStrictEqual(
+        reruns.map((input) => ({ ...input })),
+        [body],
+      );
     }).pipe(Effect.scoped),
   );
 
