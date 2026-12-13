@@ -414,7 +414,7 @@ test("the turbo cache carries builds only, and every job that runs checks or tes
   assert.ok(pruneStep >= 0 && pruneStep === save - 1);
   assert.equal(steps[pruneStep].if, saves[0].step.if);
   assert.match(saves[0].step.if, /github\.ref == 'refs\/heads\/main'/u);
-  for (const name of ["static", "test"]) {
+  for (const name of ["static", "test", "git-oldest", "macos"]) {
     const jobSteps = workflow.jobs[name].steps;
     const lastTurbo = jobSteps.findLastIndex(({ run }) =>
       /pnpm (build|check)$|turbo run (build|check|test)/u.test(run ?? ""),
@@ -577,7 +577,16 @@ test("ephemeral GCP runners are scoped to same-repo runs, isolated, bounded, and
   const watchdog = workflow.jobs.watchdog;
   assert.ok(watchdog, "watchdog job exists to bound queued runs");
   assert.equal(watchdog.needs, undefined);
-  assert.deepEqual(workflow.jobs.ci.needs, ["static", "test", "flake", "packed", "latency"]);
+  assert.deepEqual(workflow.jobs.ci.needs, [
+    "static",
+    "test",
+    "git-oldest",
+    "macos-changes",
+    "macos",
+    "flake",
+    "packed",
+    "latency",
+  ]);
 
   const workerImage = parse(
     readFileSync(new URL("../../.github/workflows/worker-image.yml", import.meta.url), "utf8"),
@@ -698,6 +707,89 @@ test("the CI aggregate fails for failed or cancelled dependencies, including mat
       );
     }
   }
+});
+
+test("pull requests and main pushes run Git tests on Debian bookworm", () => {
+  assert.deepEqual(workflow.on.push.branches, ["main"]);
+  assert.equal(workflow.on.pull_request, null);
+  const job = workflow.jobs["git-oldest"];
+  assert.equal(job.if, "github.event_name == 'pull_request' || github.event_name == 'push'");
+  assert.equal(job["runs-on"], "ubuntu-latest");
+  assert.equal(job.container, "node:22-bookworm");
+  const commands = job.steps.map((step) => step.run).join("\n");
+  assert.match(
+    commands,
+    /git --version[\s\S]*pnpm install --frozen-lockfile[\s\S]*pnpm turbo run test/u,
+  );
+  assert.match(commands, /-- --tags-filter=git --passWithNoTests/u);
+});
+
+test("the macOS path check selects changes to the three shell-out packages", (t) => {
+  const job = workflow.jobs["macos-changes"];
+  assert.equal(job.if, "github.event_name == 'pull_request'");
+  assert.equal(job["runs-on"], "ubuntu-latest");
+  assert.equal(job.steps[0].with["fetch-depth"], 0);
+  const paths = job.steps.find(({ id }) => id === "paths");
+  assert.equal(paths.env.BASE, "${{ github.event.pull_request.base.sha }}");
+  assert.equal(paths.env.HEAD, "${{ github.event.pull_request.head.sha }}");
+  assert.equal(job.outputs.changed, "${{ steps.paths.outputs.changed }}");
+
+  const cwd = mkdtempSync(join(tmpdir(), "macos-paths-"));
+  t.after(() => rmSync(cwd, { force: true, recursive: true }));
+  const git = (...args) =>
+    execFileSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", ...args], {
+      cwd,
+      encoding: "utf8",
+    }).trim();
+  git("init", "--quiet");
+  git("commit", "--allow-empty", "-qm", "base");
+  const output = join(cwd, "output");
+  for (const dir of ["packages/agents", "packages/executor", "apps/server", "packages/core"]) {
+    mkdirSync(join(cwd, dir), { recursive: true });
+    writeFileSync(join(cwd, dir, "file"), "");
+    git("add", dir);
+    git("commit", "-qm", dir);
+    writeFileSync(output, "");
+    execFileSync("bash", ["-e", "-c", paths.run], {
+      cwd,
+      env: {
+        ...process.env,
+        BASE: git("rev-parse", "HEAD^"),
+        HEAD: git("rev-parse", "HEAD"),
+        GITHUB_OUTPUT: output,
+      },
+    });
+    assert.equal(
+      readFileSync(output, "utf8").trim(),
+      dir === "packages/core" ? "" : "changed=true",
+      dir,
+    );
+  }
+});
+
+test("macOS runs the shell-out suites on matching pull requests and nightly on main", () => {
+  assert.deepEqual(workflow.on.schedule, [{ cron: "17 4 * * *" }]);
+  for (const name of ["static", "test", "packed"]) {
+    assert.equal(workflow.jobs[name].if, "github.event_name != 'schedule'");
+  }
+  const job = workflow.jobs.macos;
+  assert.equal(job.needs, "macos-changes");
+  assert.match(
+    job.if,
+    /!cancelled\(\) && \(needs\.macos-changes\.outputs\.changed == 'true' \|\|/u,
+  );
+  assert.match(job.if, /github\.event_name == 'schedule' && github\.ref == 'refs\/heads\/main'/u);
+  assert.equal(job["runs-on"], "macos-latest");
+  const commands = job.steps.map((step) => step.run);
+  const chromium = commands.indexOf("pnpm --filter @usine/server exec playwright install chromium");
+  const tests = commands.findIndex((run) => run?.startsWith("pnpm turbo run test"));
+  assert.ok(chromium >= 0 && chromium < tests);
+  assert.deepEqual(commands[tests].match(/--filter=\S+/gu), [
+    "--filter=@usine/agents",
+    "--filter=@usine/executor",
+    "--filter=@usine/server",
+  ]);
+  assert.doesNotMatch(JSON.stringify(job), /USINE_SANDBOX_TEST_RUNTIME/u);
 });
 
 const assertTimingLegs = (job) => {

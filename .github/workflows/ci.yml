@@ -8,6 +8,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: "17 4 * * *"
   workflow_dispatch:
     inputs:
       hosted:
@@ -71,6 +73,7 @@ jobs:
           timeout -k 5 20 gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/cancel"
 
   static:
+    if: github.event_name != 'schedule'
     runs-on: ${{ (vars.CI_EPHEMERAL_RUNNERS == 'true' && github.run_attempt == '1' && inputs.hosted != true && github.actor != 'dependabot[bot]' && github.triggering_actor != 'dependabot[bot]' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))) && format('ci-{0}-{1}-static', github.run_id, github.run_attempt) || 'ubuntu-latest' }}
     timeout-minutes: 15
     steps:
@@ -130,6 +133,7 @@ jobs:
           key: ${{ steps.turbo.outputs.cache-primary-key }}
 
   test:
+    if: github.event_name != 'schedule'
     name: test (${{ matrix.leg }})
     runs-on: ${{ (vars.CI_EPHEMERAL_RUNNERS == 'true' && github.run_attempt == '1' && inputs.hosted != true && github.actor != 'dependabot[bot]' && github.triggering_actor != 'dependabot[bot]' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))) && format('ci-{0}-{1}-{2}', github.run_id, github.run_attempt, matrix.leg) || 'ubuntu-latest' }}
     timeout-minutes: 15
@@ -275,6 +279,63 @@ jobs:
         timeout-minutes: 10
       - run: node scripts/ci/turbo-cache.mjs verify
 
+  git-oldest:
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container: node:22-bookworm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: git --version
+      - *pnpm
+      - *install
+      # Vitest starts the web browser during collection. The oxlint tests use
+      # node:test, which ignores Vitest tags.
+      - run: >-
+          pnpm turbo run test --concurrency=1
+          --filter='!@usine/web' --filter='!@usine/oxlint'
+          -- --tags-filter=git --passWithNoTests
+      - run: node scripts/ci/turbo-cache.mjs verify
+
+  macos-changes:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      changed: ${{ steps.paths.outputs.changed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: paths
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          paths=$(git diff --name-only --no-renames "$BASE...$HEAD" -- packages/agents packages/executor apps/server)
+          if [ -n "$paths" ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  macos:
+    needs: macos-changes
+    if: >-
+      ${{ !cancelled() && (needs.macos-changes.outputs.changed == 'true' ||
+      (github.event_name == 'schedule' && github.ref == 'refs/heads/main')) }}
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - *pnpm
+      - *node
+      - *install
+      - run: pnpm --filter @usine/server exec playwright install chromium
+      - run: >-
+          pnpm turbo run test --filter=@usine/agents --filter=@usine/executor
+          --filter=@usine/server --concurrency=1
+      - run: node scripts/ci/turbo-cache.mjs verify
+
   flake:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
@@ -318,6 +379,7 @@ jobs:
   # instance that the packed create-usine scaffolds, and shows that a signed delivery to its
   # webhook opens a run.
   packed:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -338,7 +400,7 @@ jobs:
       - run: pnpm check:plugin-install
 
   latency:
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -360,7 +422,7 @@ jobs:
 
   ci:
     if: always()
-    needs: [static, test, flake, packed, latency]
+    needs: [static, test, git-oldest, macos-changes, macos, flake, packed, latency]
     runs-on: ubuntu-latest
     steps:
       - name: Require successful jobs
