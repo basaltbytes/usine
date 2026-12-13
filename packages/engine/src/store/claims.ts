@@ -352,12 +352,14 @@ export const claimOperations = Effect.gen(function* () {
           yield* Effect.logInfo("Run again rejected; another Run is open on the Item", {
             runId,
             openRunId: blocking.runId,
+            openLoop: blocking.loop,
             loop,
             itemKey,
           });
           return yield* RunRetryBlockedError.make({
             runId,
             openRunId: blocking.runId,
+            openLoop: blocking.loop,
             message: `Run ${runId} cannot run again: run ${blocking.runId} of loop "${blocking.loop}" is open on the same item. Cancel run ${blocking.runId}, or try again after it closes.`,
           });
         }

@@ -4,7 +4,7 @@ The server bundles `@usine/plugin-webhook`. Configure `plugins.webhook.endpoints
 
 The foreground CLI for a local [usine](https://github.com/basaltbytes/usine) factory: a thin Node adapter over `@usine/orchestrator`. The library does the polling, schedule triggers, durable execution, worker composition, and operator actions; this package serves their JSON and web surfaces. The [CLI reference](https://docs.usine.dev/reference/cli/) lists every command, flag, and variable, and [Operate runs](https://docs.usine.dev/guides/operate-runs/) covers day-to-day use.
 
-The overview and desk API responses contain run and attempt summaries. Read run or task detail for prompts and result text. The board loads the saved task from run detail when **Run again** is clicked.
+The overview and desk API responses contain run and attempt summaries. A queued event behind another loop shows the blocking run and loop. A conflicting retry or run again returns HTTP 409 with `openRunId` and `openLoop`. Read run or task detail for prompts and result text. The board loads the saved task from run detail when **Run again** is clicked.
 
 Saved harness session records include the home location and optional Codex `modelProvider` ID used to validate continuation. A moved home or changed provider ID refuses the resume before another turn starts.
 

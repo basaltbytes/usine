@@ -444,13 +444,13 @@ it("keeps a card's Run again through a move to another lane and opens the new Ru
 it("says on the card why Run again opened no Run: a refusal, then a used-up cycle budget", async () => {
   const card = page.elementLocator(cardOf(/^Cache the label catalog/u));
   const refusal =
-    "Run run-dropped can't run again while run run-newer of its loop is open on the same item. Cancel run run-newer, or try again after it closes.";
+    "Run run-dropped can't run again while run run-newer of loop merge-base is open on the same item. Cancel run run-newer, or try again after it closes.";
   await runDroppedAgain();
   await commands.releaseRunAgain(
     409,
     JSON.stringify({
       code: "run.retry_blocked",
-      data: { runId: "run-dropped", openRunId: "run-newer" },
+      data: { runId: "run-dropped", openRunId: "run-newer", openLoop: "merge-base" },
       message: refusal,
     }),
   );

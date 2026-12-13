@@ -151,10 +151,11 @@ export class RunOperationRejected extends ApiError<RunOperationRejected>()(
   },
 ) {}
 
-/** Another run of the same loop and item, `openRunId`, is open. */
+/** A run on this item prevents retry or run again. */
 export class RunRetryBlocked extends ApiError<RunRetryBlocked>()("run.retry_blocked", 409, {
   runId: RunId,
   openRunId: RunId,
+  openLoop: LoopName,
 }) {}
 
 /** The attempt no longer runs, or its channel refused the input; `detail` says why. */

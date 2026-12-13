@@ -95,6 +95,7 @@ describe("Run again", () => {
             for (const error of [refused, blocked]) {
               assert(error._tag === "RunRetryBlockedError");
               assert.strictEqual(error.openRunId, other.runId);
+              assert.strictEqual(error.openLoop, "other");
               assert.include(error.message, other.runId);
               assert.include(error.message, '"other"');
             }

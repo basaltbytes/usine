@@ -1366,7 +1366,8 @@ describe("operator HTTP API", () => {
             RunRetryBlockedError.make({
               runId: id,
               openRunId: RunId.make("run-open"),
-              message: `Cannot retry run ${id}: run run-open of loop "fix-ci" is open on the same item. Cancel run run-open, or try again after it closes.`,
+              openLoop: LoopName.make("merge-base"),
+              message: `Cannot retry run ${id}: run run-open of loop "merge-base" is open on the same item. Cancel run run-open, or try again after it closes.`,
             }),
           ),
         cancel: (id) =>
@@ -1464,8 +1465,8 @@ describe("operator HTTP API", () => {
         const actual15 = yield* Effect.promise(() => blocked.json());
         assert.deepStrictEqual(actual15, {
           code: "run.retry_blocked",
-          data: { runId, openRunId: "run-open" },
-          message: `Run ${runId} can't run again while run run-open of its loop is open on the same item. Cancel run run-open, or try again after it closes.`,
+          data: { runId, openRunId: "run-open", openLoop: "merge-base" },
+          message: `Run ${runId} can't run again while run run-open of loop merge-base is open on the same item. Cancel run run-open, or try again after it closes.`,
         });
 
         const json2 = jsonKey({

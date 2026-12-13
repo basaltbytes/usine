@@ -1,5 +1,5 @@
 import { AttemptId } from "@usine/core/attempt";
-import { OutcomeName } from "@usine/core/loop";
+import { LoopName, OutcomeName } from "@usine/core/loop";
 import { RunId } from "@usine/core/run";
 import { WorkerName } from "@usine/core/worker";
 import { type Brand, Schema } from "effect";
@@ -43,6 +43,8 @@ export class RunRetryBlockedError extends Schema.TaggedError<
   runId: RunId,
   /** The open run on the item that prevents admission. */
   openRunId: RunId,
+  /** The loop of the conflicting run. */
+  openLoop: LoopName,
   /** An operator-facing explanation; its wording is not a stable error code. */
   message: Schema.NonEmptyString,
 }) {}

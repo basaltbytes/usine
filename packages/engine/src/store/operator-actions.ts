@@ -180,12 +180,14 @@ export const operatorActions = Effect.gen(function* () {
             yield* Effect.logInfo("Operator retry rejected; another Run is open on the Item", {
               runId,
               openRunId: blocking.runId,
+              openLoop: blocking.loop,
               loop: current.run.loop,
               itemKey: current.itemKey,
             });
             return yield* RunRetryBlockedError.make({
               runId,
               openRunId: blocking.runId,
+              openLoop: blocking.loop,
               message: `Cannot retry run ${runId}: run ${blocking.runId} of loop "${blocking.loop}" is open on the same item. Cancel run ${blocking.runId}, or try again after it closes.`,
             });
           }
