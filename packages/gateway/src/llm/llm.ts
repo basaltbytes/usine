@@ -91,6 +91,15 @@ export type LlmProviders = Readonly<Record<GatewaySlot, LlmProvider>>;
 export const credentialKind = ({ credential }: LlmProvider): GatewayCredentialKind =>
   credential._tag === "ApiKey" ? "api-key" : "subscription";
 
+/** The extra paths enabled by the login in the slot. */
+export const loginAliases = (provider: ModelProvider, { credential }: LlmProvider) => {
+  if (credential._tag === "ApiKey") return [];
+  const login = credential._tag === "ChatGptLogin" ? "chatgpt" : "claude";
+  return provider.credentials.flatMap((entry) =>
+    entry._tag === "Subscription" && entry.login === login ? entry.aliases : [],
+  );
+};
+
 export const llmBase = (held: LlmProvider, protocol: ProviderProtocol): CredentialUpstream =>
   Option.getOrElse(held.upstream, () => protocol.upstream);
 

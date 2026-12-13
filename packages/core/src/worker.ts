@@ -115,6 +115,9 @@ export const GatewayDomain = Schema.String.check(
 ).pipe(Schema.brand("GatewayDomain"));
 export type GatewayDomain = typeof GatewayDomain.Type;
 
+/** The header for tools that can add one, such as git with `http.extraHeader`. */
+export const GATEWAY_TOKEN_HEADER = "x-usine-gateway-token";
+
 /** The Gateway admin API port on the Gateway's loopback interface (`USINE_GATEWAY_ADMIN_PORT`), used through an SSH forward. */
 export const GatewayAdminPort = Schema.Int.check(
   Schema.isBetween({ minimum: 1, maximum: 65_535 }),

@@ -333,6 +333,10 @@ export class ApiKeyCredential extends Schema.TaggedClass<
   variable: GatewayVariable,
 }) {}
 
+const LiteralPath = RoutePattern.check(
+  Schema.makeFilter((path) => !path.includes("{") || "Expected a path without placeholders"),
+);
+
 /**
  * A subscription login, which the gateway reads from `variable` and signs in and refreshes as
  * `login` does: `claude` reads a `claude setup-token` token, and `chatgpt` the path of a Codex
@@ -344,6 +348,11 @@ export class SubscriptionCredential extends Schema.TaggedClass<
 >("Agent/SubscriptionCredential")("Subscription", {
   login: SubscriptionLogin,
   variable: GatewayVariable,
+  /** Extra paths for this login. Each takes the methods and upstream path of its target. */
+  aliases: Schema.Array(Schema.Struct({ path: LiteralPath, target: LiteralPath })).pipe(
+    Schema.withConstructorDefault(Effect.succeed([])),
+    Schema.withDecodingDefaultKey(Effect.succeed([])),
+  ),
 }) {}
 
 /** A credential that a provider accepts at the gateway. */
@@ -425,6 +434,20 @@ export class ModelProvider extends Schema.Class<
             ),
         ) || "A path matches the routes of one protocol",
     ),
+    Schema.makeFilter(({ credentials, protocols }) => {
+      const aliases = credentials.flatMap((credential) =>
+        credential._tag === "Subscription" ? credential.aliases : [],
+      );
+      return (
+        (new Set(aliases.map(({ path }) => path)).size === aliases.length &&
+          aliases.every(
+            ({ path, target }) =>
+              !protocols.some((protocol) => protocol.serves(path)) &&
+              protocols.some((protocol) => protocol.serves(target)),
+          )) ||
+        "Each subscription alias needs a distinct new path and a target that a protocol serves"
+      );
+    }),
     Schema.makeFilter(
       ({ credentials }) =>
         new Set(credentials.map(kindOf)).size === credentials.length ||

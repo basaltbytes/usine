@@ -336,6 +336,22 @@ describe("model providers", () => {
     }).pipe(Option.isNone, assert);
   });
 
+  it("refuses subscription aliases that shadow a route or target an unserved path", () => {
+    const withAlias = (path: string, target: string) =>
+      ModelProvider.makeOption({
+        ...openai,
+        credentials: [
+          SubscriptionCredential.make({
+            login: "chatgpt",
+            variable: GatewayVariable.make("TEST_AUTH_FILE"),
+            aliases: [{ path: RoutePattern.make(path), target: RoutePattern.make(target) }],
+          }),
+        ],
+      });
+    withAlias("/v1/models", "/v1/responses").pipe(Option.isNone, assert);
+    withAlias("/send", "/v1/files").pipe(Option.isNone, assert);
+  });
+
   it("refuses two credentials of one kind", () => {
     ModelProvider.makeOption({
       ...anthropic,

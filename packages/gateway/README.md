@@ -210,6 +210,7 @@ For the built-in providers, these are the routes that their harnesses call:
 | --- | --- | --- |
 | `/anthropic-messages` | `/v1/messages`, `/v1/messages/count_tokens`, `/v1/models`, `/v1/models/MODEL` | Claude Code |
 | `/openai-responses` | `/v1/responses`, `/v1/responses/compact`, `/v1/models` | Codex |
+| `/openai-responses` | `/v1/codex/responses` (ChatGPT login only) | Pi |
 
 The query string passes unchanged, such as Claude Code's `?beta=true`. A request under a provider's ID instead of its slot, such as `/anthropic/v1/messages`, works as before slots and logs `Deprecated LLM path prefix`.
 
@@ -218,6 +219,8 @@ The query string passes unchanged, such as Claude Code's `?beta=true`. A request
 A `claude setup-token` token is valid for one year and has no refresh token, so the gateway doesn't refresh it ([authentication](https://code.claude.com/docs/en/authentication)). Before it expires, run `claude setup-token` again, replace `USINE_GATEWAY_ANTHROPIC_SUBSCRIPTION_TOKEN`, and reload. The token is opaque, so the gateway can't tell when it expires; once it has, Anthropic refuses each request and Claude Code reports the error. Run the placeholder swap test in [Tests](#tests) before you rely on the subscription token.
 
 ## ChatGPT login
+
+Pi sends `POST /openai-responses/v1/codex/responses` with its caller token in `x-usine-gateway-token`. When the slot holds a ChatGPT login, the gateway lists this path in `GET /v1/providers` and forwards the request to the backend's `/responses`. It replaces Pi's placeholder bearer token and account ID with the login's credentials. With an API key, the gateway refuses this path with `404 unsupported-path`.
 
 With `USINE_GATEWAY_CHATGPT_AUTH_FILE`, the gateway serves Codex's [LLM routes](#llm-routes) under `/openai-responses` on `llm.<domain>` from the ChatGPT backend, which has them without `/v1`: Codex's `/openai-responses/v1/responses` goes to `https://chatgpt.com/backend-api/codex/responses`. The gateway replaces the caller token with `Authorization: Bearer <access token>`, sets `ChatGPT-Account-ID` to the login's account, and passes Codex's other headers, such as `originator` and `session-id`, and the streamed body unchanged.
 

@@ -50,7 +50,7 @@ export const anthropic = ModelProvider.make({
 });
 
 /**
- * The OpenAI API, or the ChatGPT backend with a ChatGPT login, for Codex. Its slot keeps the name
+ * The OpenAI API, or the ChatGPT backend with a ChatGPT login, for Codex and Pi. Its slot keeps the name
  * it had before providers were entries.
  */
 export const openai = ModelProvider.make({
@@ -76,6 +76,12 @@ export const openai = ModelProvider.make({
     ApiKeyCredential.make({ variable: GatewayVariable.make("OPENAI_API_KEY") }),
     SubscriptionCredential.make({
       login: "chatgpt",
+      aliases: [
+        {
+          path: RoutePattern.make("/v1/codex/responses"),
+          target: RoutePattern.make("/v1/responses"),
+        },
+      ],
       variable: GatewayVariable.make("USINE_GATEWAY_CHATGPT_AUTH_FILE"),
     }),
   ],

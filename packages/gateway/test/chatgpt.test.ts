@@ -598,40 +598,51 @@ const send = (url: string, headers: Record<string, string>, body?: string) =>
   });
 
 describe("GatewayProxy with a ChatGPT login", () => {
-  it.effect(
-    "sends Codex's /openai-responses/v1 requests to the ChatGPT backend with the login's token and account",
-    () =>
-      Effect.gen(function* () {
-        const { login } = yield* authFile("60 minutes");
-        yield* Effect.gen(function* () {
-          yield* setAnswer(refreshing(() => new Response("event: done\n\n", { status: 200 })));
-          const caller = yield* attach;
-          const answer = yield* send(
-            "http://llm.gw.test/openai-responses/v1/responses?client_version=0.159.2",
-            {
-              authorization: `Bearer ${caller}`,
+  for (const [originator, path] of [
+    ["codex_exec", "responses"],
+    ["pi", "codex/responses"],
+  ] as const)
+    it.effect(
+      `sends ${originator}'s POST /v1/${path} to /responses with the login's token and account`,
+      () =>
+        Effect.gen(function* () {
+          const { login } = yield* authFile("60 minutes");
+          yield* Effect.gen(function* () {
+            yield* setAnswer(refreshing(() => new Response("event: done\n\n", { status: 200 })));
+            const caller = yield* attach;
+            const url = `http://llm.gw.test/openai-responses/v1/${path}?client_version=0.159.2`;
+            const headers = {
+              ...(originator === "pi"
+                ? { "x-usine-gateway-token": caller, authorization: "Bearer placeholder" }
+                : { authorization: `Bearer ${caller}` }),
               "chatgpt-account-id": "another-account",
-              originator: "codex_exec",
+              originator,
               "session-id": "session-for-tests",
               "content-type": "application/json",
-            },
-            '{"model":"gpt-5.5","stream":true}',
-          );
-          assert.deepStrictEqual(answer, { status: 200, reason: null, body: "event: done\n\n" });
-          const [forwarded] = yield* backendRequests;
-          assert(forwarded !== undefined);
-          assert.strictEqual(forwarded.url, `${BACKEND}/responses?client_version=0.159.2`);
-          assert.strictEqual(forwarded.body, '{"model":"gpt-5.5","stream":true}');
-          const header = (name: string) => Headers.get(forwarded.headers, name);
-          assert.strictEqual(nonceOf(Option.getOrElse(header("authorization"), () => "")), "first");
-          assert.deepStrictEqual(header("chatgpt-account-id"), Option.some(CHATGPT_ACCOUNT));
-          assert.deepStrictEqual(header("originator"), Option.some("codex_exec"));
-          assert.deepStrictEqual(header("session-id"), Option.some("session-for-tests"));
-          const json2 = jsonKey(forwarded.headers);
-          assert.notInclude(json2, caller);
-        }).pipe(Effect.provide(proxyFor(login)));
-      }).pipe(Effect.provide(NodeFileSystem.layer)),
-  );
+            };
+            const refused = yield* send(url, headers);
+            assert.strictEqual(refused.reason, "unsupported-path");
+            const answer = yield* send(url, headers, '{"model":"gpt-5.5","stream":true}');
+            assert.deepStrictEqual(answer, { status: 200, reason: null, body: "event: done\n\n" });
+            const requests = yield* backendRequests;
+            assert.lengthOf(requests, 1);
+            const [forwarded] = requests;
+            assert(forwarded !== undefined);
+            assert.strictEqual(forwarded.url, `${BACKEND}/responses?client_version=0.159.2`);
+            assert.strictEqual(forwarded.body, '{"model":"gpt-5.5","stream":true}');
+            const header = (name: string) => Headers.get(forwarded.headers, name);
+            assert.strictEqual(
+              nonceOf(Option.getOrElse(header("authorization"), () => "")),
+              "first",
+            );
+            assert.deepStrictEqual(header("chatgpt-account-id"), Option.some(CHATGPT_ACCOUNT));
+            assert.deepStrictEqual(header("originator"), Option.some(originator));
+            assert.deepStrictEqual(header("session-id"), Option.some("session-for-tests"));
+            const json2 = jsonKey(forwarded.headers);
+            assert.notInclude(json2, caller);
+          }).pipe(Effect.provide(proxyFor(login)));
+        }).pipe(Effect.provide(NodeFileSystem.layer)),
+    );
 
   it.effect(
     "sends Codex's model catalog request to the ChatGPT backend's /models with the login's token",

@@ -1,5 +1,5 @@
 import { RepositoryName } from "@usine/core/repository";
-import { WorkerName } from "@usine/core/worker";
+import { GATEWAY_TOKEN_HEADER, WorkerName } from "@usine/core/worker";
 import { type Brand, Context, Effect, Layer, Option, Redacted, Result, Schema } from "effect";
 import { Base64, Base64Url } from "effect/encoding";
 import { Headers } from "effect/http";
@@ -41,8 +41,7 @@ export class CallerTokenRejected extends Schema.TaggedError<
   reason: Schema.Literals(["malformed", "bad-signature"]),
 }) {}
 
-/** The header for tools that can add one, such as git with `http.extraHeader`. */
-export const GATEWAY_TOKEN_HEADER = "x-usine-gateway-token";
+export { GATEWAY_TOKEN_HEADER };
 
 /** The headers that can contain a caller credential; all are removed before forwarding. */
 export const CALLER_CREDENTIAL_HEADERS = [
