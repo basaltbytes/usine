@@ -387,7 +387,9 @@ Removing a provisioned worker performs one final sweep before discarding its pro
 
 ## Git and shell tests
 
-Add `// @module-tag git` to test files that run Git, including tests that use `withStand`. CI runs these tests with Git 2.39. The macOS job runs the executor suite with `USINE_SANDBOX_TEST_RUNTIME` unset, so the container runtime tests skip.
+Add `// @module-tag git` to test files that run Git, including tests that use `withStand`. CI runs these tests with Git 2.39.
+
+The macOS job skips the container runtime tests because `USINE_SANDBOX_TEST_RUNTIME` is unset. The SSH tests in `test/ssh/attempt-homes.test.ts` and `test/ssh/codex-connection.test.ts` run only on Linux. All CI jobs skip the live boxd test.
 
 ## Test storage
 
