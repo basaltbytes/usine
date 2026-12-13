@@ -31,7 +31,7 @@ import { ConfigFileError, InstancePath } from "@usine/config/file";
 import { Trigger } from "@usine/config/stream";
 import { LoadedInstance } from "@usine/config/instance";
 import { LoopFile, PromptTemplate } from "@usine/config/loop";
-import { LoopLabelChange, LoopName } from "@usine/core/loop";
+import { LoopLabelChange, LoopName, LoopOutcome } from "@usine/core/loop";
 import { CheckRunName } from "@usine/core/check-run";
 import { GitHubLabelName } from "@usine/core/label";
 import { Selector } from "@usine/config/selector";
@@ -271,6 +271,153 @@ const runtimeLayer = (
 };
 
 describe("TestPolling", () => {
+  it.live.each([true, false])(
+    "two shared loops on one label (remove at start %s)",
+    (removeAtStart) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* fs.makeTempDirectoryScoped({
+          directory: sqliteTempDirectory(),
+          prefix: "usine-shared-label-",
+        });
+        const directory = InstanceDirectory.make(path);
+        const loops = yield* Effect.forEach(["walkthrough", "ticket"], (name) =>
+          issueLoop(name).pipe(
+            Effect.map((loop) =>
+              LoopFile.make({
+                ...loop,
+                item: "shared",
+                trigger: Trigger.make({
+                  on: issueStream.name,
+                  label: [GitHubLabelName.make("ready")],
+                  without: [GitHubLabelName.make(`${name}-done`)],
+                }),
+              }),
+            ),
+          ),
+        );
+        const instance = yield* instanceWith(loops);
+        const remote = new Set(["ready"]);
+        const at = DateTime.makeUnsafe("2026-08-30T20:00:00Z");
+        const github: GitHubPolling["Service"] = {
+          itemLabels: () => Effect.die("unused item labels"),
+          baseRefHead: unmovedBaseRefHead,
+          checkOpenIssues: () => Effect.succeed({ missing: [], changed: [] }),
+          changes: (_repository, cursor) =>
+            Effect.succeed(
+              RepositoryChanges.make({
+                cursor,
+                items: [ChangedIssue.make({ number: 28, updatedAt: at })],
+                backlog: false,
+                nextPollAt: Option.none(),
+              }),
+            ),
+          labels: () => Effect.succeed(emptyLabelCatalog),
+          snapshot: () =>
+            Effect.succeed(
+              IssueSnapshot.make({
+                payload: issuePayload([...remote]),
+                contentHash: ContentHash.make(
+                  createHash("sha256")
+                    .update(jsonKey([...remote]))
+                    .digest("hex"),
+                ),
+              }),
+            ),
+        };
+        const labels = Layer.succeed(LoopEffects)({
+          ...LoopEffects.empty,
+          outcomes: () =>
+            Effect.succeedSome({ done: LoopOutcome.make({ when: "The work is complete." }) }),
+          declared: (run, context, deferred) => {
+            const change =
+              removeAtStart && context.moment === "start"
+                ? { remove: ["ready"] }
+                : !removeAtStart && context.moment === "outcome"
+                  ? { add: [`${run.loop}-done`] }
+                  : undefined;
+            return Effect.succeedSome(
+              deferred || change === undefined
+                ? []
+                : [
+                    {
+                      bound: BoundEffect.make({
+                        effect: GITHUB_LABELS,
+                        target: Option.none(),
+                        args: change,
+                      }),
+                      idempotent: true,
+                      refusal: Option.none(),
+                    },
+                  ],
+            );
+          },
+          apply: (bound) =>
+            Effect.gen(function* () {
+              const change = yield* Schema.decodeUnknownEffect(LoopLabelChange)(bound.args).pipe(
+                Effect.orDie,
+              );
+              for (const added of change.add) remote.add(added);
+              for (const removed of change.remove) remote.delete(removed);
+            }),
+        });
+        const executor = Layer.effect(
+          StepExecutor,
+          Effect.map(StepExecutor, (base) =>
+            StepExecutor.of({
+              ...base,
+              reserve: () =>
+                Effect.succeed({
+                  worker: WorkerName.make("local"),
+                  kind: "local",
+                  release: Effect.void,
+                }),
+              execute: () =>
+                Effect.succeed(
+                  StepCompletion.fromResult(StepResult.make({ message: "Done", facts: [] })),
+                ),
+            }),
+          ),
+        ).pipe(Layer.provide(gatedExecutor));
+        yield* Effect.gen(function* () {
+          const polling = yield* TestPolling;
+          const engine = yield* RunEngine;
+          const [first, second] = (yield* polling.poll(instance)).submissions;
+          assert(first?._tag === "Claimed" && second?._tag === "Claimed");
+          const approve = (id: RunId) =>
+            engine.approve(
+              id,
+              Event.make({
+                id: EventId.make(id),
+                dedupKey: DedupKey.make(id),
+                payload: {},
+                receivedAt: at,
+              }),
+              ApprovalSource.make({ channel: "ui", approver: Option.none() }),
+            );
+          yield* waitForState(engine, first.runId, "Waiting");
+          yield* waitForState(engine, second.runId, "Waiting");
+          yield* approve(first.runId);
+          yield* waitForState(engine, first.runId, "Succeeded");
+          if (removeAtStart) {
+            const cycle = yield* polling.poll(instance);
+            assert.strictEqual(cycle.revokedRuns, 1);
+            const revoked = yield* engine.inspect(second.runId);
+            assert(revoked.run.state._tag === "Canceled");
+            assert.strictEqual(revoked.run.state.reason._tag, "Revoked");
+            assert.isEmpty(revoked.attempts);
+          } else {
+            yield* approve(second.runId);
+            yield* waitForState(engine, second.runId, "Succeeded");
+            assert.sameMembers([...remote], ["ready", "walkthrough-done", "ticket-done"]);
+            assert.isEmpty((yield* polling.poll(instance)).submissions);
+          }
+        }).pipe(
+          Effect.provide(runtimeLayer(directory, github, executor, alwaysHoldsLayer, labels)),
+        );
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
   it.live("refreshes legacy PR bases once across restarts and reacts to base branch moves", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
@@ -1331,7 +1478,9 @@ describe("TestPolling", () => {
             }),
         };
 
-        const firstInstance = yield* instanceWith([yield* issueLoop("start-dev")]);
+        const sharedLoop = (name: string) =>
+          issueLoop(name).pipe(Effect.map((loop) => LoopFile.make({ ...loop, item: "shared" })));
+        const firstInstance = yield* instanceWith([yield* sharedLoop("start-dev")]);
         const firstScope = yield* Scope.make();
         const firstContext = yield* Scope.provide(
           Layer.build(runtimeLayer(directory, github)),
@@ -1409,8 +1558,8 @@ describe("TestPolling", () => {
         assert(restartCursor !== undefined && Option.isSome(restartCursor.entityTag));
 
         const expandedInstance = yield* instanceWith([
-          yield* issueLoop("start-dev"),
-          yield* issueLoop("triage-ready"),
+          yield* sharedLoop("start-dev"),
+          yield* sharedLoop("triage-ready"),
         ]);
         const newLoopColdStart = yield* secondPolling.poll(expandedInstance);
         assert.strictEqual(newLoopColdStart.submissions.length, 2);
