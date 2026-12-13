@@ -762,7 +762,7 @@ test("only the watchdog's first cancellation retries failed CI jobs on hosted ru
     attempt = 1,
     results = jobs,
     annotations = [bot, request],
-    webAnnotations = [bot],
+    webAnnotationPages = [[bot]],
   } = {}) => {
     const stub = `
       gh() {
@@ -784,7 +784,7 @@ test("only the watchdog's first cancellation retries failed CI jobs on hosted ru
         GITHUB_REPOSITORY: "org/repo",
         JOBS: JSON.stringify({ jobs: results }),
         ANNOTATIONS: JSON.stringify(annotations),
-        WEB_ANNOTATIONS: JSON.stringify(webAnnotations),
+        WEB_ANNOTATIONS: webAnnotationPages.map((page) => JSON.stringify(page)).join("\n"),
         CURRENT: JSON.stringify({ run_attempt: attempt, conclusion: "cancelled" }),
       },
       encoding: "utf8",
@@ -816,7 +816,12 @@ test("only the watchdog's first cancellation retries failed CI jobs on hosted ru
   const timeout = {
     message: "The job running on runner 5 has exceeded the maximum execution time of 15 minutes.",
   };
-  assert.deepEqual(rerun({ results: atDeadline, webAnnotations: [timeout] }), []);
+  const warnings = Array(30).fill({ message: "Warning" });
+  assert.deepEqual(
+    rerun({ results: atDeadline, webAnnotationPages: [warnings, [timeout]] }),
+    [],
+    "a job timeout on the second annotation page blocks the retry",
+  );
   assert.deepEqual(rerun({ results: [watchdog, ...interrupted] }), []);
   assert.deepEqual(
     rerun({ results: [...atDeadline, { name: "packed", conclusion: "failure" }] }),
