@@ -836,6 +836,16 @@ const assertTimingLegs = (job) => {
   assert.match(commands, /runuser -u pwuser/u);
 };
 
+test("static checks have the merge base and run after the script tests", () => {
+  const steps = workflow.jobs.static.steps;
+  assert.equal(steps[0].with["fetch-depth"], 0);
+  const scripts = steps.findIndex(({ run }) => run === "pnpm test:scripts");
+  assert.ok(scripts >= 0);
+  for (const check of ["name-prefixes", "download-pins", "effect-suppressions"]) {
+    assert.ok(steps.findIndex(({ run }) => run === `node scripts/ci/${check}.mjs`) > scripts);
+  }
+});
+
 test("CI checks timing tags and requires the repeat gate on pull requests", () => {
   const steps = workflow.jobs.static.steps;
   const scripts = steps.findIndex(({ run }) => run === "pnpm test:scripts");
