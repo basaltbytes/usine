@@ -59,6 +59,26 @@ describe("background work", () => {
     }),
   );
 
+  it.effect("refuses ReturnAnswer after a steer requests a turn and before it starts", () =>
+    Effect.gen(function* () {
+      const session = yield* conversation(child("steer-during-wait"));
+      yield* session.reportBackground(Option.some([ciWatch]));
+      yield* session.finish("Watching CI");
+      yield* session.intervene(Steer.make({ message: "Check the logs too." }), noDelivery);
+      const error = yield* session.intervene(ReturnAnswer.make(), noDelivery).pipe(Effect.flip);
+      assert.strictEqual(error._tag, "SessionOperationError");
+      assert.isUndefined(session.result.pollUnsafe());
+      const stopped = yield* session.stopped;
+      const emitted = yield* session.emitted;
+      assert.isFalse(stopped);
+      assert.notInclude(emitted, "AnswerWaitEnded");
+      yield* session.turnStarted;
+      yield* session.reportBackground(nothingRuns);
+      yield* session.finish("Checked the logs");
+      assert.strictEqual((yield* Fiber.join(session.result)).message, "Checked the logs");
+    }),
+  );
+
   it.effect.each(["Hold", "pause"] as const)(
     "ReturnAnswer ends the wait but keeps the answer under a %s",
     (supervision) =>

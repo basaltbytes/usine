@@ -141,16 +141,17 @@ export const backgroundWait = <S extends WaitState>(options: WaitOptions<S>) => 
     yield* Effect.annotateCurrentSpan({ sessionId: session.id, endedBy });
     const { answer, held, paused, background } = yield* Ref.get(state);
     const waiting = Option.filter(answer, Answer.$is("Waiting"));
-    if (Option.isNone(waiting)) {
+    if (Option.isNone(waiting) || (endedBy === "operator" && waiting.value.turnRequested)) {
       if (endedBy !== "operator") return;
-      yield* Effect.logInfo("Return answer rejected because the wait ended", {
-        sessionId: session.id,
-      });
+      const reason = Option.isNone(waiting)
+        ? "This session has no waiting answer"
+        : "Operator input has already requested a new turn";
+      yield* Effect.logInfo("Return answer rejected", { sessionId: session.id, reason });
       return yield* SessionOperationError.make({
         operation: "steer",
         sessionId: Option.some(session.id),
-        message: "This session has no waiting answer",
-        cause: new Error("no waiting answer"),
+        message: reason,
+        cause: new Error(reason),
       });
     }
     const { message } = waiting.value;

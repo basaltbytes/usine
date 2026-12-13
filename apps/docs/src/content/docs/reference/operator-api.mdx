@@ -218,7 +218,7 @@ Once every request in a turn has an answer, usine posts the outcomes as a `usine
 
 ## Return a waiting answer
 
-After a session waits 15 minutes for background work, `BackgroundWaitNeed` lists the remaining work and the time the wait began. If `can.intervene.allowed` is true, send the need’s `attemptId` and `target` with `action: { "_tag": "ReturnAnswer" }` to `POST /api/runs/{runId}/intervene`. The session stops the work and returns its stored answer as it would at the wait limit. A hold or pause still applies.
+After a session waits 15 minutes for background work, `BackgroundWaitNeed` lists the remaining work and the time the wait began. If `can.intervene.allowed` is true, send the need’s `attemptId` and `target` with `action: { "_tag": "ReturnAnswer" }` to `POST /api/runs/{runId}/intervene`. The session stops the work and returns its stored answer as it would at the wait limit. A hold or pause still applies. If operator input has already requested a new turn, the session refuses to return the previous answer.
 
 ## What you can do: `can`
 
