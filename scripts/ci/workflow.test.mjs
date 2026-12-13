@@ -769,6 +769,7 @@ test("the macOS path check selects changes to the three shell-out packages", (t)
 
 test("macOS runs the shell-out suites on matching pull requests and nightly on main", () => {
   assert.deepEqual(workflow.on.schedule, [{ cron: "17 4 * * *" }]);
+  assert.equal(workflow.concurrency.group, "ci-${{ github.event_name }}-${{ github.ref }}");
   for (const name of ["static", "test", "packed"]) {
     assert.equal(workflow.jobs[name].if, "github.event_name != 'schedule'");
   }
