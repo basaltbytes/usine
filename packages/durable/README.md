@@ -10,7 +10,7 @@ The journal stores tool selections and the budget in `RunSpec`. The server binds
 
 ## Issue verification
 
-`harvestedResult` rejects a report with any unverified issue as an `AgentFailure`. A GitHub read failure also requires operator action. Automatically repeating the attempt could open duplicate issues.
+`harvestedResult` rejects a report with any unverified issue as an `AgentFailure`. The `OutsideWindows` message covers issues created outside the run's attempts or during an overlapping attempt by the same agent on the same item in another run. A GitHub read failure also requires operator action. Automatically repeating the attempt could open duplicate issues.
 
 ## Entry points
 
@@ -158,6 +158,8 @@ See [Development](../../CONTRIBUTING.md#development) for temporary storage selec
 The coordinator encodes events, decisions, and state as JSON; the journal stores them without reading them. Breaking a ledger invariant is a defect: an operation on an attempt that was never opened, a transition after `Finish`, a decision other than the recorded one, or an envelope out of sequence.
 
 `memoryAttemptJournalLayer` from `/coordinator/memory` keeps the journal in a `Ref`. `sqliteAttemptJournalLayer` from `/coordinator/sqlite` requires `SqlClient`; the application supplies the runtime database's connection. Its dialect SQL, Drizzle schema, and embedded migrations are in `src/coordinator/sqlite/`, with their own `usine_attempt_journal_migrations` ledger. Run `pnpm db:generate` after changing the schema. `test/contracts/` runs one contract suite against both adapters, plus a SQLite write-failure check.
+
+The [stop-path contract](test/contracts/stop-paths.ts) counts the journal writes during cancellation and repeats the attempt with a SQLite crash at each write. It checks that cancellation commits before the child stops, recovery leaves the attempt settled, and replay preserves a single terminal record.
 
 ## Storage contracts
 

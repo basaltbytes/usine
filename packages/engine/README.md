@@ -1,5 +1,7 @@
 # @usine/engine
 
+`@usine/engine/factory-events` reads the outbox in sequence order. Closing a run writes its event in the same transaction. The need watcher records openings and closures by need ID and revision. A daily sweep removes events older than 30 days.
+
 The durable run engine for [usine](https://github.com/basaltbytes/usine). It turns a synthetic event into a run with one named step and a durable attempt history. [Run lifecycle](https://github.com/basaltbytes/usine/blob/main/docs/architecture/run-lifecycle.mdx) covers these rules in depth.
 
 The default adapter stores the event ledger and run records in `<instance>/.usine/runtime.sqlite`. A run's id is a hash of its event's dedup key, so submitting the same key again joins the original run, also after a restart.
@@ -121,6 +123,8 @@ The run ledger keeps the submitted agent, rendered task, payload snapshot, and e
 ### Attempt windows
 
 The sink given to `StepExecutor.execute`, and the `RecoverySink` given to `StepExecutor.recover`, read as `windows` the attempt's own window on the item and the agent's overlapping windows there (`RunStore.attemptWindows`). The harvest reads them after GitHub lists the comments, so attempts started meanwhile count, as does an end recorded when a cancel closed the attempt before the executor stopped. It keeps only comments inside the own window and no other (#429). An attempt that ended before end times were recorded has no window: its harvest keeps no comment, and it overlaps no other attempt.
+
+For issue verification, `RunStore.attemptWindows` also returns each attempt window in the run and the overlapping windows of other runs by the same agent on the same item. A retry can report an issue opened during an earlier attempt. Gaps between attempts stay outside the run's windows.
 
 The sink also reads back the attempt's current-protocol envelopes in append order as `transcript` (`TranscriptAllQuery`), so a reattaching executor resumes its runaway guard.
 
@@ -278,6 +282,12 @@ The domain services are the persistence boundary. `RunDatabase` is the current S
 `src/database/dialect.ts` centralizes SQLite query expressions, including JSON access and aggregation. Keep JSON paths literal where they match expression indexes. The [persistence inventory](../../docs/persistence.md) lists every store and its dialect dependencies.
 
 `test/contracts/persistence.test.ts` registers adapters against the port suites. An adapter fixture supplies service layers, isolated storage, reopening, and write-failure injection. These contracts run through `pnpm test`, alongside SQLite-specific migration and query-plan tests.
+
+## Durable worker tests
+
+Build each durable worker with `durableWorker(name, make)` in [workers.ts](src/effects/workers.ts). Add its name to `DurableWorkerName` and supply a [fault proof](test/contracts/durable-workers.ts) for that name. The engine type check reports missing proofs.
+
+The SQLite contract crashes at every write between the external action and its saved result. It checks recovery, ordering on the same item, isolation of handler and decoding failures, and recovery after a five-second write outage. Tool calls use the handler's answer while the result write is pending. Replaying the same call key returns that answer without invoking the handler again.
 
 ## Schema contracts
 

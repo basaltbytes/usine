@@ -1,3 +1,4 @@
+import { isFactoryStream } from "@usine/core/factory-event";
 import { canonicalLabelName, GitHubLabelName } from "@usine/core/label";
 import type { ProjectId } from "@usine/core/project";
 import { LoopName } from "@usine/core/loop";
@@ -62,13 +63,11 @@ const ciWithoutGreenLabels = (
 ): Option.Option<ConfigFileError> => {
   const fields = jsonObject(value);
   if (Option.isNone(fields)) return Option.none();
-  const trigger = jsonObject(fields.value.trigger);
-  const schedule = Option.exists(trigger, ({ on }) => on === "schedule");
   const declared = Option.exists(
     Option.flatMap(storedOption(fields.value, "labels"), jsonObject),
     (labels) => Object.hasOwn(labels, "onGreen"),
   );
-  return schedule || declared || Option.isNone(storedOption(fields.value, "ci"))
+  return declared || Option.isNone(storedOption(fields.value, "ci"))
     ? Option.none()
     : Option.some(
         ConfigFileError.make({
@@ -81,6 +80,33 @@ const ciWithoutGreenLabels = (
       );
 };
 
+export const depthQuarantine = (entities: ReadonlyArray<ConfigurationEntity>) => {
+  const raw = entities.find(({ key }) => key.kind === "settings")?.value;
+  const limit = Schema.decodeUnknownOption(
+    Schema.Struct({ settings: Schema.Struct({ max_factory_depth: Schema.Int }) }),
+  )(raw).pipe(
+    Option.map(({ settings }) => settings.max_factory_depth),
+    Option.getOrElse(() => 5),
+  );
+  return (entity: ConfigurationEntity) => {
+    if (entity.key.kind !== "loop") return Option.none<ConfigFileError>();
+    const loop = Schema.decodeOption(Schema.toCodecJson(LoopFile))(entity.value);
+    if (Option.isNone(loop) || !isFactoryStream(loop.value.trigger.on))
+      return Option.none<ConfigFileError>();
+    const depth = loop.value.trigger.settings.depth;
+    if (!Schema.is(Schema.Int)(depth) || depth <= limit) return Option.none<ConfigFileError>();
+    const message = `Expected trigger.depth at most settings.max_factory_depth (${limit})`;
+    return Option.some(
+      ConfigFileError.make({
+        file: loopPath(loop.value.name),
+        stage: "reference",
+        message,
+        expression: Option.none(),
+        details: [{ path: ["trigger", "depth"], message }],
+      }),
+    );
+  };
+};
 /**
  * Separates the stored loops that validation rejects since an upgrade from the other entities: a
  * loop that still declares `outcomeLabels` or `onGreen` in its `ci` settings, or an item loop with
@@ -91,7 +117,7 @@ const ciWithoutGreenLabels = (
  */
 export const retiredLoops = (
   entities: ReadonlyArray<ConfigurationEntity>,
-  parser: Pick<ConfigParser["Service"], "unknownStream" | "invalidEffects">,
+  parser: Pick<ConfigParser["Service"], "unknownStream" | "invalidEffects" | "allowsLabelChanges">,
 ): RetiredLoops => {
   const settings = Object.fromEntries(
     entities.flatMap(({ key, value }) =>
@@ -100,6 +126,7 @@ export const retiredLoops = (
         : [],
     ),
   );
+  const tooDeep = depthQuarantine(entities);
   const kept: Array<ConfigurationEntity> = [];
   const quarantined: Array<QuarantinedStoredLoop> = [];
   for (const entity of entities) {
@@ -107,6 +134,7 @@ export const retiredLoops = (
     const retired =
       entity.key.kind === "loop"
         ? retiredLoopKeys(file, entity.value, "stored").pipe(
+            Option.orElse(() => tooDeep(entity)),
             Option.orElse(() => parser.unknownStream(file, entity.value)),
             Option.orElse(() =>
               Option.flatMap(
@@ -114,7 +142,11 @@ export const retiredLoops = (
                 (loop) => parser.invalidEffects(file, loop, settings),
               ),
             ),
-            Option.orElse(() => ciWithoutGreenLabels(file, entity.value)),
+            Option.orElse(() =>
+              parser.allowsLabelChanges(entity.value)
+                ? ciWithoutGreenLabels(file, entity.value)
+                : Option.none(),
+            ),
           )
         : Option.none();
     if (Option.isSome(retired))

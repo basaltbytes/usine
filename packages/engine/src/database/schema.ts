@@ -1,3 +1,4 @@
+import { FACTORY_EVENT_KINDS } from "@usine/core/factory-event";
 import {
   EFFECT_MOMENTS,
   EffectFailureState,
@@ -67,6 +68,26 @@ export const events = snakeCase.table(
   (table) => [check("usine_events_payload_json_valid", jsonValid(table.payloadJson))],
 );
 
+export const factoryEvents = snakeCase.table(
+  "usine_factory_events",
+  {
+    sequence: integer().primaryKey({ autoIncrement: true }),
+    kind: text({ enum: FACTORY_EVENT_KINDS }).notNull(),
+    subjectKey: text().notNull(),
+    depth: integer().notNull(),
+    baseline: integer({ mode: "boolean" }).notNull().default(false),
+    payloadJson: text({ mode: "json" }).$type<Schema.JsonObject>().notNull(),
+    recordedAt: text().notNull(),
+  },
+  (table) => [
+    uniqueIndex("usine_factory_events_subject").on(table.kind, table.subjectKey),
+    check("factory_event_depth", sql`${table.depth} >= 1`),
+    check("factory_event_kind", sql`${table.kind} in ('run.closed','need.opened','need.closed')`),
+    check("factory_event_baseline", sql`${table.baseline} in (0,1)`),
+    check("factory_event_payload", jsonValid(table.payloadJson)),
+  ],
+);
+
 export const triggerEvents = snakeCase.table(
   "usine_trigger_events",
   {
@@ -74,6 +95,8 @@ export const triggerEvents = snakeCase.table(
       .$type<EventId>()
       .primaryKey()
       .references(() => events.eventId),
+    factoryDepth: integer().notNull().default(0),
+    subjectJson: text({ mode: "json" }).$type<Schema.Json>(),
     itemKey: text().$type<ItemKey>().notNull(),
     loopName: text().$type<LoopName>().notNull(),
     stepName: text().$type<StepName>().notNull(),

@@ -889,7 +889,6 @@ const testLayer = (
   // runs no source and never reports: the overview must not wait for it.
   const registry = Layer.succeed(PluginRegistry)({
     plugins: [...shippedPlugins, testPlugin("tools", { streams: [] })],
-    owner: () => Option.none(),
     get: () => Option.none(),
   });
   const ciReconciler = Layer.succeed(CiReconciler)({

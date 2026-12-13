@@ -1,3 +1,4 @@
+import { streamValues } from "./stream-environment.ts";
 import { EffectRegistry, effectEnvironment } from "@usine/config/effect";
 import { labelEffects, loopOutcomes, loopPath } from "@usine/config/loop";
 import { interpolations } from "@usine/config/parser";
@@ -75,7 +76,11 @@ export const loopEffectsLayer = (instance: InstanceId) =>
             const repo = yield* workContext({ name: run.repository }).pipe(
               Effect.provideService(CodeHost, host),
             );
-            const values = { repo, item: run.event.payload, run: runValues(context) };
+            const values = {
+              repo,
+              ...streamValues(loop.trigger.on, run.event.payload),
+              run: runValues(context),
+            };
             const { expressions, problems } = interpolations(loopPath(run.loop), text);
             if (problems[0] !== undefined)
               return yield* EffectRefusedError.make({ message: problems[0].message });

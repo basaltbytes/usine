@@ -1,3 +1,4 @@
+import { FactoryDepth } from "@usine/core/factory-event";
 import { ISSUE_INSTRUCTIONS } from "../src/trigger-submission.ts";
 import { LoopEffects } from "@usine/engine/effects";
 import { jsonKey } from "@usine/core/json-key";
@@ -166,7 +167,12 @@ const startSchedules = (instance: LoadedInstance) =>
       },
       schedulePlugin.name,
       source.streams,
-      () => ({ labels: source.labels, approval: source.approval }),
+      () => ({
+        describe: () => Option.none(),
+        factoryDepth: () => Effect.succeed(FactoryDepth.make(0)),
+        labels: source.labels,
+        approval: source.approval,
+      }),
     );
     yield* Effect.forkScoped(source.run(context));
   });
@@ -484,6 +490,7 @@ describe("The schedule plugin in the core", () => {
         parseLoopFile: () => Effect.die("unused"),
         parseUsineYaml: () => Effect.die("unused"),
         invalidEffects: () => Option.none(),
+        allowsLabelChanges: () => false,
         unknownStream: () => Option.none(),
         unloadedStream: () => Option.none(),
         configWarnings: () => Effect.succeed([]),

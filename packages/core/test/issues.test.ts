@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Fiber, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
-import { AttemptId, AttemptWindows } from "../src/attempt/attempt.ts";
+import { AttemptId } from "../src/attempt/attempt.ts";
 import { IssueNumber } from "../src/issue.ts";
 import { jsonKey } from "../src/json-key.ts";
 import {
@@ -11,6 +11,8 @@ import {
   CommandFailed,
   harvest,
   NEVER_ASKED,
+  ownWindow,
+  singleAttemptRun,
   spec,
   VIEWER,
   window,
@@ -57,10 +59,8 @@ describe("issues reported by the attempt", () => {
 
   it.effect("rejects a creation time shared with another attempt of this agent", () =>
     Effect.gen(function* () {
-      const windows = AttemptWindows.make({
-        own: ALONE.own,
-        overlapping: [window(AttemptId.make("other"), "2026-10-19T12:00:30Z")],
-      });
+      const other = window(AttemptId.make("other"), "2026-10-19T12:00:30Z");
+      const windows = singleAttemptRun(ownWindow, [other]);
       const result = yield* harvest(
         [],
         NEVER_ASKED,
@@ -71,6 +71,15 @@ describe("issues reported by the attempt", () => {
       );
       assert.deepStrictEqual(result.unverifiedIssues, [
         { number: IssueNumber.make(7), check: "OutsideWindows" },
+      ]);
+      assert.deepInclude(result.infos, [
+        "Rejected an issue created during an overlapping run",
+        {
+          attemptId: spec.attemptId,
+          number: 7,
+          at: "2026-10-19T12:01:00.000Z",
+          overlappingAttemptId: other.attemptId,
+        },
       ]);
       assert.deepStrictEqual(result.facts, []);
     }),

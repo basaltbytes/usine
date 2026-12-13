@@ -72,6 +72,11 @@ export const boundaryProblems = ({ packages, changesets, pluginUses = {} }) => {
         );
         continue;
       }
+      if (
+        manifest.peerDependencies?.["@usine/plugin"] !== "workspace:^" ||
+        names(manifest, ["dependencies", "optionalDependencies"]).includes("@usine/plugin")
+      )
+        problems.push(`${path} must declare @usine/plugin only as a workspace:^ peer at runtime`);
       const dependencies = names(manifest, RUNTIME_FIELDS);
       for (const [service, name] of Object.entries(HOST_SERVICE_PACKAGES)) {
         const declared = uses.includes(service);

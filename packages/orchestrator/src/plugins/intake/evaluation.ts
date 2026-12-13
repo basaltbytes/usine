@@ -17,7 +17,7 @@ import {
 } from "@usine/expression/expression-engine";
 import { Array as Arr, Effect, Result, type Schema } from "effect";
 import { payloadLabels } from "../../item-labels.ts";
-import { streamEnvironment } from "../../stream-environment.ts";
+import { streamEnvironment, streamValues } from "../../stream-environment.ts";
 
 /** Reads an item's labels from its payload: the `labels` handler of the item's source. */
 export type LabelsReader<E = InvalidItemLabelsError> = (
@@ -70,8 +70,8 @@ export const evaluateTrigger = <E>(
       loop.trigger.if,
       environment,
       repository === undefined
-        ? { item: payload }
-        : { repo: yield* workContext(repository), item: payload },
+        ? { ...streamValues(loop.trigger.on, payload) }
+        : { repo: yield* workContext(repository), ...streamValues(loop.trigger.on, payload) },
     );
     return holds ? "matched" : "condition-false";
   });
@@ -108,7 +108,7 @@ export const evaluateTriggerOnEach = (
     const evaluated = yield* expressions.evaluateBooleanEach(
       condition,
       environment,
-      labelled.map(({ item }) => ({ repo, item })),
+      labelled.map(({ item }) => ({ repo, ...streamValues(loop.trigger.on, item) })),
     );
     if (evaluated.length !== labelled.length)
       return yield* Effect.die(

@@ -102,8 +102,8 @@ test("refuses a plugin package that names @usine/api or a server package", () =>
             "@usine/core": "workspace:*",
             "@usine/github": "workspace:*",
             "@usine/orchestrator": "workspace:*",
-            "@usine/plugin": "workspace:*",
           },
+          peerDependencies: { "@usine/plugin": "workspace:^" },
         }),
       ],
       { pluginUses: { "packages/plugin-sentry": ["github"] } },
@@ -116,17 +116,36 @@ test("refuses a plugin package that names @usine/api or a server package", () =>
 });
 
 test("ties a plugin's @usine/github dependency to github in its manifest's uses", () => {
-  const plugin = (dependencies) => pkg("packages/plugin-sentry", { dependencies });
-  const github = { "@usine/github": "workspace:*", "@usine/plugin": "workspace:*" };
+  const plugin = (dependencies) =>
+    pkg("packages/plugin-sentry", {
+      dependencies,
+      peerDependencies: { "@usine/plugin": "workspace:^" },
+    });
+  const github = { "@usine/github": "workspace:*" };
   const sentry = (uses) => ({ pluginUses: { "packages/plugin-sentry": uses } });
   assert.deepEqual(problems([plugin(github)], sentry(["github"])), []);
-  assert.deepEqual(problems([plugin({ "@usine/plugin": "workspace:*" })], sentry([])), []);
+  assert.deepEqual(problems([plugin({})], sentry([])), []);
   assert.deepEqual(problems([plugin(github)], sentry([])), [
     "packages/plugin-sentry depends on @usine/github, but its manifest doesn't list github in uses",
   ]);
-  assert.deepEqual(problems([plugin({ "@usine/plugin": "workspace:*" })], sentry(["github"])), [
+  assert.deepEqual(problems([plugin({})], sentry(["github"])), [
     "packages/plugin-sentry lists github in uses, but doesn't depend on @usine/github",
   ]);
+});
+
+test("requires a plugin to share the host contract at runtime", () => {
+  const path = "packages/plugin-sentry";
+  const peerDependencies = { "@usine/plugin": "workspace:^" };
+  const pin = { "@usine/plugin": "workspace:*" };
+  for (const manifest of [
+    {},
+    { peerDependencies: pin },
+    { peerDependencies, dependencies: pin },
+    { peerDependencies, optionalDependencies: pin },
+  ])
+    assert.deepEqual(problems([pkg(path, manifest)], { pluginUses: { [path]: [] } }), [
+      `${path} must declare @usine/plugin only as a workspace:^ peer at runtime`,
+    ]);
 });
 
 test("refuses a plugin package without a manifest", () => {

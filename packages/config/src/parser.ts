@@ -1024,6 +1024,7 @@ const makeCheckLoopDraft = (
         file,
         {
           agent: Option.getOrUndefined(Option.map(agent, ({ agent }) => agent)),
+          trigger: Result.isSuccess(parsed) ? parsed.success.trigger : undefined,
           selector: Option.flatMap(selector, ({ selector }) => selector),
         },
         index,
@@ -1158,6 +1159,8 @@ export class ConfigParser extends Context.Service<
       file: InstancePath,
       source: string,
     ) => Effect.Effect<LoopFile, ConfigFileError>;
+    /** Whether the stored loop can declare label changes. */
+    readonly allowsLabelChanges: (value: Schema.Json) => boolean;
     /**
      * Checks Markdown `input.text` or JSON `input.value` for `file`, collecting independent
      * schema, stream, CEL, template, and reference problems. `references` supplies known names; `None`
@@ -1250,6 +1253,11 @@ export const makeConfigParser = (
   invalidEffects: (file, loop, settings) =>
     Option.orElse(toolProblem(tools, file, loop), () =>
       effectProblem(effects, file, loop, settings),
+    ),
+  allowsLabelChanges: (value) =>
+    Option.exists(
+      Option.flatMap(decodeStreamName(value), ({ trigger }) => streams.get(trigger.on)),
+      (descriptor) => descriptor.loopKeys.includes("labels"),
     ),
   unknownStream: (file, value) =>
     Option.flatMap(

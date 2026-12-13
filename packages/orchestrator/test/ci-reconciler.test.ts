@@ -1,3 +1,4 @@
+import { FactorySource } from "../src/factory/source.ts";
 import { assert, describe, it } from "@effect/vitest";
 import { UsineConfig } from "@usine/config/factory";
 import { PluginName } from "@usine/core/plugin";
@@ -193,7 +194,12 @@ describe("CiReconciler", () => {
           ]);
           yield* Fiber.interrupt(fiber);
         }).pipe(
-          Effect.provide(Orchestrator.layer.pipe(Layer.provideMerge(Layer.merge(layer, stopped)))),
+          Effect.provide(
+            Orchestrator.layer.pipe(
+              Layer.provide(Layer.succeed(FactorySource)({ run: Effect.never })),
+              Layer.provideMerge(Layer.merge(layer, stopped)),
+            ),
+          ),
         );
       }),
   );
@@ -208,7 +214,14 @@ describe("CiReconciler", () => {
       const exit = yield* Effect.gen(function* () {
         const orchestrator = yield* Orchestrator;
         return yield* Effect.exit(orchestrator.run);
-      }).pipe(Effect.provide(Orchestrator.layer.pipe(Layer.provide(Layer.merge(layer, died)))));
+      }).pipe(
+        Effect.provide(
+          Orchestrator.layer.pipe(
+            Layer.provide(Layer.succeed(FactorySource)({ run: Effect.never })),
+            Layer.provide(Layer.merge(layer, died)),
+          ),
+        ),
+      );
       assert.isTrue(Exit.hasDies(exit));
     }),
   );

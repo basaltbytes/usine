@@ -12,7 +12,17 @@ import {
   type OperatorMessage,
   type Steer,
 } from "@usine/core/attempt/channel";
-import { Array as Arr, Deferred, Effect, Fiber, Option, Predicate, Ref, Semaphore } from "effect";
+import {
+  Array as Arr,
+  Context,
+  Deferred,
+  Effect,
+  Fiber,
+  Option,
+  Predicate,
+  Ref,
+  Semaphore,
+} from "effect";
 import {
   type AgentSessionError,
   type InterruptedTool,
@@ -131,7 +141,7 @@ interface ConversationState extends WaitState {
  * From `processLost` until `recover` succeeds, an operator message or steer is queued unsent
  * without a send, and `recover` sends it to the new process. A recovery that fails never sends it.
  */
-export const sessionConversation = Effect.fn("SessionConversation.make")(function* <S>(
+const makeConversation = Effect.fn("SessionConversation.make")(function* <S>(
   options: ConversationOptions<S>,
 ) {
   const { session, channel, policy } = options;
@@ -889,3 +899,12 @@ export const sessionConversation = Effect.fn("SessionConversation.make")(functio
     ),
   };
 });
+
+/** The conversation factory shared by the adapters. A replay can control send and answer timing per session. */
+export const ConversationFactory = Context.Reference<typeof makeConversation>(
+  "@usine/agents/ConversationFactory",
+  { defaultValue: () => makeConversation },
+);
+
+export const sessionConversation: typeof makeConversation = (options) =>
+  ConversationFactory.use((make) => make(options));

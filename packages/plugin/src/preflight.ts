@@ -1,3 +1,4 @@
+import { RepairAction } from "@usine/core/plugin";
 import { MessageCode } from "@usine/core/message";
 import { Context, type Effect, Layer, Option, Schema } from "effect";
 
@@ -5,7 +6,17 @@ import { Context, type Effect, Layer, Option, Schema } from "effect";
  * Something that a preflight found to fix, such as a token that the tool refuses: a code of the
  * plugin's catalog, with a title, and its data, from which the server builds the sentence.
  */
-export const PreflightFinding = Schema.Struct({ code: MessageCode, data: Schema.JsonObject });
+export const PreflightFinding = Schema.Struct({
+  code: MessageCode,
+  data: Schema.JsonObject,
+  /** A source failure that the next report from the running source replaces. */
+  source: Schema.optionalKey(
+    Schema.Struct({
+      key: Schema.NonEmptyString,
+      repairs: RepairAction.pipe(Schema.toType, Schema.Array),
+    }),
+  ),
+});
 
 export type PreflightFinding = typeof PreflightFinding.Type;
 

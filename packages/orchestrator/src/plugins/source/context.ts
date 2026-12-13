@@ -57,6 +57,7 @@ export const openSourceContext = Effect.fn("SourceContext.make")(function* (
     observe: (observation) => Effect.flatMap(intake, (value) => value.observe(observation)),
     gone: (stream, repository, item) =>
       Effect.flatMap(intake, (value) => value.gone(stream, repository, item)),
+    previous: (item) => Effect.flatMap(intake, (value) => value.previous(item)),
     unsettled: (stream, repository) =>
       Effect.flatMap(intake, (value) => value.unsettled(stream, repository)),
     resets: Effect.flatMap(intake, (value) => value.resets),

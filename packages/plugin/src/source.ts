@@ -25,6 +25,8 @@ import {
 import type { PluginError } from "./error.ts";
 import type { DeliveryRefused, WebhookDelivery } from "./webhook.ts";
 
+export { LoopName } from "@usine/core/loop";
+export { CycleGeneration } from "@usine/core/cycle-budget";
 export type { RevokeScope } from "@usine/core/run/submission";
 export { ItemKey, ItemRef, sourceItemKey } from "@usine/core/item";
 export { RepositoryName } from "@usine/core/repository";
@@ -47,15 +49,16 @@ export interface ObservedItem {
   readonly repository: RepositoryName;
   readonly item: ItemKey;
   readonly observedAt: DateTime.Utc;
+  readonly payload: Schema.Json;
 }
 
 /**
- * An item's state in its tool now: `Present` with its payload, `Gone`, or `Unknown` when the
- * source couldn't tell.
+ * `Superseded` skips just this observation. `Gone` also removes the item from open lists.
  */
 export type CurrentItem = Data.TaggedEnum<{
   Present: { readonly payload: Schema.JsonObject };
   Gone: {};
+  Superseded: {};
   Unknown: { readonly reason: string };
 }>;
 
@@ -174,6 +177,10 @@ export interface TriggerIntake {
     repository: Option.Option<RepositoryName>,
     item: ItemKey,
   ) => Effect.Effect<void, PluginError>;
+  /** The last payload this source stored for the item, including a settled item. */
+  readonly previous: (
+    item: ItemKey,
+  ) => Effect.Effect<Option.Option<Schema.JsonObject>, PluginError>;
   /** Keys and stored payloads of the stream's open items in this repository. */
   readonly unsettled: (
     stream: StreamName,

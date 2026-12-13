@@ -1,5 +1,6 @@
-import { renderTitledFromCatalog } from "@usine/core/message";
-import type { PluginName } from "@usine/core/plugin";
+import { SourceFailureReport } from "@usine/plugin/host";
+import { buildFailure } from "../host/host.ts";
+import type { PluginName, SourceFailure } from "@usine/core/plugin";
 import { PluginPreflight, type PreflightFinding } from "@usine/plugin/preflight";
 import {
   Context,
@@ -24,6 +25,7 @@ interface RenderedFinding {
   readonly code: string;
   readonly title: string;
   readonly message: string;
+  readonly source: Option.Option<SourceFailure>;
 }
 
 /** The last preflight of a plugin. */
@@ -39,22 +41,42 @@ const noAnswer = (code: string, title: string, message: string): RenderedFinding
   code,
   title,
   message,
+  source: Option.none(),
 });
 
 /** Builds `finding` with the title and sentence of its entry in `plugin`'s catalog. */
-const rendered = (plugin: AnyPlugin, finding: PreflightFinding) =>
-  renderTitledFromCatalog(plugin.messages, finding.code, finding.data).pipe(
-    Effect.map(({ title, message }): RenderedFinding => ({ code: finding.code, title, message })),
+const rendered = (plugin: AnyPlugin, finding: PreflightFinding) => {
+  const { code, data, source } = finding;
+  return buildFailure(
+    plugin,
+    SourceFailureReport.make({
+      key: source?.key ?? code,
+      repairs: source?.repairs ?? [],
+      code,
+      data,
+      severity: "error",
+      repository: Option.none(),
+      loop: Option.none(),
+      cause: Option.none(),
+    }),
+  ).pipe(
+    Effect.map((failure): RenderedFinding => ({
+      code,
+      title: failure.title,
+      message: failure.message,
+      source: source === undefined ? Option.none() : Option.some(failure),
+    })),
     Effect.catch((error) =>
       Effect.succeed(
         noAnswer(
           "usine.preflight_invalid",
           "Preflight finding not shown",
-          `The preflight of the ${plugin.name} plugin reported ${finding.code}, which its catalog can't render: ${error.message}`,
+          `The preflight of the ${plugin.name} plugin reported ${code}, which its catalog can't render: ${error.message}`,
         ),
       ),
     ),
   );
+};
 
 /** Decodes what a plugin's preflight returned, which plugin code may build wrong. */
 const decodePreflight = Schema.decodeUnknownEffect(PluginPreflight);

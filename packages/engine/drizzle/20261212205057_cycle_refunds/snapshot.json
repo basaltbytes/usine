@@ -2,7 +2,7 @@
   "version": "7",
   "dialect": "sqlite",
   "id": "2067fc98-d0f6-47ed-868a-5f363d0eeca0",
-  "prevIds": ["6d55ae72-29a3-475e-b8d7-c294b09a60e9"],
+  "prevIds": ["72f35c04-44df-4d21-b1b7-cfb769fc640d"],
   "ddl": [
     {
       "name": "usine_approvals",
@@ -50,6 +50,10 @@
     },
     {
       "name": "usine_events",
+      "entityType": "tables"
+    },
+    {
+      "name": "usine_factory_events",
       "entityType": "tables"
     },
     {
@@ -1108,6 +1112,76 @@
       "entityType": "columns"
     },
     {
+      "table": "usine_factory_events",
+      "name": "sequence",
+      "type": "integer",
+      "notNull": false,
+      "autoincrement": true,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "usine_factory_events",
+      "name": "kind",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "usine_factory_events",
+      "name": "subject_key",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "usine_factory_events",
+      "name": "depth",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "usine_factory_events",
+      "name": "baseline",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "false",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "usine_factory_events",
+      "name": "payload_json",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "usine_factory_events",
+      "name": "recorded_at",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
       "table": "usine_ignored_events",
       "name": "event_id",
       "type": "text",
@@ -2069,6 +2143,26 @@
     },
     {
       "table": "usine_trigger_events",
+      "name": "factory_depth",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "0",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "usine_trigger_events",
+      "name": "subject_json",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "usine_trigger_events",
       "name": "item_key",
       "type": "text",
       "notNull": true,
@@ -2569,6 +2663,24 @@
         }
       ],
       "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
+      "table": "usine_factory_events",
+      "name": "usine_factory_events_subject",
+      "columns": [
+        {
+          "value": "kind",
+          "isExpression": false
+        },
+        {
+          "value": "subject_key",
+          "isExpression": false
+        }
+      ],
+      "isUnique": true,
       "where": null,
       "origin": "manual",
       "entityType": "indexes"
@@ -3147,6 +3259,13 @@
       "entityType": "pks"
     },
     {
+      "table": "usine_factory_events",
+      "name": "usine_factory_events_pk",
+      "columns": ["sequence"],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
       "table": "usine_ignored_events",
       "name": "usine_ignored_events_pk",
       "columns": ["event_id"],
@@ -3371,6 +3490,30 @@
     {
       "table": "usine_events",
       "name": "usine_events_payload_json_valid",
+      "value": "json_valid(\"payload_json\")",
+      "entityType": "checks"
+    },
+    {
+      "table": "usine_factory_events",
+      "name": "factory_event_depth",
+      "value": "\"depth\" >= 1",
+      "entityType": "checks"
+    },
+    {
+      "table": "usine_factory_events",
+      "name": "factory_event_kind",
+      "value": "\"kind\" in ('run.closed','need.opened','need.closed')",
+      "entityType": "checks"
+    },
+    {
+      "table": "usine_factory_events",
+      "name": "factory_event_baseline",
+      "value": "\"baseline\" in (0,1)",
+      "entityType": "checks"
+    },
+    {
+      "table": "usine_factory_events",
+      "name": "factory_event_payload",
       "value": "json_valid(\"payload_json\")",
       "entityType": "checks"
     },

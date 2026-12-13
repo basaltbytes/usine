@@ -4,6 +4,7 @@ An example [usine](https://github.com/basaltbytes/usine) plugin, and a template 
 
 The plugin contributes:
 
+- A `run.closed` listener that counts closed runs across all projects. The `closed-runs` cursor stores the count and sequence together so a repeated delivery counts once.
 - The stream `echo.ping`. Each ping is one event, with `item.ping` = `{ id, greeting, message, origin, at }` in a loop's `if` and prompt. `origin` is `webhook` or `operation`.
 - The setting `greeting`, `hello` by default, which every ping carries.
 - The secret `webhook_secret`, which signs each delivery to its webhook.

@@ -1519,6 +1519,7 @@ describe("TestPolling", () => {
           ),
       };
       const cursors = Layer.succeed(CursorStore)({
+        remove: () => Effect.void,
         read: () => Effect.succeedNone,
         write: () => Effect.void,
       });
@@ -1797,6 +1798,7 @@ describe("TestPolling", () => {
       const healthy = yield* issueLoop("healthy-prompt");
       const cursorWrites: Array<CursorKey> = [];
       const cursors = Layer.succeed(CursorStore)({
+        remove: () => Effect.void,
         read: () => Effect.succeedNone,
         write: (key) =>
           Effect.sync(() => {
@@ -1839,6 +1841,7 @@ describe("TestPolling", () => {
         parseLoopFile: () => Effect.die("unused"),
         parseUsineYaml: () => Effect.die("unused"),
         invalidEffects: () => Option.none(),
+        allowsLabelChanges: () => true,
         unknownStream: () => Option.none(),
         unloadedStream: () => Option.none(),
         renderPrompt: (loop) =>

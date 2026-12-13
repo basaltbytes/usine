@@ -6,7 +6,7 @@
 // an instance with the packed create-usine; installs the plugin there with npm install
 // --save-exact; declares it with a loop on echo.ping; starts usine up; and sends a signed delivery
 // to /webhooks/echo. It fails unless a run opens from echo.ping, and when @usine/plugin-sentry is
-// in the instance's node_modules. The run needs no agent harness: it is enough that it opens.
+// already in the instance's node_modules. Then it installs Sentry and runs the triage fixture.
 //
 // Usage: node scripts/check-plugin-install.mjs [scratch-directory]
 import { spawn } from "node:child_process";
@@ -65,9 +65,14 @@ console.log(`Scratch directory: ${scratch}`);
 
 const published = publishedPackages();
 const server = dependencyClosure(published, ["@usine/server", "@usine/plugin"]);
+const sentryPackages = dependencyClosure(published, [SENTRY]);
 const scaffolder = dependencyClosure(published, ["create-usine"]);
 const packed = packPackages(
-  [...new Map([...server, ...scaffolder].map((member) => [member.name, member])).values()],
+  [
+    ...new Map(
+      [...server, ...scaffolder, ...sentryPackages].map((member) => [member.name, member]),
+    ).values(),
+  ],
   tarballs,
 );
 const tarballsOf = (members) => members.map(({ name }) => packed.get(name));
@@ -321,3 +326,12 @@ if (failures.length > 0) {
 console.log(
   "A plugin built outside the workspace installs from a tarball in a scaffolded instance, and a signed delivery to its webhook opens a run.",
 );
+
+npm(["install", "--save-exact", packed.get(SENTRY)], instance);
+cpSync(join(repository, "scripts", "sentry-triage.mjs"), join(instance, "sentry-triage.mjs"));
+run(process.execPath, ["sentry-triage.mjs"], instance, {
+  ...npmEnvironment,
+  ECHO_WEBHOOK_SECRET: WEBHOOK_SECRET,
+  SENTRY_AUTH_TOKEN: "fixture-token",
+  SENTRY_CLIENT_SECRET: "fixture-client-secret",
+});
