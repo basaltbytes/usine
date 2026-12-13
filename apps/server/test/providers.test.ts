@@ -1,7 +1,7 @@
 // @module-tag timing
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, it } from "@effect/vitest";
-import { Deferred, Effect, Layer, Logger, Option, Redacted, Ref, Schema } from "effect";
+import { Deferred, Effect, Layer, Logger, Option, Redacted, Ref, Schedule, Schema } from "effect";
 import { HttpRouter } from "effect/http";
 import { jsonKey } from "@usine/core/json-key";
 import { anthropic, GatewaySlot, ModelProviderId, openai } from "@usine/core/agent/provider";
@@ -108,18 +108,27 @@ it.live(
         );
         const context = yield* Layer.build(layer);
         const logins = yield* ProviderLogins.pipe(Effect.provideContext(context));
+        const statusOf = (loginId: string) =>
+          Effect.map(
+            logins.status,
+            (status) => status.logins.find(({ id }) => id === loginId)?.state.status,
+          );
+        const finalStatus = (loginId: string) =>
+          statusOf(loginId).pipe(
+            Effect.repeat({
+              while: (status) => status === "starting" || status === "authorizing",
+              schedule: Schedule.spaced("10 millis").pipe(
+                Schedule.upTo({ duration: "20 seconds" }),
+              ),
+            }),
+          );
         const failed = yield* logins.begin("local", "claude");
-        yield* Effect.sleep("20 millis");
-        assert.equal(
-          (yield* logins.status).logins.find(({ id }) => id === failed.id)?.state.status,
-          "failed",
-        );
+        const failedStatus = yield* finalStatus(failed.id);
+        assert.equal(failedStatus, "failed");
         const cancelled = yield* logins.begin("local", "chatgpt");
         yield* logins.cancel(cancelled.id);
-        assert.equal(
-          (yield* logins.status).logins.find(({ id }) => id === cancelled.id)?.state.status,
-          "cancelled",
-        );
+        const cancelledStatus = yield* statusOf(cancelled.id);
+        assert.equal(cancelledStatus, "cancelled");
         const afterCancel = yield* Ref.get(saved);
         assert.lengthOf(afterCancel, 0);
         const connected = yield* logins.begin("local", "chatgpt");
@@ -130,11 +139,8 @@ it.live(
             secret: Redacted.make("private-access-and-refresh-tokens"),
           }),
         );
-        yield* Effect.sleep("20 millis");
-        assert.equal(
-          (yield* logins.status).logins.find(({ id }) => id === connected.id)?.state.status,
-          "connected",
-        );
+        const connectedStatus = yield* finalStatus(connected.id);
+        assert.equal(connectedStatus, "connected");
         const afterConnect = yield* Ref.get(saved);
         assert.lengthOf(afterConnect, 1);
         const keyRefused = yield* logins
@@ -174,4 +180,5 @@ it.live(
       ]),
     );
   },
+  { timeout: 30_000 },
 );
