@@ -13,5 +13,6 @@ pub mod runtime;
 pub mod server;
 pub mod shell_env;
 pub mod transcript;
+pub mod updater;
 pub mod version_gate;
 pub mod walkthrough;

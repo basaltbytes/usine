@@ -243,7 +243,7 @@ const interceptRequests = () => {
     const request = input instanceof Request ? input : new Request(String(input), init);
     const path = new URL(request.url, location.origin).pathname;
     if (request.method === "GET") {
-      if (path === "/api/conversations") return Response.json({ conversations: [] });
+      if (path === "/api/conversations/unread") return Response.json({ count: 0 });
       if (path === "/api/changes") return new Response(null, { status: 204 });
       if (path === "/api/views/configuration") return Response.json(configurationJson);
       if (path === "/api/configuration/plugins") return Response.json(view);

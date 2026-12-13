@@ -24,7 +24,13 @@ Every attempt runs on the event-driven coordinator, which needs no model credent
 
 The scheduler snapshots each loop’s tools and budget when preparing an attempt. The server binds the selected tools to the plugin supervisor and supplies the event, work repository, item, and decoded bounds at invocation. Each handler has 30 seconds. The server truncates results over 24,000 bytes and reports them as errors. Reads stay in the session transcript. Failed actions appear in Needs attention without a retry action.
 
+## Supervisor instructions
+
+Each turn reads the supervisor brain and persona from the same instance settings snapshot. The prompt places the admin's Markdown before the data block and the member's message. Resumed sessions and turns that report permission outcomes receive the current persona, including an explicit reset when the admin clears it.
+
 ## Orchestrator credentials
+
+`Conversations.unreadCount` counts unread conversations in scopes the caller can read. The SQLite store groups counts by scope and uses the same read markers and unread rules as the inbox list. It skips loading message previews and turn records for the count.
 
 `runtimeLayer` provides the supervisor's placement through `supervisorPlacementLayer`, which `supervisorPlacement(workers)` chooses once at startup and logs as `Chose where the supervisor runs`: with a local worker, `hostPlacementLayer` from `@usine/executor/supervisor`, which runs each turn on this host with the harness's own login and the first local worker's login lock; without one, the supervisor sandbox below. It is the only module that names both placements; conversations, the status, and the configuration view read the placement's `kind`, `tools`, and `refusal(grants)` as facts, and a conversation refuses a member whom the placement refuses before it stores anything. Before usine opens, `operatorObservationLayer` provides `supervisorPlacementBeforeStartLayer`, which reports the same kind and refuses turns.
 

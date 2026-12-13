@@ -1,0 +1,388 @@
+//! Windows per-user versioned layout detection, staging receipts, and update handoff helpers.
+
+use std::ffi::OsStr;
+use std::fs;
+use std::io;
+use std::path::Path;
+#[cfg(target_os = "windows")]
+use std::process::{Command, Stdio};
+
+use chrono::Utc;
+use serde::{Deserialize, Serialize};
+use tracing::{debug, info, warn};
+use uuid::Uuid;
+
+use crate::config::atomic_write;
+use crate::updater::platform::{
+    PlatformError, StageRequest, StagedUpdate, clear_staged_receipt, is_cargo_target_exe,
+    is_dir_writable, load_staged_receipt, save_staged_receipt,
+};
+use crate::updater::policy::InstallSource;
+use crate::updater::protocol::is_version_name;
+#[cfg(target_os = "windows")]
+use crate::updater::verify::verify_windows_authenticode;
+
+/// Windows desktop executable filename inside `<data_dir>\versions\<version>\`.
+pub const WINDOWS_BINARY_NAME: &str = "usine-rune.exe";
+
+/// Receipt filename inside `<data_dir>` recording a managed per-user Windows install.
+pub const WINDOWS_INSTALL_RECEIPT_FILE: &str = "install.json";
+
+/// Marker file indicating a source build that must not auto-update.
+pub const SOURCE_BUILD_MARKER_FILE: &str = "source-build";
+
+/// Receipt persisted at `<data_dir>\install.json` for per-user Windows installs.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WindowsInstallReceipt {
+    pub version: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channel: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sha256: Option<String>,
+}
+
+/// Loads `<data_dir>\install.json` if present and valid JSON.
+pub fn load_windows_install_receipt(data_dir: &Path) -> Option<WindowsInstallReceipt> {
+    let path = data_dir.join(WINDOWS_INSTALL_RECEIPT_FILE);
+    let raw = fs::read_to_string(&path).ok()?;
+    serde_json::from_str(&raw).ok()
+}
+
+/// Persists `<data_dir>\install.json` atomically.
+pub fn save_windows_install_receipt(
+    data_dir: &Path,
+    receipt: &WindowsInstallReceipt,
+) -> Result<(), PlatformError> {
+    let path = data_dir.join(WINDOWS_INSTALL_RECEIPT_FILE);
+    let bytes = serde_json::to_vec_pretty(receipt).map_err(|source| PlatformError::Json {
+        path: path.clone(),
+        source,
+    })?;
+    atomic_write(&path, &bytes)?;
+    Ok(())
+}
+
+/// Detects whether the Windows binary runs from a receipted per-user layout, a source checkout,
+/// or a non-receipted download-only location.
+pub fn detect_install_source_from(exe: &Path, data_dir: &Path) -> InstallSource {
+    let canonical_exe = fs::canonicalize(exe).unwrap_or_else(|_| exe.to_path_buf());
+    if has_source_build_marker(exe, data_dir) || is_cargo_target_exe(&canonical_exe) {
+        return InstallSource::SourceCheckout;
+    }
+
+    let versions_dir = data_dir.join("versions");
+    let canonical_versions =
+        fs::canonicalize(&versions_dir).unwrap_or_else(|_| versions_dir.clone());
+    let has_receipt = load_windows_install_receipt(data_dir).is_some();
+    let in_versions_layout =
+        exe.starts_with(&versions_dir) || canonical_exe.starts_with(&canonical_versions);
+
+    if has_receipt && in_versions_layout {
+        if is_dir_writable(&versions_dir) {
+            return InstallSource::DirectAutoUpdate;
+        }
+        return InstallSource::DownloadOnly {
+            reason: "Your usine installation directory is read-only and cannot be updated automatically.".to_owned(),
+        };
+    }
+
+    InstallSource::DownloadOnly {
+        reason: "Install using the Windows installer to enable automatic updates.".to_owned(),
+    }
+}
+
+fn has_source_build_marker(exe: &Path, data_dir: &Path) -> bool {
+    exe.parent()
+        .is_some_and(|parent| parent.join(SOURCE_BUILD_MARKER_FILE).exists())
+        || data_dir.join(SOURCE_BUILD_MARKER_FILE).exists()
+}
+
+/// Stages a verified Windows update artifact into `<data_dir>\versions\<version>\` and writes
+/// `staged-update.json`.
+pub fn stage_windows_update_in(
+    data_dir: &Path,
+    req: &StageRequest,
+) -> Result<StagedUpdate, PlatformError> {
+    if !is_version_name(&req.version) {
+        return Err(PlatformError::InvalidStagedUpdate(format!(
+            "unsafe version `{}`",
+            req.version
+        )));
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        if let Some(publisher) = req
+            .windows_publisher
+            .as_deref()
+            .map(str::trim)
+            .filter(|p| !p.is_empty())
+        {
+            verify_windows_authenticode(&req.archive_path, publisher)?;
+        }
+    }
+
+    let versions_dir = data_dir.join("versions");
+    fs::create_dir_all(&versions_dir).map_err(|source| PlatformError::Io {
+        path: versions_dir.clone(),
+        source,
+    })?;
+
+    let temp_dir = versions_dir.join(format!(
+        ".staging-{}-{}",
+        req.version,
+        Uuid::new_v4().simple()
+    ));
+    fs::create_dir_all(&temp_dir).map_err(|source| PlatformError::Io {
+        path: temp_dir.clone(),
+        source,
+    })?;
+
+    let staged_file_name = req
+        .archive_path
+        .file_name()
+        .and_then(OsStr::to_str)
+        .filter(|name| name.to_ascii_lowercase().ends_with(".exe"))
+        .unwrap_or(WINDOWS_BINARY_NAME);
+    let temp_target = temp_dir.join(staged_file_name);
+
+    if let Err(source) = fs::copy(&req.archive_path, &temp_target) {
+        remove_dir_best_effort(&temp_dir);
+        return Err(PlatformError::Io {
+            path: temp_target,
+            source,
+        });
+    }
+
+    let final_version_dir = versions_dir.join(&req.version);
+    if final_version_dir.exists() {
+        fs::remove_dir_all(&final_version_dir).map_err(|source| PlatformError::Io {
+            path: final_version_dir.clone(),
+            source,
+        })?;
+    }
+    if let Err(source) = fs::rename(&temp_dir, &final_version_dir) {
+        remove_dir_best_effort(&temp_dir);
+        return Err(PlatformError::Io {
+            path: final_version_dir,
+            source,
+        });
+    }
+
+    let staged_path = final_version_dir.join(staged_file_name);
+    let receipt = StagedUpdate {
+        version: req.version.clone(),
+        channel: req.channel.clone(),
+        sha256: req.sha256.clone(),
+        staged_path,
+        installed_path: data_dir.join(WINDOWS_INSTALL_RECEIPT_FILE),
+        staged_at: Utc::now().to_rfc3339(),
+        notes_url: req.notes_url.clone(),
+    };
+    save_staged_receipt(&req.updates_dir, &receipt)?;
+
+    info!(
+        version = %req.version,
+        dir = %final_version_dir.display(),
+        "Staged Windows update payload"
+    );
+    Ok(receipt)
+}
+
+/// Removes superseded version directories under `<data_dir>\versions\`.
+pub fn prune_old_windows_versions(data_dir: &Path, keep_versions: &[&str]) -> usize {
+    let versions_dir = data_dir.join("versions");
+    let Ok(entries) = fs::read_dir(&versions_dir) else {
+        return 0;
+    };
+    let mut removed = 0;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Some(name) = path.file_name().and_then(OsStr::to_str) else {
+            continue;
+        };
+        if keep_versions.contains(&name) {
+            continue;
+        }
+        if fs::remove_dir_all(&path).is_ok() {
+            removed += 1;
+        }
+    }
+    removed
+}
+
+/// Cleans up superseded Windows versions and applied staging receipts on startup.
+pub fn finish_on_launch_windows(data_dir: &Path, current_version: &str, updates_dir: &Path) {
+    let mut keep = vec![current_version.to_owned()];
+    if let Some(receipt) = load_windows_install_receipt(data_dir)
+        && !keep.contains(&receipt.version)
+    {
+        keep.push(receipt.version);
+    }
+    if let Some(staged) = load_staged_receipt(updates_dir) {
+        if staged.version == current_version || !staged.staged_path.is_file() {
+            clear_staged_receipt(updates_dir);
+        } else if !keep.contains(&staged.version) {
+            keep.push(staged.version);
+        }
+    }
+    let keep_refs: Vec<&str> = keep.iter().map(String::as_str).collect();
+    let pruned = prune_old_windows_versions(data_dir, &keep_refs);
+    if pruned > 0 {
+        debug!(pruned, "Pruned superseded Windows versions on launch");
+    }
+}
+
+/// Updates `install.json` to the staged Windows version and launches the staged executable when
+/// running on Windows.
+pub fn handoff_apply_windows(
+    data_dir: &Path,
+    staged: &StagedUpdate,
+    relaunch: bool,
+) -> Result<(), PlatformError> {
+    if !staged.staged_path.is_file() {
+        return Err(PlatformError::InvalidStagedUpdate(format!(
+            "staged Windows payload missing at {}",
+            staged.staged_path.display()
+        )));
+    }
+    save_windows_install_receipt(
+        data_dir,
+        &WindowsInstallReceipt {
+            version: staged.version.clone(),
+            channel: Some(staged.channel.clone()),
+            sha256: Some(staged.sha256.clone()),
+        },
+    )?;
+
+    #[cfg(target_os = "windows")]
+    {
+        if relaunch {
+            let child = Command::new(&staged.staged_path)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .map_err(|source| PlatformError::Io {
+                    path: staged.staged_path.clone(),
+                    source,
+                })?;
+            info!(
+                child_pid = child.id(),
+                version = %staged.version,
+                "Spawned staged Windows desktop binary"
+            );
+        }
+        Ok(())
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = relaunch;
+        Err(PlatformError::UnsupportedPlatform(
+            "Windows relaunch handoff requires Windows".to_owned(),
+        ))
+    }
+}
+
+fn remove_dir_best_effort(path: &Path) {
+    if let Err(err) = fs::remove_dir_all(path)
+        && err.kind() != io::ErrorKind::NotFound
+    {
+        warn!(path = %path.display(), error = %err, "Failed to clean up Windows staging directory");
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::expect_used, clippy::unwrap_used)]
+mod tests {
+    use tempfile::TempDir;
+
+    use super::*;
+
+    #[test]
+    fn detects_per_user_receipted_windows_install_vs_download_only_and_source() {
+        let tmp = TempDir::new().expect("temp dir");
+        let data_dir = tmp.path().join("AppDataLocal").join("usine-rune");
+        let exe = data_dir.join("versions/0.10.0").join(WINDOWS_BINARY_NAME);
+        fs::create_dir_all(exe.parent().expect("parent")).expect("create version dir");
+        fs::write(&exe, b"MZ-binary").expect("write exe");
+
+        // Without install.json receipt -> DownloadOnly.
+        assert!(matches!(
+            detect_install_source_from(&exe, &data_dir),
+            InstallSource::DownloadOnly { .. }
+        ));
+
+        // With install.json receipt -> DirectAutoUpdate.
+        save_windows_install_receipt(
+            &data_dir,
+            &WindowsInstallReceipt {
+                version: "0.10.0".to_owned(),
+                channel: Some("stable".to_owned()),
+                sha256: None,
+            },
+        )
+        .expect("save receipt");
+        assert_eq!(
+            detect_install_source_from(&exe, &data_dir),
+            InstallSource::DirectAutoUpdate
+        );
+
+        // With source-build marker -> SourceCheckout.
+        fs::write(data_dir.join(SOURCE_BUILD_MARKER_FILE), b"").expect("marker");
+        assert_eq!(
+            detect_install_source_from(&exe, &data_dir),
+            InstallSource::SourceCheckout
+        );
+        fs::remove_file(data_dir.join(SOURCE_BUILD_MARKER_FILE)).expect("rm marker");
+
+        // Cargo build dir -> SourceCheckout.
+        let cargo_exe = tmp
+            .path()
+            .join("target")
+            .join("debug")
+            .join(WINDOWS_BINARY_NAME);
+        assert_eq!(
+            detect_install_source_from(&cargo_exe, &data_dir),
+            InstallSource::SourceCheckout
+        );
+    }
+
+    #[test]
+    fn stages_windows_payload_writes_receipt_and_prunes_old_versions() {
+        let tmp = TempDir::new().expect("temp dir");
+        let data_dir = tmp.path().join("data");
+        let updates_dir = tmp.path().join("updates");
+
+        fs::create_dir_all(data_dir.join("versions/0.9.0")).expect("old version");
+        let downloaded = tmp.path().join(WINDOWS_BINARY_NAME);
+        fs::write(&downloaded, b"MZ-0.11.0").expect("write downloaded");
+
+        let staged = stage_windows_update_in(
+            &data_dir,
+            &StageRequest {
+                archive_path: downloaded,
+                signature_bytes: None,
+                version: "0.11.0".to_owned(),
+                channel: "stable".to_owned(),
+                sha256: "b".repeat(64),
+                notes_url: None,
+                updates_dir: updates_dir.clone(),
+                signing_team_id: None,
+                linux_signing_key_hex: None,
+                windows_publisher: None,
+                check_notarized: false,
+            },
+        )
+        .expect("stage windows");
+
+        assert!(staged.staged_path.is_file());
+        assert_eq!(load_staged_receipt(&updates_dir), Some(staged));
+
+        finish_on_launch_windows(&data_dir, "0.11.0", &updates_dir);
+        assert!(!data_dir.join("versions/0.9.0").exists());
+        assert!(data_dir.join("versions/0.11.0").exists());
+        assert!(load_staged_receipt(&updates_dir).is_none());
+    }
+}

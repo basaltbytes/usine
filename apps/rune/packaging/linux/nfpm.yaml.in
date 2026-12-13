@@ -1,0 +1,50 @@
+# nfpm template for packaging usine-rune as .deb and .rpm.
+# Rendered by apps/rune/scripts/package-linux.sh, which normalizes SemVer
+# prerelease versions with a tilde (for example, 0.2.0-next.1 -> 0.2.0~next.1)
+# so dpkg and rpm sort prereleases strictly before the matching stable release.
+name: "usine"
+arch: "@ARCH@"
+platform: "linux"
+version: "@PACKAGE_VERSION@"
+version_schema: "none"
+section: "devel"
+priority: "optional"
+maintainer: "Basaltbytes <releases@usine.dev>"
+vendor: "Basaltbytes"
+homepage: "https://usine.dev"
+license: "AGPL-3.0-only"
+description: |
+  Usine desktop client
+  Native cross-platform desktop client for managing usine coding-agent loops.
+
+contents:
+  - src: "@BINARY_PATH@"
+    dst: "/usr/bin/usine-rune"
+    file_info:
+      mode: 0755
+  - src: "@SVG_ICON_PATH@"
+    dst: "/usr/share/icons/hicolor/scalable/apps/usine.svg"
+    file_info:
+      mode: 0644
+  - src: "@PNG_ICON_PATH@"
+    dst: "/usr/share/icons/hicolor/512x512/apps/usine.png"
+    file_info:
+      mode: 0644
+  - src: "@DESKTOP_ENTRY_PATH@"
+    dst: "/usr/share/applications/dev.usine.desktop.desktop"
+    file_info:
+      mode: 0644
+
+overrides:
+  deb:
+    recommends:
+      - libvulkan1
+      - libwayland-client0
+      - libxkbcommon0
+      - xdg-utils
+  rpm:
+    recommends:
+      - vulkan-loader
+      - wayland-libs-client
+      - libxkbcommon
+      - xdg-utils

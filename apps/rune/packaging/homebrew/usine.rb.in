@@ -1,0 +1,42 @@
+cask "usine" do
+  version "@VERSION@"
+
+  on_arm do
+    sha256 "@ARM64_SHA256@"
+    url "@ARM64_URL@",
+        verified: "github.com/basaltbytes/usine/"
+  end
+
+  on_intel do
+    sha256 "@X64_SHA256@"
+    url "@X64_URL@",
+        verified: "github.com/basaltbytes/usine/"
+  end
+
+  name "Usine"
+  desc "Native desktop client for usine"
+  homepage "https://usine.dev"
+
+  livecheck do
+    url "https://github.com/basaltbytes/usine/releases/download/desktop-stable/stable.json"
+    strategy :json do |json|
+      json.dig("release", "version")
+    end
+  end
+
+  auto_updates true
+  depends_on macos: ">= :sonoma"
+
+  app "Usine.app"
+  binary "#{appdir}/Usine.app/Contents/MacOS/usine-rune"
+
+  uninstall quit: "dev.usine.desktop"
+
+  zap trash: [
+    "~/Library/Application Support/usine-rune",
+    "~/Library/Caches/dev.usine.desktop",
+    "~/Library/Caches/usine-rune",
+    "~/Library/Preferences/dev.usine.desktop.plist",
+    "~/Library/Saved Application State/dev.usine.desktop.savedState",
+  ]
+end

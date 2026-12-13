@@ -20,9 +20,11 @@ use tokio::task::JoinHandle;
 use tracing::{debug, info, warn};
 
 use crate::commands::{EventSink, LogLine, LogStream};
+use crate::config::ServerEntry;
 use crate::server::logs::{
     drain_readers, open_rotated_log_file, spawn_log_reader, summarize_error_logs,
 };
+use crate::shell_env::{EnvError, resolve_node_binary};
 
 pub use logs::{LOG_RING_CAPACITY, MAX_LOG_FILE_BYTES, sanitize_log_line};
 pub use supervise::{
@@ -127,6 +129,56 @@ impl ServerLaunchSpec {
             env,
             log_file,
             timing: ServerTiming::default(),
+        }
+    }
+
+    /// Builds a direct `<executable> up --port <port>` launch specification for an external
+    /// `usine` CLI executable or wrapper script.
+    pub fn for_usine_executable(
+        executable: PathBuf,
+        instance_dir: PathBuf,
+        port: u16,
+        env: HashMap<String, String>,
+        log_file: PathBuf,
+    ) -> Self {
+        Self {
+            program: executable,
+            args: vec!["up".to_owned(), "--port".to_owned(), port.to_string()],
+            instance_dir,
+            port,
+            env,
+            log_file,
+            timing: ServerTiming::default(),
+        }
+    }
+
+    /// Builds a launch specification for a discovered [`ServerEntry`], resolving `node` when needed.
+    pub fn for_server_entry(
+        entry: ServerEntry,
+        instance_dir: PathBuf,
+        port: u16,
+        env: HashMap<String, String>,
+        log_file: PathBuf,
+    ) -> Result<Self, EnvError> {
+        match entry {
+            ServerEntry::NodeScript(script) => {
+                let node_bin = resolve_node_binary(&env)?;
+                Ok(Self::for_usine_server(
+                    node_bin,
+                    script,
+                    instance_dir,
+                    port,
+                    env,
+                    log_file,
+                ))
+            }
+            ServerEntry::Executable(executable) => Ok(Self::for_usine_executable(
+                executable,
+                instance_dir,
+                port,
+                env,
+                log_file,
+            )),
         }
     }
 
@@ -418,5 +470,31 @@ async fn read_admin_token(path: &Path, timeout: Duration) -> Result<String, Serv
             });
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::expect_used, clippy::unwrap_used)]
+mod launch_spec_tests {
+    use super::*;
+
+    #[test]
+    fn for_usine_executable_spawns_cli_directly_without_node() {
+        let exe = PathBuf::from("/opt/homebrew/bin/usine");
+        let spec = ServerLaunchSpec::for_server_entry(
+            ServerEntry::Executable(exe.clone()),
+            PathBuf::from("/tmp/instance"),
+            17332,
+            HashMap::new(),
+            PathBuf::from("/tmp/server.log"),
+        )
+        .expect("executable spec does not require node on PATH")
+        .with_allow_volatile_instance();
+
+        assert_eq!(spec.program, exe);
+        assert_eq!(
+            spec.args,
+            vec!["up", "--port", "17332", "--allow-volatile-instance"]
+        );
     }
 }

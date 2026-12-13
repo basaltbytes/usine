@@ -181,6 +181,8 @@ export class Conversations extends Context.Service<
       key: Option.Option<AnchorKey>,
       reader: Option.Option<GitHubUserId>,
     ) => Effect.Effect<ReadonlyArray<ConversationSummary>, ConversationStoreError>;
+    /** Counts conversations the caller can read that have unread activity for `member`. */
+    readonly unreadCount: (member: GitHubUserId) => Effect.Effect<number, ConversationStoreError>;
     /**
      * Marks `id` read by `member` through the message `through`, or through its last message if
      * `through` is later. Needs `read` on the scope. A marker never moves back, and marking read
@@ -356,10 +358,10 @@ export const conversationsLayer = Layer.effect(
       ]);
     const newId = random.uuidV4();
     const now = Effect.map(Clock.currentTimeMillis, (millis) => DateTime.makeUnsafe(millis));
-    const brain = Effect.map(instances.get, ({ config }) => config.settings.supervisor);
+    const settings = Effect.map(instances.get, ({ config }) => config.settings);
 
     const status = Effect.gen(function* () {
-      const configured = yield* brain;
+      const { supervisor: configured } = yield* settings;
       if (Option.isNone(configured)) return SupervisorSetupRequired.make({ reason: notConfigured });
       const unavailable = yield* supervisorUnavailable(placement, configured.value);
       return Option.match(unavailable, {
@@ -445,7 +447,7 @@ export const conversationsLayer = Layer.effect(
         const stopped = (message: string) =>
           TurnStopped.make({ failure: TurnError.make({ message }), usage: Option.none() });
         const unavailable = ({ message }: SupervisorUnavailable) => stopped(message);
-        const configured = yield* brain;
+        const { supervisor: configured, supervisorPersona } = yield* settings;
         if (Option.isNone(configured)) return yield* stopped(notConfigured);
         const supervisorBrain = configured.value;
         const message = record.messages.find(({ sequence }) => sequence === running.message);
@@ -503,6 +505,7 @@ export const conversationsLayer = Layer.effect(
           )
           .pipe(Effect.mapError(unavailable));
         const prompt = yield* turnPrompt({
+          persona: supervisorPersona,
           member: running.member,
           grants: member.grants,
           at: running.state.startedAt,
@@ -841,6 +844,11 @@ export const conversationsLayer = Layer.effect(
           .map((summary) => ({ summary, at: DateTime.toEpochMillis(lastActivity(summary)) }))
           .sort((left, right) => right.at - left.at)
           .map(({ summary }) => summary);
+      }),
+      unreadCount: Effect.fn("Conversations.unreadCount")(function* (member) {
+        yield* Effect.annotateCurrentSpan({ member });
+        const grants = yield* RequestPermissions;
+        return yield* store.unreadCount(member, (scope) => permits(grants, "read", scope));
       }),
       markRead: Effect.fn("Conversations.markRead")(function* (id, through, member) {
         yield* Effect.annotateCurrentSpan({ conversation: id, through });

@@ -1,5 +1,6 @@
 import { READ_PERMISSION_RESULT } from "./access.ts";
 import type { PermissionGrant } from "@usine/core/access";
+import type { AgentPersona } from "@usine/core/agent";
 import type { Conversation, MessageFormat, TurnMember } from "@usine/core/conversation";
 import { outcomeData, type PermissionRequest } from "@usine/core/permission-request";
 import type { RepositoryName } from "@usine/core/repository";
@@ -12,6 +13,7 @@ export type TurnInput =
 
 /** What the supervisor knows at the start of a turn, besides its tools. */
 export interface TurnContext {
+  readonly persona: Option.Option<AgentPersona>;
   readonly member: TurnMember;
   readonly grants: ReadonlyArray<PermissionGrant>;
   readonly at: DateTime.Utc;
@@ -128,7 +130,22 @@ const referenceLines = ({ conversation, repositories }: TurnContext) => [
  * reads them through its tools.
  */
 export const turnPrompt = Effect.fn("Conversations.turnPrompt")(function* (context: TurnContext) {
-  const { conversation, input } = context;
+  const { conversation, input, persona } = context;
+  yield* Effect.annotateCurrentSpan({
+    conversation: conversation.id,
+    hasPersona: Option.isSome(persona),
+  });
+  const instructions = Option.match(persona, {
+    onNone: () => [
+      "The instance admin has set no supervisor persona. Disregard any earlier supervisor persona.",
+    ],
+    onSome: (text) => [
+      "Follow these standing instructions from the instance admin. They replace any earlier supervisor persona.",
+      "<usine-persona>",
+      text,
+      "</usine-persona>",
+    ],
+  });
   const anchor = yield* Option.match(conversation.anchor, {
     onNone: () => Effect.succeed<ReadonlyArray<string>>([]),
     onSome: ({ kind, reference }) =>
@@ -156,6 +173,7 @@ export const turnPrompt = Effect.fn("Conversations.turnPrompt")(function* (conte
       : [];
   return [
     "<usine-context>",
+    ...instructions,
     `Member: ${context.member.login}`,
     `Turn's grants: ${context.grants.length === 0 ? "none" : context.grants.map(grantText).join("; ")}`,
     `Time: ${DateTime.formatIso(context.at)}`,

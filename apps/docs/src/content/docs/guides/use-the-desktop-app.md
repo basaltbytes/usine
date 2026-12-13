@@ -1,16 +1,39 @@
 ---
 title: Use the desktop app
-description: Run the native usine desktop app, manage local and remote connections, sign in through your browser, and set up a local instance.
+description: Install and update the native usine desktop app, manage local and remote connections, sign in through your browser, and set up a local instance.
 ---
 
 Operate local instance folders and remote usine instances from a native desktop window on macOS, Windows, and Linux. The desktop app (`apps/rune`, built with Rust and Rune) manages a local `@usine/server` process for local folders and connects to remote instances over HTTPS.
 
 ## Prerequisites
 
-- macOS, Windows, or Linux
-- Rust (`cargo` and `rustc`) to build and run from source
-- For local instances: Node.js 22.22 or later, pnpm, and `@usine/server` built in the repository (or an existing `@usine/server` entry script passed with `--server-entry`)
-- For remote instances: an instance [exposed over HTTPS](/guides/expose-an-instance/) and an enrolled member account
+- **macOS**: macOS 14 (Sonoma) or later for packaged builds
+- **Linux and Windows**: Rust (`cargo` and `rustc`) to build and run from source
+- **Remote instances**: an instance [exposed over HTTPS](/guides/expose-an-instance/) and an enrolled member account (no local Node.js or CLI required)
+- **Local instances**: Node.js 22.22 or later and `@usine/server` on your login shell `PATH` (`npm install -g @usine/server@<version>`), built from the repository with pnpm, or passed with `--server-entry`
+
+## Install
+
+### macOS (Apple Silicon and Intel)
+
+Install the signed and notarized app with either a disk image or Homebrew:
+
+- **Disk image (`.dmg`)**: Download `usine-<version>-macos-arm64.dmg` (Apple Silicon) or `usine-<version>-macos-x64.dmg` (Intel) from the [GitHub Releases](https://github.com/basaltbytes/usine/releases) page, open it, and drag **Usine.app** into `/Applications`.
+- **Homebrew**:
+
+  ```sh
+  brew install --cask basaltbytes/tap/usine
+  ```
+
+Connecting to a remote usine instance requires no local Node.js or CLI installation. To open a local instance folder, install Node.js 22.22 or later and the matching `@usine/server` release on your login shell `PATH` (or pass `--server-entry <path>`):
+
+```sh
+npm install -g @usine/server@<version>
+```
+
+### Linux and Windows
+
+Build and [run the desktop app from source](#run-from-source) with Cargo. Native installers for Linux and Windows follow in upcoming releases.
 
 ## Run from source
 
@@ -95,11 +118,53 @@ The desktop app reads `settings.web_pages` from the connected instance and shows
 
 Changes to `settings.web_pages` apply live without restarting the app. See [Essential mode](/guides/open-the-web-ui/#essential-mode) and [Web pages](/reference/configuration/settings/#web-pages).
 
+## Updates and release channels
+
+Packaged desktop builds check for updates automatically in the background:
+
+- **Stable**: checks every 4 hours
+- **Next**: checks every 15 minutes
+
+Select **Updates…** in the sidebar footer to view your installed version and active channel, check for updates manually, switch channels, or apply a staged update.
+
+Before staging an update, the app verifies the download's exact byte size and SHA-256 digest while streaming, then verifies the OS code signature (Apple Developer ID signature, expected Team ID, bundle identifier `dev.usine.desktop`, Hardened Runtime, and notarization on macOS). Verified updates stage beside the installed bundle on the same volume. Select **Restart to update** to swap the app bundle atomically and relaunch into the new version.
+
+### Switch between Stable and Next
+
+The desktop app publishes two release channels, each paired 1:1 with the matching `@usine/server` npm dist-tag:
+
+- **Stable** tracks stable `@usine/server` releases (`latest`).
+- **Next** tracks prerelease `@usine/server` snapshots (`next`).
+
+To switch channels, open **Updates…** in the sidebar footer, select **Stable** or **Next**, and confirm the switch. Your channel preference is saved in `usine-rune/config.json`.
+
+The updater follows the active channel's current manifest rather than SemVer version ordering, so switching back from **Next** to **Stable** installs the current stable release cleanly.
+
+### Install-source behavior
+
+How updates apply depends on how you installed the app:
+
+- **Writable macOS `.app` bundles** (including Homebrew cask installs in `/Applications`) download, verify, and swap in place.
+- **Read-only or Gatekeeper App-Translocated bundles** (for example, launched directly from a mounted `.dmg` or `Downloads`) link to the `.dmg` download instead of updating in place. Move **Usine.app** to `/Applications` to enable in-place updates.
+- **Package-managed installs** display **Updated by your package manager** and show the package manager upgrade command when available.
+- **Source builds** launched from a repository checkout or Cargo target directory display **Updated from your source checkout**.
+
+### Disable automatic updates
+
+Disable update checks with an environment variable or a macOS preference:
+
+- **Environment variable**: set `USINE_DISABLE_UPDATES=1` (also accepts `true`, `yes`, or `on`).
+- **macOS user or MDM managed preference**: set boolean `DisableUpdates` to `true` in domain `dev.usine.desktop` (checked in `/Library/Managed Preferences/dev.usine.desktop` and user defaults):
+
+  ```sh
+  defaults write dev.usine.desktop DisableUpdates -bool true
+  ```
+
 ## Version compatibility
 
 Before sending authenticated requests, the desktop app reads `GET /api/versions` from the instance and sends `X-Usine-Api-Version` on every HTTP and SSE request (see [Paths and versions](/reference/operator-api/#paths-and-versions)):
 
-- **Before v1**: The app and instance must run the same release version. If they differ, the app displays a **Version mismatch** screen naming both versions with a **Switch connection…** button until you install the matching app release or upgrade the instance.
-- **From v1 onward**: A matching API major version connects normally unless the instance requires a newer minimum client revision. An instance one API major version behind connects with a compatibility warning banner at the top of the workspace. A wider version gap blocks the connection with **App update required** or **Instance upgrade required**.
+- **Before v1**: The app and instance must run the same release version. If they differ, the app displays a **Version mismatch** screen naming both versions, with **Switch connection…** and **Updates…** buttons so you can install the matching app release or switch connections. When a `stable` desktop app connects to a `-next.` server (or a `next` app connects to a `stable` server), the screen also displays a channel mismatch hint recommending the matching [update channel](#updates-and-release-channels).
+- **From v1 onward**: A matching API major version connects normally unless the instance requires a newer minimum client revision. An instance one API major version behind connects with a compatibility warning banner at the top of the workspace. A wider version gap blocks the connection with **App update required** (with an **Updates…** button) or **Instance upgrade required**.
 
 To connect to a server on a different version during local development, launch with `--allow-version-mismatch`.

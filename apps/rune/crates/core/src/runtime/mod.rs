@@ -10,6 +10,7 @@ mod mutations;
 mod refresh;
 mod setup_flow;
 mod smoke;
+mod updates;
 #[cfg(test)]
 mod wave_b1_tests;
 
@@ -40,8 +41,11 @@ pub(crate) struct ActorStartConfig {
     pub client_version: String,
     pub supported_api_major: Option<u64>,
     pub setup_poll_interval: Duration,
+    pub headless: bool,
     #[cfg(test)]
     pub preconnected_local: Option<(String, String)>,
+    #[cfg(test)]
+    pub updater_override: Option<updates::UpdaterTestOverride>,
 }
 
 impl ActorStartConfig {
@@ -58,8 +62,11 @@ impl ActorStartConfig {
             client_version: CLIENT_VERSION.to_owned(),
             supported_api_major: None,
             setup_poll_interval: DEFAULT_SETUP_POLL_INTERVAL,
+            headless: false,
             #[cfg(test)]
             preconnected_local: None,
+            #[cfg(test)]
+            updater_override: None,
         }
     }
 }
@@ -122,7 +129,19 @@ impl Drop for RuntimeHandle {
 
 /// Starts the background Tokio runtime on a dedicated OS thread using the platform OS keychain.
 pub fn start_runtime(options: LaunchOptions, sink: Arc<dyn EventSink>) -> RuntimeHandle {
-    start_runtime_with_store(options, sink, Arc::new(OsKeychainStore::new()))
+    start_runtime_with_headless(options, sink, false)
+}
+
+/// Starts the background Tokio runtime on a dedicated OS thread, forwarding whether the host
+/// launch is headless (for example `--snap` or `--tree`) so background update checks are disabled.
+pub fn start_runtime_with_headless(
+    options: LaunchOptions,
+    sink: Arc<dyn EventSink>,
+    headless: bool,
+) -> RuntimeHandle {
+    let mut cfg = ActorStartConfig::new(options, sink, Arc::new(OsKeychainStore::new()));
+    cfg.headless = headless;
+    start_runtime_with_config(cfg)
 }
 
 /// Starts the background Tokio runtime on a dedicated OS thread with an injected [`SecretStore`].

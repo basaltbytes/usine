@@ -74,6 +74,7 @@ describe("turnPrompt", () => {
   it.effect("cuts the longest results to fit the context and keeps every request's outcome", () =>
     Effect.gen(function* () {
       const prompt = yield* turnPrompt({
+        persona: Option.none(),
         member: ada,
         grants: [],
         at,
@@ -115,6 +116,7 @@ describe("turnPrompt", () => {
     Effect.gen(function* () {
       const prompt = (repositories: ReadonlyArray<RepositoryName>) =>
         turnPrompt({
+          persona: Option.none(),
           member: ada,
           grants: [],
           at,
@@ -138,6 +140,7 @@ describe("turnPrompt", () => {
   it.effect("gives an instance turn only the references that resolve without a project", () =>
     Effect.gen(function* () {
       const prompt = yield* turnPrompt({
+        persona: Option.none(),
         member: ada,
         grants: [],
         at,

@@ -366,6 +366,29 @@ export const conversationStoreContract = (adapter: StoreAdapter) =>
       ),
     );
 
+    it.effect("counts each unread conversation once within the selected scopes", () =>
+      withStore((store) =>
+        Effect.gen(function* () {
+          const first = conversationOf("c1", 1);
+          const second = conversationOf("c2", 2);
+          const instance = Conversation.make({
+            ...conversationOf("c3", 3),
+            scope: InstanceScope.make(),
+          });
+          yield* store.create(first, postTo(first, "t1", 1, "first"));
+          yield* store.create(second, postTo(second, "t2", 2, "second"));
+          yield* store.create(instance, postTo(instance, "t3", 3, "instance"));
+          yield* store.post(postTo(first, "t4", 4, "again"));
+          const all = yield* store.unreadCount(other.id, () => true);
+          const projects = yield* store.unreadCount(other.id, (scope) => scope._tag === "Project");
+          const own = yield* store.unreadCount(member.id, () => true);
+          assert.strictEqual(all, 3);
+          assert.strictEqual(projects, 2);
+          assert.strictEqual(own, 0);
+        }),
+      ),
+    );
+
     it.effect(
       "lists a conversation unread only for activity by someone else after the marker",
       () =>
@@ -378,6 +401,8 @@ export const conversationStoreContract = (adapter: StoreAdapter) =>
             );
             const expectUnread = (reader: TurnMember, expected: boolean) =>
               Effect.gen(function* () {
+                const count = yield* store.unreadCount(reader.id, () => true);
+                assert.strictEqual(count, expected ? 1 : 0);
                 const all = yield* store.list(Option.none(), Option.some(reader.id));
                 assert.deepStrictEqual(
                   all.map(({ unread }) => unread),
@@ -447,6 +472,7 @@ export const conversationStoreContract = (adapter: StoreAdapter) =>
               reopened.map(({ unread }) => unread),
               [Option.some(true)],
             );
+            yield* expectUnread(member, true);
             yield* store.markRead(marker(member, 3, 11));
             yield* expectUnread(member, false);
             const missing = yield* store

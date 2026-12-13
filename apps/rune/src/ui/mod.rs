@@ -27,6 +27,7 @@ pub mod statistics;
 pub mod task_detail;
 pub mod tasks;
 pub mod transcript;
+pub mod updates;
 
 #[cfg(test)]
 mod loops_tests;

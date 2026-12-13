@@ -180,6 +180,46 @@ it("opens the conversation from the search parameter; Escape goes back to the li
   expect(router.state.location.search).not.toHaveProperty("conversation");
 });
 
+it.each(["visibilitychange", "focus"])(
+  "refreshes the header and open inbox on %s after another window marks a conversation read",
+  async (event) => {
+    server.conversations.set(conversationId, answeredConversation());
+    await mount("/tokens?conversation=inbox");
+    const unread = list().getByRole("button", { name: /^Unread Why is run 7431 waiting\?/u });
+    await expect.element(unread).toBeVisible();
+    await expect.poll(inboxButtonName).toBe("Ask the supervisor, 1 unread");
+
+    server.reads.set(conversationId, 2);
+    if (event === "focus") window.dispatchEvent(new Event("focus"));
+    else document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
+
+    await expect.poll(inboxButtonName).toBe("Ask the supervisor");
+    await expect.element(unread).not.toBeInTheDocument();
+    await expect
+      .element(list().getByRole("button", { name: /^Why is run 7431 waiting\?/u }))
+      .toBeVisible();
+  },
+);
+
+it("refreshes the unread count on window focus without reloading the closed inbox", async () => {
+  server.conversations.set(conversationId, answeredConversation());
+  await mount("/tokens?conversation=inbox");
+  await expect
+    .element(list().getByRole("button", { name: /Why is run 7431 waiting\?/u }))
+    .toBeVisible();
+  await expect.poll(inboxButtonName).toBe("Ask the supervisor, 1 unread");
+  await userEvent.keyboard("{Escape}");
+  await expect.element(panel()).not.toBeInTheDocument();
+
+  server.reads.set(conversationId, 2);
+  server.requests.length = 0;
+  window.dispatchEvent(new Event("focus"));
+
+  await expect.poll(inboxButtonName).toBe("Ask the supervisor");
+  expect(server.requests).toContain("GET /api/conversations/unread");
+  expect(server.requests).not.toContain("GET /api/conversations");
+});
+
 it("marks unread rows and counts them, moves with j and k, and marks a conversation read on open", async () => {
   const read = Conversation.make({
     ...answeredConversation().conversation,

@@ -2,11 +2,11 @@
 import { NodeCrypto, NodeFileSystem, NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { ExecShell } from "@usine/agents/child-host";
-import { catalog, HarnessCatalog, supervisor, supervisorAgent } from "@usine/agents/harness";
-import type { NativeSession, Start } from "@usine/agents/harness/contract";
+import { catalog, HarnessCatalog } from "@usine/agents/harness";
+import type { Start } from "@usine/agents/harness/contract";
 import { Harnesses } from "@usine/agents/harness/registry";
 import type { HarnessRuntime, ProbeTarget } from "@usine/agents/harness/node";
-import { SessionResult, WorkingDirectory } from "@usine/agents/runtime";
+import { WorkingDirectory } from "@usine/agents/runtime";
 import {
   runSupervisorTurn,
   SupervisorPlacement,
@@ -25,20 +25,8 @@ import {
   ProjectScope,
   RequestPermissions,
 } from "@usine/core/access";
-import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { HarnessReady } from "@usine/core/agent/capability";
 import { InstanceDirectory, InstanceId } from "@usine/core/instance";
-import {
-  type AgentSessionEvent,
-  HarnessSession,
-  HarnessSessionId,
-  RoleSession,
-  SessionStarted,
-  SessionTokensUpdated,
-  TextOutput,
-  TokenCount,
-} from "@usine/core/agent/session";
-import * as AttemptChannel from "@usine/core/attempt/channel";
 import { ChangeBus, changeBusLayer, type ScopedChange } from "@usine/core/changes";
 import {
   PostedWithSession,
@@ -70,7 +58,6 @@ import {
   Schedule,
   Schema,
   Scope,
-  Stream,
 } from "effect";
 import { Toolkit } from "effect/ai";
 import { ChildProcessSpawner } from "effect/process";
@@ -89,7 +76,9 @@ import { PermissionStore } from "../../src/conversation/permissions/store.ts";
 import { ConversationStore } from "../../src/conversation/store.ts";
 import { supervisorPlacementLayer } from "../../src/supervisor-placement.ts";
 import { SupervisorSourceTrees } from "../../src/supervisor-sandbox.ts";
-import { fixedInstanceLayer } from "../support/current-instance.ts";
+import { CurrentInstance } from "../../src/current-instance/current-instance.ts";
+import { fixedInstance, fixedInstanceLayer } from "../support/current-instance.ts";
+import { brain, script, type Script, scriptedHarness } from "./harness.ts";
 
 const project = ProjectScope.make({ project: ProjectId.make("factory") });
 const ada = TurnMember.make({ id: GitHubUserId.make(7), login: OperatorLogin.make("ada") });
@@ -100,12 +89,6 @@ const operator = [
 ];
 const viewer = [PermissionGrant.make({ permission: "read", scope: project })];
 const as = (member: TurnMember) => ({ member, credential: PostedWithSession.make({}) });
-const brain = BrainSpec.make({
-  harness: Harness.make("claude"),
-  model: ModelId.make("claude-sonnet-5-5"),
-  effort: "low",
-});
-
 type Settings = NonNullable<(typeof UsineConfig.Encoded)["settings"]>;
 
 const instance = (settings: Settings) =>
@@ -146,88 +129,6 @@ const seat = SupervisorSeat.make({
   credential: "gateway",
   restored: true,
 });
-
-/**
- * One scripted turn: its events, its answer, and a gate that holds the answer until opened. A
- * turn that `dies` dies once its gate opens instead of answering.
- */
-interface Script {
-  readonly events: ReadonlyArray<string>;
-  readonly answer: string;
-  readonly tokens: number;
-  readonly gate: Option.Option<Deferred.Deferred<void>>;
-  readonly dies: boolean;
-}
-
-/** Dies as a Codex session did on an operator tool whose input schema held `undefined`. */
-const notJson = Schema.decodeUnknownEffect(Schema.Json)({ required: undefined }).pipe(
-  Effect.orDie,
-  Effect.asVoid,
-);
-
-/**
- * A Claude Code runtime whose sessions play `scripts` in order. Each session reports its saved
- * conversation, its texts, and its usage, then answers once its gate opens. `starts` collects how
- * each session started.
- */
-const scriptedHarness = (scripts: Array<Script>, starts: Array<Start>) => {
-  const runtime: HarnessRuntime = {
-    id: brain.harness,
-    open: (spec, start) =>
-      Effect.sync((): NativeSession => {
-        starts.push(start);
-        const script = scripts.shift();
-        if (script === undefined) throw new Error("No scripted turn is left");
-        const session = RoleSession.make({
-          id: spec.session.id,
-          role: supervisor.name,
-          agent: supervisorAgent,
-          brain,
-        });
-        const events: ReadonlyArray<AgentSessionEvent> = [
-          SessionStarted.make({
-            session,
-            harnessSession: Option.some(
-              HarnessSession.make({
-                id: HarnessSessionId.make("saved-conversation"),
-                cwd: "/conversation",
-              }),
-            ),
-          }),
-          ...script.events.map((text) => TextOutput.make({ session, text })),
-          SessionTokensUpdated.make({ session, totalTokens: TokenCount.make(script.tokens) }),
-        ];
-        return {
-          running: {
-            session,
-            events: Stream.fromIterable(events),
-            result: Option.match(script.gate, {
-              onNone: () => Effect.void,
-              onSome: Deferred.await,
-            }).pipe(
-              Effect.andThen(script.dies ? notJson : Effect.void),
-              Effect.as(SessionResult.make({ message: script.answer })),
-            ),
-            steer: () => Effect.void,
-            interrupt: Effect.void,
-            intervene: () =>
-              Effect.succeed(AttemptChannel.InterventionState.make({ held: false, paused: false })),
-          },
-          active: false,
-          recover: () => Effect.void,
-        };
-      }),
-    complete: () => Effect.die("The supervisor turn calls only open"),
-    stop: () => Effect.die("The supervisor turn calls only open"),
-    preflight: () => Effect.die("The supervisor turn calls only open"),
-  };
-  return Harnesses.layerFrom(
-    HarnessCatalog.make({
-      descriptors: catalog.descriptors.filter(({ id }) => id === brain.harness),
-    }),
-    [runtime],
-  );
-};
 
 const available: SupervisorPlacementService = {
   kind: "container",
@@ -311,6 +212,7 @@ const conversations = (store: Layer.Layer<ConversationStore | PermissionStore>, 
     const refused = yield* Ref.make(Option.none<string>());
     const calls = yield* Ref.make<ReadonlyArray<OperationCall>>([]);
     const loaded = yield* instance(setup.settings ?? { supervisor: brain });
+    const current = yield* Ref.make(loaded);
     const layer = conversationsLayer.pipe(
       Layer.provideMerge(permissionsLayer),
       Layer.provide(
@@ -319,7 +221,7 @@ const conversations = (store: Layer.Layer<ConversationStore | PermissionStore>, 
           access(grants, refused, calls, observed),
           acting(grants, ran),
           scriptedHarness(setup.scripts, starts),
-          fixedInstanceLayer(loaded),
+          Layer.succeed(CurrentInstance)({ ...fixedInstance(loaded), get: Ref.get(current) }),
           Layer.succeed(SupervisorSourceTrees)({
             prepare: (repositories) =>
               Effect.succeed(
@@ -347,7 +249,7 @@ const conversations = (store: Layer.Layer<ConversationStore | PermissionStore>, 
       ),
       Layer.provide(Layer.succeed(SupervisorPlacement, setup.sandbox ?? available)),
     );
-    return { layer, starts, grants, refused, calls, observed, ran };
+    return { layer, starts, grants, refused, calls, observed, ran, current };
   });
 
 const message = (text: string) => ({
@@ -363,14 +265,6 @@ const request = (text: string): ConversationRequest => ({
   }),
   title: Option.none(),
   message: message(text),
-});
-
-const script = (answer: string, gate = Option.none<Deferred.Deferred<void>>()): Script => ({
-  events: [`Working on: ${answer}`],
-  answer,
-  tokens: answer.length * 10,
-  gate,
-  dies: false,
 });
 
 /** Waits until the stored conversation satisfies `done`. */
@@ -411,6 +305,41 @@ const states = (turns: ReadonlyArray<Turn>) => turns.map(({ state }) => state._t
 const asOperator = Effect.provideService(RequestPermissions, operator);
 
 describe("conversations with the supervisor", () => {
+  it.live("uses the current admin persona across conversations and replaces it on resume", () =>
+    Effect.gen(function* () {
+      const first = "# Reviews\nAsk the owner before merging.";
+      const next = "Check the queue before reviewing.";
+      const store = yield* memoryStore;
+      const { layer, observed, current } = yield* conversations(store, {
+        scripts: [script("one"), script("two"), script("three"), script("four")],
+        settings: { supervisor: brain, supervisor_persona: first },
+      });
+      yield* Effect.gen(function* () {
+        const service = yield* Conversations;
+        const { conversation } = yield* service.start(request("What is ready?"), as(ada));
+        yield* until(conversation.id, (turns) => turns[0]?.state._tag === "Succeeded");
+        const edited = yield* instance({ supervisor: brain, supervisor_persona: next });
+        yield* Ref.set(current, edited);
+        yield* service.post(conversation.id, message("And now?"), as(ada));
+        yield* until(conversation.id, (turns) => turns[1]?.state._tag === "Succeeded");
+        const other = yield* service.start(request("What needs me?"), as(grace));
+        yield* until(other.conversation.id, (turns) => turns[0]?.state._tag === "Succeeded");
+        const cleared = yield* instance({ supervisor: brain });
+        yield* Ref.set(current, cleared);
+        yield* service.post(conversation.id, message("Check again."), as(ada));
+        yield* until(conversation.id, (turns) => turns[2]?.state._tag === "Succeeded");
+        const prompts = observed.map(({ message }) => message);
+        const trusted = prompts.map((prompt) => prompt.split("<usine-data>")[0]);
+        assert.include(trusted[0], first);
+        assert.include(trusted[1], next);
+        assert.notInclude(prompts[1], first);
+        assert.include(trusted[2], next);
+        assert.notInclude(prompts[3], next);
+        assert.include(trusted[3], "The instance admin has set no supervisor persona.");
+      }).pipe(asOperator, Effect.provide(layer));
+    }).pipe(Effect.scoped),
+  );
+
   it.live("queues a message posted during a running turn and runs it after", () =>
     Effect.gen(function* () {
       const gate = yield* Deferred.make<void>();
@@ -669,27 +598,26 @@ describe("conversations with the supervisor", () => {
           const asViewer = Effect.provideService(RequestPermissions, viewer);
           const read = yield* service.read(id).pipe(asViewer);
           assert.strictEqual(read.conversation.id, id);
-          const listed = yield* service.list(Option.none(), Option.some(grace.id)).pipe(asViewer);
+          const outsider = Effect.provideService(RequestPermissions, []);
+          const list = service.list(Option.none(), Option.some(grace.id)).pipe(asViewer);
           assert.deepStrictEqual(
-            listed.map(({ conversation, unread }) => [conversation.id, unread]),
+            (yield* list).map(({ conversation, unread }) => [conversation.id, unread]),
             [[id, Option.some(true)]],
           );
+          const visible = yield* service.unreadCount(grace.id).pipe(asViewer);
+          const restricted = yield* service.unreadCount(grace.id).pipe(outsider);
+          assert.strictEqual(visible, 1);
+          assert.strictEqual(restricted, 0);
           const marker = yield* service
             .markRead(id, MessageSequence.make(99), grace.id)
             .pipe(asViewer);
           assert.strictEqual(marker.through, 1);
-          const afterRead = yield* service
-            .list(Option.none(), Option.some(grace.id))
-            .pipe(asViewer);
-          assert.deepStrictEqual(
-            afterRead.map(({ unread }) => unread),
-            [Option.some(false)],
-          );
+          const afterRead = yield* list;
+          assert.deepStrictEqual(afterRead[0]?.unread, Option.some(false));
           const refused = yield* service
             .post(id, message("Me too"), as(grace))
             .pipe(asViewer, Effect.flip);
           assert.strictEqual(refused._tag, "AccessDenied");
-          const outsider = Effect.provideService(RequestPermissions, []);
           const hidden = yield* service.read(id).pipe(outsider, Effect.flip);
           assert.strictEqual(hidden._tag, "ConversationNotFound");
           const none = yield* service.list(Option.none(), Option.none()).pipe(outsider);
@@ -762,6 +690,7 @@ describe("conversations with the supervisor", () => {
       const store = yield* memoryStore;
       const setup = yield* conversations(store, {
         scripts: [script("asked for a retry"), script("the run is retrying")],
+        settings: { supervisor: brain, supervisor_persona: "Include run IDs in reports." },
       });
       yield* Ref.set(setup.calls, [
         OperationCall.make({
@@ -797,6 +726,7 @@ describe("conversations with the supervisor", () => {
         assert.strictEqual(followUp.outcomes[0]?.id, answered.id);
         assert.deepStrictEqual(followUp.outcomes[0]?.state, answered.state);
         const { message } = followUp;
+        assert.include(message, "Include run IDs in reports.");
         assert.include(message, "Outcomes of the permission requests of the previous turn:");
         assert.include(message, '"answer":"allowed once","by":"grace","outcome":"ran"');
         const again = yield* service

@@ -698,6 +698,8 @@ impl AppState {
                 Some(msg) => self.push_toast(format!("{label}: {msg}"), true),
                 None => self.push_toast(label, false),
             },
+            BackendEvent::UpdaterChanged(snapshot) => self.updater = snapshot,
+            BackendEvent::UpdaterRestartRequested => tx.quit(),
             BackendEvent::ErrorBanner(banner) => self.error_banner = banner,
         }
         if self.toast_wake_dirty {

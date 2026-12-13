@@ -44,6 +44,17 @@ export const memoryConversationStoreLayer = Layer.effect(
     const reads = yield* Ref.make(new Map<string, ReadMarker>());
     const readKey = (conversation: ConversationId, member: GitHubUserId) =>
       `${conversation}:${member}`;
+    const unreadFor = (
+      { conversation, messages, turns }: Stored,
+      member: GitHubUserId,
+      markers: ReadonlyMap<string, ReadMarker>,
+    ) =>
+      isUnread(
+        member,
+        messages,
+        turns,
+        Option.fromUndefinedOr(markers.get(readKey(conversation.id, member))),
+      );
     const lock = yield* Semaphore.make(1);
     const serialized = lock.withPermits(1);
     const save = (stored: Stored) =>
@@ -136,21 +147,24 @@ export const memoryConversationStoreLayer = Layer.effect(
                 DateTime.toEpochMillis(left.conversation.createdAt) ||
               right.conversation.id.localeCompare(left.conversation.id),
           )
-          .map(({ conversation, messages, turns }) =>
+          .map((stored) =>
             ConversationSummary.make({
-              conversation,
-              lastTurn: Option.fromUndefinedOr(turns.at(-1)),
-              lastMessage: Option.fromUndefinedOr(messages.at(-1)),
-              unread: Option.map(reader, (member) =>
-                isUnread(
-                  member,
-                  messages,
-                  turns,
-                  Option.fromUndefinedOr(markers.get(readKey(conversation.id, member))),
-                ),
-              ),
+              conversation: stored.conversation,
+              lastTurn: Option.fromUndefinedOr(stored.turns.at(-1)),
+              lastMessage: Option.fromUndefinedOr(stored.messages.at(-1)),
+              unread: Option.map(reader, (member) => unreadFor(stored, member, markers)),
             }),
           );
+      }),
+      unreadCount: Effect.fn("ConversationStore.unreadCount")(function* (member, canRead) {
+        yield* Effect.annotateCurrentSpan({ member });
+        const all = yield* Ref.get(state);
+        const markers = yield* Ref.get(reads);
+        let count = 0;
+        for (const stored of all.values()) {
+          if (canRead(stored.conversation.scope) && unreadFor(stored, member, markers)) count++;
+        }
+        return count;
       }),
       markRead: Effect.fn("ConversationStore.markRead")(function* (marker) {
         yield* Effect.annotateCurrentSpan({ conversation: marker.conversation });

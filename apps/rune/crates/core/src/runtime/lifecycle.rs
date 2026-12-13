@@ -15,7 +15,7 @@ use crate::commands::{
     AppCommand, BackendEvent, BrowserAuthState, ServerPhase, ServerSnapshot,
 };
 use crate::config::{
-    discover_server_entry, display_origin_host, normalize_path, pick_loopback_port,
+    discover_server_entry_with_env, display_origin_host, normalize_path, pick_loopback_port,
 };
 use crate::runtime::actor::{BootOutcome, RuntimeActor};
 use crate::runtime::connections::ActiveTarget;
@@ -23,7 +23,7 @@ use crate::runtime::fetch::InternalEvent;
 use crate::runtime::refresh::{RefreshSlot, SlotOptions};
 use crate::runtime::setup_flow::PreflightOutcome;
 use crate::server::{CrashDecision, ManagedServer, ServerError, ServerLaunchSpec};
-use crate::shell_env::{load_runtime_env, resolve_node_binary};
+use crate::shell_env::load_runtime_env;
 
 impl RuntimeActor {
     /// Runs server boot, handling immediate connection switches and returning `false` on shutdown.
@@ -124,14 +124,6 @@ impl RuntimeActor {
             return BootOutcome::Failed;
         }
 
-        let server_entry = match discover_server_entry(self.options.server_entry.as_deref()) {
-            Ok(path) => path,
-            Err(err) => {
-                self.enter_terminal_error(err.to_string(), restart_attempt);
-                return BootOutcome::Failed;
-            }
-        };
-
         let env_cache_path = self.paths.env_cache_file.clone();
         let env = {
             let mut env_fut = std::pin::pin!(load_runtime_env(&env_cache_path));
@@ -146,13 +138,15 @@ impl RuntimeActor {
                 }
             }
         };
-        let node_bin = match resolve_node_binary(&env) {
-            Ok(path) => path,
-            Err(err) => {
-                self.enter_terminal_error(err.to_string(), restart_attempt);
-                return BootOutcome::Failed;
-            }
-        };
+
+        let server_entry =
+            match discover_server_entry_with_env(self.options.server_entry.as_deref(), &env) {
+                Ok(entry) => entry,
+                Err(err) => {
+                    self.enter_terminal_error(err.to_string(), restart_attempt);
+                    return BootOutcome::Failed;
+                }
+            };
 
         let port = match pick_loopback_port(self.options.preferred_port) {
             Ok(port) => port,
@@ -162,22 +156,27 @@ impl RuntimeActor {
             }
         };
 
-        self.snapshot.phase = ServerPhase::Starting;
-        self.snapshot.port = Some(port);
-        self.snapshot.url = Some(format!("http://127.0.0.1:{port}"));
-        self.emit_snapshot();
-
-        let mut spec = ServerLaunchSpec::for_usine_server(
-            node_bin,
+        let mut spec = match ServerLaunchSpec::for_server_entry(
             server_entry,
             self.instance_dir.clone(),
             port,
             env,
             self.paths.server_log_file.clone(),
-        );
+        ) {
+            Ok(spec) => spec,
+            Err(err) => {
+                self.enter_terminal_error(err.to_string(), restart_attempt);
+                return BootOutcome::Failed;
+            }
+        };
         if self.allow_volatile_fallback {
             spec = spec.with_allow_volatile_instance();
         }
+
+        self.snapshot.phase = ServerPhase::Starting;
+        self.snapshot.port = Some(port);
+        self.snapshot.url = Some(format!("http://127.0.0.1:{port}"));
+        self.emit_snapshot();
 
         let (cancel_tx, cancel_rx) = watch::channel(false);
         let mut start_fut = std::pin::pin!(ManagedServer::start(
@@ -765,6 +764,7 @@ impl RuntimeActor {
     pub(super) async fn shutdown(&mut self) {
         self.snapshot.phase = ServerPhase::Stopping;
         self.emit_snapshot();
+        self.stop_updater();
         self.cancel_pending_browser_auth_silent();
         self.cancel_pending_setup_manifest_silent();
         self.bump_gen();

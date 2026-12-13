@@ -49,7 +49,8 @@ fn parse_optional_int_value(raw: &str) -> Option<Value> {
 
 /// Builds a strict `SettingsEntity` JSON object matching `packages/config/src/factory.ts`
 /// (`onExcessProperty: "error"`): preserves untouched text-only blocks (`auth`, `github`,
-/// `supervisor_limits`, `supervisor_image_pull_timeout_minutes`) and omits unset optional keys.
+/// `supervisor_persona`, `supervisor_limits`, `supervisor_image_pull_timeout_minutes`) and omits
+/// unset optional keys.
 pub(crate) fn serialize_settings_value(base: &Value, inputs: &HashMap<String, TextEdit>) -> Value {
     let mut root = Map::new();
 
@@ -153,7 +154,11 @@ pub(crate) fn serialize_settings_value(base: &Value, inputs: &HashMap<String, Te
     }
 
     // Preserve untouched text-only keys inside `settings`.
-    for preserved in ["supervisor_limits", "supervisor_image_pull_timeout_minutes"] {
+    for preserved in [
+        "supervisor_persona",
+        "supervisor_limits",
+        "supervisor_image_pull_timeout_minutes",
+    ] {
         if let Some(val) = value_at(base, &["settings", preserved])
             && !val.is_null()
         {
