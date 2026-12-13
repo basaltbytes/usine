@@ -113,6 +113,6 @@ it("shows a turn of 40 calls as one group that counts its failures and names its
   expect(group.calls.filter((call) => call.state._tag === "Error")).toHaveLength(1);
   expect(currentCall(group.calls)?.name).toBe("Read");
   expect(burstSummary({ tools: group.calls })).toBe(
-    "16 tool calls · read approval.ts, loop.ts · 8 more calls",
+    "Overview attention (8 calls) · read approval.ts, loop.ts · 16 more calls",
   );
 });

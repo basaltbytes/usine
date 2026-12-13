@@ -1,3 +1,5 @@
+import type { ToolCall } from "~/lib/runs/transcript/model";
+import { burstSummary, callActivityLabel } from "~/lib/runs/transcript/grouping/summary";
 import { Option, Schema } from "effect";
 import { renderToStaticMarkup } from "react-dom/server";
 import { assert, describe, it } from "vitest";
@@ -121,6 +123,47 @@ describe("MCP tool presentation", () => {
     });
     assert.equal(view.title, "overview");
     assert.equal(view.name, "mcp__usine__overview");
-    assert.equal(view.subject, "1 parameter");
+    assert.equal(view.subject, "attention");
+  });
+});
+
+describe("supervisor tool presentation", () => {
+  const running = (name: string, input: Schema.Json): ToolCall => ({
+    key: "call",
+    name,
+    start: Option.some({ input }),
+    state: { _tag: "Running" },
+  });
+
+  it("distinguishes a task lookup from delegation and groups calls by target", () => {
+    const task = (item: number) => running("task", { owner: "org", repository: "repo", item });
+    const view = presentTool(task(1313));
+    assert.equal(callActivityLabel(view), "Running task");
+    assert.equal(view.subject, "org/repo#1313");
+    assert.equal(
+      burstSummary({ tools: [task(1313), task(12), task(1313)] }),
+      "Task org/repo#1313 (2 calls) · task org/repo#12",
+    );
+    assert.equal(presentTool(running("Task", { prompt: "Check it." })).title, "Delegate");
+    assert.equal(presentTool(running("task", { task: "Check it." })).title, "Delegate");
+  });
+
+  it("names the lane of a Codex operation and leaves other servers' arguments alone", () => {
+    const lane = (namespace: string) =>
+      running("dynamic_tool", {
+        type: "dynamicToolCall",
+        namespace,
+        tool: "boardLaneItems",
+        arguments: { project: "editor", lane: "review", offset: 50 },
+      });
+    const view = presentTool(lane("usine"));
+    assert.equal(callActivityLabel(view), "Running boardLaneItems");
+    assert.equal(view.subject, "editor / review");
+    assert.equal(burstSummary({ tools: [lane("usine")] }), "Board lane items editor / review");
+    assert.equal(presentTool(lane("plugin")).subject, "3 parameters");
+    assert.equal(
+      presentTool(running("mcp__plugin__overview", { view: "attention" })).subject,
+      "1 parameter",
+    );
   });
 });
