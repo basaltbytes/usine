@@ -46,11 +46,10 @@ const toProblems = (issue: SchemaIssue.Issue, prefix: ReadonlyArray<string>) =>
   }));
 
 /**
- * Returns the problems of `trigger` on its stream: its settings, which `descriptor.settings`
- * decodes with no extra key, its `if` condition, its label lists, and its `backfill`, and the
- * settings as the descriptor encodes them, defaults included, when they decode.
+ * Checks the trigger's settings, condition, label lists, and backfill. When the settings decode,
+ * the returned trigger includes the stream's defaults.
  */
-const triggerProblems = (trigger: Trigger, descriptor: StreamDescriptor) => {
+const checkTrigger = (trigger: Trigger, descriptor: StreamDescriptor) => {
   const problems: Array<Problem> = [];
   const loop = withArticle(descriptor.label);
   if (trigger.if === undefined) {
@@ -91,8 +90,11 @@ const triggerProblems = (trigger: Trigger, descriptor: StreamDescriptor) => {
     Result.flatMap((decoded) => Schema.encodeResult(descriptor.settings)(decoded)),
     Result.mapError(({ issue }) => toProblems(issue, ["trigger"])),
   );
-  if (Result.isFailure(settings)) problems.push(...settings.failure);
-  return { problems, settings: Result.getSuccess(settings) };
+  if (Result.isFailure(settings)) {
+    problems.push(...settings.failure);
+    return { problems, trigger };
+  }
+  return { problems, trigger: Trigger.make({ ...trigger, settings: settings.success }) };
 };
 
 /**
@@ -190,17 +192,13 @@ export const streamRules = (
   descriptor: StreamDescriptor,
   keys: LoopKeyNames,
 ): Result.Result<LoopFile, Arr.NonEmptyReadonlyArray<Problem>> => {
-  const trigger = triggerProblems(loop.trigger, descriptor);
-  const problems = [...trigger.problems, ...loopKeyProblems(loop, descriptor, keys)];
+  const checked = checkTrigger(loop.trigger, descriptor);
+  const problems = [...checked.problems, ...loopKeyProblems(loop, descriptor, keys)];
   if (Arr.isReadonlyArrayNonEmpty(problems)) return Result.fail(problems);
-  const normalized = Trigger.make({
-    ...loop.trigger,
-    settings: Option.getOrElse(trigger.settings, () => loop.trigger.settings),
-  });
   return Result.succeed(
     descriptor.subject === "item"
-      ? LoopFile.make({ ...loop, trigger: normalized, item: loop.item ?? DEFAULT_ITEM_MODE })
-      : LoopFile.make({ ...loop, trigger: normalized }),
+      ? LoopFile.make({ ...loop, trigger: checked.trigger, item: loop.item ?? DEFAULT_ITEM_MODE })
+      : LoopFile.make({ ...loop, trigger: checked.trigger }),
   );
 };
 

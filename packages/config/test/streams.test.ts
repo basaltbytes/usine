@@ -123,6 +123,8 @@ describe("Streams", () => {
       );
       const missing = yield* parse("  on: schedule\n  if: 'true'\n").pipe(Effect.flip);
       expect(paths(missing)).toEqual([["trigger", "cron"]]);
+      const combined = yield* parse("  on: schedule\n", "item: shared\n").pipe(Effect.flip);
+      expect(paths(combined)).toEqual([["trigger", "if"], ["trigger", "cron"], ["item"]]);
     }).pipe(Effect.provide(testParserLayer)),
   );
 
