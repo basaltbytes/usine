@@ -1,7 +1,7 @@
 import type { ObservedCheckName } from "@usine/core/check-run";
 import { BaseBranchFailsRefund } from "@usine/core/cycle-budget";
 import type { CommitSha, RepositoryName } from "@usine/core/repository";
-import type { CheckFailureEvidence, GitHubChecks } from "@usine/github/checks";
+import type { CheckFailureEvidence, FailedCheck, GitHubChecks } from "@usine/github/checks";
 import { isRefusal } from "@usine/github/identity";
 import type { PayloadSnapshot } from "@usine/github/polling";
 import { Array as Arr, Effect, Option } from "effect";
@@ -9,15 +9,24 @@ import { repositoryFailureLogFields } from "../repository-failure.ts";
 
 const refundFor = (
   base: CommitSha,
-  checks: Arr.NonEmptyReadonlyArray<ObservedCheckName>,
-  failures: ReadonlySet<ObservedCheckName>,
-) =>
-  checks.every((job) => failures.has(job))
-    ? Option.some(BaseBranchFailsRefund.make({ base, checks }))
+  checks: Arr.NonEmptyReadonlyArray<FailedCheck>,
+  failedRuns: ReadonlySet<ObservedCheckName>,
+  baseStatuses: ReadonlyArray<FailedCheck>,
+) => {
+  const failedStatuses = new Set(
+    baseStatuses
+      .filter(({ commitStatus }) => Option.contains(commitStatus, "failure"))
+      .map(({ name }) => name),
+  );
+  return checks.every(({ name, commitStatus }) =>
+    (Option.isSome(commitStatus) ? failedStatuses : failedRuns).has(name),
+  )
+    ? Option.some(BaseBranchFailsRefund.make({ base, checks: Arr.map(checks, ({ name }) => name) }))
     : Option.none<BaseBranchFailsRefund>();
+};
 
 export const baseRefund = Effect.fn("CiMonitor.baseRefund")(function* (
-  checks: Pick<GitHubChecks["Service"], "failedCheckNames">,
+  checks: Pick<GitHubChecks["Service"], "failedCheckNames" | "failedStatuses">,
   repository: RepositoryName,
   head: CommitSha,
   snapshot: PayloadSnapshot,
@@ -25,7 +34,7 @@ export const baseRefund = Effect.fn("CiMonitor.baseRefund")(function* (
 ) {
   yield* Effect.annotateCurrentSpan({ repository, head });
   if (Option.isNone(evidence)) return Option.none<BaseBranchFailsRefund>();
-  const jobs = evidence.value.jobs;
+  const jobs = evidence.value.checks;
   if (!Arr.isReadonlyArrayNonEmpty(jobs)) return Option.none<BaseBranchFailsRefund>();
   const base =
     snapshot._tag === "PullRequestSnapshot"
@@ -39,18 +48,32 @@ export const baseRefund = Effect.fn("CiMonitor.baseRefund")(function* (
     return Option.none<BaseBranchFailsRefund>();
   }
   const fields = { repository, head, base: base.value };
-  const failed = yield* checks.failedCheckNames(repository, base.value).pipe(
+  const refund = yield* Effect.gen(function* () {
+    const hasRuns = jobs.some(({ commitStatus }) => Option.isNone(commitStatus));
+    const failedRuns = hasRuns
+      ? yield* checks.failedCheckNames(repository, base.value)
+      : new Set<ObservedCheckName>();
+    // When no check run failed, the evidence already contains the head's failed statuses.
+    const statuses = hasRuns ? (yield* checks.failedStatuses(repository, head)).checks : [];
+    const all: Arr.NonEmptyReadonlyArray<FailedCheck> = [...jobs, ...statuses];
+    const baseStatuses = all.some(({ commitStatus }) => Option.isSome(commitStatus))
+      ? (yield* checks.failedStatuses(repository, base.value)).checks
+      : [];
+    return refundFor(base.value, all, failedRuns, baseStatuses);
+  }).pipe(
     Effect.catchIf(isRefusal, (error) =>
-      Effect.logWarning("CI fix charged because the base checks are unreadable", {
-        ...fields,
-        ...repositoryFailureLogFields(error),
-      }).pipe(Effect.as(new Set<ObservedCheckName>())),
+      Effect.logWarning(
+        "CI fix charged because the base checks are unreadable or GitHub refused commit statuses",
+        {
+          ...fields,
+          ...repositoryFailureLogFields(error),
+        },
+      ).pipe(Effect.as(Option.none<BaseBranchFailsRefund>())),
     ),
   );
-  const refund = refundFor(base.value, jobs, failed);
   yield* Effect.logInfo("Compared CI failures with the base head", {
     ...fields,
-    jobs,
+    jobs: evidence.value.jobs,
     refund: Option.isSome(refund),
   });
   return refund;

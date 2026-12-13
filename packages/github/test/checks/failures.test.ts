@@ -482,6 +482,7 @@ it.effect("reports legacy status contexts when no check run failed", () =>
         url.includes("check-runs")
           ? json({ total_count: 0, check_runs: [] })
           : json({
+              total_count: 1,
               statuses: [{ context: "external-ci", state: "failure", description: "Build failed" }],
             }),
       ),
@@ -543,6 +544,7 @@ for (const [endpoint, status] of [
             return json(endpoint === "status" ? { total_count: 0, check_runs: [] } : failedCheck);
           if (url.includes("/status"))
             return json({
+              total_count: 1,
               statuses: [{ context: "external-ci", state: "failure", description: "Build failed" }],
             });
           if (url.includes("/actions/jobs/")) return new Response(recordedJob);
@@ -635,6 +637,10 @@ it.effect("reads failed commit statuses beside failed check runs", () =>
     const evidence = yield* (yield* GitHubChecks).failedStatuses(repository, head);
     assert.deepStrictEqual<ReadonlyArray<string>>(evidence.jobs, ["external-ci", "deploy-preview"]);
     assert.isTrue(evidence.checks.every(({ actionsJob }) => Option.isNone(actionsJob)));
+    assert.deepStrictEqual(
+      evidence.checks.map(({ commitStatus }) => commitStatus),
+      [Option.some("failure"), Option.some("error")],
+    );
     assert.include(evidence.excerpt, "Build failed");
     assert.include(evidence.excerpt, "Preview errored");
   }).pipe(
@@ -642,14 +648,21 @@ it.effect("reads failed commit statuses beside failed check runs", () =>
       withClient((url) =>
         url.includes("check-runs")
           ? json(failedCheck)
-          : json({
-              statuses: [
-                { context: "external-ci", state: "failure", description: "Build failed" },
-                { context: "deploy-preview", state: "error", description: "Preview errored" },
-                { context: "docs", state: "success", description: null },
-                { context: "lint", state: "pending", description: null },
-              ],
-            }),
+          : url.endsWith("page=2")
+            ? json({
+                total_count: 101,
+                statuses: [
+                  { context: "deploy-preview", state: "error", description: "Preview errored" },
+                ],
+              })
+            : json({
+                total_count: 101,
+                statuses: [
+                  { context: "external-ci", state: "failure", description: "Build failed" },
+                  { context: "docs", state: "success", description: null },
+                  { context: "lint", state: "pending", description: null },
+                ],
+              }),
       ),
     ),
   ),

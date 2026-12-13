@@ -59,6 +59,10 @@ export class FailedCheck extends Schema.Class<
   Brand.Brand<"@usine/github/checks/FailedCheck">
 >("FailedCheck")({
   name: ObservedCheckName,
+  /** A failed commit status's state, or `None` for a check run. */
+  commitStatus: Schema.Option(Schema.Literals(["failure", "error"])).pipe(
+    Schema.withConstructorDefault(Effect.succeedNone),
+  ),
   /** The Actions job behind a check run, or `None` for a commit status or another app's check. */
   actionsJob: Schema.Option(ActionsJobRef).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 }) {}
@@ -206,6 +210,7 @@ const Checks = Schema.Struct({
   ),
 });
 const Statuses = Schema.Struct({
+  total_count: Schema.Int,
   statuses: Schema.Array(
     Schema.Struct({
       context: ObservedCheckName,
@@ -512,20 +517,28 @@ export class GitHubChecks extends Context.Service<
         prefix: string,
         head: CommitSha,
       ) {
-        const response = yield* get(`${prefix}/commits/${head}/status?per_page=100`);
-        const { statuses } = yield* HttpClientResponse.schemaBodyJson(Statuses)(response).pipe(
-          Effect.mapError((error) => invalidResponse("read-ci-checks", error.message)),
+        return yield* paginate(
+          `${prefix}/commits/${head}/status`,
+          Statuses,
+          (page) => page.statuses,
         );
-        return statuses;
       });
       const failedStatuses = (prefix: string, head: CommitSha) =>
         commitStatuses(prefix, head).pipe(
           Effect.map((statuses) => {
-            const failures = statuses.filter(
-              ({ state }) => state === "failure" || state === "error",
+            const failures = statuses.flatMap(({ context, state, description }) =>
+              state === "failure" || state === "error"
+                ? [
+                    {
+                      context,
+                      description,
+                      check: FailedCheck.make({ name: context, commitStatus: Option.some(state) }),
+                    },
+                  ]
+                : [],
             );
             return CheckFailureEvidence.make({
-              checks: failures.map(({ context }) => FailedCheck.make({ name: context })),
+              checks: failures.map(({ check }) => check),
               excerpt: failures
                 .slice(0, 4)
                 .map(({ context, description }) => `${context}\n${description ?? ""}`.slice(-2900))

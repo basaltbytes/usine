@@ -139,6 +139,8 @@ const failedCheck = (name: string, actionsJob?: ActionsJobRef) =>
     name: ObservedCheckName.make(name),
     actionsJob: Option.fromNullishOr(actionsJob),
   });
+const failedStatus = (name: string, state: "failure" | "error") =>
+  FailedCheck.make({ name: ObservedCheckName.make(name), commitStatus: Option.some(state) });
 const agent = AgentFile.make({
   name: AgentName.make("developer"),
   harness: Harness.make("codex"),
@@ -288,6 +290,7 @@ const scenario = Effect.fn("test.ciScenario")(function* (
     Effect.Effect<ReadonlySet<ObservedCheckName>, GitHubApiError>
   >(Effect.succeed(new Set<ObservedCheckName>()));
   const failedStatuses = yield* Ref.make<ReadonlyArray<string>>([]);
+  const baseStatuses = yield* Ref.make<ReadonlyArray<FailedCheck>>([]);
   // Runs while `failures` reads the failed checks, such as a rerun that concludes meanwhile.
   const duringFailures = yield* Ref.make<Effect.Effect<void>>(Effect.void);
   // Runs just after `failures` returns, such as a check that fails then.
@@ -367,12 +370,19 @@ const scenario = Effect.fn("test.ciScenario")(function* (
       assert.strictEqual(sha, base);
       return Ref.get(baseFailures).pipe(Effect.flatten);
     },
-    failedStatuses: () =>
-      readOr(statusReadFailure, Ref.get(failedStatuses)).pipe(
-        Effect.map((contexts) =>
+    failedStatuses: (_repository, sha) =>
+      readOr(
+        statusReadFailure,
+        sha === base
+          ? Ref.get(baseStatuses)
+          : Ref.get(failedStatuses).pipe(
+              Effect.map((names) => names.map((name) => failedStatus(name, "failure"))),
+            ),
+      ).pipe(
+        Effect.map((checks) =>
           CheckFailureEvidence.make({
-            checks: contexts.map((context) => failedCheck(context)),
-            excerpt: contexts.map((context) => `${context}\nBuild failed`).join("\n\n"),
+            checks,
+            excerpt: checks.map(({ name }) => `${name}\nBuild failed`).join("\n\n"),
           }),
         ),
       ),
@@ -510,6 +520,7 @@ const scenario = Effect.fn("test.ciScenario")(function* (
     baseHead,
     baseFailures,
     failedStatuses,
+    baseStatuses,
     duringFailures,
     afterFailures,
     statusReadFailure,
@@ -2449,7 +2460,7 @@ it.live("a conflicting head without checks starts one fix before the CI deadline
   ).pipe(Effect.provide(NodeServices.layer)),
 );
 
-for (const { scenarioName, headFailures, baseResult, refunded, warning } of [
+for (const { scenarioName, headFailures, baseResult, refunded, warning, status } of [
   {
     scenarioName: "every failed check also fails on the base",
     headFailures: ["test (web)"],
@@ -2467,6 +2478,35 @@ for (const { scenarioName, headFailures, baseResult, refunded, warning } of [
     headFailures: ["test (web)", "lint"],
     baseResult: "failure",
     refunded: false,
+  },
+  {
+    scenarioName: "a commit status that the pull request broke also fails on the head",
+    headFailures: ["test (web)"],
+    baseResult: "failure",
+    status: "head",
+    refunded: false,
+  },
+  {
+    scenarioName: "the failed check run and commit status both fail on the base",
+    headFailures: ["test (web)"],
+    baseResult: "failure",
+    status: "both",
+    refunded: true,
+  },
+  {
+    scenarioName: "a status shares the check run's name but reports error on the base",
+    headFailures: ["test (web)"],
+    baseResult: "failure",
+    status: "error",
+    refunded: false,
+  },
+  {
+    scenarioName: "GitHub refuses the head commit statuses",
+    headFailures: ["test (web)"],
+    baseResult: "failure",
+    status: "refused",
+    refunded: false,
+    warning: "refused commit statuses",
   },
   {
     scenarioName: "GitHub refuses the base checks",
@@ -2505,6 +2545,25 @@ for (const { scenarioName, headFailures, baseResult, refunded, warning } of [
             setup.failedChecks,
             headFailures.map((name) => failedCheck(name)),
           );
+          if (status === "head" || status === "both")
+            yield* Ref.set(setup.failedStatuses, ["external-ci"]);
+          if (status === "both")
+            yield* Ref.set(setup.baseStatuses, [failedStatus("external-ci", "failure")]);
+          if (status === "error") {
+            yield* Ref.set(setup.failedStatuses, ["test (web)"]);
+            yield* Ref.set(setup.baseStatuses, [failedStatus("test (web)", "error")]);
+          }
+          if (status === "refused")
+            yield* Ref.set(
+              setup.statusReadFailure,
+              Option.some(
+                GitHubApiError.make({
+                  operation: "read-ci-checks",
+                  status: Option.some(403),
+                  message: "Forbidden",
+                }),
+              ),
+            );
           if (baseResult === "missing") yield* Ref.set(setup.baseHead, Option.none());
           if (baseResult === "refused")
             yield* Ref.set(
@@ -2534,6 +2593,7 @@ for (const { scenarioName, headFailures, baseResult, refunded, warning } of [
             tasks[1]?.includes(`also fail on the base branch at ${base}: test (web)`),
             refunded,
           );
+          if (status === "both") assert.include(tasks[1] ?? "", "test (web), external-ci");
           assert.include(tasks[1] ?? "", "TypeError: failing CI log");
           assert.strictEqual(tasks.length, 2);
           const settled = yield* engine.inspect(runId);
