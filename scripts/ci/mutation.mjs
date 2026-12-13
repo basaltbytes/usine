@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 
 const MUTATION_PACKAGES = ["@usine/config", "@usine/core"];
 const directoryOf = (name) => name.replace("@usine/", "packages/");
+const sourcePrefix = (name) => `${directoryOf(name)}/src/`;
 
 function annotation(path, line, message) {
   const escape = (text) =>
@@ -22,7 +23,7 @@ export function mutationTargets(diff) {
   for (const patch of diff.split(/^diff --git /mu)) {
     const path = /^\+\+\+ b\/([^\t\n]+)/mu.exec(patch)?.[1];
     if (!path?.endsWith(".ts")) continue;
-    const name = MUTATION_PACKAGES.find((pkg) => path.startsWith(`${directoryOf(pkg)}/`));
+    const name = MUTATION_PACKAGES.find((pkg) => path.startsWith(sourcePrefix(pkg)));
     if (!name) continue;
 
     let line;
@@ -129,7 +130,7 @@ async function main() {
       "--no-color",
       "origin/main...HEAD",
       "--",
-      ...MUTATION_PACKAGES.map((name) => `${directoryOf(name)}/*.ts`),
+      ...MUTATION_PACKAGES.map((name) => `:(glob)${sourcePrefix(name)}**/*.ts`),
     ],
     { encoding: "utf8", maxBuffer: 32 * 1024 * 1024 },
   );

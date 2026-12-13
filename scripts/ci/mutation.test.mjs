@@ -24,7 +24,8 @@ test("mutates only the new lines of each hunk and runs Vitest once per changed p
       diff(core, "@@ -1 +1 @@\n@@ -9,0 +10,2 @@") +
       diff("packages/config/src/old.ts", "@@ -1,3 +0,0 @@") +
       diff("packages/agents/src/x.ts", "@@ -1 +1 @@") +
-      diff("packages/config/README.md", "@@ -1 +1 @@"),
+      diff("packages/core/src-extra/x.ts", "@@ -1 +1 @@") +
+      diff("packages/config/src/README.md", "@@ -1 +1 @@"),
   );
   const calls = [];
   const result = await checkMutations(plan, (options) => {
@@ -71,6 +72,11 @@ test("the job passes when changed mutants are killed or time out", async () => {
 test("a deletion-only diff skips Stryker", async () => {
   const plan = mutationTargets(diff(config, "@@ -3,2 +2,0 @@\n-old\n-older"));
   assert.equal((await checkMutations(plan, assert.fail)).exitCode, 0);
+});
+
+test("a diff that only changes config tests has no mutation targets", () => {
+  const plan = mutationTargets(diff("packages/config/test/config.test.ts", "@@ -1 +1 @@"));
+  assert.equal(plan.targets.size, 0);
 });
 
 test("each added Stryker disable directive needs a nonempty reason after a colon", async () => {
