@@ -2047,9 +2047,8 @@ it.live("a conflicting head without checks starts one fix before the CI deadline
           CheckSnapshot.make({ pullRequestState: "open", head, state: "conflict" }),
         );
 
-        yield* monitor.reconcile(fixtureInstance, Option.none());
-
-        yield* monitor.reconcile(fixtureInstance, Option.none());
+        const first = yield* monitor.reconcile(fixtureInstance, Option.none());
+        assert.deepStrictEqual(first.failures, []);
         const source = yield* engine.inspect(sourceId);
         assert(source.run.state._tag === "HandedOff");
         assert.include(source.run.state.reason, "conflicts with its base branch");
@@ -2058,11 +2057,23 @@ it.live("a conflicting head without checks starts one fix before the CI deadline
         assert.include(fix.task, "CONFLICTING and no checks exist");
         assert.include(fix.task, "Merge the base branch");
         assert.include(fix.task, head);
+
+        const repeated = yield* monitor.reconcile(fixtureInstance, Option.none());
+        assert.deepStrictEqual(repeated.failures, []);
         yield* waitForFixTask(setup);
         yield* engine.drain;
 
-        assert.strictEqual((yield* Ref.get(setup.tasks)).length, 2);
-
+        const runs = yield* (yield* RunReader).forItems([gitHubItemKey(repository, 815)]);
+        const executions = yield* Ref.get(setup.executions);
+        const expected = [sourceId, source.run.state.fixRunId];
+        assert.sameMembers(
+          runs.map(({ run }) => run.id),
+          expected,
+        );
+        assert.deepStrictEqual(
+          executions.map(({ run }) => run.id),
+          expected,
+        );
         assert.strictEqual((yield* Ref.get(setup.mutations)).length, 0);
         assert.strictEqual(
           runNeedsAttention(runView(source, new Set(), declaredWorkers([])), false),

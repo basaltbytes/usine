@@ -510,7 +510,7 @@ At the deadline, `CiIncomplete` names every run that didn't run or finish in ful
 
 Pending CI at the deadline, including a workflow run that hasn't concluded, records an `InfraFailure` with pending job names, elapsed running times, and durations from the last successful workflow run when available. Diagnostic reads have a ten-second limit; unavailable diagnostics still settle the timeout. The labels remain unchanged.
 
-A recorded head with no checks and GitHub mergeability `CONFLICTING` starts the configured fix loop with instructions to merge the base branch and resolve conflicts. Mergeability `UNKNOWN` leaves missing checks pending. Conflict fixes inherit completion actions and use the same admission, approval, and cycle budget as fixes for failed checks. No agent or worker runs while checks remain pending. Loop CI policy is captured when an event matches.
+A recorded head with no checks and GitHub mergeability `CONFLICTING` starts the configured fix loop with instructions to merge the base branch and resolve conflicts. Polling the same CI wait again starts no additional fix. Mergeability `UNKNOWN` leaves missing checks pending. Conflict fixes inherit completion actions and use the same admission, approval, and cycle budget as fixes for failed checks. No agent or worker runs while checks remain pending. Loop CI policy is captured when an event matches.
 
 The overview includes every open run and the latest 50 closed runs across the instance. Board cards include a run count, attempt count, aggregate usage, each loop’s latest state, and summaries needed for current actions, activity, and CI handoffs. Task detail and statistics use complete run history. Needs attention includes older unresolved failures.
 
