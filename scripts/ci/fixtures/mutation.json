@@ -1,0 +1,52 @@
+{
+  "schemaVersion": "1.0",
+  "files": {
+    "packages/config/src/x.ts": {
+      "language": "typescript",
+      "mutants": [
+        {
+          "id": "0",
+          "mutatorName": "ConditionalExpression",
+          "replacement": "true",
+          "location": { "start": { "line": 9, "column": 5 }, "end": { "line": 9, "column": 15 } },
+          "status": "Survived"
+        },
+        {
+          "id": "1",
+          "mutatorName": "EqualityOperator",
+          "replacement": "a !== b",
+          "location": { "start": { "line": 10, "column": 5 }, "end": { "line": 10, "column": 12 } },
+          "status": "Killed"
+        },
+        {
+          "id": "2",
+          "mutatorName": "ConditionalExpression",
+          "replacement": "false",
+          "location": { "start": { "line": 14, "column": 5 }, "end": { "line": 14, "column": 12 } },
+          "status": "Survived"
+        },
+        {
+          "id": "3",
+          "mutatorName": "BlockStatement",
+          "replacement": "{}",
+          "location": { "start": { "line": 15, "column": 5 }, "end": { "line": 18, "column": 2 } },
+          "status": "Survived"
+        },
+        {
+          "id": "4",
+          "mutatorName": "EqualityOperator",
+          "replacement": "n >= 3",
+          "location": { "start": { "line": 20, "column": 5 }, "end": { "line": 20, "column": 10 } },
+          "status": "NoCoverage"
+        },
+        {
+          "id": "5",
+          "mutatorName": "UpdateOperator",
+          "replacement": "n--",
+          "location": { "start": { "line": 21, "column": 5 }, "end": { "line": 21, "column": 8 } },
+          "status": "Timeout"
+        }
+      ]
+    }
+  }
+}

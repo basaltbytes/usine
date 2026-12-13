@@ -582,6 +582,7 @@ test("ephemeral GCP runners are scoped to same-repo runs, isolated, bounded, and
     "test",
     "flake",
     "packed",
+    "mutation",
     "latency",
     "rune",
   ]);
@@ -777,6 +778,22 @@ test("only the watchdog's first cancellation retries failed CI jobs on hosted ru
     rerun({ results: [...jobs, { name: "test (web)", conclusion: "cancelled", runner_id: 5 }] }),
     [],
   );
+});
+
+test("mutation testing checks the pull request diff before installing or building", () => {
+  const job = workflow.jobs.mutation;
+  assert.equal(job.if, "github.event_name == 'pull_request'");
+  assert.equal(job["timeout-minutes"], 30);
+  const [checkout, changes, ...steps] = job.steps;
+  assert.ok(checkout.uses.startsWith("actions/checkout@"));
+  assert.equal(checkout.with["fetch-depth"], 0);
+  assert.equal(changes.run, "node scripts/ci/mutation.mjs --check");
+  for (const step of steps) assert.equal(step.if, `steps.${changes.id}.outputs.changed == 'true'`);
+  assert.deepEqual(steps.at(-1).run.trim().split("\n"), [
+    "pnpm install --frozen-lockfile",
+    "pnpm turbo run build --filter='@usine/config^...' --filter='@usine/core^...'",
+    "node scripts/ci/mutation.mjs",
+  ]);
 });
 
 test("the CI aggregate fails for failed or cancelled dependencies, including matrix failures", () => {
