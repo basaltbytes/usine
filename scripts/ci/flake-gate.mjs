@@ -47,15 +47,26 @@ const fileFilters = (path, changed) => {
 
 const budgetMs = 15 * 60 * 1000;
 
-export const repeatGate = async (leg, run, summary = process.env.GITHUB_STEP_SUMMARY) => {
-  let previous = performance.now();
-  const deadline = previous + budgetMs;
+export const runBudget = (start) => {
+  const deadline = start + budgetMs;
+  let previous = start;
   let slowest = 1;
-  const adjust = (number, idle, loaded) => {
-    const now = performance.now();
+  return (now) => {
     slowest = Math.max(slowest, now - previous);
     previous = now;
-    const remaining = Math.max(0, Math.floor((deadline - now) / slowest));
+    return Math.max(0, Math.floor((deadline - now) / slowest));
+  };
+};
+
+export const repeatGate = async (
+  leg,
+  run,
+  summary = process.env.GITHUB_STEP_SUMMARY,
+  now = () => performance.now(),
+) => {
+  const remainingRuns = runBudget(now());
+  const adjust = (number, idle, loaded) => {
+    const remaining = remainingRuns(now());
     const total = Math.min(idle + loaded, Math.max(3, number + remaining));
     // Keep completed idle runs and reserve at least one run under load.
     const nextIdle = Math.min(idle, Math.max(number, Math.ceil(total / 2)));

@@ -19,7 +19,7 @@ export const repeat = async (idle, loaded, run, adjust) => {
       }
       const load = workers.length ? `under load, ${workers.length} workers` : "idle";
       console.log(`Run ${number} of ${idle + loaded} (${load})`);
-      run(number);
+      run(number, workers.length > 0);
       if (adjust) ({ idle, loaded } = adjust(number, idle, loaded));
     }
     return { idle, loaded };
