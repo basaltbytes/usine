@@ -6,6 +6,8 @@ The foreground CLI for a local [usine](https://github.com/basaltbytes/usine) fac
 
 The overview and desk API responses contain run and attempt summaries. A queued event behind another loop shows the blocking run and loop. A conflicting retry or run again returns HTTP 409 with `openRunId` and `openLoop`. Read run or task detail for prompts and result text. The board loads the saved task from run detail when **Run again** is clicked.
 
+`GET /api/conversations/unread` returns the signed-in member’s unread conversation count. The web header can show the count without requesting the inbox list. The web UI restricts remote images to `https://github.com` and `https://avatars.githubusercontent.com`.
+
 Saved harness session records include the home location and optional Codex `modelProvider` ID used to validate continuation. A moved home or changed provider ID refuses the resume before another turn starts.
 
 The run reader matches GitHub changes to each attempt's worker identity, including exe.dev's integration bot. Board moves retain their operator attribution.

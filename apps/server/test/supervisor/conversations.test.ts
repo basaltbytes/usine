@@ -127,6 +127,10 @@ const fixture = (grants: MemberGrants = { current: administratorPermissions }) =
             unread: Option.map(reader, (member) => member === alice.id),
           }),
         ]),
+      unreadCount: (member) =>
+        Effect.succeed(
+          member === alice.id && !reads.some((read) => read.member === member) ? 1 : 0,
+        ),
       markRead: (id, through, member) =>
         Effect.sync(() => {
           const marker = ReadMarker.make({ conversation: id, member, through, at });
@@ -245,6 +249,14 @@ describe("conversations over the operator API", () => {
     Effect.gen(function* () {
       const { reads, request, token } = yield* fixture();
       const viewer = yield* token([grant("read")]);
+      const count = request(viewer.secret)({
+        method: "GET",
+        url: "/api/conversations/unread",
+        body: Option.none(),
+      });
+      const unread = yield* count;
+      assert.strictEqual(unread.status, 200);
+      assert.strictEqual(unread.text, '{"count":1}');
       const listed = yield* request(viewer.secret)({
         method: "GET",
         url: "/api/conversations",
@@ -265,6 +277,7 @@ describe("conversations over the operator API", () => {
         [["c-1", alice.id, 1]],
       );
       assert.notInclude(marked.text, '"member"');
+      assert.strictEqual((yield* count).text, '{"count":0}');
     }).pipe(Effect.scoped),
   );
 });
@@ -359,7 +372,7 @@ describe("a supervisor turn's credential", () => {
         PostedWithSession.make({}),
       );
       const endpoints = Object.values(OperatorApi.groups.conversation.endpoints);
-      assert.lengthOf(endpoints, 12);
+      assert.lengthOf(endpoints, 13);
       for (const endpoint of endpoints) {
         const url = endpoint.path
           .replace(":conversation", "c-1")
