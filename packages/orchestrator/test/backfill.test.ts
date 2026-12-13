@@ -1,3 +1,4 @@
+// @module-tag git
 // @module-tag timing
 import { FactoryDepth } from "@usine/core/factory-event";
 import { EffectRegistry } from "@usine/config/effect";

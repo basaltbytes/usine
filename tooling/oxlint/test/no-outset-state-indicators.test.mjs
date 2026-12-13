@@ -29,7 +29,7 @@ for (const [name, source] of [
   test(`rejects ${name}`, () => {
     const result = lint("components/example.tsx", source);
     assert.equal(result.status, 1, result.stdout + result.stderr);
-    assert.match(result.stdout, /no-outset-state-indicators/u);
+    assert.match(result.stdout, /no-outset-state-indicators/u, result.stdout + result.stderr);
   });
 }
 

@@ -26,6 +26,7 @@ const workflowText = readFileSync(
 );
 const workflow = parse(workflowText);
 const root = new URL("../../", import.meta.url);
+const macos = parse(readFileSync(new URL(".github/workflows/macos.yml", root), "utf8"));
 const testTasks = (plan) =>
   plan.tasks.filter(({ task }) => task === "test").map(({ taskId }) => taskId);
 
@@ -386,6 +387,7 @@ test("every test leg hashes its builds as the static job does, so the build cach
 
 test("the turbo cache carries builds only, and every job that runs checks or tests verifies it", () => {
   assert.equal(workflow.env.TURBO_RUN_SUMMARY, true);
+  assert.equal(macos.env.TURBO_RUN_SUMMARY, true);
   const turboSteps = Object.entries(workflow.jobs).flatMap(([name, job]) =>
     (job.steps ?? [])
       .filter(({ with: inputs }) => inputs?.path === ".turbo")
@@ -414,8 +416,9 @@ test("the turbo cache carries builds only, and every job that runs checks or tes
   assert.ok(pruneStep >= 0 && pruneStep === save - 1);
   assert.equal(steps[pruneStep].if, saves[0].step.if);
   assert.match(saves[0].step.if, /github\.ref == 'refs\/heads\/main'/u);
-  for (const name of ["static", "test"]) {
-    const jobSteps = workflow.jobs[name].steps;
+  const jobs = { ...workflow.jobs, macos: macos.jobs.macos };
+  for (const name of ["static", "test", "git-oldest", "macos"]) {
+    const jobSteps = jobs[name].steps;
     const lastTurbo = jobSteps.findLastIndex(({ run }) =>
       /pnpm (build|check)$|turbo run (build|check|test)/u.test(run ?? ""),
     );
@@ -580,6 +583,9 @@ test("ephemeral GCP runners are scoped to same-repo runs, isolated, bounded, and
   assert.deepEqual(workflow.jobs.ci.needs, [
     "static",
     "test",
+    "git-oldest",
+    "macos-changes",
+    "macos",
     "flake",
     "packed",
     "mutation",
@@ -869,6 +875,7 @@ test("the CI aggregate fails for failed or cancelled dependencies, including mat
     }
   }
 });
+
 const assertTimingLegs = (job) => {
   const legs = job.strategy.matrix.include;
   assert.equal(job.container, "${{ matrix.container }}");

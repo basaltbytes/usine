@@ -452,6 +452,10 @@ Configuration views include project entities. Overview project views include the
 
 HTTP actions use the authenticated member for approvals, retries, interventions, board moves, and configuration revisions. Non-HTTP operations can supply an actor through `ActingMember` from `@usine/core/operator`.
 
+## Git tests
+
+Add `// @module-tag git` to tests that use `makeRemote`, `withLocalEngine`, or another helper that runs Git. CI runs tagged files in the standard suite with Git 2.39. Live integration tests remain separate.
+
 ## Test storage
 
 Polling and statistics SQLite fixtures use the shared [SQLite fixture directory helper](../../tooling/test/sqlite.mts). Local-worker tests that exercise Git hooks and executable files use the OS temporary directory.

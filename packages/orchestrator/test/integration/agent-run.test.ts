@@ -1,3 +1,4 @@
+// @module-tag git
 import { itemProjectionReaderLayer } from "../support/polling.ts";
 import { gitHubHostOverStore } from "../support/polling.ts";
 import { LoopEffects } from "@usine/engine/effects";

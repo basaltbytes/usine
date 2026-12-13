@@ -1,3 +1,4 @@
+// @module-tag git
 // @module-tag timing
 import { PluginName } from "@usine/core/plugin";
 import { LoopEffects } from "@usine/engine/effects";

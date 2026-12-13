@@ -1,0 +1,13 @@
+name: Nightly macOS tests
+
+on:
+  schedule:
+    - cron: "17 4 * * *"
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/macos.yml

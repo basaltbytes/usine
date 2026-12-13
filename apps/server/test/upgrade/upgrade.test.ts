@@ -1,3 +1,4 @@
+// @module-tag git
 // @module-tag timing
 import { jsonKey } from "@usine/core/json-key";
 import { sqliteTempDirectory } from "../../../../tooling/test/sqlite.mts";
