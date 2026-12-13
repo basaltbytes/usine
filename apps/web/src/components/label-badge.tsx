@@ -33,26 +33,24 @@ type LabelBadgeProps = {
   readonly className?: string;
 };
 
-export const LabelBadge = ({ name, label, className }: LabelBadgeProps) => {
-  return (
-    <TextTooltip text={label?.description ?? undefined}>
-      {label === undefined || label.color === null ? (
-        <Badge variant="outline" className={className}>
-          {name}
-        </Badge>
-      ) : (
-        <Badge
-          variant="label"
-          className={className}
-          style={{
-            "--label-text": labelTextColor(label.color),
-            "--label-border": `#${label.color}66`,
-            "--label-fill": `#${label.color}1f`,
-          }}
-        >
-          {name}
-        </Badge>
-      )}
-    </TextTooltip>
-  );
-};
+export const LabelBadge = ({ name, label, className }: LabelBadgeProps) => (
+  <TextTooltip text={label?.description ?? undefined}>
+    {label === undefined || label.color === null ? (
+      <Badge variant="outline" className={className}>
+        {name}
+      </Badge>
+    ) : (
+      <Badge
+        variant="label"
+        className={className}
+        style={{
+          "--label-text": labelTextColor(label.color),
+          "--label-border": `#${label.color}66`,
+          "--label-fill": `#${label.color}1f`,
+        }}
+      >
+        {name}
+      </Badge>
+    )}
+  </TextTooltip>
+);
