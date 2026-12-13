@@ -60,6 +60,11 @@ it.effect.each([
     }),
 );
 
+it("preserves the public schema identifiers for workflow reruns and their run IDs", () => {
+  assert.strictEqual(WorkflowRerun.identifier, "WorkflowRerun");
+  assert.strictEqual(WorkflowRerun.fields.workflowRunId.identifier, "WorkflowRunId");
+});
+
 it.effect("requires a repository, a positive workflow run ID and a choice of jobs", () =>
   Effect.gen(function* () {
     const decode = Schema.decodeUnknownEffect(WorkflowRerun);
