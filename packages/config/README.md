@@ -179,7 +179,7 @@ Configuration version 2 stores projects separately from the repository registry.
 
 ## Test storage
 
-The SQLite reopen test uses the shared [SQLite fixture directory helper](../../tooling/test/sqlite.mts). The adapter contract tests use in-memory databases.
+The SQLite reopen test in [the configuration store suite](test/configuration/store.test.ts) uses the shared [SQLite fixture directory helper](../../tooling/test/sqlite.mts). The adapter contract tests use in-memory databases.
 
 See [Development](../../CONTRIBUTING.md#development) for temporary storage selection and worker concurrency.
 
