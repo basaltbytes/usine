@@ -20,6 +20,19 @@ export const conversationStatusQuery = () =>
     },
   });
 
+/** Read markers have no change notice, so both inbox reads refresh when the tab becomes visible. */
+export const unreadConversationsQuery = () =>
+  queryOptions({
+    queryKey: ["unread-conversations"],
+    queryFn: () => conversationApi((client) => client.unreadConversations()),
+    staleTime: 30_000,
+    refetchOnWindowFocus: "always",
+    meta: {
+      refreshLabel: "Unread conversations",
+      read: { operation: "conversation.unreadConversations" },
+    },
+  });
+
 export type ConversationList = typeof ConversationsView.Type;
 export type ConversationRow = ConversationList["conversations"][number];
 
@@ -32,6 +45,7 @@ export const conversationsQuery = () =>
     queryKey: ["conversations"],
     queryFn: () => conversationApi((client) => client.conversations({ query: {} })),
     staleTime: 30_000,
+    refetchOnWindowFocus: "always",
     meta: { refreshLabel: "Conversations", read: { operation: "conversation.conversations" } },
   });
 

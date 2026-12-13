@@ -397,16 +397,19 @@ export const conversationServer = (
     server.requests.push(`${method} ${url.pathname}${url.search}`);
     if (url.pathname === "/api/conversations/status")
       return encodedResponse(ConversationStatusView, server.status);
-    if (url.pathname === "/api/conversations")
+    if (url.pathname === "/api/conversations" || url.pathname === "/api/conversations/unread") {
+      const summaries = [...server.conversations.values()].map((record) =>
+        summaryOf(record, server.reads.get(record.conversation.id)),
+      );
+      if (url.pathname === "/api/conversations/unread")
+        return Response.json({ count: summaries.filter(({ unread }) => unread).length });
       return encodedResponse(ConversationsView, {
-        conversations: [...server.conversations.values()]
-          .map((record) => summaryOf(record, server.reads.get(record.conversation.id)))
-          .sort(
-            (left, right) =>
-              DateTime.toEpochMillis(right.lastActivity) -
-              DateTime.toEpochMillis(left.lastActivity),
-          ),
+        conversations: summaries.sort(
+          (left, right) =>
+            DateTime.toEpochMillis(right.lastActivity) - DateTime.toEpochMillis(left.lastActivity),
+        ),
       });
+    }
     const [, , , id, part] = url.pathname.split("/");
     const record = id === undefined ? undefined : server.conversations.get(id);
     if (id === undefined || record === undefined)
