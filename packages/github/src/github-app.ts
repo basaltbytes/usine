@@ -290,8 +290,9 @@ export class GitHubApp extends Context.Service<
           });
         }
         const workflows = found.permissions.workflows === "write" ? "granted" : "withheld";
+        const actions = found.permissions.actions === "write" ? "granted" : "withheld";
         const checks = found.permissions.checks === "write" ? "granted" : "withheld";
-        yield* Effect.annotateCurrentSpan({ installationId: found.id, workflows, checks });
+        yield* Effect.annotateCurrentSpan({ installationId: found.id, workflows, checks, actions });
         if (workflows === "withheld") {
           yield* Effect.logInfo(
             "The GitHub App installation withholds workflows: write; tokens omit it, so GitHub refuses pushes that add, change, or delete workflow files",
@@ -310,6 +311,7 @@ export class GitHubApp extends Context.Service<
           appSlug: found.appSlug,
           workflows,
           checks,
+          actions,
         });
       });
 
@@ -330,6 +332,7 @@ export class GitHubApp extends Context.Service<
           operation,
           scope: scope._tag,
           permissions: scope._tag === "SingleRepository" ? scope.permissions : "installation",
+          actions: permissions.actions ?? "none",
           workflows: permissions.workflows !== undefined,
           checks: permissions.checks ?? "none",
         });
@@ -371,6 +374,7 @@ export class GitHubApp extends Context.Service<
           });
         }
         return InstallationToken.make({
+          actionsWrite: permissions.actions === "write",
           value: Redacted.make(response.token),
           expiresAt: DateTime.makeUnsafe(now + Math.min(lifetime, TOKEN_MAX_LIFETIME_MS)),
           scope,

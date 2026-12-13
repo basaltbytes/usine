@@ -295,6 +295,7 @@ const scenario = Effect.fn("test.ciScenario")(function* (
       Effect.flatMap(Option.match({ onNone: () => read, onSome: Effect.fail })),
     );
   const checks = Layer.succeed(GitHubChecks)({
+    rerunWorkflow: () => Effect.succeed(head),
     workflowRuns: () => workflowRuns.pipe(Ref.get, Effect.flatten),
     unfinishedChecks: () => readOr(unfinishedReadFailure, Ref.get(unfinishedChecks)),
     pendingDetails: (_repository, _head, historyDeadline) =>

@@ -1,3 +1,5 @@
+import type { WorkflowRerun } from "@usine/core/ci";
+import { workflowRerunner } from "./rerun.ts";
 import { GitHubItemNumber } from "./item.ts";
 import { CommitSha, RepositoryName, splitRepositoryName } from "@usine/core/repository";
 import {
@@ -296,6 +298,8 @@ const workflowJob = ({ id, name, status, conclusion }: CompletedJob) =>
 export class GitHubChecks extends Context.Service<
   GitHubChecks,
   {
+    /** Reruns the workflow and returns its original head. */
+    readonly rerunWorkflow: (request: WorkflowRerun) => Effect.Effect<CommitSha, GitHubError>;
     readonly snapshot: (
       repository: RepositoryName,
       item: GitHubItemNumber,
@@ -546,6 +550,7 @@ export class GitHubChecks extends Context.Service<
           ),
         );
       return {
+        rerunWorkflow: workflowRerunner(identity, http),
         workflowRuns: Effect.fn("GitHubChecks.workflowRuns")(function* (
           repository: RepositoryName,
           head: CommitSha,

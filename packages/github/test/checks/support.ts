@@ -16,6 +16,7 @@ import {
 
 export const repository = RepositoryName.make("basaltbytes/usine");
 const token = InstallationToken.make({
+  actionsWrite: true,
   value: Redacted.make("item-writer-token"),
   expiresAt: DateTime.makeUnsafe("2026-09-01T22:00:00Z"),
   scope: InstallationWide.make(),
@@ -46,7 +47,7 @@ export const identityLayer = appIdentityLayer.pipe(Layer.provide(appLayer));
 
 export const head = CommitSha.make("a".repeat(40));
 export const withClient = (
-  respond: (url: string) => Response,
+  respond: (url: string, method: string) => Response,
   identity: Layer.Layer<GitHubIdentity> = identityLayer,
 ) =>
   GitHubChecks.layer.pipe(
@@ -55,7 +56,7 @@ export const withClient = (
       Layer.succeed(
         HttpClient.HttpClient,
         HttpClient.make((request) =>
-          Effect.succeed(HttpClientResponse.fromWeb(request, respond(request.url))),
+          Effect.succeed(HttpClientResponse.fromWeb(request, respond(request.url, request.method))),
         ),
       ),
     ),

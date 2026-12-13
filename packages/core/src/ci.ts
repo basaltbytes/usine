@@ -15,6 +15,22 @@ import { LoopName } from "./loop.ts";
 import { RunId } from "./run/id.ts";
 import { CommitSha, RepositoryName } from "./repository.ts";
 
+/** GitHub's ID of a workflow run, shared by all attempts on the same head. */
+export const WorkflowRunId = Schema.Int.check(Schema.isGreaterThan(0)).pipe(
+  Schema.brand("WorkflowRunId"),
+);
+export type WorkflowRunId = typeof WorkflowRunId.Type;
+
+/** A request to repeat a GitHub Actions run on its original commit. */
+export class WorkflowRerun extends Schema.Class<
+  WorkflowRerun,
+  Brand.Brand<"@usine/core/ci/WorkflowRerun">
+>("WorkflowRerun")({
+  repository: RepositoryName,
+  workflowRunId: WorkflowRunId,
+  failedOnly: Schema.Boolean,
+}) {}
+
 const Labels = Schema.Array(Schema.NonEmptyString).check(Schema.isUnique());
 
 /** Labels to change on one item in the run's repository after CI passes. */

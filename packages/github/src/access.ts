@@ -27,13 +27,15 @@ export const REQUIRED_REPOSITORY_PERMISSIONS = {
 export type RequiredRepositoryPermission = keyof typeof REQUIRED_REPOSITORY_PERMISSIONS;
 
 /**
- * The repository permissions that the App requests: the required ones, `checks: write`, and
+ * The repository permissions that the App requests: the required ones, `actions: write`, `checks: write`, and
  * `workflows`, which an installation may withhold. Without `checks: write`, the shared token reads
  * check runs only, and usine posts no check run. Without `workflows`, tokens omit it, so GitHub
  * refuses agent pushes that add, change, or delete GitHub workflow files.
  */
 export const APP_REPOSITORY_PERMISSIONS = {
   ...REQUIRED_REPOSITORY_PERMISSIONS,
+  /** Only the orchestrator can rerun workflows. */
+  actions: "write",
   /** Allows the orchestrator to post the check runs of Loops that name one. */
   checks: "write",
   /** Allows agent-authored changes to GitHub workflow files. */
@@ -86,8 +88,8 @@ export const WORKER_TOKEN_PERMISSIONS = {
 /**
  * Returns the repository permissions to request for a token of `scope`: the shared token gets
  * `APP_REPOSITORY_PERMISSIONS`, and an attempt token gets its level's `WORKER_TOKEN_PERMISSIONS`.
- * Runs `grants` for the installation's optional grants only when that set includes `workflows` or
- * `checks: write`, so a `read` token never runs it. Omits `workflows`, and lowers `checks` to
+ * Runs `grants` for the installation's optional grants only when that set includes `workflows`, `actions`, or
+ * `checks: write`, so a `read` token never runs it. Omits `actions` and `workflows`, and lowers `checks` to
  * `read`, when the installation withholds them, because GitHub refuses a token request for a
  * permission that the installation doesn't grant.
  */
@@ -99,15 +101,20 @@ export const tokenPermissions = <E>(
     scope._tag === "InstallationWide"
       ? APP_REPOSITORY_PERMISSIONS
       : WORKER_TOKEN_PERMISSIONS[scope.permissions];
-  const { workflows, checks, ...others } = requested;
-  if (workflows === undefined && checks !== "write") return Effect.succeed(requested);
+  const { workflows, checks, actions, ...others } = requested;
+  if (actions === undefined && workflows === undefined && checks !== "write")
+    return Effect.succeed(requested);
   return Effect.map(grants, (grant): TokenPermissions => {
     const level = checks === "write" && grant.checks === "withheld" ? "read" : checks;
     const withChecks: TokenPermissions =
       level === undefined ? others : { ...others, checks: level };
+    const withActions =
+      actions !== undefined && grant.actions === "granted"
+        ? { ...withChecks, actions }
+        : withChecks;
     return workflows !== undefined && grant.workflows === "granted"
-      ? { ...withChecks, workflows }
-      : withChecks;
+      ? { ...withActions, workflows }
+      : withActions;
   });
 };
 
