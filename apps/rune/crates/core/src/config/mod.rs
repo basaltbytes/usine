@@ -1,6 +1,6 @@
 //! CLI options, desktop storage paths, atomic config persistence, and server discovery.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsStr;
 use std::fs::{self, File};
 use std::io::{self, Write};
@@ -11,6 +11,9 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use tracing::{debug, info, warn};
 use uuid::Uuid;
+
+use crate::shell_env::is_executable_file;
+use crate::version_gate::{CLIENT_VERSION, UpdateChannel, default_update_channel};
 
 mod connections;
 
@@ -48,7 +51,7 @@ pub enum ConfigError {
     InvalidArgument(String),
     #[error("unable to locate platform configuration or data directories")]
     PlatformDirsUnavailable,
-    #[error("unable to locate @usine/server entry script (checked {searched:?})")]
+    #[error("{}", format_server_entry_not_found(searched))]
     ServerEntryNotFound { searched: Vec<PathBuf> },
     #[error("configured server entry does not exist: {}", path.display())]
     ExplicitServerEntryMissing { path: PathBuf },
@@ -126,101 +129,61 @@ impl LaunchOptions {
 
         while let Some(raw) = iter.next() {
             let arg = raw.as_ref();
-            if !positional_only && arg == "--" {
-                positional_only = true;
-                continue;
-            }
-            if !positional_only && arg == "--smoke-test" {
-                opts.smoke_test = true;
-                continue;
-            }
-            if !positional_only && arg == "--allow-version-mismatch" {
-                opts.allow_version_mismatch = true;
-                continue;
-            }
-            if !positional_only && arg.starts_with("-psn_") {
-                debug!(
-                    arg,
-                    "Ignoring macOS LaunchServices process serial number argument"
-                );
-                continue;
-            }
-            if !positional_only && is_deep_link_arg(arg) {
-                debug!("Ignoring desktop deep-link URL argument during CLI option parsing");
-                continue;
-            }
-            if !positional_only && arg == "--port" {
-                let value = iter.next().ok_or_else(|| {
-                    ConfigError::InvalidArgument("--port requires a numeric port value".to_owned())
-                })?;
-                opts.preferred_port = parse_port(value.as_ref())?;
-                continue;
-            }
-            if !positional_only && let Some(value) = arg.strip_prefix("--port=") {
-                opts.preferred_port = parse_port(value)?;
-                continue;
-            }
-            if !positional_only && arg == "--origin" {
-                let value = iter.next().ok_or_else(|| {
-                    ConfigError::InvalidArgument(
-                        "--origin requires a server URL (e.g. https://usine.example.com)".to_owned(),
-                    )
-                })?;
-                let trimmed = value.as_ref().trim();
-                if trimmed.is_empty() {
-                    return Err(ConfigError::InvalidArgument(
-                        "--origin requires a non-empty server URL".to_owned(),
-                    ));
+            if !positional_only {
+                let (flag, inline) = match arg.split_once('=') {
+                    Some((k, v)) if k.starts_with("--") => (k, Some(v)),
+                    _ => (arg, None),
+                };
+                match flag {
+                    "--" if inline.is_none() => {
+                        positional_only = true;
+                        continue;
+                    }
+                    "--smoke-test" if inline.is_none() => {
+                        opts.smoke_test = true;
+                        continue;
+                    }
+                    "--allow-version-mismatch" if inline.is_none() => {
+                        opts.allow_version_mismatch = true;
+                        continue;
+                    }
+                    f if f.starts_with("-psn_") => {
+                        debug!(arg, "Ignoring macOS LaunchServices process serial number argument");
+                        continue;
+                    }
+                    f if is_deep_link_arg(f) => {
+                        debug!("Ignoring desktop deep-link URL argument during CLI option parsing");
+                        continue;
+                    }
+                    "--port" => {
+                        let val = flag_val(inline, &mut iter, "--port requires a numeric port value", None)?;
+                        opts.preferred_port = parse_port(&val)?;
+                        continue;
+                    }
+                    "--origin" => {
+                        let val = flag_val(inline, &mut iter, "--origin requires a server URL (e.g. https://usine.example.com)", None)?;
+                        let trimmed = val.trim();
+                        if trimmed.is_empty() {
+                            return Err(ConfigError::InvalidArgument("--origin requires a non-empty server URL".to_owned()));
+                        }
+                        opts.origin = Some(trimmed.trim_end_matches('/').to_owned());
+                        continue;
+                    }
+                    "--token-file" => {
+                        let val = flag_val(inline, &mut iter, "--token-file requires a file path", Some("--token-file requires a non-empty file path"))?;
+                        opts.token_file = Some(normalize_path(Path::new(&val), cwd));
+                        continue;
+                    }
+                    "--server-entry" => {
+                        let val = flag_val(inline, &mut iter, "--server-entry requires a file path", Some("--server-entry requires a non-empty file path"))?;
+                        opts.server_entry = Some(normalize_path(Path::new(&val), cwd));
+                        continue;
+                    }
+                    _ if arg.starts_with('-') => {
+                        return Err(ConfigError::InvalidArgument(format!("unrecognized option `{arg}`")));
+                    }
+                    _ => {}
                 }
-                opts.origin = Some(trimmed.trim_end_matches('/').to_owned());
-                continue;
-            }
-            if !positional_only && let Some(value) = arg.strip_prefix("--origin=") {
-                let trimmed = value.trim();
-                if trimmed.is_empty() {
-                    return Err(ConfigError::InvalidArgument(
-                        "--origin requires a non-empty server URL".to_owned(),
-                    ));
-                }
-                opts.origin = Some(trimmed.trim_end_matches('/').to_owned());
-                continue;
-            }
-            if !positional_only && arg == "--token-file" {
-                let value = iter.next().ok_or_else(|| {
-                    ConfigError::InvalidArgument("--token-file requires a file path".to_owned())
-                })?;
-                opts.token_file = Some(normalize_path(Path::new(value.as_ref()), cwd));
-                continue;
-            }
-            if !positional_only && let Some(value) = arg.strip_prefix("--token-file=") {
-                if value.is_empty() {
-                    return Err(ConfigError::InvalidArgument(
-                        "--token-file requires a non-empty file path".to_owned(),
-                    ));
-                }
-                opts.token_file = Some(normalize_path(Path::new(value), cwd));
-                continue;
-            }
-            if !positional_only && arg == "--server-entry" {
-                let value = iter.next().ok_or_else(|| {
-                    ConfigError::InvalidArgument("--server-entry requires a file path".to_owned())
-                })?;
-                opts.server_entry = Some(normalize_path(Path::new(value.as_ref()), cwd));
-                continue;
-            }
-            if !positional_only && let Some(value) = arg.strip_prefix("--server-entry=") {
-                if value.is_empty() {
-                    return Err(ConfigError::InvalidArgument(
-                        "--server-entry requires a non-empty file path".to_owned(),
-                    ));
-                }
-                opts.server_entry = Some(normalize_path(Path::new(value), cwd));
-                continue;
-            }
-            if !positional_only && arg.starts_with('-') {
-                return Err(ConfigError::InvalidArgument(format!(
-                    "unrecognized option `{arg}`"
-                )));
             }
             if opts.instance_dir.is_some() {
                 return Err(ConfigError::InvalidArgument(format!(
@@ -278,12 +241,30 @@ fn is_deep_link_arg(arg: &str) -> bool {
         .is_some_and(|prefix| prefix.eq_ignore_ascii_case(DEEP_LINK_SCHEME_PREFIX))
 }
 
+fn flag_val<I: Iterator<Item = S>, S: AsRef<str>>(
+    inline: Option<&str>,
+    iter: &mut I,
+    missing_msg: &str,
+    empty_inline_msg: Option<&str>,
+) -> Result<String, ConfigError> {
+    match inline {
+        Some(rest) if empty_inline_msg.is_some() && rest.is_empty() => Err(
+            ConfigError::InvalidArgument(empty_inline_msg.unwrap_or(missing_msg).to_owned()),
+        ),
+        Some(rest) => Ok(rest.to_owned()),
+        None => iter
+            .next()
+            .map(|v| v.as_ref().to_owned())
+            .ok_or_else(|| ConfigError::InvalidArgument(missing_msg.to_owned())),
+    }
+}
+
 fn parse_port(raw: &str) -> Result<u16, ConfigError> {
     raw.parse::<u16>()
         .map_err(|_| ConfigError::InvalidArgument(format!("invalid port `{raw}`")))
 }
 
-/// Platform directories for persisted config, environment cache, logs, and default instance.
+/// Platform directories for persisted config, environment cache, staged updates, logs, and default instance.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DesktopPaths {
     pub config_dir: PathBuf,
@@ -291,6 +272,7 @@ pub struct DesktopPaths {
     pub data_dir: PathBuf,
     pub config_file: PathBuf,
     pub env_cache_file: PathBuf,
+    pub updates_dir: PathBuf,
     pub log_dir: PathBuf,
     pub server_log_file: PathBuf,
     pub default_instance_dir: PathBuf,
@@ -329,6 +311,7 @@ impl DesktopPaths {
     ) -> Self {
         let config_file = config_dir.join("config.json");
         let env_cache_file = cache_dir.join("env-cache.json");
+        let updates_dir = cache_dir.join("updates");
         let log_dir = data_dir.join("logs");
         let server_log_file = log_dir.join("server.log");
         Self {
@@ -337,6 +320,7 @@ impl DesktopPaths {
             data_dir,
             config_file,
             env_cache_file,
+            updates_dir,
             log_dir,
             server_log_file,
             default_instance_dir,
@@ -357,6 +341,8 @@ pub struct PersistedConfig {
     pub connections: Vec<SavedConnection>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active_connection_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub update_channel: Option<UpdateChannel>,
 }
 
 impl PersistedConfig {
@@ -427,6 +413,10 @@ impl PersistedConfig {
                 break;
             }
         }
+    }
+    /// Returns the active update channel, falling back to the build's default channel.
+    pub fn resolved_update_channel(&self) -> UpdateChannel {
+        self.update_channel.unwrap_or_else(default_update_channel)
     }
 }
 
@@ -529,20 +519,14 @@ pub fn normalize_path(path: &Path, cwd: &Path) -> PathBuf {
 }
 
 fn expand_tilde(path: &Path) -> PathBuf {
-    let Some(raw) = path.to_str() else {
+    let (Some(raw), Some(home)) = (path.to_str(), dirs::home_dir()) else {
         return path.to_path_buf();
     };
-    if raw == "~"
-        && let Some(home) = dirs::home_dir()
-    {
+    if raw == "~" {
         return home;
     }
-    if let Some(rest) = raw.strip_prefix("~/")
-        && let Some(home) = dirs::home_dir()
-    {
-        return home.join(rest);
-    }
-    path.to_path_buf()
+    raw.strip_prefix("~/")
+        .map_or_else(|| path.to_path_buf(), |rest| home.join(rest))
 }
 
 fn lexical_normalize(path: &Path) -> PathBuf {
@@ -559,70 +543,214 @@ fn lexical_normalize(path: &Path) -> PathBuf {
     out
 }
 
-/// Locates the `@usine/server` entry point (`dist/main.js`).
+/// Discovered local `@usine/server` launch target.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ServerEntry {
+    /// JavaScript entry script (e.g. `dist/main.js`) to run via `node <script> up --port <port>`.
+    NodeScript(PathBuf),
+    /// Standalone `usine` CLI executable or wrapper script to spawn directly as `<bin> up --port <port>`.
+    Executable(PathBuf),
+}
+
+impl ServerEntry {
+    /// Returns the underlying path for this discovered server entry.
+    pub fn path(&self) -> &Path {
+        match self {
+            Self::NodeScript(path) | Self::Executable(path) => path.as_path(),
+        }
+    }
+
+    /// Consumes this entry and returns the underlying path.
+    pub fn into_path(self) -> PathBuf {
+        match self {
+            Self::NodeScript(path) | Self::Executable(path) => path,
+        }
+    }
+}
+
+/// Locates the packaged application resources directory relative to `exe_path`, if present.
 ///
-/// Checks explicit `--server-entry`, `USINE_SERVER_ENTRY`, ancestor `apps/server/dist/main.js`,
-/// and ancestor `node_modules/@usine/server/dist/main.js`.
-pub fn discover_server_entry(override_path: Option<&Path>) -> Result<PathBuf, ConfigError> {
-    let env_override = std::env::var_os(SERVER_ENTRY_ENV)
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from);
-    let mut roots = Vec::new();
-    if let Ok(exe) = std::env::current_exe()
-        && let Some(parent) = exe.parent()
+/// Checks macOS `.app` bundles (`Contents/MacOS/<exe>` -> `Contents/Resources`) before the
+/// cross-platform sibling layout (`<exe_dir>/resources`).
+pub fn bundled_resources_dir(exe_path: &Path) -> Option<PathBuf> {
+    bundled_resource_dir_candidates(exe_path)
+        .into_iter()
+        .find(|dir| dir.is_dir())
+}
+
+pub(crate) fn bundled_resource_dir_candidates(exe_path: &Path) -> Vec<PathBuf> {
+    let Some(exe_dir) = exe_path.parent() else {
+        return Vec::new();
+    };
+    let mut dirs = Vec::new();
+    if exe_dir.file_name() == Some(OsStr::new("MacOS"))
+        && let Some(contents_dir) = exe_dir.parent()
+        && contents_dir.file_name() == Some(OsStr::new("Contents"))
     {
+        dirs.push(contents_dir.join("Resources"));
+    }
+    dirs.push(exe_dir.join("resources"));
+    dirs
+}
+
+fn format_server_entry_not_found(searched: &[PathBuf]) -> String {
+    format!(
+        "Unable to locate a local @usine/server installation (v{ver}). \
+         Install the matching CLI with `npm install -g @usine/server@{ver}`, \
+         pass `--server-entry <path>`, or connect to a remote usine instance \
+         (remote instances do not require a local server). \
+         Checked {count} candidate locations.",
+        ver = CLIENT_VERSION,
+        count = searched.len(),
+    )
+}
+
+/// Locates `@usine/server` without searching `PATH`.
+pub fn discover_server_entry(override_path: Option<&Path>) -> Result<PathBuf, ConfigError> {
+    discover_server_entry_with_env(override_path, &HashMap::new()).map(ServerEntry::into_path)
+}
+
+/// Locates a local `@usine/server` target: `--server-entry`, `USINE_SERVER_ENTRY`, bundled
+/// resources, ancestor workspace/`node_modules`, then external `usine` CLI on `env["PATH"]`.
+pub fn discover_server_entry_with_env(
+    override_path: Option<&Path>,
+    env: &HashMap<String, String>,
+) -> Result<ServerEntry, ConfigError> {
+    let env_override = env
+        .get(SERVER_ENTRY_ENV)
+        .filter(|v| !v.trim().is_empty())
+        .map(PathBuf::from)
+        .or_else(|| {
+            std::env::var_os(SERVER_ENTRY_ENV)
+                .filter(|v| !v.is_empty())
+                .map(PathBuf::from)
+        });
+    let exe_path = std::env::current_exe()
+        .ok()
+        .map(|exe| fs::canonicalize(&exe).unwrap_or(exe));
+    let mut roots = Vec::new();
+    if let Some(parent) = exe_path.as_deref().and_then(Path::parent) {
         roots.push(parent.to_path_buf());
     }
     if let Ok(cwd) = std::env::current_dir() {
         roots.push(cwd);
     }
-    discover_server_entry_in(override_path, env_override.as_deref(), &roots)
+    discover_server_entry_in(
+        override_path,
+        env_override.as_deref(),
+        exe_path.as_deref(),
+        &roots,
+        env.get("PATH").map(String::as_str),
+    )
 }
 
 fn discover_server_entry_in(
     override_path: Option<&Path>,
     env_override: Option<&Path>,
+    exe_path: Option<&Path>,
     search_roots: &[PathBuf],
-) -> Result<PathBuf, ConfigError> {
-    if let Some(explicit) = override_path {
-        return verify_explicit_entry(explicit);
-    }
-    if let Some(env_path) = env_override {
-        return verify_explicit_entry(env_path);
+    path_var: Option<&str>,
+) -> Result<ServerEntry, ConfigError> {
+    if let Some(explicit) = override_path.or(env_override) {
+        if explicit.is_file() {
+            let resolved = fs::canonicalize(explicit).unwrap_or_else(|_| explicit.to_path_buf());
+            info!(entry = %resolved.display(), "Using explicit @usine/server entry script");
+            return Ok(ServerEntry::NodeScript(resolved));
+        }
+        return Err(ConfigError::ExplicitServerEntryMissing {
+            path: explicit.to_path_buf(),
+        });
     }
 
-    let relative_candidates = [
-        Path::new("apps/server/dist/main.js"),
-        Path::new("node_modules/@usine/server/dist/main.js"),
-    ];
     let mut searched = Vec::new();
+    let mut check_script = |candidate: PathBuf, source: &'static str| {
+        if candidate.is_file() {
+            let resolved = fs::canonicalize(&candidate).unwrap_or(candidate);
+            info!(entry = %resolved.display(), source, "Discovered @usine/server entry script");
+            return Some(ServerEntry::NodeScript(resolved));
+        }
+        searched.push(candidate);
+        None
+    };
 
-    for rel in relative_candidates {
-        for root in search_roots {
-            for ancestor in root.ancestors() {
-                let candidate = ancestor.join(rel);
-                if candidate.is_file() {
-                    let resolved = fs::canonicalize(&candidate).unwrap_or(candidate);
-                    info!(entry = %resolved.display(), "Discovered @usine/server entry script");
-                    return Ok(resolved);
+    if let Some(exe) = exe_path {
+        for dir in bundled_resource_dir_candidates(exe) {
+            for rel in [
+                "server/dist/main.js",
+                "server/node_modules/@usine/server/dist/main.js",
+            ] {
+                if let Some(found) = check_script(dir.join(rel), "bundled_resources") {
+                    return Ok(found);
                 }
-                searched.push(candidate);
             }
         }
     }
 
+    for rel in [
+        "apps/server/dist/main.js",
+        "node_modules/@usine/server/dist/main.js",
+    ] {
+        for root in search_roots {
+            for ancestor in root.ancestors() {
+                if let Some(found) = check_script(ancestor.join(rel), "workspace_ancestors") {
+                    return Ok(found);
+                }
+            }
+        }
+    }
+
+    if let Some(found) = discover_usine_cli_on_path(path_var, exe_path, &mut searched) {
+        return Ok(found);
+    }
+
+    warn!(
+        searched_count = searched.len(),
+        has_path = path_var.is_some_and(|p| !p.is_empty()),
+        "Unable to locate local @usine/server installation"
+    );
     Err(ConfigError::ServerEntryNotFound { searched })
 }
 
-fn verify_explicit_entry(path: &Path) -> Result<PathBuf, ConfigError> {
-    if path.is_file() {
-        let resolved = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-        info!(entry = %resolved.display(), "Using explicit @usine/server entry script");
-        return Ok(resolved);
+fn discover_usine_cli_on_path(
+    path_var: Option<&str>,
+    exe_path: Option<&Path>,
+    searched: &mut Vec<PathBuf>,
+) -> Option<ServerEntry> {
+    let path_str = path_var.filter(|p| !p.is_empty())?;
+    let canonical_exe =
+        exe_path.map(|exe| fs::canonicalize(exe).unwrap_or_else(|_| exe.to_path_buf()));
+    let cli_names: &[&str] = if cfg!(windows) {
+        &["usine.cmd", "usine.exe", "usine"]
+    } else {
+        &["usine"]
+    };
+
+    for dir in std::env::split_paths(path_str).filter(|d| !d.as_os_str().is_empty()) {
+        for name in cli_names {
+            let candidate = dir.join(name);
+            if !is_executable_file(&candidate) {
+                searched.push(candidate);
+                continue;
+            }
+            let resolved = fs::canonicalize(&candidate).unwrap_or_else(|_| candidate.clone());
+            if canonical_exe.as_deref() == Some(resolved.as_path()) {
+                debug!(candidate = %candidate.display(), "Skipping PATH entry pointing to current desktop binary");
+                continue;
+            }
+            let is_js = resolved.extension().and_then(OsStr::to_str).is_some_and(|e| {
+                e.eq_ignore_ascii_case("js")
+                    || e.eq_ignore_ascii_case("mjs")
+                    || e.eq_ignore_ascii_case("cjs")
+            });
+            if is_js {
+                info!(candidate = %candidate.display(), entry = %resolved.display(), source = "path_cli_script", "Discovered @usine/server script via usine CLI on PATH");
+                return Some(ServerEntry::NodeScript(resolved));
+            }
+            info!(executable = %candidate.display(), source = "path_cli_executable", "Discovered external usine CLI executable on PATH");
+            return Some(ServerEntry::Executable(candidate));
+        }
     }
-    Err(ConfigError::ExplicitServerEntryMissing {
-        path: path.to_path_buf(),
-    })
+    None
 }
 
 /// Allocates a free IPv4 loopback port, preferring `preferred` before falling back to an
