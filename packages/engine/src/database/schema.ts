@@ -304,6 +304,19 @@ export const runs = snakeCase.table(
   ],
 );
 
+export const ciRerunWatches = snakeCase.table(
+  "usine_ci_rerun_watches",
+  {
+    runId: text()
+      .$type<RunId>()
+      .primaryKey()
+      .references(() => runs.runId),
+    attemptId: text().$type<AttemptId>().notNull(),
+    deadline: integer().notNull(),
+  },
+  (table) => [index("usine_ci_rerun_watches_deadline").on(table.deadline)],
+);
+
 export const steps = snakeCase.table(
   "usine_steps",
   {

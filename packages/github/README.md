@@ -174,7 +174,7 @@ GitHub response records and errors use nominal Schema brands. Use their schema c
 
 Run `pnpm --filter @usine/github check` after building dependencies to check TypeScript and Effect diagnostics with the patched compiler.
 
-`GitHubChecks.rerunWorkflow` checks the repository and pull request or default branch before it asks GitHub to repeat a completed workflow. It returns the head SHA on acceptance. GitHub's `run_attempt` limits each run to the original attempt plus two reruns. Only the shared App token requests the optional `actions: write` permission. Without the grant, reruns fail with `AppPermissionError`.
+`GitHubChecks.prepareRerun` reads the run, identifies pull request and default branch runs, and returns the facts and an effect that submits the rerun. The monitor submits it only when `rerunEligibility` accepts the run. GitHub's `run_attempt` limits each run to the original attempt plus two reruns. Only the shared App token requests the optional `actions: write` permission. Without the grant, reruns fail with `AppPermissionError`.
 
 ## CI failure evidence
 

@@ -7,7 +7,15 @@ import { DatabaseSync } from "node:sqlite";
 // @effect-diagnostics-next-line nodeBuiltinImport:off
 import { join } from "node:path";
 import { assert, it } from "@effect/vitest";
-import { CiFailed, CiPassed, CiSuperseded, CiTimedOut } from "@usine/core/ci";
+import {
+  CiFailed,
+  CiIncomplete,
+  CiPassed,
+  CiSuperseded,
+  CiTimedOut,
+  WorkflowRerun,
+  WorkflowRunId,
+} from "@usine/core/ci";
 import { WorkerName } from "@usine/core/worker";
 import { BlockedFailure } from "@usine/core/attempt/failure";
 import { PullRequestNumber } from "@usine/core/item";
@@ -102,8 +110,9 @@ it.live(
           const waits = yield* second.awaitingCi;
           assert.strictEqual(waits.length, 1);
           const restored = waits[0];
-          assert(restored?.run.state._tag === "AwaitingCi");
-          assert.deepStrictEqual(restored.run.state.handoff.onGreen, ciOnGreen);
+          assert(restored?._tag === "AwaitingCi");
+          assert(restored.snapshot.run.state._tag === "AwaitingCi");
+          assert.deepStrictEqual(restored.snapshot.run.state.handoff.onGreen, ciOnGreen);
           assert.strictEqual(
             (yield* second.inspect(accepted.runId)).ciPolicy.pipe(
               Option.map(({ fixLoop }) => fixLoop),
@@ -123,6 +132,60 @@ it.live(
         }),
       ),
     ),
+);
+
+it.live("a rerun watch survives restart without reopening the failure and ends on retry", () =>
+  withInstance((directory) =>
+    Effect.gen(function* () {
+      const worker = yield* slottedExecutor([Effect.succeed(pushed), Effect.never]);
+      const runtime = engineLayer(directory, worker.executor);
+      const failed = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const engine = yield* RunEngine;
+          const accepted = yield* engine.submit(required());
+          assert(accepted._tag === "Claimed");
+          const { runId } = accepted;
+          const waiting = yield* waitFor(
+            engine,
+            runId,
+            ({ run }) => run.state._tag === "AwaitingCi",
+          );
+          const workflowRunId = WorkflowRunId.make(42);
+          yield* engine.settleCi(
+            runId,
+            head,
+            CiIncomplete.make({
+              message: "CI incomplete",
+              workflowRunIds: [workflowRunId],
+            }),
+          );
+          const before = yield* engine.inspect(runId);
+          yield* engine.watchCiRerun(
+            WorkflowRerun.make({
+              repository: waiting.repository,
+              workflowRunId,
+              failedOnly: false,
+            }),
+            head,
+          );
+          return before;
+        }).pipe(Effect.provide(runtime)),
+      );
+      yield* Effect.gen(function* () {
+        const engine = yield* RunEngine;
+        const [watch] = yield* engine.awaitingCi;
+        assert(watch?._tag === "RerunWatch");
+        assert.strictEqual(watch.runId, failed.run.id);
+        assert.strictEqual(watch.attemptId, failed.attempts.at(-1)?.id);
+        const restored = yield* engine.inspect(watch.runId);
+        assert.deepStrictEqual(restored.run.state, failed.run.state);
+        assert.deepStrictEqual(restored.closedAt, failed.closedAt);
+        yield* engine.retry(watch.runId);
+        assert.strictEqual((yield* engine.awaitingCi).length, 0);
+        yield* engine.cancel(watch.runId);
+      }).pipe(Effect.provide(runtime));
+    }),
+  ),
 );
 
 it.live.each([

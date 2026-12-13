@@ -111,8 +111,6 @@ export class Failed extends Schema.TaggedClass<Failed, Brand.Brand<"@usine/core/
 )("Failed", {
   /** Runs that GitHub Actions did not finish in full. Older failures only recorded a message. */
   incompleteWorkflowRunIds: WorkflowRunId.pipe(Schema.Array, Schema.optionalKey),
-  /** Epoch milliseconds through which the monitor watches an accepted workflow rerun. */
-  ciRerunUntil: Schema.optionalKey(Schema.Int),
   /**
    * The recorded CI wait that ended because CI on its head didn't finish, so that the operator
    * can apply its completion labels after CI on that head passes; `None` for other failures.

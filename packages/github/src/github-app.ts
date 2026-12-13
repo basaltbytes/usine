@@ -299,6 +299,12 @@ export class GitHubApp extends Context.Service<
             { installationId: found.id },
           );
         }
+        if (actions === "withheld") {
+          yield* Effect.logInfo(
+            "The GitHub App installation withholds actions: write. Tokens omit it, so usine cannot rerun workflows.",
+            { installationId: found.id },
+          );
+        }
         if (checks === "withheld") {
           yield* Effect.logInfo(
             "The GitHub App installation withholds checks: write; usine posts no check run for the loops that name one",

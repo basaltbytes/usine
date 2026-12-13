@@ -230,6 +230,7 @@ export const operatorActions = Effect.gen(function* () {
                 : StartedByRetry.make({ operator: requestedBy }),
             ),
           );
+          yield* tx.stopCiRerunWatch(runId);
           yield* tx.updateState(runId, decision.state);
           return "Reopened" satisfies RetryOutcome;
         }

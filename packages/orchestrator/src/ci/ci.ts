@@ -1,6 +1,15 @@
-import { BoundEffect, GITHUB_LABELS } from "@usine/core/effect";
-import { PullRequestNumber, rawItemRef } from "@usine/core/item";
-import { distinctEffects } from "@usine/core/ci";
+import { rawItemRef } from "@usine/core/item";
+import {
+  CiNotPassedError,
+  checksUrl,
+  greenEffects,
+  missingLabelsMessage,
+  noWorkflowRuns,
+  refusal,
+  workflowRunsOrRollup,
+} from "./green.ts";
+import { rerunOperations } from "./rerun.ts";
+export { CiNotPassedError } from "./green.ts";
 import { CodeHost } from "@usine/executor";
 import { workContext } from "../credentials.ts";
 import { ConfigParser } from "@usine/config/parser";
@@ -14,6 +23,7 @@ import {
   CiIncomplete,
   WorkflowRunId,
   type WorkflowRerun,
+  type WorkflowRerunRefusedError,
   CiPassed,
   CiPassedWithoutLabels,
   CiPullRequestClosed,
@@ -36,7 +46,6 @@ import {
   ciFixDedupKey,
   type EnginePersistenceError,
   RunEngine,
-  RunOperationRejectedError,
   type RunEngineError,
   Submission,
 } from "@usine/engine/engine";
@@ -47,11 +56,9 @@ import { ExpressionEngine } from "@usine/expression/expression-engine";
 import {
   type CheckFailureEvidence,
   GitHubChecks,
-  HeadWorkflowRunState,
   type UnfinishedCheck,
 } from "@usine/github/checks";
 import { EffectRunner } from "@usine/engine/effects";
-import { GitHubApiError } from "@usine/github/github-app";
 import {
   ItemContentHash,
   ItemProjection,
@@ -64,17 +71,7 @@ import {
   type PayloadSnapshot,
 } from "@usine/github/polling";
 import { type GitHubError, GitHubIdentity, isRefusal } from "@usine/github/identity";
-import {
-  type Brand,
-  Context,
-  DateTime,
-  Effect,
-  Layer,
-  Match,
-  Option,
-  Result,
-  Schema,
-} from "effect";
+import { Context, DateTime, Effect, Layer, Option, Result } from "effect";
 import {
   boardRepository,
   readBoardLanes,
@@ -105,85 +102,11 @@ import {
   workflowRunDetails,
 } from "./workflow-runs.ts";
 
-const pullRequestUrl = (repository: RepositoryName, pullRequest: number) =>
-  `https://github.com/${repository}/pull/${pullRequest}`;
-
-const checksUrl = (repository: RepositoryName, pullRequest: number) =>
-  `${pullRequestUrl(repository, pullRequest)}/checks`;
-
-/**
- * Returns the operator-facing explanation of why the label changes of the CI wait `handoff` lack
- * those of a Loop, or `None` when they include them.
- */
-const missingLabelsMessage = (wait: RunSnapshot, handoff: CiHandoff): Option.Option<string> => {
-  const { head, pullRequest } = handoff;
-  return Option.map(missingLoopLabels(handoff, wait.run.loop), ({ loop, reason }) => {
-    const chain = loop === wait.run.loop ? "" : `, whose run this run's CI fix continues,`;
-    const why = Match.value(reason).pipe(
-      Match.when(
-        "unconfigured",
-        () =>
-          `loop ${loop}${chain} wasn't configured when its attempt ended, so the wait has none of its labels.on_green changes`,
-      ),
-      Match.when(
-        "unbound",
-        () =>
-          `usine couldn't prepare every CI effect for loop ${loop}${chain} when its attempt ended`,
-      ),
-      Match.when(
-        "unrecorded",
-        () =>
-          `an earlier version of usine recorded the CI wait of loop ${loop}${chain} and read its ci.on_green only when CI passed, and ci.on_green was removed`,
-      ),
-      Match.exhaustive,
-    );
-    if (reason === "unbound")
-      return `CI passed on head ${head}, but ${why}. Check the attempt's effect history, apply the missing changes by hand, then mark the failure resolved.`;
-    return `CI passed on head ${head}, and usine applied the ${handoff.onGreen.length} label changes that the CI wait recorded, but ${why}. Apply loop ${loop}'s labels to pull request #${pullRequest} or its issue by hand, then mark the failure resolved. Pull request: ${pullRequestUrl(wait.repository, pullRequest)}`;
-  });
-};
-
-/** Legacy waits store the item number without its repository or item reference. */
-const greenEffects = (repository: RepositoryName, handoff: CiHandoff) =>
-  distinctEffects(
-    handoff.onGreen.map((bound) => {
-      if (bound.effect !== GITHUB_LABELS || Option.isSome(bound.target)) return bound;
-      const decoded = Schema.decodeUnknownOption(Schema.JsonObject)(bound.args);
-      if (Option.isNone(decoded)) return bound;
-      const args = decoded.value;
-      if (!Schema.is(PullRequestNumber)(args.item)) return bound;
-      const stream = args.item === handoff.pullRequest ? pullRequestStreamName : issueStreamName;
-      return BoundEffect.make({
-        effect: bound.effect,
-        args: { repository, ...args },
-        target: Option.some(
-          rawItemRef(gitHubItemKey(repository, args.item), gitHubPluginName, stream),
-        ),
-      });
-    }),
-  );
-
 const afterGreen = (head: CommitSha) =>
   `After CI on head ${head} passes, apply the completion labels from Needs attention.`;
 
-/**
- * CI on the recorded head of a failed CI wait hasn't passed, or its pull request closed without a
- * merge, so its completion labels stay unapplied.
- */
-export class CiNotPassedError extends Schema.TaggedError<
-  CiNotPassedError,
-  Brand.Brand<"@usine/orchestrator/ci/ci/CiNotPassedError">
->("@usine/orchestrator/CiNotPassedError")("CiNotPassedError", {
-  runId: RunId,
-  head: CommitSha,
-  /** An operator-facing explanation of what CI on the head still lacks. */
-  message: Schema.NonEmptyString,
-}) {}
-
 const PENDING_DIAGNOSTICS_LIMIT = "10 seconds";
 const PENDING_HISTORY_LIMIT = { seconds: 7 };
-
-const noWorkflowRuns = HeadWorkflowRunState.make({ failed: [], running: [] });
 
 /** A fetched pull request snapshot, its projection, and the cycle generation read before it. */
 interface ObservedItem {
@@ -235,7 +158,7 @@ export class CiMonitor extends Context.Service<
     /** Reruns the workflow on GitHub and watches matching incomplete waits again. */
     readonly rerunWorkflow: (
       request: WorkflowRerun,
-    ) => Effect.Effect<void, GitHubError | RunEngineError>;
+    ) => Effect.Effect<void, GitHubError | RunEngineError | WorkflowRerunRefusedError>;
     readonly reconcile: (
       instance: LoadedInstance,
       repository: Option.Option<RepositoryName>,
@@ -280,27 +203,6 @@ export class CiMonitor extends Context.Service<
       const identity = yield* GitHubIdentity;
       const control = yield* LoopControl;
       const repositoryLabels = yield* RepositoryLabelProjectionReader;
-
-      // A refused workflow-run read, such as a private repository without Actions access, leaves the
-      // decision to the check rollup.
-      const workflowRunsOrRollup = (
-        repository: RepositoryName,
-        head: CommitSha,
-        fields: { readonly runId: RunId },
-      ) =>
-        checks.workflowRuns(repository, head).pipe(
-          Effect.catchIf(
-            (error) => error._tag !== "GitHubRateLimitError",
-            (error) =>
-              Effect.logWarning(
-                "Workflow runs on the head are unreadable; the check rollup decides alone",
-                { ...fields, head, errorTag: error._tag },
-              ).pipe(Effect.as(noWorkflowRuns)),
-          ),
-        );
-
-      const refusal = ({ message }: { readonly message: string }) =>
-        GitHubApiError.make({ operation: "update-item-labels", status: Option.none(), message });
 
       const observationServices = (yield* Effect.context<
         CycleBudgets | GitHubPolling | ItemProjectionWriter
@@ -528,7 +430,7 @@ export class CiMonitor extends Context.Service<
             }
           }
         });
-        const readWorkflowRuns = workflowRunsOrRollup(wait.repository, head, { runId });
+        const readWorkflowRuns = workflowRunsOrRollup(checks, wait.repository, head, { runId });
         if (observed.state === "pending") {
           if (timedOut) {
             // A stalled Actions run can stay queued with no jobs, so no pending check names it.
@@ -823,115 +725,6 @@ export class CiMonitor extends Context.Service<
         );
       });
 
-      const applyLabelsAfterGreen = Effect.fn("CiMonitor.applyLabelsAfterGreen")(function* (
-        runId: RunId,
-        attemptId: AttemptId,
-        operator: Option.Option<OperatorActor>,
-        automatic: boolean = false,
-      ) {
-        yield* Effect.annotateCurrentSpan({ runId, attemptId });
-        const failed = yield* engine.inspect(runId);
-        const { state } = failed.run;
-        if (
-          state._tag !== "Failed" ||
-          Option.isNone(state.unfinishedCi) ||
-          failed.attempts.at(-1)?.id !== attemptId ||
-          Option.contains(failed.resolvedFailureAttemptId, attemptId)
-        ) {
-          yield* Effect.logInfo("CI labels not applied; the Run or its failure changed", {
-            runId,
-            attemptId,
-            state: state._tag,
-            latestAttemptId: failed.attempts.at(-1)?.id,
-          });
-          return yield* RunOperationRejectedError.make({
-            runId,
-            operation: "applyCiLabels",
-            state: state._tag,
-          });
-        }
-        const handoff = state.unfinishedCi.value;
-        const { head, pullRequest } = handoff;
-        yield* Effect.annotateCurrentSpan({ repository: failed.repository, pullRequest, head });
-        const notPassed = (reason: string) =>
-          Effect.gen(function* () {
-            const message = `${reason} usine applied no completion labels. Check ${checksUrl(failed.repository, pullRequest)}`;
-            yield* Effect.logInfo("CI labels not applied; CI on the recorded head hasn't passed", {
-              runId,
-              head,
-              message,
-            });
-            return yield* CiNotPassedError.make({ runId, head, message });
-          });
-        const observed = yield* checks.snapshot(failed.repository, pullRequest);
-        if (observed.head !== head)
-          return yield* notPassed(
-            `Pull request #${pullRequest} moved from head ${head} to ${observed.head}, so CI on the recorded head can't pass anymore.`,
-          );
-        // The CI wait cancels a Run whose pull request closed without a merge, with no labels.
-        if (observed.pullRequestState === "closed")
-          return yield* notPassed(
-            `Pull request #${pullRequest} was closed without a merge, so its completion labels no longer apply. Mark the failure resolved instead.`,
-          );
-        if (observed.state !== "success")
-          return yield* notPassed(
-            observed.state === "conflict"
-              ? `Pull request #${pullRequest} conflicts with its base branch, so no checks run on head ${head}.`
-              : `CI on head ${head} is ${observed.state === "pending" ? "still pending" : "red"}.`,
-          );
-        // An old green rollup can outlive a workflow failure. A rerun needs a fresh Actions read.
-        const runs = automatic
-          ? yield* checks.workflowRuns(failed.repository, head)
-          : yield* workflowRunsOrRollup(failed.repository, head, { runId });
-        const { incomplete, running } = unfinishedRuns(runs);
-        if (incomplete.length > 0 || running.length > 0)
-          return yield* notPassed(
-            `CI on head ${head} reads green, but these workflow runs on it didn't finish in full: ${workflowRunDetails([...incomplete, ...running])}.`,
-          );
-        if (automatic && runs.failed.length > 0)
-          return yield* notPassed("GitHub Actions still reports failed or canceled workflows.");
-        const mutations = greenEffects(failed.repository, handoff);
-        yield* effects
-          .green(failed, mutations, automatic ? "ci" : "operator", pullRequest)
-          .pipe(Effect.mapError(refusal));
-        const missing = missingLabelsMessage(failed, handoff);
-        if (Option.isSome(missing))
-          yield* Effect.logWarning(
-            "The applied CI labels lack those of the Run's Loop; the operator applies them",
-            { runId, attemptId, head, pullRequest, detail: missing.value },
-          );
-        yield* engine.resolveFailure(runId, attemptId, operator);
-        yield* Effect.logInfo(
-          "CI on the recorded head passed after its wait ended; completion labels applied and the failure resolved",
-          { runId, attemptId, head, pullRequest, applied: mutations.length },
-        );
-      });
-
-      const reconcileWait = Effect.fn("CiMonitor.reconcileWait")(function* (
-        instance: LoadedInstance,
-        wait: RunSnapshot,
-      ) {
-        if (wait.run.state._tag !== "Failed") return yield* reconcileOne(instance, wait);
-        const attempt = wait.attempts.at(-1);
-        const runId = wait.run.id;
-        yield* Effect.annotateCurrentSpan({ runId, repository: wait.repository });
-        if (
-          attempt === undefined ||
-          !instance.config.projects.some((project) => project.includes(wait.repository))
-        ) {
-          yield* Effect.logInfo("Skipped workflow rerun with no current attempt or project", {
-            runId,
-          });
-          return;
-        }
-        yield* applyLabelsAfterGreen(runId, attempt.id, Option.none(), true).pipe(
-          Effect.catchTags({
-            CiNotPassedError: () => Effect.void,
-            RunOperationRejectedError: () => Effect.void,
-          }),
-        );
-      });
-
       // A cycle reset returns blocked CI fixes to the queue; admitting them here spares them the
       // wait for the periodic reconcile. Polling acknowledges a reset only once it is seen, so the
       // fixes are admitted before the reset's item is read again. A reset is marked seen even when
@@ -966,12 +759,9 @@ export class CiMonitor extends Context.Service<
         Effect.withSpan("CiMonitor.admitReplayedCiFixes"),
       );
 
+      const { rerunWorkflow, applyLabelsAfterGreen, reconcileRerun } = yield* rerunOperations;
       return {
-        rerunWorkflow: Effect.fn("CiMonitor.rerunWorkflow")(function* (request: WorkflowRerun) {
-          yield* Effect.annotateCurrentSpan({ ...request });
-          const head = yield* checks.rerunWorkflow(request);
-          yield* engine.watchCiRerun(request, head);
-        }),
+        rerunWorkflow,
         applyLabelsAfterGreen,
         reconcile: Effect.fn("CiMonitor.reconcile")(
           function* (instance: LoadedInstance, repository: Option.Option<RepositoryName>) {
@@ -992,7 +782,11 @@ export class CiMonitor extends Context.Service<
               remaining.set(key, (remaining.get(key) ?? 0) + 1);
             }
             for (const wait of waits) {
-              const result = yield* reconcileWait(instance, wait).pipe(Effect.result);
+              const result = yield* Effect.result(
+                wait._tag === "RerunWatch"
+                  ? reconcileRerun(instance, wait)
+                  : reconcileOne(instance, wait.snapshot),
+              );
               const key = canonicalRepositoryName(wait.repository);
               const pending = (remaining.get(key) ?? 0) - 1;
               remaining.set(key, pending);
@@ -1000,7 +794,7 @@ export class CiMonitor extends Context.Service<
               if (Result.isSuccess(result)) continue;
               const error: RepositoryPollError = result.failure;
               yield* Effect.logError("CI observation failed; this wait will be retried", {
-                runId: wait.run.id,
+                runId: wait.runId,
                 repository: wait.repository,
                 ...repositoryFailureLogFields(error),
               });

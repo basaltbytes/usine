@@ -1,4 +1,4 @@
-import { type WorkflowRerun } from "@usine/core/ci";
+import type { WorkflowRerun, WorkflowRerunRefusedError } from "@usine/core/ci";
 import type { EffectRefusedError } from "@usine/core/effect";
 import { EffectRunner, type EffectNotRetryable } from "@usine/engine/effects";
 import { CodeHost } from "@usine/executor";
@@ -192,6 +192,7 @@ export type OperatorError =
   | MergeError
   | EffectNotRetryable
   | EffectRefusedError
+  | WorkflowRerunRefusedError
   | CiNotPassedError
   | WorkerPreflightRejectedError
   | LoopNotFoundError

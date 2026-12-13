@@ -3,6 +3,7 @@ import { InstanceScope } from "@usine/core/access";
 import { BillingPools } from "@usine/core/agent/pool";
 import { ChangeBus } from "@usine/core/changes";
 import { changeTransaction } from "./changes.ts";
+import type { CiObservation } from "../engine/ci.ts";
 import type { CiResolution, WorkflowRerun } from "@usine/core/ci";
 import type { CommitSha } from "@usine/core/repository";
 import { ciQueries } from "./ci.ts";
@@ -267,7 +268,7 @@ const makeRunStore = Effect.gen(function* () {
 export class RunStore extends Context.Service<
   RunStore,
   {
-    readonly awaitingCi: Effect.Effect<ReadonlyArray<RunSnapshot>, EnginePersistenceError>;
+    readonly awaitingCi: Effect.Effect<ReadonlyArray<CiObservation>, EnginePersistenceError>;
     /** Watches unresolved incomplete CI waits for this workflow and commit again. */
     readonly watchCiRerun: (
       request: WorkflowRerun,

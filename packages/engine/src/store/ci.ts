@@ -15,6 +15,7 @@ import { DateTime, Effect, Match, Option } from "effect";
 import type { RunDatabase } from "../database/database.ts";
 import { persistence } from "./codec.ts";
 import { queriesFor, runTransaction } from "./queries/queries.ts";
+import { rerunQueries } from "./queries/reruns.ts";
 import { runQueries } from "./queries/runs.ts";
 
 /** Durable CI waits share the run transaction and keep the attempt's session end time. */
@@ -23,7 +24,8 @@ export const ciQueries = (
   bus: typeof ChangeBus.Service,
   codec: TranscriptCodec["Service"],
 ) => {
-  const { awaitingCiRuns, watchCiRerun } = runQueries(database);
+  const { awaitingCiRuns } = runQueries(database);
+  const { watchCiRerun, rerunWatches } = rerunQueries(database);
   return {
     watchCiRerun: Effect.fn("RunStore.watchCiRerun")(watchCiRerun, persistence("watch CI rerun")),
     awaitingCi: Effect.gen(function* () {
@@ -31,9 +33,16 @@ export const ciQueries = (
       const waits = yield* Effect.forEach(rows, ({ runId }) =>
         database.transaction((transaction) => queriesFor(transaction, codec).snapshot(runId)),
       );
-      return waits.filter(
-        (wait) => !Option.contains(wait.resolvedFailureAttemptId, wait.attempts.at(-1)?.id),
-      );
+      const watches = yield* rerunWatches();
+      return [
+        ...waits.map((snapshot) => ({
+          _tag: "AwaitingCi" as const,
+          repository: snapshot.repository,
+          runId: snapshot.run.id,
+          snapshot,
+        })),
+        ...watches.map((watch) => ({ _tag: "RerunWatch" as const, ...watch })),
+      ];
     }).pipe(
       persistence("read CI waits"),
       Effect.catchTags({

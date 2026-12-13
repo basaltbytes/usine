@@ -87,6 +87,7 @@ import {
 import { rawItemRef, ItemKey } from "@usine/core/item";
 import { GitHubItemNumber } from "@usine/github/item";
 import { LoopName } from "@usine/core/loop";
+import { WorkflowRerun, WorkflowRunId, WorkflowRerunRefusedError } from "@usine/core/ci";
 import { CommitSha, RepositoryName } from "@usine/core/repository";
 import { OperatorLogin } from "@usine/core/operator";
 import { EventId } from "@usine/core/event";
@@ -1625,6 +1626,14 @@ describe("operator HTTP API", () => {
                     state: "Failed",
                   }),
                 ),
+          rerunWorkflow: ({ workflowRunId }) =>
+            Effect.fail(
+              WorkflowRerunRefusedError.make({
+                workflowRunId,
+                head: CommitSha.make("a".repeat(40)),
+                reason: "limit",
+              }),
+            ),
           applyCiLabels: (id, attemptId) =>
             attemptId === "attempt/1"
               ? record(`ci-labels:${id}:${attemptId}`)
@@ -1810,6 +1819,18 @@ describe("operator HTTP API", () => {
             isApiError(staleResolution, "run.operation_rejected"),
             staleResolution.message,
           );
+          const refused = yield* Effect.flip(
+            client.rerunWorkflow({
+              payload: WorkflowRerun.make({
+                repository: repositoryName,
+                workflowRunId: WorkflowRunId.make(42),
+                failedOnly: false,
+              }),
+            }),
+          );
+          assert(isApiError(refused, "workflow.rerun_refused"), refused.message);
+          assert.strictEqual(refused.data.reason, "limit");
+          assert.include(refused.message, "two reruns");
           const labelled = yield* client.applyCiLabels({
             params: { runId },
             payload: { attemptId: AttemptId.make("attempt/1") },

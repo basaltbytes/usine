@@ -180,7 +180,7 @@ The `issues` array lists issues the agent opened and reported. Each entry includ
 { "repository": "acme/api", "workflowRunId": 43098104121, "failedOnly": false }
 ```
 
-Set `failedOnly` to `true` for failed jobs and their dependents. The workflow run must belong to a pull request or the default branch. The operation refuses a third rerun of the same run and commit. A GitHub App without `actions: write` receives `code_host.permission_missing`. A successful response means GitHub accepted the rerun. See [CI wait behavior](/guides/review-fix-loops/#ci-wait-behavior) for automatic completion labels.
+Set `failedOnly` to `true` for failed jobs and their dependents. The workflow run must have finished and belong to a pull request or the default branch. The endpoint returns HTTP 409 with `workflow.rerun_refused` if the run fails these checks, differs from the requested run or repository, or already has two reruns on the same commit. A GitHub App without `actions: write` receives `code_host.permission_missing`. A successful response means GitHub accepted the rerun. See [CI wait behavior](/guides/review-fix-loops/#ci-wait-behavior) for automatic completion labels.
 
 ## Pull request changes
 

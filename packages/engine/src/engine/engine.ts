@@ -1,6 +1,7 @@
 import type { TranscriptCodec } from "../store/transcript/codec.ts";
 import { StepOutputStore } from "../step-outputs/store.ts";
 import type { BillingPools } from "@usine/core/agent/pool";
+import type { CiObservation } from "./ci.ts";
 import type { CiResolution, WorkflowRerun } from "@usine/core/ci";
 import type { CommitSha } from "@usine/core/repository";
 import type { ReleaseVersion } from "@usine/core/upgrade";
@@ -430,7 +431,7 @@ export class RunEngine extends Context.Service<
   RunEngine,
   {
     /** Returns persisted CI waits without reserving workers. */
-    readonly awaitingCi: Effect.Effect<ReadonlyArray<RunSnapshot>, EnginePersistenceError>;
+    readonly awaitingCi: Effect.Effect<ReadonlyArray<CiObservation>, EnginePersistenceError>;
     /** Watches unresolved incomplete CI waits for this workflow and commit again. */
     readonly watchCiRerun: (
       request: WorkflowRerun,
@@ -634,6 +635,7 @@ export const layerWithDatabase = <DatabaseError, DatabaseRequirements>(
   );
 };
 
+export type { CiObservation } from "./ci.ts";
 export { Submission, ciFixDedupKey } from "./submission.ts";
 export {
   type RevokeScope,
