@@ -2,6 +2,7 @@ import { Migrator, SqlClient } from "effect/sql";
 import { getTableName } from "drizzle-orm";
 import { Array as Arr, DateTime, Effect, Layer, Option, Schema } from "effect";
 
+import { UsineConfig } from "../../factory.ts";
 import { LoadedInstance } from "../../instance/instance.ts";
 import { ConfigParser } from "../../parser.ts";
 import { ConfigFileError, InstancePath } from "../../file.ts";
@@ -476,4 +477,23 @@ export const storedPluginEntities = Effect.gen(function* () {
     ConfigurationStoreError.make({ operation: "read stored plugin entries", cause }),
   ),
   Effect.withSpan("ConfigurationStore.storedPluginEntities"),
+);
+
+const readChannelOperation = "read stored upgrade channel";
+
+/** Reads the upgrade channel without initializing or migrating the configuration store. */
+export const storedUpgradeChannel = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql`SELECT value FROM ${sql(entityTable)} WHERE key = 'settings:instance'`;
+  const row = yield* Schema.decodeUnknownEffect(Row)(rows[0]);
+  const entity = yield* Schema.decodeEffect(EntityJson)(row.value);
+  const { settings } = yield* Schema.decodeUnknownEffect(
+    Schema.Struct({ settings: UsineConfig.fields.settings }),
+  )(entity.value);
+  return settings.upgradeChannel;
+}).pipe(
+  Effect.mapError((cause) =>
+    ConfigurationStoreError.make({ operation: readChannelOperation, cause }),
+  ),
+  Effect.withSpan(readChannelOperation),
 );
