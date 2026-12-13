@@ -251,6 +251,49 @@ describe("Worker scheduler startup", () => {
   );
 
   it.effect(
+    "waits for a save's worker preflight before a passing retry restores scheduling",
+    () => {
+      const configuration = (slots: number): LocalWorkers => [
+        ["local", slots],
+        ["spare", 1],
+      ];
+      return withWorkers(localWorkers(configuration(1)), (root) =>
+        Effect.gen(function* () {
+          const instances = yield* CurrentInstance;
+          const entered = yield* Deferred.make<void>();
+          const release = yield* Deferred.make<void>();
+          const failing = ["spare"];
+          const context = yield* schedulerContext([], {
+            failing,
+            deferring: Deferred.succeed(entered, undefined).pipe(
+              Effect.andThen(Deferred.await(release)),
+            ),
+          });
+          const status = Context.get(context, WorkerStatus);
+          failing.length = 0;
+          yield* writeLocalWorkers(root, configuration(2));
+          const saving = yield* Effect.forkChild(instances.reload);
+          yield* Deferred.await(entered);
+
+          yield* TestClock.adjust("1 minute");
+          const retry = (yield* status.preflights).find(({ worker }) => worker === spare);
+          assert(retry !== undefined && Option.isSome(retry.prerequisites));
+          assert.strictEqual(retry.prerequisites.value._tag, "Passed");
+          assert.deepStrictEqual(
+            (yield* status.unavailable).map(({ worker }) => worker),
+            [spare],
+          );
+
+          yield* Deferred.succeed(release, undefined);
+          yield* Fiber.join(saving);
+          const unavailable = yield* status.unavailable;
+          assert.deepStrictEqual(unavailable, []);
+        }).pipe(Effect.scoped),
+      );
+    },
+  );
+
+  it.effect(
     "keeps failed workers disabled across unrelated reloads and backs off until a changed worker passes",
     () =>
       withWorkers(
@@ -278,16 +321,9 @@ describe("Worker scheduler startup", () => {
               yield* TestClock.adjust("1 second");
               assert.lengthOf(calls, before + 1);
             }
-            yield* writeInstanceFiles(root, [
-              [
-                "usine.yaml",
-                usineYaml(
-                  localWorkers([
-                    ["local", 2],
-                    ["spare", 1],
-                  ]),
-                ),
-              ],
+            yield* writeLocalWorkers(root, [
+              ["local", 2],
+              ["spare", 1],
             ]);
             const refused = yield* instances.reload.pipe(Effect.flip);
             assert.strictEqual(refused._tag, "ReloadPreflightError");
@@ -324,16 +360,9 @@ describe("Worker scheduler startup", () => {
             const context = yield* schedulerContext([], { failing });
             const status = Context.get(context, WorkerStatus);
             failing.splice(0, 1, "spare");
-            yield* writeInstanceFiles(root, [
-              [
-                "usine.yaml",
-                usineYaml(
-                  localWorkers([
-                    ["local", 2],
-                    ["spare", 2],
-                  ]),
-                ),
-              ],
+            yield* writeLocalWorkers(root, [
+              ["local", 2],
+              ["spare", 2],
             ]);
 
             const refused = yield* (yield* CurrentInstance).reload.pipe(Effect.flip);
@@ -370,9 +399,7 @@ describe("Worker scheduler startup", () => {
         Effect.gen(function* () {
           const calls: Array<string> = [];
           const context = yield* schedulerContext(calls, { failing: ["local"] });
-          yield* writeInstanceFiles(root, [
-            ["usine.yaml", usineYaml(localWorkers([["spare", 1]]))],
-          ]);
+          yield* writeLocalWorkers(root, [["spare", 1]]);
           yield* (yield* CurrentInstance).reload;
           yield* TestClock.adjust("20 minutes");
           assert.lengthOf(calls, 2);
@@ -386,7 +413,9 @@ describe("Worker scheduler startup", () => {
   );
 });
 
-const localWorkers = (workers: ReadonlyArray<readonly [string, number]>) =>
+type LocalWorkers = ReadonlyArray<readonly [name: string, slots: number]>;
+
+const localWorkers = (workers: LocalWorkers) =>
   workers
     .map(
       ([name, max]) => `  - name: ${name}
@@ -395,6 +424,9 @@ const localWorkers = (workers: ReadonlyArray<readonly [string, number]>) =>
 `,
     )
     .join("");
+
+const writeLocalWorkers = (root: InstanceDirectory, workers: LocalWorkers) =>
+  writeInstanceFiles(root, [["usine.yaml", usineYaml(localWorkers(workers))]]);
 
 const pausedWorker = (name: string, max: number) => `  - name: ${name}
     kind: local
@@ -494,8 +526,9 @@ const startScheduler = (...args: Parameters<typeof schedulerContext>) =>
 /**
  * Returns an executor of `kind` whose preflight records `worker xN: model` for each check, and
  * its image mode in `images` if given, and fails for the Workers in `failing`. A `defer`
- * preflight of a Worker in `missingImage` reports `MISSING_IMAGE`, and a `pull` preflight of one
- * runs `pulling` first. With `prepareFailure`, its preparation fails with it.
+ * preflight runs `deferring` first and reports `MISSING_IMAGE` for a Worker in `missingImage`.
+ * A `pull` preflight of such a Worker runs `pulling` first. With `prepareFailure`,
+ * preparation fails with that error.
  */
 const recordingExecutor = (
   preflighted: Array<string>,
@@ -505,6 +538,7 @@ const recordingExecutor = (
     readonly prepareFailure?: WorkerCapabilityError;
     readonly images?: Array<PreflightImage | undefined>;
     readonly missingImage?: ReadonlyArray<string>;
+    readonly deferring?: Effect.Effect<void>;
     readonly pulling?: Effect.Effect<void>;
   },
 ) =>
@@ -525,6 +559,7 @@ const recordingExecutor = (
         );
         options.images?.push(image);
         const missing = options.missingImage?.includes(worker) === true;
+        if (image === "defer") yield* options.deferring ?? Effect.void;
         if (missing && image === "pull") yield* options.pulling ?? Effect.void;
         if (options.failing?.includes(worker) === true)
           return yield* WorkerCapabilityError.make({
@@ -1367,16 +1402,9 @@ describe("Worker scheduler on reload", () => {
             );
             yield* assertWaiting(waiting, "spare is full and local is paused");
 
-            yield* writeInstanceFiles(root, [
-              [
-                "usine.yaml",
-                usineYaml(
-                  localWorkers([
-                    ["local", 1],
-                    ["spare", 1],
-                  ]),
-                ),
-              ],
+            yield* writeLocalWorkers(root, [
+              ["local", 1],
+              ["spare", 1],
             ]);
             yield* instances.reload.pipe(Effect.withLogger(logsIn(lines)));
             assert.strictEqual((yield* leaseOf(waiting)).worker, local);
@@ -1447,7 +1475,7 @@ describe("Worker scheduler on reload", () => {
         );
         yield* assertWaiting(waiting, "one slot is leased");
 
-        yield* writeInstanceFiles(root, [["usine.yaml", usineYaml(localWorkers([["local", 2]]))]]);
+        yield* writeLocalWorkers(root, [["local", 2]]);
         const report = yield* instances.reload.pipe(Effect.withLogger(logsIn(lines)));
         assert.deepStrictEqual(report.workers.changed, [local]);
         const second = yield* leaseOf(waiting);
@@ -1478,16 +1506,9 @@ describe("Worker scheduler on reload", () => {
           assert.deepStrictEqual(images, ["pull"], "startup pulls the attempt image");
           preflighted.length = 0;
 
-          yield* writeInstanceFiles(root, [
-            [
-              "usine.yaml",
-              usineYaml(
-                localWorkers([
-                  ["local", 1],
-                  ["spare", 2],
-                ]),
-              ),
-            ],
+          yield* writeLocalWorkers(root, [
+            ["local", 1],
+            ["spare", 2],
           ]);
           const report = yield* instances.reload;
           assert.deepStrictEqual(report.workers.added, [spare]);
@@ -1525,16 +1546,9 @@ describe("Worker scheduler on reload", () => {
           const waiting = yield* Effect.forkChild(
             scheduler.reserve(runOf(2), submission(agent, 2), Option.none()),
           );
-          yield* writeInstanceFiles(root, [
-            [
-              "usine.yaml",
-              usineYaml(
-                localWorkers([
-                  ["local", 1],
-                  ["spare", 1],
-                ]),
-              ),
-            ],
+          yield* writeLocalWorkers(root, [
+            ["local", 1],
+            ["spare", 1],
           ]);
 
           const report = yield* instances.reload;
@@ -1597,8 +1611,8 @@ describe("Worker scheduler on reload", () => {
             pulling: Queue.offer(pulls, undefined).pipe(Effect.andThen(Queue.take(turns))),
           });
           const status = Context.get(context, WorkerStatus);
-          const reload = (workers: ReadonlyArray<readonly [string, number]>) =>
-            writeInstanceFiles(root, [["usine.yaml", usineYaml(localWorkers(workers))]]).pipe(
+          const reload = (workers: LocalWorkers) =>
+            writeLocalWorkers(root, workers).pipe(
               Effect.andThen(Effect.forkChild(instances.reload)),
               Effect.flatMap((reloading) =>
                 Fiber.join(reloading).pipe(Effect.timeout("3 seconds"), TestClock.withLive),
@@ -1661,16 +1675,9 @@ describe("Worker scheduler on reload", () => {
           });
           const status = Context.get(context, WorkerStatus);
           const interruption = Queue.take(interrupted).pipe(Effect.timeout("3 seconds"));
-          yield* writeInstanceFiles(root, [
-            [
-              "usine.yaml",
-              usineYaml(
-                localWorkers([
-                  ["local", 1],
-                  ["spare", 1],
-                ]),
-              ),
-            ],
+          yield* writeLocalWorkers(root, [
+            ["local", 1],
+            ["spare", 1],
           ]);
           yield* instances.reload;
           yield* Queue.take(pulls);
@@ -1691,9 +1698,7 @@ describe("Worker scheduler on reload", () => {
             "the reload that checks the Worker again starts a pull for the new roster",
           );
 
-          yield* writeInstanceFiles(root, [
-            ["usine.yaml", usineYaml(localWorkers([["local", 1]]))],
-          ]);
+          yield* writeLocalWorkers(root, [["local", 1]]);
           yield* instances.reload;
           yield* interruption;
           const unavailable = yield* status.unavailable;
@@ -1716,16 +1721,9 @@ describe("Worker scheduler on reload", () => {
             scheduler.reserve(runOf(2), submission(agent, 2), Option.none()),
           );
 
-          yield* writeInstanceFiles(root, [
-            [
-              "usine.yaml",
-              usineYaml(
-                localWorkers([
-                  ["local", 1],
-                  ["gpu", 1],
-                ]),
-              ),
-            ],
+          yield* writeLocalWorkers(root, [
+            ["local", 1],
+            ["gpu", 1],
           ]);
           const failure = yield* Effect.flip(instances.reload);
           assert(failure._tag === "ReloadPreflightError", failure._tag);
@@ -1754,16 +1752,9 @@ describe("Worker scheduler on reload", () => {
           const running = yield* instances.get;
           yield* startScheduler([]);
 
-          yield* writeInstanceFiles(root, [
-            [
-              "usine.yaml",
-              usineYaml(
-                localWorkers([
-                  ["local", 1],
-                  ["extra", 1],
-                ]),
-              ),
-            ],
+          yield* writeLocalWorkers(root, [
+            ["local", 1],
+            ["extra", 1],
           ]);
           const renamed = yield* Effect.flip(instances.reload);
           assert(renamed._tag === "RestartRequiredError", renamed._tag);
@@ -1808,16 +1799,9 @@ describe("Worker scheduler on reload", () => {
           const unchangedWorkers = yield* scheduler.workers;
           assert.deepStrictEqual(unchangedWorkers, [WorkerName.make("local")]);
 
-          yield* writeInstanceFiles(root, [
-            [
-              "usine.yaml",
-              usineYaml(
-                localWorkers([
-                  ["local", 1],
-                  ["third", 1],
-                ]),
-              ),
-            ],
+          yield* writeLocalWorkers(root, [
+            ["local", 1],
+            ["third", 1],
           ]);
           yield* instances.reload;
           const addedWorkers = yield* scheduler.workers;

@@ -18,6 +18,7 @@ import {
   gatewayEnvironment,
   type GatewayLlmPrefixes,
   llmPrefixOf,
+  recordLlmPrefixes,
 } from "./environment.ts";
 
 /** A placeholder caller token that lets preflight check the sent variables without attaching anything. */
@@ -58,34 +59,6 @@ const renamedProviders = (providers: ModelProviderCatalog): ReadonlyArray<ModelP
   providers.providers.filter(
     (provider) => llmPrefixOf(provider, "provider") !== llmPrefixOf(provider, "slot"),
   );
-
-/**
- * Records the path prefixes the Gateway serves, which Attempts that start later use. Logs a
- * warning when the Gateway turns out to predate protocol prefixes, and once it serves them again.
- */
-const recordLlmPrefixes = Effect.fn("SshExecutor.recordLlmPrefixes")(function* (
-  providers: ModelProviderCatalog,
-  worker: WorkerName,
-  gateway: MachineGateway,
-  prefixes: GatewayLlmPrefixes,
-) {
-  const fields = {
-    worker,
-    gateway: gateway.forward.gateway,
-    llmPrefixes: prefixes,
-    paths: llmPaths(providers.providers, prefixes),
-  };
-  yield* Effect.annotateCurrentSpan(fields);
-  const previous = yield* Ref.getAndSet(gateway.llmPrefixes, prefixes);
-  if (previous === prefixes)
-    return yield* Effect.logDebug("The Gateway serves the same LLM path prefixes", fields);
-  if (prefixes === "provider")
-    return yield* Effect.logWarning(
-      "The Gateway predates protocol path prefixes; Attempts use its provider prefixes until @usine/gateway is upgraded on it",
-      fields,
-    );
-  yield* Effect.logInfo("The Gateway serves protocol path prefixes; Attempts use them", fields);
-});
 
 /**
  * Returns why the Gateway can't serve `provider` to the Worker: it doesn't serve the provider's
@@ -186,7 +159,11 @@ const recordProviderCredentials = Effect.fn("SshExecutor.recordProviderCredentia
   }
   const providers = catalog.providers;
   const reported = reportedProviders(providers, report.value);
-  yield* recordLlmPrefixes(providers, worker, gateway, reported.prefixes);
+  yield* recordLlmPrefixes("attempts", gateway.llmPrefixes, reported.prefixes, {
+    worker,
+    gateway: gateway.forward.gateway,
+    paths: llmPaths(providers.providers, reported.prefixes),
+  });
   for (const slot of listed) {
     const gap = Option.flatMap(providers.find(slot), (provider) =>
       providerGap(worker, gateway, reported, provider),

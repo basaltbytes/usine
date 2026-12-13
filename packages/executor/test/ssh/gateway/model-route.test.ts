@@ -326,21 +326,23 @@ it.effect(
   },
 );
 
-it.effect("warns after a failed renewal and restores the attachment on the next cycle", () => {
-  const { machine, gateway, transport } = fixture();
+it.effect("restores the attachment and switches prefixes after renewal and report failures", () => {
+  const { machine, gateway, llm, transport } = fixture();
+  gateway.switches.beforeProtocolSlots = true;
   const warnings: Array<unknown> = [];
   return Effect.gen(function* () {
     const client = yield* HttpClient.HttpClient;
     const store = yield* Attachments;
-    let refuse = true;
-    const intercepted = HttpClient.make((request) =>
-      request.method === "PUT" && refuse
+    let refuse = false;
+    const intercepted = HttpClient.make((request, url) =>
+      refuse &&
+      (request.method === "PUT" || (request.method === "GET" && url.pathname === "/v1/providers"))
         ? Effect.succeed(HttpClientResponse.fromWeb(request, new Response(null, { status: 500 })))
         : client.execute(request),
     );
     const settings = gatewayAddress().gateway;
     assert(Option.isSome(settings));
-    yield* gatewayModelRouteFor(
+    const route = yield* gatewayModelRouteFor(
       WorkerName.make("coordinator-renew-failure"),
       RepositoryName.make("usine/coordinator"),
       settings.value,
@@ -348,16 +350,26 @@ it.effect("warns after a failed renewal and restores the attachment on the next 
     const [attached] = yield* store.list;
     assert(attached !== undefined);
     yield* store.detach(attached.id);
+    gateway.switches.beforeProtocolSlots = false;
+    refuse = true;
     yield* advance(gateway, 3);
     const remaining = yield* store.list;
     assert.deepStrictEqual(remaining, []);
     assert.include(warnings, "Could not renew the orchestrator model route; will retry");
+    const failed = yield* route.request(ANTHROPIC, "/v1/messages", "{}", {});
+    yield* Effect.promise(() => failed.text());
+    assert.strictEqual(llm.at(-1), "/anthropic/v1/messages");
+
     refuse = false;
     yield* advance(gateway, 2);
     assert.deepStrictEqual(
       (yield* store.list).map(({ id }) => id),
       [attached.id],
     );
+    const restored = yield* route.request(ANTHROPIC, "/v1/messages", "{}", {});
+    assert.strictEqual(restored.status, 200);
+    yield* Effect.promise(() => restored.text());
+    assert.strictEqual(llm.at(-1), "/anthropic-messages/v1/messages");
   }).pipe(
     Effect.provide([
       Logger.layer([
