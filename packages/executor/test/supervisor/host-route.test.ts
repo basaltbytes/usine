@@ -11,6 +11,7 @@ import {
   missingHostCredential,
 } from "../../src/supervisor/host-route.ts";
 import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
+import { credentialFixture } from "../../../core/test/credential-fixture.ts";
 import { TestClock } from "effect/testing";
 import {
   accessToken,
@@ -198,17 +199,18 @@ describe("the orchestrator host model route's requests", () => {
     Effect.gen(function* () {
       const received: Array<Received> = [];
       const upstream = yield* fakeUpstream(received);
+      const {
+        providers: [claudeKey, codexKey],
+        upstreams,
+      } = credentialFixture(upstream);
       const subscription = yield* homeWith({
         ".claude/settings.json": encodeJson({ env: { CLAUDE_CODE_OAUTH_TOKEN: "setup-token" } }),
-        ".codex/auth.json": encodeJson({ OPENAI_API_KEY: "sk-openai" }),
+        ".codex/auth.json": encodeJson({ OPENAI_API_KEY: codexKey.key }),
       });
       const keys = yield* homeWith({
-        ".claude/settings.json": encodeJson({ env: { ANTHROPIC_API_KEY: "sk-ant" } }),
+        ".claude/settings.json": encodeJson({ env: { ANTHROPIC_API_KEY: claudeKey.key } }),
+        ".codex/auth.json": encodeJson({ OPENAI_API_KEY: codexKey.key }),
       });
-      const upstreams = {
-        [anthropic.slot]: `${upstream}/anthropic`,
-        [openai.slot]: `${upstream}/openai`,
-      };
       const claude = yield* post(
         { environment: { HOME: subscription }, upstreams },
         anthropic.slot,
@@ -216,7 +218,7 @@ describe("the orchestrator host model route's requests", () => {
       );
       assert.deepStrictEqual(claude, { status: 200, body: '{"ok":true}' });
       yield* post({ environment: { HOME: keys }, upstreams }, anthropic.slot, "/v1/messages");
-      yield* post({ environment: { HOME: subscription }, upstreams }, openai.slot, "/v1/responses");
+      yield* post({ environment: { HOME: keys }, upstreams }, openai.slot, "/v1/responses");
       assert.deepStrictEqual(
         received.map(({ path }) => path),
         ["/anthropic/v1/messages", "/anthropic/v1/messages", "/openai/v1/responses"],
@@ -225,9 +227,9 @@ describe("the orchestrator host model route's requests", () => {
       assert.strictEqual(token?.headers.authorization, "Bearer setup-token");
       assert.include(token?.headers["anthropic-beta"], "oauth-2025-04-20");
       assert.isUndefined(token?.headers["x-api-key"]);
-      assert.strictEqual(key?.headers["x-api-key"], "sk-ant");
+      assert.strictEqual(key?.headers["x-api-key"], claudeKey.key);
       assert.isUndefined(key?.headers.authorization);
-      assert.strictEqual(openaiKey?.headers.authorization, "Bearer sk-openai");
+      assert.strictEqual(openaiKey?.headers.authorization, `Bearer ${codexKey.key}`);
       assert.isUndefined(openaiKey?.headers["x-api-key"]);
       for (const request of received) {
         assert.strictEqual(request.body, '{"model":"m"}');

@@ -14,6 +14,7 @@ import {
   type GatewaySlot,
   type ModelProvider,
 } from "@usine/core/agent/provider";
+import { credentialRequest } from "@usine/core/credential/request";
 import { CALLER_CREDENTIAL_HEADERS } from "@usine/gateway/admin";
 import {
   AnthropicSubscriptionToken,
@@ -46,7 +47,8 @@ import {
   Stream,
 } from "effect";
 import { SecureRandom } from "effect/crypto";
-import { FetchHttpClient, Headers, HttpClient, HttpClientRequest } from "effect/http";
+import { Headers, HttpClient } from "effect/http";
+import { executeWebRequest } from "../web-request.ts";
 import { type ModelRoute, ModelRouteError, type SupervisorRoute } from "./route.ts";
 
 /** Where the host route sends requests: the catalog's upstreams and the ChatGPT backend by default. */
@@ -242,40 +244,44 @@ export const hostModelRoute = Effect.fn("HostModelRoute.open")(function* (
       }
     });
 
-  /**
-   * Posts `body` to `url`. Fails on a redirect, which the route doesn't follow: a client that
-   * follows redirects itself, such as `fetch`, is told not to, so the credential never goes to
-   * the redirect's host.
-   */
-  const send = (url: string, body: string, headers: Headers.Headers) =>
-    client
-      .execute(
-        HttpClientRequest.post(url).pipe(
-          HttpClientRequest.setHeaders(headers),
-          HttpClientRequest.bodyText(body, "application/json"),
-        ),
-      )
-      .pipe(
-        Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
-        Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
-        Effect.mapError((error) => failed(`The provider request failed (${error.reason._tag})`)),
-        Effect.tap((response) =>
-          response.status >= 300 && response.status < 400
-            ? Effect.logWarning(
-                "The orchestrator host model route refused a provider's redirect, which it doesn't follow",
-                { status: response.status },
-              ).pipe(
-                Effect.andThen(
-                  Effect.fail(
-                    failed(
-                      `The provider answered ${response.status} with a redirect, which the orchestrator host model route doesn't follow`,
-                    ),
+  interface ProviderPost {
+    readonly base: CredentialUpstream;
+    readonly upstream: URL;
+    readonly body: string;
+  }
+
+  const send = (target: ProviderPost, headers: Headers.Headers, name: string) => {
+    const value = headers[name];
+    if (value === undefined) return Effect.fail(failed("Missing provider credential header"));
+    const request = new Request(target.base, {
+      method: "POST",
+      body: target.body,
+      headers: Headers.set(Headers.remove(headers, name), "content-type", "application/json"),
+    });
+    return executeWebRequest(
+      client,
+      credentialRequest(target.upstream, request, { name, value }),
+    ).pipe(
+      Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
+      Effect.mapError((error) => failed(`The provider request failed (${error.reason._tag})`)),
+      Effect.tap((response) =>
+        response.status >= 300 && response.status < 400
+          ? Effect.logWarning(
+              "The orchestrator host model route refused a provider's redirect, which it doesn't follow",
+              { status: response.status },
+            ).pipe(
+              Effect.andThen(
+                Effect.fail(
+                  failed(
+                    `The provider answered ${response.status} with a redirect, which the orchestrator host model route doesn't follow`,
                   ),
                 ),
-              )
-            : Effect.void,
-        ),
-      );
+              ),
+            )
+          : Effect.void,
+      ),
+    );
+  };
 
   /**
    * Sends a request with the ChatGPT login in `file`. When the backend refuses its access token
@@ -283,12 +289,11 @@ export const hostModelRoute = Effect.fn("HostModelRoute.open")(function* (
    */
   const sendChatGpt = Effect.fn("HostModelRoute.sendChatGpt")(function* (
     file: string,
-    upstream: string,
-    body: string,
+    target: ProviderPost,
     incoming: Headers.Headers,
   ) {
     const tokens = yield* chatGptTokens(file);
-    const first = yield* send(upstream, body, withChatGptAccess(tokens, incoming));
+    const first = yield* send(target, withChatGptAccess(tokens, incoming), "authorization");
     const presented = Redacted.value(tokens.accessToken);
     if (first.status !== 401 || refused.has(presented)) return first;
     refused.add(presented);
@@ -298,7 +303,7 @@ export const hostModelRoute = Effect.fn("HostModelRoute.open")(function* (
     );
     yield* first.text.pipe(Effect.ignore);
     const renewed = yield* refresh(file, tokens.accessToken, "refused");
-    return yield* send(upstream, body, withChatGptAccess(renewed, incoming));
+    return yield* send(target, withChatGptAccess(renewed, incoming), "authorization");
   });
 
   const request = Effect.fn("HostModelRoute.request")(function* (
@@ -323,7 +328,11 @@ export const hostModelRoute = Effect.fn("HostModelRoute.open")(function* (
       return yield* failed(`The orchestrator host has no credential for ${provider.value.label}`);
     }
     const held = yield* heldFor(slot, found.value);
-    const upstream = llmUpstream(held, protocol.value, path);
+    const target = {
+      base: Option.getOrElse(held.upstream, () => protocol.value.upstream),
+      upstream: new URL(llmUpstream(held, protocol.value, path)),
+      body,
+    };
     const incoming = passingHeaders(
       provider.value,
       Headers.removeMany(Headers.fromInput(headers), [
@@ -335,11 +344,11 @@ export const hostModelRoute = Effect.fn("HostModelRoute.open")(function* (
     const credential = held.credential;
     const response =
       credential._tag === "ChatGptLogin"
-        ? yield* sendChatGpt(credential.authFile, upstream, body, incoming)
+        ? yield* sendChatGpt(credential.authFile, target, incoming)
         : yield* send(
-            upstream,
-            body,
+            target,
             withStaticCredential(credential, protocol.value.key, incoming),
+            credential._tag === "ApiKey" ? protocol.value.key.header : "authorization",
           );
     return new Response(Stream.toReadableStreamWith(response.stream, Context.empty(), { signal }), {
       status: response.status,

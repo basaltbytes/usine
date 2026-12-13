@@ -19,6 +19,10 @@
       "types": "./dist/check-run.d.ts",
       "default": "./dist/check-run.js"
     },
+    "./credential/request": {
+      "types": "./dist/credential/request.d.ts",
+      "default": "./dist/credential/request.js"
+    },
     "./cycle-budget": {
       "types": "./dist/cycle-budget.d.ts",
       "default": "./dist/cycle-budget.js"
