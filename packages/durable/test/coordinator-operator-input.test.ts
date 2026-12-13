@@ -1,11 +1,6 @@
 // @module-tag timing
 import { assert, describe, it } from "@effect/vitest";
-import {
-  type AgentSessionError,
-  ChildBackend,
-  ChildSessionJournal,
-  SessionOperationError,
-} from "@usine/agents/runtime";
+import { ChildBackend, ChildSessionJournal, SessionOperationError } from "@usine/agents/runtime";
 import { AgentSessionId, ToolStarted } from "@usine/core/agent/session";
 import * as AttemptChannel from "@usine/core/attempt/channel";
 import {
@@ -30,6 +25,7 @@ import {
 } from "../src/coordinator/journal.ts";
 import { stubChildBackendLayer, type StubChildren } from "../src/testing.ts";
 import {
+  afterApplying,
   coordinated,
   coordinator,
   coordinatorOver,
@@ -110,37 +106,6 @@ const signalingSettlement =
         });
       }),
     ).pipe(Layer.provide(journal));
-
-/** A stub backend whose children's `intervene` runs `after` once the child applied the input. */
-const afterApplying = (
-  after: (
-    applied: AttemptChannel.InterventionState,
-    session: AgentSessionId,
-    action: AttemptChannel.OperatorAction,
-  ) => Effect.Effect<AttemptChannel.InterventionState, AgentSessionError>,
-) =>
-  Layer.effectContext(
-    Effect.gen(function* () {
-      const services = yield* Effect.context<ChildBackend | StubChildren>();
-      const backend = Context.get(services, ChildBackend);
-      return Context.add(services, ChildBackend, {
-        ...backend,
-        launch: (child) =>
-          backend.launch(child).pipe(
-            Effect.map((running) => ({
-              ...running,
-              intervene: (
-                action: AttemptChannel.OperatorAction,
-                onDelivery: Parameters<typeof running.intervene>[1],
-              ) =>
-                running
-                  .intervene(action, onDelivery)
-                  .pipe(Effect.flatMap((applied) => after(applied, running.session.id, action))),
-            })),
-          ),
-      });
-    }),
-  ).pipe(Layer.provide(stubChildBackendLayer));
 
 describe("event-driven coordinator operator input", () => {
   it.live("forwards a parent steer to the live child and sends both of its receipts", () =>

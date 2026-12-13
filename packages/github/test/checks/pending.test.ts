@@ -152,6 +152,7 @@ it.effect("reports pending commit statuses when no check run is pending", () =>
           return pendingRuns([{ ...runningCheck("static"), status: "completed" }]);
         assert.include(url, `/commits/${head}/status?`);
         return json({
+          total_count: 2,
           statuses: [
             { context: "ci/jenkins", state: "pending", description: "Build queued" },
             { context: "ci/lint", state: "success", description: null },
@@ -255,6 +256,7 @@ it.effect("reads unfinished check runs and pending commit statuses with their Ac
               { ...queuedCheck("other-app"), app: { slug: "other-app" } },
             ])
           : json({
+              total_count: 2,
               statuses: [
                 { context: "external-ci", state: "pending", description: null },
                 { context: "docs", state: "success", description: null },
@@ -280,7 +282,7 @@ it.effect("keeps every unfinished check run without an App of usine's own", () =
             ? pendingRuns([
                 { ...runningCheck("usine/walkthrough"), app: { slug: "usine-basaltbytes" } },
               ])
-            : json({ statuses: [] }),
+            : json({ total_count: 0, statuses: [] }),
         testIdentityLayer({ post: "unavailable", ownApps: [] }),
       ),
     ),

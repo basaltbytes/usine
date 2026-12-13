@@ -5,7 +5,7 @@ import { AttemptCanceled } from "@usine/core/attempt/outcome";
 import { StartedByEditAndRetry, StartedByRetry } from "@usine/core/attempt/start";
 import { Event } from "@usine/core/event";
 import { ItemKey } from "@usine/core/item";
-import { LoopName, type OutcomeName } from "@usine/core/loop";
+import { LoopName, type LoopOutcome, type OutcomeName } from "@usine/core/loop";
 import { RunId } from "@usine/core/run";
 import { ApprovalSource } from "@usine/core/run/approval";
 import * as RunState from "@usine/core/run/state";
@@ -88,6 +88,7 @@ export const operatorActions = Effect.gen(function* () {
     attemptId: AttemptId,
     outcome: OutcomeName,
     operator: Option.Option<OperatorActor>,
+    declaration: LoopOutcome,
   ) {
     yield* Effect.annotateCurrentSpan({ runId, attemptId, outcome });
     return yield* inTransaction((tx) =>
@@ -118,6 +119,7 @@ export const operatorActions = Effect.gen(function* () {
         yield* tx.resolveFailure(runId, attemptId, resolution);
         yield* tx.recordAttemptResult(attempt.id, recorded);
         yield* tx.updateStepResult(runId, attempt.stepName, recorded);
+        if (!declaration.charge) yield* tx.cycles.refundOutcome(runId, outcome);
         yield* tx.recordMoment(runId, "outcome", Option.some(outcome));
         yield* tx.updateState(runId, RunState.pickOutcome(state), resolution.resolvedAt);
         yield* Effect.logInfo("The operator picked the Run's outcome; the Run succeeded", {
@@ -230,6 +232,7 @@ export const operatorActions = Effect.gen(function* () {
                 : StartedByRetry.make({ operator: requestedBy }),
             ),
           );
+          yield* tx.stopCiRerunWatch(runId);
           yield* tx.updateState(runId, decision.state);
           return "Reopened" satisfies RetryOutcome;
         }

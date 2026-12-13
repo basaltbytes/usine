@@ -66,6 +66,7 @@ export const conversation = (
     const channel = yield* sessionChannel({ sessionId: session.id, label: "Conversation test" });
     const turns: Array<{ message: string; activity: "idle" | "running" }> = [];
     let pauses = 0;
+    let stopped = false;
     const controls = yield* sessionConversation({
       session,
       channel,
@@ -86,7 +87,9 @@ export const conversation = (
       pause: Effect.sync(() => {
         pauses += 1;
       }),
-      beforeFinish: Effect.void,
+      beforeFinish: Effect.sync(() => {
+        stopped = true;
+      }),
       maxBackgroundWaitMinutes,
     });
     const result = yield* Deferred.await(channel.result).pipe(Effect.forkChild);
@@ -117,6 +120,7 @@ export const conversation = (
       controls.observe({ ids, at });
     return {
       ...controls,
+      stopped: Effect.sync(() => stopped),
       channel,
       read,
       result,

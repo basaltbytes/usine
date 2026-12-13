@@ -318,6 +318,10 @@ describe("Outcomes that a Loop declares", () => {
         assert(state._tag === "Failed" && Option.isSome(state.pickableOutcomes));
         const [attempt] = failed.attempts;
         assert(attempt !== undefined);
+        assert.deepStrictEqual(
+          Option.flatMap(attempt.result, ({ outcome }) => outcome),
+          Option.some(OutcomeName.make("head-moved")),
+        );
         const refused = yield* records.failed([attempt.id]);
         assert.deepStrictEqual(
           refused.map(({ moment, failure }) => ({ moment, failure })),

@@ -1,6 +1,12 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Option, Schema } from "effect";
-import { LoopOutcomes, markedOutcome, OutcomeName, outcomeMarker } from "../src/loop.ts";
+import {
+  LoopOutcome,
+  LoopOutcomes,
+  markedOutcome,
+  OutcomeName,
+  outcomeMarker,
+} from "../src/loop.ts";
 
 describe("markedOutcome", () => {
   it("reads the outcome name of a report that starts with the marker", () => {
@@ -32,13 +38,15 @@ describe("markedOutcome", () => {
 });
 
 describe("LoopOutcomes", () => {
-  it.effect("keeps the declaration order and defaults the label lists", () =>
+  it.effect("keeps declaration order and defaults to charging without changing labels", () =>
     Effect.gen(function* () {
       const outcomes = yield* Schema.decodeEffect(LoopOutcomes)({
         passed: { when: "No blocking finding.", add: ["ready-to-merge"] },
         findings: { when: "At least one blocking finding." },
       });
       assert.deepStrictEqual(Object.keys(outcomes), ["passed", "findings"]);
+      assert.isTrue(outcomes["findings"]?.charge);
+      assert.isTrue(LoopOutcome.make({ when: "At least one blocking finding." }).charge);
       assert.deepStrictEqual(outcomes["findings"]?.add, []);
       assert.deepStrictEqual(outcomes["findings"]?.remove, []);
     }),

@@ -1,4 +1,4 @@
-import type { ChildBackend } from "@usine/agents/runtime";
+import { type AgentSessionError, ChildBackend } from "@usine/agents/runtime";
 import {
   type AgentSessionId,
   HarnessSession,
@@ -210,3 +210,34 @@ export const sessionsStarted = (recording: ReturnType<typeof recordingSink>, cou
       trace(recording.outbound()).filter((entry) => entry === "child.SessionStarted").length ===
       count,
   );
+
+/** A stub backend whose children's `intervene` runs `after` once the child applied the input. */
+export const afterApplying = (
+  after: (
+    applied: AttemptChannel.InterventionState,
+    session: AgentSessionId,
+    action: AttemptChannel.OperatorAction,
+  ) => Effect.Effect<AttemptChannel.InterventionState, AgentSessionError>,
+) =>
+  Layer.effectContext(
+    Effect.gen(function* () {
+      const services = yield* Effect.context<ChildBackend | StubChildren>();
+      const backend = Context.get(services, ChildBackend);
+      return Context.add(services, ChildBackend, {
+        ...backend,
+        launch: (child) =>
+          backend.launch(child).pipe(
+            Effect.map((running) => ({
+              ...running,
+              intervene: (
+                action: AttemptChannel.OperatorAction,
+                onDelivery: Parameters<typeof running.intervene>[1],
+              ) =>
+                running
+                  .intervene(action, onDelivery)
+                  .pipe(Effect.flatMap((applied) => after(applied, running.session.id, action))),
+            })),
+          ),
+      });
+    }),
+  ).pipe(Layer.provide(stubChildBackendLayer));

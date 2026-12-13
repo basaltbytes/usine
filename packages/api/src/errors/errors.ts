@@ -31,6 +31,7 @@ export {
   CancellationUnconfirmed,
   ChangesNotFound,
   CiNotPassed,
+  WorkflowRerunRefused,
   EffectNotRetryable,
   EffectDeliveryFailed,
   CodeHostItemNotFound,

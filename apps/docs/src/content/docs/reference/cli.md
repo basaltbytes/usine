@@ -250,6 +250,18 @@ usine sign-in-link
 
 When the instance has no UI URL, the command prints the bare token. Paste it into the browser authorization page. Requires a regular `.usine/admin-token` file owned by the current user with mode `0600`. With a [personal identity](/guides/use-your-github-login/), the link is the only way to sign in, and it signs in as the GitHub account of the token. See [Access](/reference/access/).
 
+## usine rerun-workflow
+
+```sh
+usine rerun-workflow <owner/repo> <run-id> [--failed] [--origin <url>]
+```
+
+Reruns a GitHub Actions workflow for a pull request or the default branch of a project repository. Use the numeric run ID from the workflow URL. The command repeats every job by default. Pass `--failed` to repeat only failed jobs and their dependents.
+
+Run the command from the running instance folder to use its local admin token. For a remote instance, pass `--origin` and set `USINE_TOKEN` to a device token with `operate` access on the project. A token with an operation ceiling needs `operator.rerunWorkflow`.
+
+For example, `usine rerun-workflow acme/api 43098104121` requests a rerun and prints the GitHub link. See [CI wait behavior](/guides/review-fix-loops/#ci-wait-behavior) for permissions, limits, and completion labels.
+
 ## usine mcp
 
 | Option | Type | Default | Description |

@@ -53,10 +53,12 @@ const dismissal = {
 /** The entries of a need's `can` for every action that any need kind offers, all allowed. */
 const everyNeedAction = {
   approve: allowed,
+  intervene: allowed,
   cancel: allowed,
   retry: allowed,
   resolveFailure: allowed,
   applyCiLabels: allowed,
+  rerunWorkflow: allowed,
   pickOutcome: allowed,
   resetCycleBudget: allowed,
   discardLeftovers: allowed,

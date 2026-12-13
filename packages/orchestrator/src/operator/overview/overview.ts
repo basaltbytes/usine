@@ -1,3 +1,4 @@
+import { backgroundWaitAttentionFor } from "../needs/background.ts";
 import { effectFailureNeed, inlineFailures } from "./effects.ts";
 import { EffectApplications } from "@usine/engine/effects";
 import { jsonKey } from "@usine/core/json-key";
@@ -223,6 +224,7 @@ const makeOverviewReader = Effect.gen(function* () {
     acknowledgements,
   );
   const workerStatus = yield* WorkerStatus;
+  const backgroundWaitAttention = yield* backgroundWaitAttentionFor(reader, acknowledgements);
   const workerAttention = workerAttentionFor(reader, acknowledgements, workerStatus);
   const pools = yield* BillingPools;
   const poolAttention = poolAttentionFor(reader, acknowledgements, pools);
@@ -522,9 +524,13 @@ const makeOverviewReader = Effect.gen(function* () {
           fixRun: fixRuns.get(run.id) ?? null,
         };
         // The keys stay absent for other failures, so their attention revisions don't change.
-        const withCi = run.can.applyCiLabels.allowed
+        const withAttempt = run.can.applyCiLabels.allowed
           ? { ...failed, unfinishedCiAttemptId: attempt.id }
           : failed;
+        const withCi =
+          run.incompleteWorkflowRunIds === undefined
+            ? withAttempt
+            : { ...withAttempt, incompleteWorkflowRunIds: run.incompleteWorkflowRunIds };
         needsYou.push(
           RunFailureFact.make(
             run.pickableOutcomes === undefined
@@ -778,6 +784,7 @@ const makeOverviewReader = Effect.gen(function* () {
     ).pipe(
       Effect.flatMap(({ overview, running, reports }) =>
         workerAttention(overview, running, instance.config.workers).pipe(
+          Effect.flatMap((view) => backgroundWaitAttention(view, running)),
           Effect.flatMap(poolAttention),
           Effect.flatMap(upgradeAttention),
           Effect.flatMap(capacityAttention),

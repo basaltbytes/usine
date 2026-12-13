@@ -26,16 +26,15 @@ export const REQUIRED_REPOSITORY_PERMISSIONS = {
 /** A repository permission that the App installation must grant at the required level. */
 export type RequiredRepositoryPermission = keyof typeof REQUIRED_REPOSITORY_PERMISSIONS;
 
-/**
- * The repository permissions that the App requests: the required ones, `checks: write`, and
- * `workflows`, which an installation may withhold. Without `checks: write`, the shared token reads
- * check runs only, and usine posts no check run. Without `workflows`, tokens omit it, so GitHub
- * refuses agent pushes that add, change, or delete GitHub workflow files.
- */
+/** Setup requests these permissions. Installations can withhold the optional grants. */
 export const APP_REPOSITORY_PERMISSIONS = {
   ...REQUIRED_REPOSITORY_PERMISSIONS,
+  /** Only the orchestrator can rerun workflows. */
+  actions: "write",
   /** Allows the orchestrator to post the check runs of Loops that name one. */
   checks: "write",
+  /** Lets the orchestrator compare commit statuses on private repositories. */
+  statuses: "read",
   /** Allows agent-authored changes to GitHub workflow files. */
   workflows: "write",
 } as const;
@@ -86,10 +85,8 @@ export const WORKER_TOKEN_PERMISSIONS = {
 /**
  * Returns the repository permissions to request for a token of `scope`: the shared token gets
  * `APP_REPOSITORY_PERMISSIONS`, and an attempt token gets its level's `WORKER_TOKEN_PERMISSIONS`.
- * Runs `grants` for the installation's optional grants only when that set includes `workflows` or
- * `checks: write`, so a `read` token never runs it. Omits `workflows`, and lowers `checks` to
- * `read`, when the installation withholds them, because GitHub refuses a token request for a
- * permission that the installation doesn't grant.
+ * GitHub refuses a token that asks for an ungranted permission. Read-only worker tokens
+ * need no optional grants, so they skip discovery.
  */
 export const tokenPermissions = <E>(
   scope: TokenScope,
@@ -99,20 +96,33 @@ export const tokenPermissions = <E>(
     scope._tag === "InstallationWide"
       ? APP_REPOSITORY_PERMISSIONS
       : WORKER_TOKEN_PERMISSIONS[scope.permissions];
-  const { workflows, checks, ...others } = requested;
-  if (workflows === undefined && checks !== "write") return Effect.succeed(requested);
-  return Effect.map(grants, (grant): TokenPermissions => {
-    const level = checks === "write" && grant.checks === "withheld" ? "read" : checks;
-    const withChecks: TokenPermissions =
-      level === undefined ? others : { ...others, checks: level };
-    return workflows !== undefined && grant.workflows === "granted"
-      ? { ...withChecks, workflows }
-      : withChecks;
+  if (scope._tag === "SingleRepository" && scope.permissions === "read")
+    return Effect.succeed(requested);
+  return Effect.map(grants, (grant) => {
+    const permissions = { ...requested };
+    if (grant.actions === "withheld") delete permissions.actions;
+    if (grant.checks === "withheld") permissions.checks = "read";
+    if (grant.statuses === "withheld") delete permissions.statuses;
+    if (grant.workflows === "withheld") delete permissions.workflows;
+    return permissions;
   });
 };
 
 const grants = (actual: string | undefined, required: "read" | "write"): boolean =>
   actual === required || (required === "read" && actual === "write");
+
+export const installationGrants = (
+  permissions: Readonly<Record<string, string>>,
+): InstallationGrants => {
+  const grant = (key: keyof InstallationGrants) =>
+    grants(permissions[key], APP_REPOSITORY_PERMISSIONS[key]) ? "granted" : "withheld";
+  return {
+    actions: grant("actions"),
+    workflows: grant("workflows"),
+    checks: grant("checks"),
+    statuses: grant("statuses"),
+  };
+};
 
 /** Returns the required repository permissions that `granted` doesn't satisfy, as `name:level` strings. */
 export const missingPermissions = (

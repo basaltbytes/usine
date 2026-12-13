@@ -19,6 +19,8 @@ export const readsActors = (source: string): boolean => ACTOR_FIELDS.test(source
 
 /** A bearer token for GitHub requests. `InstallationToken` is one. */
 export interface GitHubToken {
+  /** Absent on a personal token, whose access GitHub checks on the request. */
+  readonly actionsWrite?: boolean;
   readonly value: Redacted.Redacted<string>;
 }
 

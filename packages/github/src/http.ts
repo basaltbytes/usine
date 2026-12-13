@@ -77,29 +77,37 @@ export const ssoRefusal = (
 const ErrorBody = Schema.Struct({ message: Schema.NonEmptyString });
 const decodeErrorBody = Schema.decodeUnknownOption(ErrorBody);
 
-const appendReason = (
+export const gitHubReason = (
   failure: GitHubApiError,
   response: HttpClientResponse.HttpClientResponse,
-): Effect.Effect<GitHubApiError> =>
-  response.json.pipe(
-    Effect.map((body) =>
-      Option.match(decodeErrorBody(body), {
-        onNone: () => failure,
-        onSome: ({ message }) =>
-          GitHubApiError.make({
+): Effect.Effect<Option.Option<string>> =>
+  Option.match(ssoRefusal(response), {
+    onNone: () =>
+      response.json.pipe(
+        Effect.map((body) => Option.map(decodeErrorBody(body), ({ message }) => message)),
+        Effect.catch((error) =>
+          Effect.logDebug("GitHub's error response has no JSON body to read a reason from", {
             operation: failure.operation,
-            status: failure.status,
-            message: `${failure.message}: ${message}`,
-          }),
-      }),
-    ),
-    Effect.catch((error) =>
-      Effect.logDebug("GitHub's error response has no JSON body to read a reason from", {
+            message: error.message,
+          }).pipe(Effect.as(Option.none<string>())),
+        ),
+      ),
+    onSome: () =>
+      Effect.logDebug("Left GitHub's message out of a SAML single sign-on refusal", {
         operation: failure.operation,
-        message: error.message,
-      }).pipe(Effect.as(failure)),
-    ),
-  );
+      }).pipe(Effect.as(Option.none<string>())),
+  });
+
+export const appendReason = (failure: GitHubApiError, reason: Option.Option<string>) =>
+  Option.match(reason, {
+    onNone: () => failure,
+    onSome: (message) =>
+      GitHubApiError.make({
+        operation: failure.operation,
+        status: failure.status,
+        message: `${failure.message}: ${message}`,
+      }),
+  });
 
 /**
  * Returns `failure` with the `message` field of GitHub's error response appended, for example
@@ -111,13 +119,7 @@ export const withGitHubReason = (
   failure: GitHubApiError,
   response: HttpClientResponse.HttpClientResponse,
 ): Effect.Effect<GitHubApiError> =>
-  Option.match(ssoRefusal(response), {
-    onNone: () => appendReason(failure, response),
-    onSome: () =>
-      Effect.logDebug("Left GitHub's message out of a SAML single sign-on refusal", {
-        operation: failure.operation,
-      }).pipe(Effect.as(failure)),
-  });
+  gitHubReason(failure, response).pipe(Effect.map((reason) => appendReason(failure, reason)));
 
 export const invalidResponse = (operation: GitHubOperation, detail: string) =>
   InvalidGitHubResponseError.make({

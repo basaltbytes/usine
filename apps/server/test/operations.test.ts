@@ -1,3 +1,4 @@
+import { AppPermissionError } from "@usine/github/github-app";
 import { EffectRefusedError } from "@usine/core/effect";
 import { EffectNotRetryable } from "@usine/engine/effects";
 import { assert, describe, it } from "@effect/vitest";
@@ -215,6 +216,13 @@ const fakeOperator = (state: OperatorState) => {
           : EffectNotRetryable.make({ applicationId, state: "applied" }),
         undefined,
       ),
+    rerunWorkflow: (request) =>
+      act(
+        "rerunWorkflow",
+        `rerun:${request.repository}:${request.workflowRunId}:${request.failedOnly}`,
+        AppPermissionError.make({ missing: ["actions: write"], message: "Grant actions: write." }),
+        undefined,
+      ),
     applyCiLabels: (id, attempt) =>
       act("applyCiLabels", `ci-labels:${id}:${attempt}`, rejected("applyCiLabels"), undefined),
     pickOutcome: (id, attempt, outcome) =>
@@ -402,7 +410,7 @@ const withServer = <A, E>(
   }).pipe(Effect.scoped);
 
 /** The body of a call of `operation` through the operations route. */
-const operationCall = (parameters: Record<string, string | number>) => ({
+const operationCall = (parameters: Record<string, string | number | boolean>) => ({
   parameters,
   repository: null,
 });
@@ -412,7 +420,7 @@ const rows: ReadonlyArray<{
   readonly operation: string;
   /** The operation's label, which its outcome names. */
   readonly label: string;
-  readonly parameters: Record<string, string | number>;
+  readonly parameters: Record<string, string | number | boolean>;
   readonly path: string;
   readonly payload: Schema.JsonObject;
   /** The outcome, when it isn't `operation.completed` with the label. */
@@ -452,6 +460,13 @@ const rows: ReadonlyArray<{
     parameters: { runId, applicationId: 17 },
     path: `/api/runs/${runId}/effects/17/retry`,
     payload: {},
+  },
+  {
+    operation: "usine.rerun_workflow",
+    label: "Rerun 42",
+    parameters: { repository, workflowRunId: 42, failedOnly: false },
+    path: "/api/github/actions/rerun",
+    payload: { repository, workflowRunId: 42, failedOnly: false },
   },
   {
     operation: "usine.apply_ci_labels",

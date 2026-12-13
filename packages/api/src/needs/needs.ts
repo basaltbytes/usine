@@ -1,8 +1,11 @@
+import { WorkflowRunId } from "@usine/core/ci";
 import { EffectFailureState, EffectMoment, EffectName } from "@usine/core/effect";
 import { ConfigFileError } from "@usine/core/configuration";
 import { UpgradeWait } from "@usine/core/upgrade";
 import { BillingPool } from "@usine/core/agent/pool";
-import { PoolLogin } from "@usine/core/agent/session";
+import { AgentSessionId, BackgroundWork, PoolLogin } from "@usine/core/agent/session";
+import { SessionTarget } from "@usine/core/attempt/channel";
+import { ItemKey } from "@usine/core/item";
 import { AttemptId, AttemptNumber, CapacityGroup } from "@usine/core/attempt";
 import { CheckRunName } from "@usine/core/check-run";
 import { GitHubLabelName } from "@usine/core/label";
@@ -222,6 +225,8 @@ export class RunFailureNeed extends Schema.TaggedClass<
    * head passes, applying the wait's completion labels names it. Absent for other failures.
    */
   unfinishedCiAttemptId: Schema.optionalKey(AttemptId),
+  /** GitHub Actions runs that did not finish in full on this attempt's head. */
+  incompleteWorkflowRunIds: WorkflowRunId.pipe(Schema.Array, Schema.optionalKey),
   /**
    * The newest label change of the failed Attempt that GitHub refused, such as the change of its
    * question or blocker. Absent when every change applied.
@@ -242,6 +247,7 @@ export class RunFailureNeed extends Schema.TaggedClass<
     retry: Can,
     resolveFailure: Can,
     applyCiLabels: Can,
+    rerunWorkflow: Can,
     pickOutcome: Can,
   }),
 }) {}
@@ -374,6 +380,25 @@ export class UnresponsiveWorkerNeed extends Schema.TaggedClass<
     }),
   ).check(Schema.isMinLength(1)),
   ...completion,
+}) {}
+
+/** A running session whose answer has waited at least 15 minutes for background work. */
+export class BackgroundWaitNeed extends Schema.TaggedClass<
+  BackgroundWaitNeed,
+  Brand.Brand<"@usine/api/needs/BackgroundWaitNeed">
+>()("BackgroundWaitNeed", {
+  id: Schema.String,
+  repository: RepositoryName,
+  runId: RunId,
+  loop: LoopName,
+  itemKey: ItemKey,
+  attemptId: AttemptId,
+  sessionId: AgentSessionId,
+  target: SessionTarget,
+  since: Schema.DateTimeUtcFromString,
+  work: Schema.NonEmptyArray(BackgroundWork),
+  ...completion,
+  can: Schema.Struct({ ...dismissal, intervene: Can }),
 }) {}
 
 /** An Item that stopped opening Runs until the operator resets its cycle budget. */
@@ -557,6 +582,7 @@ export const KnownNeedView = Schema.Union([
   ProviderCapacityNeed,
   CheckRunsWithheldNeed,
   CycleBudgetNeed,
+  BackgroundWaitNeed,
   ApprovalNeed,
   BoardProjectionNeed,
   RunFailureNeed,

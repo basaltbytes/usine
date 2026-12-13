@@ -3,7 +3,12 @@ import { CheckRunName } from "@usine/core/check-run";
 import { jsonKey } from "@usine/core/json-key";
 import { CiHandoff, CiMissingLoopLabels, CiPolicy } from "@usine/core/ci";
 import { Agent } from "@usine/core/agent";
-import { CycleGeneration, CycleLimit, DEFAULT_CYCLE_LIMIT } from "@usine/core/cycle-budget";
+import {
+  BaseBranchFailsRefund,
+  CycleGeneration,
+  CycleLimit,
+  DEFAULT_CYCLE_LIMIT,
+} from "@usine/core/cycle-budget";
 import { AttemptTask } from "@usine/core/attempt";
 import { DedupKey, Event, EventId } from "@usine/core/event";
 import { PluginName } from "@usine/core/plugin";
@@ -58,6 +63,11 @@ export class Submission extends Schema.Class<
   ),
   /** The failed head that caused a CI fix event, independent of label selection. */
   ciFailureHead: Schema.Option(CommitSha).pipe(
+    Schema.withDecodingDefaultTypeKey(Effect.succeedNone),
+    Schema.withConstructorDefault(Effect.succeedNone),
+  ),
+  /** Base head evidence kept with a CI fix until its run reserves a cycle. */
+  ciRefund: Schema.Option(BaseBranchFailsRefund).pipe(
     Schema.withDecodingDefaultTypeKey(Effect.succeedNone),
     Schema.withConstructorDefault(Effect.succeedNone),
   ),

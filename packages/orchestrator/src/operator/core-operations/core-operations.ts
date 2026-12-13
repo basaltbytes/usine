@@ -1,3 +1,4 @@
+import { WorkflowRerun } from "@usine/core/ci";
 import { apiErrorMessage, catalogEntries, type CoreOperationName } from "@usine/api/messages";
 import { EditAndRetry } from "@usine/api/run";
 import { ColdTranscriptRequest } from "@usine/api/transcript";
@@ -188,6 +189,14 @@ export const coreOperations: ReadonlyArray<CoreOperation> = [
     }),
     request: ({ runId }) => ({ operation: "retryEffect", input: runId }),
     run: (operator, { runId, applicationId }) => operator.retryEffect(runId, applicationId),
+  }),
+  coreOperation({
+    name: "usine.rerun_workflow",
+    endpoint: "rerunWorkflow",
+    parameters: WorkflowRerun,
+    request: (input) => ({ operation: "rerunWorkflow", input }),
+    labelData: ({ workflowRunId }) => ({ workflowRunId: String(workflowRunId) }),
+    run: (operator, input) => operator.rerunWorkflow(input),
   }),
   coreOperation({
     name: "usine.apply_ci_labels",

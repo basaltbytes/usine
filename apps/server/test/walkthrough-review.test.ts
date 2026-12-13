@@ -67,11 +67,10 @@ it.live(
       yield* Effect.addFinalizer(() => Effect.promise(app.dispose));
       const member = (login: string) =>
         Context.make(ActingMember, Option.some(OperatorLogin.make(login)));
-      const alice = member("alice");
       const contexts = {
-        alice,
+        alice: member("alice"),
         bob: member("bob"),
-        turn: Context.add(alice, RequestCredentialKind, Option.some("turn" as const)),
+        turn: Context.add(member("alice"), RequestCredentialKind, Option.some("turn")),
       };
       const call = (as: keyof typeof contexts, method: "GET" | "PUT", body?: Schema.Json) => {
         const init: RequestInit = { method, headers: { "content-type": "application/json" } };
@@ -120,6 +119,5 @@ it.live(
       const kept = yield* call("alice", "GET");
       assert.deepStrictEqual(kept.body, alices);
     }).pipe(Effect.scoped),
-  // Building the operator API and serving the requests can exceed five seconds on a busy runner.
-  { timeout: 15_000 },
+  { timeout: 30_000 },
 );

@@ -29,6 +29,7 @@ export const testAppLayer = withAppIdentity(
         accountLogin: "acme",
         appSlug: AppSlug.make("usine-test"),
         workflows: "granted",
+        statuses: "granted",
         checks: "granted",
       }),
     ),

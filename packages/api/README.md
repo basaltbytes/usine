@@ -1,5 +1,7 @@
 # @usine/api
 
+`BackgroundWaitNeed` identifies the run, item, attempt, and session, with the time the session answered and its latest background work. With `can.intervene.allowed`, send `ReturnAnswer` to the run’s `intervene` endpoint using the need’s `attemptId` and `target`. Cycle budget needs and desk entries report refunded runs separately in each loop’s counts.
+
 The plugin manifest lists the factory events that the plugin receives across the instance. The `plugin.factory_event_skipped` message identifies the plugin, event kind, and sequence after six failed deliveries.
 
 Run history includes `EffectAppliedView` and GitHub label changes. `EffectFailureNeed` can offer `usine.retry_effect`, also available as `retryEffect` with run ID and application ID. HTTP 409 `effect.not_retryable` reports the latest state.
@@ -9,6 +11,8 @@ The HTTP contract of a [usine](https://github.com/basaltbytes/usine) server: the
 The package depends only on `@usine/core` and `effect`, and imports no Node or platform module, so a browser bundle can import it. Supply the peer dependency `effect` at the pinned version.
 
 `@usine/api` has its own version number, which is the API's version, and is released apart from `@usine/server`, so that its number changes only when the contract does. Its 0.x versions carry no compatibility promise: before v1, a client must have the release of its server. A client reads `GET /api/versions` (`VersionsApi`) before any other request, and sends its release in the `X-Usine-Api-Version` header; the server names its release in the same header of every response, and answers a request whose header names another release with HTTP 426 `api.version_mismatch`.
+
+`POST /api/github/actions/rerun` accepts a `WorkflowRerun` with `repository`, `workflowRunId`, and `failedOnly`. The `operator.rerunWorkflow` endpoint requires project `operate` access. A `RunFailureNeed` with `incompleteWorkflowRunIds` offers a `usine.rerun_workflow` action for each ID.
 
 ## Agent tools
 

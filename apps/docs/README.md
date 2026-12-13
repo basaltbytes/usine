@@ -4,6 +4,8 @@ The documentation site uses [Astro Starlight](https://starlight.astro.build) wit
 
 Give coding agents [llms.txt](https://docs.usine.dev/llms.txt) for a page index and links to the full and abridged documentation.
 
+The [loop reference](src/content/docs/reference/configuration/loops.md) describes cycle refunds. The [background work settings](src/content/docs/reference/configuration/settings.md#background-work) explain how to return an answer while work is running.
+
 ## Build and preview
 
 From the repository root, install dependencies with `pnpm install --frozen-lockfile`, then build workspace dependencies:
@@ -29,6 +31,8 @@ Link to site routes, such as `/guides/follow-a-run/`. Update `astro.config.mjs` 
 `sidebar.mjs` lists guides in five task groups. Add each guide to its group and link it from that group's overview page. `node --test scripts/docs/sidebar.test.mjs` from the repository root compares the sidebar with every file under `guides/` and checks group overview links. The root `pnpm test` includes this check.
 
 Custom styling lives in `src/styles/theme.css` (palette tokens, typography, clean tabs, Expressive Code copy controls, and 44-pixel mobile menu targets). After generating the site, `test/built-navigation.mjs` verifies that Starlight's `#starlight__sidebar` renders every guide group and its links.
+
+The [CI wait guide](src/content/docs/guides/review-fix-loops.md) covers workflow reruns and completion labels. The [CLI reference](src/content/docs/reference/cli.md) and [Operator API reference](src/content/docs/reference/operator-api.mdx) describe how to request a rerun.
 
 ## Landing page
 

@@ -109,6 +109,7 @@ const withheldAppLayer = withAppIdentity(
             accountLogin: "acme",
             appSlug: AppSlug.make("usine-test"),
             workflows: "granted",
+            statuses: "granted",
             checks: "withheld",
           }),
         ),

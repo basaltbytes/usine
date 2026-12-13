@@ -13,8 +13,10 @@ import type { RunId } from "@usine/core/run";
 import * as RunState from "@usine/core/run/state";
 import { DateTime, Effect, Match, Option } from "effect";
 import type { RunDatabase } from "../database/database.ts";
+import { EnginePersistenceError } from "../engine/error.ts";
 import { persistence } from "./codec.ts";
 import { queriesFor, runTransaction } from "./queries/queries.ts";
+import { rerunQueries } from "./queries/reruns.ts";
 import { runQueries } from "./queries/runs.ts";
 
 /** Durable CI waits share the run transaction and keep the attempt's session end time. */
@@ -24,12 +26,30 @@ export const ciQueries = (
   codec: TranscriptCodec["Service"],
 ) => {
   const { awaitingCiRuns } = runQueries(database);
+  const { watchCiRerun, expireCiRerunWatches, rerunWatches } = rerunQueries(database);
   return {
+    watchCiRerun: Effect.fn("RunStore.watchCiRerun")(watchCiRerun, persistence("watch CI rerun")),
+    expireCiRerunWatches: expireCiRerunWatches().pipe(
+      Effect.mapError((cause) =>
+        EnginePersistenceError.make({ operation: "expire CI rerun watches", cause }),
+      ),
+      Effect.withSpan("RunStore.expireCiRerunWatches"),
+    ),
     awaitingCi: Effect.gen(function* () {
       const rows = yield* awaitingCiRuns();
-      return yield* Effect.forEach(rows, ({ runId }) =>
+      const waits = yield* Effect.forEach(rows, ({ runId }) =>
         database.transaction((transaction) => queriesFor(transaction, codec).snapshot(runId)),
       );
+      const watches = yield* rerunWatches();
+      return [
+        ...waits.map((snapshot) => ({
+          _tag: "AwaitingCi" as const,
+          repository: snapshot.repository,
+          runId: snapshot.run.id,
+          snapshot,
+        })),
+        ...watches.map((watch) => ({ _tag: "RerunWatch" as const, ...watch })),
+      ];
     }).pipe(
       persistence("read CI waits"),
       Effect.catchTags({
@@ -65,7 +85,11 @@ export const ciQueries = (
             CiPassedWithoutLabels: () => RunState.Failed.make(),
             CiFailed: () => RunState.Failed.make(),
             CiTimedOut: () => RunState.Failed.make({ unfinishedCi: Option.some(handoff) }),
-            CiIncomplete: () => RunState.Failed.make({ unfinishedCi: Option.some(handoff) }),
+            CiIncomplete: ({ workflowRunIds }) =>
+              RunState.Failed.make({
+                unfinishedCi: Option.some(handoff),
+                incompleteWorkflowRunIds: workflowRunIds,
+              }),
             CiHandedOff: ({ reason, fixRunId }) =>
               RunState.HandedOff.make({
                 reason,

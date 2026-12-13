@@ -225,6 +225,7 @@ describe("Item cycle budgets", () => {
             DROP TABLE usine_item_cycle_budgets;
             ALTER TABLE usine_trigger_events DROP COLUMN cycle_limit;
             ALTER TABLE usine_trigger_events DROP COLUMN cycle_generation;
+            ALTER TABLE usine_trigger_events DROP COLUMN ci_refund_json;
             DROP TABLE usine_run_issues;
             ALTER TABLE usine_item_projections DROP COLUMN stream;
             ALTER TABLE usine_item_projections DROP COLUMN settled_at;
@@ -232,6 +233,7 @@ describe("Item cycle budgets", () => {
             DELETE FROM usine_migrations WHERE name = '20261212000343_opaque_items';
             DELETE FROM usine_migrations WHERE name = '20260905150403_item_cycle_budgets';
             DELETE FROM usine_migrations WHERE name = '20261210202151_reset_ci_seen';
+            DELETE FROM usine_migrations WHERE name = '20261212205057_cycle_refunds';
           `);
             } finally {
               database.close();
@@ -253,7 +255,9 @@ describe("Item cycle budgets", () => {
               );
               assert(Option.isNone(claimedRun));
 
-              assert.strictEqual((yield* (yield* CycleBudgets).asks)[0]?.completedCycles, 3);
+              const [ask] = yield* (yield* CycleBudgets).asks;
+              assert.strictEqual(ask?.completedCycles, 3);
+              assert.strictEqual(ask?.counts[0].refunded, 0);
               const tick = yield* store.nextQueued(idFor(scheduled));
               assert(Option.isSome(tick) && Option.isNone(tick.value.submission.cycleLimit));
               assert.strictEqual(

@@ -351,11 +351,14 @@ export const runSummaryView = (
       waitingForCapacity: Option.isSome(providerRetry),
     }),
   };
-  // The key stays absent for other runs, so Run lists stay small.
-  const pickable =
-    unresolved && snapshot.run.state._tag === "Failed"
-      ? snapshot.run.state.pickableOutcomes
-      : Option.none();
+  const { state } = snapshot.run;
+  if (!unresolved || state._tag !== "Failed") return RunSummaryView.make(fields);
+  if (state.incompleteWorkflowRunIds !== undefined)
+    return RunSummaryView.make({
+      ...fields,
+      incompleteWorkflowRunIds: state.incompleteWorkflowRunIds,
+    });
+  const pickable = state.pickableOutcomes;
   if (Option.isNone(pickable)) return RunSummaryView.make(fields);
   return RunSummaryView.make({ ...fields, pickableOutcomes: pickable.value });
 };
@@ -406,6 +409,7 @@ const transcriptPayload = (
     Interrupt: (value) => value,
     OperatorMessage: (value) => value,
     Release: (value) => value,
+    ReturnAnswer: (value) => value,
     Cancel: (value) => value,
     InterventionApplied: (value) => value,
     InterventionRejected: (value) => value,

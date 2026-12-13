@@ -1,7 +1,8 @@
 import type { TranscriptCodec } from "../store/transcript/codec.ts";
 import { StepOutputStore } from "../step-outputs/store.ts";
 import type { BillingPools } from "@usine/core/agent/pool";
-import type { CiResolution } from "@usine/core/ci";
+import type { CiObservation, CiRerunWatch } from "./ci.ts";
+import type { CiResolution, WorkflowRerun } from "@usine/core/ci";
 import type { CommitSha } from "@usine/core/repository";
 import type { ReleaseVersion } from "@usine/core/upgrade";
 import type { UpgradeDrain } from "./upgrade.ts";
@@ -27,6 +28,7 @@ import {
   Result,
 } from "effect";
 import { Digest } from "effect/crypto";
+import type { RunStoreError } from "./error.ts";
 import { RunDatabase } from "../database/database.ts";
 import {
   AttemptCancellationError,
@@ -322,7 +324,7 @@ const makeRunEngine = Effect.gen(function* () {
           }),
         ),
       );
-    yield* store.pickOutcome(runId, attemptId, outcome, operator);
+    yield* store.pickOutcome(runId, attemptId, outcome, operator, declared.value);
     yield* driver.continueWithNewest(runId);
   }, Effect.uninterruptible);
 
@@ -400,6 +402,8 @@ const makeRunEngine = Effect.gen(function* () {
 
   return {
     awaitingCi: store.awaitingCi,
+    expireCiRerunWatches: store.expireCiRerunWatches,
+    watchCiRerun: store.watchCiRerun,
     settleCi,
     approve,
     cancel,
@@ -427,9 +431,19 @@ const makeRunEngine = Effect.gen(function* () {
 export class RunEngine extends Context.Service<
   RunEngine,
   {
-    /** Returns persisted CI waits without reserving workers. */
-    readonly awaitingCi: Effect.Effect<ReadonlyArray<RunSnapshot>, EnginePersistenceError>;
-    /** Settles this head once; stale observations leave the run unchanged. */
+    /** Returns persisted CI waits and active rerun watches without changing them. */
+    readonly awaitingCi: Effect.Effect<ReadonlyArray<CiObservation>, EnginePersistenceError>;
+    /** Removes and returns watches past their deadline, leaving the failures unresolved. */
+    readonly expireCiRerunWatches: Effect.Effect<
+      ReadonlyArray<CiRerunWatch>,
+      EnginePersistenceError
+    >;
+    /** Watches unresolved incomplete CI waits for this workflow and commit again. */
+    readonly watchCiRerun: (
+      request: WorkflowRerun,
+      head: CommitSha,
+    ) => Effect.Effect<void, RunStoreError>;
+    /** Settles this head once. Stale observations leave the run unchanged. */
     readonly settleCi: (
       runId: RunId,
       head: CommitSha,
@@ -627,6 +641,7 @@ export const layerWithDatabase = <DatabaseError, DatabaseRequirements>(
   );
 };
 
+export type { CiObservation, CiRerunWatch } from "./ci.ts";
 export { Submission, ciFixDedupKey } from "./submission.ts";
 export {
   type RevokeScope,

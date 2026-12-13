@@ -1,5 +1,6 @@
 import {
   ApprovalNeed,
+  BackgroundWaitNeed,
   BoardProjectionNeed,
   CheckRunsWithheldNeed,
   ConfigFileNeed,
@@ -51,6 +52,7 @@ export const CheckRunsWithheldFact = fact(CheckRunsWithheldNeed.fields);
 export type CheckRunsWithheldFact = typeof CheckRunsWithheldFact.Type;
 export const CycleBudgetFact = fact(CycleBudgetNeed.fields);
 export type CycleBudgetFact = typeof CycleBudgetFact.Type;
+export const BackgroundWaitFact = fact(BackgroundWaitNeed.fields);
 export const ApprovalFact = fact(ApprovalNeed.fields);
 export type ApprovalFact = typeof ApprovalFact.Type;
 export const BoardProjectionFact = fact(BoardProjectionNeed.fields);
@@ -93,6 +95,7 @@ export const NeedFact = Schema.Union([
   CheckRunsWithheldFact,
   CycleBudgetFact,
   ApprovalFact,
+  BackgroundWaitFact,
   BoardProjectionFact,
   RunFailureFact,
   EffectExpansionFailureFact,
@@ -147,6 +150,12 @@ export const completeNeed = (fact: NeedFact, completion: NeedCompletion): KnownN
         ...completion,
         can: { ...completion.can, resetCycleBudget: allowed },
       }),
+    BackgroundWaitNeed: (need) =>
+      BackgroundWaitNeed.make({
+        ...need,
+        ...completion,
+        can: { ...completion.can, intervene: allowed },
+      }),
     // The run waits for approval while the need exists.
     ApprovalNeed: (need) =>
       ApprovalNeed.make({
@@ -182,6 +191,10 @@ export const completeNeed = (fact: NeedFact, completion: NeedCompletion): KnownN
           ...completion.can,
           retry: allowed,
           resolveFailure: allowed,
+          rerunWorkflow:
+            (need.incompleteWorkflowRunIds?.length ?? 0) > 0
+              ? allowed
+              : refused(coreMessage("run.no_workflow_to_rerun", {})),
           applyCiLabels:
             need.unfinishedCiAttemptId === undefined ? notOffered("applyCiLabels") : allowed,
           pickOutcome: need.outcomePick === undefined ? notOffered("pickOutcome") : allowed,

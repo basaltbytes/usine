@@ -39,6 +39,7 @@ import {
 } from "@usine/api/desk";
 import {
   ApprovalNeed,
+  BackgroundWaitNeed,
   BoardProjectionNeed,
   CheckRunsWithheldNeed,
   ConfigFileNeed,
@@ -490,6 +491,11 @@ const needCan = (viewer: Viewer, need: KnownNeedView): KnownNeedView => {
         : subject;
   const onInstance = onSubject(InstanceScope.make());
   return Match.valueTags(need, {
+    BackgroundWaitNeed: (need) =>
+      BackgroundWaitNeed.make({
+        ...need,
+        can: personalCan(viewer, need.can, onSubject(runScope(viewer, need.repository))),
+      }),
     ApprovalNeed: (need) =>
       ApprovalNeed.make({
         ...need,

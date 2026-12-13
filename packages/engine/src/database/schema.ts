@@ -110,6 +110,7 @@ export const triggerEvents = snakeCase.table(
     // Events.
     ciInstructions: text(),
     ciFailureHead: text(),
+    ciRefundJson: text({ mode: "json" }).$type<unknown>(),
     ciOnGreenJson: text({ mode: "json" }).$type<Schema.Json>().notNull().default([]),
     // The Loop whose label changes the source CI wait of a CI fix lacked, and why, or null.
     ciInheritedMissingLabelsJson: text({ mode: "json" }).$type<Schema.Json>(),
@@ -214,6 +215,7 @@ export const cycleReservations = snakeCase.table(
       .references(() => itemCycleBudgets.itemKey),
     generation: integer().notNull(),
     loop: text().$type<LoopName>().notNull(),
+    refundJson: text({ mode: "json" }).$type<unknown>(),
   },
   (table) => [
     index("usine_cycle_reservations_item").on(table.itemKey, table.generation, table.loop),
@@ -302,6 +304,19 @@ export const runs = snakeCase.table(
     check("usine_runs_state_json_valid", jsonValid(table.stateJson)),
     check("usine_runs_agent_json_valid", jsonValid(table.agentJson)),
   ],
+);
+
+export const ciRerunWatches = snakeCase.table(
+  "usine_ci_rerun_watches",
+  {
+    runId: text()
+      .$type<RunId>()
+      .primaryKey()
+      .references(() => runs.runId),
+    attemptId: text().$type<AttemptId>().notNull(),
+    deadline: integer().notNull(),
+  },
+  (table) => [index("usine_ci_rerun_watches_deadline").on(table.deadline)],
 );
 
 export const steps = snakeCase.table(

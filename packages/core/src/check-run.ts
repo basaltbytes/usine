@@ -1,5 +1,10 @@
 import { Schema } from "effect";
 
+/** An external check or commit status can have a longer name than a check usine posts. */
+// Stryker disable next-line StringLiteral: The brand distinguishes types at compile time. NonEmptyString validates the stored name.
+export const ObservedCheckName = Schema.NonEmptyString.pipe(Schema.brand("ObservedCheckName"));
+export type ObservedCheckName = typeof ObservedCheckName.Type;
+
 /**
  * The name of the GitHub check run that usine posts on a pull request loop's head for each Run,
  * such as `usine/walkthrough`: at most 100 characters, without leading or trailing spaces.

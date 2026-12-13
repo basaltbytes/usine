@@ -9,7 +9,8 @@ Connect a review loop and a fix loop using declared project labels, and let usin
 
 - Project maintainer or instance admin access
 - A project with `reviewer` and `developer` agents, repository CI, and the declared labels `ready-for-review`, `agent-review-findings`, and `ready-to-merge`
-- GitHub App permission **Actions: read-only** for failed job logs and private workflow runs (**Actions: read and write** is not required because usine never reruns workflows); **Commit statuses: read-only** is optional for distinguishing partial CI from failed checks
+- GitHub App permission **Actions: read-only** for failed job logs and private workflow runs, or **Actions: read and write** to rerun workflows.
+- For CI refunds on private repositories, grant the GitHub App **Commit statuses: read-only**. Setup requests this optional permission. For an existing App, enable it in the App settings and approve the change on the installation. The next shared token includes the grant. If GitHub refuses to return commit statuses, usine still starts a fix for failed check runs but charges the cycle even when those runs also fail on the base branch.
 
 ## Procedure
 
@@ -86,9 +87,13 @@ usine reads CI of the pull requests that wait for it every [`settings.ci_poll_in
 
 ### Apply the CI labels after a rerun
 
-When a CI wait fails because GitHub Actions timed out or ran only in part, the run keeps its recorded `on_green` label changes and offers **Apply CI labels** in **Needs attention**. After you rerun the incomplete workflow runs on GitHub and checks pass on the same head, select **Apply CI labels** (requires operate access). usine verifies that the pull request is still at the recorded head with passing checks, applies the recorded label changes, and marks the failure resolved. If a newer commit was pushed or the pull request was closed, mark the failure resolved instead.
+When GitHub Actions runs CI only in part, open **Needs attention**. With `operate` access on the project and [Actions write access](/guides/fix-github-access/#optional-access-for-workflow-reruns) on the GitHub App, select **Rerun** beside each affected workflow ID. Wait for GitHub to finish a run before you rerun it. The button repeats every job, including jobs GitHub skipped.
 
-Attempt tokens omit Actions write access, so agents cannot rerun workflows; instruct agents to report missing or canceled CI jobs as a blocker for an operator.
+You can also use [`usine rerun-workflow`](/reference/cli/#usine-rerun-workflow) or ask the supervisor to rerun the workflow. Approve the request once or select **Allow always for** the project. Each workflow run can have up to two reruns on its original commit, including reruns started on GitHub.
+
+After GitHub accepts the request, usine watches the recorded head again for the loop's CI timeout. When checks pass and the workflows finish successfully, usine applies the recorded `on_green` label changes and marks the failure resolved.
+
+If you rerun directly on GitHub or the wait times out, select **Apply CI labels** after CI passes. If a newer commit replaces the head or someone closes the pull request without merging it, mark the failure resolved instead.
 
 ## Add a walkthrough loop
 

@@ -172,6 +172,16 @@ The `issues` array lists issues the agent opened and reported. Each entry includ
 - `POST /api/runs/:runId/effects/:applicationId/retry` retries the saved effect from **Needs attention**. The button reads **Retry label change** for GitHub labels and **Send again** for webhooks. The equivalent operation is `usine.retry_effect` with `runId` and numeric `applicationId`. Both require `operate` on the run and reuse the saved arguments and delivery key. The server returns HTTP 409 `effect.not_retryable` with `applicationId` and `state` if the latest application has not failed, ran inline, came from an agent, or has state `unbound`. An application is `unbound` when usine could not render or bind its arguments. If the retry fails, both routes return HTTP 409 `effect.delivery_failed` with the reason in `detail`. The run page retains both failures.
 - `POST /api/runs/:runId/retry-with-current-agent` retries a failed run using its effective prompt and the agent's current saved definition (when `agentDefinitionChanged` is true).
 
+## Rerun a GitHub Actions workflow
+
+`POST /api/github/actions/rerun` requires `operate` on the repository's project. The supervisor requests `operator.rerunWorkflow` through a permission request that supports **Allow always for** the project.
+
+```json
+{ "repository": "acme/api", "workflowRunId": 43098104121, "failedOnly": false }
+```
+
+Set `failedOnly` to `true` for failed jobs and their dependents. The workflow run must have finished and belong to a pull request or the default branch. The endpoint returns HTTP 409 with `workflow.rerun_refused` if the run fails these checks, differs from the requested run or repository, or already has two reruns on the same commit. A GitHub App without `actions: write` receives `code_host.permission_missing`. A successful response means GitHub accepted the rerun. See [CI wait behavior](/guides/review-fix-loops/#ci-wait-behavior) for automatic completion labels.
+
 ## Pull request changes
 
 The task page's **Files** tab exposes pull request diffs via `GET /api/projects/:project/pull-requests/:repository/:item/files` (`scope=PullRequestFiles` for the whole PR, or `scope=CommitRangeFiles` for an attempt's recorded commit range, requiring full `base` and `head` SHAs). The task views (see [Views](#views)) list each attempt's commit range in `attemptChanges`.
@@ -217,13 +227,17 @@ Once every request in a turn has an answer, usine posts the outcomes as a `usine
 
 <OperatorApiReference />
 
+## Return a waiting answer
+
+After a session waits 15 minutes for background work, `BackgroundWaitNeed` lists the remaining work and the time the wait began. If `can.intervene.allowed` is true, send the need’s `attemptId` and `target` with `action: { "_tag": "ReturnAnswer" }` to `POST /api/runs/{runId}/intervene`. The session stops the work and returns its stored answer as it would at the wait limit. A hold or pause still applies. If operator input has already requested a new turn, the session refuses to return the previous answer.
+
 ## What you can do: `can`
 
 Each object that has actions carries `can`, a record with one entry per operation that acts on it, named by the operation's ID. An entry is `{ "allowed": true }`, or `{ "allowed": false, "reason": { "code", "data", "message" } }`, where `message` is the sentence to show and `code` and `data` let a client rephrase it. Each reason's code has an entry in the message catalog, so `message` is the sentence that the entry builds from `data`. An entry answers for the caller: a missing permission refuses it with `access.denied`, whose data is that of the `access.denied` error (`reason` `permission`, the `permission`, the `operation`, and the `scope`), a device token whose operation ceiling leaves the operation out refuses it with `access.denied` and the reason `token_ceiling`, and otherwise the object's state decides, such as `run.not_waiting` for an approval of a run that isn't waiting. The server stays the authority: an allowed action can still be refused when the state changed in between, with the same code.
 
 - A run has `approve`, `retry`, `retryWithCurrentAgent`, `editAndRetry`, `resolveFailure`, `applyCiLabels`, `pickOutcome`, `cancel`, `runAgain`, and `intervene`, and `failureUnresolved` says whether its latest failure still needs a person.
 - A board card has `move`; a stalled item whose loop is paused has `unpause`, and one whose cycle budget is used up has `resetCycleBudget`. A stalled item's `action` and a need's `Operation` buttons each carry their own `can`.
-- A need has `dismissNeed` and `undoDismissNeed`; an approval need also `approve` and `cancel`, a run failure need `retry`, `resolveFailure`, `applyCiLabels`, and `pickOutcome`, an effect failure need `retryEffect` for `usine.retry_effect`, a cycle budget need `resetCycleBudget`, and an unconfigured worker need `discardLeftovers`.
+- A need has `dismissNeed` and `undoDismissNeed`; an approval need also `approve` and `cancel`, a run failure need `retry`, `resolveFailure`, `applyCiLabels`, and `pickOutcome`, an effect failure need `retryEffect` for `usine.retry_effect`, a cycle budget need `resetCycleBudget`, a background wait need `intervene`, and an unconfigured worker need `discardLeftovers`.
 - A plugin of `/api/configuration/plugins` has `runPreflight`, which is refused with `plugin.preflight_not_loaded` for a plugin that the server didn't load.
 - A worker of `/api/configuration` and `/api/workers` has `runPreflight`: refused with `usine.worker_preflight_running` while a preflight runs on it, `usine.worker_attempts_running` while an attempt runs on it, and `usine.worker_preflight_unavailable` before the GitHub App is set up.
 - A loop of the overview or of `/api/configuration` has `pause` and `unpause`, a configuration entity has `replaceConfigurationEntity` and `deleteConfigurationEntity`, a configuration revision has `revertConfigurationRevision`, and a project has `createEntity.loop`, `createEntity.label`, and `converse`. These entries follow the rule that the editor checks when it saves: a project's maintainer may change only its lanes, so on a project `replaceConfigurationEntity` allows them and the save refuses a change of anything else with `access.denied`, while `deleteConfigurationEntity` and `createEntity.project` need `admin` on the instance. A revision's `revertConfigurationRevision` allows a maintainer the revert of a change of lanes.
@@ -259,20 +273,21 @@ The route finds the operation, decodes `parameters` with its schema, checks your
 
 The core's operations are the actions that usine picks for you as a button, and each calls the same function as its typed endpoint, after the same right check:
 
-| Operation                        | Typed endpoint          | Parameters                      | Button of                                                                     |
-| -------------------------------- | ----------------------- | ------------------------------- | ----------------------------------------------------------------------------- |
-| `usine.approve`                  | `approve`               | `runId`                         | an approval need; an item stalled on an approval                              |
-| `usine.retry`                    | `retry`                 | `runId`                         | an item stalled on a failed run or on held configuration                      |
-| `usine.retry_with_current_agent` | `retryWithCurrentAgent` | `runId`                         | an item stalled on a run that failed before its agent changed                 |
-| `usine.resolve_failure`          | `resolveFailure`        | `runId`, `attemptId`            | an item stalled on a failure kept for you                                     |
-| `usine.retry_effect`             | `retryEffect`           | `runId`, `applicationId`        | a failed effect with saved arguments that ran after commit                    |
-| `usine.apply_ci_labels`          | `applyCiLabels`         | `runId`, `attemptId`            | a run failure need whose CI wait didn't finish                                |
-| `usine.pick_outcome`             | `pickOutcome`           | `runId`, `attemptId`, `outcome` | a run failure need without an outcome, one button per outcome                 |
-| `usine.run_again`                | `runAgain`              | `runId`                         | an item stalled on a run that closed unchanged, with the run's task and agent |
-| `usine.reset_cycle_budget`       | `resetCycleBudget`      | `askId`                         | a cycle budget need; an item stalled on a used-up budget                      |
-| `usine.unpause`                  | `unpause`               | `loop`                          | an item stalled on a paused loop                                              |
-| `usine.check_github_access`      | `checkGitHubAccess`     | none                            | the GitHub access and access check needs                                      |
-| `usine.discard_leftovers`        | `discardLeftovers`      | `worker`                        | an unconfigured worker need; `confirm` is true                                |
+| Operation                        | Typed endpoint          | Parameters                                  | Button of                                                                     |
+| -------------------------------- | ----------------------- | ------------------------------------------- | ----------------------------------------------------------------------------- |
+| `usine.approve`                  | `approve`               | `runId`                                     | an approval need; an item stalled on an approval                              |
+| `usine.retry`                    | `retry`                 | `runId`                                     | an item stalled on a failed run or on held configuration                      |
+| `usine.retry_with_current_agent` | `retryWithCurrentAgent` | `runId`                                     | an item stalled on a run that failed before its agent changed                 |
+| `usine.resolve_failure`          | `resolveFailure`        | `runId`, `attemptId`                        | an item stalled on a failure kept for you                                     |
+| `usine.retry_effect`             | `retryEffect`           | `runId`, `applicationId`                    | a failed effect with saved arguments that ran after commit                    |
+| `usine.rerun_workflow`           | `rerunWorkflow`         | `repository`, `workflowRunId`, `failedOnly` | an incomplete CI wait, one button per workflow run                            |
+| `usine.apply_ci_labels`          | `applyCiLabels`         | `runId`, `attemptId`                        | a run failure need whose CI wait didn't finish                                |
+| `usine.pick_outcome`             | `pickOutcome`           | `runId`, `attemptId`, `outcome`             | a run failure need without an outcome, one button per outcome                 |
+| `usine.run_again`                | `runAgain`              | `runId`                                     | an item stalled on a run that closed unchanged, with the run's task and agent |
+| `usine.reset_cycle_budget`       | `resetCycleBudget`      | `askId`                                     | a cycle budget need; an item stalled on a used-up budget                      |
+| `usine.unpause`                  | `unpause`               | `loop`                                      | an item stalled on a paused loop                                              |
+| `usine.check_github_access`      | `checkGitHubAccess`     | none                                        | the GitHub access and access check needs                                      |
+| `usine.discard_leftovers`        | `discardLeftovers`      | `worker`                                    | an unconfigured worker need; `confirm` is true                                |
 
 A button's `can` is your entry of the typed endpoint, refused with `access.denied` when your credential can't call the operations route. Each button's label is the catalog entry whose code is the operation's name. Each stalled item of the desk has `action`, the button that unblocks it, or `null` when usine moves it on without you.
 

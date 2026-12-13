@@ -13,7 +13,11 @@ export const shortName = (loop: string) => loop.slice(loop.indexOf("/") + 1);
 /** The labels that usine adds to and removes from an item at one moment. */
 export type LabelChange = { readonly add: Labels; readonly remove: Labels };
 
-export type FlowOutcome = LabelChange & { readonly name: OutcomeName; readonly when: string };
+export type FlowOutcome = LabelChange & {
+  readonly name: OutcomeName;
+  readonly when: string;
+  readonly charge?: boolean;
+};
 
 /** `pullRequest` is `null` when the loop changes no label on the pull request. */
 type GreenChange = LabelChange & { readonly pullRequest: LabelChange | null };
@@ -126,11 +130,9 @@ export const readFlowLoop = (
                               pullRequest: optionalChange(labels.value.onGreen.pullRequest),
                             },
                       outcomes: Object.entries(labels.value.outcomes ?? {}).map(
-                        ([outcome, { when, add, remove }]) => ({
+                        ([outcome, value]) => ({
                           name: OutcomeName.make(outcome),
-                          when,
-                          add,
-                          remove,
+                          ...value,
                         }),
                       ),
                     },
@@ -173,9 +175,9 @@ const labelsJson = (labels: FlowLabels): Schema.JsonObject =>
       labels.outcomes.length === 0
         ? null
         : Object.fromEntries(
-            labels.outcomes.map(({ name, when, ...outcome }) => [
+            labels.outcomes.map(({ name, when, charge, ...outcome }) => [
               name,
-              { when, ...changeJson(outcome) },
+              { when, ...present([["charge", charge ?? null]]), ...changeJson(outcome) },
             ]),
           ),
     ],

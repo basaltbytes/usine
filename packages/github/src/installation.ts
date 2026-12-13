@@ -1,6 +1,6 @@
 import { LoopPermissions } from "@usine/core/loop";
 import { RepositoryName } from "@usine/core/repository";
-import { type Brand, Schema } from "effect";
+import { type Brand, Effect, Schema } from "effect";
 
 const PositiveInt = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));
 
@@ -19,10 +19,7 @@ export type RepositoryId = typeof RepositoryId.Type;
 export const AppSlug = Schema.NonEmptyString.pipe(Schema.brand("GitHubAppSlug"));
 export type AppSlug = typeof AppSlug.Type;
 
-/**
- * The App installation, its owner account, the App's slug, and its optional `workflows` and
- * `checks: write` grants.
- */
+/** The App installation, its owner account, the App's slug, and its optional grants. */
 export class Installation extends Schema.Class<
   Installation,
   Brand.Brand<"@usine/github/installation/Installation">
@@ -39,15 +36,24 @@ export class Installation extends Schema.Class<
    * workflow files.
    */
   workflows: Schema.Literals(["granted", "withheld"]),
+  /** Whether the shared token can rerun GitHub Actions workflows. */
+  actions: Schema.Literals(["granted", "withheld"]).pipe(
+    Schema.withConstructorDefault(Effect.succeed("withheld" as const)),
+  ),
   /**
    * Whether the installation grants `checks: write`. Without it, the shared token reads check runs
    * only, and usine posts no check run for a Loop that names one.
    */
   checks: Schema.Literals(["granted", "withheld"]),
+  /** Whether the shared token can request `statuses: read` for private repositories. */
+  statuses: Schema.Literals(["granted", "withheld"]),
 }) {}
 
 /** The optional permissions that an installation grants. */
-export type InstallationGrants = Pick<Installation, "workflows" | "checks">;
+export type InstallationGrants = Pick<
+  Installation,
+  "workflows" | "checks" | "statuses" | "actions"
+>;
 
 /** A token scope that covers every repository of the installation. */
 export class InstallationWide extends Schema.TaggedClass<
@@ -83,6 +89,7 @@ export class InstallationToken extends Schema.Class<
   expiresAt: Schema.DateTimeUtc,
   /** The repository scope requested when minting this token. */
   scope: TokenScope,
+  actionsWrite: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),
 }) {}
 
 /** The reason installation discovery couldn't select one usable installation. */

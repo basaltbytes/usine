@@ -22,6 +22,7 @@ import { jsonExtract } from "../../database/dialect.ts";
 import type { RunDatabaseClient } from "../../database/database.ts";
 import {
   approvals,
+  ciRerunWatches,
   attempts,
   events,
   factoryEvents,
@@ -263,12 +264,20 @@ export const runQueries = (database: RunDatabaseClient, record?: RecordChange) =
     yield* changedRun(runId);
   });
 
+  const stopCiRerunWatch = (runId: RunId) =>
+    database
+      .delete(ciRerunWatches)
+      .where(eq(ciRerunWatches.runId, runId))
+      .execute()
+      .pipe(Effect.asVoid);
+
   const resolveFailure = Effect.fn("RunStoreQueries.resolveFailure")(function* (
     runId: RunId,
     attemptId: AttemptId,
     resolution: FailureResolution,
   ) {
     yield* Effect.annotateCurrentSpan({ runId, attemptId });
+    yield* stopCiRerunWatch(runId);
     const resolutionJson = yield* encodeFailureResolution(resolution);
     yield* database
       .update(attempts)
@@ -506,9 +515,9 @@ export const runQueries = (database: RunDatabaseClient, record?: RecordChange) =
     const rows = yield* database
       .select({ runId: runs.runId })
       .from(runs)
-      .where(sql`${storedStateTag} = 'AwaitingCi'`)
+      .where(eq(storedStateTag, "AwaitingCi"))
       .execute();
-    return rows;
+    return yield* decodeRunIds(rows);
   });
 
   return {
@@ -527,5 +536,6 @@ export const runQueries = (database: RunDatabaseClient, record?: RecordChange) =
     newestRun,
     runIdsToDrive,
     awaitingCiRuns,
+    stopCiRerunWatch,
   } as const;
 };

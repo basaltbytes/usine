@@ -440,7 +440,7 @@ it("resumes all setup states, exchanges the redirect once, and saves complete ow
     const currentAvailable = yield* f.github.available;
     assert.equal(currentAvailable, false);
     const begun = yield* f.begin;
-    const json1 = yield* Schema.decodeEffect(
+    const manifest = yield* Schema.decodeEffect(
       Schema.fromJsonString(
         Schema.Struct({
           default_permissions: Schema.Record(Schema.String, Schema.String),
@@ -454,10 +454,11 @@ it("resumes all setup states, exchanges the redirect once, and saves complete ow
     )(begun.manifest).pipe(Effect.orDie);
     const start = yield* f.request("/api/setup/app/start?state=" + begun.state, undefined, {});
     assert.equal(start.status, 404);
-    const manifest = json1;
     assert.deepEqual(manifest.default_permissions, {
       ...REQUIRED_REPOSITORY_PERMISSIONS,
+      actions: "write",
       checks: "write",
+      statuses: "read",
       workflows: "write",
     });
     assert.equal(manifest.url, "https://app.example.test");
@@ -466,14 +467,10 @@ it("resumes all setup states, exchanges the redirect once, and saves complete ow
     assert.deepEqual(manifest.callback_urls, ["https://usine.example.test/api/auth/callback"]);
     assert.equal(manifest.hook_attributes.url, "https://usine.example.test/webhooks/github");
     assert.equal((yield* (yield* f.resume).status)._tag, "MissingKey");
-    const rejected = yield* f.request(
-      `/api/setup/callback?state=${begun.state}&code=code`,
-      undefined,
-      {},
-    );
+    const callback = `/api/setup/callback?state=${begun.state}&code=code`;
+    const rejected = yield* f.request(callback, undefined, {});
     assert.match(rejected.headers.get("location") ?? "", /could%20not%20be%20verified/);
     assert.equal(f.requests.length, 0);
-    const callback = `/api/setup/callback?state=${begun.state}&code=code`;
     const response = yield* f.request(callback, undefined, { cookie: begun.cookie });
     assert.equal(response.headers.get("location"), "https://app.example.test/setup");
     assert.equal(response.headers.get("x-content-type-options"), "nosniff");

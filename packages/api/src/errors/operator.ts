@@ -1,4 +1,5 @@
 import { AgentName } from "@usine/core/agent";
+import { WorkflowRerunRefusedError } from "@usine/core/ci";
 import { AttemptId } from "@usine/core/attempt";
 import {
   ConfigProblem,
@@ -181,6 +182,16 @@ export class EffectNotRetryable extends ApiError<EffectNotRetryable>()(
   "effect.not_retryable",
   409,
   { applicationId: Schema.Int, state: Schema.String },
+) {}
+
+export class WorkflowRerunRefused extends ApiError<WorkflowRerunRefused>()(
+  "workflow.rerun_refused",
+  409,
+  {
+    workflowRunId: WorkflowRerunRefusedError.fields.workflowRunId,
+    head: CommitSha,
+    reason: WorkflowRerunRefusedError.fields.reason,
+  },
 ) {}
 
 export class CiNotPassed extends ApiError<CiNotPassed>()("run.ci_not_passed", 409, {
@@ -590,6 +601,7 @@ export const operatorErrors = [
   RunInterventionRejected,
   OutcomeLabelsRefused,
   CiNotPassed,
+  WorkflowRerunRefused,
   EffectNotRetryable,
   EffectDeliveryFailed,
   AttemptNotFound,

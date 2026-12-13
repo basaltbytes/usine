@@ -1,3 +1,6 @@
+import type { WorkflowRerun, WorkflowRunFacts } from "@usine/core/ci";
+import { prepareRerun } from "./rerun.ts";
+import { ObservedCheckName } from "@usine/core/check-run";
 import { GitHubItemNumber } from "./item.ts";
 import { CommitSha, RepositoryName, splitRepositoryName } from "@usine/core/repository";
 import {
@@ -57,7 +60,11 @@ export class FailedCheck extends Schema.Class<
   FailedCheck,
   Brand.Brand<"@usine/github/checks/FailedCheck">
 >("FailedCheck")({
-  name: Schema.NonEmptyString,
+  name: ObservedCheckName,
+  /** A failed commit status's state, or `None` for a check run. */
+  commitStatus: Schema.Option(Schema.Literals(["failure", "error"])).pipe(
+    Schema.withConstructorDefault(Effect.succeedNone),
+  ),
   /** The Actions job behind a check run, or `None` for a commit status or another app's check. */
   actionsJob: Schema.Option(ActionsJobRef).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 }) {}
@@ -81,7 +88,7 @@ export class CheckFailureEvidence extends Schema.Class<
   excerpt: Schema.String.check(Schema.isMaxLength(12000)),
 }) {
   /** The names of the failed checks. */
-  get jobs(): ReadonlyArray<string> {
+  get jobs(): ReadonlyArray<ObservedCheckName> {
     return this.checks.map(({ name }) => name);
   }
 }
@@ -193,7 +200,7 @@ const Checks = Schema.Struct({
   total_count: Schema.Int,
   check_runs: Schema.Array(
     Schema.Struct({
-      name: Schema.NonEmptyString,
+      name: ObservedCheckName,
       app: Schema.optionalKey(CheckRunApp),
       conclusion: Schema.NullOr(Schema.String),
       details_url: Schema.NullOr(Schema.String),
@@ -205,9 +212,10 @@ const Checks = Schema.Struct({
   ),
 });
 const Statuses = Schema.Struct({
+  total_count: Schema.Int,
   statuses: Schema.Array(
     Schema.Struct({
-      context: Schema.NonEmptyString,
+      context: ObservedCheckName,
       state: Schema.String,
       description: Schema.NullOr(Schema.String),
     }),
@@ -296,6 +304,13 @@ const workflowJob = ({ id, name, status, conclusion }: CompletedJob) =>
 export class GitHubChecks extends Context.Service<
   GitHubChecks,
   {
+    readonly prepareRerun: (request: WorkflowRerun) => Effect.Effect<
+      {
+        readonly run: WorkflowRunFacts;
+        readonly submit: Effect.Effect<void, GitHubError>;
+      },
+      GitHubError
+    >;
     readonly snapshot: (
       repository: RepositoryName,
       item: GitHubItemNumber,
@@ -308,6 +323,11 @@ export class GitHubChecks extends Context.Service<
       repository: RepositoryName,
       head: CommitSha,
     ) => Effect.Effect<CheckFailureEvidence, GitHubError>;
+    /** Names of latest check runs with conclusion `failure`, without reading job logs. */
+    readonly failedCheckNames: (
+      repository: RepositoryName,
+      head: CommitSha,
+    ) => Effect.Effect<ReadonlySet<ObservedCheckName>, GitHubError>;
     /** Reads the failed commit statuses on `head`, whether or not a check run failed. */
     readonly failedStatuses: (
       repository: RepositoryName,
@@ -506,20 +526,28 @@ export class GitHubChecks extends Context.Service<
         prefix: string,
         head: CommitSha,
       ) {
-        const response = yield* get(`${prefix}/commits/${head}/status?per_page=100`);
-        const { statuses } = yield* HttpClientResponse.schemaBodyJson(Statuses)(response).pipe(
-          Effect.mapError((error) => invalidResponse("read-ci-checks", error.message)),
+        return yield* paginate(
+          `${prefix}/commits/${head}/status`,
+          Statuses,
+          (page) => page.statuses,
         );
-        return statuses;
       });
       const failedStatuses = (prefix: string, head: CommitSha) =>
         commitStatuses(prefix, head).pipe(
           Effect.map((statuses) => {
-            const failures = statuses.filter(
-              ({ state }) => state === "failure" || state === "error",
+            const failures = statuses.flatMap(({ context, state, description }) =>
+              state === "failure" || state === "error"
+                ? [
+                    {
+                      context,
+                      description,
+                      check: FailedCheck.make({ name: context, commitStatus: Option.some(state) }),
+                    },
+                  ]
+                : [],
             );
             return CheckFailureEvidence.make({
-              checks: failures.map(({ context }) => FailedCheck.make({ name: context })),
+              checks: failures.map(({ check }) => check),
               excerpt: failures
                 .slice(0, 4)
                 .map(({ context, description }) => `${context}\n${description ?? ""}`.slice(-2900))
@@ -546,6 +574,7 @@ export class GitHubChecks extends Context.Service<
           ),
         );
       return {
+        prepareRerun: prepareRerun(identity, http),
         workflowRuns: Effect.fn("GitHubChecks.workflowRuns")(function* (
           repository: RepositoryName,
           head: CommitSha,
@@ -814,6 +843,18 @@ export class GitHubChecks extends Context.Service<
             ),
             excerpt: excerpts.join("\n\n").slice(-12000),
           });
+        }),
+        failedCheckNames: Effect.fn("GitHubChecks.failedCheckNames")(function* (
+          repository: RepositoryName,
+          head: CommitSha,
+        ) {
+          yield* Effect.annotateCurrentSpan({ repository, head });
+          const { owner, name } = splitRepositoryName(repository);
+          const prefix = `repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`;
+          const runs = yield* checkRuns(prefix, head, Checks);
+          return new Set(
+            runs.filter(({ conclusion }) => conclusion === "failure").map(({ name }) => name),
+          );
         }),
         failedStatuses: Effect.fn("GitHubChecks.failedStatuses")(function* (
           repository: RepositoryName,
