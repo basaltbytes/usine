@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import { MessageCode, MessageTemplate } from "@usine/core/message";
-import { PluginName, StreamName } from "@usine/core/plugin";
+import { PluginName, SourceFailure, StreamName } from "@usine/core/plugin";
 import { PluginSecrets, PluginSettings, SecretId } from "@usine/plugin/host";
 import { type PluginPreflight, preflight } from "@usine/plugin/preflight";
 import { Sources } from "@usine/plugin/source";
@@ -367,6 +367,36 @@ describe("A preflight on demand", () => {
             needs: [{ key: "supervisor:preflight", code: pluginPreflightDegraded.code }],
           },
         );
+        const plugin = PluginName.make("probe");
+        const repair = {
+          _tag: "Open" as const,
+          label: "Settings",
+          url: new URL("https://probe.test/"),
+        };
+        const finding = {
+          ...probeFailed.findings[0],
+          data: { host: "probe.test", attempts: 1 },
+          source: { key: "token", repairs: [repair] },
+        };
+        yield* Ref.set(outcome, { _tag: "Degraded", findings: [finding, ...probeFailed.findings] });
+        yield* supervisor.preflight(plugin);
+        const failures = yield* SourceFailures;
+        const mixed = yield* failures.current;
+        assert.deepStrictEqual(
+          mixed.map(({ failure }) => failure.key),
+          ["token", "supervisor:preflight"],
+        );
+        const token = mixed[0]?.failure;
+        assert(token !== undefined);
+        assert.deepStrictEqual(token.repairs, [repair]);
+        yield* failures.replace(plugin, [SourceFailure.make({ ...token, repairs: [] })]);
+        yield* Ref.set(outcome, { _tag: "Degraded", findings: [finding] });
+        yield* supervisor.preflight(plugin);
+        const refreshed = yield* failures.current;
+        assert.deepStrictEqual(refreshed, [{ plugin, failure: token }]);
+        yield* failures.replace(plugin, []);
+        const cleared = yield* failuresOf("probe");
+        assert.deepStrictEqual(cleared, []);
       }).pipe(Effect.provide(layer));
     }).pipe(Effect.scoped),
   );

@@ -13,6 +13,10 @@ import { Effect, Layer, Option, Schema } from "effect";
  */
 export const memoryCursors = (stored: Map<CursorKey, Schema.Json> = new Map()) => {
   const cursors: PluginCursors["Service"] = {
+    remove: (key) =>
+      Effect.sync(() => {
+        stored.delete(key);
+      }),
     read: (key, schema) => {
       const value = stored.get(key);
       if (value === undefined) return Effect.succeedNone;
@@ -67,6 +71,7 @@ export const emptyIntake: TriggerIntake = {
   generation: () => Effect.succeed(CycleGeneration.make(0)),
   observe: () => Effect.die("the test observes no item"),
   gone: () => Effect.die("no item is gone in the test"),
+  previous: () => Effect.succeedNone,
   unsettled: () => Effect.succeed([]),
   resets: Effect.succeed([]),
   acknowledge: () => Effect.void,

@@ -157,6 +157,7 @@ export const pluginCursors = (
       cause,
     });
   return {
+    remove: (key) => store.remove(stored(key)).pipe(Effect.mapError(refused(key, "remove"))),
     read: (key, schema) =>
       store.read(stored(key), schema).pipe(Effect.mapError(refused(key, "read"))),
     write: (key, schema, value) =>
@@ -170,7 +171,7 @@ export const pluginCursors = (
  * report's data doesn't decode or render, or a repair names an operation that `operations`
  * doesn't declare or parameters that don't decode.
  */
-const buildFailure = Effect.fn("PluginFailures.buildFailure")(function* (
+export const buildFailure = Effect.fn("PluginFailures.buildFailure")(function* (
   { messages, operations }: Pick<HostedPlugin, "messages" | "operations">,
   report: SourceFailureReport,
 ) {

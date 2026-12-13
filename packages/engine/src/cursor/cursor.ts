@@ -19,6 +19,7 @@ const persistence =
 export class CursorStore extends Context.Service<
   CursorStore,
   {
+    readonly remove: (key: CursorKey) => Effect.Effect<void, EnginePersistenceError>;
     /**
      * Decodes the JSON stored under `key` with `schema`. Returns `None` for a missing or
      * incompatible value, logging decode failures; storage failures remain typed errors.
@@ -45,6 +46,14 @@ export class CursorStore extends Context.Service<
       const database = yield* RunDatabase;
 
       return {
+        remove: Effect.fn("CursorStore.remove")(function* (key: CursorKey) {
+          yield* Effect.annotateCurrentSpan({ key });
+          yield* database
+            .delete(cursors)
+            .where(eq(cursors.cursorKey, key))
+            .execute()
+            .pipe(persistence("remove runtime cursor"));
+        }),
         read: Effect.fn("CursorStore.read")(function* <T, E extends Schema.Json>(
           key: CursorKey,
           schema: Schema.Codec<T, E, never, never>,

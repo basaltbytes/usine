@@ -1,3 +1,4 @@
+import { CursorStore } from "@usine/engine/cursor";
 import { attemptToolsLayer } from "./tools.ts";
 import { ToolCalls } from "@usine/engine/effects";
 import type { CodeHost } from "@usine/executor";
@@ -85,6 +86,11 @@ import { OperatorConfiguration } from "./operator/configuration/configuration.ts
 import { Operator, OperatorObservation } from "./operator/operator.ts";
 import { Orchestrator } from "./orchestrator.ts";
 import { CiReconciler } from "./ci/reconciler.ts";
+import { FactorySource } from "./factory/source.ts";
+import { FactoryEvents } from "@usine/engine/factory-events";
+import { OverviewReader } from "./operator/overview/overview.ts";
+import { LoopMatches } from "./loop-matches.ts";
+import { RunUsageReader } from "./operator/usage/usage.ts";
 import { triggerConditionLayer } from "./trigger-condition.ts";
 import { workerEngineLayer } from "./worker-engine.ts";
 
@@ -288,9 +294,16 @@ export const runtimeLayer = (
   // The plugins that the server bundles, checked once, the catalog of their streams, and the
   // optional host services that the supervisor lends them.
   const registry = pluginRegistryLayer(gitHubHostServices.pipe(Layer.provide(pluginGitHub)));
-  // The handlers of the sources that the supervisor runs, which the engine's recheck reads.
+  const outbox = FactoryEvents.layer.pipe(Layer.provide(database));
   const sources = TriggerSources.layer.pipe(
-    Layer.provide(Layer.mergeAll(registry, SourceStatus.layer)),
+    Layer.provide(
+      Layer.mergeAll(
+        registry,
+        SourceStatus.layer,
+        outbox,
+        CursorStore.layer.pipe(Layer.provide(database)),
+      ),
+    ),
   );
   const projections = ItemProjectionReader.layer.pipe(Layer.provide(database));
   const itemChecks = engineItemChecksLayer(
@@ -350,6 +363,7 @@ export const runtimeLayer = (
     Layer.provide(registry),
   );
   const dependencies = Layer.mergeAll(
+    outbox,
     credentials,
     engine,
     itemWriter,
@@ -419,7 +433,18 @@ export const runtimeLayer = (
   const services = Layer.mergeAll(
     Operator.layer,
     OperatorConfiguration.layer,
-    Orchestrator.layer,
+    Orchestrator.layer.pipe(
+      Layer.provide(
+        FactorySource.layer.pipe(
+          Layer.provide(intakes),
+          Layer.provide(
+            OverviewReader.layer.pipe(
+              Layer.provide(Layer.mergeAll(RunUsageReader.layer, LoopMatches.layer)),
+            ),
+          ),
+        ),
+      ),
+    ),
   ).pipe(
     Layer.provide(
       Layer.mergeAll(

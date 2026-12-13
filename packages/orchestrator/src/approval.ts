@@ -6,7 +6,7 @@ import { ApprovalRequirement } from "@usine/core/loop";
 import type { ExpressionEngine } from "@usine/expression/expression-engine";
 import type { ApprovalNotes } from "@usine/plugin/source";
 import { Effect, Option, Result, Schema } from "effect";
-import { streamEnvironment } from "./stream-environment.ts";
+import { streamEnvironment, streamValues } from "./stream-environment.ts";
 
 /** Returns the notes that an item's source adds to an approval `policy`. */
 export type ApprovalNotesFor = (policy: Source) => ApprovalNotes;
@@ -60,7 +60,7 @@ export const approvalFor = Effect.fn("Loop.approvalFor")(function* (
   const evaluated = yield* expressions
     .evaluateBoolean(policy, environment, {
       repo: yield* workContext(repository),
-      item: payload,
+      ...streamValues(loop.trigger.on, payload),
     })
     .pipe(Effect.result);
   if (Result.isFailure(evaluated)) {

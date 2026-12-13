@@ -13,6 +13,7 @@ Fields in this table belong to `settings`.
 | --- | --- | --- | --- |
 | `ci_poll_interval` | integer ≥ 1 | `60` | Seconds between the reads of CI for the pull requests that wait for it (subject to rate-limit backoff). The GitHub poll interval is [`plugins.github.poll_interval`](/reference/configuration/plugins/#github-plugin). |
 | `max_children` | integer ≥ 1 | `4` | Maximum child sessions one attempt can start over its lifetime. |
+| `max_factory_depth` | integer ≥ 1 | `5` | Maximum trigger depth on [factory streams](/reference/configuration/loops/#factory-streams). Lowering it quarantines stored loops above the limit. |
 | `max_attempt_minutes` | integer ≥ 1 | unlimited | Wall-clock limit per attempt in minutes (excluding operator holds and orchestrator downtime). |
 | `max_attempt_tokens` | integer ≥ 1 | unlimited | Token limit per attempt across all sessions. |
 | `max_background_wait_minutes` | integer ≥ 1 | unlimited | Maximum minutes an answered child waits for background work before returning its last answer. See [Background work](#background-work). |

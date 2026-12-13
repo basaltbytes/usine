@@ -1,5 +1,7 @@
 # @usine/api
 
+The plugin manifest lists the factory events that the plugin receives across the instance. The `plugin.factory_event_skipped` message identifies the plugin, event kind, and sequence after six failed deliveries.
+
 Run history includes `EffectAppliedView` and GitHub label changes. `EffectFailureNeed` can offer `usine.retry_effect`, also available as `retryEffect` with run ID and application ID. HTTP 409 `effect.not_retryable` reports the latest state.
 
 The HTTP contract of a [usine](https://github.com/basaltbytes/usine) server: the API groups, the view schemas, and the wire errors that every client uses. The server implements this contract, and clients such as the web UI and the CLI build their typed clients from it.

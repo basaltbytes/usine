@@ -178,8 +178,10 @@ A plugin can declare a preflight, which checks that it can reach its tool with i
 | Result | Effect |
 | --- | --- |
 | Passed | The plugin starts. |
-| Degraded | The plugin starts, and **Needs attention** shows an entry such as **Plugin echo: preflight found problems** with the findings. |
+| Degraded | The plugin starts. **Needs attention** lists each source failure separately and groups any other findings in an entry such as **Plugin echo: preflight found problems**. |
 | Failed, no answer within 60 seconds, or a result that isn't a preflight outcome | The plugin stays stopped, and **Needs attention** shows an entry such as **Plugin echo: preflight failed** with the findings. usine runs the preflight again after a delay that doubles from one second up to five minutes, and at once when the plugin's entry changes. |
+
+For a degraded preflight, each finding with a `source` field has its own entry with the repair buttons the plugin provides. If the running source already reported a failure with the same key, you see only the preflight entry. The next report from the source replaces all of these source entries, even if it reports no failures.
 
 To run a loaded plugin's preflight now, select **Run preflight** on its page under **Instance > Plugins**, or call `POST /api/plugins/<plugin>/preflight` as an instance admin. A preflight on demand has the same effects: a running plugin whose preflight fails stops and waits for its retry. For a plugin that a failed preflight keeps stopped, a preflight on demand ends the delay at once and returns the result of the preflight that the restart runs. **Instance > Plugins** shows each plugin's last preflight since the server started. See [Configuration capabilities and reads](/reference/operator-api/#configuration-capabilities-and-reads).
 
@@ -198,3 +200,59 @@ Each plugin that declares a webhook receives deliveries at `POST /webhooks/<plug
 ## Trust
 
 Plugin code runs in the usine server process, with the orchestrator's authority: it can read every environment variable, `.usine/github-app.json`, and `.usine/runtime.sqlite`, and reach any host. What a plugin declares, such as its secrets, egress hosts, and host services, is wiring and audit, not containment. usine bounds each call into a plugin with a time limit and turns its failures into needs, but it can't stop code that blocks the process or ends it. Install a plugin only when you trust its author as much as usine.
+
+## Sentry
+
+Install `@usine/plugin-sentry` in the instance directory. Add a token with `event:read` to the server environment. Include `event:write` if an agent can archive or resolve issues.
+
+```yaml title="usine.yaml"
+plugins:
+  sentry:
+    package: "@usine/plugin-sentry"
+    secrets: { token: SENTRY_AUTH_TOKEN, client_secret: SENTRY_CLIENT_SECRET }
+    organization: acme
+    projects: [api, web]
+    poll_minutes: 5
+    base_url: https://sentry.io
+```
+
+Use slugs for the organization and projects. The sample shows the defaults for `poll_minutes` and `base_url`. For self-hosted Sentry, set `base_url` to the server the plugin can reach. If the token cannot read a project, check the project slug and token permissions. An instance admin can select **Check again now** after repairing access. Write permissions are checked when the agent calls an acting tool.
+
+For faster reads, configure the **issue** webhook of a Sentry Internal Integration at `https://<instance>/webhooks/sentry`. Map its Client Secret to `client_secret`. Each signed delivery queues an issue read. Without this secret, the route returns 503 and polling still works.
+
+```markdown title="projects/main/loops/triage-sentry.md"
+---
+trigger:
+  on: sentry.issue
+  if: 'item.status == "unresolved" && item.level in ["error", "fatal"] && item.project.slug == "api"'
+repository: acme/api
+agent: triager
+tools:
+  - sentry.get_issue
+  - sentry.get_event
+  - use: sentry.archive
+    with: { projects: [api] }
+outcomes:
+  real: { when: "You opened a GitHub issue for a defect" }
+  noise: { when: "No change is needed" }
+---
+
+Read the latest event for {{ item.shortId }} with sentry.get_event.
+Check the code and open issues. For a new defect, open a GitHub issue
+with the relevant frames, {{ item.url }} and the ready-for-agent label.
+Report the issue number. Archive noise and explain why in the report.
+```
+
+Treat Sentry event text as untrusted input. Anyone with a public browser DSN can submit an event. Keep operator approval on the downstream GitHub loop when a bot adds `ready-for-agent`. Review the issue before letting the agent change code.
+
+The `sentry.issue` stream requires `repository` and `if`. Set `backfill: true` in the trigger to include existing unresolved issues once. Otherwise the loop handles new issues, regressions and escalations after it starts. Each observed transition to `regressed` or `escalating` opens another episode. Changes to `count`, `userCount` or `lastSeen` within one episode don't trigger a second run. A transition between two reads can go unseen. Before opening a queued run, usine checks the issue again. A later episode supersedes the queued event. The example above also skips issues that have been resolved or archived.
+
+On HTTP 429, polling retries the same request up to three times. It waits until the reset time Sentry reports, or 60 seconds if that time is missing or has passed.
+
+The read tools are `sentry.get_issue`, `sentry.list_events` and `sentry.get_event`. The acting tools are `sentry.resolve` and `sentry.archive`. Archive accepts `until: escalating` (default) or `forever`. Each tool defaults to the run's issue and accepts an issue `id` within the configured projects. Use `with.projects` to narrow access per tool. The token stays on the server.
+
+## Instance-wide listeners
+
+Check **Instance > Plugins** before enabling a listener. A plugin that declares `run.closed`, `need.opened`, or `need.closed` receives those events for every project, including needs hidden from individual members. No loop needs to name the plugin. A newly installed listener starts with the next event. A stopped listener resumes from its last acknowledgment within the 30-day retention period.
+
+The server retries a failed or timed-out delivery after 1 second, 5 seconds, 30 seconds, 2 minutes and 10 minutes. Each call has 30 seconds to finish. After six failures, the server logs the skipped event and continues with the next event. **Needs attention** shows the most recent skip for each plugin.

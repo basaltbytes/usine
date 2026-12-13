@@ -1,5 +1,7 @@
 # @usine/plugin-github
 
+An issue that a Sentry triage run opens reaches `github.issue` through the usual repository poll. The triage agent can apply the label that an existing loop selects. The issue task links back to the originating run.
+
 The `github.labels` effect accepts `add`, `remove`, and an optional `target`. Binding resolves the item or waited pull request to a repository and item number. An empty change makes no request. The handler reverses changes by exchanging the two lists.
 
 The `github` plugin of [usine](https://github.com/basaltbytes/usine). It declares the `github.issue` and `github.pr` streams and reads them by polling the registered repositories and, with a GitHub App, from the App's webhook deliveries. The usine server ships it and loads it through its plugin registry, like any other plugin.

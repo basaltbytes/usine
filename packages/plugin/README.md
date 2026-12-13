@@ -1,5 +1,7 @@
 # @usine/plugin
 
+To receive events across the instance, declare `factoryEvents` and provide `FactoryEventListener` from `@usine/plugin/factory-events` in the layer. Choose from `run.closed`, `need.opened`, and `need.closed`. The server calls `handle(event)` in order, one event at a time, with a 30-second timeout. Persist the last processed `event.sequence` with your result so that a repeat after a crash has no effect. See [echo](../../examples/plugins/echo/).
+
 A plugin lists `EffectDefinition` entries in `effects` and provides `EffectHandlers` from `@usine/plugin/effect` in its layer. Set `revertible` exactly when the handler provides `revert`. Each definition pairs the manifest fields of `EffectSpec` with a required `plan`. Its pure `check` and `bind` functions work even while the layer is stopped. The live handler supplies `apply` and `revert`. An egress entry such as `{ setting: "endpoints.*.url" }` allows the hosts read from those settings.
 
 The plugin contract of [usine](https://github.com/basaltbytes/usine). A plugin has two parts. Its manifest is data: its name, the schema of its settings, its secrets, the hosts it may reach, the optional host services it uses, the streams of trigger events it declares, the catalog of the messages it emits, its webhook entry point, and the operations that a signed-in person can ask it to do. The server reads the manifest, sends it to a client, or stores it without running plugin code. Its behaviour is its layer, an Effect `Layer` that provides its handlers, built against the host services that the server lends it, and its settings check.
@@ -17,6 +19,10 @@ Provide the matching `ToolHandlers` map in your layer with `toolHandlers`. Captu
 Build an opaque key with `sourceItemKey(plugin.name, parts)` from `@usine/plugin/source`. Implement `TriggerSource.describe` to return an `ItemRef` with a label and an optional link using only the key, stream, and stored payload.
 
 Set the stream's `repository` to `"source"` if the event names a repository or `"none"` if it doesn't. Use the same scope in observations, gone notifications, and unsettled reads. Each observation supplies an integer `ordinal` for descending display order and a `settledAt` time for output retention. Leave `settledAt` empty for active items. `intake.unsettled` returns their keys and stored payloads so the source can check for missed updates. The intake returns only your plugin's pending cycle resets. A reset without a stored projection has no repository.
+
+Use `intake.previous(key)` to read the last stored payload for one of your items, including a settled item. It returns `None` if no payload is available and refuses keys outside your plugin's namespace.
+
+When `current` rechecks a queued event, return `CurrentItem.Superseded()` if the observation has expired but the item still exists. This skips just that event. Return `CurrentItem.Gone()` when the item itself is gone.
 
 ## Subpaths
 
@@ -58,7 +64,9 @@ The server checks the caller's right before any plugin code runs, decodes the pa
 
 ## Preflight
 
-A plugin's layer can provide a preflight with `preflight(check)` from `@usine/plugin/preflight`, which checks that the plugin can reach its tool with its settings and secrets, such as a token that the tool refuses. `check` returns a `PluginPreflight`: `Passed`; `Degraded`, when the plugin can run with its findings; or `Failed`, when it can't run until they are fixed. Each `PreflightFinding` is a code of the plugin's catalog, with a title, and its data. What is wrong in the settings themselves is the settings check's.
+A plugin's layer can provide a preflight with `preflight(check)` from `@usine/plugin/preflight`, which checks that the plugin can reach its tool with its settings and secrets, such as a token that the tool refuses. `check` returns a `PluginPreflight`: `Passed`; `Degraded`, when the plugin can run with its findings; or `Failed`, when it can't run until they are fixed. Use the settings check to report invalid settings.
+
+Each `PreflightFinding` supplies a `code` from a catalog entry with a title and the `data` for its message. For a `Degraded` result, add `source: { key, repairs }` to a finding that the running source tracks. Use the same nonempty `key` as the source report and list the repair actions in button order. **Needs attention** shows the finding separately, in place of any source report with that key. The next call to `PluginFailures.replace(reports)` replaces all source findings from the preflight. Pass `[]` to clear them when the source has no failures. Findings without `source` stay grouped in the plugin's preflight entry.
 
 The server runs the preflight for at most 60 seconds before it starts the plugin's source, which includes each start after a change of the plugin's settings or secrets. A `Failed` preflight, or one that doesn't answer, leaves the plugin stopped with its findings as a need, and the server runs it again with backoff, or at once when the plugin's entry changes. A layer that doesn't provide `Preflight` has no preflight.
 

@@ -111,7 +111,9 @@ export const triggerConditionLayer: Layer.Layer<
       const undetermined = TriggerRecheck.Undetermined({ settings });
       const stream = yield* descriptorOf(loop);
       if (stream.subject === "none") return matches;
-      const projection = yield* Effect.result(projections.get(submission.itemKey));
+      const projection = yield* Effect.result(
+        stream.projectsItem ? projections.get(submission.itemKey) : Effect.succeedNone,
+      );
       if (Result.isFailure(projection)) {
         yield* Effect.logWarning("Could not read the queued item projection", {
           ...fields,
@@ -121,6 +123,7 @@ export const triggerConditionLayer: Layer.Layer<
       }
       const observed = Option.flatMap(projection.success, (item) => item.repository);
       if (
+        stream.projectsItem &&
         stream.repository === "source" &&
         Option.isNone(observed) &&
         Option.isSome(loop.repository)
@@ -135,6 +138,7 @@ export const triggerConditionLayer: Layer.Layer<
           repository: source,
           item: submission.itemKey,
           observedAt: submission.event.receivedAt,
+          payload: submission.event.payload,
         }),
       );
       if (Result.isFailure(read)) {
@@ -154,6 +158,10 @@ export const triggerConditionLayer: Layer.Layer<
           reason: current.reason,
         });
         return undetermined;
+      }
+      if (current._tag === "Superseded") {
+        yield* Effect.logInfo("Skipped a superseded observation", fields);
+        return TriggerRecheck.NoLongerMatches();
       }
       if (current._tag === "Gone") {
         yield* Effect.logInfo(

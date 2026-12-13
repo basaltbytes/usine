@@ -1,3 +1,5 @@
+import { rawItemRef } from "@usine/core/item";
+import { FactoryDepth } from "@usine/core/factory-event";
 import type { CodeHost } from "@usine/executor";
 import { configurationCodeHost } from "../../src/credentials.ts";
 import { ConfigParser } from "@usine/config/parser";
@@ -135,6 +137,8 @@ export const intakeTestLayer = ({
 
 /** The handlers of the GitHub source that the intake calls, for the instance's identity `kind`. */
 export const gitHubHandlers = (kind: GitHubIdentityKind): SourceHandlers => ({
+  describe: ({ item, stream }) => Option.some(rawItemRef(item, gitHubPluginName, stream)),
+  factoryDepth: () => Effect.succeed(FactoryDepth.make(0)),
   labels: Option.some(payloadLabels),
   approval: Option.some(gitHubApproval(kind)),
 });

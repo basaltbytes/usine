@@ -209,6 +209,11 @@ export const needData = {
     plugin: Schema.String,
     service: Schema.String,
   }),
+  "plugin.factory_event_skipped": Schema.Struct({
+    plugin: Schema.String,
+    kind: Schema.String,
+    sequence: Schema.Int,
+  }),
   "usine.plugin_handler_failed": Schema.Struct({
     ...PluginFailureData.fields,
     handler: Schema.String,
@@ -368,6 +373,10 @@ export const needEntries: {
     title: "Plugin {plugin} uses an undeclared service",
     template:
       "The layer of the {plugin} plugin needs the host service {service}, which its manifest doesn't list in uses. The plugin isn't started.",
+  },
+  "plugin.factory_event_skipped": {
+    title: "Plugin {plugin} skipped event {sequence}",
+    template: "Delivery of {kind} event {sequence} to {plugin} failed six times.",
   },
   "usine.plugin_handler_failed": {
     title: "Plugin {plugin}: {handler} failed",

@@ -29,18 +29,19 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@usine/core": "workspace:*",
-    "@usine/plugin": "workspace:*"
+    "@usine/core": "workspace:*"
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
+    "@usine/plugin": "workspace:*",
     "@usine/tsconfig": "workspace:*",
     "effect": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
   },
   "peerDependencies": {
+    "@usine/plugin": "workspace:^",
     "effect": "catalog:"
   },
   "engines": {
