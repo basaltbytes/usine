@@ -2824,6 +2824,7 @@ describe("what the operator HTTP API answers for the caller", () => {
         retry: allowed,
         resolveFailure: allowed,
         applyCiLabels: allowed,
+        rerunWorkflow: allowed,
         pickOutcome: allowed,
       },
     }),

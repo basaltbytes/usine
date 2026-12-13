@@ -1,3 +1,4 @@
+import { WorkflowRerun } from "@usine/core/ci";
 import { StaleOn, staleOn, staleOnAndDaily } from "../changes.ts";
 import { ConfigurationRevisionNumber, ConfigurationEntityId } from "@usine/core/configuration";
 import { RunAgainResult } from "@usine/core/run/again";
@@ -638,6 +639,16 @@ export const OperatorApi = operatorApi.add(
         .annotate(
           OpenApi.Description,
           "Retries a failed effect after the run recorded its moment. The request keeps the original arguments and delivery key.",
+        ),
+      HttpApiEndpoint.post("rerunWorkflow", "/api/github/actions/rerun", {
+        error: actionErrors,
+        payload: WorkflowRerun,
+        success: acknowledged,
+      })
+        .annotate(OpenApi.Summary, "Rerun a GitHub Actions workflow")
+        .annotate(
+          OpenApi.Description,
+          "Reruns all jobs or only failed jobs of a pull request or default branch run in a project repository. Requires actions: write. GitHub counts all attempts toward the limit of two reruns.",
         ),
       HttpApiEndpoint.post("applyCiLabels", "/api/runs/:runId/apply-ci-labels", {
         error: actionErrors,

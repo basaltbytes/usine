@@ -1,3 +1,4 @@
+import { type WorkflowRerun } from "@usine/core/ci";
 import type { EffectRefusedError } from "@usine/core/effect";
 import { EffectRunner, type EffectNotRetryable } from "@usine/engine/effects";
 import { CodeHost } from "@usine/executor";
@@ -760,6 +761,17 @@ const makeOperator = Effect.gen(function* () {
     yield* runner.retry(runId, applicationId);
   });
 
+  const rerunWorkflow = Effect.fn("Operator.rerunWorkflow")(function* (request: WorkflowRerun) {
+    yield* Effect.annotateCurrentSpan({ ...request });
+    const instance = yield* instances.get;
+    const { scope } = yield* authorize(instance, "rerunWorkflow", request);
+    if (scope._tag !== "Project") {
+      yield* Effect.logInfo("Workflow rerun refused outside a project", { ...request });
+      return yield* BoardProjectNotFound.make({ repository: request.repository });
+    }
+    yield* ci.rerunWorkflow(request);
+  });
+
   const applyCiLabels = Effect.fn("Operator.applyCiLabels")(function* (
     runId: RunId,
     attemptId: AttemptId,
@@ -1213,6 +1225,7 @@ const makeOperator = Effect.gen(function* () {
     retry,
     resolveFailure,
     applyCiLabels,
+    rerunWorkflow,
     retryEffect,
     pickOutcome,
     editAndRetry,
@@ -1293,6 +1306,10 @@ const makeSetupOperator = (errorTag: string) =>
       retryEffect: refuse("retryEffect", (runId: RunId, applicationId: number) => ({
         runId,
         applicationId,
+      })),
+      rerunWorkflow: refuse("rerunWorkflow", ({ repository, workflowRunId }: WorkflowRerun) => ({
+        repository,
+        workflowRunId,
       })),
       applyCiLabels: refuse("applyCiLabels", attempt),
       pickOutcome: refuse(
@@ -1396,6 +1413,8 @@ export class Operator extends Context.Service<
       runId: RunId,
       applicationId: number,
     ) => Effect.Effect<void, OperatorError>;
+    /** Repeats an eligible workflow run of a project repository on its original commit. */
+    readonly rerunWorkflow: (request: WorkflowRerun) => Effect.Effect<void, OperatorError>;
     readonly applyCiLabels: (
       runId: RunId,
       attemptId: AttemptId,

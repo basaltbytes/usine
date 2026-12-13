@@ -827,7 +827,7 @@ export class CiMonitor extends Context.Service<
         runId: RunId,
         attemptId: AttemptId,
         operator: Option.Option<OperatorActor>,
-        automatic = false,
+        automatic: boolean = false,
       ) {
         yield* Effect.annotateCurrentSpan({ runId, attemptId });
         const failed = yield* engine.inspect(runId);

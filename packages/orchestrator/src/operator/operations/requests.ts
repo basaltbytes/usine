@@ -1,3 +1,4 @@
+import { WorkflowRerun } from "@usine/core/ci";
 import { AttentionKey } from "@usine/core/attention";
 
 import { LoopName } from "@usine/core/loop";
@@ -152,6 +153,7 @@ const writeInputs: WriteInputDecoders = {
   retryEffect: (raw) => Effect.map(decodeParams(retryEffectParams)(raw), (value) => value.runId),
   cancel: runId,
   resolveFailure: runIdWith(attemptPayload),
+  rerunWorkflow: decodePayload(WorkflowRerun),
   applyCiLabels: runIdWith(attemptPayload),
   pickOutcome: runIdWith(outcomePickPayload),
   editAndRetry: runIdWith(EditAndRetry),

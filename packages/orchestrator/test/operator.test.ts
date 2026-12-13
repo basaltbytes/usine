@@ -13,7 +13,7 @@ import { catalog } from "@usine/agents/harness";
 import { BillingPool, BillingPools } from "@usine/core/agent/pool";
 import { idleCiMonitor } from "./support/ci.ts";
 import { jsonKey } from "@usine/core/json-key";
-import { CiHandoff } from "@usine/core/ci";
+import { CiHandoff, WorkflowRunId, WorkflowRerun } from "@usine/core/ci";
 import { EnginePersistenceError } from "@usine/engine/engine";
 import { boardHistory } from "./support/run-reader.ts";
 import { summarizeRun } from "@usine/engine/run-reader";
@@ -2001,7 +2001,15 @@ describe("Operator", () => {
       for (const unfinishedCi of [Option.none<CiHandoff>(), Option.some(handoff)]) {
         const failed = RunSnapshot.make({
           ...snapshot,
-          run: Run.make({ ...snapshot.run, state: RunState.Failed.make({ unfinishedCi }) }),
+          run: Run.make({
+            ...snapshot.run,
+            state: Option.isSome(unfinishedCi)
+              ? RunState.Failed.make({
+                  unfinishedCi,
+                  incompleteWorkflowRunIds: [WorkflowRunId.make(42), WorkflowRunId.make(43)],
+                })
+              : RunState.Failed.make(),
+          }),
           attempts: [
             Attempt.make({
               ...original,
@@ -2023,6 +2031,18 @@ describe("Operator", () => {
           assert(need?._tag === "RunFailureNeed");
           if (Option.isSome(unfinishedCi)) {
             assert.strictEqual(need.unfinishedCiAttemptId, original.id);
+            assert.deepStrictEqual(
+              need.notice.actions.slice(0, 2).map((action) => action.label),
+              ["Rerun 42", "Rerun 43"],
+            );
+            const first = need.notice.actions[0];
+            assert(first?._tag === "Operation");
+            assert.equal(first.operation, "usine.rerun_workflow");
+            assert.deepStrictEqual(first.parameters, {
+              repository,
+              workflowRunId: 42,
+              failedOnly: false,
+            });
           } else {
             // Other failures keep the attention revision they had before the key existed.
             assert.isFalse("unfinishedCiAttemptId" in need);
@@ -5594,6 +5614,18 @@ describe("Operator write access", () => {
       ...inRun((operator, id) => operator.retryEffect(id, 17)),
       raw: { params: { runId, applicationId: "17" }, body: undefined },
     },
+    rerunWorkflow: {
+      raw: { params: {}, body: { repository, workflowRunId: 42, failedOnly: true } },
+      input: WorkflowRerun.make({
+        repository,
+        workflowRunId: WorkflowRunId.make(42),
+        failedOnly: true,
+      }),
+      target: `${repository} workflow run 42 (failed jobs)`,
+      scope: alpha,
+      permission: "operate",
+      call: Option.some((operator, input) => operator.rerunWorkflow(input)),
+    },
     applyCiLabels: inRun((operator, id) => operator.applyCiLabels(id, attemptId), { attemptId }),
     pickOutcome: inRun((operator, id) => operator.pickOutcome(id, attemptId, outcome), {
       attemptId,
@@ -5818,7 +5850,7 @@ describe("Operator write access", () => {
         const revision = yield* Ref.make(Option.some(ProjectionRevision.make(1)));
         const loaded = yield* projectLoopsInstance;
         const operations = Object.keys(writeDeclarations).filter(isWriteOperation);
-        assert.lengthOf(operations, 31);
+        assert.lengthOf(operations, 32);
         const unknownField = yield* decodeWriteRequest("resolveFailure", {
           params: { runId },
           body: { attemptId, note: "extra" },
@@ -5827,6 +5859,13 @@ describe("Operator write access", () => {
         yield* Effect.gen(function* () {
           const operator = yield* Operator;
           for (const operation of operations) yield* verify(operator, operation);
+          assert.isTrue(writeDeclarations.rerunWorkflow.grantable);
+          const unregistered = WorkflowRerun.make({
+            ...samples.rerunWorkflow.input,
+            repository: RepositoryName.make("acme/outside"),
+          });
+          const refusal = yield* Effect.flip(operator.rerunWorkflow(unregistered));
+          assert.strictEqual(refusal._tag, "BoardProjectNotFoundError");
         }).pipe(
           Effect.provide(
             testLayer(approved, moved, reads, revision, snapshot, budgets).pipe(

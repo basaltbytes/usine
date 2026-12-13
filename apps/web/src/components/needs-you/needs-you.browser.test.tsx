@@ -375,6 +375,58 @@ it("names the CI fix run that continues a failed run's work and opens it", async
   await expect.element(page.getByRole("dialog")).toBeVisible();
 });
 
+it("reruns all jobs of the selected incomplete workflow and shows the permission to grant", async () => {
+  const id = "run-failure:approval-run:attempt-1";
+  const message = "GitHub Actions didn't finish these workflows.";
+  const need = RunFailureNeed.make({
+    id,
+    repository,
+    runId,
+    loop,
+    failure: InfraFailureView.make({ message }),
+    unfinishedCiAttemptId: AttemptId.make("attempt-1"),
+    ...completion(id, {
+      title: `${loop}: infrastructure failure`,
+      message,
+      operations: [42, 43].map((workflowRunId) =>
+        coreAction(
+          "usine.rerun_workflow",
+          { repository, workflowRunId, failedOnly: false },
+          { workflowRunId: String(workflowRunId) },
+        ),
+      ),
+    }),
+  });
+  await commands.approvalResponses(
+    overview([need]),
+    overview([need]),
+    detail(running),
+    detail(running),
+  );
+  await commands.operationResponses(
+    409,
+    JSON.stringify({
+      code: "code_host.permission_missing",
+      data: { permissions: "actions: write" },
+      message: "Grant actions: write.",
+    }),
+    false,
+  );
+  await queryClient.invalidateQueries({ queryKey: overviewQuery().queryKey });
+  const held = entry("start-dev");
+  await held.getByRole("button", { name: "Rerun 43" }).click();
+  await expect.element(held.getByRole("alert")).toHaveTextContent("Grant actions: write.");
+  expect(await commands.recordedOperations()).toEqual([
+    {
+      operation: "usine.rerun_workflow",
+      payload: {
+        parameters: { repository, workflowRunId: 43, failedOnly: false },
+        repository: null,
+      },
+    },
+  ]);
+});
+
 it("applies the CI labels of a stalled CI wait and shows why CI hasn't passed yet", async () => {
   const need = RunFailureNeed.make({
     id: "run-failure:approval-run:attempt-1",

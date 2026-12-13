@@ -182,6 +182,10 @@ export const completeNeed = (fact: NeedFact, completion: NeedCompletion): KnownN
           ...completion.can,
           retry: allowed,
           resolveFailure: allowed,
+          rerunWorkflow:
+            (need.incompleteWorkflowRunIds?.length ?? 0) > 0
+              ? allowed
+              : refused(coreMessage("run.no_workflow_to_rerun", {})),
           applyCiLabels:
             need.unfinishedCiAttemptId === undefined ? notOffered("applyCiLabels") : allowed,
           pickOutcome: need.outcomePick === undefined ? notOffered("pickOutcome") : allowed,
