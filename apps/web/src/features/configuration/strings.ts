@@ -498,6 +498,9 @@ export const settingsExtraCopy = {
   usageCredits:
     "Allow usage credits: Claude Code children keep working after the plan's usage limit",
   supervisor: "Run a supervisor",
+  supervisorPersona: "Supervisor persona",
+  supervisorPersonaHint:
+    "Standing instructions in Markdown for every conversation on this instance. Changes apply on the next turn. Leave blank to clear the persona.",
   tracing: "Export traces",
   otlp: "OTLP URL",
   otlpHint: "Collector endpoint that receives every span as OTLP/HTTP protobuf.",

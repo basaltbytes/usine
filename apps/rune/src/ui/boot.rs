@@ -48,6 +48,7 @@ pub fn signed_out_view(state: &AppState, theme: &UsineTheme) -> El {
             .variant(ButtonVariant::Neutral)
             .control_size(ControlSize::Large)
             .on_press(|s: &mut AppState| {
+                s.updates_modal_open = false;
                 s.add_remote_error = None;
                 s.renaming_connection_id = None;
                 s.connections_modal_open = true;
@@ -313,6 +314,7 @@ pub fn view(state: &AppState, theme: &UsineTheme) -> El {
                         .variant(ButtonVariant::Neutral)
                         .control_size(ControlSize::Regular)
                         .on_press(|s: &mut AppState| {
+                            s.updates_modal_open = false;
                             s.add_remote_error = None;
                             s.renaming_connection_id = None;
                             s.connections_modal_open = true;

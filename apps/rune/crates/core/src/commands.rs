@@ -24,7 +24,8 @@ use crate::api::types::{
 use crate::config::SavedConnection;
 use crate::flow::{EntitySave, EntitySaveResult};
 use crate::keychain::KeychainStatus;
-use crate::version_gate::VersionGateState;
+use crate::updater::UpdaterSnapshot;
+use crate::version_gate::{UpdateChannel, VersionGateState};
 use crate::walkthrough::WalkthroughReviewState;
 
 /// Alias for [`InstanceTokenView`] used by desktop connection token metadata events.
@@ -742,6 +743,12 @@ pub enum AppCommand {
         organization: Option<String>,
     },
     CancelSetupManifest,
+    CheckForUpdates,
+    DownloadUpdate,
+    RestartToUpdate,
+    RequestUpdateChannelSwitch(UpdateChannel),
+    CancelUpdateChannelSwitch,
+    ConfirmUpdateChannelSwitch,
     Shutdown,
 }
 
@@ -1100,6 +1107,8 @@ pub enum BackendEvent {
         label: String,
         error: Option<String>,
     },
+    UpdaterChanged(UpdaterSnapshot),
+    UpdaterRestartRequested,
     ErrorBanner(Option<String>),
 }
 
@@ -1625,6 +1634,15 @@ impl std::fmt::Debug for AppCommand {
                 .field("organization", organization)
                 .finish(),
             Self::CancelSetupManifest => f.write_str("CancelSetupManifest"),
+            Self::CheckForUpdates => f.write_str("CheckForUpdates"),
+            Self::DownloadUpdate => f.write_str("DownloadUpdate"),
+            Self::RestartToUpdate => f.write_str("RestartToUpdate"),
+            Self::RequestUpdateChannelSwitch(channel) => f
+                .debug_tuple("RequestUpdateChannelSwitch")
+                .field(channel)
+                .finish(),
+            Self::CancelUpdateChannelSwitch => f.write_str("CancelUpdateChannelSwitch"),
+            Self::ConfirmUpdateChannelSwitch => f.write_str("ConfirmUpdateChannelSwitch"),
             Self::Shutdown => f.write_str("Shutdown"),
         }
     }

@@ -1,6 +1,10 @@
 # usine-rune
 
-Native Rust desktop client for `usine` in essential mode, built with [Rune](https://github.com/anomalyco/rune) (`wgpu` / Metal) and `rune-kit`.
+Native Rust desktop client for `usine`, built with [Rune](https://github.com/anomalyco/rune) (`wgpu` / Metal) and `rune-kit`.
+
+For packaged macOS downloads, Homebrew installation, auto-updates, and user setup, see [Use the desktop app](../docs/src/content/docs/guides/use-the-desktop-app.md). For release channels, CI signing and notarization, and manifest publishing, see [Releasing Usine Desktop](docs/releasing.md).
+
+Saving instance settings preserves the supervisor persona. Edit its Markdown in the web UI under **Instance > Settings** or with `usine config edit settings instance`.
 
 ## Architecture
 
@@ -64,3 +68,26 @@ SMOKE_DIR=$(mktemp -d)
 cargo run --manifest-path apps/rune/Cargo.toml -- --smoke-test "$SMOKE_DIR"
 rm -rf "$SMOKE_DIR"
 ```
+
+## Packaging and releasing
+
+Build and validate a local ad-hoc macOS `.app` bundle with `scripts/bundle-macos.sh` and `scripts/validate-macos-app.sh`:
+
+```bash
+apps/rune/scripts/bundle-macos.sh \
+  --binary apps/rune/target/release/usine-rune \
+  --version 0.1.0 \
+  --channel dev \
+  --arch arm64 \
+  --out-dir /tmp/usine-bundle \
+  --ad-hoc
+
+apps/rune/scripts/validate-macos-app.sh \
+  --bundle /tmp/usine-bundle/Usine.app \
+  --version 0.1.0 \
+  --channel dev \
+  --arch arm64 \
+  --mode ad-hoc
+```
+
+See [docs/releasing.md](docs/releasing.md) for full CI release, code-signing, notarization, manifest, and Homebrew cask details.

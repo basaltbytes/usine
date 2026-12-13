@@ -28,7 +28,7 @@ use crate::ui::{
         usine_mark_el,
     },
     conversations, connections, loops, notification_tray, overview, palette, run_detail, run_drawer,
-    run_parts, settings, setup, task_detail, tasks,
+    run_parts, settings, setup, task_detail, tasks, updates,
 };
 
 const LIVE_DOT_STOPS: &[(f32, f32)] = &[(0.0, 1.0), (0.5, 0.45), (1.0, 1.0)];
@@ -42,6 +42,7 @@ pub fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
 
     if state.version_gate.blocks_connection() {
         let body = connections::version_gate_view(state, theme, &mut overlays);
+        updates::mount_updates_modal(state, theme, &mut overlays);
         mount_sign_out_dialog(state, theme, &mut overlays);
         if let Some(toasts) = toast_stack_overlay(state, theme) {
             overlays.push(toasts);
@@ -59,6 +60,7 @@ pub fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
             boot::view(state, theme)
         };
         connections::mount_connections_modal(state, theme, &mut overlays);
+        updates::mount_updates_modal(state, theme, &mut overlays);
         mount_sign_out_dialog(state, theme, &mut overlays);
         if let Some(toasts) = toast_stack_overlay(state, theme) {
             overlays.push(toasts);
@@ -86,6 +88,7 @@ pub fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
         overlays.push(palette::overlay(state, theme));
     }
     connections::mount_connections_modal(state, theme, &mut overlays);
+    updates::mount_updates_modal(state, theme, &mut overlays);
     mount_sign_out_dialog(state, theme, &mut overlays);
     mount_entity_leave_guard_dialog(state, theme, &mut overlays);
     mount_operation_confirm_dialog(state, theme, &mut overlays);
@@ -146,6 +149,7 @@ pub fn on_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
         state.palette_open = !state.palette_open;
         if state.palette_open {
             state.connections_modal_open = false;
+            state.updates_modal_open = false;
             state.sign_out_confirm_open = false;
             state.notification_tray_open = false;
             state.tray_confirm_cancel = None;
@@ -184,6 +188,10 @@ pub fn on_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
         if state.connections_modal_open {
             state.connections_modal_open = false;
             state.add_remote_error = None;
+            return true;
+        }
+        if state.updates_modal_open {
+            state.updates_modal_open = false;
             return true;
         }
         if state.sign_out_confirm_open {
@@ -1564,12 +1572,14 @@ fn build_sidebar(state: &AppState, theme: &UsineTheme) -> El {
         .icon(&icons::SERVER)
         .height(28.0)
         .on_select(|s: &mut AppState, _| {
+            s.updates_modal_open = false;
             s.add_remote_error = None;
             s.connections_modal_open = true;
         })
         .build(k)
         .key("sidebar-connections-btn");
     sb = sb.footer(connections_row);
+    sb = sb.footer(updates::sidebar_updates_row(state, theme));
 
     if state.server.remote_origin.is_none() {
         let switch_row = SidebarRow::new("Switch folder…")

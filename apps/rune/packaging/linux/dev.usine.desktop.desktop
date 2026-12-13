@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Usine
+GenericName=Coding Agent Orchestrator
+Comment=Native desktop client for usine
+Exec=usine-rune %u
+Icon=usine
+Terminal=false
+Categories=Development;
+MimeType=x-scheme-handler/usine-desktop;
+StartupNotify=true
+StartupWMClass=dev.usine.desktop

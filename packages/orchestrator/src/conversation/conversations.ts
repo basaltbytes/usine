@@ -356,10 +356,10 @@ export const conversationsLayer = Layer.effect(
       ]);
     const newId = random.uuidV4();
     const now = Effect.map(Clock.currentTimeMillis, (millis) => DateTime.makeUnsafe(millis));
-    const brain = Effect.map(instances.get, ({ config }) => config.settings.supervisor);
+    const settings = Effect.map(instances.get, ({ config }) => config.settings);
 
     const status = Effect.gen(function* () {
-      const configured = yield* brain;
+      const { supervisor: configured } = yield* settings;
       if (Option.isNone(configured)) return SupervisorSetupRequired.make({ reason: notConfigured });
       const unavailable = yield* supervisorUnavailable(placement, configured.value);
       return Option.match(unavailable, {
@@ -445,7 +445,7 @@ export const conversationsLayer = Layer.effect(
         const stopped = (message: string) =>
           TurnStopped.make({ failure: TurnError.make({ message }), usage: Option.none() });
         const unavailable = ({ message }: SupervisorUnavailable) => stopped(message);
-        const configured = yield* brain;
+        const { supervisor: configured, supervisorPersona } = yield* settings;
         if (Option.isNone(configured)) return yield* stopped(notConfigured);
         const supervisorBrain = configured.value;
         const member = yield* access
@@ -502,6 +502,7 @@ export const conversationsLayer = Layer.effect(
               }
             : { _tag: "Message", text: yield* bodyText(message.body) };
         const prompt = yield* turnPrompt({
+          persona: supervisorPersona,
           member: running.member,
           grants: member.grants,
           at: running.state.startedAt,

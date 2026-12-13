@@ -8,6 +8,8 @@ The [loop reference](src/content/docs/reference/configuration/loops.md) describe
 
 The [supervisor guide](src/content/docs/guides/ask-the-supervisor.md) covers permission requests for board moves. The [operator API reference](src/content/docs/reference/operator-api.mdx#move-a-board-item) describes lane IDs, names, and move errors.
 
+The [standing instructions reference](src/content/docs/reference/configuration/settings.md#standing-instructions) describes how to edit and revert the supervisor persona.
+
 ## Build and preview
 
 From the repository root, install dependencies with `pnpm install --frozen-lockfile`, then build workspace dependencies:

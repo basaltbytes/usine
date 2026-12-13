@@ -1,0 +1,663 @@
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { createHash, generateKeyPairSync, verify } from "node:crypto";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { parse } from "yaml";
+import { generateManifest } from "../../.github/release/generate-manifest.mjs";
+
+const rootDir = fileURLToPath(new URL("../../", import.meta.url));
+const releaseDir = join(rootDir, ".github", "release");
+const writeChecksumsScript = join(releaseDir, "write-checksums.sh");
+const verifyArtifactsScript = join(releaseDir, "verify-artifacts.sh");
+const planDesktopScript = join(releaseDir, "plan-desktop.sh");
+const signLinuxScript = join(releaseDir, "sign-linux.sh");
+const checkGlibcScript = join(releaseDir, "check-glibc-floor.sh");
+const generateManifestScript = join(releaseDir, "generate-manifest.mjs");
+
+const sha256Hex = (data) => createHash("sha256").update(data).digest("hex");
+
+function makeScratch(t, prefix) {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+function runScript(script, args = [], env = {}) {
+  return spawnSync("bash", [script, ...args], {
+    env: { ...process.env, ...env },
+    encoding: "utf8",
+  });
+}
+
+test("write-checksums.sh and verify-artifacts.sh verify clean artifacts and fail closed on tampering", (t) => {
+  const scratch = makeScratch(t, "usine-checksums-test-");
+  const artifacts = join(scratch, "artifacts");
+  const armDir = join(artifacts, "desktop-signed-macos-arm64");
+  const x64Dir = join(artifacts, "desktop-signed-macos-x64");
+  mkdirSync(armDir, { recursive: true });
+  mkdirSync(x64Dir, { recursive: true });
+
+  writeFileSync(join(armDir, "usine-0.10.0-macos-arm64.zip"), "arm64-zip-payload");
+  writeFileSync(join(armDir, "usine-0.10.0-macos-arm64.dmg"), "arm64-dmg-payload");
+  writeFileSync(join(x64Dir, "usine-0.10.0-macos-x64.zip"), "x64-zip-payload");
+
+  const armSum = runScript(writeChecksumsScript, [armDir]);
+  assert.equal(armSum.status, 0, armSum.stderr);
+  const armDigest = armSum.stdout.trim();
+  assert.match(armDigest, /^[0-9a-f]{64}$/u);
+
+  const armSumsText = readFileSync(join(armDir, "SHA256SUMS"), "utf8");
+  assert.equal(
+    armSumsText,
+    [
+      `${sha256Hex("arm64-dmg-payload")}  usine-0.10.0-macos-arm64.dmg`,
+      `${sha256Hex("arm64-zip-payload")}  usine-0.10.0-macos-arm64.zip`,
+      "",
+    ].join("\n"),
+  );
+  assert.equal(sha256Hex(armSumsText), armDigest);
+
+  const x64Sum = runScript(writeChecksumsScript, [x64Dir]);
+  assert.equal(x64Sum.status, 0, x64Sum.stderr);
+  const x64Digest = x64Sum.stdout.trim();
+  assert.match(x64Digest, /^[0-9a-f]{64}$/u);
+
+  const digests = `desktop-signed-macos-arm64=${armDigest} desktop-signed-macos-x64=${x64Digest}`;
+
+  // Valid multi-directory verification passes.
+  const valid = runScript(verifyArtifactsScript, [artifacts], { USINE_DIGESTS: digests });
+  assert.equal(valid.status, 0, valid.stderr);
+
+  // Valid single-directory verification (.) passes.
+  const single = runScript(verifyArtifactsScript, [armDir], { USINE_DIGESTS: `.=${armDigest}` });
+  assert.equal(single.status, 0, single.stderr);
+
+  // Wrong digest in USINE_DIGESTS fails closed.
+  const wrongDigest = runScript(verifyArtifactsScript, [artifacts], {
+    USINE_DIGESTS: `desktop-signed-macos-arm64=${"0".repeat(64)} desktop-signed-macos-x64=${x64Digest}`,
+  });
+  assert.notEqual(wrongDigest.status, 0);
+  assert.match(wrongDigest.stderr, /SHA256SUMS digest mismatch/u);
+
+  // Tampered file byte fails closed.
+  writeFileSync(join(armDir, "usine-0.10.0-macos-arm64.zip"), "arm64-zip-PAYL0AD");
+  const tampered = runScript(verifyArtifactsScript, [artifacts], { USINE_DIGESTS: digests });
+  assert.notEqual(tampered.status, 0);
+  assert.match(tampered.stderr, /checksum mismatch/u);
+  writeFileSync(join(armDir, "usine-0.10.0-macos-arm64.zip"), "arm64-zip-payload");
+
+  // Extra smuggled file inside an artifact directory fails closed.
+  const smuggled = join(armDir, "smuggled.dylib");
+  writeFileSync(smuggled, "evil");
+  const withExtra = runScript(verifyArtifactsScript, [artifacts], { USINE_DIGESTS: digests });
+  assert.notEqual(withExtra.status, 0);
+  assert.match(withExtra.stderr, /file inventory mismatch/u);
+  rmSync(smuggled);
+
+  // Extra smuggled top-level file/directory fails closed.
+  const extraTop = join(artifacts, "unexpected-leg");
+  mkdirSync(extraTop);
+  const withExtraTop = runScript(verifyArtifactsScript, [artifacts], { USINE_DIGESTS: digests });
+  assert.notEqual(withExtraTop.status, 0);
+  assert.match(withExtraTop.stderr, /unexpected artifact directories/u);
+  rmSync(extraTop, { recursive: true, force: true });
+
+  // Missing listed file fails closed.
+  rmSync(join(x64Dir, "usine-0.10.0-macos-x64.zip"));
+  const missingFile = runScript(verifyArtifactsScript, [artifacts], { USINE_DIGESTS: digests });
+  assert.notEqual(missingFile.status, 0);
+  assert.match(missingFile.stderr, /missing listed file/u);
+  writeFileSync(join(x64Dir, "usine-0.10.0-macos-x64.zip"), "x64-zip-payload");
+
+  // Symlink inside artifact directory is rejected by write-checksums.sh and verify-artifacts.sh.
+  const symDir = join(scratch, "symlink-test");
+  mkdirSync(symDir);
+  writeFileSync(join(symDir, "real.bin"), "ok");
+  symlinkSync(join(symDir, "real.bin"), join(symDir, "link.bin"));
+  const symWrite = runScript(writeChecksumsScript, [symDir]);
+  assert.notEqual(symWrite.status, 0);
+  assert.match(symWrite.stderr, /symlink/u);
+
+  // Path traversal in SHA256SUMS is rejected even if its SHA256SUMS digest matches.
+  const traversalDir = join(scratch, "traversal");
+  mkdirSync(traversalDir);
+  const outsideFile = join(scratch, "outside.txt");
+  writeFileSync(outsideFile, "secret");
+  const badSums = `${sha256Hex("secret")}  ../outside.txt\n`;
+  writeFileSync(join(traversalDir, "SHA256SUMS"), badSums);
+  const traversalVerify = runScript(verifyArtifactsScript, [traversalDir], {
+    USINE_DIGESTS: `.=${sha256Hex(badSums)}`,
+  });
+  assert.notEqual(traversalVerify.status, 0);
+  assert.match(traversalVerify.stderr, /unsafe relative path/u);
+});
+
+test("plan-desktop.sh validates stable, next, and check channels and rejects mismatched versions", (t) => {
+  const scratch = makeScratch(t, "usine-plan-test-");
+  const commitSha = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
+
+  const runPlan = (env) => {
+    const outFile = join(scratch, `out-${Math.random().toString(16).slice(2)}`);
+    writeFileSync(outFile, "");
+    const result = runScript(planDesktopScript, [], {
+      GITHUB_SHA: commitSha,
+      GITHUB_REPOSITORY: "basaltbytes/usine",
+      GITHUB_OUTPUT: outFile,
+      ...env,
+    });
+    const outputs = Object.fromEntries(
+      readFileSync(outFile, "utf8")
+        .trim()
+        .split("\n")
+        .filter(Boolean)
+        .map((line) => {
+          const idx = line.indexOf("=");
+          return [line.slice(0, idx), line.slice(idx + 1)];
+        }),
+    );
+    return { result, outputs };
+  };
+
+  const stable = runPlan({ CHANNEL: "stable", VERSION: "0.10.0" });
+  assert.equal(stable.result.status, 0, stable.result.stderr);
+  assert.deepEqual(stable.outputs, {
+    version: "0.10.0",
+    channel: "stable",
+    commit_sha: commitSha,
+    release_tag: "desktop-v0.10.0",
+    channel_tag: "desktop-stable",
+    prerelease: "false",
+    notes_url: "https://github.com/basaltbytes/usine/releases/tag/desktop-v0.10.0",
+  });
+
+  const next = runPlan({ CHANNEL: "next", VERSION: "0.10.1-next.312.g1a2b3c4.1.1" });
+  assert.equal(next.result.status, 0, next.result.stderr);
+  assert.deepEqual(next.outputs, {
+    version: "0.10.1-next.312.g1a2b3c4.1.1",
+    channel: "next",
+    commit_sha: commitSha,
+    release_tag: "desktop-v0.10.1-next.312.g1a2b3c4.1.1",
+    channel_tag: "desktop-next",
+    prerelease: "true",
+    notes_url:
+      "https://github.com/basaltbytes/usine/releases/tag/desktop-v0.10.1-next.312.g1a2b3c4.1.1",
+  });
+
+  const check = runPlan({ CHANNEL: "check", VERSION: "0.10.0-check.42" });
+  assert.equal(check.result.status, 0, check.result.stderr);
+  assert.deepEqual(check.outputs, {
+    version: "0.10.0-check.42",
+    channel: "check",
+    commit_sha: commitSha,
+    release_tag: "desktop-v0.10.0-check.42",
+    channel_tag: "",
+    prerelease: "true",
+    notes_url: "https://github.com/basaltbytes/usine/releases/tag/desktop-v0.10.0-check.42",
+  });
+
+  for (const [label, env, expectedError] of [
+    ["next version on stable", { CHANNEL: "stable", VERSION: "0.10.1-next.1" }, /prerelease/u],
+    ["check version on stable", { CHANNEL: "stable", VERSION: "0.10.0-check.1" }, /prerelease/u],
+    ["stable version on next", { CHANNEL: "next", VERSION: "0.10.0" }, /-next\./u],
+    ["invalid channel", { CHANNEL: "beta", VERSION: "0.10.0" }, /CHANNEL/u],
+    ["unsafe version chars", { CHANNEL: "stable", VERSION: "0.10.0;rm -rf /" }, /valid safe/u],
+    [
+      "short commit sha",
+      { CHANNEL: "stable", VERSION: "0.10.0", GITHUB_SHA: "abc1234" },
+      /40-char/u,
+    ],
+  ]) {
+    const failed = runPlan(env);
+    assert.notEqual(failed.result.status, 0, label);
+    assert.match(failed.result.stderr, expectedError, label);
+  }
+});
+
+test("generate-manifest.mjs produces valid schema-1 manifests and rejects unexpected files", (t) => {
+  const scratch = makeScratch(t, "usine-manifest-test-");
+  const signedDir = join(scratch, "signed");
+  const armDir = join(signedDir, "desktop-signed-macos-arm64");
+  const x64Dir = join(signedDir, "desktop-signed-macos-x64");
+  mkdirSync(armDir, { recursive: true });
+  mkdirSync(x64Dir, { recursive: true });
+
+  const armZipBytes = Buffer.from("signed-arm64-zip");
+  const armDmgBytes = Buffer.from("signed-arm64-dmg-bytes");
+  const x64ZipBytes = Buffer.from("signed-x64-zip");
+  const x64DmgBytes = Buffer.from("signed-x64-dmg-bytes");
+
+  writeFileSync(join(armDir, "usine-0.10.0-macos-arm64.zip"), armZipBytes);
+  writeFileSync(join(armDir, "usine-0.10.0-macos-arm64.dmg"), armDmgBytes);
+  writeFileSync(join(armDir, "SHA256SUMS"), "ignored-by-manifest\n");
+  writeFileSync(join(x64Dir, "usine-0.10.0-macos-x64.zip"), x64ZipBytes);
+  writeFileSync(join(x64Dir, "usine-0.10.0-macos-x64.dmg"), x64DmgBytes);
+  writeFileSync(join(x64Dir, "SHA256SUMS"), "ignored-by-manifest\n");
+
+  const outFile = join(scratch, "out", "stable.json");
+  execFileSync(
+    process.execPath,
+    [
+      generateManifestScript,
+      "--channel",
+      "stable",
+      "--version",
+      "0.10.0",
+      "--repo",
+      "basaltbytes/usine",
+      "--tag",
+      "desktop-v0.10.0",
+      "--artifacts-dir",
+      signedDir,
+      "--out",
+      outFile,
+      "--published-at",
+      "2026-12-13T12:00:00Z",
+      "--brew-published",
+    ],
+    { encoding: "utf8" },
+  );
+
+  const manifest = JSON.parse(readFileSync(outFile, "utf8"));
+  assert.deepEqual(manifest, {
+    schema: 1,
+    app: "usine",
+    artifact: "desktop",
+    channel: "stable",
+    release: {
+      version: "0.10.0",
+      published_at: "2026-12-13T12:00:00Z",
+      notes_url: "https://github.com/basaltbytes/usine/releases/tag/desktop-v0.10.0",
+      rollout_percent: 100,
+      required: false,
+      targets: {
+        "macos-arm64": {
+          url: "https://github.com/basaltbytes/usine/releases/download/desktop-v0.10.0/usine-0.10.0-macos-arm64.zip",
+          size: armZipBytes.length,
+          sha256: sha256Hex(armZipBytes),
+        },
+        "macos-arm64-dmg": {
+          url: "https://github.com/basaltbytes/usine/releases/download/desktop-v0.10.0/usine-0.10.0-macos-arm64.dmg",
+          size: armDmgBytes.length,
+          sha256: sha256Hex(armDmgBytes),
+        },
+        "macos-x64": {
+          url: "https://github.com/basaltbytes/usine/releases/download/desktop-v0.10.0/usine-0.10.0-macos-x64.zip",
+          size: x64ZipBytes.length,
+          sha256: sha256Hex(x64ZipBytes),
+        },
+        "macos-x64-dmg": {
+          url: "https://github.com/basaltbytes/usine/releases/download/desktop-v0.10.0/usine-0.10.0-macos-x64.dmg",
+          size: x64DmgBytes.length,
+          sha256: sha256Hex(x64DmgBytes),
+        },
+      },
+      distributions: [
+        { kind: "direct" },
+        {
+          kind: "brew",
+          cask: "basaltbytes/tap/usine",
+          version: "0.10.0",
+          command: "brew upgrade --cask basaltbytes/tap/usine",
+        },
+      ],
+    },
+  });
+
+  // Future Linux and Windows target keys map cleanly on next channel.
+  const multiDir = join(scratch, "multi-next");
+  mkdirSync(multiDir);
+  const nextVersion = "0.10.1-next.99.gabcdef1.1.1";
+  const allTargets = [
+    ["macos-arm64", ".zip"],
+    ["linux-x64", ".tar.gz"],
+    ["linux-x64-sig", ".tar.gz.sig"],
+    ["linux-x64-deb", ".deb"],
+    ["linux-x64-rpm", ".rpm"],
+    ["linux-arm64", ".tar.gz"],
+    ["linux-arm64-sig", ".tar.gz.sig"],
+    ["linux-arm64-deb", ".deb"],
+    ["linux-arm64-rpm", ".rpm"],
+    ["windows-x64", ".zip"],
+    ["windows-x64-setup", "-setup.exe"],
+    ["windows-arm64", ".zip"],
+    ["windows-arm64-setup", "-setup.exe"],
+  ];
+  for (const [key, ext] of allTargets) {
+    const platform = key.replace(/-(?:sig|deb|rpm|setup)$/u, "");
+    writeFileSync(join(multiDir, `usine-${nextVersion}-${platform}${ext}`), `payload-${key}`);
+  }
+  const nextManifest = generateManifest({
+    channel: "next",
+    version: nextVersion,
+    tag: `desktop-v${nextVersion}`,
+    artifactsDir: multiDir,
+    publishedAt: "2026-12-13T12:30:00Z",
+  });
+  assert.deepEqual(
+    Object.keys(nextManifest.release.targets),
+    allTargets.map(([key]) => key).sort(),
+  );
+  assert.deepEqual(nextManifest.release.distributions, [{ kind: "direct" }]);
+
+  // Fails closed on --brew-published for next, empty dirs, or unrecognized files.
+  assert.throws(
+    () =>
+      generateManifest({
+        channel: "next",
+        version: nextVersion,
+        tag: `desktop-v${nextVersion}`,
+        artifactsDir: multiDir,
+        brewPublished: true,
+      }),
+    /--brew-published is only valid on the stable channel/u,
+  );
+
+  const emptyDir = join(scratch, "empty");
+  mkdirSync(emptyDir);
+  assert.throws(
+    () =>
+      generateManifest({
+        channel: "stable",
+        version: "0.10.0",
+        tag: "desktop-v0.10.0",
+        artifactsDir: emptyDir,
+      }),
+    /No release artifacts found/u,
+  );
+
+  writeFileSync(join(armDir, "unexpected.txt"), "stray");
+  assert.throws(
+    () =>
+      generateManifest({
+        channel: "stable",
+        version: "0.10.0",
+        tag: "desktop-v0.10.0",
+        artifactsDir: signedDir,
+      }),
+    /Unrecognized artifact filename/u,
+  );
+});
+
+test("sign-linux.sh produces verifiable Ed25519 signatures and check-glibc-floor.sh enforces the 2.36 ceiling", (t) => {
+  const scratch = makeScratch(t, "usine-linux-release-test-");
+
+  // Ed25519 sign & verify round-trip (sign-linux.sh via OpenSSL verified by node:crypto).
+  const privKey = join(scratch, "linux-ed25519.pem");
+  const binary = join(scratch, "usine-0.10.0-linux-x64.tar.gz");
+  const sigFromFile = join(scratch, "from-file.sig");
+  const sigFromHex = join(scratch, "from-hex.sig");
+  writeFileSync(binary, "linux-archive-contents");
+
+  const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+  writeFileSync(privKey, privateKey.export({ type: "pkcs8", format: "pem" }));
+
+  const sign1 = runScript(signLinuxScript, [binary, privKey, sigFromFile]);
+  assert.equal(sign1.status, 0, sign1.stderr);
+  const sigBytes = readFileSync(sigFromFile);
+  assert.equal(sigBytes.length, 64);
+
+  const expectedDigest = sha256Hex("linux-archive-contents");
+  const sign2 = runScript(signLinuxScript, [expectedDigest, privKey, sigFromHex]);
+  assert.equal(sign2.status, 0, sign2.stderr);
+  assert.deepEqual(sigBytes, readFileSync(sigFromHex));
+
+  assert.equal(
+    verify(
+      null,
+      Buffer.from(`dev.usine.desktop.linux-artifact.v1\n${expectedDigest}\n`, "utf8"),
+      publicKey,
+      sigBytes,
+    ),
+    true,
+  );
+
+  // Verify tampered digest fails Ed25519 verification.
+  assert.equal(
+    verify(
+      null,
+      Buffer.from(`dev.usine.desktop.linux-artifact.v1\n${"0".repeat(64)}\n`, "utf8"),
+      publicKey,
+      sigBytes,
+    ),
+    false,
+  );
+
+  // check-glibc-floor.sh tests with stub objdump on PATH.
+  const stubBin = join(scratch, "bin");
+  mkdirSync(stubBin);
+  const fakeBinary = join(scratch, "usine-rune");
+  writeFileSync(fakeBinary, "elf");
+  writeFileSync(join(stubBin, "objdump"), '#!/bin/sh\nprintf "%s\\n" "$STUB_OBJDUMP_OUTPUT"\n', {
+    mode: 0o755,
+  });
+
+  const okFloor = runScript(checkGlibcScript, [fakeBinary, "2.36"], {
+    PATH: `${stubBin}:${process.env.PATH}`,
+    STUB_OBJDUMP_OUTPUT: "00000000 DF *UND* GLIBC_2.9 foo\n00000000 DF *UND* GLIBC_2.36 bar",
+  });
+  assert.equal(okFloor.status, 0, okFloor.stderr);
+  assert.match(okFloor.stdout, /max GLIBC version is 2\.36/u);
+
+  const badFloor = runScript(checkGlibcScript, [fakeBinary, "2.36"], {
+    PATH: `${stubBin}:${process.env.PATH}`,
+    STUB_OBJDUMP_OUTPUT:
+      "00000000 DF *UND* GLIBC_2.17 foo\n00000000 DF *UND* GLIBC_2.38 __isoc23_strtol",
+  });
+  assert.notEqual(badFloor.status, 0);
+  assert.match(badFloor.stderr, /GLIBC_2\.38/u);
+});
+
+test("Usine.entitlements stays minimal, non-sandboxed, and mirrors packaging/macos/Usine.entitlements", () => {
+  const releaseEntitlements = readFileSync(join(releaseDir, "Usine.entitlements"), "utf8");
+  assert.match(releaseEntitlements, /<dict\/>/u);
+  assert.doesNotMatch(releaseEntitlements, /<key>com\.apple\.security\.app-sandbox<\/key>/u);
+  assert.doesNotMatch(releaseEntitlements, /<key>com\.apple\.security\.get-task-allow<\/key>/u);
+
+  const packagingEntitlementsPath = join(
+    rootDir,
+    "apps",
+    "rune",
+    "packaging",
+    "macos",
+    "Usine.entitlements",
+  );
+  if (existsSync(packagingEntitlementsPath)) {
+    assert.equal(releaseEntitlements, readFileSync(packagingEntitlementsPath, "utf8"));
+  }
+});
+
+test("desktop-release.yml enforces strict build/sign/publish trust boundaries and SHA-pinned actions", () => {
+  const desktopText = readFileSync(join(rootDir, ".github/workflows/desktop-release.yml"), "utf8");
+  const desktop = parse(desktopText);
+
+  assert.deepEqual(desktop.permissions, { contents: "read" });
+  assert.deepEqual(Object.keys(desktop.on.workflow_call.inputs).sort(), [
+    "channel",
+    "commit_sha",
+    "version",
+  ]);
+  assert.deepEqual(desktop.on.workflow_dispatch.inputs.channel.options, ["check"]);
+
+  const unprivilegedJobs = [
+    "plan",
+    "build-macos-arm64",
+    "build-macos-x64",
+    "verify-macos",
+    "homebrew-stage",
+  ];
+  const privilegedJobs = ["sign-macos", "publish", "homebrew"];
+
+  assert.deepEqual(
+    Object.keys(desktop.jobs).sort(),
+    [...unprivilegedJobs, ...privilegedJobs].sort(),
+  );
+
+  for (const [jobName, job] of Object.entries(desktop.jobs)) {
+    for (const step of job.steps ?? []) {
+      if (step.uses) {
+        assert.match(
+          step.uses,
+          /^[^@]+@[0-9a-f]{40}$/u,
+          `${jobName}: action must be pinned by 40-char commit SHA (${step.uses})`,
+        );
+      }
+      if (step.run) {
+        assert.doesNotMatch(
+          step.run,
+          /\$\{\{/u,
+          `${jobName}: pass GitHub expressions through env instead of interpolating into run`,
+        );
+      }
+    }
+  }
+
+  for (const jobName of unprivilegedJobs) {
+    const job = desktop.jobs[jobName];
+    const serialized = JSON.stringify(job);
+    assert.equal(job.environment, undefined, `${jobName} must not attach an environment`);
+    assert.doesNotMatch(serialized, /\bsecrets\./u, `${jobName} must not reference secrets`);
+    assert.equal(
+      job.permissions?.["id-token"],
+      undefined,
+      `${jobName} must not request id-token permission`,
+    );
+  }
+
+  // Each macOS build job emits its own independent digest (matrix jobs clobber outputs across legs).
+  for (const jobName of ["build-macos-arm64", "build-macos-x64"]) {
+    const job = desktop.jobs[jobName];
+    assert.equal(job.strategy?.matrix, undefined, `${jobName} must not use a matrix with outputs`);
+    assert.equal(job.outputs?.digest, "${{ steps.checksums.outputs.digest }}");
+    const buildSteps = job.steps;
+    const cargoStep = buildSteps.find(({ run }) => run?.includes("cargo build"));
+    assert.ok(cargoStep, `${jobName} runs cargo build`);
+    assert.equal(cargoStep.env.USINE_RELEASE, "${{ needs.plan.outputs.version }}");
+    assert.equal(cargoStep.env.USINE_BUILD_CHANNEL, "${{ needs.plan.outputs.build_channel }}");
+    assert.equal(cargoStep.env.USINE_SIGNING_TEAM, "${{ vars.APPLE_TEAM_ID }}");
+    assert.ok(
+      buildSteps.some(({ run }) => run?.includes(".github/release/write-checksums.sh")),
+      `${jobName} computes SHA256SUMS digest`,
+    );
+  }
+
+  for (const jobName of privilegedJobs) {
+    const job = desktop.jobs[jobName];
+    assert.equal(job.environment, "release", `${jobName} must run in environment: release`);
+    assert.equal(
+      job.permissions?.["id-token"],
+      undefined,
+      `${jobName} must not request id-token permission`,
+    );
+
+    const checkout = job.steps.find(({ uses }) => uses?.startsWith("actions/checkout@"));
+    assert.ok(checkout, `${jobName} must checkout .github/release`);
+    assert.equal(
+      checkout.with["sparse-checkout"],
+      ".github/release",
+      `${jobName} must sparse-checkout ONLY .github/release`,
+    );
+    assert.equal(checkout.with["sparse-checkout-cone-mode"], false);
+    assert.equal(checkout.with["persist-credentials"], false);
+
+    const allRun = job.steps.map(({ run }) => run ?? "").join("\n");
+    assert.doesNotMatch(allRun, /GITHUB_ENV/u, `${jobName} must never write secrets to GITHUB_ENV`);
+    assert.match(
+      allRun,
+      /\.github\/release\/verify-artifacts\.sh/u,
+      `${jobName} must verify artifact digests before acting on them`,
+    );
+  }
+
+  // Only the single signing step in sign-macos receives Apple signing secrets.
+  const signStepsWithSecrets = desktop.jobs["sign-macos"].steps.filter((step) =>
+    /\bsecrets\./u.test(JSON.stringify(step)),
+  );
+  assert.equal(signStepsWithSecrets.length, 1);
+  assert.equal(signStepsWithSecrets[0].id, "sign");
+  assert.match(signStepsWithSecrets[0].run, /USINE_CHANNEL.*stable/u);
+  assert.match(signStepsWithSecrets[0].run, /signed=false/u);
+
+  // publish is the only job with contents: write.
+  assert.deepEqual(desktop.jobs.publish.permissions, { contents: "write" });
+  assert.deepEqual(desktop.jobs["sign-macos"].permissions, { contents: "read" });
+  assert.deepEqual(desktop.jobs.homebrew.permissions, { contents: "read" });
+  assert.match(desktop.jobs.publish.if, /needs\.plan\.outputs\.channel != 'check'/u);
+});
+
+test("release.yml preserves npm OIDC trusted publishing and wires desktop stable, next, and check", () => {
+  const release = parse(readFileSync(join(rootDir, ".github/workflows/release.yml"), "utf8"));
+
+  // Backwards-compatible manual dispatch defaults to next and supports check.
+  const channelInput = release.on.workflow_dispatch.inputs.channel;
+  assert.equal(channelInput.default, "next");
+  assert.deepEqual(channelInput.options, ["next", "check"]);
+
+  // Preserve npm OIDC trusted publishing permissions on release and next.
+  assert.equal(release.jobs.release.permissions["id-token"], "write");
+  assert.equal(release.jobs.next.permissions["id-token"], "write");
+  assert.equal(
+    release.jobs.release.outputs.published,
+    "${{ steps.server-release.outputs.published }}",
+  );
+  assert.equal(
+    release.jobs.release.outputs.server_version,
+    "${{ steps.server-release.outputs.server_version }}",
+  );
+  assert.equal(
+    release.jobs.next.outputs.server_version,
+    "${{ steps.publish.outputs.server_version }}",
+  );
+
+  // Check dry run bypasses changes, release, and next without touching npm.
+  assert.match(release.jobs.changes.if, /inputs\.channel == 'check'/u);
+  assert.match(release.jobs.next.if, /inputs\.channel != 'check'/u);
+
+  // Reusable desktop workflow callers must grant every permission requested by
+  // any job inside desktop-release.yml (GitHub validates caller permissions statically).
+  const desktop = parse(
+    readFileSync(join(rootDir, ".github/workflows/desktop-release.yml"), "utf8"),
+  );
+  const requiredContents = Object.values(desktop.jobs).some(
+    (job) => job.permissions?.contents === "write",
+  )
+    ? "write"
+    : "read";
+  for (const [jobName, expectedChannel] of [
+    ["desktop-stable", "stable"],
+    ["desktop-next", "next"],
+    ["desktop-check", "check"],
+  ]) {
+    const caller = release.jobs[jobName];
+    assert.ok(caller, `${jobName} exists`);
+    assert.equal(caller.uses, "./.github/workflows/desktop-release.yml");
+    assert.equal(caller.with.channel, expectedChannel);
+    assert.equal(caller.with.commit_sha, "${{ github.sha }}");
+    assert.deepEqual(caller.permissions, { contents: requiredContents });
+    assert.equal(caller.secrets, "inherit");
+  }
+
+  assert.equal(
+    release.jobs["desktop-stable"].with.version,
+    "${{ needs.release.outputs.server_version }}",
+  );
+  assert.equal(
+    release.jobs["desktop-next"].with.version,
+    "${{ needs.next.outputs.server_version }}",
+  );
+  assert.equal(
+    release.jobs["desktop-check"].with.version,
+    "${{ needs.desktop-check-version.outputs.version }}",
+  );
+});
