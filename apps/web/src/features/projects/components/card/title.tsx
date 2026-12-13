@@ -6,10 +6,6 @@ import type { BoardTaskView } from "@usine/api/board";
 import { taskNumber } from "~/lib/tasks/model";
 import { TextTooltip } from "~/components/text-tooltip";
 
-// The title's click area covers the whole card, so clicking anywhere opens the Task page.
-const titleClass =
-  "block w-full cursor-pointer text-left outline-none after:absolute after:inset-0 after:rounded-lg";
-
 type CardTitleProps = {
   readonly project?: ProjectId | undefined;
   readonly item: BoardTaskView;
@@ -19,8 +15,8 @@ type CardTitleProps = {
 export const CardTitle = ({ item, project }: CardTitleProps) => {
   const projectLinks = useProjectLinks();
   return (
-    <TextTooltip text={item.title} repeats>
-      <h3 className="text-sm/snug font-medium text-card-foreground">
+    <h3 className="text-sm/snug font-medium text-card-foreground">
+      <TextTooltip text={item.title} repeats>
         <Link
           {...(project === undefined
             ? {
@@ -32,11 +28,12 @@ export const CardTitle = ({ item, project }: CardTitleProps) => {
                 search: { repository: item.repository },
               })}
           draggable={false}
-          className={titleClass}
+          data-row-link
+          className="block w-full text-left outline-none"
         >
           <span className="line-clamp-2">{item.title}</span>
         </Link>
-      </h3>
-    </TextTooltip>
+      </TextTooltip>
+    </h3>
   );
 };

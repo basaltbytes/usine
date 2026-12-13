@@ -17,7 +17,6 @@ export const RetryButton = ({ failure, action }: RetryButtonProps) => {
       <Button
         variant="outline"
         size="xs"
-        className="relative z-10"
         onClick={() => action.mutate({ runId: failure.run.id, request: { action: "retry" } })}
       >
         {runActionLabel.retry}

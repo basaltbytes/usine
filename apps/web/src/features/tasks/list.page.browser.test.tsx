@@ -12,7 +12,8 @@ import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
-import { tooltipText } from "~/lib/testing/tooltip";
+import { timestampLabel } from "~/lib/strings";
+import { keyboardTooltipText, tooltipText } from "~/lib/testing/tooltip";
 import { projectId } from "~/lib/overview";
 import { deskQuery } from "~/lib/desk/queries";
 import { routeTree } from "~/route-tree.gen";
@@ -29,7 +30,7 @@ import { ChangeNotice } from "@usine/api/changes";
 import { invalidateChanges } from "~/lib/changes";
 import { LinkedRow } from "~/features/tasks/components/section";
 
-// @ts-expect-error LinkedRow owns the positioning and hover treatment of its covering link
+// @ts-expect-error LinkedRow owns the hover and focus treatment of its primary link
 void (<LinkedRow variant="plain" />);
 
 declare module "vitest/browser" {
@@ -325,6 +326,24 @@ it("says Needs attention for a failure no stall explains, then the last run's ou
   await expect.element(page.getByText("3 in flight, 1 done", { exact: true })).toBeVisible();
 });
 
+it("shows the task, item, time and loop tooltips without blocking row navigation", async () => {
+  await mount(list);
+  const title = "Redesign the Board columns and cards";
+  const row = rowOf(/Redesign the Board columns/u);
+  const link = row.getByRole("link", { name: /Redesign the Board/u });
+  expect(await tooltipText(link)).toBe(title);
+  expect(await keyboardTooltipText(link)).toBe(title);
+  expect(await tooltipText(row.getByText("#9", { exact: true }))).toBe("Issue #9, open");
+  const time = row.getByText("6m ago", { exact: true });
+  expect(await tooltipText(time)).toBe(
+    timestampLabel(time.element().getAttribute("datetime") ?? ""),
+  );
+  const loops = row.getByRole("cell").nth(2).getByText(/plan/u);
+  expect(await tooltipText(loops)).toBe("plan · implement");
+  await loops.click();
+  await expect.poll(() => router.state.location.pathname).toBe(`${list}/9`);
+});
+
 it("opens the task page from anywhere on a row, under its originating item", async () => {
   await mount(list);
   // Clicking the Runs cell, which has no link of its own, also opens the task page.
@@ -349,7 +368,7 @@ it("keeps every title on one line beside all the columns and wide figures, the l
   await expect.element(merged).toMatchTextContent(/1 h 21 min1\.3M\$12\.62\*$/u);
   // The titles differ only in the package name near the end, so each one is shown in full.
   const titles = table()
-    .getByText(/^Document the public API of @usine\//u)
+    .getByText(/Document the public API of @usine\//u)
     .elements();
   expect(titles).toHaveLength(6);
   for (const title of titles) expect(title.scrollWidth).toBeLessThanOrEqual(title.clientWidth);

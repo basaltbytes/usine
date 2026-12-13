@@ -89,7 +89,7 @@ export const CardFace = ({
     <div className="flex min-w-0 flex-col gap-1.5 px-3">
       <p className="flex flex-wrap items-baseline gap-x-2.5 pr-6">
         {item.items.map((member) => (
-          <ItemMark key={member.itemKey} item={member} className="relative z-10" />
+          <ItemMark key={member.itemKey} item={member} />
         ))}
       </p>
       {showRepository && (

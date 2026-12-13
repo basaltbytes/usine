@@ -1,3 +1,4 @@
+import { rowLinkEvents } from "~/lib/row-link";
 import type { ComponentProps } from "react";
 import { Card } from "~/components/ui/card";
 import { cn } from "~/lib/utils";
@@ -13,7 +14,8 @@ export const CardFrame = ({ needsYou, className, ...props }: CardFrameProps) => 
     size="sm"
     variant="interactive"
     tone={needsYou ? "attention" : undefined}
-    className={cn("relative", className)}
+    className={cn("relative cursor-pointer", className)}
+    {...rowLinkEvents}
     {...props}
   />
 );

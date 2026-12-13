@@ -1,16 +1,17 @@
+import { rowLinkEvents } from "~/lib/row-link";
 import type { ComponentProps, ReactNode } from "react";
 import { TableRow } from "~/components/ui/table";
 
 type LinkedRowProps = Readonly<Omit<ComponentProps<typeof TableRow>, "variant">>;
 
-/** Renders a table row covered by one link; hover and the link's keyboard focus highlight the row. */
+/** Renders a table row with a primary link; hover and the link's keyboard focus highlight the row. */
 export const LinkedRow = ({ className, ...props }: LinkedRowProps) => (
-  <TableRow variant="linked" className={className} {...props} />
+  <TableRow variant="linked" className={className} {...rowLinkEvents} {...props} />
 );
 
-/** Classes for the link that covers a `LinkedRow`; give it `data-row-link`, and other controls in the row `relative z-10`. */
+/** Give the primary link in a `LinkedRow` these classes and `data-row-link`. */
 export const rowLink =
-  "rounded-sm outline-none after:absolute after:inset-0 focus-visible:outline-2 focus-visible:outline-ring/70 focus-visible:outline-solid";
+  "rounded-sm outline-none focus-visible:outline-2 focus-visible:outline-ring/70 focus-visible:outline-solid";
 
 type SectionHeadingProps = {
   readonly id: string;

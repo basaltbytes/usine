@@ -121,7 +121,7 @@ export const TaskListRow = ({
     <TableCell size="roomy" className={cn("text-right align-top", WIDE_COLUMN)}>
       <PullRequestMarks
         pullRequests={cardIdentity(row.task).pullRequests}
-        className="relative z-10 justify-end"
+        className="justify-end"
       />
     </TableCell>
     <TableCell size="roomy" variant="total" className={TOTAL_COLUMN}>

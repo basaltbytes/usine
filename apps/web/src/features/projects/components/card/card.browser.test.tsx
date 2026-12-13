@@ -44,10 +44,8 @@ import {
 } from "~/lib/projects/fixture";
 import { memoryRouter } from "~/lib/testing/memory-router";
 import { TextTooltipProvider } from "~/components/text-tooltip";
-import { tooltipText } from "~/lib/testing/tooltip";
-import { runLineTimeTitle } from "~/features/projects/strings";
+import { keyboardTooltipText, tooltipText } from "~/lib/testing/tooltip";
 import "~/index.css";
-import { runState } from "~/lib/testing/run-state";
 
 declare module "vitest/browser" {
   interface BrowserCommands {
@@ -192,11 +190,7 @@ it("shows the lane label description and names the fold button on hover and keyb
   await openDone();
   const fold = lane("Done").getByRole("button", { name: "Fold Done", exact: true });
   expect(await tooltipText(fold)).toBe("Fold Done");
-  fold.element().focus();
-  await userEvent.tab();
-  await userEvent.tab({ shift: true });
-  await expect.element(fold).toHaveFocus();
-  await expect.element(page.getByText("Fold Done", { exact: true })).toBeVisible();
+  expect(await keyboardTooltipText(fold)).toBe("Fold Done");
 });
 
 it("shows an empty lane at full width with its name, count, and labels", async () => {
@@ -221,6 +215,16 @@ it("names why a card is stalled, as the overview page does, with the one action 
   // A failed Run shows its failure note and Retry, without a stall note.
   const failed = cardOf(/^Pin GitHub Actions/u);
   expect(failed.querySelector("[data-slot=stall-note]")).toBeNull();
+});
+
+it("shows failure and stall details over the card and still opens the task from the note", async () => {
+  const failure = "The required check lint failed on the pinned commit";
+  expect(await tooltipText(page.getByText(failure, { exact: true }))).toBe(failure);
+  const waiting = page.elementLocator(cardOf(/^Retry salvage/u));
+  const note = waiting.getByText("Waiting for approval", { exact: true });
+  expect(await tooltipText(note)).toBe("implement: Waiting for approval");
+  await note.click();
+  await expect.poll(() => router.state.location.pathname).toBe("/projects/board-test-repo/tasks/7");
 });
 
 it("shows a card's menu button on hover or focus and while its menu is open", async () => {
@@ -256,6 +260,9 @@ it("shows the number and kind, a title clamped to two lines, and only labels the
   const labels = (element: HTMLElement) =>
     [...element.querySelectorAll("[data-slot=badge]")].map((badge) => badge.textContent);
   expect(labels(card)).toEqual(["bug", "priority", "ci", "+1"]);
+  expect(await tooltipText(page.elementLocator(card).getByText("+1", { exact: true }))).toBe(
+    "flaky",
+  );
   expect(labels(cardOf(/^Document the cycle budget/u))).toEqual(["docs"]);
 });
 
@@ -290,12 +297,9 @@ it("times a running Run from its current Attempt, on one line with the running m
   const startedAt = runOf("run-redesign").attempts[1]?.startedAt ?? "";
   const time = row.querySelector("time");
   expect(time?.dateTime).toBe(startedAt);
-  expect(runLineTimeTitle(runState("Running"), startedAt)).toBe(
-    `Running since ${timestampLabel(startedAt)}`,
-  );
-  expect(runLineTimeTitle(runState("Running"), startedAt)).toMatch(
-    /^Running since \d{4}-\d{2}-\d{2} \d{2}:\d{2}$/u,
-  );
+  const tooltip = await tooltipText(page.elementLocator(row).getByText("6m", { exact: true }));
+  expect(tooltip).toBe(`Running since ${timestampLabel(startedAt)}`);
+  expect(tooltip).toMatch(/^Running since \d{4}-\d{2}-\d{2} \d{2}:\d{2}$/u);
   // Earlier Attempts and their failures are shown only in the Run drawer.
   expect(running.textContent).not.toContain("Attempt");
   expect(running.textContent).not.toContain("The Worker restarted");

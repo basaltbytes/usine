@@ -11,6 +11,7 @@ import { Array as EffectArray, Option } from "effect";
 import { flushSync } from "react-dom";
 import { expect, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
+import { tooltipText } from "~/lib/testing/tooltip";
 import { taskQuery } from "~/lib/tasks/queries";
 import { overviewQuery } from "~/lib/overview";
 import { navigationView, taskPageView } from "~/lib/testing/views";
@@ -243,14 +244,11 @@ it("links each Run to the comments it posted, and lists the pull requests with t
   await expect
     .element(pullRequests.getByRole("row").nth(0))
     .toMatchTextContent("Plan the reader rework");
-  await expect
-    .element(
-      pullRequests
-        .getByRole("row")
-        .nth(0)
-        .getByRole("img", { name: "Pull request #41, merged", exact: true }),
-    )
-    .toBeInTheDocument();
+  const merged = pullRequests
+    .getByRole("row")
+    .nth(0)
+    .getByRole("img", { name: "Pull request #41, merged", exact: true });
+  expect(await tooltipText(merged)).toBe("Pull request #41, merged");
   await expect
     .element(pullRequests.getByRole("row").nth(2))
     .toMatchTextContent("Conflicts with base");

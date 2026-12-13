@@ -189,16 +189,13 @@ export const AppSidebar = ({
                 const count = needsYou.get(projectId(entry)) ?? 0;
                 const params = { project: projectId(entry) };
                 const current = project === projectId(entry);
+                const repositories = entry.repositories.length;
                 return (
                   <SidebarMenuItem key={projectId(entry)}>
                     {/* On Board and Tasks pages that row is active; on other Project pages, such as
                       a Run page, the Project row is active. */}
                     <TextTooltip
-                      text={
-                        entry.repositories.length > 1
-                          ? repositoryCountLabel(entry.repositories.length)
-                          : undefined
-                      }
+                      text={repositories > 1 ? repositoryCountLabel(repositories) : undefined}
                     >
                       <SidebarMenuButton
                         content={count > 0 ? "action" : undefined}

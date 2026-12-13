@@ -13,7 +13,12 @@ function Tooltip<Payload>({ ...props }: TooltipPrimitive.Root.Props<Payload>) {
 }
 
 function TooltipTrigger<Payload>({ ...props }: TooltipPrimitive.Trigger.Props<Payload>) {
-  return <TooltipPrimitive.Trigger data-slot="tooltip-trigger" {...props} />;
+  // A custom trigger such as Badge or SidebarMenuButton owns its data-slot.
+  return props.render === undefined ? (
+    <TooltipPrimitive.Trigger data-slot="tooltip-trigger" {...props} />
+  ) : (
+    <TooltipPrimitive.Trigger {...props} />
+  );
 }
 
 function TooltipContent({
