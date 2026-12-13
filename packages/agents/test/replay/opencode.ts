@@ -41,6 +41,9 @@ export const openCodeScenarios: ReadonlyArray<SessionScenario> = [
   "steer",
   "queued-message",
   "interrupt-guidance",
+  "interrupt-during-send",
+  "cancelled-input",
+  "pause-idle",
   "hold-release",
   "restart",
 ];
