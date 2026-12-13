@@ -1,4 +1,3 @@
-import { OperatorToolCatalog } from "../../src/mcp/tools.ts";
 // @module-tag timing
 import { testViewer } from "../support/viewer.ts";
 import { NodeHttpServer, NodeServices } from "@effect/platform-node";
@@ -59,7 +58,8 @@ import { apiRoutes, serverLayer } from "../../src/http.ts";
 import { apiCatalogs } from "../streams.ts";
 import { operatorOpenApi } from "@usine/api/openapi";
 import { startupListener } from "../../src/listener.ts";
-import { MCP_PATH, MCP_SESSION_IDLE, mcpRoutes } from "../../src/mcp/http.ts";
+import { MCP_PATH, MCP_SESSION_IDLE } from "../../src/mcp/http.ts";
+import { testMcpRoutes } from "./routes.ts";
 import {
   MAX_START_CONTAINERS,
   MAX_START_NESTING,
@@ -219,11 +219,7 @@ const makeFixture = () =>
     const authenticated = authenticatedRoutes(services);
     const routes = Layer.mergeAll(
       apiRoutes.pipe(Layer.provide(apiCatalogs), Layer.provide(authenticated.guard.layer)),
-      mcpRoutes([]).pipe(
-        Layer.provide(OperatorToolCatalog.layer),
-        Layer.provide(authenticated.guard.layer),
-        Layer.provide(NodeHttpServer.layerHttpServices),
-      ),
+      testMcpRoutes.pipe(Layer.provide(authenticated.guard.layer)),
       authenticated.routes,
     ).pipe(HttpRouter.provideRequest(Layer.merge(operator, upgrades)));
     const logged = HttpRouter.middleware(
