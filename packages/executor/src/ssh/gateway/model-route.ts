@@ -10,8 +10,8 @@ import { HttpClient, HttpClientRequest } from "effect/http";
 import { ChildProcessSpawner } from "effect/process";
 import { DEFAULT_SSH, remoteCommandsFor } from "../../remote/commands.ts";
 import type { SshWorkerGateway } from "../model.ts";
-import { gatewayAdminFor, type ProviderReport, reportedProviders } from "./admin.ts";
-import { type GatewayLlmPrefixes, llmPrefixOf } from "./environment.ts";
+import { gatewayAdminFor, reportedProviders } from "./admin.ts";
+import { type GatewayLlmPrefixes, llmPrefixOf, recordLlmPrefixes } from "./environment.ts";
 import { gatewayForwardFor } from "./forward.ts";
 import { type ModelRoute, ModelRouteError } from "../../supervisor/route.ts";
 
@@ -62,30 +62,16 @@ export const gatewayModelRouteFor = Effect.fn("GatewayModelRoute.open")(
     }
     const providers = catalog.providers;
     const prefixes = yield* Ref.make<GatewayLlmPrefixes>("slot");
-    /** Sends later requests to the path prefixes that `report` shows, and logs each change. */
-    const recordPrefixes = Effect.fn("GatewayModelRoute.recordPrefixes")(function* (
-      report: Option.Option<ProviderReport>,
-    ) {
+    const readProviders = Effect.tap(admin.providers, (report) => {
       // A Gateway that predates the provider report also predates protocol path prefixes.
-      const next = Option.match(report, {
-        onNone: (): GatewayLlmPrefixes => "provider",
-        onSome: (value) => reportedProviders(providers, value).prefixes,
+      const next = Option.isNone(report)
+        ? "provider"
+        : reportedProviders(providers, report.value).prefixes;
+      return recordLlmPrefixes("model-route", prefixes, next, {
+        worker,
+        gateway: gateway.destination,
       });
-      const fields = { worker, gateway: gateway.destination, llmPrefixes: next };
-      yield* Effect.annotateCurrentSpan(fields);
-      const previous = yield* Ref.getAndSet(prefixes, next);
-      if (previous === next) return;
-      if (next === "provider")
-        return yield* Effect.logWarning(
-          "The gateway predates protocol path prefixes; the orchestrator model route uses its provider prefixes until @usine/gateway is upgraded on it",
-          fields,
-        );
-      yield* Effect.logInfo(
-        "The gateway serves protocol path prefixes; the orchestrator model route uses them",
-        fields,
-      );
     });
-    const readProviders = Effect.tap(admin.providers, recordPrefixes);
     yield* readProviders;
 
     const failed = (message: string) => ModelRouteError.make({ message });
