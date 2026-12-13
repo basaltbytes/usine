@@ -46,10 +46,11 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          # After six minutes, allow jobs with runners to finish before cancelling
-          # the attempt. GitHub can only cancel the entire run.
+          # GitHub can only cancel the entire run. Give active jobs up to
+          # 22 minutes to finish if the queue hasn't cleared after six minutes.
           # Leave time for the last poll and cancellation within the job timeout.
           queued=
+          snapshot=
           for poll in $(seq 1 88); do
             if (( SECONDS >= 1320 )); then break; fi
             sleep 15
@@ -61,6 +62,8 @@ jobs:
                 [(map(select(ephemeral)) | length),
                  (map(select(.status != "completed" and (waiting | not))) | length),
                  (map(select(waiting) | .name) | join(", "))] | join(" ")'); then
+              # Never cancel based on a previous poll if the last request failed.
+              snapshot=
               if (( poll >= 24 )) && [[ -z "$queued" ]]; then break; fi
               echo "Could not list the run's jobs. Polling again."
               continue
@@ -71,15 +74,18 @@ jobs:
               exit 0
             fi
             if (( poll < 24 || total == 0 )); then continue; fi
-            if (( busy > 0 )); then
-              echo "Waiting for $busy other job(s) to finish before retrying $queued."
-              continue
-            fi
-            echo "::notice::Requesting ubuntu-latest for queued jobs after 6 minutes: $queued"
-            timeout -k 5 20 gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/cancel"
-            exit 0
+            if (( busy == 0 )); then break; fi
+            echo "Waiting for $busy other job(s) to finish before retrying $queued."
           done
-          echo "::warning::Could not confirm that only queued jobs remain. Leaving the run in progress."
+          if [[ -z "$snapshot" || -z "$queued" ]]; then
+            echo "::warning::Could not confirm that jobs still need runners. Leaving the run in progress."
+            exit 0
+          fi
+          if (( busy > 0 )); then
+            echo "Watchdog deadline reached with $busy other job(s) still active."
+          fi
+          echo "::notice::Requesting ubuntu-latest for queued jobs after 6 minutes: $queued"
+          timeout -k 5 20 gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/cancel"
 
   static:
     runs-on: ${{ (vars.CI_EPHEMERAL_RUNNERS == 'true' && github.run_attempt == '1' && inputs.hosted != true && github.actor != 'dependabot[bot]' && github.triggering_actor != 'dependabot[bot]' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))) && format('ci-{0}-{1}-static', github.run_id, github.run_attempt) || 'ubuntu-latest' }}

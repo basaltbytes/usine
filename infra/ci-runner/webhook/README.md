@@ -69,7 +69,9 @@ Provisions and deletes single-use GCP Compute Engine Spot VMs in response to Git
 
 ### Kill switch and fallback
 
-If jobs still need ephemeral runners after six minutes, the CI watchdog lets active jobs finish, lists the queued jobs, and cancels the first attempt. The `Retry queued CI jobs` workflow retries the queued jobs once on `ubuntu-latest` and runs the aggregate `ci` check again.
+If jobs still need ephemeral runners after six minutes, the CI watchdog waits for the other jobs to finish, up to 22 minutes from the start of the watchdog. If any jobs still need runners at that point, the watchdog lists them and cancels the first attempt.
+
+The `Retry queued CI jobs` workflow makes one retry on `ubuntu-latest`. It reruns the queued jobs, any jobs the watchdog interrupted, and the aggregate `ci` check.
 
 Manual cancellations stay cancelled. If another job failed, CI skips the automatic retry because GitHub's `--failed` option would also rerun that job.
 
