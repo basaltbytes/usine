@@ -1,3 +1,4 @@
+// @module-tag timing
 import { assert, describe, it } from "@effect/vitest";
 import { RepositoryName } from "@usine/core/repository";
 import { DateTime, Effect, Redacted } from "effect";

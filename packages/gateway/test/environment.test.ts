@@ -1,3 +1,4 @@
+// @module-tag timing
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { anthropic, CredentialUpstream, modelProviders, openai } from "@usine/core/agent/provider";

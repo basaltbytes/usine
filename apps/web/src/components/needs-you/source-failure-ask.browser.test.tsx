@@ -1,3 +1,4 @@
+// @module-tag timing
 import { adminAccess } from "~/lib/testing/access";
 import { completion } from "~/lib/needs-you/fixture";
 import { PluginName, SourceFailure } from "@usine/core/plugin";

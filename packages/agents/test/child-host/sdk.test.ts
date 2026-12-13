@@ -1,3 +1,4 @@
+// @module-tag timing
 import { assert, it } from "@effect/vitest";
 import { Deferred, Effect, Fiber, Option, PlatformError, Sink, Stream } from "effect";
 import { ChildProcessSpawner } from "effect/process";

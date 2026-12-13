@@ -1,3 +1,4 @@
+// @module-tag timing
 import { assert, describe, it } from "@effect/vitest";
 import { OperatorMessage, Steer } from "@usine/core/attempt/channel";
 import { Effect, Fiber, Option } from "effect";

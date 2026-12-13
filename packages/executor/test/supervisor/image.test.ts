@@ -1,3 +1,4 @@
+// @module-tag timing
 import { NodeFileSystem } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { SeatRequest, SupervisorPlacement } from "@usine/agents/supervisor";

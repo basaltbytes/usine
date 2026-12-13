@@ -1,3 +1,4 @@
+// @module-tag timing
 import { FactorySource } from "../src/factory/source.ts";
 import { FactoryDepth } from "@usine/core/factory-event";
 import { gitHubLabelHandler } from "@usine/plugin-github";

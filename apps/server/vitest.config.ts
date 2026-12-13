@@ -1,3 +1,4 @@
+import { testTags } from "../../tooling/test/tags.mts";
 import { configDefaults, defineConfig } from "vitest/config";
 
 const latencyTests = [
@@ -7,14 +8,17 @@ const latencyTests = [
 
 export default defineConfig({
   test: {
+    tags: testTags,
     projects: [
       {
+        extends: true,
         test: {
           name: "server",
           exclude: [...configDefaults.exclude, ...latencyTests],
         },
       },
       {
+        extends: true,
         test: {
           name: "latency",
           include: latencyTests,

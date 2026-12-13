@@ -1,3 +1,4 @@
+// @module-tag timing
 // The fake Claude session calls its tool server through the SDK's Promise callbacks.
 // @effect-diagnostics asyncFunction:off
 // @effect-diagnostics newPromise:off

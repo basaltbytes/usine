@@ -1,3 +1,4 @@
+// @module-tag timing
 import { HardDrivesIcon, RobotIcon, TagIcon } from "@phosphor-icons/react";
 import { useState } from "react";
 import { flushSync } from "react-dom";

@@ -1,3 +1,4 @@
+// @module-tag timing
 import { Code, ConnectError } from "@connectrpc/connect";
 import { assert, describe, it } from "@effect/vitest";
 import { HostUnreachable } from "@usine/agents/child-host";

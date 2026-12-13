@@ -1,3 +1,4 @@
+// @module-tag timing
 // These fixtures use synchronous subprocess operations.
 // @effect-diagnostics-next-line nodeBuiltinImport:off
 import { type SpawnSyncReturns, spawnSync } from "node:child_process";

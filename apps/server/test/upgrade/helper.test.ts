@@ -1,3 +1,4 @@
+// @module-tag timing
 import { jsonKey } from "@usine/core/json-key";
 import { Option, DateTime, Effect, Layer, Redacted, Schema } from "effect";
 // The test fixture uses native subprocess handles and synchronous process operations.

@@ -1,3 +1,4 @@
+// @module-tag timing
 import { FactoryDepth } from "@usine/core/factory-event";
 import { EffectRegistry } from "@usine/config/effect";
 import { configurationCodeHost } from "../src/credentials.ts";

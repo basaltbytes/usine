@@ -1,3 +1,4 @@
+// @stub-spawner
 // The fake command boundary synchronously checks mount sources.
 // @effect-diagnostics-next-line nodeBuiltinImport:off
 import { existsSync } from "node:fs";

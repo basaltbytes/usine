@@ -1,3 +1,4 @@
+// @module-tag timing
 import { testViewer } from "./support/viewer.ts";
 import { LoopEffects } from "@usine/engine/effects";
 import { NodeCrypto, NodeHttpServer, NodeServices } from "@effect/platform-node";

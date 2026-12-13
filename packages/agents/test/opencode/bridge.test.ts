@@ -1,3 +1,4 @@
+// @module-tag timing
 // These tests run the bundled bridge against a scripted fake `serve` through real pipes and HTTP.
 // @effect-diagnostics nodeBuiltinImport:off
 // @effect-diagnostics asyncFunction:off

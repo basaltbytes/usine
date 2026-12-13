@@ -1,3 +1,4 @@
+// @module-tag timing
 import { StreamName, PluginName } from "@usine/core/plugin";
 import { gitHubHostOverStore } from "./support/polling.ts";
 import { LoopEffects } from "@usine/engine/effects";

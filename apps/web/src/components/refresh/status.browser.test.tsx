@@ -1,3 +1,4 @@
+// @module-tag timing
 import { adminAccess } from "~/lib/testing/access";
 import { AccessContext } from "~/lib/permissions";
 import { QueryClient, QueryClientProvider, queryOptions, useQuery } from "@tanstack/react-query";

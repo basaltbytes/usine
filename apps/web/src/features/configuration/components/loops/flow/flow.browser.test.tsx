@@ -1,3 +1,4 @@
+// @module-tag timing
 import { seedViews } from "~/features/projects/views-fixture";
 import { Message, MessageCode } from "@usine/core/message";
 import { refused } from "@usine/core/can";

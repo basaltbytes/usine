@@ -1,3 +1,4 @@
+import { testTags } from "../../tooling/test/tags.mts";
 import { configurationHistoryResponses } from "./src/features/configuration/components/editor/history/browser-fixture.ts";
 import { bindingEditorResponses } from "./src/features/configuration/components/forms/binding/browser-fixture.ts";
 import { accessResponses } from "./src/features/members/browser-fixture.ts";
@@ -129,6 +130,7 @@ export default mergeConfig(
   vite,
   defineConfig({
     test: {
+      tags: testTags,
       // Limits browser test workers so they do not oversubscribe the monorepo test run.
       maxWorkers: 2,
       attachmentsDir: "./node_modules/.cache/vitest/attachments",

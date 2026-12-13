@@ -1,3 +1,4 @@
+// @module-tag timing
 import { type ChildProcess, ChildProcessSpawner, type CommandLine } from "effect/process";
 import { assert, describe, it } from "@effect/vitest";
 import { RemoteShell } from "@usine/agents/child-host";

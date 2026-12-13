@@ -1,3 +1,4 @@
+// @module-tag timing
 import { jsonKey } from "@usine/core/json-key";
 import { assert, it } from "@effect/vitest";
 import { ContainerMemoryMib, ContainerScratchMib } from "@usine/core/worker";

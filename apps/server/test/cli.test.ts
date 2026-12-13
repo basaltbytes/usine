@@ -1,3 +1,4 @@
+// @module-tag timing
 import { Host } from "../src/deployment.ts";
 import { failureMessage } from "../src/failure-message.ts";
 import { createServer } from "node:net";

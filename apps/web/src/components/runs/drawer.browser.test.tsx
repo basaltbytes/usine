@@ -1,3 +1,4 @@
+// @module-tag timing
 import { StreamName, PluginName } from "@usine/core/plugin";
 import { seedViews } from "~/features/projects/views-fixture";
 import { adminAccess, adminGrants, adminSession, sessionOf } from "~/lib/testing/access";

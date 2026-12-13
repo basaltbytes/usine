@@ -1,0 +1,107 @@
+import assert from "node:assert/strict";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { availableParallelism } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { timingFixture } from "./timing-fixture.mjs";
+import { legPackages } from "./flake-gate.mjs";
+import { vitestPackages } from "./test-tags.mjs";
+
+test("the three legs partition the Vitest packages", () => {
+  const names = (packages) => packages.map(({ manifest }) => manifest.name).sort();
+  assert.deepEqual(names(legPackages("web")), ["@usine/web"]);
+  assert.deepEqual(names(legPackages("server")), ["@usine/server"]);
+  assert.deepEqual(names(["web", "server", "node"].flatMap(legPackages)), names(vitestPackages()));
+});
+
+test("the gate stops on the first failure and names run 3 and the failing test", (t) => {
+  const { cwd, pkg, git, run } = timingFixture(t);
+  writeFileSync(join(pkg, "unchanged.test.mjs"), 'throw new Error("unchanged file ran")');
+  git("add", "packages/example/unchanged.test.mjs");
+  git("commit", "-qm", "base");
+  git("update-ref", "refs/remotes/origin/main", "HEAD");
+  writeFileSync(
+    join(pkg, "changed.test.mjs"),
+    `
+    import { it, expect } from "vitest";
+    import { appendFileSync, readFileSync } from "node:fs";
+    it("fails on the third attempt", { tags: ["timing"] }, () => {
+      appendFileSync("count", "x");
+      expect(readFileSync("count", "utf8")).not.toBe("xxx");
+    });
+    it("untagged", () => { throw new Error("untagged test ran"); });
+  `,
+  );
+  mkdirSync(join(pkg, "test/integration"));
+  writeFileSync(join(pkg, "test/integration/live.test.mjs"), 'throw new Error("live test ran")');
+  git("add", "packages/example/changed.test.mjs", "packages/example/test/integration");
+  git("commit", "-qm", "add test");
+  // Only the dependency build is a stub. Run the fixture with the installed Vitest.
+  writeFileSync(
+    join(cwd, "pnpm"),
+    `#!/bin/sh
+if [ "$1" = turbo ]; then echo "$@" > build; exit 0; fi
+PATH="\${PATH#*:}" exec pnpm "$@"
+`,
+    { mode: 0o755 },
+  );
+  assert.equal(run("./flake-gate.mjs", "web").status, 0);
+  const result = run("./flake-gate.mjs", "node");
+  const log = result.stdout + result.stderr;
+  assert.equal(result.status, 1, log);
+  assert.match(log, /run 3/iu);
+  assert.match(log, /fails on the third attempt/u);
+  assert.match(readFileSync(join(cwd, "build"), "utf8"), /--filter=example\^\.\.\./u);
+  assert.equal(readFileSync(join(pkg, "count"), "utf8"), "xxx");
+});
+
+test("the gate skips adding or removing only the timing tag but repeats a test edit", (t) => {
+  const { cwd, pkg, git, run } = timingFixture(t);
+  const added = join(pkg, "test/added.test.mjs");
+  const removed = join(pkg, "test/removed.test.mjs");
+  const edited = join(pkg, "test/edited test.test.mjs");
+  const tag = "// @module-tag timing\n";
+  const source = 'import { it } from "vitest";\nit("runs", () => {});\n';
+  writeFileSync(added, source);
+  writeFileSync(removed, tag + source);
+  writeFileSync(edited, source);
+  git("add", "packages/example/test");
+  git("commit", "-qm", "base");
+  git("update-ref", "refs/remotes/origin/main", "HEAD");
+  writeFileSync(added, tag + source);
+  writeFileSync(removed, source);
+  git("commit", "-qam", "change tags");
+  writeFileSync(join(cwd, "pnpm"), '#!/bin/sh\necho "$@"\n', { mode: 0o755 });
+  const skipped = run("./flake-gate.mjs", "node");
+  assert.equal(skipped.status, 0, skipped.stderr);
+  assert.match(skipped.stdout, /No changed test files/u);
+
+  writeFileSync(edited, tag + source.replace("runs", "edited"));
+  git("commit", "-qam", "tag and edit a test");
+  const mixed = run("./flake-gate.mjs", "node");
+  assert.equal(mixed.status, 0, mixed.stderr);
+  assert.match(mixed.stdout, /edited test\.test\.mjs/u);
+  assert.doesNotMatch(mixed.stdout, /(?:added|removed)\.test\.mjs/u);
+});
+
+test("the gate runs ten times idle and ten times with a worker per CPU", (t) => {
+  const { cwd, pkg, git, run } = timingFixture(t);
+  git("commit", "--allow-empty", "-qm", "base");
+  git("update-ref", "refs/remotes/origin/main", "HEAD");
+  writeFileSync(join(pkg, "test/changed.test.mjs"), '// @module-tag timing\nimport "vitest";\n');
+  git("add", "packages/example/test");
+  git("commit", "-qm", "add test");
+  writeFileSync(join(cwd, "pnpm"), '#!/bin/sh\nif [ "$1" != turbo ]; then echo test; fi\n', {
+    mode: 0o755,
+  });
+  const result = run("./flake-gate.mjs", "node");
+  assert.equal(result.status, 0, result.stderr);
+  const lines = result.stdout.trim().split("\n");
+  assert.deepEqual(
+    lines,
+    Array.from({ length: 20 }, (_, i) => {
+      const load = i < 10 ? "idle" : `under load, ${availableParallelism()} workers`;
+      return [`Run ${i + 1} of 20 (${load})`, "test"];
+    }).flat(),
+  );
+});

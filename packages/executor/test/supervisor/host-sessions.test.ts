@@ -1,3 +1,4 @@
+// @module-tag timing
 // SDK sessions answer through Promises, including the test's.
 // @effect-diagnostics newPromise:off
 // @effect-diagnostics-next-line nodeBuiltinImport:off
