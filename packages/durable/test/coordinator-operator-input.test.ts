@@ -1,11 +1,6 @@
 // @module-tag timing
 import { assert, describe, it } from "@effect/vitest";
-import {
-  type AgentSessionError,
-  ChildBackend,
-  ChildSessionJournal,
-  SessionOperationError,
-} from "@usine/agents/runtime";
+import { ChildBackend, ChildSessionJournal, SessionOperationError } from "@usine/agents/runtime";
 import { AgentSessionId, ToolStarted } from "@usine/core/agent/session";
 import * as AttemptChannel from "@usine/core/attempt/channel";
 import {
@@ -30,6 +25,7 @@ import {
 } from "../src/coordinator/journal.ts";
 import { stubChildBackendLayer, type StubChildren } from "../src/testing.ts";
 import {
+  afterApplying,
   coordinated,
   coordinator,
   coordinatorOver,
@@ -110,37 +106,6 @@ const signalingSettlement =
         });
       }),
     ).pipe(Layer.provide(journal));
-
-/** A stub backend whose children's `intervene` runs `after` once the child applied the input. */
-const afterApplying = (
-  after: (
-    applied: AttemptChannel.InterventionState,
-    session: AgentSessionId,
-    action: AttemptChannel.OperatorAction,
-  ) => Effect.Effect<AttemptChannel.InterventionState, AgentSessionError>,
-) =>
-  Layer.effectContext(
-    Effect.gen(function* () {
-      const services = yield* Effect.context<ChildBackend | StubChildren>();
-      const backend = Context.get(services, ChildBackend);
-      return Context.add(services, ChildBackend, {
-        ...backend,
-        launch: (child) =>
-          backend.launch(child).pipe(
-            Effect.map((running) => ({
-              ...running,
-              intervene: (
-                action: AttemptChannel.OperatorAction,
-                onDelivery: Parameters<typeof running.intervene>[1],
-              ) =>
-                running
-                  .intervene(action, onDelivery)
-                  .pipe(Effect.flatMap((applied) => after(applied, running.session.id, action))),
-            })),
-          ),
-      });
-    }),
-  ).pipe(Layer.provide(stubChildBackendLayer));
 
 describe("event-driven coordinator operator input", () => {
   it.live("forwards a parent steer to the live child and sends both of its receipts", () =>
@@ -282,53 +247,6 @@ describe("event-driven coordinator operator input", () => {
       assertAdmitted(attemptId, recording.outbound());
       assert.strictEqual(trace(recording.outbound()).at(-1), "Final");
     }).pipe(Effect.scoped),
-  );
-
-  it.live.each([
-    { state: "pause", before: AttemptChannel.Interrupt.make(), held: false, paused: true },
-    {
-      state: "hold",
-      before: AttemptChannel.OperatorMessage.make({ message: "Wait for my review." }),
-      held: true,
-      paused: false,
-    },
-  ])(
-    "keeps the child's $state in the journal while forwarding ReturnAnswer",
-    ({ before, held, paused }) =>
-      Effect.gen(function* () {
-        const database = yield* temporaryDatabase;
-        const request = coordinated("input/return-answer");
-        const attemptId = request.spec.attemptId;
-        const recording = recordingSink();
-        const applying = yield* Deferred.make<void>();
-        const resume = yield* Deferred.make<void>();
-        const backend = afterApplying((applied, _session, action) =>
-          action._tag === "ReturnAnswer"
-            ? Deferred.succeed(applying, undefined).pipe(
-                Effect.andThen(Deferred.await(resume)),
-                Effect.as(applied),
-              )
-            : Effect.succeed(applied),
-        );
-        const process = yield* orchestrator(sqliteJournal(database).pipe(coordinatorOver(backend)));
-        yield* process.execute(request, recording.sink);
-        const child = yield* process.nextChild;
-        const sessionId = child.request.session.id;
-        yield* process.attempts.intervene(attemptId, toChild(sessionId, before));
-        const returning = yield* Effect.forkChild(
-          process.attempts.intervene(attemptId, toParent(AttemptChannel.ReturnAnswer.make())),
-        );
-        yield* Deferred.await(applying);
-        // Read before the child's receipt can correct the coordinator's durable state.
-        const during = yield* stored(database, attemptId);
-        yield* Deferred.succeed(resume, undefined);
-        yield* Fiber.join(returning);
-        yield* process.stop;
-        assert.deepStrictEqual(
-          Option.map(during, ({ supervision }) => supervision),
-          Option.some([Supervision.make({ sessionId, held, paused })]),
-        );
-      }).pipe(Effect.scoped),
   );
 
   it.live("pauses a child on an interrupt, and resumes it with a steer", () =>

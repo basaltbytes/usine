@@ -3,18 +3,11 @@ import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { GitHubItemNumber } from "../src/item.ts";
 import { RepositoryName } from "@usine/core/repository";
-import { Clock, DateTime, Effect, Fiber, Layer, Option, Redacted, Schema } from "effect";
+import { Clock, DateTime, Effect, Fiber, Layer, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { HttpClient, HttpClientError, HttpClientRequest, HttpClientResponse } from "effect/http";
-import { GitHubApp, isServerError } from "../src/github-app.ts";
-import { appIdentityLayer } from "../src/identity/app.ts";
-import {
-  AppSlug,
-  Installation,
-  InstallationId,
-  InstallationToken,
-  InstallationWide,
-} from "../src/installation.ts";
+import { isServerError } from "../src/github-app.ts";
+import { testIdentityLayer } from "./support/identity.ts";
 import {
   BaseRefName,
   ChangedIssue,
@@ -26,36 +19,10 @@ import { IssuePayload, PullRequestPayload } from "../src/polling/payload.ts";
 import { GitHubPolling } from "../src/polling/polling.ts";
 
 const repository = RepositoryName.make("basaltbytes/usine");
-const token = InstallationToken.make({
-  value: Redacted.make("polling-token"),
-  expiresAt: DateTime.makeUnsafe("2026-08-30T22:00:00Z"),
-  scope: InstallationWide.make(),
-});
-
-const appLayer = Layer.succeed(GitHubApp)({
-  installation: Effect.succeed(
-    Installation.make({
-      id: InstallationId.make(77),
-      accountLogin: "basaltbytes",
-      appSlug: AppSlug.make("usine-basaltbytes"),
-      workflows: "granted",
-      statuses: "granted",
-      checks: "granted",
-    }),
-  ),
-  repositories: Effect.die("unused installation repositories"),
-  installationToken: Effect.succeed(token),
-  botAccount: Effect.die("not used by polling tests"),
-  projectAccess: () => Effect.die("not used by polling tests"),
-  installationUrl: Effect.die("unused installation URL"),
-  configureWebhook: () => Effect.die("unused webhook configuration"),
-  deliveries: () => Effect.die("unused webhook deliveries"),
-  workerToken: () => Effect.die("not used by polling tests"),
-});
 
 const pollingLayer = (client: HttpClient.HttpClient) =>
   GitHubPolling.layer.pipe(
-    Layer.provide(appIdentityLayer.pipe(Layer.provide(appLayer))),
+    Layer.provide(testIdentityLayer({ token: "polling-token" })),
     Layer.provide(Layer.succeed(HttpClient.HttpClient, client)),
     Layer.provide([NodeServices.layer, NodeCrypto.layer]),
   );
