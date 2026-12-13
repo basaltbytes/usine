@@ -49,6 +49,34 @@ const noEnvironment = {
 };
 
 describe("usine CLI", () => {
+  it.effect("parses workflow reruns for a local or remote instance", () =>
+    Effect.gen(function* () {
+      const args = ["rerun-workflow", "acme/api", "43098104121"];
+      const local = yield* parseCli(args, noEnvironment);
+      assert(local._tag === "RerunWorkflowCommand");
+      assert.deepEqual(
+        { ...local.request },
+        { repository: "acme/api", workflowRunId: 43098104121, failedOnly: false },
+      );
+      assert.isTrue(Option.isNone(local.origin));
+      const remote = yield* parseCli(
+        [...args, "--failed", "--origin", "https://usine.example"],
+        noEnvironment,
+      );
+      assert(remote._tag === "RerunWorkflowCommand");
+      assert.isTrue(remote.request.failedOnly);
+      assert.deepEqual(remote.origin, Option.some("https://usine.example"));
+      for (const invalid of [
+        ["api", "42"],
+        ["a/b", "0"],
+        ["a/b", "2.5"],
+        ["a/b", "12", "--unknown"],
+      ]) {
+        const error = yield* Effect.flip(parseCli(["rerun-workflow", ...invalid], noEnvironment));
+        assert.equal(error._tag, "CliUsageError");
+      }
+    }),
+  );
   it.effect("parses usine mcp for the local instance and for a remote origin", () =>
     Effect.gen(function* () {
       const local = yield* parseCli(["mcp"], noEnvironment);

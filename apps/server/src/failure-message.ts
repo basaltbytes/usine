@@ -11,6 +11,7 @@ import { LaunchdService } from "./instance/launchd.ts";
 import { type ServiceUnit, serviceOutput, serviceStartCommand } from "./instance/service.ts";
 import type { upDetached } from "./detach.ts";
 import type { exportRun } from "./export-run.ts";
+import type { rerunWorkflow } from "./rerun-workflow.ts";
 import type { mcpCommand } from "./mcp/cli.ts";
 import type { providerCommand } from "./providers/cli.ts";
 import type { instanceEnvironment } from "./instance/environment.ts";
@@ -38,6 +39,7 @@ export type CliFailure =
   | Effect.Error<ReturnType<typeof replaceGitHubApp>>
   | Effect.Error<ReturnType<typeof exportRun>>
   | Effect.Error<ReturnType<typeof mcpCommand>>
+  | Effect.Error<ReturnType<typeof rerunWorkflow>>
   | Effect.Error<ReturnType<typeof signIn>>
   | Effect.Error<ReturnType<typeof providerCommand>>;
 
@@ -230,6 +232,7 @@ const tagged = (failure: Exclude<CliFailure, (typeof apiErrors)[number]["Type"]>
     AdminTokenError: ({ message }) => message,
     SignInError: ({ message }) => message,
     ProviderCommandError: ({ message }) => message,
+    OperatorCommandError: ({ message }) => plainText(message),
     McpStartError: ({ message }) => message,
     ConfigCommandError: ({ message }) => message,
     ConfigurationInvalid: ({ problems }) =>
