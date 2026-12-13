@@ -1,6 +1,17 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Option, Schema } from "effect";
-import { LoopOutcomes, markedOutcome, OutcomeName, outcomeMarker } from "../src/loop.ts";
+import {
+  DEFAULT_ITEM_MODE,
+  ItemMode,
+  LoopOutcomes,
+  markedOutcome,
+  OutcomeName,
+  outcomeMarker,
+} from "../src/loop.ts";
+
+it("defaults loops to exclusive item access", () => {
+  assert.strictEqual(ItemMode.make(DEFAULT_ITEM_MODE), "exclusive");
+});
 
 describe("markedOutcome", () => {
   it("reads the outcome name of a report that starts with the marker", () => {
