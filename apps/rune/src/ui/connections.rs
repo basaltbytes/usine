@@ -1,0 +1,1015 @@
+//! Multi-connection manager modal, remote browser sign-in panel (`#1645`), and API version gate
+//! views (`#1633` / `#1634`).
+
+use std::path::PathBuf;
+
+use chrono::{Local, TimeZone, Utc};
+use rune::{Color, Cursor, El, FileDialogOptions, Icon, Key, TextEdit, Tx, col, el, icon, row, text};
+use rune_kit::{
+    Badge, BadgeVariant, Button, ButtonVariant, Callout, ControlSize, Dialog, IconButton,
+    IconButtonVariant, TextInput,
+};
+use usine_rune_core::api::client::validate_remote_base_url;
+use usine_rune_core::commands::{AppCommand, BrowserAuthState, TokenView};
+use usine_rune_core::config::{SavedConnection, normalize_origin};
+use usine_rune_core::version_gate::{CLIENT_VERSION, VersionGateState};
+
+use crate::state::AppState;
+use crate::theme::{UsineTheme, icons};
+use crate::ui::components::{
+    open_external_url, status_badge, usine_mark_el, usine_mark_running_el,
+};
+
+/// Returns `true` when the active session or selected connection targets a remote instance.
+pub fn is_remote_connection(state: &AppState) -> bool {
+    state.server.remote_origin.is_some()
+        || active_saved_connection(state).is_some_and(SavedConnection::is_remote)
+}
+
+/// Formats an optional Unix-millisecond token expiry timestamp cleanly (`"No expiry"` when absent).
+pub fn format_token_expiry(expires_at: Option<i64>, deterministic: bool) -> String {
+    let Some(utc) = expires_at.and_then(|ms| Utc.timestamp_millis_opt(ms).single()) else {
+        return "No expiry".to_owned();
+    };
+    if deterministic {
+        utc.format("%Y-%m-%d %H:%M UTC").to_string()
+    } else {
+        utc.with_timezone(&Local).format("%Y-%m-%d %H:%M").to_string()
+    }
+}
+
+/// Renders a compact remote device token summary row (used in remote sign-out confirmation).
+pub fn device_token_metadata_row(tok: &TokenView, state: &AppState, theme: &UsineTheme) -> El {
+    device_token_card(tok, state, None, None, theme)
+}
+
+/// Full-screen blocking view shown whenever [`VersionGateState::blocks_connection`] is true.
+///
+/// Desktop builds intentionally provide no Reload button here (`#1634` Step 6): users either
+/// install the matching release / upgrade the instance, or switch to another connection.
+pub fn version_gate_view(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El>) -> El {
+    let headline = state.version_gate.headline().unwrap_or("Version mismatch");
+    let detail = state.version_gate.detail_message().unwrap_or_else(|| {
+        "This desktop app version cannot connect to this usine instance.".to_owned()
+    });
+    let (badge_label, client_label, server_label) = version_gate_labels(&state.version_gate);
+    let comparison = row()
+        .gap(8.0).center_y().justify_center().flex_wrap()
+        .child(version_pill("version-gate-client-pill", client_label, theme.colors.surface0, theme.colors.border_strong, theme.colors.text, theme))
+        .child(text("vs").font(theme.kit.ty.small).color(theme.colors.overlay0).a11y_hidden())
+        .child(version_pill("version-gate-server-pill", server_label, theme.colors.run_failed.alpha(0.13), theme.colors.run_failed.alpha(0.34), theme.colors.run_failed, theme));
+
+    let is_remote = is_remote_connection(state);
+    let heading = if is_remote { "Remote instance" } else { "Instance folder" };
+    let switch_btn = open_connections_button("version-gate-switch-connection", "Switch connection…", ButtonVariant::Contrast, theme);
+    let header = centered_header(
+        icon(&icons::ALERT, 24.0).color(theme.colors.run_failed).a11y_hidden(),
+        theme.colors.run_failed.alpha(0.12),
+        theme.colors.run_failed.alpha(0.30),
+        "Failed",
+        badge_label,
+        headline,
+        theme,
+    )
+    .child(text(detail).font(theme.kit.ty.ui).color(theme.colors.subtext0).wrap().max_w(480.0))
+    .child(row().pt(4.0).child(comparison));
+
+    let card = col()
+        .key("version-gate-screen")
+        .w_full().max_w(580.0).padding(28.0).gap(18.0)
+        .radius(theme.kit.radius.lg).fill(theme.colors.mantle).border(1.0, theme.colors.border_subtle)
+        .child(header)
+        .child(target_info_row(is_remote, heading, active_target_label(state), theme))
+        .child(row().w_full().justify_center().pt(2.0).child(switch_btn));
+
+    mount_connections_modal(state, theme, overlays);
+
+    col()
+        .key("version-gate-root").w_full().h_full().fill(theme.colors.crust)
+        .child(el().w_full().h(36.0).window_drag())
+        .child(col().w_full().grow(1.0).shrink().min_h(0.0).center().px(24.0).pb(24.0).child(card))
+}
+
+/// Compact non-blocking warning strip shown at the top of the workspace when the connected
+/// instance is one API major version behind this desktop app (`#1633` / `#1634`).
+pub fn version_compatibility_banner(state: &AppState, theme: &UsineTheme) -> Option<El> {
+    let message = state.version_gate.banner_message()?;
+    Some(col().w_full().px(24.0).pt(12.0).child(
+        Callout::warning().role("status").label("Instance version compatibility warning").description(message).build(&theme.kit).key("version-compatibility-banner"),
+    ))
+}
+
+/// Remote browser PKCE sign-in panel rendered inside `boot::signed_out_view` for remote
+/// connections (`#1645`). Strictly omits pasted-link inputs, code-entry inputs, and token hints.
+pub fn remote_sign_in_panel(state: &AppState, theme: &UsineTheme) -> El {
+    let (in_progress, badge_state, badge_label, title) = match &state.browser_auth {
+        BrowserAuthState::Idle => (false, "paused", "Signed out", "Sign in to remote instance"),
+        BrowserAuthState::Starting { .. } => (true, "Running", "Starting", "Sign in"),
+        BrowserAuthState::Waiting { .. } => (true, "Running", "Waiting for browser", "Sign in"),
+        BrowserAuthState::Exchanging { .. } => (true, "Running", "Completing", "Sign in"),
+        BrowserAuthState::Failed { .. } => (false, "Failed", "Sign-in failed", "Sign in to remote instance"),
+    };
+    let mark = if in_progress { usine_mark_running_el(32.0, theme) } else { usine_mark_el(32.0) };
+
+    let mut panel = col()
+        .key("remote-sign-in-panel").w_full().gap(16.0)
+        .child(centered_header(mark, theme.colors.base, theme.colors.border_strong, badge_state, badge_label, title, theme))
+        .child(target_info_row(true, "Remote instance", remote_sign_in_origin(state), theme));
+
+    if let Some(notice) = keychain_notice_callout("sign-in-no-keychain-notice", state, theme) {
+        panel = panel.child(notice);
+    }
+
+    let ghost_connections = open_connections_button("signed-out-connections-btn", "Connections…", ButtonVariant::GhostMuted, theme);
+    let state_body = match &state.browser_auth {
+        BrowserAuthState::Idle => col()
+            .w_full().gap(12.0).items_center()
+            .child(text("Sign in through your browser to connect this desktop app.").font(theme.kit.ty.ui).color(theme.colors.subtext0).wrap().max_w(500.0))
+            .child(remote_idle_actions(theme)),
+        BrowserAuthState::Starting { .. } | BrowserAuthState::Exchanging { .. } => {
+            let status_copy = if matches!(state.browser_auth, BrowserAuthState::Starting { .. }) {
+                "Starting browser sign-in…"
+            } else {
+                "Completing sign-in…"
+            };
+            status_box(theme.colors.border_subtle, theme)
+                .child(row().gap(10.0).center_y().child(usine_mark_running_el(16.0, theme)).child(text(status_copy).font(theme.kit.ty.ui_medium).color(theme.colors.text)))
+                .child(row().gap(8.0).center_y().flex_wrap().child(browser_auth_cancel_button(theme)).child(ghost_connections))
+        }
+        BrowserAuthState::Waiting { authorize_url, .. } => {
+            let url = authorize_url.clone();
+            let open_again = Button::new("Open again")
+                .icon(&icons::EXTERNAL).variant(ButtonVariant::Contrast).control_size(ControlSize::Large)
+                .on_press_tx(move |s: &mut AppState, tx: &mut Tx| open_external_url(s, &url, tx))
+                .build(&theme.kit).key("browser-auth-open-again-btn");
+            status_box(theme.colors.mauve.alpha(0.32), theme)
+                .key("browser-auth-waiting")
+                .child(text("Waiting for the browser").font(theme.heading_lg()).color(theme.colors.text))
+                .child(text("Approve access in your browser to return to usine.").font(theme.kit.ty.ui).color(theme.colors.subtext0).wrap().max_w(460.0))
+                .child(row().pt(2.0).gap(8.0).center_y().flex_wrap().child(open_again).child(browser_auth_cancel_button(theme)).child(ghost_connections))
+        }
+        BrowserAuthState::Failed { message, .. } => col()
+            .w_full().gap(12.0).items_center()
+            .child(Callout::danger().role("alert").title("Browser sign-in failed").description(message.clone()).build(&theme.kit).key("browser-auth-error"))
+            .child(remote_idle_actions(theme)),
+    };
+
+    panel.child(state_body)
+}
+
+/// Mounts the Connections manager modal dialog whenever `state.connections_modal_open` is `true`.
+pub fn mount_connections_modal(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El>) {
+    if !state.connections_modal_open {
+        return;
+    }
+
+    let mut body = col().w_full().gap(16.0);
+    if let Some(notice) = keychain_notice_callout("connections-no-keychain-notice", state, theme) {
+        body = body.child(notice);
+    }
+    if is_remote_connection(state)
+        && !state.signed_out
+        && let Some(tok) = &state.current_device_token
+    {
+        let sign_out_btn = Button::new("Sign out")
+            .icon(&icons::SIGN_OUT).variant(ButtonVariant::Danger).control_size(ControlSize::Small)
+            .on_press(|s: &mut AppState| {
+                s.connections_modal_open = false;
+                s.renaming_connection_id = None;
+                s.sign_out_confirm_open = true;
+            })
+            .build(&theme.kit).key("connections-active-token-sign-out");
+        body = body.child(device_token_card(tok, state, Some("Device token · "), Some(sign_out_btn), theme).key("connections-active-token"));
+    }
+
+    body = body.child(saved_connections_section(state, theme)).child(add_remote_section(state, theme));
+
+    Dialog::new("connections-modal", "Connections")
+        .open(true)
+        .description("Switch between local folders and remote usine instances.")
+        .width(540.0).fit().body_padded(true).body_scrollable(true)
+        .on_close(|s: &mut AppState| {
+            s.connections_modal_open = false;
+            s.add_remote_error = None;
+            s.renaming_connection_id = None;
+        })
+        .child(body)
+        .build(&theme.kit, overlays);
+}
+
+fn device_token_card(
+    tok: &TokenView,
+    state: &AppState,
+    prefix: Option<&str>,
+    trailing: Option<El>,
+    theme: &UsineTheme,
+) -> El {
+    let deterministic = state.deterministic_now_ms.is_some() || state.is_scene_fixture;
+    let expiry_text = match tok.expires_at {
+        Some(_) => format!("Expires {}", format_token_expiry(tok.expires_at, deterministic)),
+        None => "No expiry".to_owned(),
+    };
+    let title = prefix.map_or_else(|| tok.name.clone(), |p| format!("{p}{}", tok.name));
+    let info = row()
+        .gap(10.0).center_y().grow(1.0).shrink().min_w(0.0)
+        .child(icon(&icons::KEY, 14.0).color(theme.colors.mauve).a11y_hidden())
+        .child(
+            col().gap(2.0).grow(1.0).shrink().min_w(0.0)
+                .child(text(title).font(theme.kit.ty.small_medium).color(theme.colors.text).truncate())
+                .child(text(expiry_text).font(theme.kit.ty.small).color(theme.colors.subtext0).truncate()),
+        );
+    let mut card = base_row(theme).px(12.0).py(9.0).gap(10.0).justify_between().child(info);
+    if let Some(btn) = trailing {
+        card = card.child(btn);
+    }
+    card
+}
+
+fn saved_connections_section(state: &AppState, theme: &UsineTheme) -> El {
+    let add_local_btn = Button::new("Add local folder…")
+        .icon(&icons::FOLDER).variant(ButtonVariant::Neutral).control_size(ControlSize::Small)
+        .on_press_tx(|state: &mut AppState, tx: &mut Tx| {
+            pick_instance_folder(state, tx, |s, path| {
+                s.connections_modal_open = false;
+                s.add_remote_error = None;
+                s.renaming_connection_id = None;
+                s.send(AppCommand::AddLocalConnection { instance_dir: path, name: None });
+            });
+        })
+        .build(&theme.kit).key("connections-add-local-btn");
+
+    let mut list = col().key("connections-list").w_full().gap(6.0);
+    if state.connections.is_empty() {
+        list = list.child(base_row(theme).padding(12.0).child(
+            text("No saved connections yet. Add a local folder or remote instance below.").font(theme.kit.ty.small).color(theme.colors.subtext0).wrap(),
+        ));
+    } else {
+        let can_remove = state.connections.len() > 1;
+        for conn in &state.connections {
+            let is_active = state.active_connection_id.as_deref() == Some(conn.id.as_str());
+            list = list.child(saved_connection_row(state, conn, is_active, can_remove, theme));
+        }
+    }
+
+    col().w_full().gap(8.0)
+        .child(row().w_full().center_y().justify_between().gap(8.0)
+            .child(text("Saved connections").font(theme.kit.ty.small_medium).color(theme.colors.subtext1))
+            .child(add_local_btn))
+        .child(list)
+}
+
+fn saved_connection_row(
+    state: &AppState,
+    conn: &SavedConnection,
+    is_active: bool,
+    can_remove: bool,
+    theme: &UsineTheme,
+) -> El {
+    let glyph = if conn.is_remote() { &icons::SERVER } else { &icons::FOLDER };
+    let icon_color = if is_active { theme.colors.mauve } else if conn.is_remote() { theme.colors.sapphire } else { theme.colors.subtext0 };
+    let subtitle = conn.origin().map(ToOwned::to_owned).or_else(|| conn.instance_dir().map(|d| d.display().to_string())).unwrap_or_default();
+    let (fill, border) = if is_active {
+        (theme.colors.mauve.alpha(0.09), theme.colors.mauve.alpha(0.32))
+    } else {
+        (theme.colors.base, theme.colors.border_subtle)
+    };
+
+    if state.renaming_connection_id.as_deref() == Some(conn.id.as_str()) {
+        let submit_id = conn.id.clone();
+        let save_id = conn.id.clone();
+        let rename_input = TextInput::new(&state.rename_connection_input)
+            .placeholder("Connection name")
+            .label(format!("New name for {}", conn.name))
+            .width(None)
+            .on_edit(|s: &mut AppState| &mut s.rename_connection_input)
+            .on_submit(move |s: &mut AppState, _| submit_rename_connection(s, &submit_id))
+            .on_key(|s: &mut AppState, ev, _| {
+                if ev.key == Key::Escape {
+                    s.renaming_connection_id = None;
+                    true
+                } else {
+                    false
+                }
+            })
+            .build(&theme.kit)
+            .key(format!("connection-rename-input-{}", conn.id));
+
+        let save_btn = Button::new("Save")
+            .variant(ButtonVariant::Contrast)
+            .control_size(ControlSize::Small)
+            .disabled(state.rename_connection_input.text.trim().is_empty())
+            .on_press(move |s: &mut AppState| submit_rename_connection(s, &save_id))
+            .build(&theme.kit)
+            .key(format!("connection-rename-save-{}", conn.id));
+
+        let cancel_btn = Button::new("Cancel")
+            .variant(ButtonVariant::GhostMuted)
+            .control_size(ControlSize::Small)
+            .on_press(|s: &mut AppState| s.renaming_connection_id = None)
+            .build(&theme.kit)
+            .key(format!("connection-rename-cancel-{}", conn.id));
+
+        return row()
+            .key(format!("connection-row-{}", conn.id))
+            .w_full().px(10.0).py(8.0).gap(10.0).center_y()
+            .radius(theme.kit.radius.md).fill(fill).border(1.0, border)
+            .child(icon(glyph, 15.0).color(icon_color).a11y_hidden())
+            .child(
+                col().gap(4.0).grow(1.0).shrink().min_w(0.0)
+                    .child(
+                        row().w_full().gap(6.0).center_y()
+                            .child(col().grow(1.0).shrink().min_w(0.0).child(rename_input))
+                            .child(save_btn)
+                            .child(cancel_btn),
+                    )
+                    .child(text(subtitle).font(theme.kit.ty.mono).color(theme.colors.subtext0).truncate()),
+            );
+    }
+
+    let mut title_row = row().gap(6.0).center_y().min_w(0.0).child(
+        text(conn.name.clone()).font(theme.kit.ty.ui_medium).color(theme.colors.text).truncate().shrink(),
+    );
+    if is_active {
+        title_row = title_row.child(Badge::new("Active").variant(BadgeVariant::Accent).build(&theme.kit));
+    }
+
+    let mut select_area = row()
+        .key(format!("connection-select-{}", conn.id))
+        .grow(1.0).shrink().min_w(0.0).px(10.0).py(8.0).gap(10.0).center_y().radius(theme.kit.radius.sm)
+        .child(icon(glyph, 15.0).color(icon_color).a11y_hidden())
+        .child(col().gap(2.0).grow(1.0).shrink().min_w(0.0).child(title_row).child(text(subtitle).font(theme.kit.ty.mono).color(theme.colors.subtext0).truncate()));
+    if !is_active {
+        let id = conn.id.clone();
+        select_area = select_area
+            .role("button").label(format!("Switch to connection {}", conn.name))
+            .cursor(Cursor::Pointer).hover(theme.colors.surface0)
+            .on_press(move |s: &mut AppState| {
+                s.connections_modal_open = false;
+                s.add_remote_error = None;
+                s.renaming_connection_id = None;
+                s.send(AppCommand::SelectConnection { id: id.clone() });
+            });
+    }
+
+    let rename_id = conn.id.clone();
+    let current_name = conn.name.clone();
+    let rename_btn = IconButton::new(&icons::EDIT)
+        .variant(IconButtonVariant::GhostMuted).control_size(ControlSize::Small)
+        .label(format!("Rename connection {}", conn.name))
+        .help("Rename connection")
+        .on_press(move |s: &mut AppState| {
+            s.renaming_connection_id = Some(rename_id.clone());
+            s.rename_connection_input.replace_text(&current_name);
+            s.rename_connection_input.focused = true;
+        })
+        .build(&theme.kit).key(format!("connection-rename-{}", conn.id));
+
+    let remove_id = conn.id.clone();
+    let mut remove_btn = IconButton::new(&icons::TRASH)
+        .variant(IconButtonVariant::GhostDanger).control_size(ControlSize::Small)
+        .label(format!("Remove connection {}", conn.name))
+        .help(if can_remove { "Remove connection" } else { "At least one connection is required" })
+        .disabled(!can_remove);
+    if can_remove {
+        remove_btn = remove_btn.on_press(move |s: &mut AppState| {
+            if s.renaming_connection_id.as_deref() == Some(remove_id.as_str()) {
+                s.renaming_connection_id = None;
+            }
+            s.send(AppCommand::RemoveConnection { id: remove_id.clone() });
+        });
+    }
+
+    row()
+        .key(format!("connection-row-{}", conn.id))
+        .w_full().pr(8.0).gap(4.0).center_y().radius(theme.kit.radius.md).fill(fill).border(1.0, border)
+        .child(select_area)
+        .child(rename_btn)
+        .child(remove_btn.build(&theme.kit).key(format!("connection-remove-{}", conn.id)))
+}
+
+fn submit_rename_connection(state: &mut AppState, id: &str) {
+    let name = state.rename_connection_input.text.trim().to_owned();
+    if name.is_empty() {
+        return;
+    }
+    state.renaming_connection_id = None;
+    state.send(AppCommand::RenameConnection {
+        id: id.to_owned(),
+        name,
+    });
+}
+
+fn add_remote_section(state: &AppState, theme: &UsineTheme) -> El {
+    let origin_input = TextInput::new(&state.add_remote_origin)
+        .placeholder("https://usine.example.com").label("Remote instance origin").width(None)
+        .invalid(state.add_remote_error.is_some())
+        .on_edit(|s: &mut AppState| &mut s.add_remote_origin)
+        .on_change(|s: &mut AppState, _| s.add_remote_error = None)
+        .on_submit(|s: &mut AppState, _| submit_add_remote(s))
+        .build(&theme.kit).key("connections-remote-origin-input");
+
+    let name_input = TextInput::new(&state.add_remote_name)
+        .placeholder("Optional name").label("Connection display name").width(None)
+        .on_edit(|s: &mut AppState| &mut s.add_remote_name)
+        .on_submit(|s: &mut AppState, _| submit_add_remote(s))
+        .build(&theme.kit).key("connections-remote-name-input");
+
+    let submit_btn = Button::new("Add & connect")
+        .icon(&icons::PLUS).variant(ButtonVariant::Contrast).control_size(ControlSize::Regular)
+        .on_press(submit_add_remote).build(&theme.kit).key("connections-add-remote-btn");
+
+    let mut form = col()
+        .key("connections-add-remote-form")
+        .w_full().padding(14.0).gap(10.0)
+        .radius(theme.kit.radius.md).fill(theme.colors.base).border(1.0, theme.colors.border_subtle)
+        .child(text("Add remote instance").font(theme.kit.ty.small_medium).color(theme.colors.text))
+        .child(labeled_input("Origin URL", origin_input, theme))
+        .child(labeled_input("Display name (optional)", name_input, theme));
+
+    if let Some(err) = &state.add_remote_error {
+        form = form.child(Callout::danger().role("alert").description(err.clone()).build(&theme.kit).key("connections-add-remote-error"));
+    }
+    form.child(row().w_full().justify_end().pt(2.0).child(submit_btn))
+}
+
+fn submit_add_remote(state: &mut AppState) {
+    let raw_origin = state.add_remote_origin.text.trim().to_owned();
+    if raw_origin.is_empty() {
+        state.add_remote_error = Some(
+            "Enter a remote instance origin URL (for example, https://usine.example.com).".to_owned(),
+        );
+        return;
+    }
+    let origin = match validate_remote_base_url(&raw_origin) {
+        Ok(valid) => valid,
+        Err(err) => {
+            state.add_remote_error = Some(err.to_string());
+            return;
+        }
+    };
+    let raw_name = state.add_remote_name.text.trim();
+    let name = (!raw_name.is_empty()).then(|| raw_name.to_owned());
+
+    state.add_remote_error = None;
+    state.add_remote_origin = TextEdit::default();
+    state.add_remote_name = TextEdit::default();
+    state.renaming_connection_id = None;
+    state.connections_modal_open = false;
+    state.send(AppCommand::AddRemoteConnection { origin, name });
+}
+
+fn remote_idle_actions(theme: &UsineTheme) -> El {
+    let sign_in_btn = Button::new("Sign in in browser")
+        .icon(&icons::EXTERNAL).variant(ButtonVariant::Contrast).control_size(ControlSize::Large)
+        .on_press(|s: &mut AppState| {
+            let connection_id = resolve_remote_connection_id(s);
+            s.send(AppCommand::StartRemoteBrowserSignIn { connection_id });
+        })
+        .build(&theme.kit).key("remote-browser-sign-in-btn");
+    let switch_folder_btn = Button::new("Switch folder…")
+        .icon(&icons::FOLDER).variant(ButtonVariant::GhostMuted).control_size(ControlSize::Large)
+        .on_press_tx(|state: &mut AppState, tx: &mut Tx| pick_instance_folder(state, tx, AppState::switch_instance))
+        .build(&theme.kit).key("signed-out-switch-folder");
+
+    row().pt(2.0).gap(8.0).center_y().justify_center().flex_wrap()
+        .child(sign_in_btn)
+        .child(open_connections_button("signed-out-connections-btn", "Connections…", ButtonVariant::Neutral, theme))
+        .child(switch_folder_btn)
+}
+
+fn pick_instance_folder(state: &AppState, tx: &mut Tx, on_pick: fn(&mut AppState, PathBuf)) {
+    let opts = FileDialogOptions { title: "Choose usine instance folder".to_owned(), directory: Some(state.server.instance_dir.clone()), ..Default::default() };
+    tx.open_folder(opts, move |s: &mut AppState, res, _| {
+        if let Ok(Some(path)) = res {
+            on_pick(s, path);
+        }
+    });
+}
+
+fn browser_auth_cancel_button(theme: &UsineTheme) -> El {
+    Button::new("Cancel").variant(ButtonVariant::Neutral).control_size(ControlSize::Large)
+        .on_press(|s: &mut AppState| s.send(AppCommand::CancelBrowserSignIn))
+        .build(&theme.kit).key("browser-auth-cancel-btn")
+}
+
+fn open_connections_button(key: &'static str, label: &'static str, variant: ButtonVariant, theme: &UsineTheme) -> El {
+    Button::new(label).icon(&icons::SERVER).variant(variant).control_size(ControlSize::Large)
+        .on_press(|s: &mut AppState| {
+            s.add_remote_error = None;
+            s.renaming_connection_id = None;
+            s.connections_modal_open = true;
+        })
+        .build(&theme.kit).key(key)
+}
+
+fn keychain_notice_callout(key: &'static str, state: &AppState, theme: &UsineTheme) -> Option<El> {
+    let notice = state.keychain_status.notice()?;
+    Some(Callout::warning().role("note").title("OS keychain unavailable").description(notice.to_owned()).build(&theme.kit).key(key))
+}
+
+fn centered_header(emblem: El, fill: Color, border: Color, badge_state: &str, badge_label: &str, title: &str, theme: &UsineTheme) -> El {
+    col().w_full().gap(10.0).items_center()
+        .child(row().size(56.0, 56.0).radius(14.0).center().fill(fill).border(1.0, border).child(emblem))
+        .child(status_badge(badge_state, Some(badge_label), theme))
+        .child(text(title.to_owned()).font(theme.heading_xl()).color(theme.colors.text))
+}
+
+fn base_row(theme: &UsineTheme) -> El {
+    row().w_full().center_y().radius(theme.kit.radius.md).fill(theme.colors.base).border(1.0, theme.colors.border_subtle)
+}
+
+fn status_box(border: Color, theme: &UsineTheme) -> El {
+    col().w_full().padding(16.0).gap(12.0).radius(theme.kit.radius.md).fill(theme.colors.base).border(1.0, border).items_center()
+}
+
+fn version_pill(key: &'static str, label: String, fill: Color, border: Color, ink: Color, theme: &UsineTheme) -> El {
+    row().key(key).h(28.0).px(10.0).center_y().radius(theme.kit.radius.sm).fill(fill).border(1.0, border)
+        .child(text(label).font(theme.mono_sm()).color(ink))
+}
+
+fn labeled_input(label: &str, input: El, theme: &UsineTheme) -> El {
+    col().w_full().gap(4.0).child(text(label.to_owned()).font(theme.kit.ty.small).color(theme.colors.subtext0)).child(input)
+}
+
+fn target_info_row(is_remote: bool, heading: &str, value: String, theme: &UsineTheme) -> El {
+    let glyph: &'static Icon = if is_remote { &icons::SERVER } else { &icons::FOLDER };
+    base_row(theme).px(14.0).py(10.0).gap(10.0)
+        .child(icon(glyph, 15.0).color(theme.colors.mauve).a11y_hidden())
+        .child(col().gap(2.0).grow(1.0).shrink().min_w(0.0)
+            .child(text(heading.to_owned()).font(theme.kit.ty.small_medium).color(theme.colors.subtext0))
+            .child(text(value).font(theme.kit.ty.mono).color(theme.colors.text).truncate()))
+}
+
+fn active_saved_connection(state: &AppState) -> Option<&SavedConnection> {
+    let id = state.active_connection_id.as_deref()?;
+    state.connections.iter().find(|conn| conn.id == id)
+}
+
+fn browser_auth_target(auth: &BrowserAuthState) -> Option<(&str, &str)> {
+    match auth {
+        BrowserAuthState::Starting { connection_id, origin }
+        | BrowserAuthState::Waiting { connection_id, origin, .. }
+        | BrowserAuthState::Exchanging { connection_id, origin }
+        | BrowserAuthState::Failed { connection_id, origin, .. } => Some((connection_id, origin)),
+        BrowserAuthState::Idle => None,
+    }
+}
+
+fn resolve_remote_connection_id(state: &AppState) -> String {
+    if let Some(conn) = active_saved_connection(state)
+        && conn.is_remote()
+    {
+        return conn.id.clone();
+    }
+    if let Some(origin) = state.server.url.as_deref().or(state.server.remote_origin.as_deref()) {
+        let normalized = normalize_origin(origin);
+        if let Some(conn) = state
+            .connections
+            .iter()
+            .find(|c| c.origin().is_some_and(|o| normalize_origin(o) == normalized))
+        {
+            return conn.id.clone();
+        }
+    }
+    state
+        .active_connection_id
+        .clone()
+        .or_else(|| browser_auth_target(&state.browser_auth).filter(|(id, _)| !id.is_empty()).map(|(id, _)| id.to_owned()))
+        .unwrap_or_default()
+}
+
+fn remote_sign_in_origin(state: &AppState) -> String {
+    if let Some((_, origin)) = browser_auth_target(&state.browser_auth)
+        && !origin.trim().is_empty()
+    {
+        return origin.to_owned();
+    }
+    if let Some(origin) = active_saved_connection(state).and_then(SavedConnection::origin) {
+        return origin.to_owned();
+    }
+    state
+        .server
+        .url
+        .clone()
+        .or_else(|| state.server.remote_origin.clone())
+        .unwrap_or_else(|| "Remote usine instance".to_owned())
+}
+
+fn active_target_label(state: &AppState) -> String {
+    if is_remote_connection(state) {
+        return remote_sign_in_origin(state);
+    }
+    active_saved_connection(state)
+        .and_then(SavedConnection::instance_dir)
+        .map_or_else(|| state.server.instance_dir.display().to_string(), |d| d.display().to_string())
+}
+
+fn version_gate_labels(gate: &VersionGateState) -> (&'static str, String, String) {
+    let tag = |v: &str| {
+        let t = v.trim();
+        if t.starts_with(['v', 'V']) { t.to_owned() } else { format!("v{t}") }
+    };
+    match gate {
+        VersionGateState::Mismatched { server, client } => (
+            "Incompatible version",
+            format!("App: {}", tag(client)),
+            format!("Instance: {}", tag(server)),
+        ),
+        VersionGateState::ClientTooOld { server, client, server_major, supported_major } => (
+            "Update required",
+            format!("App: {} (API v{supported_major})", tag(client)),
+            format!("Instance: {} (API v{server_major})", tag(server)),
+        ),
+        VersionGateState::ServerTooOld { server, client, server_major, supported_major } => (
+            "Instance outdated",
+            format!("App: {} (API v{supported_major})", tag(client)),
+            format!("Instance: {} (API v{server_major})", tag(server)),
+        ),
+        _ => (
+            "Version check",
+            format!("App: {}", tag(CLIENT_VERSION)),
+            "Instance: vunknown".to_owned(),
+        ),
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::expect_used, clippy::unwrap_used)]
+mod tests {
+    use std::path::PathBuf;
+
+    use rune::{Env, Runtime};
+    use serde_json::Value;
+    use tokio::sync::mpsc;
+    use usine_rune_core::commands::{AppCommand, BrowserAuthState, ServerPhase, TokenView};
+    use usine_rune_core::config::SavedConnection;
+    use usine_rune_core::keychain::KeychainStatus;
+    use usine_rune_core::version_gate::VersionGateState;
+
+    use crate::state::{AppState, scenes};
+    use crate::ui::{on_key, view};
+
+    const INTERACTIVE_ROLES: &[&str] = &[
+        "button",
+        "default-button",
+        "tab",
+        "switch",
+        "check-box",
+        "combo-box",
+        "editable-combo-box",
+        "text-input",
+        "multiline-text-input",
+        "search-input",
+        "password-input",
+        "radio-button",
+        "slider",
+        "spin-button",
+        "menu-item",
+    ];
+
+    fn collect_text(rt: &Runtime<AppState>) -> Vec<String> {
+        let mut out = Vec::new();
+        for el in rt.elements() {
+            if let Some(t) = el.text {
+                out.push(t);
+            }
+            if let Some(l) = el.label {
+                out.push(l);
+            }
+        }
+        out
+    }
+
+    fn collect_unlabeled_interactive(node: &Value, path: &mut Vec<String>, out: &mut Vec<String>) {
+        let role = node.get("role").and_then(Value::as_str).unwrap_or("");
+        let key = node.get("key").and_then(Value::as_str).unwrap_or("");
+        path.push(if key.is_empty() { role.to_owned() } else { format!("{role}#{key}") });
+        if INTERACTIVE_ROLES.contains(&role) {
+            let name = node.get("name").and_then(Value::as_str).map(str::trim).unwrap_or("");
+            if name.is_empty() {
+                out.push(format!("{} (role={role}, key={key:?})", path.join(" > ")));
+            }
+        }
+        if let Some(children) = node.get("children").and_then(Value::as_array) {
+            for child in children {
+                collect_unlabeled_interactive(child, path, out);
+            }
+        }
+        path.pop();
+    }
+
+    fn assert_a11y_clean(rt: &Runtime<AppState>, context: &str) {
+        let tree = rt.accessibility_json();
+        let mut path = Vec::new();
+        let mut unlabeled = Vec::new();
+        collect_unlabeled_interactive(&tree, &mut path, &mut unlabeled);
+        assert!(unlabeled.is_empty(), "[{context}] found unlabeled interactive nodes: {unlabeled:?}");
+    }
+
+    fn overview_runtime() -> (Runtime<AppState>, mpsc::UnboundedReceiver<AppCommand>) {
+        let (tx, rx) = mpsc::unbounded_channel();
+        let mut state = AppState::new(PathBuf::from("/tmp/usine-conn-test"), Some(tx));
+        let (_, setup_fn) = scenes().iter().find(|(name, _)| *name == "overview").expect("overview scene");
+        setup_fn(&mut state);
+        let mut rt = Runtime::new(state, view, (1360.0, 860.0), Env::new(true, 1.0));
+        rt.on_key = Some(on_key);
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        (rt, rx)
+    }
+
+    #[test]
+    fn version_gate_blocks_with_both_versions_no_reload_and_opens_connections_modal() {
+        let (mut rt, _rx) = overview_runtime();
+        let remote = SavedConnection::remote(
+            "https://prod.usine.example.com".to_owned(),
+            Some("Production".to_owned()),
+        );
+        rt.state.active_connection_id = Some(remote.id.clone());
+        rt.state.connections = vec![SavedConnection::local(PathBuf::from("/tmp/local-usine")), remote];
+        rt.state.server.remote_origin = Some("prod.usine.example.com".to_owned());
+        rt.state.server.url = Some("https://prod.usine.example.com".to_owned());
+        rt.state.version_gate = VersionGateState::Mismatched {
+            server: "0.15.0".to_owned(),
+            client: "0.14.0".to_owned(),
+        };
+        rt.invalidate();
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        assert!(rt.find("version-gate-screen").is_some());
+        assert!(rt.find("version-gate-switch-connection").is_some());
+        let texts = collect_text(&rt);
+        assert!(texts.iter().any(|t| t == "Version mismatch"));
+        assert!(texts.iter().any(|t| t.contains("0.14.0") && t.contains("0.15.0")));
+        assert!(texts.iter().any(|t| t == "App: v0.14.0"));
+        assert!(texts.iter().any(|t| t == "Instance: v0.15.0"));
+        assert!(
+            !texts.iter().any(|t| t.eq_ignore_ascii_case("reload")),
+            "desktop version mismatch screen must not render a Reload button; got: {texts:?}"
+        );
+        assert_a11y_clean(&rt, "version-gate-mismatched");
+
+        rt.click("version-gate-switch-connection");
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(rt.state.connections_modal_open);
+        assert!(rt.find("connections-list").is_some());
+        assert_a11y_clean(&rt, "version-gate-connections-modal");
+    }
+
+    #[test]
+    fn one_major_behind_renders_non_blocking_status_banner_in_shell() {
+        let (mut rt, _rx) = overview_runtime();
+        assert!(rt.find("version-compatibility-banner").is_none());
+
+        rt.state.version_gate = VersionGateState::OneMajorBehind {
+            server: "1.9.0".to_owned(),
+            client: "2.0.0".to_owned(),
+            server_major: 1,
+            supported_major: 2,
+        };
+        rt.invalidate();
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        assert!(rt.find("version-gate-screen").is_none());
+        assert!(rt.find("version-compatibility-banner").is_some());
+        let texts = collect_text(&rt);
+        assert!(texts.iter().any(|t| t.contains("1.9.0") && t.contains("API v1")));
+        assert_a11y_clean(&rt, "one-major-behind-banner");
+    }
+
+    #[test]
+    fn remote_sign_in_panel_covers_all_browser_auth_states_without_code_or_token_inputs() {
+        let (mut rt, mut rx) = overview_runtime();
+        while rx.try_recv().is_ok() {}
+        let remote = SavedConnection::remote(
+            "https://usine.example.com".to_owned(),
+            Some("Remote".to_owned()),
+        );
+        let remote_id = remote.id.clone();
+        rt.state.connections = vec![remote];
+        rt.state.active_connection_id = Some(remote_id.clone());
+        rt.state.server.remote_origin = Some("usine.example.com".to_owned());
+        rt.state.server.url = Some("https://usine.example.com".to_owned());
+        rt.state.server.phase = ServerPhase::Idle;
+        rt.state.signed_out = true;
+        rt.state.keychain_status = KeychainStatus::Unavailable("locked".to_owned());
+        rt.state.browser_auth = BrowserAuthState::Idle;
+        rt.invalidate();
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        assert!(rt.find("signed-out-screen").is_some());
+        assert!(rt.find("sign-in-no-keychain-notice").is_some());
+        assert!(rt.find("remote-browser-sign-in-btn").is_some());
+        assert!(rt.find("signed-out-connections-btn").is_some());
+        assert!(rt.find("signed-out-switch-folder").is_some());
+        let idle_texts = collect_text(&rt);
+        assert!(
+            !idle_texts.iter().any(|t| t.contains("USINE_TOKEN")),
+            "remote sign-in screen must not show USINE_TOKEN CLI instructions"
+        );
+        let tree_str = rt.accessibility_json().to_string();
+        assert!(
+            !tree_str.contains("\"text-input\""),
+            "remote sign-in screen must never contain pasted-link or code-entry inputs"
+        );
+        assert_a11y_clean(&rt, "remote-sign-in-idle");
+
+        rt.click("remote-browser-sign-in-btn");
+        rt.frame(1.0 / 60.0);
+        let cmd = rx.try_recv().expect("StartRemoteBrowserSignIn command");
+        assert!(matches!(
+            cmd,
+            AppCommand::StartRemoteBrowserSignIn { ref connection_id } if connection_id == &remote_id
+        ));
+
+        rt.state.browser_auth = BrowserAuthState::Waiting {
+            connection_id: remote_id.clone(),
+            origin: "https://usine.example.com".to_owned(),
+            request_id: "req-1".to_owned(),
+            authorize_url: "https://usine.example.com/auth/link/req-1".to_owned(),
+            enrolling_first_member: false,
+            expires_at_ms: 1_900_000_000_000,
+        };
+        rt.invalidate();
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(rt.find("browser-auth-waiting").is_some());
+        assert!(rt.find("browser-auth-open-again-btn").is_some());
+        assert!(rt.find("browser-auth-cancel-btn").is_some());
+        let waiting_texts = collect_text(&rt);
+        assert!(waiting_texts.iter().any(|t| t == "Sign in"));
+        assert!(waiting_texts.iter().any(|t| t == "Waiting for browser"));
+        assert_eq!(
+            waiting_texts.iter().filter(|t| t.as_str() == "Waiting for the browser").count(),
+            1,
+            "Waiting state must not duplicate the 'Waiting for the browser' heading; got: {waiting_texts:?}"
+        );
+        assert_a11y_clean(&rt, "remote-sign-in-waiting");
+
+        rt.click("browser-auth-cancel-btn");
+        rt.frame(1.0 / 60.0);
+        assert!(matches!(rx.try_recv(), Ok(AppCommand::CancelBrowserSignIn)));
+
+        rt.state.browser_auth = BrowserAuthState::Failed {
+            connection_id: remote_id,
+            origin: "https://usine.example.com".to_owned(),
+            message: "Browser callback timed out.".to_owned(),
+        };
+        rt.invalidate();
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(rt.find("browser-auth-error").is_some());
+        assert!(rt.find("remote-browser-sign-in-btn").is_some());
+        assert_a11y_clean(&rt, "remote-sign-in-failed");
+    }
+
+    #[test]
+    fn connections_modal_lists_selects_removes_and_validates_remote_form() {
+        let (mut rt, mut rx) = overview_runtime();
+        while rx.try_recv().is_ok() {}
+        let local = SavedConnection::local(PathBuf::from("/tmp/local-one"));
+        let remote = SavedConnection::remote(
+            "https://prod.usine.example.com".to_owned(),
+            Some("Prod".to_owned()),
+        );
+        let local_id = local.id.clone();
+        let remote_id = remote.id.clone();
+
+        rt.state.connections = vec![local, remote];
+        rt.state.active_connection_id = Some(remote_id.clone());
+        rt.state.server.remote_origin = Some("prod.usine.example.com".to_owned());
+        rt.state.keychain_status = KeychainStatus::Unavailable("no daemon".to_owned());
+        rt.state.current_device_token = Some(TokenView {
+            id: "tok-1".to_owned(),
+            name: "MacBook Pro desktop".to_owned(),
+            created_at: 1_700_000_000_000,
+            last_used_at: None,
+            kind: "device".to_owned(),
+            scopes: Vec::new(),
+            operations: None,
+            plugin_operations: Vec::new(),
+            unknown_operations: None,
+            expires_at: None,
+        });
+        rt.invalidate();
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        assert!(rt.find("sidebar-connections-btn").is_some());
+        rt.click("sidebar-connections-btn");
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        assert!(rt.state.connections_modal_open);
+        assert!(rt.find("connections-no-keychain-notice").is_some());
+        assert!(rt.find("connections-active-token").is_some());
+        assert!(rt.find("connections-list").is_some());
+        assert!(rt.find("connections-add-local-btn").is_some());
+        assert!(rt.find("connections-add-remote-form").is_some());
+        assert!(rt.find(&format!("connection-remove-{local_id}")).is_some());
+        assert_a11y_clean(&rt, "connections-modal-open");
+
+        rt.click("connections-add-remote-btn");
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(rt.state.connections_modal_open);
+        assert!(rt.state.add_remote_error.is_some());
+        assert!(rt.find("connections-add-remote-error").is_some());
+        assert!(rx.try_recv().is_err());
+
+        rt.state.add_remote_origin.text = "https://staging.usine.example.com/".to_owned();
+        rt.state.add_remote_name.text = "Staging".to_owned();
+        rt.invalidate();
+        rt.frame(1.0 / 60.0);
+        rt.click("connections-add-remote-btn");
+        rt.frame(1.0 / 60.0);
+        assert!(!rt.state.connections_modal_open);
+        assert_eq!(rt.state.add_remote_error, None);
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(AppCommand::AddRemoteConnection { origin, name })
+                if origin == "https://staging.usine.example.com"
+                    && name.as_deref() == Some("Staging")
+        ));
+
+        rt.state.connections_modal_open = true;
+        rt.invalidate();
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        rt.click(&format!("connection-remove-{local_id}"));
+        rt.frame(1.0 / 60.0);
+        assert!(matches!(rx.try_recv(), Ok(AppCommand::RemoveConnection { id }) if id == local_id));
+
+        rt.click(&format!("connection-select-{local_id}"));
+        rt.frame(1.0 / 60.0);
+        assert!(!rt.state.connections_modal_open);
+        assert!(matches!(rx.try_recv(), Ok(AppCommand::SelectConnection { id }) if id == local_id));
+    }
+
+    #[test]
+    fn connections_modal_inline_rename_emits_command_and_passes_a11y() {
+        let (mut rt, mut rx) = overview_runtime();
+        while rx.try_recv().is_ok() {}
+        let local = SavedConnection::local(PathBuf::from("/tmp/local-rename"));
+        let remote = SavedConnection::remote(
+            "https://prod.usine.example.com".to_owned(),
+            Some("Prod".to_owned()),
+        );
+        let remote_id = remote.id.clone();
+
+        rt.state.connections = vec![local, remote];
+        rt.state.active_connection_id = Some(remote_id.clone());
+        rt.state.connections_modal_open = true;
+        rt.invalidate();
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        let rename_btn_key = format!("connection-rename-{remote_id}");
+        assert!(rt.find(&rename_btn_key).is_some());
+        assert_a11y_clean(&rt, "connections-modal-before-rename");
+
+        rt.click(&rename_btn_key);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        assert_eq!(rt.state.renaming_connection_id.as_deref(), Some(remote_id.as_str()));
+        assert_eq!(rt.state.rename_connection_input.text, "Prod");
+        assert!(rt.find(&format!("connection-rename-input-{remote_id}")).is_some());
+        assert!(rt.find(&format!("connection-rename-save-{remote_id}")).is_some());
+        assert!(rt.find(&format!("connection-rename-cancel-{remote_id}")).is_some());
+        assert_a11y_clean(&rt, "connections-modal-renaming");
+
+        // Cancel clears inline rename mode without emitting a command.
+        rt.click(&format!("connection-rename-cancel-{remote_id}"));
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.renaming_connection_id, None);
+        assert!(rx.try_recv().is_err());
+
+        // Re-enter rename, enter a new name with surrounding whitespace, and save.
+        rt.click(&rename_btn_key);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        rt.state.rename_connection_input.replace_text("  Production EU  ");
+        rt.invalidate();
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert_a11y_clean(&rt, "connections-modal-renaming-edited");
+
+        rt.click(&format!("connection-rename-save-{remote_id}"));
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.renaming_connection_id, None);
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(AppCommand::RenameConnection { id, name })
+                if id == remote_id && name == "Production EU"
+        ));
+        assert_a11y_clean(&rt, "connections-modal-after-rename");
+    }
+}

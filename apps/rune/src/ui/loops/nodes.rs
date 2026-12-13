@@ -1,0 +1,553 @@
+//! Flow canvas node cards: `LabelNode`, `LoopNode`, `NewLabelNode`, and shared moment/token helpers.
+
+use rune::{Color, Cursor, El, Icon, Live, col, el, icon, row, text};
+use usine_rune_core::api::types::{
+    AgentConfigSummary, ConfigProblem, ConfigurationCapabilitiesView,
+};
+use usine_rune_core::flow::{
+    FLOW_SIZES, FlowLabel, FlowLoop, FlowStream, Focus, LabelNote, Moment, MomentRef, ProblemPlace,
+    canonical_label_name, label_text_color_rgb, node_rows, other_start_labels, problem_place,
+    same_label,
+};
+
+use crate::state::AppState;
+use crate::theme::{UsineTheme, icons, rgb};
+pub use crate::ui::components::{brand_mark_el, with_raised_shadow};
+use crate::ui::loops::state::{open_label_popover, open_loop_drawer, open_moment_popover};
+
+pub fn label_anchor_key(label_name: &str) -> String {
+    format!("flow-label-{}", canonical_label_name(label_name))
+}
+
+pub fn row_anchor_key(loop_id: &str, moment_id: &str) -> String {
+    format!("flow-row-{loop_id}-{moment_id}")
+}
+
+pub fn lifted_accent_color(accent_hex: &str) -> Color {
+    let (r, g, b) = label_text_color_rgb(accent_hex);
+    rgb(r, g, b)
+}
+
+pub fn stream_icon(stream: FlowStream) -> &'static Icon {
+    match stream {
+        FlowStream::Pr => &icons::PULL_REQUEST,
+        FlowStream::Issue => &icons::ISSUE,
+        FlowStream::Schedule => &icons::CLOCK,
+    }
+}
+
+pub fn stream_short_label(stream: FlowStream) -> &'static str {
+    match stream {
+        FlowStream::Issue => "Issue",
+        FlowStream::Pr => "PR",
+        FlowStream::Schedule => "Schedule",
+    }
+}
+
+pub fn moment_icon(kind: &MomentRef) -> &'static Icon {
+    match kind {
+        MomentRef::Start => &icons::PLAY,
+        MomentRef::Outcome(_) => &icons::OUTCOME_SPLIT,
+        MomentRef::Green | MomentRef::GreenPr => &icons::GREEN_CHECK,
+        MomentRef::Question => &icons::QUESTION,
+        MomentRef::Blocked => &icons::BLOCKED,
+    }
+}
+
+pub fn moment_icon_tone(kind: &MomentRef, theme: &UsineTheme) -> Color {
+    match kind {
+        MomentRef::Outcome(_) => theme.colors.text,
+        _ => theme.colors.subtext0,
+    }
+}
+
+/// Returns `(row_title, phrase)` matching `apps/web/src/features/configuration/strings.ts`.
+pub fn moment_title_and_phrase(moment: &Moment) -> (String, String) {
+    match &moment.kind {
+        MomentRef::Start => ("At start".to_owned(), "when an attempt starts".to_owned()),
+        MomentRef::Outcome(name) => (name.clone(), format!("when the run ends with {name}")),
+        MomentRef::Green => (
+            "CI passes".to_owned(),
+            "when CI passes on the pushed commit".to_owned(),
+        ),
+        MomentRef::GreenPr => (
+            "CI passes".to_owned(),
+            "on the pull request when CI passes".to_owned(),
+        ),
+        MomentRef::Question => (
+            "Question".to_owned(),
+            "when an attempt ends with a question".to_owned(),
+        ),
+        MomentRef::Blocked => (
+            "Blocked".to_owned(),
+            "when an attempt ends with a blocker".to_owned(),
+        ),
+    }
+}
+
+pub fn label_token_color(name: &str, labels: &[FlowLabel], theme: &UsineTheme) -> Color {
+    labels
+        .iter()
+        .find(|entry| same_label(&entry.name, name))
+        .map(|entry| lifted_accent_color(&entry.accent_hex))
+        .unwrap_or(theme.colors.subtext1)
+}
+
+/// Inline colored label token (`+ name`, `− name`, or plain `name`).
+pub fn label_token_el(
+    name: &str,
+    prefix: Option<&str>,
+    muted: bool,
+    labels: &[FlowLabel],
+    theme: &UsineTheme,
+) -> El {
+    let color = if muted {
+        theme.colors.subtext0
+    } else {
+        label_token_color(name, labels, theme)
+    };
+    let display = match prefix {
+        Some(p) => format!("{p}{name}"),
+        None => name.to_owned(),
+    };
+    text(display)
+        .font(theme.kit.ty.small)
+        .color(color)
+        .truncate()
+        .shrink()
+        .min_w(0.0)
+}
+
+/// Renders a positioned `LabelNode` (`200 × 52`) in world coordinates.
+pub fn label_node(
+    label: &FlowLabel,
+    rect: [f32; 4],
+    selected: bool,
+    opacity: &Live<f32>,
+    theme: &UsineTheme,
+) -> El {
+    let accent = lifted_accent_color(&label.accent_hex);
+    let anchor = label_anchor_key(&label.name);
+    let label_clone = label.clone();
+    let hover_name = label.name.clone();
+    let anchor_for_click = anchor.clone();
+
+    let note_suffix = match label.note {
+        Some(LabelNote::ByHand) => Some(" · Added by hand"),
+        Some(LabelNote::Unused) => Some(" · No loop uses this label"),
+        None => None,
+    };
+    let subtitle = match note_suffix {
+        Some(note) => format!("{}{note}", label.lane.as_deref().unwrap_or("No lane")),
+        None => label.lane.clone().unwrap_or_else(|| "No lane".to_owned()),
+    };
+
+    let mut top_row = row().w_full().center_y().gap(6.0).child(
+        text(label.name.clone())
+            .font(theme.kit.ty.ui_medium)
+            .color(accent)
+            .truncate()
+            .grow(1.0)
+            .shrink()
+            .min_w(0.0),
+    );
+    if !label.items.is_empty() {
+        let mut kind_icons = row().gap(4.0).center_y();
+        for kind in &label.items {
+            kind_icons = kind_icons.child(icon(stream_icon(*kind), 12.0).color(accent.alpha(0.70)));
+        }
+        top_row = top_row.child(kind_icons);
+    }
+
+    let (border_w, border_col) = if selected {
+        (2.0, accent)
+    } else {
+        (1.0, accent.alpha(0.35))
+    };
+
+    col()
+        .key(anchor)
+        .absolute(rect[0], rect[1])
+        .size(rect[2], rect[3])
+        .px(12.0)
+        .justify_center()
+        .gap(2.0)
+        .radius(8.0)
+        .fill(accent.alpha(0.12))
+        .border(border_w, border_col)
+        .hover(accent.alpha(0.18))
+        .cursor(Cursor::Pointer)
+        .live_opacity(opacity)
+        .on_hover_change(move |s: &mut AppState, inside, tx| {
+            s.loops_ui
+                .live_hover
+                .set_hover_for(Focus::Label(hover_name.clone()), inside);
+            tx.live_only();
+        })
+        .on_press(move |s: &mut AppState| {
+            open_label_popover(s, Some(&label_clone), anchor_for_click.clone());
+        })
+        .child(top_row)
+        .child(
+            text(subtitle)
+                .font(theme.kit.ty.small)
+                .color(theme.colors.subtext0)
+                .truncate(),
+        )
+}
+
+/// Renders the dashed `+ New label` slot node (`200 × 52`) placed below the Flow layout.
+pub fn new_label_node(slot: [f32; 4], open: bool, theme: &UsineTheme) -> El {
+    let border_col = if open {
+        theme.colors.mauve
+    } else {
+        theme.colors.border_strong
+    };
+    row()
+        .key("flow-new-label")
+        .absolute(slot[0], slot[1])
+        .size(slot[2], slot[3])
+        .px(12.0)
+        .gap(8.0)
+        .center_y()
+        .radius(8.0)
+        .fill(theme.colors.mantle.alpha(0.6))
+        .border(1.0, border_col)
+        .border_dash(4.0, 4.0)
+        .hover(theme.colors.surface0)
+        .cursor(Cursor::Pointer)
+        .on_press(|s: &mut AppState| {
+            open_label_popover(s, None, "flow-new-label".to_owned());
+        })
+        .child(icon(&icons::PLUS, 14.0).color(theme.colors.subtext0))
+        .child(
+            text("New label")
+                .font(theme.kit.ty.ui_medium)
+                .color(theme.colors.subtext0),
+        )
+}
+
+/// Parameters required to render one positioned `LoopNode` card.
+pub struct LoopNodeProps<'a> {
+    pub flow: &'a FlowLoop,
+    pub rect: [f32; 4],
+    pub labels: &'a [FlowLabel],
+    pub agent_info: Option<&'a AgentConfigSummary>,
+    pub capabilities: &'a ConfigurationCapabilitiesView,
+    pub paused: bool,
+    pub changed: bool,
+    pub failed: bool,
+    pub selected: bool,
+    pub opacity: &'a Live<f32>,
+    pub open_moment: Option<&'a (String, MomentRef)>,
+    pub problems: &'a [ConfigProblem],
+}
+
+/// Renders a positioned `LoopNode` (`336 × node_height`) in world coordinates.
+pub fn loop_node(props: LoopNodeProps<'_>, theme: &UsineTheme) -> El {
+    let flow = props.flow;
+    let loop_id_hover = flow.id.clone();
+    let loop_id_click = flow.id.clone();
+
+    let (border_w, border_col) = if props.selected {
+        (2.0, theme.colors.mauve.alpha(0.72))
+    } else if props.failed {
+        (1.0, theme.colors.run_failed.alpha(0.65))
+    } else {
+        (1.0, theme.colors.border_input)
+    };
+
+    // Header row 1: short monospace name, calm inline status text, right-aligned item-kind badge.
+    let mut header_row_1 = row().w_full().center_y().gap(8.0).child(
+        text(flow.short_name.clone())
+            .font(theme.mono_md())
+            .color(theme.colors.text)
+            .truncate()
+            .shrink()
+            .min_w(0.0),
+    );
+    if props.failed {
+        header_row_1 = header_row_1.child(
+            text("Not saved")
+                .font(theme.kit.ty.small)
+                .color(theme.colors.run_failed),
+        );
+    } else if props.changed {
+        header_row_1 = header_row_1.child(
+            text("Changed")
+                .font(theme.kit.ty.small)
+                .color(theme.colors.subtext0),
+        );
+    }
+    let runs_on_tip = match flow.stream {
+        FlowStream::Pr => "Runs on pull requests",
+        FlowStream::Issue => "Runs on issues",
+        FlowStream::Schedule => "Runs on a schedule",
+    };
+    header_row_1 = header_row_1.child(el().grow(1.0)).child(
+        row()
+            .gap(4.0)
+            .center_y()
+            .help(runs_on_tip)
+            .child(icon(stream_icon(flow.stream), 12.0).color(theme.colors.subtext0))
+            .child(
+                text(stream_short_label(flow.stream))
+                    .font(theme.kit.ty.small)
+                    .color(theme.colors.subtext0),
+            ),
+    );
+
+    // Header row 2: plain-text agent name + unboxed vendor BrandMark + monospace model ID.
+    let agent_label = if props.paused {
+        format!("{}, paused", flow.agent)
+    } else {
+        flow.agent.clone()
+    };
+    let mut header_row_2 = row().w_full().center_y().gap(8.0).child(
+        text(agent_label)
+            .font(theme.kit.ty.small)
+            .color(theme.colors.subtext0)
+            .truncate()
+            .shrink(),
+    );
+    if let Some(agent) = props.agent_info {
+        let harness_pres = props.capabilities.harness(&agent.harness);
+        let mut brain_row = row().center_y().gap(6.0).shrink().min_w(0.0);
+        if let Some(mark) = harness_pres.and_then(|h| h.mark.as_ref()) {
+            brain_row = brain_row.child(brand_mark_el(mark));
+        } else {
+            let label = harness_pres
+                .map(|h| h.label.clone())
+                .unwrap_or_else(|| agent.harness.clone());
+            brain_row = brain_row.child(
+                text(label)
+                    .font(theme.kit.ty.small)
+                    .color(theme.colors.subtext0),
+            );
+        }
+        brain_row = brain_row.child(
+            text(agent.model.clone())
+                .font(theme.kit.ty.mono)
+                .color(theme.colors.subtext0)
+                .truncate()
+                .shrink()
+                .min_w(0.0),
+        );
+        header_row_2 = header_row_2.child(brain_row);
+    }
+
+    let header = col()
+        .key(format!("flow-loop-header-{}", flow.id))
+        .w_full()
+        .h(FLOW_SIZES.loop_head)
+        .px(12.0)
+        .justify_center()
+        .gap(2.0)
+        .hover(theme.colors.surface1.alpha(0.35))
+        .cursor(Cursor::Pointer)
+        .on_press(move |s: &mut AppState| {
+            open_loop_drawer(s, &loop_id_click);
+        })
+        .child(header_row_1)
+        .child(header_row_2);
+
+    let mut inner = col()
+        .w_full()
+        .h_full()
+        .radius(8.0)
+        .clip_rounded(8.0)
+        .child(header);
+
+    let also_on = other_start_labels(props.labels, flow);
+    if !also_on.is_empty() {
+        inner = inner.child(chip_line("Also starts on", &also_on, props.labels, theme));
+    }
+    if !flow.without.is_empty() {
+        inner = inner.child(chip_line(
+            "Skips items with",
+            &flow.without,
+            props.labels,
+            theme,
+        ));
+    }
+
+    let open_ref = props
+        .open_moment
+        .map(|(lp, moment)| (lp.as_str(), moment));
+    let visible_rows = node_rows(flow, open_ref);
+
+    let mut rows_col = col()
+        .w_full()
+        .pt(FLOW_SIZES.loop_top)
+        .pb(FLOW_SIZES.loop_bottom)
+        .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle);
+
+    if visible_rows.is_empty() {
+        rows_col = rows_col.child(
+            row()
+                .w_full()
+                .h(FLOW_SIZES.row_height)
+                .px(12.0)
+                .center_y()
+                .child(
+                    text("No label changes")
+                        .font(theme.kit.ty.small)
+                        .color(theme.colors.overlay0),
+                ),
+        );
+    } else {
+        for moment in &visible_rows {
+            let is_open = props
+                .open_moment
+                .is_some_and(|(lp, m)| lp == &flow.id && *m == moment.kind);
+            let has_problem = props
+                .problems
+                .iter()
+                .any(|p| problem_place(p) == ProblemPlace::Moment(moment.kind.clone()));
+            rows_col = rows_col.child(moment_row(
+                flow,
+                moment,
+                props.labels,
+                is_open,
+                has_problem,
+                theme,
+            ));
+        }
+    }
+
+    with_raised_shadow(
+        col()
+            .key(format!("flow-loop-node-{}", flow.id))
+            .absolute(props.rect[0], props.rect[1])
+            .size(props.rect[2], props.rect[3])
+            .radius(8.0)
+            .fill(theme.colors.surface0)
+            .border(border_w, border_col)
+            .live_opacity(props.opacity)
+            .on_hover_change(move |s: &mut AppState, inside, tx| {
+                s.loops_ui
+                    .live_hover
+                    .set_hover_for(Focus::Loop(loop_id_hover.clone()), inside);
+                tx.live_only();
+            })
+            .child(inner.child(rows_col)),
+    )
+}
+
+fn chip_line(words: &str, names: &[String], labels: &[FlowLabel], theme: &UsineTheme) -> El {
+    let tip = format!("{words} {}", names.join(", "));
+    let mut line = row()
+        .w_full()
+        .h(FLOW_SIZES.loop_chips)
+        .px(12.0)
+        .gap(8.0)
+        .center_y()
+        .clip_soft(0.0)
+        .help(tip)
+        .child(
+            text(words.to_owned())
+                .font(theme.kit.ty.small)
+                .color(theme.colors.subtext0),
+        );
+    for name in names {
+        line = line.child(label_token_el(name, None, false, labels, theme));
+    }
+    line
+}
+
+fn moment_row(
+    flow: &FlowLoop,
+    moment: &Moment,
+    labels: &[FlowLabel],
+    is_open: bool,
+    has_problem: bool,
+    theme: &UsineTheme,
+) -> El {
+    let (title, phrase) = moment_title_and_phrase(moment);
+    let item_stream = moment.item_stream(flow.stream);
+    let anchor = row_anchor_key(&flow.id, &moment.id);
+    let loop_id_click = flow.id.clone();
+    let kind_click = moment.kind.clone();
+    let anchor_click = anchor.clone();
+
+    let title_font = if matches!(moment.kind, MomentRef::Outcome(_)) {
+        theme.kit.ty.mono
+    } else {
+        theme.kit.ty.small
+    };
+    let title_color = if matches!(moment.kind, MomentRef::Outcome(_)) {
+        theme.colors.text
+    } else {
+        theme.colors.subtext0
+    };
+
+    let mut lead = row()
+        .w(128.0)
+        .center_y()
+        .gap(6.0)
+        .clip_soft(0.0)
+        .child(icon(moment_icon(&moment.kind), 13.0).color(moment_icon_tone(&moment.kind, theme)))
+        .child(text(title).font(title_font).color(title_color).truncate().shrink());
+
+    if item_stream != flow.stream {
+        lead = lead.child(
+            row()
+                .gap(3.0)
+                .center_y()
+                .child(icon(stream_icon(item_stream), 12.0).color(theme.colors.subtext0))
+                .child(
+                    text(stream_short_label(item_stream))
+                        .font(theme.kit.ty.small)
+                        .color(theme.colors.subtext0),
+                ),
+        );
+    }
+
+    let mut tokens = row()
+        .grow(1.0)
+        .shrink()
+        .min_w(0.0)
+        .gap(10.0)
+        .center_y()
+        .clip_soft(0.0);
+    for add in &moment.change.add {
+        tokens = tokens.child(label_token_el(add, Some("+ "), false, labels, theme));
+    }
+    for rem in &moment.change.remove {
+        tokens = tokens.child(label_token_el(rem, Some("− "), true, labels, theme));
+    }
+
+    let mut btn = row()
+        .key(anchor)
+        .w_full()
+        .h(FLOW_SIZES.row_height)
+        .px(12.0)
+        .gap(8.0)
+        .center_y()
+        .fill(if is_open {
+            theme.colors.surface1.alpha(0.55)
+        } else {
+            Color::TRANSPARENT
+        })
+        .hover(theme.colors.surface1.alpha(0.45))
+        .cursor(Cursor::Pointer)
+        .help(format!("{} {phrase}", flow.short_name))
+        .on_press(move |s: &mut AppState| {
+            open_moment_popover(
+                s,
+                loop_id_click.clone(),
+                kind_click.clone(),
+                anchor_click.clone(),
+                false,
+            );
+        })
+        .child(lead)
+        .child(tokens);
+
+    if has_problem {
+        btn = btn
+            .border(1.0, theme.colors.run_failed.alpha(0.65))
+            .child(icon(&icons::ALERT, 12.0).color(theme.colors.run_failed));
+    }
+    btn
+}
