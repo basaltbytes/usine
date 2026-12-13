@@ -41,7 +41,10 @@ jobs:
           fi
 
           watchdog=$(jq -r '.jobs[] | select(.name == "watchdog") | .id' <<<"$jobs")
-          if [[ -z "$watchdog" ]]; then exit 0; fi
+          if [[ -z "$watchdog" ]]; then
+            echo "Skipping retry because the run has no watchdog job."
+            exit 0
+          fi
           annotations=$(gh api "repos/$GITHUB_REPOSITORY/check-runs/$watchdog/annotations")
           if ! jq -e '
             any(.[]; .message == "The run was canceled by @github-actions[bot].") and

@@ -676,6 +676,18 @@ jq -r "$4" <<<"$line"
   assert.equal(draining.cancelled, true);
   assert.equal(draining.polls, 25);
 
+  for (const [reason, jobs] of [
+    ["a hosted job is queued", [...queued, { name: "packed", status: "queued", runner_id: 0 }]],
+    ["a queued job has a runner", [...queued, { ...active, status: "queued" }]],
+    ["a job is waiting for approval", [...queued, { ...active, status: "waiting", runner_id: 0 }]],
+    ["no ephemeral jobs are listed", [{ name: "packed", status: "completed" }]],
+  ]) {
+    const result = runWatchdog([...Array(24).fill(jobs), [finished]]);
+    assert.equal(result.status, 0, reason);
+    assert.equal(result.cancelled, false, reason);
+    assert.equal(result.polls, 25, reason);
+  }
+
   // A stale poll could cancel a job that picked up a runner in the meantime.
   const started = runWatchdog([...Array(23).fill(queued), "fail", [active]]);
   assert.equal(started.cancelled, false);
@@ -711,7 +723,7 @@ test("only the watchdog's first cancellation retries failed CI jobs on hosted ru
   const notice = workflow.jobs.watchdog.steps[0].run.match(/::notice::(.*)\$queued/u)[1];
   const request = { message: notice + "test (server)" };
   const bot = { message: "The run was canceled by @github-actions[bot]." };
-  const rerun = ({ attempt = 1, results = jobs, annotations = [bot, request] } = {}) => {
+  const runRetry = ({ attempt = 1, results = jobs, annotations = [bot, request] } = {}) => {
     const stub = `
       gh() {
         case "$*" in
@@ -735,8 +747,12 @@ test("only the watchdog's first cancellation retries failed CI jobs on hosted ru
       encoding: "utf8",
     });
     assert.equal(result.status, 0, result.stderr);
-    return result.stdout.split("\n").filter((line) => line.startsWith("run rerun "));
+    return result.stdout;
   };
+  const rerun = (options) =>
+    runRetry(options)
+      .split("\n")
+      .filter((line) => line.startsWith("run rerun "));
 
   assert.deepEqual(rerun(), ["run rerun 42 --failed --repo org/repo"]);
   assert.deepEqual(rerun({ attempt: 2 }), []);
@@ -745,7 +761,9 @@ test("only the watchdog's first cancellation retries failed CI jobs on hosted ru
     rerun({ annotations: [request, { message: "The run was canceled by @user." }] }),
     [],
   );
-  assert.deepEqual(rerun({ results: jobs.slice(1) }), []);
+  const missingWatchdog = runRetry({ results: jobs.slice(1) });
+  assert.match(missingWatchdog, /Skipping retry because the run has no watchdog job/);
+  assert.doesNotMatch(missingWatchdog, /^run rerun /m);
   assert.deepEqual(rerun({ results: [...jobs, { name: "packed", conclusion: "failure" }] }), []);
   assert.deepEqual(
     rerun({ results: [...jobs, { name: "test (web)", conclusion: "cancelled", runner_id: 5 }] }),
