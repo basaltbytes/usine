@@ -48,6 +48,8 @@ it.each([
   ],
   ['HTTP 500\n{"message":', "HTTP 500"],
   ['HTTP 500\n{"message":" "}', "HTTP 500"],
+  ['HTTP 2 stream reset\n{"message":"Retry later."}', "HTTP 2 stream reset"],
+  ['\nHTTP 503 from upstream\n{"message":"Retry later."}', "HTTP 503 from upstream"],
   ["Access denied.\nDetails", "Access denied."],
 ])("reports the failure in one line for %s", (error, reason) => {
   const line = outcomeLine(settle(request, at, { _tag: "Refused", error }));
