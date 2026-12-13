@@ -233,7 +233,6 @@ export const withPermissionRequests = (
   if (requests.length === 0) return overview;
   const needs = requests.map(({ id, conversation, call, requestedAt }) => {
     const fact = PermissionRequestFact.make({
-      _tag: "PermissionRequestNeed",
       id: `permission:${id}`,
       request: id,
       conversation,

@@ -34,6 +34,8 @@ import { catalog } from "@usine/api/messages";
 import { allowed, type Can } from "@usine/core/can";
 import { assertCatalogReason } from "../support/can.ts";
 import { OperationName, PluginName, SourceFailure } from "@usine/core/plugin";
+import { ConversationId } from "@usine/core/conversation";
+import { CallTarget, PermissionRequestId } from "@usine/core/permission-request";
 import { ProjectId } from "@usine/core/project";
 import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
@@ -63,6 +65,7 @@ import {
   CycleBudgetFact,
   GitHubTokenFact,
   type NeedFact,
+  PermissionRequestFact,
   PoolLimitFact,
   ProviderCapacityFact,
   RunFailureFact,
@@ -248,6 +251,7 @@ const severities = {
   WorkerPausedNeed: "warning",
   PoolLimitNeed: "warning",
   ProviderCapacityNeed: "warning",
+  PermissionRequestNeed: "warning",
   UpgradeDrainNeed: "warning",
   BackgroundWaitNeed: "warning",
   ApprovalNeed: "information",
@@ -269,6 +273,14 @@ const everyKind = (): ReadonlyArray<NeedFact> => {
     credentialsRejected,
     checksFailing,
     token,
+    PermissionRequestFact.make({
+      id: "permission:r1",
+      conversation: ConversationId.make("c1"),
+      request: PermissionRequestId.make("r1"),
+      summary: "Approve a run",
+      target: CallTarget.make("run run-1"),
+      since: DateTime.makeUnsafe(since),
+    }),
     UpgradeDrainFact.make({
       id: "upgrade-drain",
       wait: UpgradeWait.make({
