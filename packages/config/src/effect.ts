@@ -122,7 +122,7 @@ export const effectEnvironment = (stream: Environment, moments: ReadonlyArray<st
       }),
     ],
     variables: [
-      ...base.variables,
+      ...base.variables.filter((variable) => variable.name !== "run"),
       Variable.make({ name: "run", type: TypeReference.make("EffectRun") }),
     ],
   });

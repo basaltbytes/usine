@@ -1,3 +1,4 @@
+import { FactoryDepth } from "@usine/core/factory-event";
 import { CycleGeneration } from "@usine/core/cycle-budget";
 import { ConfigParser } from "@usine/config/parser";
 import { CursorStore } from "@usine/engine/cursor";
@@ -147,6 +148,7 @@ export const repositoryLabelProjectionReaderLayer = Layer.succeed(RepositoryLabe
 );
 
 const forgetfulCursorStore: CursorStore["Service"] = {
+  remove: () => Effect.void,
   read: () => Effect.succeedNone,
   write: () => Effect.void,
 };
@@ -155,6 +157,10 @@ const forgetfulCursorStore: CursorStore["Service"] = {
 export const memoryCursorStore = () => {
   const stored = new Map<string, Schema.Json>();
   const store: CursorStore["Service"] = {
+    remove: (key) =>
+      Effect.sync(() => {
+        stored.delete(key);
+      }),
     read: (key, schema) =>
       Effect.gen(function* () {
         const value = stored.get(key);
@@ -547,6 +553,8 @@ export const testPollingLayer = (settings: GitHubSettings = testGitHubSettings) 
       const status = yield* SourceStatus;
       const github = yield* PluginGitHub;
       const sourceHandlers = () => ({
+        describe: () => Option.none(),
+        factoryDepth: () => Effect.succeed(FactoryDepth.make(0)),
         labels: source.labels,
         approval: Option.some(gitHubApproval(github.kind)),
       });

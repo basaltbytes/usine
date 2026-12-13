@@ -1,3 +1,4 @@
+import { factoryStreams } from "../factory/streams.ts";
 import { acceptsPluginTool } from "@usine/agents/harness";
 import { ToolRegistry } from "@usine/config/tool";
 import { EffectRegistry } from "@usine/config/effect";
@@ -5,7 +6,7 @@ import { CORE_ENTRY_KEYS, type KnownPlugins, PluginCatalog } from "@usine/config
 import { CORE_TRIGGER_KEYS, makeStreamCatalog, StreamCatalog } from "@usine/config/stream";
 import { coreNamespaces } from "@usine/api/messages";
 import { checkEntry } from "@usine/core/message";
-import type { PluginName, StreamName } from "@usine/core/plugin";
+import type { PluginName } from "@usine/core/plugin";
 import type { Plugin } from "@usine/plugin";
 import { manifestJson } from "@usine/plugin/manifest";
 import { type Brand, Context, Effect, Layer, Option, Predicate, Schema } from "effect";
@@ -267,19 +268,16 @@ const registryContext = Effect.fn("PluginRegistry.context")(function* (
   plugins: ReadonlyArray<AnyPlugin>,
   known: KnownPlugins,
 ) {
-  const catalog = yield* makeStreamCatalog(plugins.flatMap(({ streams }) => streams)).pipe(
-    Effect.orDie,
-  );
-  const owners = new Map<string, AnyPlugin>(
-    plugins.flatMap((plugin) => plugin.streams.map(({ name }) => [name, plugin] as const)),
-  );
+  const catalog = yield* makeStreamCatalog([
+    ...plugins.flatMap(({ streams }) => streams),
+    ...factoryStreams,
+  ]).pipe(Effect.orDie);
   yield* Effect.logInfo("Registered plugins", {
     plugins: plugins.map(({ name }) => name),
     streams: catalog.streams.map(({ name }) => name),
   });
   return Context.make(PluginRegistry, {
     plugins,
-    owner: (stream) => Option.fromUndefinedOr(owners.get(stream)),
     get: (name) => Option.fromUndefinedOr(plugins.find((plugin) => plugin.name === name)),
   }).pipe(
     Context.add(StreamCatalog, catalog),
@@ -299,8 +297,6 @@ export class PluginRegistry extends Context.Service<
   PluginRegistry,
   {
     readonly plugins: ReadonlyArray<AnyPlugin>;
-    /** The plugin that declares `stream`. */
-    readonly owner: (stream: StreamName) => Option.Option<AnyPlugin>;
     readonly get: (name: PluginName) => Option.Option<AnyPlugin>;
   }
 >()("@usine/orchestrator/plugins/registry/PluginRegistry") {

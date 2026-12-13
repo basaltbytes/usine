@@ -2,6 +2,7 @@
 import { webSecurityHeaders } from "@usine/web";
 import { browserPage } from "./support/browser.ts";
 import { fileURLToPath } from "node:url";
+import { verifierChallenge } from "../src/auth/crypto.ts";
 import { HttpServer } from "effect/http";
 import { startupListener } from "../src/listener.ts";
 import { testViewer } from "./support/viewer.ts";
@@ -14,6 +15,7 @@ import { RunSummaryView, AttemptSummaryView } from "@usine/api/run";
 import { ChangeBus, changeBusLayer } from "@usine/core/changes";
 import {
   administratorPermissions,
+  permits,
   PermissionGrant,
   RequestPermissions,
   RoleBinding,
@@ -34,7 +36,8 @@ import { registerSchema, unregisterSchema, validate } from "@hyperjump/json-sche
 import { operationPermission, operatorOpenApi, STALE_ON_EXTENSION } from "@usine/api/openapi";
 import { versionReadPaths } from "@usine/api/permissions";
 import { ProjectId } from "@usine/core/project";
-import { OperationName } from "@usine/core/plugin";
+import { OperationName, PluginName } from "@usine/core/plugin";
+import { PluginOperations } from "@usine/orchestrator/plugins/operations";
 import { type Action, Notice, OperationAction } from "@usine/core/display";
 import { coreMessage } from "@usine/api/messages";
 import { MessageCode } from "@usine/core/message";
@@ -220,6 +223,7 @@ import { FileChanges } from "@usine/github/file-changes";
 import { GitHubFiles } from "@usine/github/files";
 import { TokenName } from "../src/auth/model.ts";
 import {
+  Clock,
   Context,
   DateTime,
   Effect,
@@ -227,11 +231,12 @@ import {
   Option,
   Redacted,
   Schema,
+  SchemaAST,
   FileSystem,
   Struct,
 } from "effect";
 import { HttpRouter, FetchHttpClient } from "effect/http";
-import { HttpApiClient, type OpenApi } from "effect/http-api";
+import { HttpApiClient, type HttpApiEndpoint, type OpenApi } from "effect/http-api";
 import { beforeAll, afterAll, assert, describe, it } from "@effect/vitest";
 import { boundedDesk, overviewSummary, projectSummary, taskSummary } from "../src/changes/reads.ts";
 import { Port, SERVER_HOST } from "../src/cli.ts";
@@ -2077,6 +2082,210 @@ describe("operator HTTP API", () => {
       }).pipe(Effect.provide(Layer.provideMerge(NodeServices.layer, FetchHttpClient.layer))),
   );
 });
+
+const credentialFields = [
+  "scopes",
+  "permissions",
+  "operations",
+  "pluginOperations",
+  "expiresAt",
+] as const;
+
+const payloadKeys = (ast: SchemaAST.AST): Array<PropertyKey> =>
+  SchemaAST.isUnion(ast)
+    ? ast.types.flatMap(payloadKeys)
+    : SchemaAST.isObjects(ast)
+      ? ast.propertySignatures.map(({ name }) => name)
+      : [];
+
+it.live("keeps credential writes within the caller's grants, operation ceiling and expiry", () =>
+  Effect.gen(function* () {
+    const endpoints = [AuthApi, ...Object.values(OperatorApi.groups)].flatMap((group) =>
+      Object.values(group.endpoints).flatMap((endpoint: HttpApiEndpoint.Top) => {
+        const keys = new Set(
+          [...endpoint.payload.values()].flatMap(({ schemas }) =>
+            schemas.flatMap((schema) => payloadKeys(SchemaAST.toEncoded(schema.ast))),
+          ),
+        );
+        const fields = credentialFields.filter((field) => keys.has(field));
+        return fields.length === 0
+          ? []
+          : [
+              {
+                endpoint,
+                keys,
+                fields,
+                operation: OperationId.make(`${group.identifier}.${endpoint.identifier}`),
+              },
+            ];
+      }),
+    );
+    assert.isAtLeast(endpoints.length, 3);
+
+    const recheck = OperationName.make("tool.recheck");
+    const declared = Layer.mock(PluginOperations)({
+      loaded: [
+        {
+          plugin: PluginName.make("tool"),
+          label: "Check again",
+          descriptor: {
+            name: recheck,
+            label: MessageCode.make("tool.recheck_label"),
+            parameters: Schema.Struct({}),
+            permission: "read",
+            scope: "repository",
+            confirm: false,
+          },
+        },
+      ],
+    });
+    const alpha = ProjectScope.make({ project: ProjectId.make("alpha") });
+    const reader = [PermissionGrant.make({ permission: "read", scope: alpha })];
+    const maintainer = RoleBinding.make({
+      name: "alice-alpha",
+      member: alice.id,
+      role: "maintainer",
+      scope: alpha,
+    }).permissions;
+    const expiresAt = (yield* Clock.currentTimeMillis) + 3_600_000;
+    const operations = endpoints.map(({ operation }) => operation);
+    const outside = OperationId.make("operator.overview");
+    const mixedGrants = [...reader, ...administratorPermissions];
+    const wider = {
+      scopes: mixedGrants,
+      permissions: mixedGrants,
+      operations: [outside],
+      pluginOperations: [recheck],
+      expiresAt: expiresAt + 1,
+    };
+    for (const { caller, grants } of [
+      { caller: "read-only device", grants: reader },
+      { caller: "admin device", grants: administratorPermissions },
+      { caller: "maintainer session", grants: maintainer },
+    ]) {
+      const session = caller === "maintainer session";
+      const services = yield* authFixture([alice], alice, () =>
+        session ? grants : administratorPermissions,
+      );
+      const auth = authenticatedRoutes(services);
+      const guarded = HttpRouter.toWebHandler(
+        Layer.merge(auth.routes, operatorRoutes.pipe(Layer.provide(auth.guard.layer))).pipe(
+          HttpRouter.provideRequest(Layer.merge(backend, declared)),
+        ),
+        { disableLogger: true },
+      );
+      yield* Effect.addFinalizer(() => Effect.promise(() => guarded.dispose()));
+      const currentLink = yield* services.authentication.link;
+      const link = new URL(currentLink);
+      const browser = yield* services.authentication.consumeLink(
+        new URLSearchParams(link.hash.slice(1)).get("link") ?? "",
+        Option.none(),
+      );
+      const issue = (name: string, scopes: ReadonlyArray<PermissionGrant>, ceiling = operations) =>
+        services.authentication
+          .createToken(Redacted.value(browser.secret), {
+            name: TokenName.make(name),
+            scopes,
+            operations: Option.some(ceiling),
+            expiresAt: Option.some(expiresAt),
+          })
+          .pipe(Effect.map(({ secret }) => Redacted.value(secret)));
+      const sibling = yield* issue("Sibling", reader);
+      const headers: Record<string, string> = session
+        ? {
+            cookie: `usine_session=${Redacted.value(browser.secret)}`,
+            "x-usine-csrf": browser.csrf,
+          }
+        : { authorization: `Bearer ${yield* issue("Caller", grants)}` };
+      for (const { endpoint, operation, keys, fields } of endpoints) {
+        const within = {
+          name: "Child",
+          scopes: reader,
+          permissions: reader,
+          operations,
+          pluginOperations: [],
+          expiresAt,
+          challenge: verifierChallenge("v".repeat(43)),
+          returnTo: "http://127.0.0.1:8123/return",
+        };
+        const payload = Object.fromEntries(Object.entries(within).filter(([key]) => keys.has(key)));
+        // Exceed one limit at a time so a refusal can't hide a missing check on another field.
+        const probes = [
+          { limit: "within limits", body: payload, target: sibling },
+          ...fields
+            .filter((field) => !session || field === "scopes" || field === "permissions")
+            .map((field) => ({
+              limit: field,
+              body: { ...payload, [field]: wider[field] },
+              target: sibling,
+            })),
+        ];
+        // Omitting operations keeps the sibling's ceiling. A grant must still fit the caller.
+        if (!session && endpoint.identifier === "setScopes")
+          probes.push({
+            limit: "kept operations",
+            body: { scopes: administratorPermissions },
+            target: yield* issue("Wider sibling", reader, [outside]),
+          });
+        for (const { limit, body, target } of probes) {
+          const label = `${operation} (${caller}, ${limit})`;
+          const current = yield* services.authentication.authenticate(target);
+          assert(Option.isSome(current.token));
+          const path = endpoint.path.replace(/:id\b/gu, current.token.value.id);
+          const response = yield* Effect.promise(() =>
+            guarded.handler(
+              new Request(`https://usine.example${path}`, {
+                method: endpoint.method,
+                headers: { ...headers, "content-type": "application/json" },
+                body: jsonKey(body),
+              }),
+            ),
+          );
+          if (response.status === 403) {
+            if (limit === "within limits" && caller !== "read-only device")
+              assert.fail(`${label} refused an allowed request`);
+            continue;
+          }
+          assert.equal(response.status, 200, label);
+          const result = yield* Effect.promise(() => response.json());
+          // Starting sign-in only returns a challenge. Issuing the credential requires separate consent.
+          if (endpoint.identifier === "appRequest" || endpoint.identifier === "device") {
+            const challenge =
+              endpoint.identifier === "appRequest"
+                ? Schema.Struct({ request: Schema.String })
+                : Schema.Struct({
+                    id: Schema.String,
+                    userCode: Schema.String,
+                    verificationUri: Schema.String,
+                    interval: Schema.Finite,
+                  });
+            yield* Schema.decodeUnknownEffect(challenge, { onExcessProperty: "error" })(result);
+            continue;
+          }
+          const secret =
+            endpoint.identifier === "setScopes"
+              ? target
+              : (yield* Schema.decodeUnknownEffect(Schema.Struct({ token: Schema.String }))(result))
+                  .token;
+          const access = yield* services.authentication.authenticate(secret);
+          assert(Option.isSome(access.token), label);
+          const token = access.token.value;
+          assert(
+            token.scopes.every(({ permission, scope }) => permits(grants, permission, scope)),
+            label,
+          );
+          if (session) continue;
+          assert(
+            Option.exists(token.operations, (ids) => ids.every((id) => operations.includes(id))),
+            label,
+          );
+          assert.isEmpty(token.pluginOperations, label);
+          assert.isAtMost(token.expiresAt, expiresAt, label);
+        }
+      }
+    }
+  }).pipe(Effect.scoped),
+);
 
 it.live("checks the declared permission for every operator route and each role", () =>
   Effect.gen(function* () {

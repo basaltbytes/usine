@@ -85,6 +85,12 @@ export const testHost = <Settings, Uses, Facts>(
           ),
         ),
         Context.add(PluginCursors, {
+          remove: (key) =>
+            Ref.update(cursors, (stored) => {
+              const next = new Map(stored);
+              next.delete(key);
+              return next;
+            }),
           read: <T, E extends Schema.Json>(key: CursorKey, schema: Schema.Codec<T, E>) =>
             Ref.get(cursors).pipe(
               Effect.flatMap((stored) =>

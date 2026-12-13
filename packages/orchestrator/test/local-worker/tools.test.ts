@@ -16,7 +16,10 @@ import { RunEngine } from "@usine/engine/engine";
 import { localSqliteLayer } from "@usine/engine/local-sqlite";
 import { TranscriptAllQuery } from "@usine/engine/transcript";
 import { hostLoginLockLayer } from "@usine/executor";
+import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 import { GitHubItemHistory } from "@usine/github/item-history";
+import sentry from "@usine/plugin-sentry";
+import { HttpClient, HttpClientResponse } from "effect/http";
 import { PluginSecrets, SecretId } from "@usine/plugin/host";
 import { Sources } from "@usine/plugin/source";
 import { ToolName, ToolHandlers } from "@usine/plugin/tool";
@@ -30,9 +33,9 @@ import { attemptToolsLayer } from "../../src/tools.ts";
 import { pongLoop, instanceWith, testPlugin, supervisedRuntime } from "../plugins/support.ts";
 import { fixedInstanceLayer } from "../support/current-instance.ts";
 import { testAppLayer } from "../support/github-app.ts";
-import { alwaysHoldsLayer } from "../support/polling.ts";
+import { alwaysHoldsLayer, itemProjectionReaderLayer } from "../support/polling.ts";
 import { catalogPools } from "../support/pools.ts";
-import { schedulerTestLayer } from "../support/sources.ts";
+import { sentryIssue } from "../support/sentry.ts";
 import {
   config,
   credentialLayer,
@@ -48,6 +51,19 @@ it.live(
   () =>
     Effect.gen(function* () {
       const secret = "fixture-only-secret-1641";
+      const sentryToken = "fixture-only-sentry-credential";
+      const getEvent = ToolName.make("sentry.get_event");
+      const http = HttpClient.make((request, url) =>
+        Effect.sync(() => {
+          assert.strictEqual(request.headers.authorization, "Bearer " + sentryToken);
+          const data = url.pathname.endsWith("/events/latest/")
+            ? { filename: "api.ts" }
+            : url.pathname.endsWith("/1/")
+              ? sentryIssue()
+              : [];
+          return HttpClientResponse.fromWeb(request, Response.json(data));
+        }),
+      );
       const token = SecretId.make("token");
       const read = ToolName.make("test.read");
       const act = ToolName.make("test.act");
@@ -99,13 +115,18 @@ it.live(
       const remote = yield* makeRemote(root);
       const input = submission(1);
       const loop = LoopFile.make({
-        ...pongLoop(StreamName.make("github.issue")),
+        ...pongLoop(StreamName.make("sentry.issue")),
         name: input.loop,
-        tools: [read, act],
-        toolBudget: 6,
+        tools: [read, act, getEvent],
+        toolBudget: 7,
       });
       const base = yield* instanceWith([loop]);
       const plugins = yield* Schema.decodeEffect(PluginEntries)({
+        sentry: {
+          organization: "acme",
+          projects: ["api"],
+          secrets: { token: "SENTRY_AUTH_TOKEN" },
+        },
         test: { secrets: { token: "SERVER_TOKEN" } },
       });
       const configuration = yield* config;
@@ -118,10 +139,10 @@ it.live(
         });
         const current = fixedInstanceLayer(instance);
         const { layer } = supervisedRuntime(
-          [plugin],
+          [plugin, sentry],
           instance,
           [],
-          undefined,
+          Layer.succeed(HttpClient.HttpClient, http),
           PluginSettingsSource.configured.pipe(Layer.provide(current)),
         );
         const tools = attemptToolsLayer.pipe(
@@ -140,7 +161,9 @@ it.live(
             current,
             alwaysHoldsLayer,
             LoopEffects.none,
-            schedulerTestLayer,
+            layer,
+            MarcbachmannCelLayer,
+            itemProjectionReaderLayer,
             catalogPools,
           ]),
           Layer.provideMerge(
@@ -158,7 +181,9 @@ it.live(
         );
         return Layer.merge(
           runtime,
-          ConfigProvider.layer(ConfigProvider.fromUnknown({ SERVER_TOKEN: secret })),
+          ConfigProvider.layer(
+            ConfigProvider.fromUnknown({ SERVER_TOKEN: secret, SENTRY_AUTH_TOKEN: sentryToken }),
+          ),
         );
       };
       const encode = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
@@ -168,8 +193,13 @@ it.live(
         const accepted = yield* runs.submit(input);
         assert(accepted._tag === "Claimed");
         const child = yield* (yield* StubChildren).next.pipe(Effect.timeout("15 seconds"));
-        const [reader, writer] = child.request.hostTools?.tools ?? [];
-        assert(reader !== undefined && writer !== undefined);
+        const [reader, writer, event] = child.request.hostTools?.tools ?? [];
+        assert(reader !== undefined && writer !== undefined && event !== undefined);
+        assert.strictEqual(event.name, getEvent);
+        const trace = yield* event.call({ id: "1" }, Option.some("event"));
+        assert.isFalse(trace.isError, trace.text);
+        assert.include(trace.text, "api.ts");
+        assert.notInclude(trace.text, sentryToken);
         assert.deepEqual([reader.name, writer.name], [read, act]);
         const answer = yield* reader.call({}, Option.some("read"));
         assert.deepEqual(answer, { text: "ok", isError: false });
@@ -189,12 +219,14 @@ it.live(
         yield* writer.call({ project: "web" }, Option.some("interrupted"));
         const environmentText = yield* encode(child.request.environment);
         assert.notInclude(environmentText, secret);
+        assert.notInclude(environmentText, sentryToken);
         const files = yield* fs.readDirectory(child.request.cwd, { recursive: true });
         for (const file of files) {
           const path = child.request.cwd + "/" + file;
           if ((yield* fs.stat(path)).type === "File") {
             const contents = yield* fs.readFileString(path);
             assert.notInclude(contents, secret);
+            assert.notInclude(contents, sentryToken);
           }
         }
         const [attempt] = (yield* runs.inspect(accepted.runId)).attempts;
@@ -221,7 +253,7 @@ it.live(
         const interrupted = yield* writer.recover("interrupted");
         assert.deepEqual(interrupted, { isError: true, text: INTERRUPTED_TOOL_ACTION });
         const past = yield* reader.call({}, Option.some("more"));
-        assert.include(past.text, "budget of 6");
+        assert.include(past.text, "budget of 7");
         const replay = yield* writer.call({ project: "api" }, Option.some("same"), "replayable");
         assert.deepEqual(replay, action);
         assert.equal(actions, 2);
@@ -235,6 +267,7 @@ it.live(
         );
         const transcriptText = yield* encode(transcript);
         assert.notInclude(transcriptText, secret);
+        assert.notInclude(transcriptText, sentryToken);
         const rows = yield* (yield* EffectApplications).history([attempt.id]);
         assert.deepEqual(
           rows.map(({ state }) => state),

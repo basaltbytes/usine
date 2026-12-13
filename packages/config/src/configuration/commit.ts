@@ -19,7 +19,7 @@ import {
   labelIdentifier,
   quarantinedStoredLoops,
 } from "./entities.ts";
-import { withMovedGitHubSettings, withoutRemovedKeys } from "./upgrade.ts";
+import { depthQuarantine, withMovedGitHubSettings, withoutRemovedKeys } from "./upgrade.ts";
 import {
   Configuration,
   ConfigurationChange,
@@ -474,8 +474,29 @@ const apply = (
         onSome: (error) => [QuarantinedStoredLoop.make({ file, error, entity })],
       });
     });
+    const tooDeep = depthQuarantine([...entities.values()]);
+    const exceeded = [...entities.values()].flatMap((entity) => {
+      if (
+        seen.has(entity.key.key) ||
+        quarantined.some((old) => old.entity.key.key === entity.key.key)
+      )
+        return [];
+      return Option.toArray(
+        Option.map(tooDeep(entity), (error) =>
+          QuarantinedStoredLoop.make({ file: error.file, error, entity }),
+        ),
+      );
+    });
     const kept = [
-      ...quarantined.filter(({ entity }) => !seen.has(entity.key.key)),
+      ...exceeded,
+      ...quarantined.filter(
+        ({ entity, error }) =>
+          !seen.has(entity.key.key) &&
+          (!(error.details ?? []).some(
+            ({ path }) => path[0] === "trigger" && path[1] === "depth",
+          ) ||
+            Option.isSome(tooDeep(entity))),
+      ),
       ...unregistered,
     ];
     for (const { entity } of kept) entities.delete(entity.key.key);

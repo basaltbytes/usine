@@ -17,6 +17,7 @@ import { HostServiceName } from "@usine/core/plugin";
 import { MarcbachmannCelLayer } from "@usine/expression/marcbachmann-cel";
 import { PluginSecrets, PluginSettings, SecretId } from "@usine/plugin/host";
 import type { SettingsCheck } from "@usine/plugin/settings-check";
+import sentry from "@usine/plugin-sentry";
 import { gitHubPlugin } from "@usine/plugin-github";
 import {
   ConfigProvider,
@@ -30,7 +31,7 @@ import {
   Result,
   Schema,
 } from "effect";
-import { HttpClient, HttpClientError } from "effect/http";
+import { HttpClient, HttpClientError, HttpClientResponse } from "effect/http";
 import { TestClock } from "effect/testing";
 import { settingsCheckFailed } from "../../src/plugins/core-messages.ts";
 import { gitHubHostFacts } from "../../src/github-client/github-client.ts";
@@ -105,7 +106,11 @@ const unreachable = HttpClient.make((request) =>
  * Builds the configuration store of `plugins` and returns it unwrapped, as the store that seeds
  * a stored configuration, and wrapped by the plugins' settings checks, over the GitHub facts.
  */
-const stores = (plugins: ReadonlyArray<AnyPlugin>, services: Layer.Layer<HostServices>) =>
+const stores = (
+  plugins: ReadonlyArray<AnyPlugin>,
+  services: Layer.Layer<HostServices>,
+  http = unreachable,
+) =>
   Effect.gen(function* () {
     const registry = bundledRegistry(plugins).pipe(Layer.provideMerge(services));
     const parser = ConfigParser.layer.pipe(
@@ -115,7 +120,7 @@ const stores = (plugins: ReadonlyArray<AnyPlugin>, services: Layer.Layer<HostSer
     const checks = PluginSettingsChecks.layer.pipe(
       Layer.provide(SourceFailures.layer),
       Layer.provide(registry),
-      Layer.provide(Layer.succeed(HttpClient.HttpClient, unreachable)),
+      Layer.provide(Layer.succeed(HttpClient.HttpClient, http)),
     );
     const base = yield* Layer.build(
       Layer.mergeAll(memoryConfigurationLayer.pipe(Layer.provideMerge(parser)), checks),
@@ -207,6 +212,51 @@ const refusal = (result: Result.Result<unknown, unknown>) => {
 };
 
 describe("The plugins' settings checks at a save", () => {
+  it.effect("refuses the second Sentry project on the stored plugin entry", () =>
+    Effect.gen(function* () {
+      const http = HttpClient.make((request, url) =>
+        Effect.succeed(
+          HttpClientResponse.fromWeb(
+            request,
+            Response.json([], {
+              status: url.searchParams.get("project") === "missing" ? 404 : 200,
+            }),
+          ),
+        ),
+      );
+      const { seed: base, store } = yield* stores([sentry], HostServices.layer([]), http);
+      yield* seed(base, {});
+      const before = yield* store.read;
+      const result = yield* commitPastTimeout(store, [
+        entryChange(
+          "sentry",
+          Option.none(),
+          Option.some({
+            organization: "acme",
+            projects: ["api", "missing"],
+            secrets: { token: "SENTRY_AUTH_TOKEN" },
+          }),
+        ),
+      ]);
+      assert.deepStrictEqual(
+        refusal(result).map(({ entity, path, code }) => [entity, path, code]),
+        [
+          [
+            InstancePath.make("plugin:sentry"),
+            ["projects", 1],
+            MessageCode.make("sentry.project_unreadable"),
+          ],
+        ],
+      );
+      assert.strictEqual((yield* store.read).number, before.number);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        ConfigProvider.layer(ConfigProvider.fromUnknown({ SENTRY_AUTH_TOKEN: "test-token" })),
+      ),
+    ),
+  );
+
   it.effect("refuse a save at plugin:<name> and the problem's path, with its sentence", () =>
     Effect.gen(function* () {
       const runs = yield* Ref.make(0);

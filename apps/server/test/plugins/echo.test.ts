@@ -141,6 +141,7 @@ const recordingIntake = (observations: Queue.Queue<Observation>): TriggerIntake 
       Effect.as({ submissions: [], revokedRuns: 0, failures: [] }),
     ),
   gone: unused,
+  previous: () => Effect.succeedNone,
   unsettled: unused,
   resets: unused(),
   acknowledge: unused,

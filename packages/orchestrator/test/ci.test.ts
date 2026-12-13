@@ -1,4 +1,6 @@
 // @module-tag timing
+import { FactorySource } from "../src/factory/source.ts";
+import { FactoryDepth } from "@usine/core/factory-event";
 import { gitHubLabelHandler } from "@usine/plugin-github";
 import { GITHUB_LABELS } from "@usine/core/effect";
 import { rawItemRef } from "@usine/core/item";
@@ -502,6 +504,13 @@ const scenario = Effect.fn("test.ciScenario")(function* (
   };
 });
 
+// A handoff commits as soon as the engine claims the fix. Its worker starts asynchronously.
+const waitForFixTask = (setup: CiScenario) =>
+  Ref.get(setup.tasks).pipe(
+    Effect.repeat({ until: (tasks) => tasks.length >= 2, schedule: Schedule.spaced("10 millis") }),
+    Effect.timeout("25 seconds"),
+  );
+
 // Opens a Run of `triggered` for the Item numbered `item` and waits until it waits for CI.
 const openWaitOf = Effect.fn("test.openCiWaitOf")(function* (
   triggered: LoopFile,
@@ -514,6 +523,8 @@ const openWaitOf = Effect.fn("test.openCiWaitOf")(function* (
 
   const submission = yield* triggerSubmission(expressions, {
     source: gitHubPluginName,
+    subject: Option.none(),
+    factoryDepth: FactoryDepth.make(2),
     loop: triggered,
     agent: agent.agent,
     dedupKey: DedupKey.make("ci-development"),
@@ -873,6 +884,7 @@ it.live("the core reconciles a CI wait to green while no plugin source is attach
       }).pipe(
         Effect.provide(
           Orchestrator.layer.pipe(
+            Layer.provide(Layer.succeed(FactorySource)({ run: Effect.never })),
             Layer.provide(stopped),
             Layer.provide(
               CiReconciler.layer.pipe(
@@ -1695,6 +1707,7 @@ it.live(
           const source = yield* engine.inspect(runId);
           assert(source.run.state._tag === "HandedOff");
           assert.include(source.run.state.reason, "CI failed: ci, build (amd64).");
+          yield* waitForFixTask(setup);
           assert.strictEqual((yield* Ref.get(setup.tasks)).length, 2);
         }).pipe(Effect.provide(setup.runtime));
       }),
@@ -1738,7 +1751,9 @@ it.live(
           assert(source.run.state._tag === "HandedOff");
           assert.include(source.run.state.reason, "CI failed: external-ci.");
           const fix = yield* engine.inspect(source.run.state.fixRunId);
+          assert.strictEqual(fix.factoryDepth, 2);
           assert.include(fix.task, "external-ci\nBuild failed");
+          yield* waitForFixTask(setup);
           assert.strictEqual((yield* Ref.get(setup.tasks)).length, 2);
         }).pipe(Effect.provide(setup.runtime));
       }),
@@ -1782,6 +1797,7 @@ it.live(
           const source = yield* engine.inspect(runId);
           assert(source.run.state._tag === "HandedOff");
           assert.include(source.run.state.reason, "CI failed: ci, deploy-preview.");
+          yield* waitForFixTask(setup);
           assert.strictEqual((yield* Ref.get(setup.tasks)).length, 2);
         }).pipe(Effect.provide(setup.runtime));
       }),
@@ -1873,6 +1889,7 @@ it.live(
           const source = yield* engine.inspect(runId);
           assert(source.run.state._tag === "HandedOff");
           assert.include(source.run.state.reason, "CI failed: external-ci.");
+          yield* waitForFixTask(setup);
           assert.strictEqual((yield* Ref.get(setup.tasks)).length, 2);
         }).pipe(Effect.provide(setup.runtime));
       }),
@@ -2001,6 +2018,7 @@ it.live.each([
 
           const source = yield* engine.inspect(runId);
           assert.strictEqual(source.run.state._tag, outcome);
+          if (outcome === "HandedOff") yield* waitForFixTask(setup);
           assert.strictEqual((yield* Ref.get(setup.tasks)).length, outcome === "HandedOff" ? 2 : 1);
         }).pipe(Effect.provide(setup.runtime));
       }),
@@ -2458,6 +2476,8 @@ it.live("red CI observed after the deadline starts one budgeted fix with failure
 
         const another = yield* triggerSubmission(expressions, {
           source: gitHubPluginName,
+          subject: Option.none(),
+          factoryDepth: FactoryDepth.make(0),
           loop: LoopFile.make({ ...loop, maxCycles: CycleLimit.make(1) }),
           agent: agent.agent,
           dedupKey: DedupKey.make("another-fix"),
@@ -3835,6 +3855,8 @@ it.live.each([
 
         const existing = yield* triggerSubmission(expressions, {
           source: gitHubPluginName,
+          subject: Option.none(),
+          factoryDepth: FactoryDepth.make(0),
           loop,
           agent: agent.agent,
           dedupKey: DedupKey.make("existing-fix"),

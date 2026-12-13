@@ -1,5 +1,7 @@
 # @usine/orchestrator
 
+The core registers `usine.run` and `usine.need` alongside plugin streams. The need watcher compares the instance overview, including dismissed needs, before member filters. The supervisor gives each factory listener its own delivery fiber and durable cursor. The streams and other listeners continue while a listener retries.
+
 Loop effects use the plugin registry. The orchestrator renders CEL expressions against the recorded payload and run context, then the supervisor calls the plugin. CI uses the same runner for saved green changes. Needs attention offers **Send again** for a failed application that ran after commit.
 
 SSH worker views expose gateway slots, such as `anthropic-messages` and `openai-responses`, matching `gateway.llm_providers`, and a provisioner's `apiKeys`, the variable with each provider's key by provider ID. Cloudflare provider records use `anthropic` and `openai`.
