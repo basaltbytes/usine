@@ -188,8 +188,10 @@ jobs:
   desktop-check:
     needs: desktop-check-version
     if: github.event_name == 'workflow_dispatch' && inputs.channel == 'check'
+    # GitHub Actions validates caller permissions statically against every job
+    # in desktop-release.yml (including publish); publish stays skipped on check.
     permissions:
-      contents: read
+      contents: write
     uses: ./.github/workflows/desktop-release.yml
     with:
       channel: check

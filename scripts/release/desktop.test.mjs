@@ -490,7 +490,13 @@ test("desktop-release.yml enforces strict build/sign/publish trust boundaries an
   ]);
   assert.deepEqual(desktop.on.workflow_dispatch.inputs.channel.options, ["check"]);
 
-  const unprivilegedJobs = ["plan", "build-macos", "verify-macos", "homebrew-stage"];
+  const unprivilegedJobs = [
+    "plan",
+    "build-macos-arm64",
+    "build-macos-x64",
+    "verify-macos",
+    "homebrew-stage",
+  ];
   const privilegedJobs = ["sign-macos", "publish", "homebrew"];
 
   assert.deepEqual(
@@ -529,17 +535,22 @@ test("desktop-release.yml enforces strict build/sign/publish trust boundaries an
     );
   }
 
-  // build-macos passes release/channel/signing-team build env and writes SHA256SUMS digest.
-  const buildSteps = desktop.jobs["build-macos"].steps;
-  const cargoStep = buildSteps.find(({ run }) => run?.includes("cargo build"));
-  assert.ok(cargoStep, "build-macos runs cargo build");
-  assert.equal(cargoStep.env.USINE_RELEASE, "${{ needs.plan.outputs.version }}");
-  assert.equal(cargoStep.env.USINE_BUILD_CHANNEL, "${{ needs.plan.outputs.build_channel }}");
-  assert.equal(cargoStep.env.USINE_SIGNING_TEAM, "${{ vars.APPLE_TEAM_ID }}");
-  assert.ok(
-    buildSteps.some(({ run }) => run?.includes(".github/release/write-checksums.sh")),
-    "build-macos computes SHA256SUMS digest",
-  );
+  // Each macOS build job emits its own independent digest (matrix jobs clobber outputs across legs).
+  for (const jobName of ["build-macos-arm64", "build-macos-x64"]) {
+    const job = desktop.jobs[jobName];
+    assert.equal(job.strategy?.matrix, undefined, `${jobName} must not use a matrix with outputs`);
+    assert.equal(job.outputs?.digest, "${{ steps.checksums.outputs.digest }}");
+    const buildSteps = job.steps;
+    const cargoStep = buildSteps.find(({ run }) => run?.includes("cargo build"));
+    assert.ok(cargoStep, `${jobName} runs cargo build`);
+    assert.equal(cargoStep.env.USINE_RELEASE, "${{ needs.plan.outputs.version }}");
+    assert.equal(cargoStep.env.USINE_BUILD_CHANNEL, "${{ needs.plan.outputs.build_channel }}");
+    assert.equal(cargoStep.env.USINE_SIGNING_TEAM, "${{ vars.APPLE_TEAM_ID }}");
+    assert.ok(
+      buildSteps.some(({ run }) => run?.includes(".github/release/write-checksums.sh")),
+      `${jobName} computes SHA256SUMS digest`,
+    );
+  }
 
   for (const jobName of privilegedJobs) {
     const job = desktop.jobs[jobName];
@@ -613,18 +624,27 @@ test("release.yml preserves npm OIDC trusted publishing and wires desktop stable
   assert.match(release.jobs.changes.if, /inputs\.channel == 'check'/u);
   assert.match(release.jobs.next.if, /inputs\.channel != 'check'/u);
 
-  // Reusable desktop workflow callers.
-  for (const [jobName, expectedChannel, expectedContents] of [
-    ["desktop-stable", "stable", "write"],
-    ["desktop-next", "next", "write"],
-    ["desktop-check", "check", "read"],
+  // Reusable desktop workflow callers must grant every permission requested by
+  // any job inside desktop-release.yml (GitHub validates caller permissions statically).
+  const desktop = parse(
+    readFileSync(join(rootDir, ".github/workflows/desktop-release.yml"), "utf8"),
+  );
+  const requiredContents = Object.values(desktop.jobs).some(
+    (job) => job.permissions?.contents === "write",
+  )
+    ? "write"
+    : "read";
+  for (const [jobName, expectedChannel] of [
+    ["desktop-stable", "stable"],
+    ["desktop-next", "next"],
+    ["desktop-check", "check"],
   ]) {
     const caller = release.jobs[jobName];
     assert.ok(caller, `${jobName} exists`);
     assert.equal(caller.uses, "./.github/workflows/desktop-release.yml");
     assert.equal(caller.with.channel, expectedChannel);
     assert.equal(caller.with.commit_sha, "${{ github.sha }}");
-    assert.deepEqual(caller.permissions, { contents: expectedContents });
+    assert.deepEqual(caller.permissions, { contents: requiredContents });
     assert.equal(caller.secrets, "inherit");
   }
 
