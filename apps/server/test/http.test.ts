@@ -1329,11 +1329,20 @@ describe("operator HTTP API", () => {
         moveBoardItem: (move) => {
           if (move.toLane === "Ready")
             return Effect.fail(
-              BoardLaneNotFoundError.make({ repository: move.repository, lane: move.toLane }),
+              BoardLaneNotFoundError.make({
+                repository: move.repository,
+                lane: move.toLane,
+                ambiguous: false,
+                writableLaneIds: [BoardLaneId.make("authored:Review")],
+              }),
             );
           if (move.toLane === "proposed:ready")
             return Effect.fail(
-              BoardLaneReadOnlyError.make({ repository: move.repository, lane: move.toLane }),
+              BoardLaneReadOnlyError.make({
+                repository: move.repository,
+                lane: move.toLane,
+                writableLaneIds: [],
+              }),
             );
           return Effect.sync(() => void (moved = move));
         },
@@ -1498,8 +1507,14 @@ describe("operator HTTP API", () => {
         const actual19 = yield* Effect.promise(() => unknownLane.json());
         assert.deepStrictEqual(actual19, {
           code: "usine.lane_not_found",
-          data: { lane: "Ready" },
-          message: "Lane Ready was not found on the board.",
+          data: {
+            lane: "Ready",
+            reason: "missing",
+            writableLanes: "authored:Review",
+            writableCount: 1,
+          },
+          message:
+            "Lane Ready was not found on the board. Use the writable lane ID authored:Review.",
         });
         const proposed = yield* Effect.promise(() =>
           rejectingApp.handler(
@@ -1514,9 +1529,9 @@ describe("operator HTTP API", () => {
         const actual20 = yield* Effect.promise(() => proposed.json());
         assert.deepStrictEqual(actual20, {
           code: "usine.lane_read_only",
-          data: { lane: "proposed:ready" },
+          data: { lane: "proposed:ready", writableLanes: "", writableCount: 0 },
           message:
-            "Lane proposed:ready is read-only. To move items, configure label-backed lanes in usine.yaml.",
+            "Lane proposed:ready is read-only. This board has no writable lanes. Configure a lane with a label source.",
         });
 
         // Authored fields are validated strictly, although JSON is accepted regardless of

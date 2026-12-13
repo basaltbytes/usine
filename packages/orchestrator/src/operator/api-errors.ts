@@ -182,9 +182,9 @@ const apiErrorOf = (error: OperatorError, operation: string) => {
     case "BoardItemNotFoundError":
       return apiError(ItemNotFound, { repository: error.repository, item: error.item });
     case "BoardLaneNotFoundError":
-      return apiError(LaneNotFound, { lane: error.lane });
+      return apiError(LaneNotFound, error.data);
     case "BoardLaneReadOnlyError":
-      return apiError(LaneReadOnly, { lane: error.lane });
+      return apiError(LaneReadOnly, error.data);
     case "GitHubItemNotFoundError":
       return apiError(CodeHostItemNotFound, { item: error.item });
     case "InstallationDiscoveryError":

@@ -235,6 +235,8 @@ export class BoardMove extends Schema.Class<BoardMove, Brand.Brand<"@usine/api/b
   repository: RepositoryName,
   /** The GitHub item number to move within the repository. */
   item: PullRequestNumber,
-  /** The destination lane ID; it must identify a writable authored lane. */
-  toLane: BoardLaneId,
+  toLane: BoardLaneId.annotate({
+    description:
+      "Use a writable lane ID (authored:<name>, for example authored:Ready) or its exact, unique name (Ready). IDs take precedence. Proposed lanes (proposed:<name>) and state-only lanes are read-only.",
+  }),
 }) {}

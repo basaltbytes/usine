@@ -125,7 +125,15 @@ export const laneItemsRead = (project: ProjectId, laneId: BoardLaneId, offset: n
       const lane = overview.projects
         .find(({ id }) => id === project)
         ?.board.lanes.find(({ id }) => id === laneId);
-      if (lane === undefined) return Effect.fail(apiError(LaneNotFound, { lane: laneId }));
+      if (lane === undefined)
+        return Effect.fail(
+          apiError(LaneNotFound, {
+            lane: laneId,
+            reason: "read",
+            writableLanes: "",
+            writableCount: 0,
+          }),
+        );
       const page = pageOf(lane.items, offset, LANE_PAGE_CARDS);
       return Effect.map(forCaller(personalCards)(page.entries), (items) => ({
         items,

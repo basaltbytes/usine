@@ -2913,7 +2913,8 @@ describe("Operator", () => {
               "Board move rejected",
               {
                 errorTag: "BoardLaneNotFoundError",
-                message: 'Lane "authored:Nowhere" was not found on the board.',
+                message:
+                  "Lane authored:Nowhere was not found on the board. The writable lane IDs are authored:Ready, authored:In review.",
               },
             ],
             [
@@ -2921,7 +2922,7 @@ describe("Operator", () => {
               {
                 errorTag: "BoardLaneReadOnlyError",
                 message:
-                  'Lane "fallback:unmapped" is read-only. To move items, configure label-backed lanes in usine.yaml.',
+                  "Lane fallback:unmapped is read-only. The writable lane IDs are authored:Ready, authored:In review.",
               },
             ],
             [
@@ -2929,7 +2930,7 @@ describe("Operator", () => {
               {
                 errorTag: "BoardLaneReadOnlyError",
                 message:
-                  'Lane "proposed:ready-for-review" is read-only. To move items, configure label-backed lanes in usine.yaml.',
+                  "Lane proposed:ready-for-review is read-only. This board has no writable lanes. Configure a lane with a label source.",
               },
             ],
           ]);
