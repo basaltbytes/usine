@@ -168,6 +168,7 @@ export const turnToolkit = Effect.fn("Supervisor.turnToolkit")(function* (
     authentication,
     [...gatedTools(services.tools, ceiling), ...Option.toArray(callOperation)],
     gate,
+    requests.outcomes,
   );
 });
 

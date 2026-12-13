@@ -25,6 +25,9 @@ import {
 } from "@usine/core/conversation";
 import { ActingMember } from "@usine/core/operator";
 import {
+  allow,
+  AllowedOnce,
+  settle,
   CallTarget,
   callCeiling,
   OperationCall,
@@ -281,6 +284,7 @@ const fixture = (
       scope: AccessScope,
       ceiling?: Option.Option<ReadonlyArray<OperationId>>,
       credential: PostingCredential = PostedWithSession.make({}),
+      outcomes: ReadonlyArray<PermissionRequest> = [],
     ) =>
       Effect.gen(function* () {
         const posting = yield* services.authentication.postingAccess(alice.id, credential);
@@ -299,6 +303,7 @@ const fixture = (
           secret,
           ceiling ?? posting.operations,
           {
+            outcomes,
             call: (call, toolCall) =>
               Effect.sync((): PermissionRequest => {
                 calls.push(call);
@@ -381,6 +386,26 @@ const waitingRequest = (
   });
 
 describe("a supervisor turn's calls that need more than read", () => {
+  it.effect("reads a follow-up's stored result by request ID without running the call again", () =>
+    Effect.gen(function* () {
+      const { toolsOfTurn, stores, approvals } = yield* fixture({
+        current: [grant("read"), grant("operate")],
+      });
+      const waiting = yield* waitingRequest(stores);
+      const allowed = allow(waiting, AllowedOnce.make({ by: aliceMember, at }));
+      const result = "stored".repeat(3000);
+      const outcome = settle(allowed, at, { _tag: "Succeeded", result });
+      const followUp = yield* toolsOfTurn(alpha, Option.none(), PostedWithSession.make({}), [
+        outcome,
+      ]);
+      const read = yield* followUp.handle("readPermissionResult", { request: waiting.id });
+      assert.strictEqual(read, result);
+      const other = yield* followUp.handle("readPermissionResult", { request: "other" });
+      assert.include(other, "no result");
+      assert.isEmpty(approvals);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("go to the turn's requests and never run with the turn's credential", () =>
     Effect.gen(function* () {
       const grants: MemberGrants = { current: [grant("read"), grant("operate")] };

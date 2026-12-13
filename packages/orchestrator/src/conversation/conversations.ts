@@ -448,8 +448,25 @@ export const conversationsLayer = Layer.effect(
         const configured = yield* brain;
         if (Option.isNone(configured)) return yield* stopped(notConfigured);
         const supervisorBrain = configured.value;
+        const message = record.messages.find(({ sequence }) => sequence === running.message);
+        if (message === undefined)
+          return yield* Effect.die(new Error(`Turn ${running.id} has no stored message`));
+        const input: TurnInput =
+          message.role === "usine"
+            ? {
+                _tag: "Outcomes",
+                requests: yield* permissions
+                  .answeredOf(message.reports)
+                  .pipe(
+                    Effect.mapError(() =>
+                      stopped("usine couldn't read the outcomes of the permission requests."),
+                    ),
+                  ),
+              }
+            : { _tag: "Message", text: yield* bodyText(message.body) };
         const member = yield* access
           .open(running.member, running.credential, conversation.scope, {
+            outcomes: input._tag === "Outcomes" ? input.requests : [],
             call: (call, toolCall) => permissions.gate(conversation, running, call, toolCall),
           })
           .pipe(Effect.mapError(({ message }) => stopped(message)));
@@ -485,22 +502,6 @@ export const conversationsLayer = Layer.effect(
             }),
           )
           .pipe(Effect.mapError(unavailable));
-        const message = record.messages.find(({ sequence }) => sequence === running.message);
-        if (message === undefined)
-          return yield* Effect.die(new Error(`Turn ${running.id} has no stored message`));
-        const input: TurnInput =
-          message.role === "usine"
-            ? {
-                _tag: "Outcomes",
-                requests: yield* permissions
-                  .answeredOf(message.reports)
-                  .pipe(
-                    Effect.mapError(() =>
-                      stopped("usine couldn't read the outcomes of the permission requests."),
-                    ),
-                  ),
-              }
-            : { _tag: "Message", text: yield* bodyText(message.body) };
         const prompt = yield* turnPrompt({
           member: running.member,
           grants: member.grants,
