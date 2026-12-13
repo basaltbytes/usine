@@ -8,8 +8,6 @@ on:
   push:
     branches: [main]
   pull_request:
-  schedule:
-    - cron: "17 4 * * *"
   workflow_dispatch:
     inputs:
       hosted:
@@ -21,8 +19,7 @@ permissions:
   contents: read
 
 concurrency:
-  # A scheduled macOS run must not replace a pending push to main.
-  group: ci-${{ github.event_name }}-${{ github.ref }}
+  group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -85,7 +82,6 @@ jobs:
           echo "::warning::Could not confirm that only queued jobs remain. Leaving the run in progress."
 
   static:
-    if: github.event_name != 'schedule'
     runs-on: ${{ (vars.CI_EPHEMERAL_RUNNERS == 'true' && github.run_attempt == '1' && inputs.hosted != true && github.actor != 'dependabot[bot]' && github.triggering_actor != 'dependabot[bot]' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))) && format('ci-{0}-{1}-static', github.run_id, github.run_attempt) || 'ubuntu-latest' }}
     timeout-minutes: 15
     steps:
@@ -146,7 +142,6 @@ jobs:
           key: ${{ steps.turbo.outputs.cache-primary-key }}
 
   test:
-    if: github.event_name != 'schedule'
     name: test (${{ matrix.leg }})
     runs-on: ${{ (vars.CI_EPHEMERAL_RUNNERS == 'true' && github.run_attempt == '1' && inputs.hosted != true && github.actor != 'dependabot[bot]' && github.triggering_actor != 'dependabot[bot]' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))) && format('ci-{0}-{1}-{2}', github.run_id, github.run_attempt, matrix.leg) || 'ubuntu-latest' }}
     timeout-minutes: 15
@@ -337,21 +332,8 @@ jobs:
 
   macos:
     needs: macos-changes
-    if: >-
-      ${{ !cancelled() && (needs.macos-changes.outputs.changed == 'true' ||
-      (github.event_name == 'schedule' && github.ref == 'refs/heads/main')) }}
-    runs-on: macos-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - *pnpm
-      - *node
-      - *install
-      - run: pnpm --filter @usine/server exec playwright install chromium
-      - run: >-
-          pnpm turbo run test --filter=@usine/agents --filter=@usine/executor
-          --filter=@usine/server --concurrency=1
-      - run: node scripts/ci/turbo-cache.mjs verify
+    if: needs.macos-changes.outputs.changed == 'true'
+    uses: ./.github/workflows/macos.yml
 
   flake:
     if: github.event_name == 'pull_request'
@@ -396,7 +378,6 @@ jobs:
   # instance that the packed create-usine scaffolds, and shows that a signed delivery to its
   # webhook opens a run.
   packed:
-    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -442,7 +423,7 @@ jobs:
           node scripts/ci/mutation.mjs
 
   latency:
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -463,7 +444,6 @@ jobs:
       - run: pnpm --filter @usine/server exec vitest run --project=latency
 
   rune:
-    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:

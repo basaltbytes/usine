@@ -26,6 +26,7 @@ const workflowText = readFileSync(
 );
 const workflow = parse(workflowText);
 const root = new URL("../../", import.meta.url);
+const macos = parse(readFileSync(new URL(".github/workflows/macos.yml", root), "utf8"));
 const testTasks = (plan) =>
   plan.tasks.filter(({ task }) => task === "test").map(({ taskId }) => taskId);
 
@@ -386,6 +387,7 @@ test("every test leg hashes its builds as the static job does, so the build cach
 
 test("the turbo cache carries builds only, and every job that runs checks or tests verifies it", () => {
   assert.equal(workflow.env.TURBO_RUN_SUMMARY, true);
+  assert.equal(macos.env.TURBO_RUN_SUMMARY, true);
   const turboSteps = Object.entries(workflow.jobs).flatMap(([name, job]) =>
     (job.steps ?? [])
       .filter(({ with: inputs }) => inputs?.path === ".turbo")
@@ -414,8 +416,9 @@ test("the turbo cache carries builds only, and every job that runs checks or tes
   assert.ok(pruneStep >= 0 && pruneStep === save - 1);
   assert.equal(steps[pruneStep].if, saves[0].step.if);
   assert.match(saves[0].step.if, /github\.ref == 'refs\/heads\/main'/u);
+  const jobs = { ...workflow.jobs, macos: macos.jobs.macos };
   for (const name of ["static", "test", "git-oldest", "macos"]) {
-    const jobSteps = workflow.jobs[name].steps;
+    const jobSteps = jobs[name].steps;
     const lastTurbo = jobSteps.findLastIndex(({ run }) =>
       /pnpm (build|check)$|turbo run (build|check|test)/u.test(run ?? ""),
     );
@@ -859,20 +862,27 @@ test("the macOS path check selects changes to the three shell-out packages", (t)
       encoding: "utf8",
     }).trim();
   git("init", "--quiet");
-  git("commit", "--allow-empty", "-qm", "base");
-  const output = join(cwd, "output");
-  for (const dir of ["packages/agents", "packages/executor", "apps/server", "packages/core"]) {
+  git("commit", "--allow-empty", "-qm", "common ancestor");
+  const ancestor = git("rev-parse", "HEAD");
+  const commitFile = (dir, filename) => {
     mkdirSync(join(cwd, dir), { recursive: true });
-    writeFileSync(join(cwd, dir, "file"), "");
+    writeFileSync(join(cwd, dir, filename), "");
     git("add", dir);
     git("commit", "-qm", dir);
+    return git("rev-parse", "HEAD");
+  };
+  const base = commitFile("packages/executor", "base-only");
+  const output = join(cwd, "output");
+  for (const dir of ["packages/agents", "packages/executor", "apps/server", "packages/core"]) {
+    git("checkout", "--quiet", "--detach", ancestor);
+    const head = commitFile(dir, "pr-only");
     writeFileSync(output, "");
     execFileSync("bash", ["-e", "-c", paths.run], {
       cwd,
       env: {
         ...process.env,
-        BASE: git("rev-parse", "HEAD^"),
-        HEAD: git("rev-parse", "HEAD"),
+        BASE: base,
+        HEAD: head,
         GITHUB_OUTPUT: output,
       },
     });
@@ -885,23 +895,21 @@ test("the macOS path check selects changes to the three shell-out packages", (t)
 });
 
 test("macOS runs the shell-out suites on matching pull requests and nightly on main", () => {
-  assert.deepEqual(workflow.on.schedule, [{ cron: "17 4 * * *" }]);
-  assert.equal(workflow.concurrency.group, "ci-${{ github.event_name }}-${{ github.ref }}");
-  for (const name of ["static", "test", "packed", "rune"]) {
-    assert.equal(workflow.jobs[name].if, "github.event_name != 'schedule'");
-  }
-  const job = workflow.jobs.macos;
-  assert.equal(job.needs, "macos-changes");
-  assert.match(
-    job.if,
-    /!cancelled\(\) && \(needs\.macos-changes\.outputs\.changed == 'true' \|\|/u,
-  );
-  assert.match(job.if, /github\.event_name == 'schedule' && github\.ref == 'refs\/heads\/main'/u);
+  const nightly = parse(readFileSync(new URL(".github/workflows/macos-nightly.yml", root), "utf8"));
+  assert.deepEqual(nightly.on.schedule, [{ cron: "17 4 * * *" }]);
+  assert.equal(nightly.jobs.macos.if, "github.ref == 'refs/heads/main'");
+  assert.equal(nightly.jobs.macos.uses, "./.github/workflows/macos.yml");
+  assert.equal(workflow.jobs.macos.needs, "macos-changes");
+  assert.equal(workflow.jobs.macos.if, "needs.macos-changes.outputs.changed == 'true'");
+  assert.equal(workflow.jobs.macos.uses, nightly.jobs.macos.uses);
+  assert.equal(macos.on.workflow_call, null);
+  const job = macos.jobs.macos;
   assert.equal(job["runs-on"], "macos-latest");
   const commands = job.steps.map((step) => step.run);
   const chromium = commands.indexOf("pnpm --filter @usine/server exec playwright install chromium");
   const tests = commands.findIndex((run) => run?.startsWith("pnpm turbo run test"));
-  assert.ok(chromium >= 0 && chromium < tests);
+  const install = commands.indexOf("pnpm install --frozen-lockfile");
+  assert.ok(install >= 0 && install < chromium && chromium < tests);
   assert.deepEqual(commands[tests].match(/--filter=\S+/gu), [
     "--filter=@usine/agents",
     "--filter=@usine/executor",
