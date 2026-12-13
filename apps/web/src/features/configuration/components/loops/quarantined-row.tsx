@@ -1,5 +1,5 @@
 import { loopParams } from "~/lib/configuration/loops";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import type { QuarantinedLoopView } from "@usine/api/configuration";
 import { TableCell } from "~/components/ui/table";
 import { NotLoaded } from "~/features/configuration/components/section";
@@ -13,15 +13,14 @@ type QuarantinedRowProps = {
 };
 
 export const QuarantinedRow = ({ project, loop }: QuarantinedRowProps) => {
-  const navigate = useNavigate();
   const params = loopParams(loop.name, project);
   return (
-    <OpeningRow open={() => void navigate({ to: "/projects/$project/loops/$loop", params })}>
+    <OpeningRow>
       <TableCell size="roomy">
         <Link
           to="/projects/$project/loops/$loop"
           params={params}
-          onClick={(event) => event.stopPropagation()}
+          data-row-link
           className={rowLinkClass}
         >
           {loop.name}

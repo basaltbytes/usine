@@ -38,9 +38,17 @@ const StalledRow = ({ stalled, overview, now, readOnly, narrow }: StalledRowProp
       item={Option.some(origin)}
       title={origin.title}
       linked={run === null}
+      tooltip={run === null}
     />
   );
-  const item = run === null ? title : <RunPageLink run={run}>{title}</RunPageLink>;
+  const item =
+    run === null ? (
+      title
+    ) : (
+      <RunPageLink run={run} title={origin.title}>
+        {title}
+      </RunPageLink>
+    );
   const action = <StallAction stalled={stalled} readOnly={readOnly} appearance="row" />;
   const sentence = stallSentence(stalled, now, harnessLabel);
   if (narrow)

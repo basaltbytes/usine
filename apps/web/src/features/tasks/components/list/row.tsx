@@ -12,7 +12,7 @@ import { PullRequestMarks } from "~/components/item/pull-request-marks";
 import { StateMark } from "~/components/status-badge";
 import { TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
 import { PoolHover } from "~/features/tasks/components/list/pool-hover";
-import { LinkedRow, rowLink } from "~/features/tasks/components/section";
+import { OpeningRow, rowLinkClass } from "~/components/opening-row";
 import { Status } from "~/features/tasks/components/list/status";
 import { TaskCost } from "~/features/tasks/components/list/cost";
 import { TaskTime } from "~/features/tasks/components/list/time";
@@ -86,22 +86,25 @@ export const TaskListRow = ({
   project,
   showRepository,
 }: TaskListRowProps) => (
-  <LinkedRow>
+  <OpeningRow>
     <FillCell size="roomy" className="align-top">
-      <Link
-        data-row-link
-        to="/projects/$project/tasks/$number"
-        params={{ project, number: taskNumber(row.task) }}
-        search={{ repository }}
-        className={cn("block min-w-0", rowLink)}
-      >
-        <ItemHeading
-          variant="row"
-          item={Option.some(cardIdentity(row.task).origin)}
-          title={row.task.title}
-          linked={false}
-        />
-      </Link>
+      <TextTooltip text={row.task.title} repeats>
+        <Link
+          data-row-link
+          to="/projects/$project/tasks/$number"
+          params={{ project, number: taskNumber(row.task) }}
+          search={{ repository }}
+          className={cn("block min-w-0", rowLinkClass)}
+        >
+          <ItemHeading
+            variant="row"
+            item={Option.some(cardIdentity(row.task).origin)}
+            title={row.task.title}
+            linked={false}
+            tooltip={false}
+          />
+        </Link>
+      </TextTooltip>
       {showRepository && (
         <p className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
           <RepositoryMark repository={repository} />
@@ -118,7 +121,7 @@ export const TaskListRow = ({
     <TableCell size="roomy" className={cn("text-right align-top", WIDE_COLUMN)}>
       <PullRequestMarks
         pullRequests={cardIdentity(row.task).pullRequests}
-        className="relative z-10 justify-end"
+        className="justify-end"
       />
     </TableCell>
     <TableCell size="roomy" variant="total" className={TOTAL_COLUMN}>
@@ -138,5 +141,5 @@ export const TaskListRow = ({
     <TableCell size="roomy" variant="total" className={cn(TOTAL_COLUMN, USAGE_COLUMN)}>
       <TaskCost usage={row.task.usage} />
     </TableCell>
-  </LinkedRow>
+  </OpeningRow>
 );

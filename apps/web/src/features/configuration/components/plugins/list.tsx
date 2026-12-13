@@ -1,5 +1,5 @@
 import type { PluginsView } from "@usine/api/configuration";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import { FillCell } from "~/components/fill-cell";
 import { OpeningRow, rowLinkClass } from "~/components/opening-row";
 import {
@@ -20,15 +20,14 @@ import { PluginTrust } from "./trust";
 type PluginRowProps = { readonly plugin: PluginsView["plugins"][number] };
 
 const PluginRow = ({ plugin }: PluginRowProps) => {
-  const navigate = useNavigate();
   const params = { plugin: plugin.name };
   return (
-    <OpeningRow open={() => void navigate({ to: "/configuration/plugins/$plugin", params })}>
+    <OpeningRow>
       <TableCell size="roomy">
         <Link
           to="/configuration/plugins/$plugin"
           params={params}
-          onClick={(event) => event.stopPropagation()}
+          data-row-link
           className={rowLinkClass}
         >
           {plugin.name}

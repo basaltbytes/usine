@@ -6,12 +6,8 @@ import type { TaskPageView } from "@usine/api/task";
 import { FillCell } from "~/components/fill-cell";
 import { Table, TableBody, TableCell, TableRow } from "~/components/ui/table";
 import { ItemMark } from "~/components/item/mark";
-import {
-  LinkedRow,
-  rowLink,
-  SectionEmpty,
-  SectionHeading,
-} from "~/features/tasks/components/section";
+import { OpeningRow, rowLinkClass } from "~/components/opening-row";
+import { SectionEmpty, SectionHeading } from "~/features/tasks/components/section";
 
 type TaskPullRequestsProps = {
   readonly task: TaskPageView;
@@ -33,7 +29,7 @@ export const TaskPullRequests = ({ task, project }: TaskPullRequestsProps) => {
             <TableBody divided>
               {pullRequests.map((pullRequest) => (
                 <Fragment key={pullRequest.itemKey}>
-                  <LinkedRow>
+                  <OpeningRow>
                     <TableCell size="roomy" className="w-0">
                       <ItemMark item={pullRequest} linked={false} />
                     </TableCell>
@@ -43,7 +39,7 @@ export const TaskPullRequests = ({ task, project }: TaskPullRequestsProps) => {
                         href={pullRequest.url}
                         target="_blank"
                         rel="noreferrer"
-                        className={`font-medium wrap-anywhere ${rowLink}`}
+                        className={`wrap-anywhere ${rowLinkClass}`}
                       >
                         {pullRequest.title}
                         <ArrowSquareOutIcon
@@ -57,7 +53,7 @@ export const TaskPullRequests = ({ task, project }: TaskPullRequestsProps) => {
                         <span className="text-xs text-destructive">Conflicts with base</span>
                       )}
                     </TableCell>
-                  </LinkedRow>
+                  </OpeningRow>
                   {project !== undefined && (
                     <TableRow variant="plain">
                       <TableCell size="continuation" colSpan={3} className="max-w-0">

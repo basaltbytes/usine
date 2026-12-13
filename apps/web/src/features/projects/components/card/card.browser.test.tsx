@@ -44,9 +44,8 @@ import {
 } from "~/lib/projects/fixture";
 import { memoryRouter } from "~/lib/testing/memory-router";
 import { TextTooltipProvider } from "~/components/text-tooltip";
-import { runLineTimeTitle } from "~/features/projects/strings";
+import { keyboardTooltipText, tooltipText } from "~/lib/testing/tooltip";
 import "~/index.css";
-import { runState } from "~/lib/testing/run-state";
 
 declare module "vitest/browser" {
   interface BrowserCommands {
@@ -183,6 +182,17 @@ it("puts the lanes that accept moves first, Done and Unmapped last, and folds Do
   await expect.element(lane("Done").getByRole("button", { name: "Done 1" })).toBeVisible();
 });
 
+it("shows the lane label description and names the fold button on hover and keyboard focus", async () => {
+  const ready = lane("Ready");
+  expect(await tooltipText(ready.getByText("ready-for-agent", { exact: true }))).toBe(
+    "An agent may start work",
+  );
+  await openDone();
+  const fold = lane("Done").getByRole("button", { name: "Fold Done", exact: true });
+  expect(await tooltipText(fold)).toBe("Fold Done");
+  expect(await keyboardTooltipText(fold)).toBe("Fold Done");
+});
+
 it("shows an empty lane at full width with its name, count, and labels", async () => {
   const merge = lane("Merge");
   expect(merge.element().getBoundingClientRect().width).toBeGreaterThan(200);
@@ -205,6 +215,32 @@ it("names why a card is stalled, as the overview page does, with the one action 
   // A failed Run shows its failure note and Retry, without a stall note.
   const failed = cardOf(/^Pin GitHub Actions/u);
   expect(failed.querySelector("[data-slot=stall-note]")).toBeNull();
+});
+
+it("keeps the board open when approving a stalled run or clicking its refusal", async () => {
+  const message = "This run isn't waiting for approval.";
+  await commands.operationResponses(
+    409,
+    JSON.stringify({ code: "run.not_waiting", data: { state: "Running" }, message }),
+    false,
+  );
+  const card = page.elementLocator(cardOf(/^Retry salvage/u));
+  await card.getByRole("button", { name: "Approve" }).click();
+  const refusal = card.getByRole("alert");
+  await expect.element(refusal).toHaveTextContent(message);
+  expect(router.state.location.pathname).toBe("/");
+  await refusal.click();
+  expect(router.state.location.pathname).toBe("/");
+});
+
+it("shows failure and stall details over the card and still opens the task from the note", async () => {
+  const failure = "The required check lint failed on the pinned commit";
+  expect(await tooltipText(page.getByText(failure, { exact: true }))).toBe(failure);
+  const waiting = page.elementLocator(cardOf(/^Retry salvage/u));
+  const note = waiting.getByText("Waiting for approval", { exact: true });
+  expect(await tooltipText(note)).toBe("implement: Waiting for approval");
+  await note.click();
+  await expect.poll(() => router.state.location.pathname).toBe("/projects/board-test-repo/tasks/7");
 });
 
 it("shows a card's menu button on hover or focus and while its menu is open", async () => {
@@ -240,6 +276,9 @@ it("shows the number and kind, a title clamped to two lines, and only labels the
   const labels = (element: HTMLElement) =>
     [...element.querySelectorAll("[data-slot=badge]")].map((badge) => badge.textContent);
   expect(labels(card)).toEqual(["bug", "priority", "ci", "+1"]);
+  expect(await tooltipText(page.elementLocator(card).getByText("+1", { exact: true }))).toBe(
+    "flaky",
+  );
   expect(labels(cardOf(/^Document the cycle budget/u))).toEqual(["docs"]);
 });
 
@@ -274,12 +313,9 @@ it("times a running Run from its current Attempt, on one line with the running m
   const startedAt = runOf("run-redesign").attempts[1]?.startedAt ?? "";
   const time = row.querySelector("time");
   expect(time?.dateTime).toBe(startedAt);
-  expect(runLineTimeTitle(runState("Running"), startedAt)).toBe(
-    `Running since ${timestampLabel(startedAt)}`,
-  );
-  expect(runLineTimeTitle(runState("Running"), startedAt)).toMatch(
-    /^Running since \d{4}-\d{2}-\d{2} \d{2}:\d{2}$/u,
-  );
+  const tooltip = await tooltipText(page.elementLocator(row).getByText("6m", { exact: true }));
+  expect(tooltip).toBe(`Running since ${timestampLabel(startedAt)}`);
+  expect(tooltip).toMatch(/^Running since \d{4}-\d{2}-\d{2} \d{2}:\d{2}$/u);
   // Earlier Attempts and their failures are shown only in the Run drawer.
   expect(running.textContent).not.toContain("Attempt");
   expect(running.textContent).not.toContain("The Worker restarted");
@@ -320,6 +356,20 @@ it("shows a card whose running Run's Loop removed its lane label in that lane, c
   expect([...card.querySelectorAll("[data-slot=badge]")].map((badge) => badge.textContent)).toEqual(
     ["ci"],
   );
+});
+
+it("forwards a middle-click on the card body to the task link without leaving the board", async () => {
+  const card = page.elementLocator(cardOf(/^Retry salvage/u));
+  const link = card.getByRole("link", { name: /^Retry salvage/u }).element();
+  const buttons: number[] = [];
+  host.addEventListener("click", (event) => {
+    if (event.target !== link || event.defaultPrevented) return;
+    event.preventDefault();
+    buttons.push(event.button);
+  });
+  await card.getByText("Waiting for approval", { exact: true }).click({ button: "middle" });
+  expect(buttons).toEqual([1]);
+  expect(router.state.location.pathname).toBe("/");
 });
 
 it("opens the Task page from anywhere on the card body, with or without a Run", async () => {
@@ -456,7 +506,7 @@ it("says on the card why Run again opened no Run: a refusal, then a used-up cycl
   expect(opened).toEqual([]);
 });
 
-it("lists the current Run's applicable actions and moves the card through Move to", async () => {
+it("moves the card through its menu without opening the task", async () => {
   await actions(7).click();
   expect(opened).toEqual([]);
   expect(await menuContents()).toEqual({
@@ -480,6 +530,7 @@ it("lists the current Run's applicable actions and moves the card through Move t
     .element(lane("In progress").getByRole("status"))
     .toMatchTextContent("Saved on GitHub");
   await expect.element(lane("Ready").getByText(/^Retry salvage/u)).not.toBeInTheDocument();
+  expect(router.state.location.pathname).toBe("/");
 });
 
 it("offers no Merge on a card of an open pull request, in its body or its menu", async () => {

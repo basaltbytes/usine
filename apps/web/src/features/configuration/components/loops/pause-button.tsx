@@ -27,8 +27,7 @@ export const PauseButton = ({ loop, pause, variant }: PauseButtonProps) => {
           command={`${loop.paused ? "Resume" : "Pause"} ${loop.name}`}
           variant={variant}
           disabled={pause.isPending}
-          onClick={(event) => {
-            event.stopPropagation();
+          onClick={() => {
             if (loop.paused) setResuming(true);
             else pause.mutate({ loop: loop.name, paused: false });
           }}

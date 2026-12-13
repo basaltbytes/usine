@@ -25,8 +25,7 @@ export const StallAction = ({ stalled, readOnly, appearance }: StallActionProps)
       <ActionButton action={stalled.action} variant="ghost" call={call} />
     </span>
   ) : (
-    // Above the card title's link, which covers the card.
-    <span className="relative z-10">
+    <span data-row-action>
       <ActionButton action={stalled.action} variant="outline" size="xs" call={call} />
     </span>
   );

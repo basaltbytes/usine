@@ -27,6 +27,14 @@ The sidebar lists the projects you have access to. Selecting a project opens its
 
 For a shared URL, [expose the instance over HTTPS](/guides/expose-an-instance/). Authentication applies on loopback as well as behind a reverse proxy.
 
+## Read task details
+
+Hover over a board card’s run time to see the exact timestamp and what it measures. Hover over a failure or stall note to read the full message. A label’s tooltip shows its description when available. The **+** count lists the remaining labels.
+
+In **Tasks**, hover over a task title, status time, or list of loops to see the full text or timestamp. You can also use Tab to focus a task title, a lane’s fold button, or a sidebar project with multiple repositories to see its tooltip.
+
+Middle-click a board card, a task row, or a configuration row with a linked name to open its details in a new tab. Buttons and other links in the card or row keep their own actions.
+
 ## Essential mode
 
 For a local instance or focused workspace, **essential mode** (`settings.web_pages: essential`) shows only the operational screens:

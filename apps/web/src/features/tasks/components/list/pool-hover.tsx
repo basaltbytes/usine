@@ -17,7 +17,7 @@ export const PoolHover = ({ usage, label, note, children }: PoolHoverProps) => (
     <HoverCardTrigger
       delay={200}
       aria-label={label}
-      render={<Button variant="text-link" size="text" className="relative z-10" />}
+      render={<Button variant="text-link" size="text" className="relative" />}
     >
       {children}
     </HoverCardTrigger>

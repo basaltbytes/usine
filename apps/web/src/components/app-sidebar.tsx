@@ -189,23 +189,23 @@ export const AppSidebar = ({
                 const count = needsYou.get(projectId(entry)) ?? 0;
                 const params = { project: projectId(entry) };
                 const current = project === projectId(entry);
+                const repositories = entry.repositories.length;
                 return (
                   <SidebarMenuItem key={projectId(entry)}>
                     {/* On Board and Tasks pages that row is active; on other Project pages, such as
                       a Run page, the Project row is active. */}
-                    <SidebarMenuButton
-                      content={count > 0 ? "action" : undefined}
-                      isActive={current && view === "project"}
-                      title={
-                        entry.repositories.length > 1
-                          ? repositoryCountLabel(entry.repositories.length)
-                          : undefined
-                      }
-                      render={<Link to="/projects/$project" params={params} />}
+                    <TextTooltip
+                      text={repositories > 1 ? repositoryCountLabel(repositories) : undefined}
                     >
-                      <RepositoryMark repository={entry.repository} />
-                      <span>{projectName(entry)}</span>
-                    </SidebarMenuButton>
+                      <SidebarMenuButton
+                        content={count > 0 ? "action" : undefined}
+                        isActive={current && view === "project"}
+                        render={<Link to="/projects/$project" params={params} />}
+                      >
+                        <RepositoryMark repository={entry.repository} />
+                        <span>{projectName(entry)}</span>
+                      </SidebarMenuButton>
+                    </TextTooltip>
                     {count > 0 && <AttentionCount count={count} />}
                     {/* The open project, and the only project, lists its pages. Sub-row icons line
                       up with the project name, and fills span the full row. */}

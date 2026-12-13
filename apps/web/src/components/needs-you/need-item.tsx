@@ -76,19 +76,22 @@ export const NeedItem = ({
               </TextTooltip>
             </div>
           ) : (
-            <a
-              href={subject.url}
-              target="_blank"
-              rel="noreferrer"
-              className="block rounded-sm underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/70 focus-visible:ring-inset"
-            >
-              <ItemHeading
-                item={Option.some(subject)}
-                title={subject.title}
-                variant="row"
-                linked={false}
-              />
-            </a>
+            <TextTooltip text={subject.title} repeats>
+              <a
+                href={subject.url}
+                target="_blank"
+                rel="noreferrer"
+                className="block rounded-sm underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/70 focus-visible:ring-inset"
+              >
+                <ItemHeading
+                  item={Option.some(subject)}
+                  title={subject.title}
+                  variant="row"
+                  linked={false}
+                  tooltip={false}
+                />
+              </a>
+            </TextTooltip>
           )}
         </div>
         <div className="flex max-w-1/2 shrink-0 items-center gap-1">

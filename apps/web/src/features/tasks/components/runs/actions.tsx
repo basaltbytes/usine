@@ -1,3 +1,4 @@
+import { TextTooltip } from "~/components/text-tooltip";
 import { usePageCommands } from "~/components/command-palette/context";
 import { DotsThreeIcon } from "@phosphor-icons/react";
 import type { RunId } from "@usine/core/run";
@@ -140,14 +141,13 @@ export const RowActions = ({ run, onEdit, openRun, status }: RowActionsProps) =>
   return (
     <div className="relative z-10 flex items-center justify-end gap-1">
       {primary !== null && (
-        <Button
-          variant="outline"
-          size="sm"
-          title={primary === "retry" ? retryDescription(run.agentBrain, harnessLabel) : undefined}
-          onClick={() => act({ action: primary })}
+        <TextTooltip
+          text={primary === "retry" ? retryDescription(run.agentBrain, harnessLabel) : undefined}
         >
-          {runActionLabel[primary]}
-        </Button>
+          <Button variant="outline" size="sm" onClick={() => act({ action: primary })}>
+            {runActionLabel[primary]}
+          </Button>
+        </TextTooltip>
       )}
       {entries.length > 0 && (
         <DropdownMenu>
@@ -160,14 +160,14 @@ export const RowActions = ({ run, onEdit, openRun, status }: RowActionsProps) =>
           <DropdownMenuContent align="end" className="w-auto min-w-44">
             <DropdownMenuGroup>
               {entries.map(({ label, description, destructive, select }) => (
-                <DropdownMenuItem
-                  key={label}
-                  title={description}
-                  variant={destructive === true ? "destructive" : "default"}
-                  onClick={select}
-                >
-                  {label}
-                </DropdownMenuItem>
+                <TextTooltip key={label} text={description}>
+                  <DropdownMenuItem
+                    variant={destructive === true ? "destructive" : "default"}
+                    onClick={select}
+                  >
+                    {label}
+                  </DropdownMenuItem>
+                </TextTooltip>
               ))}
             </DropdownMenuGroup>
           </DropdownMenuContent>

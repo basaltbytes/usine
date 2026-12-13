@@ -118,18 +118,21 @@ const RunDrawerBody = ({ detail, overview }: RunDrawerBodyProps) => {
         {Option.match(heading, {
           onNone: () => null,
           onSome: (origin) => (
-            <Link
-              {...projectLinks.task(run.repository, String(origin.number))}
-              className="min-w-0 rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring/70 focus-visible:outline-solid"
-            >
-              <ItemHeading
-                variant="row"
-                linked={false}
-                item={heading}
-                title={Option.getOrElse(taskTitle, () => "")}
-                className="font-normal"
-              />
-            </Link>
+            <TextTooltip text={Option.getOrUndefined(taskTitle)} repeats>
+              <Link
+                {...projectLinks.task(run.repository, String(origin.number))}
+                className="min-w-0 rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring/70 focus-visible:outline-solid"
+              >
+                <ItemHeading
+                  variant="row"
+                  linked={false}
+                  tooltip={false}
+                  item={heading}
+                  title={Option.getOrElse(taskTitle, () => "")}
+                  className="font-normal"
+                />
+              </Link>
+            </TextTooltip>
           ),
         })}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">

@@ -1,18 +1,18 @@
 import type { ReactNode } from "react";
 import { TableRow } from "~/components/ui/table";
+import { rowLinkEvents } from "~/lib/row-link";
 
 type OpeningRowProps = {
-  readonly open: () => void;
   readonly children: ReactNode;
 };
 
-/** Renders a table row that opens something on click; keyboard users use the link in its first cell. */
-export const OpeningRow = ({ open, children }: OpeningRowProps) => (
-  <TableRow variant="interactive" onClick={open}>
+/** Forwards clicks on noninteractive cells to the link marked with `data-row-link`. */
+export const OpeningRow = ({ children }: OpeningRowProps) => (
+  <TableRow variant="interactive" {...rowLinkEvents}>
     {children}
   </TableRow>
 );
 
-/** Classes for the link in the first cell of an `OpeningRow`. */
+/** Classes for the primary link in an `OpeningRow`. */
 export const rowLinkClass =
-  "rounded-sm font-medium whitespace-nowrap outline-none focus-visible:outline-2 focus-visible:outline-ring/70 focus-visible:outline-solid";
+  "rounded-sm font-medium outline-none focus-visible:outline-2 focus-visible:outline-ring/70 focus-visible:outline-solid";

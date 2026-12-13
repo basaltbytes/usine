@@ -1,4 +1,5 @@
 // @module-tag timing
+import { keyboardTooltipText, tooltipText } from "~/lib/testing/tooltip";
 import { seedViews } from "~/features/projects/views-fixture";
 import { adminAccess, adminSession } from "~/lib/testing/access";
 import { cardRuns } from "~/lib/testing/card";
@@ -141,6 +142,13 @@ const mount = async (path: string, width: number) => {
   return router;
 };
 
+it("shows the repository count when hovering over or focusing the project link", async () => {
+  await mount("/projects/product", 1440);
+  const project = page.getByRole("link", { name: "Product", exact: true }).first();
+  expect(await tooltipText(project)).toBe("2 repositories");
+  expect(await keyboardTooltipText(project)).toBe("2 repositories");
+});
+
 it("shows both repositories, preserves the card repository when moving, and contains phone overflow", async () => {
   await mount("/projects/product", 390);
   const card = page.getByRole("link", { name: "API task", exact: true });
@@ -157,10 +165,6 @@ it("shows both repositories, preserves the card repository when moving, and cont
       [390, "phone"],
     ] as const) {
       await page.viewport(width, 900);
-      if (width === 1440)
-        await expect
-          .element(page.getByRole("link", { name: "Product", exact: true }).first())
-          .toHaveAttribute("title", "2 repositories");
       await commands.configurationEditorScreenshot(`673-board-${device}-${theme}`);
     }
   }

@@ -1,3 +1,4 @@
+import { TextTooltip } from "~/components/text-tooltip";
 import type { MachineView } from "@usine/api/workers";
 import type { WorkerConfigurationView } from "@usine/api/configuration";
 import { FillCell } from "~/components/fill-cell";
@@ -67,14 +68,15 @@ export const Machines = ({ worker }: MachinesProps) => {
                   <TableCell variant="count" className="text-right">
                     {machine.attempts}
                   </TableCell>
-                  <TableCell
-                    variant="numeric"
-                    tone="muted"
-                    className="text-right max-sm:align-top"
-                    title={`Since ${timestampLabel(machine.since)}`}
-                  >
-                    {elapsedLabel(machine.since, now)}
-                  </TableCell>
+                  <TextTooltip text={`Since ${timestampLabel(machine.since)}`}>
+                    <TableCell
+                      variant="numeric"
+                      tone="muted"
+                      className="text-right max-sm:align-top"
+                    >
+                      {elapsedLabel(machine.since, now)}
+                    </TableCell>
+                  </TextTooltip>
                   <FillCell className="whitespace-normal max-sm:hidden">
                     <MachineFor machine={machine} />
                   </FillCell>

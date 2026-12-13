@@ -1,3 +1,4 @@
+import { TextTooltip } from "~/components/text-tooltip";
 import { useProjectLinks } from "~/hooks/use-project-links";
 import { Link, useNavigate } from "@tanstack/react-router";
 import type { RunView } from "@usine/api/run";
@@ -59,21 +60,24 @@ export const EmptyLine = ({ children }: EmptyLineProps) => (
 );
 
 type RunPageLinkProps = {
+  readonly title: string | undefined;
   readonly run: Pick<RunView, "id" | "repository">;
   readonly children: ReactNode;
 };
 
 /** Renders a link to the Run page of `run`; the enclosing row opens the same page on click. */
-export const RunPageLink = ({ run, children }: RunPageLinkProps) => {
+export const RunPageLink = ({ run, title, children }: RunPageLinkProps) => {
   const projectLinks = useProjectLinks();
   return (
-    <Link
-      {...projectLinks.run(run.repository, run.id)}
-      onClick={(event) => event.stopPropagation()}
-      className="block min-w-0 rounded-sm outline-none focus-visible:outline-2 focus-visible:outline-ring/70 focus-visible:outline-solid"
-    >
-      {children}
-    </Link>
+    <TextTooltip text={title} repeats>
+      <Link
+        {...projectLinks.run(run.repository, run.id)}
+        onClick={(event) => event.stopPropagation()}
+        className="block min-w-0 rounded-sm outline-none focus-visible:outline-2 focus-visible:outline-ring/70 focus-visible:outline-solid"
+      >
+        {children}
+      </Link>
+    </TextTooltip>
   );
 };
 

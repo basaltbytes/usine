@@ -1,5 +1,5 @@
 import { PreflightAction } from "./action";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import type { WorkerConfigurationView } from "@usine/api/configuration";
 import { FillCell } from "~/components/fill-cell";
 import { TableCell } from "~/components/ui/table";
@@ -16,15 +16,14 @@ type WorkerRowProps = { readonly worker: WorkerConfigurationView };
 
 export const WorkerRow = ({ worker }: WorkerRowProps) => {
   const now = useNow(15_000);
-  const navigate = useNavigate();
   const params = { worker: worker.name };
   return (
-    <OpeningRow open={() => void navigate({ to: "/configuration/workers/$worker", params })}>
+    <OpeningRow>
       <TableCell size="roomy">
         <Link
           to="/configuration/workers/$worker"
           params={params}
-          onClick={(event) => event.stopPropagation()}
+          data-row-link
           className={rowLinkClass}
         >
           {worker.name}

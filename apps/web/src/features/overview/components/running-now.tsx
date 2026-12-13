@@ -45,7 +45,7 @@ const RunningRow = ({ running, overview, now }: RunningRowProps) => {
   return (
     <RunRow run={run}>
       <FillCell size="roomy" className="whitespace-normal align-top">
-        <RunPageLink run={run}>
+        <RunPageLink run={run} title={origin?.title}>
           {origin === null ? (
             <span className="block truncate text-sm font-medium">
               Run <span className="font-mono text-xs">{run.id.slice(0, 8)}</span>
@@ -56,6 +56,7 @@ const RunningRow = ({ running, overview, now }: RunningRowProps) => {
               item={Option.some(origin)}
               title={origin.title}
               linked={false}
+              tooltip={false}
             />
           )}
         </RunPageLink>

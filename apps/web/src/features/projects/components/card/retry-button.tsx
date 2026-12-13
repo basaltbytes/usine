@@ -1,3 +1,4 @@
+import { TextTooltip } from "~/components/text-tooltip";
 import { Button } from "~/components/ui/button";
 import { type RunFailure } from "~/lib/projects/failure";
 import { type RunActions } from "~/hooks/runs/actions";
@@ -12,14 +13,14 @@ type RetryButtonProps = {
 export const RetryButton = ({ failure, action }: RetryButtonProps) => {
   const harnessLabel = useHarnessLabel();
   return action !== null && failure.run.can.retry.allowed && !action.isPending ? (
-    <Button
-      variant="outline"
-      size="xs"
-      className="relative z-10"
-      title={retryDescription(failure.run.agentBrain, harnessLabel)}
-      onClick={() => action.mutate({ runId: failure.run.id, request: { action: "retry" } })}
-    >
-      {runActionLabel.retry}
-    </Button>
+    <TextTooltip text={retryDescription(failure.run.agentBrain, harnessLabel)}>
+      <Button
+        variant="outline"
+        size="xs"
+        onClick={() => action.mutate({ runId: failure.run.id, request: { action: "retry" } })}
+      >
+        {runActionLabel.retry}
+      </Button>
+    </TextTooltip>
   ) : null;
 };

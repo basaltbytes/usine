@@ -1,4 +1,4 @@
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import type { LabelStateView, RepositoryConfigurationView } from "@usine/api/configuration";
 import { FillCell } from "~/components/fill-cell";
@@ -34,7 +34,6 @@ const labelStanding = (repository: RepositoryConfigurationView): LabelStanding =
 type RepositoryRowProps = { readonly repository: RepositoryConfigurationView };
 
 export const RepositoryRow = ({ repository }: RepositoryRowProps) => {
-  const navigate = useNavigate();
   const { data: configuration } = useQuery(configurationQuery());
   const link = repositoryLink(
     repository.name,
@@ -42,13 +41,9 @@ export const RepositoryRow = ({ repository }: RepositoryRowProps) => {
   );
   const standing = labelStanding(repository);
   return (
-    <OpeningRow open={() => void navigate(link)}>
+    <OpeningRow>
       <TableCell size="roomy">
-        <Link
-          {...link}
-          onClick={(event) => event.stopPropagation()}
-          className={cn(rowLinkClass, "flex w-fit items-center gap-2")}
-        >
+        <Link {...link} data-row-link className={cn(rowLinkClass, "flex w-fit items-center gap-2")}>
           <RepositoryMark repository={repository.name} />
           {repository.name}
         </Link>

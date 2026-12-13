@@ -1,5 +1,6 @@
 import { Option } from "effect";
 import type { ComponentType, CSSProperties, ReactNode } from "react";
+import { TextTooltip } from "~/components/text-tooltip";
 import { cn } from "~/lib/utils";
 import { ItemMark, type ItemRef } from "~/components/item/mark";
 
@@ -7,7 +8,6 @@ import { ItemMark, type ItemRef } from "~/components/item/mark";
 type HeadingElementProps = {
   readonly className?: string;
   readonly style?: CSSProperties;
-  readonly title?: string;
   readonly children?: ReactNode;
 };
 
@@ -17,6 +17,8 @@ type ItemHeadingProps = {
   readonly variant: "page" | "row";
   /** Whether the mark links to GitHub; pass `false` inside another link or button. */
   readonly linked?: boolean;
+  /** Set to false when the surrounding link shows the title on hover and focus. */
+  readonly tooltip?: boolean;
   /** The element to render, such as a dialog title component; `h1` for `page`, `span` for `row`. */
   readonly as?: "h1" | "h2" | "h3" | "p" | "span" | ComponentType<HeadingElementProps>;
   readonly className?: string;
@@ -33,12 +35,13 @@ export const ItemHeading = ({
   title,
   variant,
   linked = true,
+  tooltip = true,
   as,
   className,
   style,
 }: ItemHeadingProps) => {
   const Element = as ?? (variant === "page" ? "h1" : "span");
-  return (
+  const heading = (
     <Element
       className={cn(
         variant === "page"
@@ -47,7 +50,6 @@ export const ItemHeading = ({
         className,
       )}
       {...(style === undefined ? {} : { style })}
-      {...(variant === "row" ? { title } : {})}
     >
       {Option.match(item, {
         onNone: () => null,
@@ -63,5 +65,10 @@ export const ItemHeading = ({
       })}
       {title}
     </Element>
+  );
+  return (
+    <TextTooltip text={variant === "row" && tooltip ? title : undefined} repeats>
+      {heading}
+    </TextTooltip>
   );
 };

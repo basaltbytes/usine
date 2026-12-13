@@ -37,7 +37,7 @@ export const ResumeLoop = ({ name, pause, close }: ResumeLoopProps) => {
         if (!open && !pause.isPending) close();
       }}
     >
-      <DialogContent onClick={(event) => event.stopPropagation()}>
+      <DialogContent>
         <DialogTitle>
           {loopFormCopy.confirm}: {name}
         </DialogTitle>

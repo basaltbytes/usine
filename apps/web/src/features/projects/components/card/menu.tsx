@@ -165,12 +165,13 @@ export const CardMenu = ({
             </DropdownMenuItem>
           )}
           {run?.can.retry.allowed === true && (
-            <DropdownMenuItem
-              title={retryDescription(run.agentBrain, harnessLabel)}
-              onClick={() => action.mutate({ runId: run.id, request: { action: "retry" } })}
-            >
-              {runActionLabel.retry}
-            </DropdownMenuItem>
+            <TextTooltip text={retryDescription(run.agentBrain, harnessLabel)}>
+              <DropdownMenuItem
+                onClick={() => action.mutate({ runId: run.id, request: { action: "retry" } })}
+              >
+                {runActionLabel.retry}
+              </DropdownMenuItem>
+            </TextTooltip>
           )}
           {ended !== null && (
             <DropdownMenuItem onClick={() => again.send(ended)}>

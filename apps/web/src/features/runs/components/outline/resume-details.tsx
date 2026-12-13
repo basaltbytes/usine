@@ -1,3 +1,4 @@
+import { TextTooltip } from "~/components/text-tooltip";
 import { useQuery } from "@tanstack/react-query";
 import { capabilitiesQuery } from "~/lib/configuration/capabilities";
 import { TerminalWindowIcon } from "@phosphor-icons/react";
@@ -26,19 +27,20 @@ export const ResumeDetails = ({ session, attempt }: ResumeDetailsProps) => {
     return null;
   return (
     <Popover>
-      <PopoverTrigger
-        render={
-          <Button
-            tone="muted"
-            variant="ghost"
-            size="icon-sm"
-            aria-label={`Resume details for ${sessionName(session)}`}
-            title="Resume details"
-          />
-        }
-      >
-        <TerminalWindowIcon aria-hidden="true" />
-      </PopoverTrigger>
+      <TextTooltip text="Resume details" repeats>
+        <PopoverTrigger
+          render={
+            <Button
+              tone="muted"
+              variant="ghost"
+              size="icon-sm"
+              aria-label={`Resume details for ${sessionName(session)}`}
+            />
+          }
+        >
+          <TerminalWindowIcon aria-hidden="true" />
+        </PopoverTrigger>
+      </TextTooltip>
       <PopoverContent
         variant="detail"
         side="right"
