@@ -47,7 +47,7 @@ import { loadOperatorTools, PublishedApi } from "../../src/mcp/tools.ts";
 import { operatorOpenApi } from "@usine/api/openapi";
 import { memberOperatorToolkit } from "../../src/supervisor/toolkit.ts";
 import { turnAccessLayer } from "../../src/supervisor/turns.ts";
-import { alice, authFixture } from "../auth/fixture.ts";
+import { alice, authFixture, localSecret } from "../auth/fixture.ts";
 
 const alpha = ProjectScope.make({ project: ProjectId.make("alpha") });
 const grant = (permission: "read" | "operate") =>
@@ -249,14 +249,18 @@ describe("conversations over the operator API", () => {
     Effect.gen(function* () {
       const { reads, request, token } = yield* fixture();
       const viewer = yield* token([grant("read")]);
-      const count = request(viewer.secret)({
-        method: "GET",
-        url: "/api/conversations/unread",
-        body: Option.none(),
-      });
-      const unread = yield* count;
+      const count = (secret: Redacted.Redacted<string>) =>
+        request(secret)({
+          method: "GET",
+          url: "/api/conversations/unread",
+          body: Option.none(),
+        });
+      const unread = yield* count(viewer.secret);
       assert.strictEqual(unread.status, 200);
       assert.strictEqual(unread.text, '{"count":1}');
+      const local = yield* count(Redacted.make(localSecret));
+      assert.strictEqual(local.status, 200);
+      assert.strictEqual(local.text, '{"count":0}');
       const listed = yield* request(viewer.secret)({
         method: "GET",
         url: "/api/conversations",
@@ -277,7 +281,7 @@ describe("conversations over the operator API", () => {
         [["c-1", alice.id, 1]],
       );
       assert.notInclude(marked.text, '"member"');
-      assert.strictEqual((yield* count).text, '{"count":0}');
+      assert.strictEqual((yield* count(viewer.secret)).text, '{"count":0}');
     }).pipe(Effect.scoped),
   );
 });
