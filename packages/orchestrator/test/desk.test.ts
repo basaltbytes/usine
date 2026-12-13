@@ -668,10 +668,10 @@ describe("Operator desk", () => {
       const behind = { runId: blocker.run.id, loop: review.name };
       return Effect.gen(function* () {
         const desk = yield* (yield* OperatorObservation).desk;
-        const stalled = desk.notMoving.filter(({item})=>item.number===7);
-        assert.lengthOf(stalled,1);
+        const stalled = desk.notMoving.filter(({ item }) => item.number === 7);
+        assert.lengthOf(stalled, 1);
         const reason = stalled[0]?.reason;
-        assert(reason?._tag==="BehindRun");
+        assert(reason?._tag === "BehindRun");
         assert.strictEqual(reason.loop, behind.loop);
         assert.strictEqual(reason.runId, behind.runId);
       }).pipe(

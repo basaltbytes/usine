@@ -2,9 +2,7 @@
   "version": "7",
   "dialect": "sqlite",
   "id": "20a9107a-2983-4c9e-b5b6-cd8314f56352",
-  "prevIds": [
-    "72f35c04-44df-4d21-b1b7-cfb769fc640d"
-  ],
+  "prevIds": ["72f35c04-44df-4d21-b1b7-cfb769fc640d"],
   "ddl": [
     {
       "name": "usine_approvals",
@@ -2870,13 +2868,9 @@
     {
       "table": "usine_approvals",
       "name": "fk_usine_approvals_run_id_usine_runs_run_id_fk",
-      "columns": [
-        "run_id"
-      ],
+      "columns": ["run_id"],
       "tableTo": "usine_runs",
-      "columnsTo": [
-        "run_id"
-      ],
+      "columnsTo": ["run_id"],
       "onUpdate": "NO ACTION",
       "onDelete": "NO ACTION",
       "nameExplicit": false,
@@ -2885,13 +2879,9 @@
     {
       "table": "usine_approvals",
       "name": "fk_usine_approvals_event_id_usine_events_event_id_fk",
-      "columns": [
-        "event_id"
-      ],
+      "columns": ["event_id"],
       "tableTo": "usine_events",
-      "columnsTo": [
-        "event_id"
-      ],
+      "columnsTo": ["event_id"],
       "onUpdate": "NO ACTION",
       "onDelete": "NO ACTION",
       "nameExplicit": false,
@@ -2900,13 +2890,9 @@
     {
       "table": "usine_attempt_transcripts",
       "name": "fk_usine_attempt_transcripts_attempt_id_usine_attempts_attempt_id_fk",
-      "columns": [
-        "attempt_id"
-      ],
+      "columns": ["attempt_id"],
       "tableTo": "usine_attempts",
-      "columnsTo": [
-        "attempt_id"
-      ],
+      "columnsTo": ["attempt_id"],
       "onUpdate": "NO ACTION",
       "onDelete": "NO ACTION",
       "nameExplicit": false,
@@ -2915,15 +2901,9 @@
     {
       "table": "usine_attempts",
       "name": "fk_usine_attempts_run_id_step_name_usine_steps_run_id_step_name_fk",
-      "columns": [
-        "run_id",
-        "step_name"
-      ],
+      "columns": ["run_id", "step_name"],
       "tableTo": "usine_steps",
-      "columnsTo": [
-        "run_id",
-        "step_name"
-      ],
+      "columnsTo": ["run_id", "step_name"],
       "onUpdate": "NO ACTION",
       "onDelete": "NO ACTION",
       "nameExplicit": false,
@@ -2932,13 +2912,9 @@
     {
       "table": "usine_cycle_ask_closures",
       "name": "fk_usine_cycle_ask_closures_item_key_usine_item_cycle_budgets_item_key_fk",
-      "columns": [
-        "item_key"
-      ],
+      "columns": ["item_key"],
       "tableTo": "usine_item_cycle_budgets",
-      "columnsTo": [
-        "item_key"
-      ],
+      "columnsTo": ["item_key"],
       "onUpdate": "NO ACTION",
       "onDelete": "NO ACTION",
       "nameExplicit": false,
@@ -2947,13 +2923,9 @@
     {
       "table": "usine_cycle_reservations",
       "name": "fk_usine_cycle_reservations_run_id_usine_runs_run_id_fk",
-      "columns": [
-        "run_id"
-      ],
+      "columns": ["run_id"],
       "tableTo": "usine_runs",
-      "columnsTo": [
-        "run_id"
-      ],
+      "columnsTo": ["run_id"],
       "onUpdate": "NO ACTION",
       "onDelete": "NO ACTION",
       "nameExplicit": false,
@@ -2962,13 +2934,9 @@
     {
       "table": "usine_cycle_reservations",
       "name": "fk_usine_cycle_reservations_item_key_usine_item_cycle_budgets_item_key_fk",
-      "columns": [
-        "item_key"
-      ],
+      "columns": ["item_key"],
       "tableTo": "usine_item_cycle_budgets",
-      "columnsTo": [
-        "item_key"
-      ],
+      "columnsTo": ["item_key"],
       "onUpdate": "NO ACTION",
       "onDelete": "NO ACTION",
       "nameExplicit": false,
@@ -2977,13 +2945,9 @@
     {
       "table": "usine_cycle_resets",
       "name": "fk_usine_cycle_resets_event_id_usine_events_event_id_fk",
-      "columns": [
-        "event_id"
-      ],
+      "columns": ["event_id"],
       "tableTo": "usine_events",
-      "columnsTo": [
-        "event_id"
-      ],
+      "columnsTo": ["event_id"],
       "onUpdate": "NO ACTION",
       "onDelete": "NO ACTION",
       "nameExplicit": false,
@@ -2992,13 +2956,9 @@
     {
       "table": "usine_cycle_resets",
       "name": "fk_usine_cycle_resets_item_key_usine_item_cycle_budgets_item_key_fk",
-      "columns": [
-        "item_key"
-      ],
+      "columns": ["item_key"],
       "tableTo": "usine_item_cycle_budgets",
-      "columnsTo": [
-        "item_key"
-      ],
+      "columnsTo": ["item_key"],
       "onUpdate": "NO ACTION",
       "onDelete": "NO ACTION",
       "nameExplicit": false,
@@ -3007,13 +2967,9 @@
     {
       "table": "usine_effect_applications",
       "name": "fk_usine_effect_applications_reverts_usine_effect_applications_application_id_fk",
-      "columns": [
-        "reverts"
-      ],
+      "columns": ["reverts"],
       "tableTo": "usine_effect_applications",
-      "columnsTo": [
-        "application_id"
-      ],
+      "columnsTo": ["application_id"],
       "onUpdate": "NO ACTION",
       "onDelete": "NO ACTION",
       "nameExplicit": false,
@@ -3022,13 +2978,9 @@
     {
       "table": "usine_ignored_events",
       "name": "fk_usine_ignored_events_event_id_usine_trigger_events_event_id_fk",
-      "columns": [
-        "event_id"
-      ],
+      "columns": ["event_id"],
       "tableTo": "usine_trigger_events",
-      "columnsTo": [
-        "event_id"
-      ],
+      "columnsTo": ["event_id"],
       "onUpdate": "NO ACTION",
       "onDelete": "NO ACTION",
       "nameExplicit": false,
@@ -3037,13 +2989,9 @@
     {
       "table": "usine_loop_items",
       "name": "fk_usine_loop_items_observed_event_id_usine_events_event_id_fk",
-      "columns": [
-        "observed_event_id"
-      ],
+      "columns": ["observed_event_id"],
       "tableTo": "usine_events",
-      "columnsTo": [
-        "event_id"
-      ],
+      "columnsTo": ["event_id"],
       "onUpdate": "NO ACTION",
       "onDelete": "NO ACTION",
       "nameExplicit": false,
@@ -3052,13 +3000,9 @@
     {
       "table": "usine_loop_items",
       "name": "fk_usine_loop_items_held_by_run_id_usine_runs_run_id_fk",
-      "columns": [
-        "suppressed_by_run_id"
-      ],
+      "columns": ["suppressed_by_run_id"],
       "tableTo": "usine_runs",
-      "columnsTo": [
-        "run_id"
-      ],
+      "columnsTo": ["run_id"],
       "onUpdate": "NO ACTION",
       "onDelete": "NO ACTION",
       "nameExplicit": false,
@@ -3067,13 +3011,9 @@
     {
       "table": "usine_loop_items",
       "name": "fk_usine_loop_items_held_event_id_usine_events_event_id_fk",
-      "columns": [
-        "suppressed_event_id"
-      ],
+      "columns": ["suppressed_event_id"],
       "tableTo": "usine_events",
-      "columnsTo": [
-        "event_id"
-      ],
+      "columnsTo": ["event_id"],
       "onUpdate": "NO ACTION",
       "onDelete": "NO ACTION",
       "nameExplicit": false,
@@ -3082,13 +3022,9 @@
     {
       "table": "usine_run_again_events",
       "name": "fk_usine_run_again_events_event_id_usine_trigger_events_event_id_fk",
-      "columns": [
-        "event_id"
-      ],
+      "columns": ["event_id"],
       "tableTo": "usine_trigger_events",
-      "columnsTo": [
-        "event_id"
-      ],
+      "columnsTo": ["event_id"],
       "onUpdate": "NO ACTION",
       "onDelete": "NO ACTION",
       "nameExplicit": false,
@@ -3097,13 +3033,9 @@
     {
       "table": "usine_run_again_events",
       "name": "fk_usine_run_again_events_from_run_id_usine_runs_run_id_fk",
-      "columns": [
-        "from_run_id"
-      ],
+      "columns": ["from_run_id"],
       "tableTo": "usine_runs",
-      "columnsTo": [
-        "run_id"
-      ],
+      "columnsTo": ["run_id"],
       "onUpdate": "NO ACTION",
       "onDelete": "NO ACTION",
       "nameExplicit": false,
@@ -3112,13 +3044,9 @@
     {
       "table": "usine_run_check_runs",
       "name": "fk_usine_run_check_runs_run_id_usine_runs_run_id_fk",
-      "columns": [
-        "run_id"
-      ],
+      "columns": ["run_id"],
       "tableTo": "usine_runs",
-      "columnsTo": [
-        "run_id"
-      ],
+      "columnsTo": ["run_id"],
       "onUpdate": "NO ACTION",
       "onDelete": "NO ACTION",
       "nameExplicit": false,
@@ -3127,13 +3055,9 @@
     {
       "table": "usine_runs",
       "name": "fk_usine_runs_event_id_usine_trigger_events_event_id_fk",
-      "columns": [
-        "event_id"
-      ],
+      "columns": ["event_id"],
       "tableTo": "usine_trigger_events",
-      "columnsTo": [
-        "event_id"
-      ],
+      "columnsTo": ["event_id"],
       "onUpdate": "NO ACTION",
       "onDelete": "NO ACTION",
       "nameExplicit": false,
@@ -3142,13 +3066,9 @@
     {
       "table": "usine_session_usage",
       "name": "fk_usine_session_usage_attempt_id_usine_attempts_attempt_id_fk",
-      "columns": [
-        "attempt_id"
-      ],
+      "columns": ["attempt_id"],
       "tableTo": "usine_attempts",
-      "columnsTo": [
-        "attempt_id"
-      ],
+      "columnsTo": ["attempt_id"],
       "onUpdate": "NO ACTION",
       "onDelete": "NO ACTION",
       "nameExplicit": false,
@@ -3157,13 +3077,9 @@
     {
       "table": "usine_steps",
       "name": "fk_usine_steps_run_id_usine_runs_run_id_fk",
-      "columns": [
-        "run_id"
-      ],
+      "columns": ["run_id"],
       "tableTo": "usine_runs",
-      "columnsTo": [
-        "run_id"
-      ],
+      "columnsTo": ["run_id"],
       "onUpdate": "NO ACTION",
       "onDelete": "NO ACTION",
       "nameExplicit": false,
@@ -3172,13 +3088,9 @@
     {
       "table": "usine_attempt_transcript_seals",
       "name": "fk_usine_attempt_transcript_seals_attempt_id_usine_attempts_attempt_id_fk",
-      "columns": [
-        "attempt_id"
-      ],
+      "columns": ["attempt_id"],
       "tableTo": "usine_attempts",
-      "columnsTo": [
-        "attempt_id"
-      ],
+      "columnsTo": ["attempt_id"],
       "onUpdate": "NO ACTION",
       "onDelete": "NO ACTION",
       "nameExplicit": false,
@@ -3187,13 +3099,9 @@
     {
       "table": "usine_attempt_transcript_segments",
       "name": "fk_usine_attempt_transcript_segments_attempt_id_usine_attempts_attempt_id_fk",
-      "columns": [
-        "attempt_id"
-      ],
+      "columns": ["attempt_id"],
       "tableTo": "usine_attempts",
-      "columnsTo": [
-        "attempt_id"
-      ],
+      "columnsTo": ["attempt_id"],
       "onUpdate": "NO ACTION",
       "onDelete": "NO ACTION",
       "nameExplicit": false,
@@ -3202,13 +3110,9 @@
     {
       "table": "usine_trigger_events",
       "name": "fk_usine_trigger_events_event_id_usine_events_event_id_fk",
-      "columns": [
-        "event_id"
-      ],
+      "columns": ["event_id"],
       "tableTo": "usine_events",
-      "columnsTo": [
-        "event_id"
-      ],
+      "columnsTo": ["event_id"],
       "onUpdate": "NO ACTION",
       "onDelete": "NO ACTION",
       "nameExplicit": false,
@@ -3217,13 +3121,9 @@
     {
       "table": "usine_trigger_events",
       "name": "fk_usine_trigger_events_reopens_event_id_usine_events_event_id_fk",
-      "columns": [
-        "reopens_event_id"
-      ],
+      "columns": ["reopens_event_id"],
       "tableTo": "usine_events",
-      "columnsTo": [
-        "event_id"
-      ],
+      "columnsTo": ["event_id"],
       "onUpdate": "NO ACTION",
       "onDelete": "NO ACTION",
       "nameExplicit": false,
@@ -3232,330 +3132,252 @@
     {
       "table": "usine_attention_acknowledgements",
       "name": "usine_attention_acknowledgements_pk",
-      "columns": [
-        "id",
-        "revision"
-      ],
+      "columns": ["id", "revision"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "usine_loop_items",
       "name": "usine_loop_items_pk",
-      "columns": [
-        "loop_name",
-        "item_key"
-      ],
+      "columns": ["loop_name", "item_key"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "usine_run_issues",
       "name": "usine_run_issues_pk",
-      "columns": [
-        "repository",
-        "issue_number"
-      ],
+      "columns": ["repository", "issue_number"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "usine_session_usage",
       "name": "usine_session_usage_pk",
-      "columns": [
-        "attempt_id",
-        "session_id"
-      ],
+      "columns": ["attempt_id", "session_id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "usine_steps",
       "name": "usine_steps_pk",
-      "columns": [
-        "run_id",
-        "step_name"
-      ],
+      "columns": ["run_id", "step_name"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "usine_attempt_transcript_segments",
       "name": "usine_attempt_transcript_segments_pk",
-      "columns": [
-        "attempt_id",
-        "first_sequence"
-      ],
+      "columns": ["attempt_id", "first_sequence"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "usine_approvals",
       "name": "usine_approvals_pk",
-      "columns": [
-        "run_id"
-      ],
+      "columns": ["run_id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "usine_attempt_transcripts",
       "name": "usine_attempt_transcripts_pk",
-      "columns": [
-        "sequence"
-      ],
+      "columns": ["sequence"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "usine_attempts",
       "name": "usine_attempts_pk",
-      "columns": [
-        "attempt_id"
-      ],
+      "columns": ["attempt_id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "usine_board_moves",
       "name": "usine_board_moves_pk",
-      "columns": [
-        "move_id"
-      ],
+      "columns": ["move_id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "usine_cursors",
       "name": "usine_cursors_pk",
-      "columns": [
-        "cursor_key"
-      ],
+      "columns": ["cursor_key"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "usine_cycle_ask_closures",
       "name": "usine_cycle_ask_closures_pk",
-      "columns": [
-        "ask_id"
-      ],
+      "columns": ["ask_id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "usine_cycle_reservations",
       "name": "usine_cycle_reservations_pk",
-      "columns": [
-        "run_id"
-      ],
+      "columns": ["run_id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "usine_cycle_resets",
       "name": "usine_cycle_resets_pk",
-      "columns": [
-        "ask_id"
-      ],
+      "columns": ["ask_id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "usine_effect_applications",
       "name": "usine_effect_applications_pk",
-      "columns": [
-        "application_id"
-      ],
+      "columns": ["application_id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "usine_effect_moments",
       "name": "usine_effect_moments_pk",
-      "columns": [
-        "moment_id"
-      ],
+      "columns": ["moment_id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "usine_events",
       "name": "usine_events_pk",
-      "columns": [
-        "event_id"
-      ],
+      "columns": ["event_id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "usine_factory_events",
       "name": "usine_factory_events_pk",
-      "columns": [
-        "sequence"
-      ],
+      "columns": ["sequence"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "usine_ignored_events",
       "name": "usine_ignored_events_pk",
-      "columns": [
-        "event_id"
-      ],
+      "columns": ["event_id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "usine_item_cycle_budgets",
       "name": "usine_item_cycle_budgets_pk",
-      "columns": [
-        "item_key"
-      ],
+      "columns": ["item_key"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "usine_item_projections",
       "name": "usine_item_projections_pk",
-      "columns": [
-        "item_key"
-      ],
+      "columns": ["item_key"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "usine_loop_runtime",
       "name": "usine_loop_runtime_pk",
-      "columns": [
-        "loop_name"
-      ],
+      "columns": ["loop_name"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "usine_loop_subscriptions",
       "name": "usine_loop_subscriptions_pk",
-      "columns": [
-        "loop_name"
-      ],
+      "columns": ["loop_name"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "usine_pool_rate_limits",
       "name": "usine_pool_rate_limits_pk",
-      "columns": [
-        "pool"
-      ],
+      "columns": ["pool"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "usine_projection_revision",
       "name": "usine_projection_revision_pk",
-      "columns": [
-        "singleton"
-      ],
+      "columns": ["singleton"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "usine_pull_request_merges",
       "name": "usine_pull_request_merges_pk",
-      "columns": [
-        "merge_id"
-      ],
+      "columns": ["merge_id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "usine_repository_label_projections",
       "name": "usine_repository_label_projections_pk",
-      "columns": [
-        "repository"
-      ],
+      "columns": ["repository"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "usine_run_again_events",
       "name": "usine_run_again_events_pk",
-      "columns": [
-        "event_id"
-      ],
+      "columns": ["event_id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "usine_run_check_runs",
       "name": "usine_run_check_runs_pk",
-      "columns": [
-        "run_id"
-      ],
+      "columns": ["run_id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "usine_runs",
       "name": "usine_runs_pk",
-      "columns": [
-        "run_id"
-      ],
+      "columns": ["run_id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "usine_attempt_transcript_seals",
       "name": "usine_attempt_transcript_seals_pk",
-      "columns": [
-        "attempt_id"
-      ],
+      "columns": ["attempt_id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "usine_trigger_events",
       "name": "usine_trigger_events_pk",
-      "columns": [
-        "event_id"
-      ],
+      "columns": ["event_id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "usine_approvals",
       "name": "usine_approvals_event_id_unique",
-      "columns": [
-        "event_id"
-      ],
+      "columns": ["event_id"],
       "nameExplicit": false,
       "entityType": "uniques"
     },
     {
       "table": "usine_cycle_resets",
       "name": "usine_cycle_resets_event_id_unique",
-      "columns": [
-        "event_id"
-      ],
+      "columns": ["event_id"],
       "nameExplicit": false,
       "entityType": "uniques"
     },
     {
       "table": "usine_events",
       "name": "usine_events_dedup_key_unique",
-      "columns": [
-        "dedup_key"
-      ],
+      "columns": ["dedup_key"],
       "nameExplicit": false,
       "entityType": "uniques"
     },
     {
       "table": "usine_runs",
       "name": "usine_runs_event_id_unique",
-      "columns": [
-        "event_id"
-      ],
+      "columns": ["event_id"],
       "nameExplicit": false,
       "entityType": "uniques"
     },

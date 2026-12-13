@@ -223,12 +223,18 @@ export const claimOperations = Effect.gen(function* () {
     yield* Effect.logInfo("Event claim decided", {
       eventId: opening.event.id,
       decision: decision._tag,
-      ...(decision._tag === "QueueEvent" && decision.behind !== undefined
-        ? { blockingRunId: decision.behind.runId, blockingLoop: decision.behind.loop }
-        : {}),
+      loop: opening.loop,
+      itemKey: opening.itemKey,
     });
     switch (decision._tag) {
       case "QueueEvent":
+        if (decision.behind !== undefined) {
+          yield* Effect.logInfo("An open run holds the item", {
+            eventId: opening.event.id,
+            blockingRunId: decision.behind.runId,
+            blockingLoop: decision.behind.loop,
+          });
+        }
         // A different loop can exhaust its own budget while this item is busy.
         if (decision.behind?.loop !== opening.loop) {
           const ask = yield* tx.cycles.admit(opening);

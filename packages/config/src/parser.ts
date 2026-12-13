@@ -632,11 +632,9 @@ const checkStream = (
     Result.mapBoth({
       onFailure: (problems) => problemsError(file, problems),
       onSuccess: (trigger) =>
-        LoopFile.make({
-          ...loop,
-          trigger,
-          ...(descriptor.subject === "item" ? { item: loop.item ?? DEFAULT_ITEM_MODE } : {}),
-        }),
+        descriptor.subject === "item"
+          ? LoopFile.make({ ...loop, trigger, item: loop.item ?? DEFAULT_ITEM_MODE })
+          : LoopFile.make({ ...loop, trigger }),
     }),
   );
 
