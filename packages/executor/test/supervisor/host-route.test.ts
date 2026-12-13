@@ -233,6 +233,11 @@ describe("the orchestrator host model route's requests", () => {
       assert.isUndefined(openaiKey?.headers["x-api-key"]);
       for (const request of received) {
         assert.strictEqual(request.body, '{"model":"m"}');
+        assert.strictEqual(
+          request.headers["content-length"],
+          String(Buffer.byteLength(request.body)),
+        );
+        assert.strictEqual(request.headers["content-type"], "application/json");
         assert.notInclude(jsonKey(request.headers), "usine-supervisor-sandbox");
       }
     }).pipe(Effect.scoped, Effect.provide(services)),

@@ -21,17 +21,19 @@ import {
   ApiKey,
   CHATGPT_TOKEN_URL,
   CHATGPT_UPSTREAM,
+  chatGptHeaders,
   type ChatGptTokens,
   ChatGptRefreshFailed,
   ChatGptLogin,
   HostFilePath,
+  llmBase,
+  type LlmHeaders,
   LlmProvider,
   llmUpstream,
   passingHeaders,
   readAuthFile,
   refreshChatGptTokens,
-  withChatGptAccess,
-  withStaticCredential,
+  staticCredentialHeaders,
   writeAuthFile,
 } from "@usine/gateway/llm";
 import {
@@ -48,7 +50,7 @@ import {
 } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { Headers, HttpClient } from "effect/http";
-import { executeWebRequest } from "../web-request.ts";
+import { postJson } from "../web-request.ts";
 import { type ModelRoute, ModelRouteError, type SupervisorRoute } from "./route.ts";
 
 /** Where the host route sends requests: the catalog's upstreams and the ChatGPT backend by default. */
@@ -61,6 +63,12 @@ export interface HostRouteOptions {
   readonly chatGptUpstream?: string;
   /** The OAuth token endpoint at which a ChatGPT login refreshes. */
   readonly tokenUrl?: string;
+}
+
+interface ProviderPost {
+  readonly base: CredentialUpstream;
+  readonly upstream: URL;
+  readonly body: string;
 }
 
 const failed = (message: string) => ModelRouteError.make({ message });
@@ -244,23 +252,12 @@ export const hostModelRoute = Effect.fn("HostModelRoute.open")(function* (
       }
     });
 
-  interface ProviderPost {
-    readonly base: CredentialUpstream;
-    readonly upstream: URL;
-    readonly body: string;
-  }
-
-  const send = (target: ProviderPost, headers: Headers.Headers, name: string) => {
-    const value = headers[name];
-    if (value === undefined) return Effect.fail(failed("Missing provider credential header"));
-    const request = new Request(target.base, {
-      method: "POST",
-      body: target.body,
-      headers: Headers.set(Headers.remove(headers, name), "content-type", "application/json"),
-    });
-    return executeWebRequest(
+  const send = (target: ProviderPost, { headers, credential }: LlmHeaders) => {
+    const request = new Request(target.base, { method: "POST", headers });
+    return postJson(
       client,
-      credentialRequest(target.upstream, request, { name, value }),
+      credentialRequest(target.upstream, request, credential),
+      target.body,
     ).pipe(
       Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
       Effect.mapError((error) => failed(`The provider request failed (${error.reason._tag})`)),
@@ -293,7 +290,7 @@ export const hostModelRoute = Effect.fn("HostModelRoute.open")(function* (
     incoming: Headers.Headers,
   ) {
     const tokens = yield* chatGptTokens(file);
-    const first = yield* send(target, withChatGptAccess(tokens, incoming), "authorization");
+    const first = yield* send(target, chatGptHeaders(tokens, incoming));
     const presented = Redacted.value(tokens.accessToken);
     if (first.status !== 401 || refused.has(presented)) return first;
     refused.add(presented);
@@ -303,7 +300,7 @@ export const hostModelRoute = Effect.fn("HostModelRoute.open")(function* (
     );
     yield* first.text.pipe(Effect.ignore);
     const renewed = yield* refresh(file, tokens.accessToken, "refused");
-    return yield* send(target, withChatGptAccess(renewed, incoming), "authorization");
+    return yield* send(target, chatGptHeaders(renewed, incoming));
   });
 
   const request = Effect.fn("HostModelRoute.request")(function* (
@@ -329,7 +326,7 @@ export const hostModelRoute = Effect.fn("HostModelRoute.open")(function* (
     }
     const held = yield* heldFor(slot, found.value);
     const target = {
-      base: Option.getOrElse(held.upstream, () => protocol.value.upstream),
+      base: llmBase(held, protocol.value),
       upstream: new URL(llmUpstream(held, protocol.value, path)),
       body,
     };
@@ -345,11 +342,7 @@ export const hostModelRoute = Effect.fn("HostModelRoute.open")(function* (
     const response =
       credential._tag === "ChatGptLogin"
         ? yield* sendChatGpt(credential.authFile, target, incoming)
-        : yield* send(
-            target,
-            withStaticCredential(credential, protocol.value.key, incoming),
-            credential._tag === "ApiKey" ? protocol.value.key.header : "authorization",
-          );
+        : yield* send(target, staticCredentialHeaders(credential, protocol.value.key, incoming));
     return new Response(Stream.toReadableStreamWith(response.stream, Context.empty(), { signal }), {
       status: response.status,
       headers: response.headers,
