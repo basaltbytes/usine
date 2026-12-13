@@ -4,6 +4,8 @@ The documentation site uses [Astro Starlight](https://starlight.astro.build) wit
 
 Give coding agents [llms.txt](https://docs.usine.dev/llms.txt) for a page index and links to the full and abridged documentation.
 
+The [loop reference](src/content/docs/reference/configuration/loops.md) describes cycle refunds. The [background work settings](src/content/docs/reference/configuration/settings.md#background-work) explain how to return an answer while work is running.
+
 ## Build and preview
 
 From the repository root, install dependencies with `pnpm install --frozen-lockfile`, then build workspace dependencies:

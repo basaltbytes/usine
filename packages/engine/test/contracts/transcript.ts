@@ -3,6 +3,9 @@ import { BrainSpec, Harness } from "@usine/core/agent/brain";
 import { BillingPool, PoolDescriptor } from "@usine/core/agent/pool";
 import {
   AgentSessionId,
+  AnswerWaiting,
+  BackgroundWork,
+  BackgroundWorkUpdated,
   ChildSession,
   HarnessSession,
   HarnessSessionId,
@@ -23,6 +26,7 @@ import { RunReader } from "../../src/run-reader/run-reader.ts";
 import { RunStore } from "../../src/store/store.ts";
 import {
   TranscriptAllQuery,
+  TranscriptBackgroundQuery,
   TranscriptPageQuery,
   TranscriptSequence,
   TranscriptTailQuery,
@@ -455,6 +459,34 @@ export const transcriptContract = (adapter: PersistenceAdapter) => {
                 intervention: steer,
                 message: "The steer was withdrawn by an interruption",
               }),
+            );
+            const waiting = AnswerWaiting.make({
+              session: child,
+              since: DateTime.makeUnsafe("2026-09-12"),
+            });
+            const work = BackgroundWorkUpdated.make({
+              session: child,
+              work: Option.some([
+                BackgroundWork.make({ id: "watch", kind: "command", description: "Watch CI" }),
+              ]),
+            });
+            yield* emit(
+              AttemptChannel.SessionEvent.make({
+                event: BackgroundWorkUpdated.make({ session: child, work: Option.some([]) }),
+              }),
+            );
+            yield* emit(AttemptChannel.SessionEvent.make({ event: waiting }));
+            yield* emit(AttemptChannel.SessionEvent.make({ event: work }));
+            const background = yield* store.transcript(
+              TranscriptBackgroundQuery.make({ attemptId }),
+            );
+            assert.deepStrictEqual(
+              background.flatMap(({ envelope: { payload } }) =>
+                payload._tag === "SessionEvent" && payload.event.session.id === child.id
+                  ? [payload.event]
+                  : [],
+              ),
+              [waiting, work],
             );
             for (let index = 0; index < 5; index++)
               yield* emit(

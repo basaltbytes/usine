@@ -9,7 +9,8 @@ Connect a review loop and a fix loop using declared project labels, and let usin
 
 - Project maintainer or instance admin access
 - A project with `reviewer` and `developer` agents, repository CI, and the declared labels `ready-for-review`, `agent-review-findings`, and `ready-to-merge`
-- GitHub App permission **Actions: read-only** for failed job logs and private workflow runs (**Actions: read and write** is not required because usine never reruns workflows); **Commit statuses: read-only** is optional for distinguishing partial CI from failed checks
+- GitHub App permission **Actions: read-only** for failed job logs and private workflow runs (usine never reruns workflows).
+- For CI refunds on private repositories, grant the GitHub App **Commit statuses: read-only**. Setup requests this optional permission. For an existing App, enable it in the App settings and approve the change on the installation. The next shared token includes the grant. If GitHub refuses to return commit statuses, usine still starts a fix for failed check runs but charges the cycle even when those runs also fail on the base branch.
 
 ## Procedure
 

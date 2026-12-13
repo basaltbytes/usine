@@ -406,6 +406,7 @@ const transcriptPayload = (
     Interrupt: (value) => value,
     OperatorMessage: (value) => value,
     Release: (value) => value,
+    ReturnAnswer: (value) => value,
     Cancel: (value) => value,
     InterventionApplied: (value) => value,
     InterventionRejected: (value) => value,

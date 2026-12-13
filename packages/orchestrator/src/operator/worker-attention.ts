@@ -5,7 +5,7 @@ import type { AttentionAcknowledgements } from "@usine/engine/attention";
 import type { RunReader } from "@usine/engine/run-reader";
 import { TranscriptWorkerQuery } from "@usine/engine/transcript";
 import { DateTime, Effect, Option } from "effect";
-import { partitionNeeds, projectAttention } from "./attention.ts";
+import { appendProjectNeeds } from "./attention.ts";
 import {
   type NeedFact,
   UnresponsiveWorkerFact,
@@ -14,7 +14,7 @@ import {
   WorkerPreflightFact,
   WorkerQuotaFact,
 } from "./needs/fact.ts";
-import { ReadyOverview } from "@usine/api/overview";
+import type { ReadyOverview } from "@usine/api/overview";
 import type { WorkerStatus } from "../worker-status.ts";
 import type { AttemptSummaryView } from "@usine/api/run";
 import type { RunSummaryView } from "@usine/api/run";
@@ -115,27 +115,13 @@ export const workerAttentionFor = (
           }),
         );
     }
-    if (needs.length === 0) return overview;
-    const storedAcknowledgements = yield* acknowledgements.list;
-    const { needsYou, dismissedNeeds } = partitionNeeds(
-      needs,
-      storedAcknowledgements,
-      overview.projects,
-    );
-    const visible = [...overview.needsYou, ...needsYou];
     yield* Effect.logDebug("Refreshed worker attention", {
       workers: [...unresponsive.keys()],
       attempts: silent.flat().length,
-      dismissed: dismissedNeeds.length,
       quotaRefusals: needs.filter((need) => need._tag === "WorkerQuotaNeed").length,
       preflightFailures: needs.filter((need) => need._tag === "WorkerPreflightNeed").length,
       gatewayUpgrades: needs.filter((need) => need._tag === "WorkerGatewayNeed").length,
       paused: needs.filter((need) => need._tag === "WorkerPausedNeed").length,
     });
-    return ReadyOverview.make({
-      ...overview,
-      projects: projectAttention(overview.projects, visible),
-      needsYou: visible,
-      dismissedNeeds: [...overview.dismissedNeeds, ...dismissedNeeds],
-    });
+    return yield* appendProjectNeeds(overview, needs, acknowledgements);
   });

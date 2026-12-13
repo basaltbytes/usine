@@ -214,8 +214,20 @@ export class Release extends Schema.TaggedClass<
   Brand.Brand<"@usine/core/attempt/channel/Release">
 >("AttemptChannel/Release")("Release", {}) {}
 
+/** Ends the wait for background work as if the configured limit passed. */
+export class ReturnAnswer extends Schema.TaggedClass<
+  ReturnAnswer,
+  Brand.Brand<"@usine/core/attempt/channel/ReturnAnswer">
+>("AttemptChannel/ReturnAnswer")("ReturnAnswer", {}) {}
+
 /** The non-terminal operator actions; `Cancel` is separate. */
-export const OperatorAction = Schema.Union([Steer, Interrupt, OperatorMessage, Release]);
+export const OperatorAction = Schema.Union([
+  Steer,
+  Interrupt,
+  OperatorMessage,
+  Release,
+  ReturnAnswer,
+]);
 export type OperatorAction = typeof OperatorAction.Type;
 /** An operator action for a session or a request to cancel the entire attempt. */
 export const InboundPayload = Schema.Union([OperatorAction, Cancel]);

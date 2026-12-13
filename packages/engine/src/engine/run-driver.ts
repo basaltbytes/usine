@@ -522,7 +522,7 @@ export class RunDriver extends Context.Service<
           submission,
           (recorded, suppression) =>
             store
-              .finishAttempt(attempt, recorded, suppression, greenLabels)
+              .finishAttempt(attempt, recorded, suppression, { greenLabels, picked })
               .pipe(retryingStore(attempt.runId, "finish the attempt")),
         );
       });

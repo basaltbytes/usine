@@ -37,6 +37,8 @@ Operations without arguments are Effect values: `yield* reader.revision`, `yield
 - `attemptsByWorker`: per worker, the attempts that startup still visits, and how many are open.
 - `revision`: lets callers reuse an unchanged projection.
 
+`TranscriptBackgroundQuery` reads the latest wait state and work snapshot for each session, even when newer transcript entries fill a page.
+
 Transcript usage reads the stored highest token report for each attempt session. Appending a new outbound token report updates that projection in the transcript transaction only if its token total increases. Duplicate envelopes preserve the first stored report. Pool-limit reads use the latest report per billing pool by global append order. Worker and session-state reads search indexed envelope tags. [Transcript read measurements](../../docs/performance/transcript-reads/report.md) cover migration cost, replay parity, and plans with and without SQLite statistics.
 
 The local adapter applies runtime migrations before exposing the store. Run-state and history indexes support the current readers, and attempt ordering uses a run-and-number index. [Runtime store measurements](../../docs/performance/runtime-store/report.md) include the captured SQL, query plans, and migration timing.
@@ -131,6 +133,8 @@ The sink also reads back the attempt's current-protocol envelopes in append orde
 The [lifecycle decisions](src/engine/lifecycle.ts) decide attempt completion, interrupted-attempt recovery, cancellation, operator retry, and whether a new event can replace a run. `RunStore` applies each decision and its step result in one transaction. Completion and restart recovery share the three-attempt cap, and a late executor result can't settle a replacement attempt. Approval, retry, cancel, supersede, and revoke commit through the store, then start or stop the fiber.
 
 ## Cycle budgets
+
+A successful outcome with `charge: false` refunds the reservation in the success transaction, including when the operator picks the outcome. A CI fix carries its `ciRefund` through the event queue and records it when it reserves a cycle. Both paths share a limit of three refunds per item, loop, and budget generation. The engine counts reservations with a stored `refund_json` and charges later runs until a reset. Older reservations stay charged. Only charged admissions and completions count toward the limit.
 
 `CycleBudgets` (`/cycle-budget`) stores item-level exhaustion asks and idempotent reset events. `Submission.cycleLimit` defaults to three; schedule adapters pass `None`. Admission reserves the allowance in a transaction, or returns `CycleBlocked` if the item needs a reset. Retries don't count again, and canceled runs without attempts give their reservation back. On upgrade, existing history and queued events get the default budget.
 

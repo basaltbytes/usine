@@ -16,6 +16,22 @@ const failedCheckRun = {
 };
 const failedCheck = { total_count: 1, check_runs: [failedCheckRun] };
 
+it.effect("only a failure conclusion counts on the base, even for long external job names", () => {
+  const name = "matrix job ".repeat(10) + "web";
+  const runs = [
+    { ...failedCheckRun, name },
+    ...[null, "success", "cancelled", "timed_out"].map((conclusion) => ({
+      ...failedCheckRun,
+      name: String(conclusion),
+      conclusion,
+    })),
+  ];
+  return Effect.gen(function* () {
+    const failed = yield* (yield* GitHubChecks).failedCheckNames(repository, head);
+    assert.deepStrictEqual([...failed], [name]);
+  }).pipe(Effect.provide(withClient(() => json({ total_count: runs.length, check_runs: runs }))));
+});
+
 const recordedJob = readFileSync(
   new URL("../fixtures/ci-failure/job.json", import.meta.url),
   "utf8",
@@ -47,7 +63,7 @@ for (const stepName of ["Run pnpm test", "Tests"]) {
   it.effect(`keeps the recorded assertion with step name ${stepName} without cleanup`, () =>
     Effect.gen(function* () {
       const evidence = yield* (yield* GitHubChecks).failures(repository, head);
-      assert.deepStrictEqual(evidence.jobs, ["ci"]);
+      assert.deepStrictEqual<ReadonlyArray<string>>(evidence.jobs, ["ci"]);
       assert.include(evidence.excerpt, `ci\n${stepName}\n`);
       assert.include(evidence.excerpt, "expected -4391 to be greater than or equal to 0");
       assert.include(evidence.excerpt, "conversation.browser.test.tsx:866:24");
@@ -86,7 +102,7 @@ for (const unavailable of ["not ready", "missing step", "corrupt archive"]) {
     () =>
       Effect.gen(function* () {
         const evidence = yield* (yield* GitHubChecks).failures(repository, head);
-        assert.deepStrictEqual(evidence.jobs, ["test (server)"]);
+        assert.deepStrictEqual<ReadonlyArray<string>>(evidence.jobs, ["test (server)"]);
         assert.include(evidence.excerpt, "Tests\n");
         assert.include(evidence.excerpt, "expected 2 to equal 1");
         assert.notInclude(evidence.excerpt, "successful setup");
@@ -154,7 +170,7 @@ for (const unavailable of ["not ready", "missing step", "corrupt archive"]) {
 it.effect("keeps failure-marker context and tails from each failed step within the limit", () =>
   Effect.gen(function* () {
     const evidence = yield* (yield* GitHubChecks).failures(repository, head);
-    assert.deepStrictEqual(evidence.jobs, ["ci-0", "ci-1", "ci-2", "ci-3"]);
+    assert.deepStrictEqual<ReadonlyArray<string>>(evidence.jobs, ["ci-0", "ci-1", "ci-2", "ci-3"]);
     for (const text of [
       "Typecheck",
       "error TS2322",
@@ -458,7 +474,7 @@ it.effect("matches numbered step files in sanitized job folders and excludes oth
 it.effect("reports legacy status contexts when no check run failed", () =>
   Effect.gen(function* () {
     const evidence = yield* (yield* GitHubChecks).failures(repository, head);
-    assert.deepStrictEqual(evidence.jobs, ["external-ci"]);
+    assert.deepStrictEqual<ReadonlyArray<string>>(evidence.jobs, ["external-ci"]);
     assert.include(evidence.excerpt, "Build failed");
   }).pipe(
     Effect.provide(
@@ -466,6 +482,7 @@ it.effect("reports legacy status contexts when no check run failed", () =>
         url.includes("check-runs")
           ? json({ total_count: 0, check_runs: [] })
           : json({
+              total_count: 1,
               statuses: [{ context: "external-ci", state: "failure", description: "Build failed" }],
             }),
       ),
@@ -512,7 +529,9 @@ for (const [endpoint, status] of [
       yield* TestClock.adjust("10 seconds");
       const evidence = yield* Fiber.join(pending);
       assert.strictEqual(attempts, 2);
-      assert.deepStrictEqual(evidence.jobs, [endpoint === "status" ? "external-ci" : "ci"]);
+      assert.deepStrictEqual<ReadonlyArray<string>>(evidence.jobs, [
+        endpoint === "status" ? "external-ci" : "ci",
+      ]);
       assert.include(
         evidence.excerpt,
         endpoint === "status" ? "Build failed" : "expected -4391 to be greater than or equal to 0",
@@ -525,6 +544,7 @@ for (const [endpoint, status] of [
             return json(endpoint === "status" ? { total_count: 0, check_runs: [] } : failedCheck);
           if (url.includes("/status"))
             return json({
+              total_count: 1,
               statuses: [{ context: "external-ci", state: "failure", description: "Build failed" }],
             });
           if (url.includes("/actions/jobs/")) return new Response(recordedJob);
@@ -615,8 +635,12 @@ it.effect("reports the Actions run and job behind each failed check run", () =>
 it.effect("reads failed commit statuses beside failed check runs", () =>
   Effect.gen(function* () {
     const evidence = yield* (yield* GitHubChecks).failedStatuses(repository, head);
-    assert.deepStrictEqual(evidence.jobs, ["external-ci", "deploy-preview"]);
+    assert.deepStrictEqual<ReadonlyArray<string>>(evidence.jobs, ["external-ci", "deploy-preview"]);
     assert.isTrue(evidence.checks.every(({ actionsJob }) => Option.isNone(actionsJob)));
+    assert.deepStrictEqual(
+      evidence.checks.map(({ commitStatus }) => commitStatus),
+      [Option.some("failure"), Option.some("error")],
+    );
     assert.include(evidence.excerpt, "Build failed");
     assert.include(evidence.excerpt, "Preview errored");
   }).pipe(
@@ -624,14 +648,21 @@ it.effect("reads failed commit statuses beside failed check runs", () =>
       withClient((url) =>
         url.includes("check-runs")
           ? json(failedCheck)
-          : json({
-              statuses: [
-                { context: "external-ci", state: "failure", description: "Build failed" },
-                { context: "deploy-preview", state: "error", description: "Preview errored" },
-                { context: "docs", state: "success", description: null },
-                { context: "lint", state: "pending", description: null },
-              ],
-            }),
+          : url.endsWith("page=2")
+            ? json({
+                total_count: 101,
+                statuses: [
+                  { context: "deploy-preview", state: "error", description: "Preview errored" },
+                ],
+              })
+            : json({
+                total_count: 101,
+                statuses: [
+                  { context: "external-ci", state: "failure", description: "Build failed" },
+                  { context: "docs", state: "success", description: null },
+                  { context: "lint", state: "pending", description: null },
+                ],
+              }),
       ),
     ),
   ),

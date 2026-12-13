@@ -1,3 +1,4 @@
+import { backgroundWaitAttentionFor } from "../needs/background.ts";
 import { effectFailureNeed, inlineFailures } from "./effects.ts";
 import { EffectApplications } from "@usine/engine/effects";
 import { jsonKey } from "@usine/core/json-key";
@@ -223,6 +224,7 @@ const makeOverviewReader = Effect.gen(function* () {
     acknowledgements,
   );
   const workerStatus = yield* WorkerStatus;
+  const backgroundWaitAttention = yield* backgroundWaitAttentionFor(reader, acknowledgements);
   const workerAttention = workerAttentionFor(reader, acknowledgements, workerStatus);
   const pools = yield* BillingPools;
   const poolAttention = poolAttentionFor(reader, acknowledgements, pools);
@@ -778,6 +780,7 @@ const makeOverviewReader = Effect.gen(function* () {
     ).pipe(
       Effect.flatMap(({ overview, running, reports }) =>
         workerAttention(overview, running, instance.config.workers).pipe(
+          Effect.flatMap((view) => backgroundWaitAttention(view, running)),
           Effect.flatMap(poolAttention),
           Effect.flatMap(upgradeAttention),
           Effect.flatMap(capacityAttention),

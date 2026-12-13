@@ -486,6 +486,10 @@ Each button reads the `can` entry of the action it calls, on the object it draws
 
 Members without role bindings can still open Tokens and sign out. Other pages explain that an instance admin must grant access.
 
+## Waiting answers and cycle refunds
+
+After a session waits 15 minutes for background work, Needs attention lists the work and offers **Return the answer now** to project operators. Cycle budget details and the desk distinguish refunded runs from charged runs.
+
 ## CI waits
 
 The run header, drawer, and board card show **Waiting for CI** as a link to the pushed PR's checks. CI waits remain in flight in task lists and do not appear as attempts waiting for a worker. The ended session retains its transcript while the orchestrator observes checks.

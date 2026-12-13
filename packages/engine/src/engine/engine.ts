@@ -322,7 +322,7 @@ const makeRunEngine = Effect.gen(function* () {
           }),
         ),
       );
-    yield* store.pickOutcome(runId, attemptId, outcome, operator);
+    yield* store.pickOutcome(runId, attemptId, outcome, operator, declared.value);
     yield* driver.continueWithNewest(runId);
   }, Effect.uninterruptible);
 

@@ -28,7 +28,12 @@ export const stallSentence = (
       isQuestion(run) ? "Question from the agent" : "Blocked by the agent",
     ConfigurationHeld: ({ run }) =>
       `Held: ${harnessLabel(run.agentBrain.harness)} refused agent ${run.agent} ${agoLabel(runActivityAt(run), now)}. Edit agent ${run.agent}, or update ${harnessLabel(run.agentBrain.harness)} on the worker and retry`,
-    CycleBudgetUsedUp: ({ ask }) => `Cycle budget used, ${ask.limit} rounds`,
+    CycleBudgetUsedUp: ({ ask }) => {
+      const refunded = ask.counts.reduce((sum, count) => sum + count.refunded, 0);
+      return refunded === 0
+        ? `Cycle budget used, ${ask.limit} rounds`
+        : `Cycle budget used, ${ask.counts.reduce((sum, count) => sum + count.admitted, 0)} charged, ${refunded} refunded`;
+    },
     RunFailed: ({ run }) => {
       const outcome = run.attempts.at(-1)?.outcome;
       const why = outcome?._tag === "Failed" ? `: ${failureReason(outcome.failure)}` : "";

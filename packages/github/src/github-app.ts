@@ -31,6 +31,7 @@ import {
   type ProjectAccess,
   type TokenPermissions,
   deriveProjectAccess,
+  installationGrants,
   missingPermissions,
   tokenPermissions,
 } from "./access.ts";
@@ -289,18 +290,23 @@ export class GitHubApp extends Context.Service<
             message: `The GitHub App installation is missing permissions: ${missing.join(", ")}. Grant them in the GitHub App settings, then approve the change on the installation.`,
           });
         }
-        const workflows = found.permissions.workflows === "write" ? "granted" : "withheld";
-        const checks = found.permissions.checks === "write" ? "granted" : "withheld";
-        yield* Effect.annotateCurrentSpan({ installationId: found.id, workflows, checks });
-        if (workflows === "withheld") {
+        const grants = installationGrants(found.permissions);
+        yield* Effect.annotateCurrentSpan({ installationId: found.id, ...grants });
+        if (grants.workflows === "withheld") {
           yield* Effect.logInfo(
             "The GitHub App installation withholds workflows: write; tokens omit it, so GitHub refuses pushes that add, change, or delete workflow files",
             { installationId: found.id },
           );
         }
-        if (checks === "withheld") {
+        if (grants.checks === "withheld") {
           yield* Effect.logInfo(
             "The GitHub App installation withholds checks: write; usine posts no check run for the loops that name one",
+            { installationId: found.id },
+          );
+        }
+        if (grants.statuses === "withheld") {
+          yield* Effect.logInfo(
+            "The GitHub App installation withholds commit status access. CI fixes on private repositories stay charged when GitHub refuses the status read.",
             { installationId: found.id },
           );
         }
@@ -308,15 +314,13 @@ export class GitHubApp extends Context.Service<
           id: found.id,
           accountLogin: found.account.login,
           appSlug: found.appSlug,
-          workflows,
-          checks,
+          ...grants,
         });
       });
 
       /**
-       * Mints a token of `scope`. Runs `grants` for the installation's optional grants only if the
-       * scope's permissions include `workflows` or `checks: write`; its failure fails the mint
-       * before any request.
+       * Mints a token of `scope`. If discovery of optional grants fails, the mint fails
+       * before sending a token request.
        */
       const mintToken = Effect.fn("GitHubApp.mintToken")(function* (
         installationId: InstallationId,
@@ -332,6 +336,7 @@ export class GitHubApp extends Context.Service<
           permissions: scope._tag === "SingleRepository" ? scope.permissions : "installation",
           workflows: permissions.workflows !== undefined,
           checks: permissions.checks ?? "none",
+          statuses: permissions.statuses ?? "none",
         });
         const jwt = yield* sign();
         const response = yield* fetchJson(

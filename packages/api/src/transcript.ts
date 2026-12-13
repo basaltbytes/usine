@@ -23,6 +23,7 @@ export const TranscriptPayload = Schema.Union([
   AttemptChannel.Interrupt,
   AttemptChannel.OperatorMessage,
   AttemptChannel.Release,
+  AttemptChannel.ReturnAnswer,
   AttemptChannel.Cancel,
   AttemptChannel.InterventionApplied,
   AttemptChannel.InterventionRejected,

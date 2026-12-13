@@ -204,7 +204,7 @@ export class SessionFinished extends Schema.TaggedClass<
   session: AgentSession,
   /**
    * Whether the session returned its answer because its wait for background work passed the
-   * configured limit while the work still ran. Cleanup then salvages the Attempt's checkout even
+   * configured limit or an operator ended the wait while the work still ran. Cleanup then salvages the Attempt's checkout even
    * after a success. An answer whose work ended without starting a turn returns without it.
    */
   backgroundWaitLimitPassed: Schema.Boolean.pipe(
@@ -240,6 +240,23 @@ export class SessionResumed extends Schema.TaggedClass<
   Brand.Brand<"@usine/core/agent/session/SessionResumed">
 >("Agent/SessionResumed")("SessionResumed", {
   /** The session that began another user turn in the same conversation. */
+  session: AgentSession,
+}) {}
+
+/** The session has an answer and waits for its background work before returning it. */
+export class AnswerWaiting extends Schema.TaggedClass<
+  AnswerWaiting,
+  Brand.Brand<"@usine/core/agent/session/AnswerWaiting">
+>("Agent/AnswerWaiting")("AnswerWaiting", {
+  session: AgentSession,
+  since: Schema.DateTimeUtcFromString,
+}) {}
+
+/** A turn, restart, or supervision ended the wait without returning the answer. */
+export class AnswerWaitEnded extends Schema.TaggedClass<
+  AnswerWaitEnded,
+  Brand.Brand<"@usine/core/agent/session/AnswerWaitEnded">
+>("Agent/AnswerWaitEnded")("AnswerWaitEnded", {
   session: AgentSession,
 }) {}
 
@@ -507,6 +524,8 @@ export const AgentSessionEvent = Schema.Union([
   SessionFinished,
   SessionIdle,
   SessionResumed,
+  AnswerWaiting,
+  AnswerWaitEnded,
   BackgroundWorkUpdated,
   OperatorMessageRead,
   SessionTokensUpdated,

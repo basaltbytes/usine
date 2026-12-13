@@ -80,6 +80,14 @@ export class TranscriptSessionsQuery extends Schema.TaggedClass<
   attemptId: AttemptId,
 }) {}
 
+/** The latest wait state and background work snapshot per session, in append order. */
+export class TranscriptBackgroundQuery extends Schema.TaggedClass<
+  TranscriptBackgroundQuery,
+  Brand.Brand<"@usine/engine/transcript/TranscriptBackgroundQuery">
+>("@usine/engine/TranscriptBackgroundQuery")("TranscriptBackgroundQuery", {
+  attemptId: AttemptId,
+}) {}
+
 /** The latest worker notice, including recovery, regardless of later session activity. */
 export class TranscriptWorkerQuery extends Schema.TaggedClass<
   TranscriptWorkerQuery,
@@ -132,6 +140,7 @@ export const TranscriptQuery = Schema.Union([
   TranscriptAllQuery,
   TranscriptSessionsQuery,
   TranscriptWorkerQuery,
+  TranscriptBackgroundQuery,
   TranscriptUsageQuery,
   TranscriptTailQuery,
   TranscriptPageQuery,

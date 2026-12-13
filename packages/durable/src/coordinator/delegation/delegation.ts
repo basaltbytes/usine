@@ -132,7 +132,11 @@ const impliedSupervision = (previous: Supervision, action: AttemptChannel.Operat
     held:
       action._tag === "OperatorMessage" ? true : action._tag === "Release" ? false : previous.held,
     paused:
-      action._tag === "Interrupt" ? true : action._tag === "Release" ? previous.paused : false,
+      action._tag === "Interrupt"
+        ? true
+        : action._tag === "Release" || action._tag === "ReturnAnswer"
+          ? previous.paused
+          : false,
   });
 
 const sameSupervision = (left: Supervision, right: Supervision) =>

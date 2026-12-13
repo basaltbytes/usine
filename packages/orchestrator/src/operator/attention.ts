@@ -82,6 +82,7 @@ export const needRepositories = (need: NeedFact) =>
     GitHubAccessNeed: ({ problem }) => problemRepositories(problem),
     GitHubAccessCheckFailedNeed: () => [],
     GitHubTokenNeed: () => [],
+    BackgroundWaitNeed: ({ repository }) => [repository],
     ApprovalNeed: ({ repository }) => [repository],
     EffectExpansionFailureNeed: ({ repository }) => [repository],
     EffectFailureNeed: ({ repository }) => [repository],
@@ -220,6 +221,29 @@ export const partitionNeeds = (
   }
   return { needsYou, dismissedNeeds };
 };
+
+/** Refreshes project and card attention when new needs arrive after the cached overview. */
+export const appendProjectNeeds = Effect.fn("Operator.appendProjectNeeds")(function* (
+  overview: ReadyOverview,
+  needs: ReadonlyArray<NeedFact>,
+  acknowledgements: Pick<AttentionAcknowledgements["Service"], "list">,
+) {
+  if (needs.length === 0) return overview;
+  const storedAcknowledgements = yield* acknowledgements.list;
+  const { needsYou, dismissedNeeds } = partitionNeeds(
+    needs,
+    storedAcknowledgements,
+    overview.projects,
+  );
+  yield* Effect.annotateCurrentSpan({ visible: needsYou.length, dismissed: dismissedNeeds.length });
+  const visible = [...overview.needsYou, ...needsYou];
+  return ReadyOverview.make({
+    ...overview,
+    projects: projectAttention(overview.projects, visible),
+    needsYou: visible,
+    dismissedNeeds: [...overview.dismissedNeeds, ...dismissedNeeds],
+  });
+});
 
 /**
  * Returns a need for each window of `snapshots` at 80 percent or more that resets after `now`,

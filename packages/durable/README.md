@@ -108,6 +108,8 @@ Every other event, and an agent without a `decision` brain, takes its rule witho
 
 ### Coordinator operator input
 
+`ReturnAnswer` targets the session that reported a waiting answer. The coordinator forwards the action without changing the session’s hold or pause.
+
 `Interventions` in `src/coordinator/interventions.ts` handles the transcript side of one attempt's operator input: `intervene` records the input's sequence in the journal, appends the input to the transcript through the outbox, and records its first receipt. `Delegations.intervene` applies the input and orders these writes with the child's receipts and the coordinator's transitions:
 
 - Input for a child goes to that child. Input addressed to the parent (`ParentTarget`, which means the attempt's coordinator) goes to the live child, and its receipts set `InterventionState.forwardedTo` to the child. This covers steers, operator messages, interrupts, and releases, and the runaway guard's warning, which is a parent steer.
