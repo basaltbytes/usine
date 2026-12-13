@@ -15,17 +15,24 @@ import {
   Logger,
   Option,
   Stream,
+  SubscriptionRef,
 } from "effect";
 import { TestClock } from "effect/testing";
-import { containerSandboxLayer } from "../../src/supervisor/container.ts";
+import {
+  containerSandboxLayer,
+  type ContainerSandboxOptions,
+} from "../../src/supervisor/container.ts";
 import { podman, type RuntimeState, gatewayRoute } from "./runtime-fixture.ts";
 
 const image = ContainerImage.make("docker.io/library/node:22-slim");
 const pullCommand = ["podman", "pull", image];
-const sandboxAt = (root: string, imagePullTimeout?: Duration.Duration) =>
+const sandboxAt = (
+  root: string,
+  options: Pick<ContainerSandboxOptions, "imagePullTimeout" | "configured"> = {},
+) =>
   containerSandboxLayer({
     root,
-    imagePullTimeout,
+    ...options,
     image,
     runtime: Option.none(),
     route: gatewayRoute({
@@ -100,6 +107,44 @@ describe("supervisor image preparation", () => {
         ]),
       );
     }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
+  );
+
+  it.effect(
+    "cancels a stalled pull when the supervisor is removed and resumes on reconfiguration",
+    () => {
+      const calls: Array<ReadonlyArray<string>> = [];
+      const releases: Array<ReadonlyArray<string>> = [];
+      const runtime: RuntimeState = { starts: true, pull: "hang" };
+      return Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const root = yield* fs.makeTempDirectoryScoped();
+        const configured = yield* SubscriptionRef.make(true);
+        const sandbox = yield* sandboxAt(root, { configured: SubscriptionRef.changes(configured) });
+        const waitForPull = (commands: ReadonlyArray<ReadonlyArray<string>>) =>
+          TestClock.withLive(
+            Effect.sleep("10 millis").pipe(
+              Effect.repeat({ until: () => commands.some(([, command]) => command === "pull") }),
+              Effect.timeout("25 seconds"),
+            ),
+          );
+        yield* waitForPull(calls);
+        assert.notDeepInclude(releases, pullCommand);
+        yield* SubscriptionRef.set(configured, false);
+        yield* waitForPull(releases);
+        assert.deepInclude(releases, pullCommand);
+        runtime.pull = { stdout: "", exitCode: 0 };
+        yield* SubscriptionRef.set(configured, true);
+        const checked = yield* sandbox.checked;
+        assert.deepStrictEqual(checked, Option.none());
+        assert.lengthOf(
+          calls.filter(([, command]) => command === "pull"),
+          2,
+        );
+      }).pipe(
+        Effect.scoped,
+        Effect.provide([NodeFileSystem.layer, podman(calls, [], runtime, true, releases)]),
+      );
+    },
   );
 
   it.effect("releases an active pull when the sandbox shuts down", () =>
@@ -210,7 +255,7 @@ describe("supervisor image preparation", () => {
       const releases: Array<ReadonlyArray<string>> = [];
       const runtime: RuntimeState = { starts: true, pull: "hang" };
       yield* Effect.gen(function* () {
-        const sandbox = yield* sandboxAt(root, Duration.minutes(5));
+        const sandbox = yield* sandboxAt(root, { imagePullTimeout: Duration.minutes(5) });
         const preparing = yield* sandbox.unavailable;
         assert(Option.isSome(preparing));
         assert.include(preparing.value.message, "preparing the supervisor image");
