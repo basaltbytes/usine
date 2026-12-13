@@ -1005,6 +1005,7 @@ describe("Operator", () => {
                   accountLogin: "acme",
                   appSlug: AppSlug.make("usine-test"),
                   workflows: "granted",
+                  statuses: "granted",
                   checks,
                 }),
               ),

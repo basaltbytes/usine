@@ -131,7 +131,9 @@ Approval required: with a personal identity, label actors and authors can't tell
 
 Each loop can refund up to three runs per item between budget resets. Outcomes with `charge: false` and CI fixes share these three refunds. After the third refund, every subsequent run counts toward `max_cycles` until the next reset.
 
-A CI fix qualifies for a refund when every failed check run and commit status on the pull request also reports `failure` on the base branch’s head commit. The fix task lists the matching checks and that commit. A missing, passing, or unfinished check on the base leaves the fix charged. If GitHub refuses access to commit statuses, the fix stays charged. **Needs attention** and the desk show refunded runs separately from charged runs.
+A CI fix qualifies for a refund when every failed check run and commit status on the pull request also reports `failure` on the base branch’s head commit. The fix task lists the matching checks and that commit. A missing, passing, or unfinished check on the base leaves the fix charged. **Needs attention** and the desk show refunded runs separately from charged runs.
+
+On private repositories, the GitHub App needs **Commit statuses: read-only** to compare failures. Setup requests this optional permission. Only the shared orchestrator token includes it, and only when the installation grants it. If GitHub refuses access to commit statuses, the fix stays charged.
 
 Each loop tracks its own `max_cycles` count per item (retries reuse the reservation; cancellations before the first attempt return it; schedule loops have no cycle budget). When exhausted, **Cycle budget exhausted** appears in **Needs attention** until an operator selects **Reset cycle budget**.
 

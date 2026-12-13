@@ -30,6 +30,7 @@ const installation = (checks: "granted" | "withheld") =>
     accountLogin: "acme",
     appSlug: AppSlug.make("usine-acme"),
     workflows: "granted",
+    statuses: "granted",
     checks,
   });
 const projectOf = (repository: RepositoryName, id: number) =>

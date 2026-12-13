@@ -458,6 +458,7 @@ it("resumes all setup states, exchanges the redirect once, and saves complete ow
     assert.deepEqual(manifest.default_permissions, {
       ...REQUIRED_REPOSITORY_PERMISSIONS,
       checks: "write",
+      statuses: "read",
       workflows: "write",
     });
     assert.equal(manifest.url, "https://app.example.test");

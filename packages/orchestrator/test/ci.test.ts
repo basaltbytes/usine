@@ -298,6 +298,9 @@ const scenario = Effect.fn("test.ciScenario")(function* (
   // Fails the `failedStatuses` read. GitHub refuses it without the `statuses` permission; the
   // adapter's `unfinishedChecks` then reports the check runs alone, so it reads `unfinishedChecks`.
   const statusReadFailure = yield* Ref.make(Option.none<GitHubApiError | GitHubRateLimitError>());
+  const baseStatusReadFailure = yield* Ref.make(
+    Option.none<GitHubApiError | GitHubRateLimitError>(),
+  );
   // Fails the whole `unfinishedChecks` read.
   const unfinishedReadFailure = yield* Ref.make(
     Option.none<GitHubApiError | GitHubRateLimitError>(),
@@ -372,7 +375,7 @@ const scenario = Effect.fn("test.ciScenario")(function* (
     },
     failedStatuses: (_repository, sha) =>
       readOr(
-        statusReadFailure,
+        sha === base ? baseStatusReadFailure : statusReadFailure,
         sha === base
           ? Ref.get(baseStatuses)
           : Ref.get(failedStatuses).pipe(
@@ -524,6 +527,7 @@ const scenario = Effect.fn("test.ciScenario")(function* (
     duringFailures,
     afterFailures,
     statusReadFailure,
+    baseStatusReadFailure,
     unfinishedReadFailure,
     mergeable,
     tasks,
@@ -2509,6 +2513,14 @@ for (const { scenarioName, headFailures, baseResult, refunded, warning, status }
     warning: "refused commit statuses",
   },
   {
+    scenarioName: "check runs match but GitHub refuses the base statuses for a failed head status",
+    headFailures: ["test (web)"],
+    baseResult: "failure",
+    status: "base-refused",
+    refunded: false,
+    warning: "refused commit statuses",
+  },
+  {
     scenarioName: "GitHub refuses the base checks",
     headFailures: ["test (web)"],
     baseResult: "refused",
@@ -2545,7 +2557,7 @@ for (const { scenarioName, headFailures, baseResult, refunded, warning, status }
             setup.failedChecks,
             headFailures.map((name) => failedCheck(name)),
           );
-          if (status === "head" || status === "both")
+          if (status === "head" || status === "both" || status === "base-refused")
             yield* Ref.set(setup.failedStatuses, ["external-ci"]);
           if (status === "both")
             yield* Ref.set(setup.baseStatuses, [failedStatus("external-ci", "failure")]);
@@ -2553,9 +2565,9 @@ for (const { scenarioName, headFailures, baseResult, refunded, warning, status }
             yield* Ref.set(setup.failedStatuses, ["test (web)"]);
             yield* Ref.set(setup.baseStatuses, [failedStatus("test (web)", "error")]);
           }
-          if (status === "refused")
+          if (status === "refused" || status === "base-refused")
             yield* Ref.set(
-              setup.statusReadFailure,
+              status === "refused" ? setup.statusReadFailure : setup.baseStatusReadFailure,
               Option.some(
                 GitHubApiError.make({
                   operation: "read-ci-checks",
