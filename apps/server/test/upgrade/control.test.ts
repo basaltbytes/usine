@@ -6,7 +6,7 @@ import {
   UpgradeRecord,
 } from "@usine/core/upgrade";
 import { UpgradeRequest } from "@usine/api/upgrade";
-import { Deferred, Effect, Logger, Option, Queue, Ref, Result, Schema } from "effect";
+import { Deferred, Effect, Fiber, Logger, Option, Queue, Ref, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { expect, it } from "@effect/vitest";
 import { makeUpgrades, UpgradeError, type UpgradePlatform } from "../../src/upgrade/control.ts";
@@ -55,6 +55,61 @@ it.live("rejects unavailable upgrades with the reason", () =>
       expect(drainedState).toBe(false);
     }),
   ),
+);
+
+it.effect("refreshes the offer on demand without starting an automatic upgrade", () =>
+  Effect.gen(function* () {
+    const bus = yield* ChangeBus;
+    const f = yield* fixture;
+    const upgrades = yield* makeUpgrades({
+      running: previous,
+      settings: Effect.succeed({ upgradeChannel: "next", upgradeMode: "automatic" }),
+      platform: Result.succeed(f.platform),
+      drain: () => Deferred.await(f.drained),
+      resume: Effect.void,
+    });
+    expect((yield* upgrades.status).available).toBeNull();
+    const refreshed = yield* upgrades.checkNow;
+    expect(refreshed.available).toBe(target);
+    expect(refreshed.phase).toBe("idle");
+    const cached = yield* upgrades.status;
+    expect(cached).toEqual(refreshed);
+    expect((yield* bus.open).history).toHaveLength(1);
+
+    yield* upgrades.check();
+    expect((yield* upgrades.status).phase).toBe("waiting");
+  }).pipe(Effect.provide(changeBusLayer)),
+);
+
+it.effect("a slow poll cannot replace the release found by a later manual check", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    const release = yield* Ref.make(previous);
+    const finish = yield* Deferred.make<void>();
+    const upgrades = yield* makeUpgrades({
+      running: previous,
+      settings: Effect.succeed({ upgradeChannel: "next", upgradeMode: "propose" }),
+      platform: Result.succeed({
+        ...f.platform,
+        lookup: () =>
+          Effect.gen(function* () {
+            const version = yield* Ref.get(release);
+            if (version === previous) yield* Deferred.await(finish);
+            return version;
+          }),
+      }),
+      drain: () => Effect.void,
+      resume: Effect.void,
+    });
+    const poll = yield* upgrades.check().pipe(Effect.forkChild({ startImmediately: true }));
+    yield* Ref.set(release, target);
+    const manual = yield* upgrades.checkNow.pipe(Effect.forkChild({ startImmediately: true }));
+    yield* Deferred.succeed(finish, undefined);
+    yield* Fiber.join(poll);
+    const refreshed = yield* Fiber.join(manual);
+    expect(refreshed.available).toBe(target);
+    expect((yield* upgrades.status).available).toBe(target);
+  }),
 );
 
 it.live("checks the selected channel and waits for all admitted attempts before installing", () =>
@@ -138,6 +193,7 @@ it.live("does not check when off, downgrade automatically, or retry a health-che
         resume: Effect.void,
       });
       yield* upgrades.check();
+      expect((yield* upgrades.checkNow).available).toBeNull();
       const requestsState = yield* Ref.get(f.requests);
       expect(requestsState).toEqual([]);
       yield* Ref.set(
@@ -457,6 +513,8 @@ it.live("keeps the verified release and install outcome while a newer release is
       yield* Deferred.succeed(finishCheck, undefined);
       const loggedMessagesResult = yield* Deferred.await(logged);
       expect(loggedMessagesResult).toEqual(["Server upgrade check failed", { previous, reason }]);
+      const refused = yield* upgrades.checkNow.pipe(Effect.flip);
+      expect(refused.message).toBe(reason);
       const status = yield* upgrades.status;
       expect(status.available).toBe(target);
       expect(status.message).toBeNull();
