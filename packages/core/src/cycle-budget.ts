@@ -10,13 +10,13 @@ import { type Brand, Effect, Schema } from "effect";
 export class OutcomeRefund extends Schema.TaggedClass<
   OutcomeRefund,
   Brand.Brand<"@usine/core/cycle-budget/OutcomeRefund">
->("CycleBudget/OutcomeRefund")("OutcomeRefund", { outcome: OutcomeName }) {}
+>()("OutcomeRefund", { outcome: OutcomeName }) {}
 
 /** Every check that triggered the fix also failed on the base head. */
 export class BaseBranchFailsRefund extends Schema.TaggedClass<
   BaseBranchFailsRefund,
   Brand.Brand<"@usine/core/cycle-budget/BaseBranchFailsRefund">
->("CycleBudget/BaseBranchFailsRefund")("BaseBranchFailsRefund", {
+>()("BaseBranchFailsRefund", {
   base: CommitSha,
   checks: Schema.NonEmptyArray(ObservedCheckName),
 }) {}

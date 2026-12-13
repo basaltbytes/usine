@@ -1,6 +1,7 @@
 import { Schema } from "effect";
 
 /** An external check or commit status can have a longer name than a check usine posts. */
+// Stryker disable next-line StringLiteral: The brand distinguishes types at compile time. NonEmptyString validates the stored name.
 export const ObservedCheckName = Schema.NonEmptyString.pipe(Schema.brand("ObservedCheckName"));
 export type ObservedCheckName = typeof ObservedCheckName.Type;
 

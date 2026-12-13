@@ -1,6 +1,11 @@
 import { describe, expect, it } from "@effect/vitest";
 import { DateTime, Effect, Option, Schema } from "effect";
-import { AgentSession, RateLimitWindow, usedUpUntil } from "../src/agent/session.ts";
+import {
+  AgentSession,
+  AgentSessionEvent,
+  RateLimitWindow,
+  usedUpUntil,
+} from "../src/agent/session.ts";
 
 const decode = Schema.decodeUnknownEffect(Schema.toCodecJson(AgentSession));
 const brain = { harness: "claude", model: "claude-sonnet-4-6", effort: "high" };
@@ -13,6 +18,21 @@ const window = (usedPercent: number, resetsAt?: string) =>
   });
 
 describe("agent sessions", () => {
+  it.effect("preserves the session and wait start time when replaying answer events", () =>
+    Effect.gen(function* () {
+      const session = { _tag: "ParentSession", id: "parent-1", agent: "developer", brain };
+      const codec = Schema.toCodecJson(AgentSessionEvent);
+      for (const stored of [
+        { _tag: "AnswerWaiting", session, since: "2026-12-10T12:00:00.000Z" },
+        { _tag: "AnswerWaitEnded", session },
+      ]) {
+        const event = yield* Schema.decodeEffect(codec)(stored);
+        const encoded = yield* Schema.encodeEffect(codec)(event);
+        expect(encoded).toEqual(stored);
+      }
+    }),
+  );
+
   it.effect("rejects a role name that is not kebab-case", () =>
     Effect.gen(function* () {
       for (const role of ["Decision", "decision_session", "-decision", ""]) {

@@ -1434,6 +1434,11 @@ workers:
           "boolean",
           ["labels", "outcomes", "passed", "charge"],
         ],
+        [
+          'outcomes:\n  passed:\n    when: Passed.\n    charge: "no"\n',
+          "boolean",
+          ["outcomes", "passed", "charge"],
+        ],
         ["labels:\n  outcomes: {}\n", "at least one outcome", ["labels", "outcomes"]],
       ] as const) {
         const failure = yield* parse(field).pipe(Effect.flip);
