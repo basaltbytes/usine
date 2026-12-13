@@ -14,6 +14,8 @@ import {
   ConversationId,
   ConversationTitle,
   defaultFormat,
+  FollowUpPost,
+  followUpOf,
   MemberPost,
   MessageBody,
   PostedWithSession,
@@ -517,6 +519,50 @@ describe("supervisor permissions", () => {
         assert.lengthOf(ran, 1);
       }).pipe(Effect.provide(open));
     }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "marks outcomes reported after a stop between queuing the follow-up and recording it",
+    () =>
+      Effect.gen(function* () {
+        const { open } = yield* fixture();
+        const request = yield* Effect.gen(function* () {
+          const { conversation, turn } = yield* running("c1", factory);
+          const permissions = yield* Permissions;
+          const waiting = yield* permissions.gate(
+            conversation,
+            turn,
+            retry(factory),
+            Option.none(),
+          );
+          yield* permissions.answer(conversation.id, waiting.id, "deny", as(ada), noWake);
+          const conversations = yield* ConversationStore;
+          const session = HarnessSession.make({
+            id: HarnessSessionId.make("saved-conversation"),
+            cwd: "/conversation",
+          });
+          yield* conversations.transition(turn, succeedTurn(turn, at, session, Option.none()));
+          yield* conversations.followUp(
+            FollowUpPost.make({
+              conversation: conversation.id,
+              reports: turn.id,
+              member: turn.member,
+              credential: turn.credential,
+              reply: turn.reply,
+              body: MessageBody.make("Retry denied."),
+              at,
+            }),
+          );
+          return waiting;
+        }).pipe(Effect.provide(open));
+        yield* Effect.gen(function* () {
+          const permissions = yield* Permissions;
+          const followed = yield* permissions.recover;
+          assert.isEmpty(followed, "the report was already queued");
+          const [entry] = yield* permissions.ofConversation(request.conversation, Option.none());
+          assert.deepStrictEqual(entry?.request.reportedIn, Option.some(followUpOf(request.turn)));
+        }).pipe(Effect.provide(open));
+      }).pipe(Effect.scoped),
   );
 
   it.effect("ends a call that ran at a stop as interrupted and reports it after the restart", () =>

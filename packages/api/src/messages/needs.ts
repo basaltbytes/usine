@@ -117,8 +117,8 @@ export const needData = {
     login: Schema.String,
   }),
   "supervisor.permission_requested": Schema.Struct({
-    summary: Schema.String,
-    target: Schema.String,
+    summary: Schema.NonEmptyString,
+    target: Schema.NonEmptyString,
   }),
   "usine.upgrade_deferring_runs": Schema.Struct({
     target: Schema.String,
