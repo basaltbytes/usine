@@ -154,6 +154,14 @@ Download both with `npm pack @usine/api@<version>`, or read them from `node_modu
 - `GET /api/projects/:owner/:repository/tasks/:item` returns linked items, board lane, `runLanes` (the board lane each run was triggered from, for grouping task **History**), `runsTotal`, and the newest runs as `RunSummaryView`; fetch additional runs via `/tasks/:item/runs?offset=<n>`.
 - Usage and statistics list billing pools in catalog order (`pool` ID and `label`), and **Needs attention** pool warnings include the pool label. Plan-pool costs are estimates.
 
+## Move a board item
+
+Send `POST /api/projects/:owner/:repository/items/:item/lane` with `{ "toLane": "authored:Ready" }`. For `POST /api/projects/:project/items/:item/lane`, include `repository` in the body as `owner/name`.
+
+`toLane` matches a lane ID first, then an exact, unique name such as `Ready`. Only configured lanes with a label source accept moves. Proposed lanes (`proposed:<name>`) are read-only.
+
+A missing or ambiguous destination returns HTTP 404 `usine.lane_not_found`. A read-only lane returns HTTP 409 `usine.lane_read_only`. Both errors list the writable lane IDs or explain how to configure a writable lane.
+
 ## Run items and opened issues
 
 The run detail includes `item` with an opaque key, source, stream, label, and nullable URL. The run's `repository` is its work repository. Change targets of kind `item` include `repository` when the source observed the item in a repository.

@@ -6,6 +6,8 @@ Give coding agents [llms.txt](https://docs.usine.dev/llms.txt) for a page index 
 
 The [loop reference](src/content/docs/reference/configuration/loops.md) describes cycle refunds. The [background work settings](src/content/docs/reference/configuration/settings.md#background-work) explain how to return an answer while work is running.
 
+The [supervisor guide](src/content/docs/guides/ask-the-supervisor.md) covers permission requests for board moves. The [operator API reference](src/content/docs/reference/operator-api.mdx#move-a-board-item) describes lane IDs, names, and move errors.
+
 ## Build and preview
 
 From the repository root, install dependencies with `pnpm install --frozen-lockfile`, then build workspace dependencies:
