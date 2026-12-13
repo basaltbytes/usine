@@ -58,7 +58,7 @@ export const workerAdmissionContext = (
   const credential = session.gatewayCredential;
   const provider = Option.flatMap(
     catalog.get(session.harness),
-    (descriptor) => descriptor.worker.credential,
+    (descriptor) => descriptor.workerCredential,
   );
   return AdmissionContext.make({
     placement: hostPlacement(session.host),

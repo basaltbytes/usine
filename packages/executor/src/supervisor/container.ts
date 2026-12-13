@@ -356,8 +356,8 @@ const makeContainerSandbox = Effect.fn("SupervisorSandbox.make")(function* (
 
   /** The harness's credential wiring and the providers it can use, if it has wiring. */
   const credentialOf = (harness: Harness) =>
-    Option.flatMap(catalog.get(harness), ({ worker, providers }) =>
-      Option.flatMap(worker.credential, (credential) =>
+    Option.flatMap(catalog.get(harness), ({ workerCredential, providers }) =>
+      Option.flatMap(workerCredential, (credential) =>
         Arr.isReadonlyArrayNonEmpty(providers)
           ? Option.some({ credential, providers })
           : Option.none(),
@@ -771,7 +771,7 @@ const makeContainerSandbox = Effect.fn("SupervisorSandbox.make")(function* (
     const wired = yield* Option.match(credentialOf(request.harness), {
       onNone: () =>
         Effect.logInfo(
-          "The supervisor's harness has no credential wiring; it calls its model from the orchestrator with its own login",
+          "The supervisor's harness has no worker credential route; it calls its model from the orchestrator with its own login",
           { harness: request.harness },
         ).pipe(Effect.as(Option.none())),
       onSome: ({ credential: harnessCredential, providers }) =>

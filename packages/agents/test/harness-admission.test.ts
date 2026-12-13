@@ -369,11 +369,10 @@ describe("brain admission", () => {
       "apiKeys",
       "launch",
     ]);
-    // Pi declares no pool for a gateway subscription, so Pi reports a subscription's pool itself.
     assert.deepStrictEqual(pools("pi", supervisor, "orchestrator"), [
       "refused",
       "launch",
-      "launch",
+      "chatgptPlan",
       "apiKeys",
       "refused",
     ]);

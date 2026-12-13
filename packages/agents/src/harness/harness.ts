@@ -387,6 +387,17 @@ export class HarnessDescriptor extends Schema.Class<
     );
   }
 
+  /** Credential wiring for a worker process. A host-login-only worker uses its own settings. */
+  get workerCredential(): Option.Option<HarnessCredential> {
+    return Option.filter(this.worker.credential, () =>
+      this.capabilities.some(
+        ({ placements, credentials }) =>
+          placements.some((placement) => placement !== "orchestrator") &&
+          credentials.some((route) => route !== "host-login"),
+      ),
+    );
+  }
+
   /** The providers that an attempt API key outside a sandbox reaches, in the order the harness prefers them. */
   get apiKeyProviders(): ReadonlyArray<ModelProvider> {
     return this.providers.filter(({ id }) => !this.gatewayOnly.includes(id));
@@ -534,7 +545,7 @@ export class HarnessCatalog extends Schema.Class<
   ): Readonly<Record<string, string>> {
     const variables = (descriptor: HarnessDescriptor) => [
       ...descriptor.worker.login.environment,
-      ...Option.toArray(descriptor.worker.credential).flatMap(
+      ...Option.toArray(descriptor.workerCredential).flatMap(
         ({ home, gateway, gatewaySubscription, apiKey, cloudflare, slots }) => [
           ...Option.toArray(home),
           ...Object.values(slots).map(({ variable }) => variable),
@@ -558,14 +569,14 @@ export class HarnessCatalog extends Schema.Class<
   /**
    * Returns the provider whose credential a Gateway that holds the slots `llmProviders` gives
    * harness `id` on the Workers behind it: the first of the harness's providers that it holds. A
-   * harness without credential wiring, such as Pi, or an unknown harness, never uses the Gateway's.
+   * harness without worker credential routes, such as Pi, or an unknown harness, never uses the Gateway's.
    */
   gatewayProvider(
     id: Harness,
     llmProviders: ReadonlyArray<GatewaySlot>,
   ): Option.Option<ModelProvider> {
     return Option.flatMap(
-      Option.filter(this.get(id), ({ worker }) => Option.isSome(worker.credential)),
+      Option.filter(this.get(id), ({ workerCredential }) => Option.isSome(workerCredential)),
       ({ providers }) => Arr.findFirst(providers, ({ slot }) => llmProviders.includes(slot)),
     );
   }
@@ -580,12 +591,14 @@ export class HarnessCatalog extends Schema.Class<
 
   /**
    * Returns the provider whose slot or API key a session of `brain` uses: the provider that its
-   * model names. `None` for a harness without credential wiring, such as Pi, an unknown harness,
+   * model names. `None` for a harness without worker credential routes, such as Pi, an unknown harness,
    * or a model that names none of the harness's providers, which the harness refuses at launch.
    */
   modelProvider(brain: Pick<BrainSpec, "harness" | "model">): Option.Option<ModelProvider> {
     return Option.flatMap(
-      Option.filter(this.get(brain.harness), ({ worker }) => Option.isSome(worker.credential)),
+      Option.filter(this.get(brain.harness), ({ workerCredential }) =>
+        Option.isSome(workerCredential),
+      ),
       (descriptor) =>
         Option.map(
           Result.getSuccess(descriptor.providerOf(brain.model)),

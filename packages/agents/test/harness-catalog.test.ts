@@ -66,7 +66,7 @@ describe("harness catalog", () => {
       HarnessDescriptor.make({
         ...pi,
         id: Harness.make(id),
-        pools: [...pi.pools, HarnessPool.make({ pool, routes: ["gateway-subscription"] })],
+        pools: [...pi.pools, HarnessPool.make({ pool, routes: [] })],
       });
     const extended = HarnessCatalog.make({
       descriptors: [
@@ -104,7 +104,7 @@ describe("harness catalog", () => {
           ...pi,
           pools: [
             ...pi.pools,
-            HarnessPool.make({ pool: testPlan, routes: ["gateway-subscription"] }),
+            HarnessPool.make({ pool: testPlan, routes: [] }),
             HarnessPool.make({ pool: testPlan, routes: [] }),
           ],
         }),
@@ -388,7 +388,7 @@ describe("harness catalog", () => {
     assert.isTrue(catalog.gatewayHolds(codexId, [anthropicSlot, openaiSlot]));
     assert.isFalse(catalog.gatewayHolds(claude, [openaiSlot]));
     assert.isFalse(catalog.gatewayHolds(claude, []));
-    // Pi has no credential wiring, and an unknown harness has no descriptor.
+    // Pi workers use only the host login, and an unknown harness has no descriptor.
     assert.isFalse(catalog.gatewayHolds(pi.id, [anthropicSlot, openaiSlot]));
     assert.isFalse(catalog.gatewayHolds(Harness.make("unknown"), [anthropicSlot]));
     const both = HarnessDescriptor.make({
@@ -426,7 +426,7 @@ describe("harness catalog", () => {
       catalog.modelProvider(brain("codex", "vendor/gpt")),
       Option.some(openai),
     );
-    // Pi has no credential wiring.
+    // Pi workers use only the host login.
     assert.isTrue(Option.isNone(catalog.modelProvider(brain("pi", "anthropic/claude"))));
     assert.deepStrictEqual(
       catalog.modelGatewayProvider(brain("opencode", "opencode-go/glm-5.3"), held),
