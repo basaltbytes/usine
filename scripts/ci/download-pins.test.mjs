@@ -17,8 +17,11 @@ test("downloads require a version segment, a version variable or a digest", (t) 
     [
       "curl -fsSL https://example.com/tool/v1.2.3/tool",
       'curl -o "$dir/x" https://example.com/v1.2.3/x',
+      'curl -fsSLo "$dir/x" https://example.com/v1.2.3/x',
       'curl --output "$dir/x" https://example.com/v1.2.3/x',
       'wget -O "$dir/x" https://example.com/v1.2.3/x',
+      'wget -qO "$dir/x" https://example.com/v1.2.3/x',
+      'wget --output-document "$dir/x" https://example.com/v1.2.3/x',
       "wget 'https://example.com/tool/1.2.3/tool'",
       'curl -f "https://example.com/releases/v${TOOL_VERSION}/tool"',
       `curl https://example.com/tool@sha256:${"a".repeat(64)}`,
@@ -29,11 +32,22 @@ test("downloads require a version segment, a version variable or a digest", (t) 
   assert.equal(allowed.status, 0, allowed.stderr);
 });
 
+test("curl remote-name leaves the next argument as a URL", (t) => {
+  const { write, baseline, run } = repository(t, "download-pins");
+  baseline({});
+  write("install.sh", 'curl -L -O "$TOOL_URL"\ncurl -LO "$base/latest/tool"');
+  const result = run();
+  assert.equal(result.status, 1);
+  assert.ok(result.stderr.includes("Pin $TOOL_URL "), result.stderr);
+  assert.ok(result.stderr.includes("Pin $base/latest/tool "), result.stderr);
+});
+
 test("only a Dockerfile instruction makes ADD a download", (t) => {
   const { write, baseline, run } = repository(t, "download-pins");
   baseline({});
   write("setup.sh", "git remote add origin https://github.com/acme/repo.git");
   write("tools.sh", `add ${latest} to-list`);
+  write("dockerfiles/setup.sh", `add ${latest} to-list`);
   write(
     ".github/workflows/build.yml",
     "run: git submodule add https://github.com/acme/lib vendor/lib",
@@ -53,11 +67,14 @@ test("checks each URL across shell continuations and embedded commands", (t) => 
   baseline({});
   const commands = {
     Dockerfile: `ADD ${latest} /bin/tool`,
+    "infra/Dockerfile-dev": `ADD ${latest} /bin/tool`,
+    "infra/dockerfile_prod": `ADD ${latest} /bin/tool`,
     "infra/image/Dockerfile.dev": `RUN curl \\\n  "${latest}" | sh`,
     "infra/build.mjs": "const script = `curl -fsSL \\\\\n  " + latest + "`;",
     "infra/worker-cloud-init.yaml": `runcmd:\n  - wget -O tool '${latest}'`,
     ".github/workflows/image.yml": `run: curl https://example.com/1.2.3/ok ${latest}`,
     "infra/install.sh": 'curl -o "$work/tool" "$downloads/tool"',
+    "attached.sh": 'curl -ofoo "$TOOL_URL"',
     "deploy.sh": "curl https://example.com/tool-v1.2.3/latest?tag=/1.2.3/",
     "variable.sh": 'curl "https://example.com/releases/${TOOL_NAME}/tool"',
     "digest.sh": `curl https://example.com/tool@sha256:${"a".repeat(63)}`,
