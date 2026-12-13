@@ -31,7 +31,7 @@ import { AttemptTask } from "@usine/core/attempt";
 import { declaredWorkers, runSummaryView, runView } from "../src/operator/projection.ts";
 import { MissingLabelsFailureView } from "@usine/api/run";
 import { runNeedsAttention } from "../src/board/items.ts";
-import { CiPolicy } from "@usine/core/ci";
+import { CiPolicy, WorkflowRunId, WorkflowRerun } from "@usine/core/ci";
 import { CycleGeneration, CycleLimit } from "@usine/core/cycle-budget";
 import { DedupKey, Event, EventId } from "@usine/core/event";
 import { InstanceDirectory } from "@usine/core/instance";
@@ -2024,6 +2024,61 @@ it.live.each([
         }).pipe(Effect.provide(setup.runtime));
       }),
     ).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.live("a rerun watches only the matching incomplete wait and resolves it once on green", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const config = yield* Schema.decodeEffect(UsineConfig)({
+        version: 2,
+        repos: [{ name: repository }],
+        projects: [{ id: "demo", name: "Demo", repositories: [repository] }],
+      });
+      const fixtureInstance = LoadedInstance.make({ ...(yield* instance), config, loops: [] });
+      const setup = yield* scenario(60);
+      yield* Effect.gen(function* () {
+        const engine = yield* RunEngine;
+        const monitor = yield* CiMonitor;
+        const runId = yield* openWait(setup.timeoutSeconds);
+        const poll = monitor.reconcile(fixtureInstance, Option.none());
+        yield* Ref.set(
+          setup.observed,
+          CheckSnapshot.make({ pullRequestState: "open", head, state: "success" }),
+        );
+        yield* Ref.set(
+          setup.workflowRuns,
+          Effect.succeed(HeadWorkflowRunState.make({ failed: [partialRun], running: [] })),
+        );
+        yield* poll;
+        const incomplete = yield* engine.inspect(runId);
+        const { attemptId } = failedAttempt(incomplete);
+        const request = WorkflowRerun.make({
+          repository,
+          workflowRunId: WorkflowRunId.make(partialRun.id),
+          failedOnly: false,
+        });
+        yield* monitor.rerunWorkflow(
+          WorkflowRerun.make({ ...request, workflowRunId: WorkflowRunId.make(1) }),
+        );
+        yield* engine.watchCiRerun(request, CommitSha.make("b".repeat(40)));
+        assert.strictEqual((yield* engine.awaitingCi).length, 0);
+        yield* monitor.rerunWorkflow(request);
+        assert.strictEqual((yield* engine.awaitingCi).length, 1);
+        yield* poll;
+        assert.strictEqual((yield* Ref.get(setup.mutations)).length, 0);
+        yield* Ref.set(
+          setup.workflowRuns,
+          Effect.succeed(HeadWorkflowRunState.make({ failed: [], running: [] })),
+        );
+        yield* poll;
+        yield* poll;
+        const resolved = yield* engine.inspect(runId);
+        assert.isTrue(Option.contains(resolved.resolvedFailureAttemptId, attemptId));
+        assert.strictEqual((yield* Ref.get(setup.mutations)).length, 1);
+        assert.strictEqual((yield* engine.awaitingCi).length, 0);
+      }).pipe(Effect.provide(setup.runtime));
+    }),
+  ).pipe(Effect.provide(NodeServices.layer)),
 );
 
 it.live("a later green run on the same head applies the recorded labels and resolves the run", () =>

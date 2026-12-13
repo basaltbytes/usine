@@ -173,6 +173,7 @@ export class CiIncomplete extends Schema.TaggedClass<
   CiIncomplete,
   Brand.Brand<"@usine/core/ci/CiIncomplete">
 >()("CiIncomplete", {
+  workflowRunIds: Schema.Array(WorkflowRunId),
   message: Schema.NonEmptyString,
 }) {}
 

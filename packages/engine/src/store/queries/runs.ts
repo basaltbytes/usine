@@ -1,3 +1,5 @@
+import type { WorkflowRerun } from "@usine/core/ci";
+import { canonicalRepositoryName, type CommitSha } from "@usine/core/repository";
 import { FactoryDepth, RunClosed } from "@usine/core/factory-event";
 import { jsonKey } from "@usine/core/json-key";
 import { effectMoments } from "../../database/schema.ts";
@@ -17,8 +19,8 @@ import * as RunState from "@usine/core/run/state";
 import type { StepResult } from "@usine/core/step/result";
 import { and, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
-import { DateTime, Effect, Option, Schema } from "effect";
-import { jsonExtract } from "../../database/dialect.ts";
+import { Clock, DateTime, Effect, Option, Schema } from "effect";
+import { jsonEach, jsonExtract, jsonSet } from "../../database/dialect.ts";
 import type { RunDatabaseClient } from "../../database/database.ts";
 import {
   approvals,
@@ -502,11 +504,45 @@ export const runQueries = (database: RunDatabaseClient, record?: RecordChange) =
     return (yield* decodeRunIds(rows)).map(({ runId }) => runId);
   });
 
+  // Keep the original failure and its closure event intact while watching the same head again.
+  const watchCiRerun = Effect.fn("RunStoreQueries.watchCiRerun")(function* (
+    { repository, workflowRunId }: WorkflowRerun,
+    head: CommitSha,
+  ) {
+    const now = yield* Clock.currentTimeMillis;
+    const timeout = jsonExtract(runs.stateJson, "$.unfinishedCi.timeoutSeconds");
+    const watched = yield* database
+      .update(runs)
+      .set({
+        stateJson: jsonSet(runs.stateJson, [["$.ciRerunUntil", sql`${now} + 1000 * ${timeout}`]]),
+      })
+      .where(
+        and(
+          eq(storedStateTag, "Failed"),
+          sql`lower(${runs.repository}) = ${canonicalRepositoryName(repository)}`,
+          eq(jsonExtract(runs.stateJson, "$.unfinishedCi.head"), head),
+          sql`${workflowRunId} in (select value from ${jsonEach(runs.stateJson, "$.incompleteWorkflowRunIds")})`,
+          sql`${runs.resolvedFailureAttemptId} is not (select ${attempts.attemptId} from ${attempts}
+          where ${attempts.runId} = ${runs.runId} order by ${attempts.attemptNumber} desc limit 1)`,
+        ),
+      )
+      .returning({ runId: runs.runId })
+      .execute();
+    yield* Effect.logInfo("Registered CI waits for the workflow rerun", {
+      repository,
+      workflowRunId,
+      head,
+      runIds: watched.map(({ runId }) => runId),
+    });
+  });
+
   const awaitingCiRuns = Effect.fn("RunStoreQueries.awaitingCiRuns")(function* () {
+    const now = yield* Clock.currentTimeMillis;
     const rows = yield* database
       .select({ runId: runs.runId })
       .from(runs)
-      .where(sql`${storedStateTag} = 'AwaitingCi'`)
+      .where(sql`${storedStateTag} = 'AwaitingCi' or
+        (${storedStateTag} = 'Failed' and ${jsonExtract(runs.stateJson, "$.ciRerunUntil")} >= ${now})`)
       .execute();
     return rows;
   });
@@ -527,5 +563,6 @@ export const runQueries = (database: RunDatabaseClient, record?: RecordChange) =
     newestRun,
     runIdsToDrive,
     awaitingCiRuns,
+    watchCiRerun,
   } as const;
 };

@@ -23,12 +23,16 @@ export const ciQueries = (
   bus: typeof ChangeBus.Service,
   codec: TranscriptCodec["Service"],
 ) => {
-  const { awaitingCiRuns } = runQueries(database);
+  const { awaitingCiRuns, watchCiRerun } = runQueries(database);
   return {
+    watchCiRerun: Effect.fn("RunStore.watchCiRerun")(watchCiRerun, persistence("watch CI rerun")),
     awaitingCi: Effect.gen(function* () {
       const rows = yield* awaitingCiRuns();
-      return yield* Effect.forEach(rows, ({ runId }) =>
+      const waits = yield* Effect.forEach(rows, ({ runId }) =>
         database.transaction((transaction) => queriesFor(transaction, codec).snapshot(runId)),
+      );
+      return waits.filter(
+        (wait) => !Option.contains(wait.resolvedFailureAttemptId, wait.attempts.at(-1)?.id),
       );
     }).pipe(
       persistence("read CI waits"),
@@ -65,7 +69,11 @@ export const ciQueries = (
             CiPassedWithoutLabels: () => RunState.Failed.make(),
             CiFailed: () => RunState.Failed.make(),
             CiTimedOut: () => RunState.Failed.make({ unfinishedCi: Option.some(handoff) }),
-            CiIncomplete: () => RunState.Failed.make({ unfinishedCi: Option.some(handoff) }),
+            CiIncomplete: ({ workflowRunIds }) =>
+              RunState.Failed.make({
+                unfinishedCi: Option.some(handoff),
+                incompleteWorkflowRunIds: workflowRunIds,
+              }),
             CiHandedOff: ({ reason, fixRunId }) =>
               RunState.HandedOff.make({
                 reason,

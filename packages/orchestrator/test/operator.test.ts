@@ -690,6 +690,7 @@ const testLayer = (
     );
   const runs = Layer.succeed(RunEngine)({
     awaitingCi: Effect.succeed([]),
+    watchCiRerun: () => Effect.void,
     settleCi: () => Effect.void,
     resolveFailure: () => Effect.void,
     pickOutcome: commands.pickOutcome ?? (() => Effect.void),

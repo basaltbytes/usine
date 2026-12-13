@@ -1526,6 +1526,7 @@ describe("TestPolling", () => {
       });
       const runs = Layer.succeed(RunEngine)({
         awaitingCi: Effect.succeed([]),
+        watchCiRerun: () => Effect.void,
         settleCi: () => Effect.void,
         resolveFailure: () => Effect.void,
         pickOutcome: () => Effect.void,
@@ -1675,6 +1676,7 @@ describe("TestPolling", () => {
       };
       const runs = Layer.succeed(RunEngine)({
         awaitingCi: Effect.succeed([]),
+        watchCiRerun: () => Effect.void,
         settleCi: () => Effect.void,
         resolveFailure: () => Effect.void,
         pickOutcome: () => Effect.void,
@@ -1808,6 +1810,7 @@ describe("TestPolling", () => {
       });
       const runs = Layer.succeed(RunEngine)({
         awaitingCi: Effect.succeed([]),
+        watchCiRerun: () => Effect.void,
         settleCi: () => Effect.void,
         resolveFailure: () => Effect.void,
         pickOutcome: () => Effect.void,

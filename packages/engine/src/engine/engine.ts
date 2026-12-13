@@ -1,7 +1,7 @@
 import type { TranscriptCodec } from "../store/transcript/codec.ts";
 import { StepOutputStore } from "../step-outputs/store.ts";
 import type { BillingPools } from "@usine/core/agent/pool";
-import type { CiResolution } from "@usine/core/ci";
+import type { CiResolution, WorkflowRerun } from "@usine/core/ci";
 import type { CommitSha } from "@usine/core/repository";
 import type { ReleaseVersion } from "@usine/core/upgrade";
 import type { UpgradeDrain } from "./upgrade.ts";
@@ -27,6 +27,7 @@ import {
   Result,
 } from "effect";
 import { Digest } from "effect/crypto";
+import type { RunStoreError } from "./error.ts";
 import { RunDatabase } from "../database/database.ts";
 import {
   AttemptCancellationError,
@@ -400,6 +401,7 @@ const makeRunEngine = Effect.gen(function* () {
 
   return {
     awaitingCi: store.awaitingCi,
+    watchCiRerun: store.watchCiRerun,
     settleCi,
     approve,
     cancel,
@@ -429,7 +431,12 @@ export class RunEngine extends Context.Service<
   {
     /** Returns persisted CI waits without reserving workers. */
     readonly awaitingCi: Effect.Effect<ReadonlyArray<RunSnapshot>, EnginePersistenceError>;
-    /** Settles this head once; stale observations leave the run unchanged. */
+    /** Watches unresolved incomplete CI waits for this workflow and commit again. */
+    readonly watchCiRerun: (
+      request: WorkflowRerun,
+      head: CommitSha,
+    ) => Effect.Effect<void, RunStoreError>;
+    /** Settles this head once. Stale observations leave the run unchanged. */
     readonly settleCi: (
       runId: RunId,
       head: CommitSha,

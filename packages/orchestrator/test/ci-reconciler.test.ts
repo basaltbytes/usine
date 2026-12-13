@@ -60,6 +60,7 @@ const reconcilerLayer = Effect.gen(function* () {
         if (dies === true) return yield* Effect.die(new Error("A CI wait has no ended attempt"));
         return { outcomes, failures: [], nextPollAt };
       }),
+    rerunWorkflow: () => Effect.die("unused workflow rerun"),
     applyLabelsAfterGreen: () => Effect.die("unused CI labels"),
   });
   const hints = yield* Ref.make(0);

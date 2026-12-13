@@ -12,6 +12,8 @@ import {
   type CiHandoff,
   CiHandedOff,
   CiIncomplete,
+  WorkflowRunId,
+  type WorkflowRerun,
   CiPassed,
   CiPassedWithoutLabels,
   CiPullRequestClosed,
@@ -230,6 +232,10 @@ const observeItem = Effect.fn("CiMonitor.observeItem")(function* (
 export class CiMonitor extends Context.Service<
   CiMonitor,
   {
+    /** Reruns the workflow on GitHub and watches matching incomplete waits again. */
+    readonly rerunWorkflow: (
+      request: WorkflowRerun,
+    ) => Effect.Effect<void, GitHubError | RunEngineError>;
     readonly reconcile: (
       instance: LoadedInstance,
       repository: Option.Option<RepositoryName>,
@@ -492,9 +498,16 @@ export class CiMonitor extends Context.Service<
                     ]
                   : []),
                 ...(pending ? [details] : []),
-                `usine applied no completion labels and started no fix. Rerun these workflow runs once GitHub allows it, or push a commit to start new ones. ${afterGreen(head)} Check ${checksUrl(wait.repository, pullRequest)}`,
+                `usine applied no completion labels and started no fix. Rerun these workflow runs once GitHub allows it, or push a commit to start new ones. When you rerun through usine, it watches this head again and applies the completion labels if CI passes. For a rerun outside usine, apply the labels from Needs attention. Check ${checksUrl(wait.repository, pullRequest)}`,
               ].join(" ");
-              yield* engine.settleCi(runId, head, CiIncomplete.make({ message }));
+              yield* engine.settleCi(
+                runId,
+                head,
+                CiIncomplete.make({
+                  message,
+                  workflowRunIds: ids.map((id) => WorkflowRunId.make(id)),
+                }),
+              );
               return true;
             }
             case "Stalled": {
@@ -814,6 +827,7 @@ export class CiMonitor extends Context.Service<
         runId: RunId,
         attemptId: AttemptId,
         operator: Option.Option<OperatorActor>,
+        automatic = false,
       ) {
         yield* Effect.annotateCurrentSpan({ runId, attemptId });
         const failed = yield* engine.inspect(runId);
@@ -865,15 +879,20 @@ export class CiMonitor extends Context.Service<
               ? `Pull request #${pullRequest} conflicts with its base branch, so no checks run on head ${head}.`
               : `CI on head ${head} is ${observed.state === "pending" ? "still pending" : "red"}.`,
           );
-        const runs = yield* workflowRunsOrRollup(failed.repository, head, { runId });
+        // An old green rollup can outlive a workflow failure. A rerun needs a fresh Actions read.
+        const runs = automatic
+          ? yield* checks.workflowRuns(failed.repository, head)
+          : yield* workflowRunsOrRollup(failed.repository, head, { runId });
         const { incomplete, running } = unfinishedRuns(runs);
         if (incomplete.length > 0 || running.length > 0)
           return yield* notPassed(
             `CI on head ${head} reads green, but these workflow runs on it didn't finish in full: ${workflowRunDetails([...incomplete, ...running])}.`,
           );
+        if (automatic && runs.failed.length > 0)
+          return yield* notPassed("GitHub Actions still reports failed or canceled workflows.");
         const mutations = greenEffects(failed.repository, handoff);
         yield* effects
-          .green(failed, mutations, "operator", pullRequest)
+          .green(failed, mutations, automatic ? "ci" : "operator", pullRequest)
           .pipe(Effect.mapError(refusal));
         const missing = missingLabelsMessage(failed, handoff);
         if (Option.isSome(missing))
@@ -885,6 +904,31 @@ export class CiMonitor extends Context.Service<
         yield* Effect.logInfo(
           "CI on the recorded head passed after its wait ended; completion labels applied and the failure resolved",
           { runId, attemptId, head, pullRequest, applied: mutations.length },
+        );
+      });
+
+      const reconcileWait = Effect.fn("CiMonitor.reconcileWait")(function* (
+        instance: LoadedInstance,
+        wait: RunSnapshot,
+      ) {
+        if (wait.run.state._tag !== "Failed") return yield* reconcileOne(instance, wait);
+        const attempt = wait.attempts.at(-1);
+        const runId = wait.run.id;
+        yield* Effect.annotateCurrentSpan({ runId, repository: wait.repository });
+        if (
+          attempt === undefined ||
+          !instance.config.projects.some((project) => project.includes(wait.repository))
+        ) {
+          yield* Effect.logInfo("Skipped workflow rerun with no current attempt or project", {
+            runId,
+          });
+          return;
+        }
+        yield* applyLabelsAfterGreen(runId, attempt.id, Option.none(), true).pipe(
+          Effect.catchTags({
+            CiNotPassedError: () => Effect.void,
+            RunOperationRejectedError: () => Effect.void,
+          }),
         );
       });
 
@@ -923,6 +967,11 @@ export class CiMonitor extends Context.Service<
       );
 
       return {
+        rerunWorkflow: Effect.fn("CiMonitor.rerunWorkflow")(function* (request: WorkflowRerun) {
+          yield* Effect.annotateCurrentSpan({ ...request });
+          const head = yield* checks.rerunWorkflow(request);
+          yield* engine.watchCiRerun(request, head);
+        }),
         applyLabelsAfterGreen,
         reconcile: Effect.fn("CiMonitor.reconcile")(
           function* (instance: LoadedInstance, repository: Option.Option<RepositoryName>) {
@@ -943,7 +992,7 @@ export class CiMonitor extends Context.Service<
               remaining.set(key, (remaining.get(key) ?? 0) + 1);
             }
             for (const wait of waits) {
-              const result = yield* reconcileOne(instance, wait).pipe(Effect.result);
+              const result = yield* reconcileWait(instance, wait).pipe(Effect.result);
               const key = canonicalRepositoryName(wait.repository);
               const pending = (remaining.get(key) ?? 0) - 1;
               remaining.set(key, pending);
