@@ -317,7 +317,7 @@ The `views` group serves the pages of the web UI, one read per page, under `/api
 - `GET /api/views/tasks/:owner/:repository/:item/history`: the task with every run.
 - `GET /api/views/runs/:runId`: the complete run detail with transcript pages: `after` reads the entries after a sequence, and `attempt` with `before` reads the entries of an attempt before a sequence.
 - `GET /api/views/configuration`: the full editor payload.
-- `GET /api/views/desk`: every entry of the desk, without the 20 KB cap.
+- `GET /api/views/desk` returns every entry of the desk without the 20 KB cap. A stalled item with reason `BehindRun` has a queued event. The reason includes the blocking run’s `runId` and `loop`.
 - `GET /api/views/projects/:project/pull-requests/:repository/:item/files`: every file of a pull request or commit range in one answer, with the query of the paged read and without `offset`, `total`, or `nextOffset`.
 
 ## Sign in from a native client

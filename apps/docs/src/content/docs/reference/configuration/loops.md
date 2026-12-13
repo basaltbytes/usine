@@ -20,6 +20,7 @@ Field names below match the text editor and [Import and export format](/referenc
 | `selector` | selector | all project repositories | Subset of project repositories the loop applies to. |
 | `approval` | `none`, `required`, or boolean CEL expression | `none` | Whether new runs wait for operator approval. |
 | `step` | non-empty string | `run` | Name of the run's step in attempt IDs and logs. |
+| `item` | `exclusive` or `shared` | `exclusive` | [Branch access](#item-access) on an item stream. Omit this key on streams without items, such as schedules. |
 | `max_cycles` | integer ≥ 1 | `3` | Maximum runs this loop opens on one item between operator resets. |
 | `permissions` | `write` or `read` | `write` | Repository content access of each attempt's GitHub token. |
 | `priority` | integer or integer CEL expression | `0` | Queue priority (higher runs first). |
@@ -34,6 +35,14 @@ Complete issue #{{ item.number }}: {{ item.title }}.
 Open a pull request that closes the issue.
 Run the repository checks and push before finishing. Do not merge.
 ```
+
+## Item access
+
+Choose **Item access** in the loop editor. Keep **Exclusive** for a loop that can push to the item's branch. Choose **Shared** for a loop that only reads the branch, even if it posts a review or updates a ticket. The `permissions` setting controls the token separately.
+
+An exclusive run holds its item from admission through approval, worker and CI waits until it closes. Shared loops can run together. An earlier queued exclusive loop goes before later readers. A CI fix for the exact head that a run awaits can start so the waiting run can hand off to it. An issue and its pull request are separate items.
+
+A queued event opens no run and changes no labels. **Overview** names the loop that holds the item. When the item becomes available, usine rechecks the newest event of each waiting loop in the order that the loops first queued. It uses the current item access setting and the task rendered when the event matched. See [Two loops on one label](/guides/write-a-loop/#two-loops-on-one-label).
 
 ## Trigger
 
@@ -80,7 +89,7 @@ A resumed loop starts a new subscription, so with `backfill: false` it doesn't h
 
 Schedule triggers fire once per selected repository on each tick (after downtime, only the latest missed tick fires; skipped DST local times shift forward by the gap, while repeated DST times fire twice).
 
-Polling deduplicates matching item states so timestamps alone do not open duplicate runs. A changed state supersedes an unstarted run, a false condition revokes an unstarted run (active attempts finish), and queued events are rechecked before opening (adopting the agent's current definition). Issue and schedule attempts start detached at the default branch head; pull request attempts start detached at `item.headRefOid`, so tasks that push must check out `{{ item.headRefName }}`.
+Polling deduplicates matching item states so timestamps alone do not open duplicate runs. A changed state supersedes an unstarted run of the same loop, a false condition revokes an unstarted run (active attempts finish), and queued events are rechecked before opening (adopting the agent's current definition). Issue and schedule attempts start detached at the default branch head; pull request attempts start detached at `item.headRefOid`, so tasks that push must check out `{{ item.headRefName }}`.
 
 ## Selector
 

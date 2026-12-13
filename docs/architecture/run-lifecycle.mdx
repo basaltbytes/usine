@@ -8,7 +8,7 @@ sidebar:
 import { Steps } from "@astrojs/starlight/components";
 
 :::note
-This page describes commit [`7c0c3d3`](https://github.com/basaltbytes/usine/tree/7c0c3d3696123d11e3d5b9cc3d27e18bb21e84e9) of basaltbytes/usine as it was on 2026-10-16, and the later changes to canceled runs, operator questions, blockers, retries, items that GitHub no longer has, run again, and the checkouts that a restart keeps for a reattachment ([#267](https://github.com/basaltbytes/usine/issues/267), [#241](https://github.com/basaltbytes/usine/issues/241), [#341](https://github.com/basaltbytes/usine/issues/341), [#282](https://github.com/basaltbytes/usine/issues/282), [#329](https://github.com/basaltbytes/usine/issues/329), [#328](https://github.com/basaltbytes/usine/issues/328), [#363](https://github.com/basaltbytes/usine/issues/363), [#391](https://github.com/basaltbytes/usine/issues/391), [#364](https://github.com/basaltbytes/usine/issues/364), [#152](https://github.com/basaltbytes/usine/issues/152), [#180](https://github.com/basaltbytes/usine/issues/180)), the rename of the item-level hold to suppression ([#489](https://github.com/basaltbytes/usine/issues/489)), the attention entries of closed and merged items ([#476](https://github.com/basaltbytes/usine/issues/476)), the worker slot that an attempt keeps while its parent task isn't confirmed stopped, after a cancel or a failure ([#475](https://github.com/basaltbytes/usine/issues/475), [#512](https://github.com/basaltbytes/usine/issues/512)), the checkout and the item's next attempt while that stop is unconfirmed ([#523](https://github.com/basaltbytes/usine/issues/523)), the queue order of worker slots ([#470](https://github.com/basaltbytes/usine/issues/470)), and when a poll fetches an open pull request again ([#158](https://github.com/basaltbytes/usine/issues/158)). Code links point at that commit.
+This page describes commit [`7c0c3d3`](https://github.com/basaltbytes/usine/tree/7c0c3d3696123d11e3d5b9cc3d27e18bb21e84e9) of basaltbytes/usine as it was on 2026-10-16, and the later changes to canceled runs, operator questions, blockers, retries, items that GitHub no longer has, run again, and the checkouts that a restart keeps for a reattachment ([#267](https://github.com/basaltbytes/usine/issues/267), [#241](https://github.com/basaltbytes/usine/issues/241), [#341](https://github.com/basaltbytes/usine/issues/341), [#282](https://github.com/basaltbytes/usine/issues/282), [#329](https://github.com/basaltbytes/usine/issues/329), [#328](https://github.com/basaltbytes/usine/issues/328), [#363](https://github.com/basaltbytes/usine/issues/363), [#391](https://github.com/basaltbytes/usine/issues/391), [#364](https://github.com/basaltbytes/usine/issues/364), [#152](https://github.com/basaltbytes/usine/issues/152), [#180](https://github.com/basaltbytes/usine/issues/180)), the rename of the item-level hold to suppression ([#489](https://github.com/basaltbytes/usine/issues/489)), the attention entries of closed and merged items ([#476](https://github.com/basaltbytes/usine/issues/476)), the worker slot that an attempt keeps while its parent task isn't confirmed stopped, after a cancel or a failure ([#475](https://github.com/basaltbytes/usine/issues/475), [#512](https://github.com/basaltbytes/usine/issues/512)), the checkout and the item's next attempt while that stop is unconfirmed ([#523](https://github.com/basaltbytes/usine/issues/523)), the queue order of worker slots ([#470](https://github.com/basaltbytes/usine/issues/470)), and when a poll fetches an open pull request again ([#158](https://github.com/basaltbytes/usine/issues/158)). Code links point at that commit. The admission and continuation rules include [#1650](https://github.com/basaltbytes/usine/issues/1650).
 Configuration storage and revision behavior on this page describe commit [`06a10bf`](https://github.com/basaltbytes/usine/tree/06a10bf04c2c7cb366ec6ad912ae7c0b0a5c268b) (2026-10-29). See [Storage and configuration](./storage-and-config.mdx#configuration-store). Other sections retain the source versions cited above.
 [Drain](#drain) describes commit [`7103862`](https://github.com/basaltbytes/usine/tree/7103862c7db16d8e9f79cee07185bff89a0b7dc7) (2026-11-11).
 :::
@@ -104,10 +104,12 @@ flowchart TB
   generation -- yes --> ignoredResult
   generation -- no --> suppressed{"Item suppressed<br/>for the Loop?"}
   suppressed -- "yes, same state" --> suppressedResult(["Suppressed: the Event waits"])
-  suppressed -- "no, or the Item<br/>changed again" --> blocking{"Open Run of<br/>Loop and Item?"}
-  blocking -- Running --> queued(["Queued: the Event waits"])
+  suppressed -- "no, or the Item<br/>changed again" --> access{"Conflicting run or<br/>earlier writer?"}
+  access -- yes --> queued(["Queued: the Event waits"])
+  access -- no --> blocking{"Open run of<br/>this loop?"}
+  blocking -- "Running, AwaitingCi" --> queued
   blocking -- "Pending, Waiting, Queued" --> supersede["Cancel that Run:<br/>Superseded"]
-  blocking -- none --> budget
+  blocking -- "none or requested CI fix" --> budget
   supersede --> budget{"Budget<br/>admits?"}
   budget -- no --> blocked(["CycleBlocked"])
   budget -- yes --> opened(["Claimed: a new Pending Run"])
@@ -121,26 +123,11 @@ flowchart TB
 
 3. Return `Ignored` for an older cycle generation, and `Suppressed` during the suppression that an operator question or blocker starts ([Operator questions and blockers](#operator-questions-and-blockers)), unless the event shows the item changed again.
 
-4. Decide with `claimRun` ([lifecycle.ts:225](https://github.com/basaltbytes/usine/blob/7c0c3d3696123d11e3d5b9cc3d27e18bb21e84e9/packages/engine/src/engine/lifecycle.ts#L225)) against the open run of the same loop and item: queue the event behind a `Running` run, supersede a `Pending`, `Waiting`, or `Queued` run (`Canceled` with reason `Superseded`) and open a new one, or open a new run if none is open.
+4. In the claim transaction, `blockingRun(itemKey)` reads all open runs through `usine_trigger_events_item_history`. `claimRun` compares the event's `item_mode` with those runs. A matching CI fix ignores the `AwaitingCi` run whose handoff names the event's loop and failed head. An exclusive loop waits for every other loop. A shared loop waits for exclusive runs and earlier queued exclusive loops. Within the same loop, a new event waits behind `Running` or `AwaitingCi` and supersedes a `Pending`, `Waiting`, or `Queued` run.
 
 5. Before opening a run, check the item's cycle budget ([queries.ts:84](https://github.com/basaltbytes/usine/blob/7c0c3d3696123d11e3d5b9cc3d27e18bb21e84e9/packages/engine/src/cycle-budget/queries.ts#L84)). If it's used up, return `CycleBlocked` and open nothing; a supersede from step 4 still commits, so no run replaces the canceled one.
 
-```ts title="packages/engine/src/engine/lifecycle.ts"
-/**
- * Decides what to do with an Event that no Run has claimed: open a Run, queue the Event
- * while the Item's Run is running, or supersede the Item's unstarted Run. The ledger handles
- * duplicate and ignored Events before this decision; a running Attempt always finishes.
- */
-export const claimRun = (blocking: Option.Option<Run>, eventId: EventId): ClaimDecision => {
-  if (Option.isNone(blocking)) return { _tag: "OpenRun" };
-  const run = blocking.value;
-  if (run.state._tag === "Running") return { _tag: "QueueEvent" };
-  if (RunState.isUnstarted(run.state)) {
-    return { _tag: "SupersedeRun", runId: run.id, state: RunState.supersede(run.state, eventId) };
-  }
-  return { _tag: "OpenRun" };
-};
-```
+The source plugin's opaque item key defines the scope. A pull request and its issue can progress independently. Streams without items take no part. Events recorded before the migration default to exclusive access.
 
 A queued event adds no row besides itself, unlike the `Queued` run state, which a run enters only after an approval. After the transaction, `submit` stops the superseded run's fiber and starts the new one.
 
@@ -238,7 +225,8 @@ An attempt ends `Succeeded`, `Canceled`, or `Failed` with a typed failure ([outc
 
 4. Repeat, with a new slot, while the decision is `RetryAttempt`, unless an attempt of the loop on the item isn't confirmed stopped ([Unconfirmed stops](#unconfirmed-stops)).
 
-5. Process the newest queued event of the same loop and item (`continueWithNewest`, [run-driver.ts:179](https://github.com/basaltbytes/usine/blob/7c0c3d3696123d11e3d5b9cc3d27e18bb21e84e9/packages/engine/src/engine/run-driver.ts#L179)), unless an operator question or blocker suppresses them. `TriggerCondition.recheck` ([trigger-condition.ts:87](https://github.com/basaltbytes/usine/blob/7c0c3d3696123d11e3d5b9cc3d27e18bb21e84e9/packages/orchestrator/src/trigger-condition.ts#L87)) fetches the item, evaluates `if:`, and returns `matches` or `no-longer-matches`, `item-gone` on `GitHubItemNotFoundError`, and `matches` on any other failure or a five-second timeout ([trigger-condition.ts:96](https://github.com/basaltbytes/usine/blob/7c0c3d3696123d11e3d5b9cc3d27e18bb21e84e9/packages/orchestrator/src/trigger-condition.ts#L96)). `no-longer-matches` revokes the queued events; `item-gone` also sets the item's `gone_at`.
+5. When a run closes, `continueWithNewest` considers all queues on its item. `pendingQueues` orders the loops by their oldest eligible event in the current cycle generation. Suppressions and configuration holds give other loops their turn. Each loop offers its newest event. Shared loops open together up to the first exclusive loop. The exclusive loop opens alone when the readers finish. Startup and periodic reconciliation use the same ordering.
+6. `TriggerCondition.recheck` asks the stream's `current` handler whether the item still matches. A mismatch or missing item revokes queued work and lets the next candidate proceed. A queued trigger match keeps the rendered task and takes the loop's current mode and agent. `claimQueued` checks admission again in its transaction before opening a run.
 
 </Steps>
 
@@ -258,7 +246,7 @@ When an attempt fails, the executor stops its parent task but doesn't report whe
 
 ### Unconfirmed stops
 
-A held slot blocks only that slot, so a retry on a worker with more slots, or on another worker, could start a second parent task on the same item and branch. `UnconfirmedStop` therefore records the run's loop and item, and `RunDriver` checks the records before it reserves a slot for a new attempt: while one matches the run's loop and item, the run starts no attempt on any worker, and its fiber ends. A reattachment starts no parent task, so it doesn't wait. Each reconcile retries the stops first, then starts a fiber for each open run without one, so the run's retry, or the next run of a queued event, starts in the reconcile that confirms the stop. The run page, and the item's entry in the overview's stalled items (`WaitingForStop`), show **Waiting for attempt \<n\> to stop on \<worker\>** (`RunDetailView.unconfirmedStop`) ([#523](https://github.com/basaltbytes/usine/issues/523)).
+A held slot blocks only that slot, so a retry on a worker with more slots, or on another worker, could start a second parent task on the same item and branch. `UnconfirmedStop` therefore records the run's loop and item, and `RunDriver` checks the records before it reserves a slot for a new attempt: while one matches the run's item, the run starts no attempt on any worker, and its fiber ends. A reattachment starts no parent task, so it doesn't wait. Each reconcile retries the stops first, then starts a fiber for each open run without one, so the run's retry, or the next run of a queued event, starts in the reconcile that confirms the stop. The run page, and the item's entry in the overview's stalled items (`WaitingForStop`), show **Waiting for attempt \<n\> to stop on \<worker\>** (`RunDetailView.unconfirmedStop`) ([#523](https://github.com/basaltbytes/usine/issues/523)).
 
 The executor also keeps the checkout while the stop is unconfirmed. When the durable session can't confirm the stop at the end of a launch, after a failure, a cancel, or a tripped ceiling, it leaves the worktree on disk without salvage, so a parent task that still runs keeps its working directory and no half-written tree is committed. The next `Executor.cancel` that confirms the stop salvages the worktree without a known base, records the salvage, and removes it, as startup recovery does; the slot frees after that, so the retry resumes from the salvage. If that salvage fails, the worktree stays until the next start reconciles it.
 
@@ -293,7 +281,7 @@ A cancel stays in effect while the item is unchanged: the trigger's resubmission
 - Its dedup key's `n` is the next reopening number of the event that the trigger submitted for that state, so a later sighting of the unchanged item follows it and joins the new run.
 - It records no `usine_loop_items` sighting; `usine_run_again_events` records the run and the asking operator login.
 - The cycle budget admits it like a polled event: a used-up budget returns `CycleBlocked` and opens the item's ask. An opened run parks for approval if the loop requires it.
-- The engine refuses, before recording anything, a run in another state or one whose loop has an open run on the item. A paused loop still runs again.
+- The engine refuses, before recording anything, a run in another state or one that conflicts with an open run on the item under the current loop’s access mode. A paused loop still runs again.
 
 The next poll that finds the item no longer matching revokes such a run while it's unstarted.
 
@@ -304,7 +292,7 @@ An agent starts its final answer with `[usine:question]` after posting a questio
 In the failure's transaction, `RunStore.finishAttempt` starts a suppression of the item for the run's loop in `usine_loop_items` ([#241](https://github.com/basaltbytes/usine/issues/241), [#341](https://github.com/basaltbytes/usine/issues/341)), unless the loop last saw the item not matching. While the suppression lasts:
 
 - The first event the loop sees afterward, or one already queued behind the run, is the suppressed state, whose sightings return `Suppressed`.
-- `nextQueued` and `pendingContinuations` skip the loop and item, so neither the closing fiber nor `reconcile` opens their queued events.
+- `nextQueued` and `pendingQueues` skip the loop and item, so neither the closing fiber nor `reconcile` opens their queued events.
 - An event with other content, such as after the operator's reply or a pushed commit, lifts the suppression and is claimed as usual.
 - `revoke` lifts the suppression, and the item's return opens a run as for a canceled run.
 - An operator retry or edit-and-retry lifts the suppression.

@@ -484,6 +484,10 @@ Each button reads the `can` entry of the action it calls, on the object it draws
 
 Members without role bindings can still open Tokens and sign out. Other pages explain that an instance admin must grant access.
 
+## Item access
+
+The loop editor offers **Exclusive** and **Shared** on item streams. The desk and board name the loop that holds the item while another loop's event waits.
+
 ## CI waits
 
 The run header, drawer, and board card show **Waiting for CI** as a link to the pushed PR's checks. CI waits remain in flight in task lists and do not appear as attempts waiting for a worker. The ended session retains its transcript while the orchestrator observes checks.

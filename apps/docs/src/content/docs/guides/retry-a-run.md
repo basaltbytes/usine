@@ -10,6 +10,8 @@ Start another attempt in a failed run after fixing its underlying cause.
 - A failed run
 - Project operator access or a higher role
 
+Retry uses the run's saved [item access](/reference/configuration/loops/#item-access). Wait for any other run of this loop on the item to close. An exclusive retry also waits for every other loop to finish. A shared retry can run alongside other shared loops. If usine refuses a retry, the message identifies the blocking run and its loop.
+
 Inspect the failure message and worker preflight before retrying.
 
 ## Procedure

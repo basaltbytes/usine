@@ -9,7 +9,7 @@ Repeat a loop on the same saved item state without changing GitHub labels.
 
 - A succeeded or canceled run
 - Project operator access or a higher role
-- No open run for the same loop on the item
+- No open run of this loop on the item. For an exclusive loop, wait for every other run on the item to close. A shared loop can run alongside other shared loops.
 
 ## Procedure
 
