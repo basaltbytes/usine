@@ -624,6 +624,7 @@ export const gitHubHostLayer = (cursorStore: CursorStore["Service"] = forgetfulC
 
 export const pollingRunEngine: RunEngine["Service"] = {
   awaitingCi: Effect.succeed([]),
+  expireCiRerunWatches: Effect.succeed([]),
   watchCiRerun: () => Effect.void,
   settleCi: () => Effect.void,
   resolveFailure: () => Effect.void,

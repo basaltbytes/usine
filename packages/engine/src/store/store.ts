@@ -3,7 +3,7 @@ import { InstanceScope } from "@usine/core/access";
 import { BillingPools } from "@usine/core/agent/pool";
 import { ChangeBus } from "@usine/core/changes";
 import { changeTransaction } from "./changes.ts";
-import type { CiObservation } from "../engine/ci.ts";
+import type { CiObservation, CiRerunWatch } from "../engine/ci.ts";
 import type { CiResolution, WorkflowRerun } from "@usine/core/ci";
 import type { CommitSha } from "@usine/core/repository";
 import { ciQueries } from "./ci.ts";
@@ -269,6 +269,11 @@ export class RunStore extends Context.Service<
   RunStore,
   {
     readonly awaitingCi: Effect.Effect<ReadonlyArray<CiObservation>, EnginePersistenceError>;
+    /** Removes and returns watches past their deadline, leaving the failures unresolved. */
+    readonly expireCiRerunWatches: Effect.Effect<
+      ReadonlyArray<CiRerunWatch>,
+      EnginePersistenceError
+    >;
     /** Watches unresolved incomplete CI waits for this workflow and commit again. */
     readonly watchCiRerun: (
       request: WorkflowRerun,

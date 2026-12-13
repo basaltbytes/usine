@@ -19,6 +19,7 @@ const decodeMatches = Schema.decodeUnknownEffect(
   ),
 );
 const encodeWatch = Schema.encodeEffect(Schema.toType(CiRerunWatch));
+const decodeExpiredWatches = Schema.decodeUnknownEffect(Schema.Array(CiRerunWatch));
 const decodeWatches = Schema.decodeUnknownEffect(
   Schema.Array(
     Schema.Struct({
@@ -83,7 +84,7 @@ export const rerunQueries = (database: RunDatabaseClient) => {
     });
   });
 
-  const rerunWatches = Effect.fn("RunStoreQueries.rerunWatches")(function* () {
+  const expireCiRerunWatches = Effect.fn("RunStoreQueries.expireCiRerunWatches")(function* () {
     const now = yield* Clock.currentTimeMillis;
     const pastDeadline = lt(ciRerunWatches.deadline, now);
     const expired = yield* database
@@ -92,19 +93,17 @@ export const rerunQueries = (database: RunDatabaseClient) => {
       .where(pastDeadline)
       .limit(1)
       .execute();
-    if (expired.length > 0) {
-      const removed = yield* database
-        .delete(ciRerunWatches)
-        .where(pastDeadline)
-        .returning()
-        .execute();
-      for (const watch of removed) {
-        yield* Effect.logInfo(
-          "CI rerun watch expired. Use Apply CI labels after CI passes.",
-          watch,
-        );
-      }
-    }
+    if (expired.length === 0) return [];
+    const removed = yield* database
+      .delete(ciRerunWatches)
+      .where(pastDeadline)
+      .returning()
+      .execute();
+    return yield* decodeExpiredWatches(removed);
+  });
+
+  const rerunWatches = Effect.fn("RunStoreQueries.rerunWatches")(function* () {
+    const now = yield* Clock.currentTimeMillis;
     const rows = yield* database
       .select({
         runId: ciRerunWatches.runId,
@@ -119,5 +118,5 @@ export const rerunQueries = (database: RunDatabaseClient) => {
     return yield* decodeWatches(rows);
   });
 
-  return { watchCiRerun, rerunWatches };
+  return { watchCiRerun, expireCiRerunWatches, rerunWatches };
 };

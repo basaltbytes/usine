@@ -10,6 +10,8 @@ export const CiRerunWatch = Schema.Struct({
   deadline: Schema.Int,
 });
 
+export type CiRerunWatch = typeof CiRerunWatch.Type;
+
 export type CiObservation =
   | {
       readonly _tag: "AwaitingCi";
@@ -17,7 +19,7 @@ export type CiObservation =
       readonly repository: RepositoryName;
       readonly snapshot: RunSnapshot;
     }
-  | (typeof CiRerunWatch.Type & {
+  | (CiRerunWatch & {
       readonly _tag: "RerunWatch";
       readonly repository: RepositoryName;
     });

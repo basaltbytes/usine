@@ -1,4 +1,4 @@
-import { WorkflowRunFacts } from "@usine/core/ci";
+import { type WorkflowRerun, WorkflowRunFacts } from "@usine/core/ci";
 import type { CommitSha } from "@usine/core/repository";
 import {
   ActionsJobRef,
@@ -10,6 +10,7 @@ import {
   PendingCheck,
   PendingCheckReport,
   UnfinishedCheck,
+  WorkflowJob,
 } from "@usine/github/checks";
 import type { GitHubApiError, GitHubRateLimitError } from "@usine/github/github-app";
 import { DateTime, Deferred, Effect, Layer, Option, Ref } from "effect";
@@ -19,6 +20,18 @@ export const gateRunId = 43098104121;
 export const gateJob = ActionsJobRef.make({ runId: gateRunId, jobId: 9001 });
 export const failedCheck = (name: string, actionsJob?: ActionsJobRef) =>
   FailedCheck.make({ name, actionsJob: Option.fromNullishOr(actionsJob) });
+
+export const job = (id: number, name: string, status: string, conclusion?: string) =>
+  WorkflowJob.make({ id, name, status, conclusion: Option.fromUndefinedOr(conclusion) });
+
+// The jobs of CI run 43098104121 on 2026-11-11: the gate job failed because the jobs it needs
+// stayed queued after GitHub Actions stalled.
+export const gateJobs = [
+  job(gateJob.jobId, "ci", "completed", "failure"),
+  job(9002, "static", "queued"),
+  job(9003, "test (rest)", "queued"),
+  job(9004, "test (web)", "completed", "success"),
+];
 
 export const makeChecks = Effect.fn("test.makeChecks")(function* (head: CommitSha) {
   const observed = yield* Ref.make(
@@ -49,19 +62,23 @@ export const makeChecks = Effect.fn("test.makeChecks")(function* (head: CommitSh
     Ref.get(failure).pipe(
       Effect.flatMap(Option.match({ onNone: () => read, onSome: Effect.fail })),
     );
+  const rerunFacts = yield* Ref.make<Pick<WorkflowRunFacts, "scope" | "attempt">>({
+    scope: "pull_request",
+    attempt: 1,
+  });
+  const submittedReruns = yield* Ref.make<ReadonlyArray<WorkflowRerun>>([]);
   const checks = Layer.succeed(GitHubChecks)({
-    prepareRerun: ({ repository, workflowRunId }) =>
-      Effect.succeed({
+    prepareRerun: (request) =>
+      Effect.map(Ref.get(rerunFacts), (facts) => ({
         run: WorkflowRunFacts.make({
-          repository,
-          workflowRunId,
+          repository: request.repository,
+          workflowRunId: request.workflowRunId,
           head,
-          scope: "pull_request",
           completed: true,
-          attempt: 1,
+          ...facts,
         }),
-        submit: Effect.void,
-      }),
+        submit: Ref.update(submittedReruns, (requests) => [...requests, request]),
+      })),
     workflowRuns: () => workflowRuns.pipe(Ref.get, Effect.flatten),
     unfinishedChecks: () => readOr(unfinishedReadFailure, Ref.get(unfinishedChecks)),
     pendingDetails: (_repository, _head, historyDeadline) =>
@@ -133,6 +150,8 @@ export const makeChecks = Effect.fn("test.makeChecks")(function* (head: CommitSh
   });
   return {
     checks,
+    rerunFacts,
+    submittedReruns,
     observed,
     observationFailure,
     pendingStarted,

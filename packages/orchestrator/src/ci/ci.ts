@@ -766,6 +766,13 @@ export class CiMonitor extends Context.Service<
         reconcile: Effect.fn("CiMonitor.reconcile")(
           function* (instance: LoadedInstance, repository: Option.Option<RepositoryName>) {
             yield* admitReplayedCiFixes;
+            const expired = yield* engine.expireCiRerunWatches;
+            for (const watch of expired) {
+              yield* Effect.logInfo(
+                "CI rerun watch expired. Use Apply CI labels after CI passes.",
+                watch,
+              );
+            }
             const waits = (yield* engine.awaitingCi).filter((wait) =>
               Option.match(repository, {
                 onNone: () => true,

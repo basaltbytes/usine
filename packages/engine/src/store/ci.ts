@@ -13,6 +13,7 @@ import type { RunId } from "@usine/core/run";
 import * as RunState from "@usine/core/run/state";
 import { DateTime, Effect, Match, Option } from "effect";
 import type { RunDatabase } from "../database/database.ts";
+import { EnginePersistenceError } from "../engine/error.ts";
 import { persistence } from "./codec.ts";
 import { queriesFor, runTransaction } from "./queries/queries.ts";
 import { rerunQueries } from "./queries/reruns.ts";
@@ -25,9 +26,15 @@ export const ciQueries = (
   codec: TranscriptCodec["Service"],
 ) => {
   const { awaitingCiRuns } = runQueries(database);
-  const { watchCiRerun, rerunWatches } = rerunQueries(database);
+  const { watchCiRerun, expireCiRerunWatches, rerunWatches } = rerunQueries(database);
   return {
     watchCiRerun: Effect.fn("RunStore.watchCiRerun")(watchCiRerun, persistence("watch CI rerun")),
+    expireCiRerunWatches: expireCiRerunWatches().pipe(
+      Effect.mapError((cause) =>
+        EnginePersistenceError.make({ operation: "expire CI rerun watches", cause }),
+      ),
+      Effect.withSpan("RunStore.expireCiRerunWatches"),
+    ),
     awaitingCi: Effect.gen(function* () {
       const rows = yield* awaitingCiRuns();
       const waits = yield* Effect.forEach(rows, ({ runId }) =>
