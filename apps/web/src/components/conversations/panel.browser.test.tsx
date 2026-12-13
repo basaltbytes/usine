@@ -201,6 +201,25 @@ it.each(["visibilitychange", "focus"])(
   },
 );
 
+it("refreshes the unread count on window focus without reloading the closed inbox", async () => {
+  server.conversations.set(conversationId, answeredConversation());
+  await mount("/tokens?conversation=inbox");
+  await expect
+    .element(list().getByRole("button", { name: /Why is run 7431 waiting\?/u }))
+    .toBeVisible();
+  await expect.poll(inboxButtonName).toBe("Ask the supervisor, 1 unread");
+  await userEvent.keyboard("{Escape}");
+  await expect.element(panel()).not.toBeInTheDocument();
+
+  server.reads.set(conversationId, 2);
+  server.requests.length = 0;
+  window.dispatchEvent(new Event("focus"));
+
+  await expect.poll(inboxButtonName).toBe("Ask the supervisor");
+  expect(server.requests).toContain("GET /api/conversations/unread");
+  expect(server.requests).not.toContain("GET /api/conversations");
+});
+
 it("marks unread rows and counts them, moves with j and k, and marks a conversation read on open", async () => {
   const read = Conversation.make({
     ...answeredConversation().conversation,
