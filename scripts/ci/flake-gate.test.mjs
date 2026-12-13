@@ -107,17 +107,18 @@ test("a fast leg runs ten times idle and ten times with a worker per CPU", (t) =
 });
 
 const minute = 60 * 1000;
+const gateStart = 60 * minute;
 
 test("the budget uses the slowest run even after a faster run", () => {
-  const remainingRuns = runBudget(0);
-  assert.equal(remainingRuns(3 * minute), 4);
-  assert.equal(remainingRuns(4 * minute), 3);
+  const remainingRuns = runBudget(gateStart);
+  assert.equal(remainingRuns(gateStart + 3 * minute), 4);
+  assert.equal(remainingRuns(gateStart + 4 * minute), 3);
 });
 
 const timedRuns = async (t, minutes) => {
   const { cwd } = timingFixture(t);
   const summary = join(cwd, "summary");
-  let time = 0;
+  let time = gateStart;
   const runs = [];
   await repeatGate(
     "node",
