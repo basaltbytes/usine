@@ -30,8 +30,8 @@ export const lintAs = (path, source) => {
     mkdirSync(dirname(probe), { recursive: true });
     writeFileSync(probe, source);
     return spawnSync(
-      "corepack",
-      ["pnpm", "exec", "oxlint", "--config", join(mirror, ".oxlintrc.json"), probe],
+      join(root, "node_modules/.bin/oxlint"),
+      ["--config", join(mirror, ".oxlintrc.json"), probe],
       { cwd: root, encoding: "utf8" },
     );
   } finally {
