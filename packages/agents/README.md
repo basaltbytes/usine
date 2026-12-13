@@ -293,7 +293,7 @@ Model ids stay opaque until the harness checks its registry. Task failures use `
 
 ## GitHub identity and reviews
 
-Agents share the installation's GitHub App identity. The instructions require comment reviews at the reviewed head and the loop's outcome labels. A success label doesn't satisfy GitHub's required review: an independent reviewer approves and the operator merges. See [Write review and fix loops](https://docs.usine.dev/guides/review-fix-loops/).
+Agents share the installation's GitHub App identity. They submit `COMMENT` reviews on the exact commit they reviewed. The agent names the outcome in its final report, and usine applies the corresponding labels. A passed outcome doesn't satisfy GitHub's approval requirements. An independent reviewer approves the pull request, and the operator merges it. See [Write review and fix loops](https://docs.usine.dev/guides/review-fix-loops/).
 
 ## Resume a harness session
 

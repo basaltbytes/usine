@@ -3,11 +3,16 @@ import { SqliteClient } from "@effect/sql-sqlite-node";
 import { Effect, FileSystem, Layer } from "effect";
 import { SqlClient } from "effect/sql";
 
+import { crashPoint } from "../../../../tooling/test/crash-point.mts";
 import { sqliteTempDirectory } from "../../../../tooling/test/sqlite.mts";
 import { sqliteAttemptJournalLayer } from "../../src/coordinator/sqlite/store.ts";
 import type { FailingJournalFixture, JournalAdapter } from "./adapter.ts";
 
-export const sqliteAdapter: JournalAdapter<FailingJournalFixture> = {
+export interface SqliteFixture extends FailingJournalFixture {
+  readonly point: ReturnType<typeof crashPoint>;
+}
+
+export const sqliteAdapter: JournalAdapter<SqliteFixture> = {
   name: "sqlite",
   fixture: Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
@@ -15,13 +20,15 @@ export const sqliteAdapter: JournalAdapter<FailingJournalFixture> = {
       directory: sqliteTempDirectory(),
       prefix: "usine-journal-contract-",
     });
-    const database = () => SqliteClient.layer({ filename: `${directory}/runtime.sqlite` });
+    const filename = `${directory}/runtime.sqlite`;
+    const database = () => SqliteClient.layer({ filename });
     const statement = (query: string) =>
       Effect.flatMap(SqlClient.SqlClient, (sql) => sql.unsafe(query)).pipe(
         Effect.provide(database()),
         Effect.orDie,
       );
     return {
+      point: crashPoint(filename),
       open: Layer.fresh(sqliteAttemptJournalLayer.pipe(Layer.provide(database()), Layer.orDie)),
       rejectOutboxInsert: statement(
         "CREATE TRIGGER reject_outbox BEFORE INSERT ON usine_attempt_outbox BEGIN SELECT RAISE(ABORT, 'outbox unavailable'); END",

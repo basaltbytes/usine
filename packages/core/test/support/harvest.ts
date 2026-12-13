@@ -47,11 +47,15 @@ export const window = (attemptId: AttemptId, startedAt: string, endedAt: string 
     endedAt: Option.fromNullOr(endedAt).pipe(Option.map(DateTime.makeUnsafe)),
   });
 
-/** The windows of `spec`'s Attempt, open since 12:00:00.100, with no overlapping Attempt. */
-export const ALONE = AttemptWindows.make({
-  own: Option.some(window(spec.attemptId, "2026-10-19T12:00:00.100Z")),
-  overlapping: [],
-});
+export const singleAttemptRun = (own: AttemptWindow, overlapping: ReadonlyArray<AttemptWindow>) =>
+  AttemptWindows.make({
+    own: Option.some(own),
+    overlapping,
+    run: { attempts: [own], overlapping },
+  });
+
+export const ownWindow = window(spec.attemptId, "2026-10-19T12:00:00.100Z");
+export const ALONE = singleAttemptRun(ownWindow, []);
 
 export type Answer = Effect.Effect<ReadonlyArray<string>, CommandFailed>;
 

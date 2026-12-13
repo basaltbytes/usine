@@ -1,19 +1,20 @@
 // @module-tag timing
 import { NodeHttpServer, NodeServices } from "@effect/platform-node";
 import { assert, it } from "@effect/vitest";
+import { AuthApi } from "@usine/api/auth";
 import { InstanceDirectory } from "@usine/core/instance";
 import { ConfigProvider, Console, Context, Deferred, Effect, Fiber, Layer, Option } from "effect";
 import { FetchHttpClient, HttpRouter, HttpServer } from "effect/http";
 import { webRequest } from "../../../../tooling/test/http.mts";
+import { securityMiddleware } from "../../src/security.ts";
 import { ServerOrigin } from "../../src/deployment.ts";
-import { browserPage } from "../support/browser.ts";
+import { browserPage, submitForm } from "../support/browser.ts";
 import { authPageChecks } from "../support/auth-page.ts";
 import { SignInCommand } from "../../src/cli.ts";
 import { signIn } from "../../src/auth/cli.ts";
 import { authenticatedRoutes } from "../../src/auth/http.ts";
 import { GitHubUser } from "../../src/auth/model.ts";
 import { alice, authFixture } from "./fixture.ts";
-import { cookie } from "./requests.ts";
 
 it.live.each(["approve", "deny"])(
   "returns the browser decision to the CLI on a personal instance without the UI (%s)",
@@ -34,7 +35,7 @@ it.live.each(["approve", "deny"])(
       );
       const auth = services.authentication;
       yield* auth.setSoleMember(Option.some(GitHubUser.make({ id: alice.id, login: alice.login })));
-      yield* authenticatedRoutes(services).routes.pipe(
+      yield* Layer.merge(authenticatedRoutes(services).routes, securityMiddleware(auth)).pipe(
         HttpRouter.serve,
         Layer.provide(Layer.succeedContext(context)),
         Layer.build,
@@ -64,42 +65,44 @@ it.live.each(["approve", "deny"])(
       assert.include(lines.join(" "), "Using code entry");
       const cli = yield* command("browser").pipe(Effect.forkScoped);
       const url = yield* Deferred.await(prompt);
-      const request = new URL(url).searchParams.get("request") ?? "";
+      const page = yield* browserPage;
       const link = yield* auth.link;
       assert.notInclude(link, "://");
-      const signed = yield* webRequest(origin + "/api/auth/app/authorize/sign-in", {
-        method: "POST",
-        headers: { origin },
-        body: new URLSearchParams({ request, link }),
-        redirect: "manual",
-      });
-      assert.equal(signed.status, 303);
-      const headers = { origin, cookie: cookie(signed) };
-      const confirmation = yield* webRequest(url, { headers });
-      const html = yield* Effect.promise(() => confirmation.text());
-      const csrf = /name="csrf" value="([^"]+)"/u.exec(html)?.[1] ?? "";
-      const answer = yield* webRequest(origin + "/api/auth/app/authorize", {
-        method: "POST",
-        headers,
-        body: new URLSearchParams({ request, csrf, decision }),
-      });
-      const repeated = yield* webRequest(origin + "/api/auth/app/authorize", {
-        method: "POST",
-        headers,
-        body: new URLSearchParams({ request, csrf, decision: "approve" }),
-      });
-      assert.equal(repeated.status, 404);
-      const body = yield* Effect.promise(() => answer.clone().text());
-      const target = new URL((/href="([^"]+)"/u.exec(body)?.[1] ?? "").replaceAll("&amp;", "&"));
-      assert.equal(target.hostname, "127.0.0.1");
-      const wrong = yield* webRequest(target.origin + "/return?request=wrong&code=wrong");
+      yield* Effect.promise(() => page.goto(url));
+      yield* Effect.promise(() => page.getByRole("textbox").fill(link));
+      yield* submitForm(page, "Sign in", origin + AuthApi.endpoints.authorizeSignIn.path, 303);
+
+      const destination = yield* Effect.promise(() => page.getByText(/port [0-9]+/u).innerText());
+      const port = /port ([0-9]+)/u.exec(destination)?.[1];
+      assert.ok(port);
+      const returnTo = `http://127.0.0.1:${port}/return`;
+      const wrong = yield* webRequest(returnTo + "?request=wrong&code=wrong");
       assert.equal(wrong.status, 400);
-      const complete = yield* webRequest(target);
-      assert.equal(complete.status, 200);
-      const page = yield* browserPage;
-      const checkPage = yield* authPageChecks(page);
-      yield* checkPage(answer, decision === "deny" ? "denied" : "approved", ["usine CLI"]);
-      yield* checkPage(complete, decision === "deny" ? "denied" : "terminal is signed in", []);
+
+      // Keep a second copy of the approval form to replay after the first decision.
+      const duplicate = yield* Effect.promise(() => page.context().newPage());
+      yield* Effect.promise(() => duplicate.goto(url));
+      const action = origin + AuthApi.endpoints.decide.path;
+      const [complete] = yield* Effect.all(
+        [
+          Effect.promise(() => page.waitForResponse(returnTo + "**")),
+          submitForm(page, decision === "deny" ? "Deny" : "Approve", action, 200),
+        ],
+        { concurrency: "unbounded" },
+      );
+      assert.equal(complete.status(), 200);
+      const target = new URL(complete.url());
+      assert.equal(target.searchParams.get("request"), new URL(url).searchParams.get("request"));
+      yield* submitForm(duplicate, "Approve", action, 404);
+
+      const styles = yield* Effect.promise(() => page.context().newPage());
+      const checkPage = yield* authPageChecks(styles);
+      const body = yield* Effect.promise(() => complete.text());
+      yield* checkPage(
+        new Response(body, { headers: complete.headers() }),
+        decision === "deny" ? "denied" : "terminal is signed in",
+        [],
+      );
       if (decision === "deny") {
         assert.equal(target.searchParams.get("error"), "denied");
         assert.isFalse(target.searchParams.has("code"));

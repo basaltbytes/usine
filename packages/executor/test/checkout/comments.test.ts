@@ -1,6 +1,6 @@
 // @module-tag timing
+import { singleAttemptWindows } from "../windows.ts";
 import { assert, describe, it } from "@effect/vitest";
-import { AttemptWindow, AttemptWindows } from "@usine/core/attempt";
 import { DateTime, Deferred, Effect, Fiber, Option } from "effect";
 import {
   ATTEMPT_ID,
@@ -42,18 +42,9 @@ describe("checkout lifecycle", () => {
             Effect.gen(function* () {
               const posted = yield* postSignedComments(stand);
               const { comments, sink } = recordingSink({
-                windows: Effect.succeed(
-                  AttemptWindows.make({
-                    own: Option.some(
-                      AttemptWindow.make({
-                        attemptId: ATTEMPT_ID,
-                        startedAt: DateTime.makeUnsafe(0),
-                        // The orchestrator ended the window between the two comments.
-                        endedAt: Option.some(DateTime.add(posted, { minutes: 5 })),
-                      }),
-                    ),
-                    overlapping: [],
-                  }),
+                windows: singleAttemptWindows(
+                  ATTEMPT_ID,
+                  Option.some(DateTime.add(posted, { minutes: 5 })),
                 ),
               });
               const prepared = yield* lifecycle.prepare(request, Effect.succeed(placeFor(request)));

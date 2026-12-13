@@ -2,7 +2,13 @@ import { PluginName } from "@usine/core/plugin";
 import { assert, describe, it } from "@effect/vitest";
 import { Agent, AgentName } from "@usine/core/agent";
 import { AgentSessionId, ParentSession, TextOutput } from "@usine/core/agent/session";
-import { Attempt, AttemptId, AttemptTask, FailureResolution } from "@usine/core/attempt";
+import {
+  Attempt,
+  AttemptId,
+  AttemptTask,
+  type AttemptWindow,
+  FailureResolution,
+} from "@usine/core/attempt";
 import * as AttemptChannel from "@usine/core/attempt/channel";
 import { AgentFailure, InfraFailure } from "@usine/core/attempt/failure";
 import { DedupKey, Event, EventId } from "@usine/core/event";
@@ -576,18 +582,19 @@ export const runStoreContract = (adapter: PersistenceAdapter) => {
                 "UnlessUnmatched",
                 noGreenLabels,
               );
-            // Each window as its Attempt ID and whether it has ended.
+            const summarize = ({ attemptId, endedAt }: AttemptWindow) => [
+              attemptId,
+              Option.isSome(endedAt),
+            ];
             const windows = (attempt: Attempt) =>
               store.attemptWindows(attempt.id).pipe(
-                Effect.map(({ own, overlapping }) => ({
-                  own: Option.map(own, ({ attemptId, endedAt }) => [
-                    attemptId,
-                    Option.isSome(endedAt),
-                  ]),
-                  overlapping: overlapping.map(({ attemptId, endedAt }) => [
-                    attemptId,
-                    Option.isSome(endedAt),
-                  ]),
+                Effect.map(({ own, overlapping, run }) => ({
+                  own: Option.map(own, summarize),
+                  overlapping: overlapping.map(summarize),
+                  run: {
+                    attempts: new Set(run.attempts.map(summarize)),
+                    overlapping: run.overlapping.map(summarize),
+                  },
                 })),
               );
 
@@ -611,20 +618,27 @@ export const runStoreContract = (adapter: PersistenceAdapter) => {
             yield* begin(nextClaimedRun);
 
             // The first fix Attempt ended a second before either started.
+            const fixAttempts = new Set([
+              [ended.id, true],
+              [retried.id, false],
+            ]);
             const currentAttemptWindows = yield* windows(retried);
             assert.deepStrictEqual(currentAttemptWindows, {
               own: Option.some([retried.id, false]),
               overlapping: [[triage.id, false]],
+              run: { attempts: fixAttempts, overlapping: [[triage.id, false]] },
             });
             const nextAttemptWindows = yield* windows(triage);
             assert.deepStrictEqual(nextAttemptWindows, {
               own: Option.some([triage.id, false]),
               overlapping: [[retried.id, false]],
+              run: { attempts: new Set([[triage.id, false]]), overlapping: [[retried.id, false]] },
             });
             const updatedAttemptWindows = yield* windows(ended);
             assert.deepStrictEqual(updatedAttemptWindows, {
               own: Option.some([ended.id, true]),
               overlapping: [],
+              run: { attempts: fixAttempts, overlapping: [[triage.id, false]] },
             });
             yield* TestClock.adjust("1 second");
             yield* fail(triage);
@@ -632,11 +646,13 @@ export const runStoreContract = (adapter: PersistenceAdapter) => {
             assert.deepStrictEqual(latestAttemptWindows, {
               own: Option.some([retried.id, false]),
               overlapping: [[triage.id, true]],
+              run: { attempts: fixAttempts, overlapping: [[triage.id, true]] },
             });
             const secondAttemptWindows = yield* windows(triage);
             assert.deepStrictEqual(secondAttemptWindows, {
               own: Option.some([triage.id, true]),
               overlapping: [[retried.id, false]],
+              run: { attempts: new Set([[triage.id, true]]), overlapping: [[retried.id, false]] },
             });
           }),
         ),

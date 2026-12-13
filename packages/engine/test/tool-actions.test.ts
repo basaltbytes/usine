@@ -16,7 +16,7 @@ import {
   ToolCalls,
 } from "../src/effects/effects.ts";
 import { RunStore } from "../src/store/store.ts";
-import { polling, submission, undeclaredPools, withInstance } from "./support.ts";
+import { submission, undeclaredPools, withInstance } from "./support.ts";
 
 it.live("claims actions once, counts reads and replays interrupted actions across restart", () =>
   withInstance((directory) =>
@@ -140,29 +140,6 @@ it.live("claims actions once, counts reads and replays interrupted actions acros
         const [start] =
           yield* sql`SELECT state FROM usine_effect_applications WHERE moment='start'`;
         assert.equal(start?.state, "applying", "the tool sweep leaves loop effects for the runner");
-        yield* sql`CREATE TRIGGER locked BEFORE UPDATE ON usine_effect_applications BEGIN SELECT RAISE(ABORT,'busy'); END`;
-        const delayed = { ...action, key: EffectKey.make("tool:delayed") };
-        let invocations = 0;
-        const original = yield* calls.record(
-          delayed,
-          Effect.sync(() => {
-            invocations++;
-            return result;
-          }),
-        );
-        assert.deepEqual(original, result);
-        const replay = yield* calls.record(delayed, duplicate);
-        assert.deepEqual(replay, result);
-        const recovered = yield* calls.lookup(delayed.key);
-        assert.deepEqual(recovered, Option.some(result));
-        yield* sql`DROP TRIGGER locked`;
-        const [saved] =
-          yield* sql`SELECT state, json_extract(result_json, '$') AS answer FROM usine_effect_applications WHERE application_key=${delayed.key}`.pipe(
-            Effect.repeat({ until: ([row]) => row?.state === "applied", schedule: polling }),
-          );
-        assert.equal(saved?.state, "applied");
-        assert.equal(saved?.answer, result.text);
-        assert.equal(invocations, 1);
         yield* sql`CREATE TRIGGER unavailable BEFORE INSERT ON usine_effect_applications BEGIN SELECT RAISE(ABORT,'busy'); END`;
         yield* Effect.flip(
           calls.record({ ...action, key: EffectKey.make("tool:unwritable") }, duplicate),

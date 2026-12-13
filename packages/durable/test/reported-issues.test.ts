@@ -30,5 +30,8 @@ it("reports each failed check instead of completing the step", () => {
   });
   assert(Result.isFailure(completion));
   assert.strictEqual(completion.failure._tag, "AgentFailure");
-  assert.match(completion.failure.message, /#7.*creation time.*#9.*another GitHub account/u);
+  assert.match(
+    completion.failure.message,
+    /#7.*creation time.*this run's attempts.*another run.*#9.*another GitHub account/u,
+  );
 });

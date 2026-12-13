@@ -36,19 +36,20 @@ import { schedulerTestLayer } from "../support/sources.ts";
  * Returns windows where `attemptId` is the only Attempt of its Agent on the Item, open since before
  * any test time, so the harvest keeps every signed comment.
  */
-export const aloneOnItem = (attemptId: AttemptId) =>
-  Effect.succeed(
+export const aloneOnItem = (attemptId: AttemptId) => {
+  const own = AttemptWindow.make({
+    attemptId,
+    startedAt: DateTime.makeUnsafe(0),
+    endedAt: Option.none(),
+  });
+  return Effect.succeed(
     AttemptWindows.make({
-      own: Option.some(
-        AttemptWindow.make({
-          attemptId,
-          startedAt: DateTime.makeUnsafe(0),
-          endedAt: Option.none(),
-        }),
-      ),
+      own: Option.some(own),
       overlapping: [],
+      run: { attempts: [own], overlapping: [] },
     }),
   );
+};
 
 export const TOKEN = "one-attempt-test-token";
 // Each live transition crosses real git worktree and child-process boundaries. The 10-second poll
