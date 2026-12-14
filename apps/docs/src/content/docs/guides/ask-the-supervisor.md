@@ -61,6 +61,8 @@ References inside fenced code blocks or outside your read scope stay plain text.
 
 Pending permission requests appear inline with the operation, target, scope (**Instance** or project), and arguments. Project maintainers can allow changes to their project's lanes. Changes to other project settings require an instance admin.
 
+For a [board move](/guides/move-a-task/), usine checks that the item is on the board and that the destination accepts moves before asking for permission. usine checks the board again when the move runs. If the lane is missing, ambiguous, or read-only, the supervisor receives the writable lane IDs and can correct the move in the same turn. If there are no writable lanes, [configure a lane with a label source](/reference/configuration/projects/#lane).
+
 1. Review the operation and exact arguments.
 2. Choose an action:
    - **Allow once**: runs the operation once as you.
@@ -68,7 +70,9 @@ Pending permission requests appear inline with the operation, target, scope (**I
    - **Deny**: cancels the operation.
 3. Check the recorded outcome beneath the request (**Ran**, **Failed**, or **Interrupted by a restart, outcome unknown**). Once every request in the turn has an answer, the supervisor resumes with the outcomes.
 
-If a call fails unexpectedly, check the target before you try again. The supervisor receives the failure in the follow-up turn. When the combined outcomes exceed 48,000 characters, the supervisor can read each stored result or error separately.
+If an approved call fails, the conversation shows the error message from the operator API when available. Check the target before you try again after an unexpected failure.
+
+The supervisor receives the failure in the follow-up turn. When the combined outcomes exceed 48,000 characters, the supervisor can read each stored result or error separately.
 
 ## Review standing grants
 

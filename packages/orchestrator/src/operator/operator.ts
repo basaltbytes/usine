@@ -2,6 +2,8 @@ import type { WorkflowRerun, WorkflowRerunRefusedError } from "@usine/core/ci";
 import type { EffectRefusedError } from "@usine/core/effect";
 import { EffectRunner, type EffectNotRetryable } from "@usine/engine/effects";
 import { CodeHost } from "@usine/executor";
+import { plainText } from "@usine/core/message";
+import { toApiError } from "./api-errors.ts";
 import { jsonKey } from "@usine/core/json-key";
 import {
   AccessDenied,
@@ -26,6 +28,7 @@ export {
 } from "./operations/declarations.ts";
 import {
   authorizeWrite,
+  CallRefusedError,
   type CallTargetNotFoundError,
   readableTargets,
   resolveWriteRequest,
@@ -53,13 +56,12 @@ import { gitHubAccessView } from "./github-access/projection.ts";
 import { GitHubAccessView } from "@usine/api/github";
 import { CiMonitor, type CiNotPassedError } from "../ci/ci.ts";
 import type { ConfigurationStoreError } from "@usine/config/configuration";
-import { boardRepositories, resolveLoopName } from "@usine/config/project";
+import { resolveLoopName } from "@usine/config/project";
 import { requestActor } from "@usine/core/operator";
 import { AttentionAcknowledgements, type AttentionKey } from "@usine/engine/attention";
 import { dismissalActions } from "./dismissals.ts";
 import { taskNeedsAttention } from "./attention.ts";
 import { TranscriptSequence } from "@usine/engine/transcript";
-import { BillingPools } from "@usine/core/agent/pool";
 import { AttemptContext, AttemptId } from "@usine/core/attempt";
 import { Intervention } from "@usine/core/attempt/channel";
 import type { LoadedInstance } from "@usine/config/instance";
@@ -92,7 +94,6 @@ import { type ItemProjection, ItemProjectionReader } from "@usine/engine/item-pr
 import { LoopControl, type LoopRuntimeState } from "@usine/engine/loop-control";
 import { LoopSubscriptions } from "@usine/engine/loop-subscriptions";
 import { RunReader } from "@usine/engine/run-reader";
-import { RepositoryLabelProjectionReader } from "@usine/engine/repository-label-projection";
 import { GitHubItemWriter } from "@usine/github/item-writer";
 import {
   canonicalRepositoryName,
@@ -107,12 +108,14 @@ import type {
 import { type MergeCheckError, type MergeError, PullRequestMerger } from "./merge/merger.ts";
 export { type MergeCheckError, type MergeError, PullRequestMerger } from "./merge/merger.ts";
 import type { GitHubError } from "@usine/github/identity";
-import { Context, DateTime, Effect, Exit, Layer, Match, Option, Result } from "effect";
-import { readBoardItems } from "../board/selection.ts";
+import { Context, DateTime, Effect, Exit, Layer, Match, Option, Result, Schema } from "effect";
 import { projectedItem, pullRequestSource } from "../board/items.ts";
 import type { ItemEntryCursor, ItemView } from "@usine/api/task";
 import { itemPage } from "./item/projection.ts";
-import { labelMutationForBoardMove, projectBoard } from "../board/projection.ts";
+import { BillingPools } from "@usine/core/agent/pool";
+import { RepositoryLabelProjectionReader } from "@usine/engine/repository-label-projection";
+import { prepareBoardMove } from "./board-move.ts";
+import { labelMutationForBoardMove } from "../board/projection.ts";
 import { LoopMatches } from "../loop-matches.ts";
 import { TriggerSources } from "../plugins/supervisor.ts";
 import { loadedOperations, PluginOperations } from "../plugins/operations/operations.ts";
@@ -121,14 +124,12 @@ import { GitHubBackoff } from "../github-client/backoff.ts";
 import { RefreshHint } from "@usine/plugin/source";
 import { runSettings } from "../trigger-submission.ts";
 import { CycleBudgetResetView } from "@usine/api/needs";
-import type { BoardMove } from "@usine/api/board";
+import { BoardMove } from "@usine/api/board";
 import {
   type BoardItemNotFoundError,
   BoardItemNotFoundError as BoardItemNotFound,
   type BoardLaneNotFoundError,
-  BoardLaneNotFoundError as BoardLaneNotFound,
   type BoardLaneReadOnlyError,
-  BoardLaneReadOnlyError as BoardLaneReadOnly,
   type BoardProjectNotFoundError,
   BoardProjectNotFoundError as BoardProjectNotFound,
 } from "./errors.ts";
@@ -149,7 +150,6 @@ import { RunDetailView, EditAndRetry, SessionIntervention } from "@usine/api/run
 import { LoopNotFoundError, type PluginNotFoundError, RosterAgentNotFoundError } from "./errors.ts";
 import { OperatorPlugins } from "./plugins/plugins.ts";
 export { OperatorPlugins } from "./plugins/plugins.ts";
-import { readRunningEvents, runSummaryView, declaredWorkers } from "./projection.ts";
 import { RunUsageReader } from "./usage/usage.ts";
 import { RunGitHubChanges, type RunGitHubChangesError } from "./github-changes/github-changes.ts";
 import type { RunGitHubChangesView } from "@usine/api/run";
@@ -576,18 +576,21 @@ const makeOperator = Effect.gen(function* () {
   const observation = yield* OperatorObservation;
   const runs = yield* RunEngine;
   const controls = yield* LoopControl;
-  const items = yield* ItemProjectionReader;
-  const repositoryLabels = yield* RepositoryLabelProjectionReader;
   const github = yield* GitHubItemWriter;
   const merger = yield* PullRequestMerger;
   const reader = yield* RunReader;
+  const boardReaders = {
+    reader,
+    items: yield* ItemProjectionReader,
+    repositoryLabels: yield* RepositoryLabelProjectionReader,
+    pools: yield* BillingPools,
+  };
   const boardMoves = yield* BoardMoves;
   const sources = yield* TriggerSources;
   const backoff = yield* GitHubBackoff;
   const githubChanges = yield* RunGitHubChanges;
   const ci = yield* CiMonitor;
   const runner = yield* EffectRunner;
-  const pools = yield* BillingPools;
   const instances = yield* CurrentInstance;
   const scope = yield* Effect.scope;
   const access = yield* Effect.serviceOption(GitHubAccess);
@@ -941,54 +944,11 @@ const makeOperator = Effect.gen(function* () {
         item: move.item,
         lane: move.toLane,
       });
-      const repository = boardRepositories(instance.config).find(
-        ({ name }) => canonicalRepositoryName(name) === canonicalRepositoryName(move.repository),
+      const { board, source, target, movedItem } = yield* prepareBoardMove(
+        boardReaders,
+        instance,
+        move,
       );
-      if (repository === undefined) {
-        return yield* BoardProjectNotFound.make({ repository: move.repository });
-      }
-      const [storedItems, labelProjection] = yield* Effect.all(
-        [
-          reader
-            .list({ closedLimit: 0 })
-            .pipe(Effect.flatMap((runs) => readBoardItems(items, repository.name, runs))),
-          repositoryLabels.get(move.repository),
-        ] as const,
-        { concurrency: "unbounded" },
-      );
-      // Place each card as the Board does, so the move records the lane that the card left.
-      const summaries = yield* reader.forItems(storedItems.map(({ itemKey }) => itemKey));
-      const runEvents = yield* readRunningEvents(reader, summaries);
-      const runWorkers = declaredWorkers(instance.config.workers);
-      const board = yield* projectBoard(
-        repository,
-        Option.match(labelProjection, {
-          onNone: () => [],
-          onSome: ({ labels }) => labels.map(({ name }) => name),
-        }),
-        storedItems,
-        // Placement reads no pause state, so these views leave every Loop unpaused.
-        summaries.map((summary) => runSummaryView(summary, new Set(), runWorkers)),
-        pools,
-        [],
-        new Map(),
-        new Map(),
-        runEvents,
-      );
-      const source = board.lanes.find(({ items: laneItems }) =>
-        laneItems.some(({ items }) => items.some(({ number }) => number === move.item)),
-      );
-      const movedItem = storedItems.find(({ ordinal }) => ordinal === move.item);
-      if (source === undefined || movedItem === undefined) {
-        return yield* BoardItemNotFound.make({ repository: move.repository, item: move.item });
-      }
-      const target = board.lanes.find(({ id }) => id === move.toLane);
-      if (target === undefined) {
-        return yield* BoardLaneNotFound.make({ repository: move.repository, lane: move.toLane });
-      }
-      if (target._tag === "ReadOnlyBoardLane") {
-        return yield* BoardLaneReadOnly.make({ repository: move.repository, lane: move.toLane });
-      }
       const mutation = labelMutationForBoardMove(board, target);
       const movedAt = yield* DateTime.now;
       // Recorded before the write, so the Run reader never attributes the swap to an Agent.
@@ -1138,7 +1098,33 @@ const makeOperator = Effect.gen(function* () {
           }),
         ),
     };
-    return yield* resolveWriteRequest(readableTargets(targets), request);
+    const resolved = yield* resolveWriteRequest(readableTargets(targets), request);
+    // Check read access before revealing whether the item exists or which lanes accept moves.
+    const move = resolved.request.input;
+    if (!Schema.is(BoardMove)(move)) return resolved;
+    const { target } = yield* prepareBoardMove(boardReaders, instance, move).pipe(
+      Effect.tapError((error) =>
+        Effect.logInfo("Supervisor board move refused", {
+          repository: move.repository,
+          item: move.item,
+          lane: move.toLane,
+          errorTag: error._tag,
+          message: error.message,
+        }),
+      ),
+      Effect.mapError((error) =>
+        CallRefusedError.make({
+          message: plainText(toApiError(error, request.operation).message),
+        }),
+      ),
+    );
+    return {
+      ...resolved,
+      request: {
+        ...resolved.request,
+        input: BoardMove.make({ repository: move.repository, item: move.item, toLane: target.id }),
+      },
+    };
   });
 
   const authorizeRequest = Effect.fn("Operator.authorizeWrite")(function* <
@@ -1396,11 +1382,11 @@ export class Operator extends Context.Service<
      * words, the scope that the operation checks its permission on, the permission, and the input
      * as the operation resolves it, such as a short loop name qualified with its project. Fails
      * with `CallTargetNotFoundError` when the target doesn't exist or the caller can't read its
-     * scope.
+     * scope. A board move that fails its item or lane check returns `CallRefusedError`.
      */
     readonly resolveWrite: <K extends WriteOperation>(
       request: WriteRequest<K>,
-    ) => Effect.Effect<WriteResolution<K>, CallTargetNotFoundError>;
+    ) => Effect.Effect<WriteResolution<K>, CallTargetNotFoundError | CallRefusedError>;
     /**
      * Checks the caller's right to make `request`, as the operation's member does before it acts:
      * finds the target that its input names and checks the operation's permission on the

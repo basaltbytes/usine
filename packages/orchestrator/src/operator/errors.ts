@@ -1,8 +1,9 @@
 import { GitHubItemNumber } from "@usine/github/item";
 import { RepositoryName } from "@usine/core/repository";
 import { type Brand, Schema } from "effect";
-import { BoardLaneId } from "@usine/api/board";
-import { mergeRefusalError } from "@usine/api/messages";
+import { BoardLaneId, BoardLaneReference, laneErrorData } from "@usine/api/board";
+import { LaneNotFound, LaneReadOnly } from "@usine/api/errors";
+import { apiError, mergeRefusalError } from "@usine/api/messages";
 import { MergeRefusal } from "@usine/core/merge";
 import { plainText } from "@usine/core/message";
 import { RunId } from "@usine/core/run";
@@ -41,18 +42,28 @@ export class BoardItemNotFoundError extends Schema.TaggedError<
   }
 }
 
-/** The requested destination lane isn't on the Project's Board. */
+const laneDestination = {
+  repository: RepositoryName,
+  lane: BoardLaneReference,
+  writableLaneIds: Schema.Array(BoardLaneId),
+};
+
+/** No lane ID or unique lane name matches the requested destination. */
 export class BoardLaneNotFoundError extends Schema.TaggedError<
   BoardLaneNotFoundError,
   Brand.Brand<"@usine/orchestrator/operator/errors/BoardLaneNotFoundError">
 >("@usine/orchestrator/BoardLaneNotFoundError")("BoardLaneNotFoundError", {
-  /** The managed repo, in `owner/name` form. */
-  repository: RepositoryName,
-  /** The requested destination lane ID. */
-  lane: BoardLaneId,
+  ...laneDestination,
+  ambiguous: Schema.Boolean,
 }) {
+  get data(): LaneNotFound["data"] {
+    return {
+      ...laneErrorData(this.lane, this.writableLaneIds),
+      reason: this.ambiguous ? "ambiguous" : "missing",
+    };
+  }
   override get message() {
-    return `Lane "${this.lane}" was not found on the board.`;
+    return plainText(apiError(LaneNotFound, this.data).message);
   }
 }
 
@@ -60,14 +71,12 @@ export class BoardLaneNotFoundError extends Schema.TaggedError<
 export class BoardLaneReadOnlyError extends Schema.TaggedError<
   BoardLaneReadOnlyError,
   Brand.Brand<"@usine/orchestrator/operator/errors/BoardLaneReadOnlyError">
->("@usine/orchestrator/BoardLaneReadOnlyError")("BoardLaneReadOnlyError", {
-  /** The managed repo, in `owner/name` form. */
-  repository: RepositoryName,
-  /** The requested destination lane ID. */
-  lane: BoardLaneId,
-}) {
+>("@usine/orchestrator/BoardLaneReadOnlyError")("BoardLaneReadOnlyError", laneDestination) {
+  get data() {
+    return laneErrorData(this.lane, this.writableLaneIds);
+  }
   override get message() {
-    return `Lane "${this.lane}" is read-only. To move items, configure label-backed lanes in usine.yaml.`;
+    return plainText(apiError(LaneReadOnly, this.data).message);
   }
 }
 

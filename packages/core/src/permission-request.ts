@@ -308,6 +308,17 @@ const allowedBy = (allowance: Allowance, project: string) => {
 
 const firstLine = (text: string) => text.split("\n").find((line) => line.trim() !== "") ?? text;
 
+const decodeFailure = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Struct({ message: Schema.String.check(Schema.isPattern(/\S/u)) })),
+);
+
+// Both the original HTTP status and the newer status with a code precede the JSON body.
+const failureLine = (error: string) => {
+  const body = error.replace(/^HTTP \d{3}[^\n]*\n/u, "");
+  const decoded = decodeFailure(body);
+  return firstLine(Option.isSome(decoded) ? decoded.value.message : error);
+};
+
 /** Returns the outcome of `request` as one Markdown list item, for members. */
 export const outcomeLine = ({ call, state }: PermissionRequest): string => {
   const what = `- ${call.summary}: ${call.target}.`;
@@ -321,7 +332,7 @@ export const outcomeLine = ({ call, state }: PermissionRequest): string => {
     case "Ran":
       return `${what} ${allowedBy(state.allowance, projectOf(call))}. Ran.`;
     case "Failed":
-      return `${what} ${allowedBy(state.allowance, projectOf(call))}. Failed: ${firstLine(state.error)}`;
+      return `${what} ${allowedBy(state.allowance, projectOf(call))}. Failed: ${failureLine(state.error)}`;
     case "Interrupted":
       return `${what} ${allowedBy(state.allowance, projectOf(call))}. Interrupted before usine stored the outcome.`;
   }

@@ -1346,11 +1346,20 @@ describe("operator HTTP API", () => {
         moveBoardItem: (move) => {
           if (move.toLane === "Ready")
             return Effect.fail(
-              BoardLaneNotFoundError.make({ repository: move.repository, lane: move.toLane }),
+              BoardLaneNotFoundError.make({
+                repository: move.repository,
+                lane: move.toLane,
+                ambiguous: false,
+                writableLaneIds: [BoardLaneId.make("authored:Review")],
+              }),
             );
           if (move.toLane === "proposed:ready")
             return Effect.fail(
-              BoardLaneReadOnlyError.make({ repository: move.repository, lane: move.toLane }),
+              BoardLaneReadOnlyError.make({
+                repository: move.repository,
+                lane: move.toLane,
+                writableLaneIds: [],
+              }),
             );
           return Effect.sync(() => void (moved = move));
         },
@@ -1489,77 +1498,64 @@ describe("operator HTTP API", () => {
           message: `Attempt ${wrongAttempt} doesn't belong to run ${runId}.`,
         });
 
-        const move = yield* Effect.promise(() =>
-          rejectingApp.handler(
-            new Request("http://localhost/api/projects/basaltbytes/usine/items/31/lane", {
-              method: "POST",
-              headers: { "content-type": "application/json" },
-              body: jsonKey({ toLane: BoardLaneId.make("authored:Review") }),
-            }),
-          ),
+        const jsonHeaders = { "content-type": "application/json" };
+        const postMove = (body: string, headers: HeadersInit = {}) =>
+          Effect.promise(() =>
+            rejectingApp.handler(
+              new Request("http://localhost/api/projects/basaltbytes/usine/items/31/lane", {
+                method: "POST",
+                headers,
+                body,
+              }),
+            ),
+          );
+        const move = yield* postMove(
+          jsonKey({ toLane: BoardLaneId.make("authored:Review") }),
+          jsonHeaders,
         );
         assert.strictEqual(move.status, 200);
         assert.strictEqual(moved?.repository, repositoryName);
         assert.strictEqual(moved?.item, 31);
         assert.strictEqual(moved?.toLane, "authored:Review");
-        const unknownLane = yield* Effect.promise(() =>
-          rejectingApp.handler(
-            new Request("http://localhost/api/projects/basaltbytes/usine/items/31/lane", {
-              method: "POST",
-              headers: { "content-type": "application/json" },
-              body: jsonKey({ toLane: "Ready" }),
-            }),
-          ),
-        );
+        const unknownLane = yield* postMove(jsonKey({ toLane: "Ready" }), jsonHeaders);
         assert.strictEqual(unknownLane.status, 404);
         const actual19 = yield* Effect.promise(() => unknownLane.json());
         assert.deepStrictEqual(actual19, {
           code: "usine.lane_not_found",
-          data: { lane: "Ready" },
-          message: "Lane Ready was not found on the board.",
+          data: {
+            lane: "Ready",
+            reason: "missing",
+            writableLanes: "authored:Review",
+            writableCount: 1,
+          },
+          message:
+            "Lane Ready was not found on the board. Use the writable lane ID authored:Review.",
         });
-        const proposed = yield* Effect.promise(() =>
-          rejectingApp.handler(
-            new Request("http://localhost/api/projects/basaltbytes/usine/items/31/lane", {
-              method: "POST",
-              headers: { "content-type": "application/json" },
-              body: jsonKey({ toLane: "proposed:ready" }),
-            }),
-          ),
-        );
+        const proposed = yield* postMove(jsonKey({ toLane: "proposed:ready" }), jsonHeaders);
         assert.strictEqual(proposed.status, 409);
         const actual20 = yield* Effect.promise(() => proposed.json());
         assert.deepStrictEqual(actual20, {
           code: "usine.lane_read_only",
-          data: { lane: "proposed:ready" },
+          data: { lane: "proposed:ready", writableLanes: "", writableCount: 0 },
           message:
-            "Lane proposed:ready is read-only. To move items, configure label-backed lanes in usine.yaml.",
+            "Lane proposed:ready is read-only. This board has no writable lanes. Configure a lane with a label source.",
         });
 
         // Authored fields are validated strictly, although JSON is accepted regardless of
         // Content-Type.
-        for (const body of ["{", '{"toLane":"authored:Review","typo":true}', '{"toLane":42}']) {
-          const invalid = yield* Effect.promise(() =>
-            rejectingApp.handler(
-              new Request("http://localhost/api/projects/basaltbytes/usine/items/31/lane", {
-                method: "POST",
-                body,
-              }),
-            ),
-          );
+        for (const body of [
+          "{",
+          '{"toLane":"authored:Review","typo":true}',
+          '{"toLane":42}',
+          '{"toLane":""}',
+        ]) {
+          const invalid = yield* postMove(body);
           assert.strictEqual(invalid.status, 400);
           const refusal = yield* Effect.promise(() => invalid.json());
           assert.strictEqual(refusal.code, "request.invalid");
           assert.strictEqual(refusal.data.part, "body");
         }
-        const simplePost = yield* Effect.promise(() =>
-          rejectingApp.handler(
-            new Request("http://localhost/api/projects/basaltbytes/usine/items/31/lane", {
-              method: "POST",
-              body: '{"toLane":"authored:Done"}',
-            }),
-          ),
-        );
+        const simplePost = yield* postMove('{"toLane":"authored:Done"}');
         assert.strictEqual(simplePost.status, 200);
         assert.strictEqual(moved?.toLane, "authored:Done");
       } finally {
