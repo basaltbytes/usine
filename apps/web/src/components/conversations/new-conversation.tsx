@@ -56,7 +56,7 @@ export const NewConversation = ({ project, opened, back, composerRef }: NewConve
         client.startConversation({
           payload: {
             scope,
-            ...(uploads.length === 0 ? {} : { uploads }),
+            uploads,
             message: {
               body: MessageBody.make(draftText({ text, files })),
               format: defaultFormat,

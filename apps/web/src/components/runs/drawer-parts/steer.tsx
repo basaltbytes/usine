@@ -43,7 +43,7 @@ export const Steer = ({ run, project, item }: SteerProps) => {
         client.startConversation({
           payload: {
             scope,
-            ...(uploads.length === 0 ? {} : { uploads }),
+            uploads,
             anchor: { kind: AnchorKind.make("run"), reference: AnchorReference.make(run.id) },
             title: ConversationTitle.make(steerTitle(run.loop, item)),
             message: {

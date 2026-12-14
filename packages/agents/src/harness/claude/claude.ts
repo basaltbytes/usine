@@ -595,11 +595,9 @@ const makeClaudeSessions = Effect.gen(function* () {
       yield* Effect.annotateCurrentSpan({ sessionId: session.id });
       const uuid = id ?? (yield* clientId);
       const { current, betweenTurns } = yield* Ref.get(state);
+      const files = id === undefined ? start.attachments : undefined;
       yield* Effect.try({
-        try: () =>
-          current.input.offer(
-            userMessage(message, uuid, id === undefined ? start.attachments : undefined),
-          ),
+        try: () => current.input.offer(userMessage(message, uuid, files)),
         catch: (cause) => operationError("steer", spec, "Can't send a message to Claude", cause),
       });
       return betweenTurns ? ("next-turn" as const) : ("queued" as const);
