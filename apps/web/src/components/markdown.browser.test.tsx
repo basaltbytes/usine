@@ -26,7 +26,7 @@ const render = (markdown: string) => flushSync(() => root.render(<Markdown>{mark
 
 it("formats unfinished Markdown while streaming and preserves literal text once complete", () => {
   const draft = "![chart](https://example.com/chart.png)\n\n**Still working";
-  flushSync(() => root.render(<Markdown streaming>{draft}</Markdown>));
+  flushSync(() => root.render(<Markdown mode="streaming">{draft}</Markdown>));
   expect(host.querySelector("strong")?.textContent).toBe("Still working");
   expect(host.querySelector("img")).toBeNull();
   expect(page.getByRole("link", { name: "chart" }).element().getAttribute("href")).toBe(

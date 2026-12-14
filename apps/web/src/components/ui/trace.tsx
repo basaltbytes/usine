@@ -47,19 +47,12 @@ function TraceIcon({ className, ...props }: ComponentProps<"span">) {
   );
 }
 
-function TraceTitle({
-  className,
-  wrap = false,
-  ...props
-}: ComponentProps<"span"> & { wrap?: boolean }) {
+function TraceTitle({ className, ...props }: ComponentProps<"span">) {
   return (
     <span
       data-slot="trace-title"
       className={cn(
-        "min-w-0",
-        wrap
-          ? "wrap-anywhere"
-          : "truncate group-aria-expanded/trace-collapsible-trigger:whitespace-normal group-aria-expanded/trace-collapsible-trigger:wrap-anywhere",
+        "min-w-0 truncate group-aria-expanded/trace-collapsible-trigger:whitespace-normal group-aria-expanded/trace-collapsible-trigger:wrap-anywhere",
         className,
       )}
       {...props}

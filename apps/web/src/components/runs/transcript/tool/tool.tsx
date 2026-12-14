@@ -177,25 +177,21 @@ export const ToolRow = ({ entry, duration, ...disclosure }: ToolRowProps) => {
   const view = presentTool(entry);
   const Icon = toolIcons[view.category];
   const status = entry.state._tag === "Finished" ? "Completed" : entry.state._tag;
-  const task = view.input.find((section) => section._tag === "Text" && section.label === "Task");
-  const delegated = view.category === "agent";
   return (
     <TraceCollapsible {...disclosure}>
-      {delegated && (
-        <p className="line-clamp-2 text-md wrap-anywhere text-muted-foreground">
-          {task?._tag === "Text" ? task.text : view.subject}
-        </p>
+      {view.lead !== undefined && (
+        <p className="line-clamp-2 text-md wrap-anywhere text-muted-foreground">{view.lead}</p>
       )}
       <TraceCollapsibleTrigger
-        aria-label={`${delegated ? "Delegated task" : view.title}: ${view.subject} · ${status}`}
+        aria-label={`${view.accessibleTitle ?? view.title}: ${view.subject} · ${status}`}
       >
         <TraceLine
           status={status === "Running" ? "running" : status === "Error" ? "error" : undefined}
         >
           <TraceIcon>{status === "Running" ? <UsineMark running /> : <Icon />}</TraceIcon>
           <TraceTitle>
-            {delegated ? "Delegated a task" : view.title}
-            {!delegated && <span className="ml-2 font-mono">{view.subject}</span>}
+            {view.title}
+            {view.lead === undefined && <span className="ml-2 font-mono">{view.subject}</span>}
           </TraceTitle>
           {status !== "Completed" && <span className="shrink-0">{status}</span>}
           {duration && <TraceDescription>{duration}</TraceDescription>}

@@ -63,7 +63,7 @@ export const ToolGroup = ({
     <TraceCollapsible {...props}>
       <TraceCollapsibleTrigger>
         <TraceLine>
-          <TraceTitle wrap>
+          <TraceTitle className="whitespace-normal wrap-anywhere">
             {activityLabel}
             {activityLabel !== undefined && tools.length > 0 && " · "}
             {burstSummary({ tools })}

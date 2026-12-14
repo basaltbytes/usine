@@ -103,7 +103,7 @@ export const ChapterView = ({ chapter, first, runTask, history }: ChapterViewPro
             <Row
               row={row}
               speaker={speaker}
-              streaming={chapter.live && index === rows.length - 1}
+              mode={chapter.live && index === rows.length - 1 ? "streaming" : "static"}
             />
           </MessageScrollerItem>
         );

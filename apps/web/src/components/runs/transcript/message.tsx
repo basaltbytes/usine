@@ -1,4 +1,4 @@
-import { Markdown } from "~/components/markdown";
+import { Markdown, type MarkdownMode } from "~/components/markdown";
 import { Gutter } from "~/components/runs/transcript/gutter";
 import { ReaderLine } from "~/components/runs/transcript/reader-line";
 import type { MessageRow } from "~/lib/runs/transcript/document/model";
@@ -6,11 +6,11 @@ import { messageDeliveryLabel, queuedMessageLabel } from "~/lib/runs/strings";
 
 type MessageProps = {
   readonly row: MessageRow;
-  readonly streaming: boolean;
+  readonly mode: MarkdownMode;
   readonly speaker: string | null;
 };
 
-export const Message = ({ row, speaker, streaming }: MessageProps) => (
+export const Message = ({ row, speaker, mode }: MessageProps) => (
   <ReaderLine
     gutter={
       <Gutter
@@ -23,7 +23,7 @@ export const Message = ({ row, speaker, streaming }: MessageProps) => (
     <div data-transcript-id={row.key} className="min-w-0">
       {row.blocked && <span className="sr-only">Blocked: </span>}
       {row.format === "markdown" ? (
-        <Markdown streaming={streaming} className="text-md wrap-anywhere">
+        <Markdown mode={mode} className="text-md wrap-anywhere">
           {row.text}
         </Markdown>
       ) : (

@@ -129,10 +129,12 @@ const COMPONENTS: Components = {
   [REFERENCE_ELEMENT]: Reference,
 };
 
+export type MarkdownMode = NonNullable<StreamdownProps["mode"]>;
+
 type MarkdownProps = {
   readonly children: string;
   readonly className?: string;
-  readonly streaming?: boolean;
+  readonly mode?: MarkdownMode;
   readonly remarkPlugins?: RemarkPlugins;
   readonly components?: Components;
 };
@@ -146,7 +148,7 @@ type MarkdownProps = {
 export const Markdown = ({
   children,
   className,
-  streaming = false,
+  mode = "static",
   remarkPlugins = [],
   components = {},
 }: MarkdownProps) => {
@@ -154,7 +156,7 @@ export const Markdown = ({
   return (
     <Streamdown
       className={cn("typeset typeset-chat space-y-(--typeset-flow)", className)}
-      mode={streaming ? "streaming" : "static"}
+      mode={mode}
       // Leave raw HTML as text. Only remark plugins can create custom elements like references.
       rehypePlugins={[]}
       remarkPlugins={[...REMARK_PLUGINS, ...(scoped ? [remarkReferences] : []), ...remarkPlugins]}

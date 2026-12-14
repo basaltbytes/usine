@@ -125,6 +125,49 @@ afterEach(() => {
   host.remove();
 });
 
+it("ignores Enter on blank drafts and during a pending send", async () => {
+  mount(
+    <SessionComposer
+      runId={runId}
+      attemptId={attemptId}
+      target={ParentTarget.make()}
+      paused={false}
+      held={false}
+    />,
+  );
+  const composer = page.getByLabelText("Message the parent");
+  await composer.click();
+  await userEvent.keyboard("{Enter}");
+  await composer.fill("   ");
+  await userEvent.keyboard("{Enter}");
+  expect(await commands.recordedInterventions()).toEqual([]);
+
+  const originalFetch = globalThis.fetch;
+  let release: () => void = () => undefined;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  globalThis.fetch = async (input, init) => {
+    const response = await originalFetch(input, init);
+    await pending;
+    return response;
+  };
+  try {
+    await composer.fill("Check the logs");
+    await userEvent.keyboard("{Enter}");
+    await expect.poll(async () => (await commands.recordedInterventions()).length).toBe(1);
+    await expect.element(page.getByRole("button", { name: "Send" })).toBeDisabled();
+    await userEvent.keyboard("{Enter}");
+  } finally {
+    globalThis.fetch = originalFetch;
+    release();
+  }
+  await expect.element(composer).toHaveValue("");
+  expect(await commands.recordedInterventions()).toMatchObject([
+    { body: { action: { _tag: "OperatorMessage", message: "Check the logs" } } },
+  ]);
+});
+
 it("addresses parent and child messages independently and exposes an explicit release for each", async () => {
   mount(
     <>

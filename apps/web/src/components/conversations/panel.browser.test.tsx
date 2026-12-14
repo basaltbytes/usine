@@ -324,6 +324,17 @@ const stopButton = () => panel().getByRole("button", { name: "Stop", exact: true
 const sendButton = () => panel().getByRole("button", { name: "Send", exact: true });
 const toolRows = () => messages().getByRole("button", { name: /· (?:Completed|Error|Running)$/u });
 
+it("completes unfinished Markdown only in the last text of a running turn", async () => {
+  runningWithCalls(["**Checking", ...supervisorCalls(1), "**Waiting"]);
+  await mount(`/tokens?conversation=${conversationId}`);
+  await expect.element(messages().getByText("**Checking", { exact: true })).toBeVisible();
+  expect(messages().element().querySelector("strong")?.textContent).toBe("Waiting");
+
+  server.conversations.set(conversationId, answeredConversation());
+  await invalidateChanges(queryClient, notice(2));
+  await expect.element(messages().getByText("**Waiting", { exact: true })).toBeVisible();
+});
+
 it("shows only the latest reasoning line as status and keeps earlier reasoning with the calls", async () => {
   await page.viewport(390, 844);
   const first = { reasoning: "Checking the board." };
