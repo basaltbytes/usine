@@ -68,7 +68,11 @@ export class EventJournal extends Context.Service<
     readonly discard: (key: string) => Effect.Effect<void, Failure>;
     readonly charge: (key: string, turn: TurnId, at: DateTime.Utc) => Effect.Effect<void, Failure>;
     readonly effect: (request: PermissionRequest) => Effect.Effect<void, Failure>;
-    readonly observedNeeds: (started: DateTime.Utc) => Effect.Effect<void, Failure>;
+    readonly awaitingSnapshot: Effect.Effect<boolean, Failure>;
+    readonly observedNeeds: (
+      started: DateTime.Utc,
+      openRuns: ReadonlyArray<RunId>,
+    ) => Effect.Effect<void, Failure>;
   }
 >()("@usine/orchestrator/conversation/events/events/EventJournal") {}
 

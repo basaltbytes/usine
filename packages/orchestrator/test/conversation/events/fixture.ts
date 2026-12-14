@@ -23,6 +23,27 @@ import { sqliteEventJournalLayer } from "../../../src/conversation/sqlite/events
 import { sqliteConversationStoreLayer } from "../../../src/conversation/sqlite/store.ts";
 import { bundledRegistry } from "../../support/registry.ts";
 
+export type Settings = NonNullable<(typeof UsineConfig.Encoded)["settings"]>;
+
+export const conversationInstance = (settings: Settings) =>
+  Effect.map(
+    Schema.decodeEffect(UsineConfig)({
+      version: 2,
+      repos: [{ name: "acme/app" }],
+      projects: [{ id: "factory", name: "Factory", repositories: ["acme/app"] }],
+      settings,
+    }),
+    (config) =>
+      LoadedInstance.make({
+        config,
+        agents: [],
+        invalidAgents: [],
+        loops: [],
+        quarantinedLoops: [],
+        warnings: [],
+      }),
+  ).pipe(Effect.orDie);
+
 export const sqliteStores = Layer.merge(sqliteEventJournalLayer, sqliteConversationStoreLayer).pipe(
   Layer.provide(SqliteClient.layer({ filename: ":memory:" })),
   Layer.orDie,
@@ -55,13 +76,18 @@ export const saveRules = Effect.fn("Test.saveRules")(function* (
 
 export const withRules = (
   instance: LoadedInstance,
-  rules: ReadonlyArray<{ name: string; paused: boolean; instruction: string }>,
+  rules: ReadonlyArray<{
+    name: string;
+    paused: boolean;
+    instruction: string;
+    scope?: (typeof SupervisorRule.Encoded)["scope"];
+  }>,
 ) =>
   Effect.gen(function* () {
     const parsed = yield* Schema.decodeEffect(Schema.Array(SupervisorRule))(
       rules.map((rule) => ({
-        ...rule,
         scope: { _tag: "Project", project: "factory" },
+        ...rule,
         trigger: { on: "usine.need", if: 'kind == "RunFailureNeed"' },
       })),
     );

@@ -1,3 +1,4 @@
+import { createdEffectDecoder } from "../../operator/operations/declarations.ts";
 import { jsonKey } from "@usine/core/json-key";
 import type { CallEffect, PermissionRequest } from "@usine/core/permission-request";
 import type { ItemKey } from "@usine/core/item";
@@ -17,10 +18,7 @@ interface Mark {
 }
 
 export const effectMarks = ({ call, state }: PermissionRequest): ReadonlyArray<Mark> => {
-  if (
-    state._tag === "Allowed" &&
-    (call.operation === "runAgain" || call.operation === "createIssue")
-  )
+  if (state._tag === "Allowed" && createdEffectDecoder(call.operation) !== undefined)
     return [{ origin: resolving, through: null, snapshotAfter: null }];
   if (state._tag !== "Allowed" && state._tag !== "Ran") return [];
   const ended = state._tag === "Allowed" ? null : DateTime.toEpochMillis(state.endedAt);
@@ -29,6 +27,6 @@ export const effectMarks = ({ call, state }: PermissionRequest): ReadonlyArray<M
   return targets.map((target) => ({
     origin: originOf(target),
     through: target.kind === "item" ? ended : null,
-    snapshotAfter: target.kind === "worker" || target.kind === "source" ? ended : null,
+    snapshotAfter: target.kind === "item" ? null : ended,
   }));
 };

@@ -15,8 +15,6 @@ import {
   SupervisorSource,
   SupervisorUnavailable,
 } from "@usine/agents/supervisor";
-import { UsineConfig } from "@usine/config/factory";
-import { LoadedInstance } from "@usine/config/instance";
 import {
   GitHubUserId,
   InstanceScope,
@@ -70,7 +68,15 @@ import {
 } from "../../src/conversation/conversations.ts";
 import { TestClock } from "effect/testing";
 import { SupervisorEvents } from "../../src/conversation/events/events.ts";
-import { failureMatch, history, saveRules, sqliteStores, withRules } from "./events/fixture.ts";
+import {
+  type Settings,
+  conversationInstance,
+  failureMatch,
+  history,
+  saveRules,
+  sqliteStores,
+  withRules,
+} from "./events/fixture.ts";
 import { memoryConversationStoreLayer } from "../../src/conversation/memory.ts";
 import { ActingCalls } from "../../src/conversation/permissions/acting.ts";
 import { memoryPermissionStoreLayer } from "../../src/conversation/permissions/memory.ts";
@@ -92,26 +98,6 @@ const operator = [
 ];
 const viewer = [PermissionGrant.make({ permission: "read", scope: project })];
 const as = (member: TurnMember) => ({ member, credential: PostedWithSession.make({}) });
-type Settings = NonNullable<(typeof UsineConfig.Encoded)["settings"]>;
-
-const instance = (settings: Settings) =>
-  Effect.map(
-    Schema.decodeEffect(UsineConfig)({
-      version: 2,
-      repos: [{ name: "acme/app" }],
-      projects: [{ id: "factory", name: "Factory", repositories: ["acme/app"] }],
-      settings,
-    }),
-    (config) =>
-      LoadedInstance.make({
-        config,
-        agents: [],
-        invalidAgents: [],
-        loops: [],
-        quarantinedLoops: [],
-        warnings: [],
-      }),
-  ).pipe(Effect.orDie);
 
 /** The commit that every turn reads of each repository. */
 const head = CommitSha.make("0123456789abcdef0123456789abcdef01234567");
@@ -214,7 +200,7 @@ const conversations = (store: Layer.Layer<ConversationStore | PermissionStore>, 
     const grants = yield* Ref.make<ReadonlyArray<PermissionGrant>>(operator);
     const refused = yield* Ref.make(Option.none<string>());
     const calls = yield* Ref.make<ReadonlyArray<OperationCall>>([]);
-    const loaded = yield* instance(setup.settings ?? { supervisor: brain });
+    const loaded = yield* conversationInstance(setup.settings ?? { supervisor: brain });
     const current = yield* Ref.make(loaded);
     const layer = conversationsLayer.pipe(
       Layer.provideMerge(permissionsLayer),
@@ -304,6 +290,15 @@ const eventsStored = (
     }
   }).pipe(Effect.timeout("5 seconds"), Effect.orDie);
 
+const queueLog = () => {
+  const entries: Array<unknown> = [];
+  const logger = Logger.make<unknown, void>(({ logLevel, message }) => {
+    if (logLevel === "Info" && Array.isArray(message) && message[0] === "Queued supervisor message")
+      entries.push(message[1]);
+  });
+  return { entries, logger };
+};
+
 const states = (turns: ReadonlyArray<Turn>) => turns.map(({ state }) => state._tag);
 const asOperator = Effect.provideService(RequestPermissions, operator);
 
@@ -315,6 +310,7 @@ describe("conversations with the supervisor", () => {
       );
       const stores = yield* Layer.build(services);
       const events = Context.get(stores, SupervisorEvents);
+      const { entries, logger } = queueLog();
       const notices: Array<ScopedChange> = [];
       const setup = yield* conversations(Layer.succeedContext(stores), {
         scripts: [script("Investigated")],
@@ -328,7 +324,7 @@ describe("conversations with the supervisor", () => {
       yield* saveRules(enabled, as(ada)).pipe(Effect.provideContext(stores));
       const [active] = yield* events.active(enabled.config);
       assert(active !== undefined);
-      const unset = yield* instance({});
+      const unset = yield* conversationInstance({});
       const unavailable = yield* withRules(unset, [{ ...rule, paused: false }]);
       yield* Ref.set(setup.current, unavailable);
       yield* events.journal.record("failure", failureMatch(active));
@@ -346,12 +342,23 @@ describe("conversations with the supervisor", () => {
         const record = yield* service.read(summary.conversation.id);
         assert.deepStrictEqual(states(record.turns), ["Succeeded"]);
         assert.include(setup.observed[0]?.message ?? "", rule.instruction);
+        assert.include(entries[0], {
+          member: ada.login,
+          source: "rule",
+          rule: rule.name,
+          queuedBehind: 0,
+        });
         assert.isTrue(
           notices.some(
             ({ target }) => target.kind === "conversation" && target.id === summary.conversation.id,
           ),
         );
-      }).pipe(asOperator, Effect.provide(setup.layer), Effect.provideContext(stores));
+      }).pipe(
+        asOperator,
+        Effect.provide(setup.layer),
+        Effect.provideContext(stores),
+        Effect.withLogger(logger),
+      );
     }).pipe(Effect.scoped),
   );
 
@@ -368,13 +375,13 @@ describe("conversations with the supervisor", () => {
         const service = yield* Conversations;
         const { conversation } = yield* service.start(request("What is ready?"), as(ada));
         yield* until(conversation.id, (turns) => turns[0]?.state._tag === "Succeeded");
-        const edited = yield* instance({ supervisor: brain, supervisor_persona: next });
+        const edited = yield* conversationInstance({ supervisor: brain, supervisor_persona: next });
         yield* Ref.set(current, edited);
         yield* service.post(conversation.id, message("And now?"), as(ada));
         yield* until(conversation.id, (turns) => turns[1]?.state._tag === "Succeeded");
         const other = yield* service.start(request("What needs me?"), as(grace));
         yield* until(other.conversation.id, (turns) => turns[0]?.state._tag === "Succeeded");
-        const cleared = yield* instance({ supervisor: brain });
+        const cleared = yield* conversationInstance({ supervisor: brain });
         yield* Ref.set(current, cleared);
         yield* service.post(conversation.id, message("Check again."), as(ada));
         yield* until(conversation.id, (turns) => turns[2]?.state._tag === "Succeeded");
@@ -392,6 +399,7 @@ describe("conversations with the supervisor", () => {
 
   it.live("queues a message posted during a running turn and runs it after", () =>
     Effect.gen(function* () {
+      const { entries, logger } = queueLog();
       const gate = yield* Deferred.make<void>();
       const store = yield* memoryStore;
       const { layer, starts } = yield* conversations(store, {
@@ -403,6 +411,8 @@ describe("conversations with the supervisor", () => {
         const id = started.conversation.id;
         yield* until(id, (turns) => turns[0]?.state._tag === "Running");
         const posted = yield* service.post(id, message("And then?"), as(grace));
+        assert.include(entries[0], { member: ada.login, source: "member", queuedBehind: 0 });
+        assert.include(entries[1], { member: grace.login, source: "member", queuedBehind: 1 });
         assert.strictEqual(posted.turn.state._tag, "Queued");
         assert.deepStrictEqual(posted.turn.credential, PostedWithSession.make({}));
         const waiting = yield* service.read(id);
@@ -443,7 +453,7 @@ describe("conversations with the supervisor", () => {
           events.flatMap(({ event }) => (event._tag === "TextOutput" ? [event.text] : [])),
           ["Working on: first answer", "Working on: second answer"],
         );
-      }).pipe(asOperator, Effect.provide(layer));
+      }).pipe(asOperator, Effect.provide(layer), Effect.withLogger(logger));
     }).pipe(Effect.scoped),
   );
 
@@ -953,7 +963,7 @@ describe("the supervisor on an instance with a local worker", () => {
         const fs = yield* FileSystem.FileSystem;
         const directory = yield* fs.makeTempDirectoryScoped({ prefix: "supervisor-local-" });
         // The instance's workers default to one local worker.
-        const loaded = yield* instance({ supervisor: brain });
+        const loaded = yield* conversationInstance({ supervisor: brain });
         assert.deepStrictEqual(
           loaded.config.workers.map(({ kind }) => kind),
           ["local"],

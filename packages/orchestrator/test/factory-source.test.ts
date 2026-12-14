@@ -1,12 +1,9 @@
+import { jsonKey } from "@usine/core/json-key";
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { sqliteConfigurationLayer } from "@usine/config/sqlite";
-import { BoardMove } from "@usine/api/board";
-import type {
-  WriteRequest,
-  WriteOperation,
-  SameTargetErrors,
-} from "../src/operator/operations/declarations.ts";
-import { resolveWriteRequest } from "../src/operator/operations/resolution.ts";
+import { BoardMove, CreateIssue } from "@usine/api/board";
+import { supervisorCalls } from "./conversation/events/calls.ts";
+import type { WriteRequest } from "../src/operator/operations/declarations.ts";
 import { NeedView } from "@usine/api/needs";
 import { RepositoryName } from "@usine/core/repository";
 import { WorkerName } from "@usine/core/worker";
@@ -17,20 +14,10 @@ import { OperatorConfiguration } from "../src/operator/configuration/configurati
 import { WorkerStatus } from "../src/worker-status.ts";
 import { permissionRequestFact } from "./support/can.ts";
 import { administratorPermissions, GitHubUserId, PermissionGrant } from "@usine/core/access";
-import {
-  allow,
-  AllowedOnce,
-  requested,
-  PermissionRequestId,
-  settle,
-  OperationCall,
-  OperationName,
-} from "@usine/core/permission-request";
 import { OperatorLogin } from "@usine/core/operator";
 import { TurnMember, PostedWithSession, cancelTurn } from "@usine/core/conversation";
 import { gitHubPlugin, pullRequestStream } from "@usine/plugin-github";
 import { SupervisorEvents } from "../src/conversation/events/events.ts";
-import { PermissionStore } from "../src/conversation/permissions/store.ts";
 import { sqlitePermissionStoreLayer } from "../src/conversation/permissions/sqlite.ts";
 import { ConversationStore } from "../src/conversation/store.ts";
 import { sqliteConversationStoreLayer } from "../src/conversation/sqlite/store.ts";
@@ -50,7 +37,7 @@ import { InstancePath } from "@usine/config/file";
 import { Settings, UsineConfig } from "@usine/config/factory";
 import { LoadedInstance } from "@usine/config/instance";
 import { ConfigParser } from "@usine/config/parser";
-import { CycleGeneration } from "@usine/core/cycle-budget";
+import { CycleBudgetAsk, CycleGeneration } from "@usine/core/cycle-budget";
 import {
   type FactoryEvent,
   FactoryDepth,
@@ -96,6 +83,7 @@ import { listenerKey } from "../src/factory/listener.ts";
 import { FactorySource } from "../src/factory/source.ts";
 import { partitionNeeds } from "../src/operator/attention.ts";
 import {
+  CycleBudgetFact,
   RunFailureFact,
   SourceFailureFact,
   WorkerPausedFact,
@@ -538,7 +526,6 @@ it.effect(
       const run = Effect.gen(function* () {
         const settings = yield* ConfigurationStore;
         const events = yield* SupervisorEvents;
-        const permissions = yield* PermissionStore;
         const conversations = yield* ConversationStore;
         const parser = yield* ConfigParser;
         const empty = yield* instanceWith([]);
@@ -558,6 +545,17 @@ rules:
     paused: ${paused}
     trigger: {on: usine.need, if: 'kind == "RunFailureNeed" || kind == "PermissionRequestNeed" || kind == "SourceFailureNeed" || kind == "WorkerPausedNeed"'}
     instruction: Explain this failure.
+  - name: selected-needs
+    scope: {_tag: Instance}
+    selector: {repos: [acme/demo]}
+    paused: ${paused}
+    trigger: {on: usine.need, if: 'kind == "WorkerPausedNeed" || kind == "CycleBudgetNeed"'}
+    instruction: Check this repository need.
+  - name: issues
+    scope: {_tag: Instance}
+    paused: ${paused}
+    trigger: {on: github.issue, if: 'true'}
+    instruction: Check this issue.
   - name: workers
     scope: {_tag: Instance}
     paused: ${paused}
@@ -594,7 +592,7 @@ rules:
           })
           .pipe(Effect.provideService(RuleSaver, saver));
         const active = yield* events.active(resumed.config);
-        assert.strictEqual(active.length, 3);
+        assert.strictEqual(active.length, 5);
         const { postEvent } = yield* posting(
           conversations,
           fixedInstance(resumed),
@@ -666,6 +664,22 @@ rules:
               payload: { kind: entry._tag, need, run: "runId" in entry ? entry.runId : null },
             });
           });
+          const [untargeted] = partitionNeeds([failure("untargeted")], [], []).needsYou;
+          assert(untargeted !== undefined);
+          const need = yield* Schema.encodeEffect(NeedView)(untargeted);
+          yield* factory.observe({
+            ...observation,
+            loops: Option.some([LoopName.make("build")]),
+            fingerprint: ["another-loop"],
+            payload: { kind: untargeted._tag, need },
+          });
+          yield* factory.observe({
+            ...observation,
+            fingerprint: ["wrong-kind"],
+            payload: { kind: "WorkerPausedNeed", need },
+          });
+          const routed = yield* events.journal.pending;
+          assert.isFalse(routed);
           const other = RepositoryName.make("other/repo");
           yield* observeNeed(RunFailureFact.make({ ...failure("other"), repository: other }));
           yield* observeNeed(permissionRequestFact);
@@ -688,50 +702,31 @@ rules:
             }),
           });
           assert(first !== undefined);
-          const begin = Effect.fn("Test.begin")(function* (write: WriteRequest) {
-            const resolved = yield* resolveWriteRequest<WriteOperation, SameTargetErrors<never>>(
-              {
-                run: () =>
-                  Effect.succeed({
-                    scope: conversation.scope,
-                    ciItem: Option.some(gitHubItemKey(repository, 9)),
-                  }),
-                repository: () => Effect.succeed(conversation.scope),
-                loop: () => Effect.die("unexpected loop"),
-                cycleBudgetAsk: () => Effect.die("unexpected ask"),
-              },
-              write,
-            );
-            const call = OperationCall.make({
-              operation: OperationName.make(write.operation),
-              summary: write.operation,
-              arguments: {},
-              target: resolved.target,
-              scope: resolved.scope,
-              permission: resolved.permission,
-              effects: resolved.effects,
-            });
-            const request = allow(
-              requested({
-                id: PermissionRequestId.make(write.operation),
-                conversation: conversation.id,
-                turn: first.id,
-                audience: conversation.scope,
-                call,
-                requestedAt: now,
-                toolCall: Option.none(),
-              }),
-              AllowedOnce.make({ by: saver.member, at: now }),
-            );
-            yield* permissions.create(request, Option.none());
-            return request;
-          });
+          const begin = yield* supervisorCalls(conversation, first, gitHubItemKey(repository, 9));
           const move = yield* Schema.decodeEffect(BoardMove)({
             repository,
             item: 8,
             toLane: "Ready",
           });
+          const ask = (id: string) =>
+            Schema.decodeEffect(CycleBudgetAsk)({
+              id,
+              repository,
+              itemKey: gitHubItemKey(repository, 10),
+              loop: "build",
+              limit: 1,
+              counts: [{ loop: "build", admitted: 1, completed: 1 }],
+            });
+          const budget = (ask: CycleBudgetAsk) =>
+            CycleBudgetFact.make({
+              id: ask.id,
+              ask,
+              itemLabel: "acme/demo#10",
+              itemUrl: null,
+            });
+          const previous = yield* ask("previous");
           const calls: ReadonlyArray<WriteRequest> = [
+            { operation: "resetCycleBudget", input: previous.id },
             { operation: "retry", input: RunId.make("retry") },
             { operation: "moveBoardItem", input: move },
             { operation: "applyCiLabels", input: RunId.make("ci") },
@@ -739,12 +734,8 @@ rules:
             { operation: "runPluginPreflight", input: gitHubPluginName },
           ];
           for (const write of calls) {
-            const request = yield* begin(write);
-            yield* permissions.transition(
-              request,
-              settle(request, now, { _tag: "Succeeded", result: "{}" }),
-              Option.none(),
-            );
+            const finish = yield* begin(write);
+            yield* finish();
           }
           const rerun = yield* begin({ operation: "runAgain", input: RunId.make("original") });
           yield* observeNeed(failure("opened"));
@@ -752,17 +743,48 @@ rules:
           assert.deepStrictEqual(resolving, []);
           const pending = yield* events.journal.pending;
           assert.isTrue(pending);
-          yield* permissions.transition(
-            rerun,
-            settle(rerun, now, {
-              _tag: "Succeeded",
-              result: "{}",
-              created: { kind: "run", id: RunId.make("opened") },
-            }),
-            Option.none(),
+          yield* rerun(jsonKey({ _tag: "Claimed", eventId: "again", runId: "opened" }));
+          const blocked = yield* begin(
+            { operation: "runAgain", input: RunId.make("blocked") },
+            "again-blocked",
           );
+          const opened = yield* ask("new-ask");
+          yield* blocked(jsonKey({ _tag: "CycleBlocked", eventId: "blocked", ask: opened }));
+          const issue = yield* begin({
+            operation: "createIssue",
+            input: yield* Schema.decodeEffect(CreateIssue)({
+              project: "demo",
+              repository,
+              title: "Failure",
+              body: "Investigate",
+            }),
+          });
+          const issues = yield* intake(gitHubPluginName, issueStreamName);
+          const item = gitHubItemKey(repository, 11);
+          yield* issues.observe({
+            ...observation,
+            stream: issueStreamName,
+            repository: Option.some(repository),
+            item,
+            payload: {},
+            fingerprint: ["created"],
+          });
+          const creating = yield* dispatch();
+          assert.isEmpty(creating);
+          const deferred = yield* events.journal.pending;
+          assert.isTrue(deferred);
+          yield* issue(
+            jsonKey({ repository, number: 11, url: "https://github.com/acme/demo/issues/11" }),
+          );
+          yield* events.journal.observedNeeds(DateTime.subtract(now, { milliseconds: 1 }), []);
+          yield* TestClock.adjust("1 second");
+          yield* observeNeed(budget(previous));
+          yield* observeNeed(budget(opened));
           yield* observeNeed(pausedWorker);
           yield* observeNeed(source, "during-preflight");
+          const duringRetry = yield* DateTime.now;
+          yield* events.journal.observedNeeds(duringRetry, [RunId.make("retry")]);
+          yield* TestClock.adjust("1 second");
           yield* observeNeed(failure("retry"));
           const github = yield* intake(gitHubPluginName, pullRequestStream.name);
           const pr = (label: string, hash: string, repo = repository, at = now, number = 7) =>
@@ -845,6 +867,11 @@ rules:
           yield* readThrough(needStream, FactoryEventSequence.make(3));
           yield* TestClock.adjust("1 second");
           yield* observeNeed(pausedWorker, "next-snapshot");
+          const workerMatches = yield* events.journal.matches;
+          assert.deepStrictEqual(
+            workerMatches.map(({ value }) => value.rule),
+            ["workers"],
+          );
           yield* observeNeed(source, "next-snapshot");
           const later = yield* DateTime.now;
           yield* pr("ready-to-merge", "later", repository, later, 8);
@@ -853,6 +880,13 @@ rules:
           assert.deepStrictEqual(
             independent.map(({ scope }) => scope._tag),
             ["Instance", "Project", "Instance"],
+          );
+          yield* observeNeed(failure("retry"), "member-retry");
+          yield* observeNeed(budget(opened), "updated-ask");
+          const laterMatches = yield* dispatch();
+          assert.deepStrictEqual<ReadonlyArray<string | undefined>>(
+            laterMatches.map(({ anchor }) => Option.getOrNull(anchor)?.kind),
+            ["run", "item"],
           );
           grants = [PermissionGrant.make({ permission: "operate", scope: conversation.scope })];
           const cannotRead = yield* events.active(resumed.config);

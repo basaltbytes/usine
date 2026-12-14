@@ -1,6 +1,4 @@
-import { gitHubItemKey } from "@usine/github/item";
-import { CreatedIssue } from "@usine/api/board";
-import { RunAgainResult } from "@usine/core/run/again";
+import { createdEffectDecoder } from "@usine/orchestrator/operator";
 import { permits } from "@usine/core/access";
 import { callCeiling, type CallOutcome, type OperationCall } from "@usine/core/permission-request";
 import { OperationName as PluginOperationName } from "@usine/core/plugin";
@@ -102,28 +100,22 @@ export const actingCallsLayer = Layer.effect(
           status: response.status,
         });
         if (result.isError === true) return { _tag: "Refused", error: text } satisfies CallOutcome;
-        if (call.operation === "createIssue") {
-          const issue = yield* Schema.decodeEffect(Schema.fromJsonString(CreatedIssue))(
-            response.text,
-          ).pipe(Effect.orDie);
-          return {
-            _tag: "Succeeded",
-            result: text,
-            created: { kind: "item", id: gitHubItemKey(issue.repository, issue.number) },
-          } satisfies CallOutcome;
-        }
-        if (call.operation === "runAgain") {
-          const opened = yield* Schema.decodeEffect(Schema.fromJsonString(RunAgainResult))(
-            response.text,
-          ).pipe(Effect.orDie);
-          return {
-            _tag: "Succeeded",
-            result: text,
-            created:
-              opened._tag === "Claimed"
-                ? { kind: "run", id: opened.runId }
-                : { kind: "ask", id: opened.ask.id },
-          } satisfies CallOutcome;
+        const decode = createdEffectDecoder(call.operation);
+        if (decode !== undefined) {
+          const created = yield* Effect.result(decode(response.text));
+          if (Result.isSuccess(created))
+            return {
+              _tag: "Succeeded",
+              result: text,
+              created: created.success,
+            } satisfies CallOutcome;
+          yield* Effect.logError(
+            "Could not identify the target created by a successful supervisor call",
+            {
+              operation: call.operation,
+              error: created.failure._tag,
+            },
+          );
         }
         return { _tag: "Succeeded", result: text } satisfies CallOutcome;
       }),

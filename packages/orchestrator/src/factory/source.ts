@@ -1,3 +1,4 @@
+import { isOpenTag } from "@usine/core/run/state";
 import { SupervisorEvents } from "../conversation/events/events.ts";
 import { NeedView } from "@usine/api/needs";
 import { ChangeBus } from "@usine/core/changes";
@@ -62,14 +63,24 @@ const make = Effect.gen(function* () {
   });
   const watch = Effect.fn("FactorySource.watchNeeds")(function* () {
     const { loops } = yield* context.subscriptions;
-    if (!listening && !loops.some((loop) => loop.stream === needStream))
-      return yield* outbox.unwatch;
+    const watching = listening || loops.some((loop) => loop.stream === needStream);
+    if (!watching) {
+      yield* outbox.unwatch;
+      if (Option.isNone(events) || !(yield* events.value.journal.awaitingSnapshot)) return;
+    }
     const instance = yield* instances.get;
     const started = yield* DateTime.now;
     const view = yield* overview.read(instance);
-    const needs = yield* Effect.forEach([...view.needsYou, ...view.dismissedNeeds], encode);
-    yield* outbox.reconcile(needs);
-    if (Option.isSome(events)) yield* events.value.journal.observedNeeds(started);
+    if (watching) {
+      const needs = yield* Effect.forEach([...view.needsYou, ...view.dismissedNeeds], encode);
+      yield* outbox.reconcile(needs);
+    }
+    if (Option.isSome(events)) {
+      const openRuns = view.projects.flatMap(({ runs }) =>
+        runs.filter(({ state }) => isOpenTag(state._tag)).map(({ id }) => id),
+      );
+      yield* events.value.journal.observedNeeds(started, openRuns);
+    }
   });
   const recover = (error: { readonly message: string }) =>
     Effect.logError("Factory event processing failed. The next cycle retries.", {

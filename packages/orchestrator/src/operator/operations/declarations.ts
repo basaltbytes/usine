@@ -8,10 +8,11 @@ import type { CycleBudgetAskId } from "@usine/core/cycle-budget";
 import type { LoopName } from "@usine/core/loop";
 import type { PluginName } from "@usine/core/plugin";
 import type { RepositoryName } from "@usine/core/repository";
+import { RunAgainResult } from "@usine/core/run/again";
 import type { RunId } from "@usine/core/run";
 import type { WorkerName } from "@usine/core/worker";
-import { Effect, Option } from "effect";
-import type { BoardMove, CreateIssue } from "@usine/api/board";
+import { Effect, Option, Schema } from "effect";
+import { type BoardMove, type CreateIssue, CreatedIssue } from "@usine/api/board";
 import type { PullRequestMerge } from "@usine/api/task";
 
 /**
@@ -159,6 +160,8 @@ export interface GrantStatement {
  * `Lookup` of `WriteTargets`, and whether a standing grant can cover its calls.
  */
 interface WriteDeclaration<Input, Lookup extends keyof TargetErrors> extends GrantStatement {
+  /** Decodes a target whose identity is known only after the operation succeeds. */
+  readonly created?: (response: string) => Effect.Effect<CallEffect, Schema.SchemaError>;
   readonly permission: "operate" | "maintain" | "admin";
   readonly resolve: <E extends TargetErrors>(
     input: Input,
@@ -281,9 +284,28 @@ export const writeDeclarations: WriteDeclarations = {
   pickOutcome: { ...run, grantable: true },
   editAndRetry: { ...run, grantable: false },
   retryWithCurrentAgent: { ...run, grantable: true },
-  runAgain: { ...runTarget(() => []), grantable: false },
+  runAgain: {
+    ...runTarget(() => []),
+    grantable: false,
+    created: (response) =>
+      Effect.map(
+        Schema.decodeEffect(Schema.fromJsonString(RunAgainResult))(response),
+        (opened): CallEffect =>
+          opened._tag === "Claimed"
+            ? { kind: "run", id: opened.runId }
+            : { kind: "ask", id: opened.ask.id },
+      ),
+  },
   intervene: { ...run, grantable: false },
   createIssue: {
+    created: (response) =>
+      Effect.map(
+        Schema.decodeEffect(Schema.fromJsonString(CreatedIssue))(response),
+        (issue): CallEffect => ({
+          kind: "item",
+          id: gitHubItemKey(issue.repository, issue.number),
+        }),
+      ),
     permission: "operate",
     grantable: false,
     resolve: (input, targets) =>
@@ -330,3 +352,6 @@ export const writeDeclarations: WriteDeclarations = {
 /** Whether `name` is a write operation. */
 export const isWriteOperation = (name: string): name is WriteOperation =>
   Object.hasOwn(writeDeclarations, name);
+
+export const createdEffectDecoder = (operation: string) =>
+  isWriteOperation(operation) ? writeDeclarations[operation].created : undefined;

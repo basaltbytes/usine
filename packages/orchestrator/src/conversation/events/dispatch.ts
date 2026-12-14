@@ -47,7 +47,10 @@ export const dispatchMatches = Effect.fn("Conversations.dispatchMatches")(functi
         const { turn, at, conversation } = posted.value;
         for (const { key } of plan.selected) yield* journal.charge(key, turn, at);
         count++;
-        queued.push(posted.value);
+        queued.push({
+          ...posted.value,
+          rules: [...new Set(plan.selected.map(({ value }) => value.rule))],
+        });
         yield* Effect.logInfo("Queued supervisor event turn", {
           turn,
           conversation: conversation.id,

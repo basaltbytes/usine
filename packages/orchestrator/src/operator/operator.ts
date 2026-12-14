@@ -22,6 +22,7 @@ import {
   type WriteTargets,
 } from "./operations/declarations.ts";
 export {
+  createdEffectDecoder,
   isWriteOperation,
   type WriteInputs,
   type WriteOperation,

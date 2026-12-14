@@ -1,3 +1,5 @@
+import type { OperatorLogin } from "@usine/core/operator";
+import type { ConfigurationEntityId } from "@usine/core/configuration";
 import { SupervisorPlacement } from "@usine/agents/supervisor";
 import { AccessDenied, type Permission, permits, RequestPermissions } from "@usine/core/access";
 import {
@@ -6,6 +8,7 @@ import {
   Conversation,
   ConversationId,
   ConversationTitle,
+  isOpen,
   MemberPost,
   TurnId,
   defaultFormat,
@@ -33,6 +36,9 @@ export interface QueuedMessage {
   readonly conversation: Conversation;
   readonly turn: TurnId;
   readonly at: DateTime.Utc;
+  readonly member: OperatorLogin;
+  readonly queuedBehind: number;
+  readonly rules: ReadonlyArray<ConfigurationEntityId>;
 }
 
 export const posting = Effect.fn("Conversations.posting")(function* (
@@ -131,7 +137,15 @@ export const posting = Effect.fn("Conversations.posting")(function* (
       }),
     );
 
-    return { value: record, conversation, turn: turnId, at };
+    return {
+      value: record,
+      conversation,
+      turn: turnId,
+      at,
+      member: member.login,
+      queuedBehind: 0,
+      rules: [],
+    };
   });
   const post = Effect.fn("Conversations.post")(function* (
     id: ConversationId,
@@ -157,7 +171,15 @@ export const posting = Effect.fn("Conversations.posting")(function* (
       }),
     );
 
-    return { value: posted, conversation: record.conversation, turn: turnId, at };
+    return {
+      value: posted,
+      conversation: record.conversation,
+      turn: turnId,
+      at,
+      member: member.login,
+      queuedBehind: record.turns.filter(isOpen).length,
+      rules: [],
+    };
   });
   const postEvent = Effect.fn("Conversations.postEvent")(
     function* (

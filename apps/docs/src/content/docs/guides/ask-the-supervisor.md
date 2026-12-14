@@ -136,4 +136,6 @@ A turn uses the current access of the member who last saved the rule. **Inactive
 
 The turn appears unread in the inbox for members who can read the scope. It uses the newest conversation anchored to the run or item in that scope, or starts one. While an event turn is queued or running, later matches wait. Matches with the same scope, anchor, and member credential share the next message. Pausing stops new turns and drops pending matches. Turns already queued or running finish with the original member's access checks.
 
+Rules skip changes caused by supervisor actions. For example, if the supervisor retries a run, rules skip events for that run through the first needs snapshot that shows it has finished. If you retry the same run later and it fails again, that failure can start a new turn.
+
 Each rule can queue up to `max_cycles` turns per item (default 3) between cycle budget resets. To limit all rules together, set **Supervisor event turns per day** in **Instance > Settings**. The count resets at midnight UTC. Matches over either limit are skipped. Member messages and replies to permission requests don't use this budget.

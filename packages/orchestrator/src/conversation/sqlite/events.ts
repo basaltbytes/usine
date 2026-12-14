@@ -1,8 +1,9 @@
+import { jsonKey } from "@usine/core/json-key";
 import { EnginePersistenceError } from "@usine/engine/engine";
 import { DateTime, Effect, Layer, Schema } from "effect";
 import { Migrator, SqlClient } from "effect/sql";
 import { EventJournal, MatchRecord } from "../events/events.ts";
-import { effectMarks, resolving } from "../events/origin.ts";
+import { effectMarks, originOf, resolving } from "../events/origin.ts";
 
 const encoded = Schema.fromJsonString(MatchRecord);
 const records = Schema.decodeUnknownEffect(
@@ -53,14 +54,23 @@ export const sqliteEventJournalLayer = Layer.effect(
         Effect.flatMap(countAt),
         Effect.mapError(failure("count daily supervisor turns")),
       ),
-      // A worker or source preflight's effects appear in the first needs snapshot after it ends.
+      awaitingSnapshot:
+        sql`SELECT 1 FROM usine_supervisor_effects WHERE snapshot_after IS NOT NULL LIMIT 1`.pipe(
+          Effect.mapBoth({
+            onSuccess: (rows) => rows.length > 0,
+            onFailure: failure("check pending supervisor effects"),
+          }),
+        ),
       observedNeeds: Effect.fn("SupervisorEvents.observedNeeds")(
-        function* (started) {
+        function* (started, openRuns) {
+          const open = openRuns.map((id) => originOf({ kind: "run", id }));
+          yield* Effect.annotateCurrentSpan({ openRuns: open.length });
           const at = yield* DateTime.now;
           yield* sql`UPDATE usine_supervisor_effects SET through=${DateTime.toEpochMillis(at)}, snapshot_after=NULL
-          WHERE snapshot_after<=${DateTime.toEpochMillis(started)}`;
+          WHERE snapshot_after<=${DateTime.toEpochMillis(started)}
+          AND origin NOT IN (SELECT value FROM json_each(${jsonKey(open)}))`;
         },
-        Effect.mapError(failure("close supervisor preflight effects")),
+        Effect.mapError(failure("close supervisor effects after a needs snapshot")),
       ),
       effect: Effect.fn("SupervisorEvents.effect")(
         function* (request) {

@@ -759,12 +759,18 @@ export const conversationsLayer = Layer.effect(
     const announce = Effect.fn("Conversations.announce")(function* ({
       conversation,
       turn,
+      member,
+      queuedBehind,
+      rules,
     }: QueuedMessage) {
       yield* Effect.annotateCurrentSpan({ conversation: conversation.id, turn });
       yield* notify(conversation);
       yield* Effect.logInfo("Queued supervisor message", {
         conversation: conversation.id,
         turn,
+        member,
+        queuedBehind,
+        ...(rules.length === 0 ? { source: "member" } : { source: "rule", rule: rules[0], rules }),
         anchored: Option.isSome(conversation.anchor),
       });
       yield* wake(conversation.id);

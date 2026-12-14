@@ -1,7 +1,5 @@
 import { NodeCrypto } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
-import { UsineConfig } from "@usine/config/factory";
-import { LoadedInstance } from "@usine/config/instance";
 import { administratorPermissions, GitHubUserId, TokenId } from "@usine/core/access";
 import {
   PostedWithSession,
@@ -9,9 +7,10 @@ import {
   TurnMember,
   cancelTurn,
 } from "@usine/core/conversation";
+import { CycleGeneration } from "@usine/core/cycle-budget";
 import { OperatorLogin } from "@usine/core/operator";
 import { EnginePersistenceError } from "@usine/engine/engine";
-import { DateTime, Effect, Layer, Option, Schema } from "effect";
+import { DateTime, Effect, Layer, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { dispatchMatches } from "../../../src/conversation/events/dispatch.ts";
 import { SupervisorEvents, type EventJournal } from "../../../src/conversation/events/events.ts";
@@ -19,7 +18,7 @@ import { SupervisorReady } from "../../../src/conversation/model.ts";
 import { posting } from "../../../src/conversation/posting.ts";
 import { ConversationStore } from "../../../src/conversation/store.ts";
 import { fixedInstance } from "../../support/current-instance.ts";
-import { failureMatch, history, saveRules, withRules } from "./fixture.ts";
+import { conversationInstance, failureMatch, history, saveRules, withRules } from "./fixture.ts";
 
 const ada = {
   member: TurnMember.make({ id: GitHubUserId.make(1), login: OperatorLogin.make("ada") }),
@@ -32,22 +31,6 @@ const grace = {
 const device = { ...ada, credential: PostedWithToken.make({ tokenId: TokenId.make("device") }) };
 const paused = (name: string) => ({ name, paused: true, instruction: "Explain " + name });
 const enabled = (name: string) => ({ ...paused(name), paused: false });
-const base = Effect.map(
-  Schema.decodeEffect(UsineConfig)({
-    version: 2,
-    repos: [{ name: "acme/app" }],
-    projects: [{ id: "factory", name: "Factory", repositories: ["acme/app"] }],
-  }),
-  (config) =>
-    LoadedInstance.make({
-      config,
-      agents: [],
-      invalidAgents: [],
-      loops: [],
-      quarantinedLoops: [],
-      warnings: [],
-    }),
-);
 
 export const journalContract = (
   name: string,
@@ -58,7 +41,7 @@ export const journalContract = (
       Layer.provideMerge(Layer.mergeAll(history, stores, NodeCrypto.layer)),
     );
     const setup = Effect.gen(function* () {
-      const instance = yield* base;
+      const instance = yield* conversationInstance({});
       const events = yield* SupervisorEvents;
       const conversations = yield* ConversationStore;
       const { postEvent } = yield* posting(
@@ -68,6 +51,31 @@ export const journalContract = (
       );
       return { instance, events, conversations, postEvent };
     });
+    it.effect("keeps an instance rule out of a project conversation on the same anchor", () =>
+      Effect.gen(function* () {
+        const { instance, events, postEvent } = yield* setup;
+        const rules = (paused: boolean) =>
+          withRules(instance, [
+            { ...enabled("project"), paused },
+            { ...enabled("instance"), paused, scope: { _tag: "Instance" } },
+          ]);
+        const initial = yield* rules(true);
+        yield* saveRules(initial, ada);
+        const live = yield* rules(false);
+        yield* saveRules(live, ada);
+        const active = yield* events.active(live.config);
+        for (const name of ["project", "instance"]) {
+          const subscription = active.find(({ rule }) => rule.name === name);
+          assert(subscription !== undefined);
+          yield* events.journal.record(name, failureMatch(subscription));
+        }
+        const queued = yield* dispatchMatches(events.journal, active, Option.none(), postEvent);
+        assert.deepStrictEqual(
+          queued.map(({ conversation }) => conversation.scope._tag),
+          ["Project", "Instance"],
+        );
+      }).pipe(Effect.provide(services)),
+    );
     it.effect("rolls back both posting and charging on failure and charges a retry only once", () =>
       Effect.gen(function* () {
         const { instance, events, conversations, postEvent } = yield* setup;
@@ -111,6 +119,8 @@ export const journalContract = (
         const cycles = yield* journal.cycles(match);
         assert.strictEqual(tomorrow, 0);
         assert.strictEqual(cycles, 1);
+        const reset = yield* journal.cycles({ ...match, generation: CycleGeneration.make(1) });
+        assert.strictEqual(reset, 0);
       }).pipe(Effect.provide(services)),
     );
     it.effect(
