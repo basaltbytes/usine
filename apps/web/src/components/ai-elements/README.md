@@ -1,26 +1,17 @@
 # AI Elements
 
-Tool, Confirmation, CodeBlock, Terminal and the shared clipboard control are adapted from
+Confirmation, CodeBlock, Terminal and the shared clipboard control are adapted from
 [Vercel AI Elements](https://github.com/vercel/ai-elements/tree/6a9d5b1822ffb10bba4bd97175f01edd7d8651cd/packages/elements/src)
 at commit `6a9d5b1822ffb10bba4bd97175f01edd7d8651cd`. The upstream Apache 2.0
 copyright and license notice is retained in [LICENSE](LICENSE).
 
-Source files: [tool.tsx](https://github.com/vercel/ai-elements/blob/6a9d5b1822ffb10bba4bd97175f01edd7d8651cd/packages/elements/src/tool.tsx),
-[confirmation.tsx](https://github.com/vercel/ai-elements/blob/6a9d5b1822ffb10bba4bd97175f01edd7d8651cd/packages/elements/src/confirmation.tsx),
+Source files: [confirmation.tsx](https://github.com/vercel/ai-elements/blob/6a9d5b1822ffb10bba4bd97175f01edd7d8651cd/packages/elements/src/confirmation.tsx),
 [code-block.tsx](https://github.com/vercel/ai-elements/blob/6a9d5b1822ffb10bba4bd97175f01edd7d8651cd/packages/elements/src/code-block.tsx),
 and [terminal.tsx](https://github.com/vercel/ai-elements/blob/6a9d5b1822ffb10bba4bd97175f01edd7d8651cd/packages/elements/src/terminal.tsx).
 
-These files retain the upstream collapsible tool composition, source panel and
-clipboard composition, and ANSI terminal rendering. Local adaptations use Base UI
-primitives, Phosphor icons, the usine theme, the running mark for a running call,
-and the statuses the Run transcript actually records. Tool content is supplied by
-the caller; the upstream automatic JSON renderers and AI SDK types are omitted.
-
-Tool uses a flat disclosure row with a subtle header background while hovered or
-expanded. The background extends 8px beyond the text column; transcript row wrappers
-reserve that space inside MessageScroller's paint containment. Expanded content
-aligns with the header text through indentation. CodeBlock and Terminal retain their
-own bordered surfaces.
+Run transcripts and conversations use the [shadcn Trace component](https://ui.shadcn.com/docs/components/base/trace)
+for expandable tool calls. CodeBlock and Terminal use Base UI primitives, Phosphor
+icons, and the app's theme for the source and output panels inside each call.
 
 CodeBlock retains source text immediately while Shiki loads the selected grammar.
 Only bash, diff, TypeScript and JSON grammars are imported; plain text needs no

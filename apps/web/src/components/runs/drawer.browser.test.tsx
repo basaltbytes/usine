@@ -1095,7 +1095,7 @@ it("starts a conversation anchored to the run from the message box and opens it"
   try {
     const box = page
       .getByRole("dialog")
-      .getByPlaceholder("Message the supervisor about this run", { exact: true });
+      .getByPlaceholder("Message the supervisor about this run", { exact: false });
     await box.fill("Why was no change needed?");
     await userEvent.keyboard("{Enter}");
     await expect.poll(() => router.state.location.search.conversation).toBe(conversationId);
@@ -1125,7 +1125,7 @@ it("shows no message box to a session without a member", async () => {
       .element(drawer.getByRole("heading", { name: "review-pr Passed", exact: true }))
       .toBeVisible();
     await expect
-      .element(drawer.getByPlaceholder("Message the supervisor about this run", { exact: true }))
+      .element(drawer.getByPlaceholder("Message the supervisor about this run", { exact: false }))
       .not.toBeInTheDocument();
   } finally {
     close();

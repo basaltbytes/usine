@@ -144,8 +144,8 @@ describe("supervisor tool presentation", () => {
       burstSummary({ tools: [task(1313), task(12), task(1313)] }),
       "Task org/repo#1313 (2 calls) · task org/repo#12",
     );
-    assert.equal(presentTool(running("Task", { prompt: "Check it." })).title, "Delegate");
-    assert.equal(presentTool(running("task", { task: "Check it." })).title, "Delegate");
+    assert.equal(presentTool(running("Task", { prompt: "Check it." })).title, "Delegated a task");
+    assert.equal(presentTool(running("task", { task: "Check it." })).title, "Delegated a task");
   });
 
   it("names the plugin operation in a bare supervisor call", () => {

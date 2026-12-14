@@ -125,6 +125,49 @@ afterEach(() => {
   host.remove();
 });
 
+it("ignores Enter on blank drafts and during a pending send", async () => {
+  mount(
+    <SessionComposer
+      runId={runId}
+      attemptId={attemptId}
+      target={ParentTarget.make()}
+      paused={false}
+      held={false}
+    />,
+  );
+  const composer = page.getByLabelText("Message the parent");
+  await composer.click();
+  await userEvent.keyboard("{Enter}");
+  await composer.fill("   ");
+  await userEvent.keyboard("{Enter}");
+  expect(await commands.recordedInterventions()).toEqual([]);
+
+  const originalFetch = globalThis.fetch;
+  let release: () => void = () => undefined;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  globalThis.fetch = async (input, init) => {
+    const response = await originalFetch(input, init);
+    await pending;
+    return response;
+  };
+  try {
+    await composer.fill("Check the logs");
+    await userEvent.keyboard("{Enter}");
+    await expect.poll(async () => (await commands.recordedInterventions()).length).toBe(1);
+    await expect.element(page.getByRole("button", { name: "Send" })).toBeDisabled();
+    await userEvent.keyboard("{Enter}");
+  } finally {
+    globalThis.fetch = originalFetch;
+    release();
+  }
+  await expect.element(composer).toHaveValue("");
+  expect(await commands.recordedInterventions()).toMatchObject([
+    { body: { action: { _tag: "OperatorMessage", message: "Check the logs" } } },
+  ]);
+});
+
 it("addresses parent and child messages independently and exposes an explicit release for each", async () => {
   mount(
     <>
@@ -148,12 +191,23 @@ it("addresses parent and child messages independently and exposes an explicit re
       </section>
     </>,
   );
-  await page.getByLabelText("Message this child").fill("Check the second approach with me");
-  await page
-    .getByRole("region", { name: "Child", exact: true })
-    .getByRole("button", { name: "Send", exact: true })
-    .click();
-  await expect.element(page.getByLabelText("Message this child")).toHaveValue("");
+  const child = page.getByLabelText("Message this child");
+  await expect
+    .element(child)
+    .toHaveAttribute(
+      "placeholder",
+      "Add guidance or ask a question. Enter to send, Shift+Enter for a new line",
+    );
+  await child.fill("Check the second approach");
+  child
+    .element()
+    .dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", isComposing: true, bubbles: true }),
+    );
+  await userEvent.keyboard("{Shift>}{Enter}{/Shift}with me");
+  await expect.element(child).toHaveValue("Check the second approach\nwith me");
+  await userEvent.keyboard("{Enter}");
+  await expect.element(child).toHaveValue("");
   await page.getByLabelText("Message the parent").fill("Continue after the review");
   await page.getByRole("button", { name: "Send and resume" }).click();
   await expect.element(page.getByLabelText("Message the parent")).toHaveValue("");
@@ -175,7 +229,7 @@ it("addresses parent and child messages independently and exposes an explicit re
       action: {
         _tag: "OperatorMessage",
         id: messageId,
-        message: "Check the second approach with me",
+        message: "Check the second approach\nwith me",
       },
     },
     {

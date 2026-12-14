@@ -402,6 +402,12 @@ it("streams a running turn's text and tool call, then shows the answer once", as
   await expect.element(messages().getByText("Running overview")).toBeVisible();
   await expect.element(messages().getByText("Running", { exact: true }).first()).toBeVisible();
 
+  await group.click();
+  await messages()
+    .getByRole("button", { name: /· Running$/u })
+    .click();
+  await expect.element(messages().getByText("Waiting for a result…")).toBeVisible();
+
   server.events.set(conversationId, turnEvents("t-1", 1, true));
   server.conversations.set(
     conversationId,
@@ -424,9 +430,11 @@ it("streams a running turn's text and tool call, then shows the answer once", as
   ]);
   expect(messages().getByText("Running", { exact: true }).elements()).toHaveLength(0);
   expect(messages().getByText("Running overview").elements()).toHaveLength(0);
-  await group.click();
   await expect.element(group).toHaveAttribute("aria-expanded", "true");
-  await expect.element(messages().getByRole("button", { name: /· Completed$/u })).toBeVisible();
+  await expect
+    .element(messages().getByRole("button", { name: /· Completed$/u }))
+    .toHaveAttribute("aria-expanded", "true");
+  await expect.element(messages().getByText("ApprovalNeed", { exact: false })).toBeVisible();
 });
 
 const runningWithCalls = (calls: Parameters<typeof stepEvents>[2]) => {
@@ -441,6 +449,17 @@ const runningWithCalls = (calls: Parameters<typeof stepEvents>[2]) => {
 const stopButton = () => panel().getByRole("button", { name: "Stop", exact: true });
 const sendButton = () => panel().getByRole("button", { name: "Send", exact: true });
 const toolRows = () => messages().getByRole("button", { name: /· (?:Completed|Error|Running)$/u });
+
+it("completes unfinished Markdown only in the last text of a running turn", async () => {
+  runningWithCalls(["**Checking", ...supervisorCalls(1), "**Waiting"]);
+  await mount(`/tokens?conversation=${conversationId}`);
+  await expect.element(messages().getByText("**Checking", { exact: true })).toBeVisible();
+  expect(messages().element().querySelector("strong")?.textContent).toBe("Waiting");
+
+  server.conversations.set(conversationId, answeredConversation());
+  await invalidateChanges(queryClient, notice(2));
+  await expect.element(messages().getByText("**Waiting", { exact: true })).toBeVisible();
+});
 
 it("shows only the latest reasoning line as status and keeps earlier reasoning with the calls", async () => {
   await page.viewport(390, 844);
@@ -558,7 +577,10 @@ it("sends a message typed during a running turn, which queues after it, and keep
   await expect.element(stopButton()).toBeVisible();
   await expect
     .element(composer())
-    .toHaveAttribute("placeholder", "Ask a follow-up, queued after the running turn");
+    .toHaveAttribute(
+      "placeholder",
+      "Ask a follow-up, queued after the running turn. Enter to send, Shift+Enter for a new line",
+    );
   await composer().fill("Which loop opened it?");
   await expect.element(sendButton()).toBeEnabled();
   expect(stopButton().elements()).toHaveLength(0);
@@ -797,7 +819,9 @@ it("shows a posted message at once and rolls it back with the refusal", async ()
   await mount(`/tokens?conversation=${conversationId}`);
   await expect.element(sendButton()).toBeDisabled();
   expect(stopButton().elements()).toHaveLength(0);
-  await composer().fill("Follow-up question");
+  await composer().fill("Follow-up");
+  await userEvent.keyboard("{Shift>}{Enter}{/Shift}question");
+  await expect.element(composer()).toHaveValue("Follow-up\nquestion");
   await userEvent.keyboard("{Enter}");
   await expect.element(messages().getByText("Follow-up question")).toBeVisible();
   await expect.element(messages().getByText("Not sent", { exact: true })).toBeVisible();
@@ -811,6 +835,6 @@ it("shows a posted message at once and rolls it back with the refusal", async ()
       ),
     )
     .toBeVisible();
-  await expect.element(composer()).toHaveValue("Follow-up question");
+  await expect.element(composer()).toHaveValue("Follow-up\nquestion");
   expect(messages().getByText("Not sent", { exact: true }).elements()).toHaveLength(0);
 });

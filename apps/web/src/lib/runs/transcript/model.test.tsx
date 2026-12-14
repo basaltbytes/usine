@@ -548,7 +548,7 @@ describe("run transcript", () => {
       assert.isFalse(readerDocument(projection, [liveAttempt], events).chapters[0]?.live);
       const markup = reader(events);
       assert.notInclude(markup, "Current activity");
-      assert.notInclude(markup, "running");
+      assert.notInclude(markup.replace(/<[^>]+>/gu, ""), "running");
     },
   );
 

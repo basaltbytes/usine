@@ -17,7 +17,7 @@ Ask the supervisor about runs, tasks, and repository source code for a project o
    - Select the conversation icon at the right of the page header to open the supervisor inbox, select **New conversation**, and choose **Scope** (the instance, or a project you can operate on; the current project is preselected).
    - Or open a **run drawer** and type directly into **Message the supervisor about this run** at the bottom to start a conversation anchored to that run.
 2. Type a question and press Enter (Shift+Enter inserts a new line).
-3. Follow the streamed response. While the turn runs, its status shows the latest line of reasoning when available. Expand a summary to read the full reasoning text the harness supplied and see the tool calls in order. The summary names operations and their targets, such as a task number or lane, and shows how many calls failed. Select a call to inspect its input and output.
+3. Follow the response as Markdown renders during the turn. While the turn runs, its status shows the latest line of reasoning when available. Expand a summary to read the full reasoning text the harness supplied and see the tool calls in order. The summary names operations and their targets, such as a task number or lane, and shows how many calls failed. Expand a call to see its full subject, input, and output. Select **Raw details** for the recorded payloads.
 4. Post follow-up messages in the same thread; messages sent while a turn is active queue and run in order.
 
 To stop an active turn, clear the input box and select the square **Stop** button. To cancel a queued turn, select **Cancel turn** on its row and confirm.
@@ -66,6 +66,8 @@ Supervisor answers, messages, and run transcripts automatically link recognized 
 - **Source lines** (`<owner>/<name>/<path>:<line>` in inline code): open that line on GitHub at the commit the turn inspected.
 - **Entities and labels**: inline code matching a loop, agent, or worker opens its configuration page (except hidden pages in essential mode); matching repository labels render as badges.
 - **Internal and external URLs**: usine paths open in the same tab; external links open in a new tab.
+
+Markdown images appear as links. Your browser loads an image only when you follow its link.
 
 References inside fenced code blocks or outside your read scope stay plain text.
 

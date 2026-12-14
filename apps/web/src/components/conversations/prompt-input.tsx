@@ -11,8 +11,9 @@ import {
 import { TextTooltip } from "~/components/text-tooltip";
 import { Progress, ProgressLabel, ProgressValue } from "~/components/ui/progress";
 import { Spinner } from "~/components/ui/spinner";
+import { sendOnEnter } from "~/lib/composer";
+import { composerHint, composerPlaceholder } from "~/lib/strings";
 import {
-  composerHint,
   contextLabel,
   contextDetail,
   followUpPlaceholder,
@@ -73,17 +74,12 @@ export const PromptInput = ({
           rows={2}
           aria-label={messageLabel}
           aria-describedby={hint}
-          placeholder={
-            placeholder ?? (stop === undefined ? messagePlaceholder : followUpPlaceholder)
-          }
+          placeholder={composerPlaceholder(
+            placeholder ?? (stop === undefined ? messagePlaceholder : followUpPlaceholder),
+          )}
           className="max-h-60 min-h-14"
           onChange={(event) => change(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
-              event.preventDefault();
-              event.currentTarget.form?.requestSubmit();
-            }
-          }}
+          onKeyDown={(event) => sendOnEnter(event, () => event.currentTarget.form?.requestSubmit())}
         />
         <InputGroupAddon variant="composer" align="block-end" className="cursor-default">
           {context !== undefined && (
@@ -99,7 +95,11 @@ export const PromptInput = ({
               </Progress>
             </TextTooltip>
           )}
-          <InputGroupText weight="normal" id={hint} className="max-sm:sr-only">
+          <InputGroupText
+            weight="normal"
+            id={hint}
+            className={empty ? "sr-only" : "max-sm:sr-only"}
+          >
             {composerHint}
           </InputGroupText>
           {stop !== undefined && empty && !sending ? (
