@@ -20,7 +20,13 @@ import {
   TurnId,
 } from "@usine/core/conversation";
 import { type Brand, Context, type Effect, Option, Schema } from "effect";
-import { ConversationRecord, ReadMarker, ConversationSummary, Posted } from "./model.ts";
+import {
+  type InvalidAttachment,
+  ConversationRecord,
+  ReadMarker,
+  ConversationSummary,
+  Posted,
+} from "./model.ts";
 export { ConversationRecord, ConversationSummary, Posted, ReadMarker } from "./model.ts";
 
 /** The conversation store couldn't read or write. */
@@ -65,7 +71,7 @@ export class ConversationStore extends Context.Service<
     readonly upload: (
       conversation: ConversationId,
       file: StoredAttachment,
-    ) => Effect.Effect<void, ConversationStoreError | ConversationNotFound>;
+    ) => Effect.Effect<void, ConversationStoreError | ConversationNotFound | InvalidAttachment>;
     readonly attachment: (
       conversation: ConversationId,
       id: AttachmentId,
@@ -80,7 +86,7 @@ export class ConversationStore extends Context.Service<
     /** Appends the member message of `post` to its conversation and queues its turn. */
     readonly post: (
       post: MemberPost,
-    ) => Effect.Effect<Posted, ConversationStoreError | ConversationNotFound>;
+    ) => Effect.Effect<Posted, ConversationStoreError | ConversationNotFound | InvalidAttachment>;
     readonly get: (
       id: ConversationId,
     ) => Effect.Effect<Option.Option<ConversationRecord>, ConversationStoreError>;

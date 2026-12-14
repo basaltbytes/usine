@@ -138,7 +138,11 @@ export class Conversations extends Context.Service<
       file: AttachmentUpload,
     ) => Effect.Effect<
       Attachment,
-      AccessDenied | ConversationNotFound | ConversationStoreError | SupervisorNotReady
+      | AccessDenied
+      | ConversationNotFound
+      | ConversationStoreError
+      | SupervisorNotReady
+      | InvalidAttachment
     >;
     readonly attachment: (
       id: ConversationId,

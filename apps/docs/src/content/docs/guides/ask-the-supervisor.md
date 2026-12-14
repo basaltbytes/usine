@@ -26,6 +26,8 @@ To stop an active turn, clear the input box and select the square **Stop** butto
 
 Paste a screenshot into the message box, drop files onto it, or select **Attach files**. You can attach up to eight files totaling 2 MiB per message, including the first message in a conversation. Select a filename to remove it before sending.
 
+Each conversation accepts up to 64 attachments totaling 12 MiB. If a message fails to send, unused uploads count toward the limit for about 15 minutes. Start a new conversation if you need to send more files.
+
 Everyone who can read the conversation can download its files. Review screenshots and logs for secrets before sending them. The thread shows thumbnails for PNG, JPEG, GIF, and WebP images. Select the download button below an image or next to a filename to save the file.
 
 The supervisor receives images and PDFs directly when the harness supports them and the file signature matches the declared type. For other files, the prompt includes a path in the turn's workspace. Attach a file again if a later turn needs to open it.

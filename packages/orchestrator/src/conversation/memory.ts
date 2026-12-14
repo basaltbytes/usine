@@ -6,6 +6,7 @@ import {
   EventSequence,
   followedUp,
   followUpOf,
+  isAttachedMessage,
   isOpen,
   type Message,
   MessageSequence,
@@ -15,7 +16,8 @@ import {
   type Turn,
   type TurnEvent,
 } from "@usine/core/conversation";
-import { DateTime, Effect, Layer, Option, Ref, Semaphore } from "effect";
+import { Clock, DateTime, Effect, Layer, Option, Ref, Semaphore } from "effect";
+import { checkAttachmentBudget, missingUpload, pruneUnusedUploads } from "./attachments.ts";
 import { ConversationNotFound, ConversationStore, TurnConflict } from "./store.ts";
 import {
   ConversationRecord,
@@ -25,8 +27,20 @@ import {
   type ReadMarker,
 } from "./model.ts";
 
+interface Upload {
+  readonly file: StoredAttachment;
+  readonly uploadedAt: number;
+  readonly uses: number;
+}
+
+const checkBudget = (conversation: ConversationId, uploads: ReadonlyArray<Upload>) =>
+  checkAttachmentBudget(
+    conversation,
+    uploads.map(({ file, uses }) => ({ size: file.data.byteLength, uses })),
+  );
+
 interface Stored {
-  readonly attachments: ReadonlyArray<StoredAttachment>;
+  readonly attachments: ReadonlyArray<Upload>;
   readonly conversation: Conversation;
   readonly messages: ReadonlyArray<Message>;
   readonly turns: ReadonlyArray<Turn>;
@@ -83,6 +97,22 @@ export const memoryConversationStoreLayer = Layer.effect(
         };
       });
 
+    yield* pruneUnusedUploads((cutoff) =>
+      Ref.modify(state, (all) => {
+        let removed = 0;
+        const next = new Map(all);
+        for (const [id, stored] of all) {
+          const attachments = stored.attachments.filter(
+            ({ uses, uploadedAt }) => uses > 0 || uploadedAt > cutoff,
+          );
+          if (attachments.length === stored.attachments.length) continue;
+          removed += stored.attachments.length - attachments.length;
+          next.set(id, { ...stored, attachments });
+        }
+        return [removed, next];
+      }).pipe(serialized),
+    );
+
     return ConversationStore.of({
       create: Effect.fn("ConversationStore.create")(function* (conversation, post, attachments) {
         yield* Effect.annotateCurrentSpan({ conversation: conversation.id });
@@ -90,7 +120,11 @@ export const memoryConversationStoreLayer = Layer.effect(
           const { message, turn } = posted(post, MessageSequence.make(1));
           const stored = {
             conversation,
-            attachments,
+            attachments: attachments.map((file) => ({
+              file,
+              uploadedAt: DateTime.toEpochMillis(conversation.createdAt),
+              uses: 1,
+            })),
             messages: [message],
             turns: [turn],
             events: [],
@@ -104,14 +138,17 @@ export const memoryConversationStoreLayer = Layer.effect(
         yield* Effect.gen(function* () {
           const stored = yield* load(conversation);
           if (Option.isNone(stored)) return yield* ConversationNotFound.make({ conversation });
-          yield* save({ ...stored.value, attachments: [...stored.value.attachments, file] });
+          const uploadedAt = yield* Clock.currentTimeMillis;
+          const attachments = [...stored.value.attachments, { file, uploadedAt, uses: 0 }];
+          yield* checkBudget(conversation, attachments);
+          yield* save({ ...stored.value, attachments });
         }).pipe(serialized);
       }),
       attachment: Effect.fn("ConversationStore.attachment")(function* (conversation, id) {
         yield* Effect.annotateCurrentSpan({ conversation, attachment: id });
         const stored = yield* load(conversation);
         return Option.flatMap(stored, ({ attachments }) =>
-          Option.fromUndefinedOr(attachments.find(({ reference }) => reference.id === id)),
+          Option.fromUndefinedOr(attachments.find(({ file }) => file.reference.id === id)?.file),
         );
       }),
       followUp: Effect.fn("ConversationStore.followUp")(function* (post) {
@@ -140,9 +177,21 @@ export const memoryConversationStoreLayer = Layer.effect(
           const stored = yield* load(post.conversation);
           if (Option.isNone(stored))
             return yield* ConversationNotFound.make({ conversation: post.conversation });
+          let attachments = stored.value.attachments;
+          if (isAttachedMessage(post.body)) {
+            const ids = new Set(post.body.attachments.map(({ id }) => id));
+            for (const id of ids)
+              if (!attachments.some(({ file }) => file.reference.id === id))
+                return yield* missingUpload(post.conversation, id);
+            attachments = attachments.map((upload) =>
+              ids.has(upload.file.reference.id) ? { ...upload, uses: upload.uses + 1 } : upload,
+            );
+            yield* checkBudget(post.conversation, attachments);
+          }
           const { message, turn } = posted(post, nextMessage(stored.value));
           yield* save({
             ...stored.value,
+            attachments,
             messages: [...stored.value.messages, message],
             turns: [...stored.value.turns, turn],
           });

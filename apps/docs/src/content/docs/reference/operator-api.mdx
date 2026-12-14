@@ -238,7 +238,9 @@ Each posted message queues one sequential turn whose read-only token mirrors the
 
 ### Conversation attachments
 
-Members who can post can attach up to eight files totaling 2 MiB per message. Each upload has a `name`, a `mediaType` such as `image/png`, and base64-encoded `data`. The size limit applies before encoding.
+Members who can post can attach up to eight files totaling 2 MiB per message. Each upload has a `name`, a `mediaType` such as `image/png`, and base64-encoded `data`. Size limits apply before encoding.
+
+A conversation accepts up to 64 attachments totaling 12 MiB. Each upload reserves space. Posting the same reference again counts as another attachment. Every minute, usine removes uploads at least 15 minutes old that no message references. An upload or post that exceeds either conversation limit returns HTTP 422 `conversation.invalid_attachment`.
 
 For PNG, JPEG, GIF, WebP, and PDF uploads, usine checks the file signature against the declared type. On a mismatch, usine returns `application/octet-stream` as the media type and sends the file to the supervisor by path.
 

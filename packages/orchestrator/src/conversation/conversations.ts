@@ -233,7 +233,7 @@ export const conversationsLayer = Layer.effect(
       return file;
     });
     const invalidFile = InvalidAttachment.make({
-      message: "The attachment is missing or invalid for this conversation.",
+      message: "The attachment is missing or invalid for this conversation. Upload the file again.",
     });
     const loadFile = Effect.fn("Conversations.loadFile")(function* (
       id: ConversationId,

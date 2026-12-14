@@ -365,7 +365,10 @@ export const errorEntries = {
     FactoryConfigRefusal,
     'usine couldn\'t load {file}. The {stage} check failed: "{detail}"',
   ),
-  "conversation.invalid_attachment": error(InvalidAttachment, "{detail} Upload the file again."),
+  "conversation.invalid_attachment": error(
+    InvalidAttachment,
+    "Cannot use the attachment. {detail}",
+  ),
   "conversation.not_found": error(
     ConversationNotFound,
     "Conversation {conversation} was not found.",
