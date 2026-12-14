@@ -445,7 +445,9 @@ describe("standalone worker owner", () => {
     mkdirSync(root);
     writeFileSync(pidFile, String(pid));
     writeFileSync(join(root, "identity"), `test-boot:${pid}`);
-    const stopped = spawn(process.execPath, ["-e", program, "stop", pidFile]);
+    const stopped = spawn(process.execPath, ["-e", program, "stop", pidFile], {
+      env: { ...process.env, WORKER_TEST_CHILD_PID: String(pid) },
+    });
     relays.push(stopped);
     const closed = new Promise<number | null>((resolve, reject) => {
       stopped.on("close", resolve);
