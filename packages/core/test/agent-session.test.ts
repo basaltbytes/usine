@@ -4,6 +4,7 @@ import {
   AgentSession,
   AgentSessionEvent,
   RateLimitWindow,
+  ReasoningOutput,
   usedUpUntil,
 } from "../src/agent/session.ts";
 
@@ -51,6 +52,9 @@ describe("agent sessions", () => {
       const event = yield* Schema.decodeEffect(codec)(stored);
       const encoded = yield* Schema.encodeEffect(codec)(event);
       expect(encoded).toEqual(stored);
+      expect(ReasoningOutput.makeOption({ session: event.session, text: " \n\t" })).toEqual(
+        Option.none(),
+      );
     }),
   );
 

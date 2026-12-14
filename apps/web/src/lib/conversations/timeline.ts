@@ -97,7 +97,7 @@ const turnActivity = (
   for (const { sequence, event } of events) {
     if (event._tag === "TextOutput")
       activity.push({ _tag: "Text", key: `${turn.id}:${sequence}`, text: event.text });
-    else if (event._tag === "ReasoningOutput" && event.text.trim() !== "")
+    else if (event._tag === "ReasoningOutput")
       activity.push({
         _tag: "Reasoning",
         key: `reasoning:${turn.id}:${sequence}`,

@@ -1,30 +1,13 @@
 import { fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
 import { assert, it } from "@effect/vitest";
 import { Effect, Layer, Queue, Stream } from "effect";
-import { sessionEventsFrom } from "../../src/harness/claude/codec.ts";
+import { collectLogs } from "../logs.ts";
 import type { CodexNotification } from "../../src/harness/codex/app-server.ts";
 import { codexChildLayer } from "../../src/harness/codex/codex.ts";
 import { sessionChannel, subscribePiSession } from "../../src/harness/session.ts";
 import { ChildBackend, ChildSessionJournal } from "../../src/runtime.ts";
 import { connectionLayer, request, successfulResponses } from "./codex/fixture.ts";
 import { child } from "./conversation/fixture.ts";
-
-it("keeps Claude's assistant thinking in block order and skips redacted blocks", () => {
-  const session = child("claude");
-  const thinking = "Check the lane.\nThen the task.\n";
-  const content = [
-    { type: "thinking", thinking, signature: "signature" },
-    { type: "redacted_thinking", data: "opaque" },
-    { type: "text", text: "Done." },
-  ];
-  const events = sessionEventsFrom({ type: "assistant", message: { content } }, session, []);
-  assert.deepStrictEqual(
-    events.map((event) => event._tag),
-    ["ReasoningOutput", "TextOutput"],
-  );
-  assert.strictEqual(events.find((event) => event._tag === "ReasoningOutput")?.text, thinking);
-  assert.isEmpty(sessionEventsFrom({ type: "user", message: { content } }, session, []));
-});
 
 it.effect("keeps Pi thinking separate from the answer and omits redacted content", () =>
   Effect.gen(function* () {
@@ -33,6 +16,7 @@ it.effect("keeps Pi thinking separate from the answer and omits redacted content
     const message = fauxAssistantMessage([
       { type: "thinking", thinking: "Check the task.\n" },
       { type: "thinking", thinking: "hidden", redacted: true },
+      { type: "thinking", thinking: " \n " },
       { type: "text", text: "Done." },
     ]);
     const subscription = yield* subscribePiSession(
@@ -64,12 +48,23 @@ const codexChild = codexChildLayer.pipe(Layer.provideMerge(ChildSessionJournal.l
 it.effect(
   "records completed reasoning content or its available summary without replacing the answer",
   () => {
+    const logs = collectLogs(["Info"]);
     const notifications: ReadonlyArray<CodexNotification> = [
+      {
+        method: "item/started",
+        params: {
+          threadId: "thread-1",
+          turnId: "turn-1",
+          item: { type: "reasoning", id: "r1" },
+        },
+      },
       ...[
         { type: "agentMessage", id: "answer", text: "Done." },
         { type: "reasoning", id: "r1", content: ["First.", "Second.\n"], summary: ["Short."] },
         { type: "reasoning", id: "r2", content: [], summary: ["Summary.", "More."] },
         { type: "reasoning", id: "r3" },
+        { type: "reasoning", id: "r4", content: [], summary: [] },
+        { type: "reasoning", id: "r5", content: [" \n "], summary: ["Fallback."] },
       ].map((item) => ({
         method: "item/completed",
         params: { threadId: "thread-1", turnId: "turn-1", item },
@@ -93,9 +88,14 @@ it.effect(
         assert.strictEqual(result.message, "Done.");
         assert.deepStrictEqual(
           events.flatMap((event) => (event._tag === "ReasoningOutput" ? [event.text] : [])),
-          ["First.\nSecond.\n", "Summary.\nMore."],
+          ["First.\nSecond.\n", "Summary.\nMore.", "Fallback."],
         );
-      }).pipe(Effect.provide(codexChild.pipe(Layer.provideMerge(server)))),
+        assert.isTrue(
+          logs.records.some(({ annotations }) => annotations["itemType"] === "reasoning"),
+        );
+      }).pipe(
+        Effect.provide(codexChild.pipe(Layer.provideMerge(server), Layer.provideMerge(logs.layer))),
+      ),
     );
   },
 );

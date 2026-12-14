@@ -776,7 +776,7 @@ const makeClaudeSessions = Effect.gen(function* () {
           yield* channel.emit(SessionTokensUpdated.make({ session, ...used.value.usage }));
         }
         const inFlight = yield* channel.toolsInFlight;
-        const events = sessionEventsFrom(message, session, inFlight, toolName);
+        const events = yield* sessionEventsFrom(message, session, inFlight, toolName);
         for (const event of events) yield* channel.emit(event);
         if (!Schema.is(ClaudeResultMessage)(message)) return;
         yield* conversation.turnStarted;

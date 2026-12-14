@@ -388,8 +388,19 @@ export const subscribePiSession = (
         }
         if (message.role === "assistant") {
           for (const block of message.content) {
-            if (block.type === "thinking" && block.redacted !== true && block.thinking.length > 0)
-              offer(ReasoningOutput.make({ session, text: block.thinking }));
+            if (block.type !== "thinking") continue;
+            const reasoning =
+              block.redacted === true
+                ? Option.none()
+                : ReasoningOutput.makeOption({ session, text: block.thinking });
+            if (Option.isSome(reasoning)) offer(reasoning.value);
+            else
+              log(
+                Effect.logInfo("Skipping a Pi thinking block", {
+                  sessionId: session.id,
+                  reason: block.redacted === true ? "redacted" : "no text",
+                }),
+              );
           }
         }
       }

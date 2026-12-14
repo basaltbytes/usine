@@ -1,4 +1,5 @@
 import { Array as Arr, type Brand, DateTime, Effect, Option, Schema } from "effect";
+import { nonBlankString } from "../checks.ts";
 import { GatewayCredentialKind } from "../worker.ts";
 import { AgentName } from "./agent.ts";
 import { BrainSpec } from "./brain.ts";
@@ -169,7 +170,7 @@ export class ReasoningOutput extends Schema.TaggedClass<
   Brand.Brand<"@usine/core/agent/session/ReasoningOutput">
 >("Agent/ReasoningOutput")("ReasoningOutput", {
   session: AgentSession,
-  text: Schema.NonEmptyString,
+  text: nonBlankString("Expected non-blank reasoning text"),
 }) {}
 
 /** The start of a tool call; `callId` matches the corresponding `ToolFinished`. */

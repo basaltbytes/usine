@@ -10,7 +10,7 @@ import {
   ToolFinished,
   ToolStarted,
 } from "@usine/core/agent/session";
-import { Option, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 import {
   AgentCapacityError,
   AgentResultError,
@@ -25,8 +25,9 @@ const ClaudeTextBlock = Schema.Struct({
 });
 const ClaudeThinkingBlock = Schema.Struct({
   type: Schema.Literal("thinking"),
-  thinking: Schema.NonEmptyString,
+  thinking: Schema.String,
 });
+const ClaudeRedactedThinkingBlock = Schema.Struct({ type: Schema.Literal("redacted_thinking") });
 const ClaudeContentMessage = Schema.Struct({
   type: Schema.Literals(["assistant", "user"]),
   message: Schema.Struct({ content: Schema.Array(Schema.Json) }),
@@ -258,12 +259,12 @@ export const loginCheck = (message: Schema.Json, spentTokens: boolean): LoginChe
  * name the calls that it finishes, and `toolName` maps the name that Claude Code reports to the
  * name that events carry.
  */
-export const sessionEventsFrom = (
+export const sessionEventsFrom = Effect.fnUntraced(function* (
   message: Schema.Json,
   session: AgentSession,
   tools: ReadonlyArray<InterruptedTool>,
-  toolName: (reported: string) => string = (reported) => reported,
-): ReadonlyArray<AgentSessionEvent> => {
+  toolName: (reported: string) => string,
+) {
   const events: Array<AgentSessionEvent> = [];
   const open = new Map(tools.map(({ callId, tool }) => [callId, tool]));
   if (Schema.is(ClaudeContentMessage)(message))
@@ -271,7 +272,18 @@ export const sessionEventsFrom = (
       if (message.type === "assistant" && Schema.is(ClaudeTextBlock)(block)) {
         events.push(TextOutput.make({ session, text: block.text }));
       } else if (message.type === "assistant" && Schema.is(ClaudeThinkingBlock)(block)) {
-        events.push(ReasoningOutput.make({ session, text: block.thinking }));
+        const reasoning = ReasoningOutput.makeOption({ session, text: block.thinking });
+        if (Option.isSome(reasoning)) events.push(reasoning.value);
+        else
+          yield* Effect.logInfo("Skipping a Claude thinking block", {
+            sessionId: session.id,
+            reason: "no text",
+          });
+      } else if (message.type === "assistant" && Schema.is(ClaudeRedactedThinkingBlock)(block)) {
+        yield* Effect.logInfo("Skipping a Claude thinking block", {
+          sessionId: session.id,
+          reason: "redacted",
+        });
       } else if (Schema.is(ClaudeToolUseBlock)(block)) {
         const tool = toolName(block.name);
         open.set(block.id, tool);
@@ -297,7 +309,7 @@ export const sessionEventsFrom = (
       }
     }
   return events;
-};
+});
 
 /** The HTTP status of a rate-limited request, including a request over the usage limit. */
 const RATE_LIMITED = 429;
