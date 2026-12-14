@@ -38,12 +38,13 @@ export const configurationEntities = (
 ): ReadonlyArray<ConfigurationEntity> => {
   // The value is already validated.
   // @effect-diagnostics-next-line schemaSync:off
-  const { workers, repos, projects, bindings, plugins, ...settings } = Schema.encodeSync(
+  const { workers, repos, projects, bindings, rules, plugins, ...settings } = Schema.encodeSync(
     UsineConfig,
   )(instance.config);
   return [
     entity("settings", "instance", settings),
     ...Object.entries(plugins ?? {}).map(([name, value]) => entity("plugin", name, value)),
+    ...(rules ?? []).map((value) => entity("rule", value.name, value)),
     ...(bindings ?? []).map((value) => entity("binding", value.name, value)),
     ...(workers ?? []).map((value) => entity("worker", value.name, value)),
     ...repos.map(({ lanes, ...value }) =>

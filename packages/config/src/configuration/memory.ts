@@ -2,7 +2,7 @@ import { DateTime, Effect, Layer, Option, Ref, Semaphore } from "effect";
 import { ConfigParser } from "../parser.ts";
 import { commit } from "./commit.ts";
 import { Configuration, ConfigurationRevision } from "./model.ts";
-import { ConfigurationStore, type ConfigurationCommit } from "./store.ts";
+import { RuleSaver, ConfigurationStore, type ConfigurationCommit } from "./store.ts";
 import { watchRevisions } from "./watch.ts";
 
 /**
@@ -53,6 +53,9 @@ export const memoryConfigurationLayer = Layer.effect(
               request.changes,
               {
                 actor: request.actor,
+                ...(request.changes.some(({ key }) => key.kind === "rule")
+                  ? { saver: yield* RuleSaver }
+                  : {}),
                 message: request.message,
                 time: yield* DateTime.now,
               },

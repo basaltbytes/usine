@@ -29,6 +29,8 @@ import { plainText } from "@usine/core/message";
 import { apiError, coreMessage } from "@usine/api/messages";
 import { OperatorApi } from "@usine/api/operator";
 import { permits, InstanceScope, RequestPermissions } from "@usine/core/access";
+import { RuleSaver } from "@usine/config/configuration";
+import { PostedWithSession, PostedWithToken, TurnMember } from "@usine/core/conversation";
 import { ActingMember, localActor } from "@usine/core/operator";
 import { KeptAdministrator } from "@usine/orchestrator/operator";
 import { NodeHttpServer } from "@effect/platform-node";
@@ -701,6 +703,18 @@ export const authenticatedRoutes = (services: AuthServices) => {
         ),
         Effect.provideService(RequestAccess, Option.some(access)),
         Effect.provideService(RequestMember, access.member),
+        Effect.provideService(
+          RuleSaver,
+          Option.getOrUndefined(
+            Option.map(access.member, ({ id, login }) => ({
+              member: TurnMember.make({ id, login }),
+              credential: Option.match(access.token, {
+                onNone: () => PostedWithSession.make({}),
+                onSome: ({ id }) => PostedWithToken.make({ tokenId: id }),
+              }),
+            })),
+          ),
+        ),
         Effect.provideService(RequestToken, access.token),
         Effect.provideService(RequestCredentialKind, Option.some(access.credential)),
         Effect.provideService(

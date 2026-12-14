@@ -713,7 +713,11 @@ const checkPluginEntries = (
     : Effect.succeed(config);
 };
 
-const makeParseUsineYaml = (catalog: KnownPlugins) =>
+const makeParseUsineYaml = (
+  catalog: KnownPlugins,
+  streams: StreamCatalog["Service"],
+  engine: ExpressionEngine["Service"],
+) =>
   Effect.fn("ConfigParser.parseUsineYaml")(
     (file: InstancePath, source: string): Effect.Effect<UsineConfig, ConfigFileError> =>
       Effect.gen(function* () {
@@ -748,6 +752,17 @@ const makeParseUsineYaml = (catalog: KnownPlugins) =>
           onExcessProperty: "error",
           errors: "all",
         }).pipe(Effect.mapError((error) => schemaError(file, error)));
+        for (const [index, { trigger }] of decoded.rules.entries()) {
+          const stream = yield* streamDescriptor(streams, file, trigger.on);
+          if (trigger.if !== undefined)
+            yield* engine
+              .checkBoolean(trigger.if, loopEnvironment(stream.environment))
+              .pipe(
+                Effect.mapError((error) =>
+                  expressionError(file, error, ["rules", index, "trigger", "if"]),
+                ),
+              );
+        }
         return yield* checkPluginEntries(file, catalog, decoded);
       }),
   );
@@ -1245,7 +1260,7 @@ export const makeConfigParser = (
 ): ConfigParser["Service"] => ({
   configWarnings: makeConfigWarnings(engine),
   checkLoopDraft: makeCheckLoopDraft(tools, effects, engine, streams),
-  parseUsineYaml: makeParseUsineYaml(plugins),
+  parseUsineYaml: makeParseUsineYaml(plugins, streams, engine),
   parseAgentFile,
   parseLoopFile: makeParseLoopFile(tools, effects, engine, streams),
   invalidEffects: (file, loop, settings) =>
