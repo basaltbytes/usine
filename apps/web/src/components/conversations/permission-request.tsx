@@ -1,3 +1,4 @@
+import { CreatedIssue } from "@usine/api/board";
 import {
   CaretRightIcon,
   CheckCircleIcon,
@@ -36,6 +37,7 @@ import { UsineMark } from "~/components/usine-mark";
 import { useAnswerRequest } from "~/hooks/use-answer-request";
 import { useScopeName } from "~/hooks/use-conversation-access";
 import { useShowsView } from "~/hooks/use-web-pages";
+import { noIssueLaneLabel } from "~/lib/strings";
 import { rejectionMessage } from "~/lib/api";
 import {
   allowanceLabel,
@@ -88,10 +90,18 @@ const ArgumentList = ({ rows }: ArgumentListProps) => (
 
 type ArgumentsProps = { readonly request: PermissionRequest };
 
-/** The call's arguments, open when they are short and folded otherwise. */
+/** Keep issue text and its destination visible even for a long or multiline body. */
 const Arguments = ({ request }: ArgumentsProps) => {
   const rows = argumentRows(request.arguments);
   if (rows.length === 0) return <p className="text-xs text-muted-foreground">{noArgumentsLabel}</p>;
+  if (request.operation === "createIssue") {
+    const destination = { name: "toLane", value: noIssueLaneLabel };
+    return (
+      <ArgumentList
+        rows={rows.some(({ name }) => name === destination.name) ? rows : [...rows, destination]}
+      />
+    );
+  }
   if (argumentsFit(rows)) return <ArgumentList rows={rows} />;
   return (
     <Collapsible>
@@ -149,6 +159,19 @@ const Result = ({ text }: ResultProps) => (
   </Collapsible>
 );
 
+const decodeIssue = Schema.decodeOption(Schema.fromJsonString(CreatedIssue));
+
+const issueLink = (result: string) => {
+  const issue = decodeIssue(result);
+  if (Option.isNone(issue)) return null;
+  const { repository, number, url } = issue.value;
+  return (
+    <a className="underline" href={url} target="_blank" rel="noopener noreferrer">
+      {repository}#{number}
+    </a>
+  );
+};
+
 type OutcomeProps = {
   readonly request: PermissionRequest;
   readonly project: string;
@@ -166,6 +189,9 @@ const Outcome = ({ request, project }: OutcomeProps) => {
         <span className={state._tag === "Ran" ? "text-foreground" : undefined}>
           {callOutcome(state).label}
         </span>
+        {state._tag === "Ran" && request.operation === "createIssue" && (
+          <> {issueLink(state.result)}</>
+        )}
       </p>
       {state._tag === "Failed" && (
         <p className="max-h-32 overflow-auto text-sm whitespace-pre-wrap text-destructive wrap-anywhere">

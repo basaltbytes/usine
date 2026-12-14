@@ -53,6 +53,12 @@ To switch between `essential` and `all`:
 
 Open browser tabs update immediately without a reload. See [Web pages](/reference/configuration/settings/#web-pages) for full details.
 
+## Create a GitHub issue
+
+With `operate` access, select **New issue** on the project board. Choose a repository, enter the title and body, and select **Create issue**. The board shows the issue immediately.
+
+Choose a writable **Destination lane** to apply its labels at creation and start matching loops. **No lane** creates the issue without labels. It appears in **Unmapped** unless a configured lane matches open issues by state.
+
 ## Board layout and live updates
 
 Open screens subscribe to live change notices over `/api/changes` (server-sent events) and refresh only the affected data. The footer status indicator displays **Live** when connected and **Idle** when disconnected, falling back to a one-minute poll until the stream reconnects. When serving the UI behind a reverse proxy, disable response buffering for `/api/changes` and allow long-lived connections.

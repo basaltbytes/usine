@@ -18,3 +18,13 @@ export const proposedLanesHint =
 
 export const runHistoryLoading = "Loading runs…";
 export const runHistoryFailed = "Could not load runs. Retry";
+
+export const newIssueLabel = "New issue";
+export const issueDescription =
+  "Publish an issue on GitHub. A lane adds its labels and can start matching loops.";
+export const issueTitleLabel = "Title";
+export const issueBodyLabel = "Body";
+export const issueLaneLabel = "Destination lane";
+export const publishIssueLabel = "Create issue";
+export const publishingIssueLabel = "Creating issue…";
+export const cancelIssueLabel = "Cancel";
