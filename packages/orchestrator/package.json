@@ -31,6 +31,14 @@
       "types": "./dist/conversation/conversations.d.ts",
       "default": "./dist/conversation/conversations.js"
     },
+    "./conversation/events": {
+      "types": "./dist/conversation/events/events.d.ts",
+      "default": "./dist/conversation/events/events.js"
+    },
+    "./conversation/sqlite/events": {
+      "types": "./dist/conversation/sqlite/events.d.ts",
+      "default": "./dist/conversation/sqlite/events.js"
+    },
     "./conversation/access": {
       "types": "./dist/conversation/access.d.ts",
       "default": "./dist/conversation/access.js"

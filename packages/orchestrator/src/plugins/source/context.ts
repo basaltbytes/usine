@@ -78,8 +78,8 @@ export const openSourceContext = Effect.fn("SourceContext.make")(function* (
   };
   return {
     subscriptions: read.pipe(
-      Effect.map(({ instance, loops: subscribed }) => ({
-        loops: subscribed,
+      Effect.map(({ instance, loops: subscribed, rules }) => ({
+        loops: [...subscribed, ...(rules ?? []).map(({ source }) => source)],
         repositories: instance.config.repos.map(({ name }) => ({
           repository: name,
           labels: labelsForRepository(instance.config, name),

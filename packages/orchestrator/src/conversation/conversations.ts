@@ -1,3 +1,4 @@
+import { dispatchEvents } from "./events/dispatch.ts";
 import type { Harnesses } from "@usine/agents/harness/registry";
 import {
   SeatRequest,
@@ -804,6 +805,7 @@ export const conversationsLayer = Layer.effect(
       Effect.withSpan("Conversations.recover"),
     );
     yield* recover;
+    yield* dispatchEvents(store, instances, status, notify, wake);
 
     const cancelRunning = Effect.fn("Conversations.cancelRunning")(function* (
       id: ConversationId,

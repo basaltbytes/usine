@@ -1,3 +1,6 @@
+import { permits } from "@usine/core/access";
+import { SupervisorEvents } from "@usine/orchestrator/conversation/events";
+import { sqliteEventJournalLayer } from "@usine/orchestrator/conversation/sqlite/events";
 import { configurationCodeHost } from "@usine/orchestrator/credentials";
 import { localUrl, offLoopback } from "./deployment.ts";
 import { GitHubBlobs } from "@usine/github/blobs";
@@ -299,11 +302,34 @@ const start = Effect.fnUntraced(function* (
         Stream.runForEach(({ loops }) => reportPersonalLoops(loops)),
         Effect.forkScoped,
       );
+    const events = yield* Layer.build(
+      SupervisorEvents.layer(({ member, credential }, scope, placement) =>
+        auth.authentication.postingAccess(member.id, credential).pipe(
+          Effect.map(
+            ({ permissions }) =>
+              permits(permissions, "operate", scope) &&
+              (placement === undefined || Option.isNone(placement.refusal(permissions))),
+          ),
+          Effect.catch((error) =>
+            Effect.logInfo("Supervisor rule saver is unavailable", {
+              member: member.id,
+              message: error.message,
+            }).pipe(Effect.as(false)),
+          ),
+        ),
+      ).pipe(
+        Layer.provide(sqliteEventJournalLayer),
+        Layer.provide(database),
+        Layer.provide(NodeCrypto.layer),
+        Layer.orDie,
+      ),
+    );
     const runtime = runtimeLayer(directory, instanceId, github, database).pipe(
       Layer.provide(Layer.succeed(CurrentInstance, instances)),
       Layer.provide(Layer.succeedContext(plugins)),
     );
     const context = yield* Layer.build(runtime).pipe(
+      Effect.provideContext(events),
       Effect.provideService(RunEngineShutdown, shutdown),
     );
     // Each plugin's webhook is verified with the secret that its entry maps.
@@ -366,6 +392,7 @@ const start = Effect.fnUntraced(function* (
             Layer.provide(
               Layer.mergeAll(
                 Layer.succeedContext(context),
+                Layer.succeedContext(events),
                 Layer.succeed(Authentication, auth.authentication),
                 Layer.succeed(ConfigurationEditor, configurationEditor),
                 Layer.succeed(CurrentInstance, instances),

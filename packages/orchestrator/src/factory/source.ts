@@ -1,3 +1,4 @@
+import { SupervisorEvents } from "../conversation/events/events.ts";
 import { NeedView } from "@usine/api/needs";
 import { ChangeBus } from "@usine/core/changes";
 import {
@@ -10,7 +11,7 @@ import {
 import { FactoryEvents } from "@usine/engine/factory-events";
 import { ItemProjectionReader } from "@usine/engine/item-projection";
 import { LoopControl } from "@usine/engine/loop-control";
-import { Context, Effect, Layer, Option, Queue, Schema, Stream } from "effect";
+import { Context, DateTime, Effect, Layer, Option, Queue, Schema, Stream } from "effect";
 import { CurrentInstance } from "../current-instance/current-instance.ts";
 import { itemReferenceFor } from "../operator/item/reference.ts";
 import { OverviewReader } from "../operator/overview/overview.ts";
@@ -22,6 +23,7 @@ import { TriggerSources } from "../plugins/supervisor.ts";
 import { FactoryStreams } from "./trigger.ts";
 
 const make = Effect.gen(function* () {
+  const events = yield* Effect.serviceOption(SupervisorEvents);
   const intakes = yield* TriggerIntakes;
   const outbox = yield* FactoryEvents;
   const streams = yield* FactoryStreams;
@@ -63,9 +65,11 @@ const make = Effect.gen(function* () {
     if (!listening && !loops.some((loop) => loop.stream === needStream))
       return yield* outbox.unwatch;
     const instance = yield* instances.get;
+    const started = yield* DateTime.now;
     const view = yield* overview.read(instance);
     const needs = yield* Effect.forEach([...view.needsYou, ...view.dismissedNeeds], encode);
     yield* outbox.reconcile(needs);
+    if (Option.isSome(events)) yield* events.value.journal.observedNeeds(started);
   });
   const recover = (error: { readonly message: string }) =>
     Effect.logError("Factory event processing failed. The next cycle retries.", {

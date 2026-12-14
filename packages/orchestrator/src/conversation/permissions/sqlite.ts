@@ -14,6 +14,7 @@ import {
 import { TurnId } from "@usine/core/conversation";
 import { DateTime, Effect, Layer, Option, Schema } from "effect";
 import { Migrator, SqlClient, type Statement } from "effect/sql";
+import { SupervisorEvents } from "../events/events.ts";
 import { PermissionStore, PermissionStoreError, RequestConflict } from "./store.ts";
 
 const json = <S extends Schema.Top>(schema: S) =>
@@ -84,6 +85,17 @@ export const sqlitePermissionStoreLayer = Layer.effect(
         Effect.provideService(SqlClient.BeginTransaction, "BEGIN IMMEDIATE"),
       );
 
+    const events = yield* Effect.serviceOption(SupervisorEvents);
+    const recordEffect = (request: PermissionRequest) =>
+      Option.isSome(events)
+        ? events.value.journal
+            .effect(request)
+            .pipe(
+              Effect.mapError((error) =>
+                PermissionStoreError.make({ operation: error.operation, cause: error.cause }),
+              ),
+            )
+        : Effect.void;
     const insertRequest = (request: PermissionRequest) =>
       Effect.gen(function* () {
         const columns = yield* requestColumns(request);
@@ -127,6 +139,7 @@ export const sqlitePermissionStoreLayer = Layer.effect(
         yield* Effect.annotateCurrentSpan({ request: request.id });
         yield* Effect.gen(function* () {
           yield* insertRequest(request);
+          yield* recordEffect(request);
           if (Option.isSome(used))
             yield* updateGrant(used.value, (grant) => useGrant(grant, request.requestedAt));
         }).pipe(
@@ -140,6 +153,7 @@ export const sqlitePermissionStoreLayer = Layer.effect(
           const updated = yield* updateRequest(to, from.state._tag);
           if (updated.length === 0)
             return yield* RequestConflict.make({ request: from.id, expected: from.state._tag });
+          yield* recordEffect(to);
           if (Option.isSome(grant)) yield* saveGrant(grant.value);
         }).pipe(transaction, Effect.catchTag("SqlError", failure("change a permission request")));
       }),
