@@ -1,7 +1,3 @@
-import { GitHubIssueWriter } from "@usine/github/issue-writer";
-import { ProjectId } from "@usine/core/project";
-import { gitHubHostOverStore } from "./support/polling.ts";
-import { LoopEffects } from "@usine/engine/effects";
 import { memoryWalkthroughReviewStoreLayer } from "../src/walkthrough-review/memory.ts";
 import { idleCiMonitor } from "./support/ci.ts";
 import { sqliteTempDirectory } from "../../../tooling/test/sqlite.mts";
@@ -19,18 +15,24 @@ import { AgentName, AgentPersona } from "@usine/core/agent";
 import { Harness, ModelId } from "@usine/core/agent/brain";
 import { InstanceDirectory } from "@usine/core/instance";
 import { LoopName } from "@usine/core/loop";
+import { ProjectId } from "@usine/core/project";
 import { RepositoryName } from "@usine/core/repository";
+import type { RunId } from "@usine/core/run";
 import { StepName } from "@usine/core/step";
 import { WorkerName } from "@usine/core/worker";
 import { BoardMoves } from "@usine/engine/board-moves";
+import { LoopEffects } from "@usine/engine/effects";
+import { EnginePersistenceError } from "@usine/engine/engine";
+import { ItemProjectionWriter } from "@usine/engine/item-projection";
 import { RunReader } from "@usine/engine/run-reader";
 import { StepExecutor } from "@usine/engine/step-executor";
 import { layer as localEngineLayer } from "@usine/engine/local-sqlite";
 import { Source } from "@usine/expression/expression-engine";
+import { GitHubIssueWriter } from "@usine/github/issue-writer";
 import { GitHubItemHistory } from "@usine/github/item-history";
 import { GitHubItemWriter } from "@usine/github/item-writer";
 import { noGitHubMerges } from "./support/merges.ts";
-import { GitHubRateLimitError, type GitHubAppError } from "@usine/github/github-app";
+import { GitHubRateLimitError } from "@usine/github/github-app";
 import {
   ChangedIssue,
   ContentHash,
@@ -42,6 +44,7 @@ import {
 } from "@usine/github/polling";
 import {
   Clock,
+  Context,
   DateTime,
   Effect,
   Fiber,
@@ -52,8 +55,8 @@ import {
   Schema,
 } from "effect";
 import { BoardLaneId, BoardMove, CreateIssue } from "@usine/api/board";
+import { GitHubBackoff } from "../src/github-client/backoff.ts";
 import { Operator } from "../src/operator/operator.ts";
-import { TestPolling, testPollingLayer } from "./support/polling.ts";
 import { gitHubPluginName } from "@usine/github/items";
 import { GitHubItemNumber, gitHubItemKey } from "@usine/github/item";
 import { SourceStatus } from "../src/plugins/source/status.ts";
@@ -62,12 +65,14 @@ import { WorkerStatus } from "../src/worker-status.ts";
 import { fixedInstance, fixedInstanceLayer } from "./support/current-instance.ts";
 import {
   alwaysHoldsLayer,
+  gitHubHostOverStore,
+  TestPolling,
+  testPollingLayer,
   inertGitHubLabelWriterLayer,
   unmovedBaseRefHead,
 } from "./support/polling.ts";
 import { catalogPools } from "./support/pools.ts";
-import { celWithStreams } from "./support/streams.ts";
-import { issueStream } from "./support/streams.ts";
+import { celWithStreams, issueStream } from "./support/streams.ts";
 import { intakeLayer } from "./support/intake.ts";
 
 const repository = RepositoryName.make("basaltbytes/usine");
@@ -143,243 +148,328 @@ const awaitCondition = <A, E>(effect: Effect.Effect<A, E>, until: (value: A) => 
     Effect.timeout("24 seconds"),
   );
 
+const fakeGitHub = (move?: "success" | "rate limit") =>
+  Effect.gen(function* () {
+    let labels: ReadonlyArray<string> | undefined = move === undefined ? undefined : ["backlog"];
+    let writeFailure: GitHubRateLimitError | undefined;
+    const posts: Array<ReadonlyArray<string>> = [];
+    let changeRequests = 0;
+    const catalog = yield* Schema.decodeEffect(RepositoryLabelCatalog)({
+      entityTag: null,
+      labels: ["ready", "backlog"].map((name) => ({
+        name,
+        color: "123456",
+        description: null,
+      })),
+    });
+    const github: GitHubPolling["Service"] = {
+      itemLabels: () => Effect.die("unused item labels"),
+      baseRefHead: unmovedBaseRefHead,
+      checkOpenIssues: () => Effect.succeed({ missing: [], changed: [] }),
+      changes: (_repository, cursor) =>
+        Effect.gen(function* () {
+          changeRequests += 1;
+          const now = yield* Clock.currentTimeMillis;
+          return RepositoryChanges.make({
+            cursor,
+            items:
+              labels === undefined
+                ? []
+                : [ChangedIssue.make({ number: 74, updatedAt: DateTime.makeUnsafe(now) })],
+            backlog: false,
+            nextPollAt: Option.some(DateTime.makeUnsafe(now + 60000)),
+          });
+        }),
+      labels: () => Effect.succeed(catalog),
+      snapshot: () =>
+        Effect.gen(function* () {
+          if (writeFailure !== undefined) {
+            assert(
+              (yield* Clock.currentTimeMillis) >= DateTime.toEpochMillis(writeFailure.retryAt),
+              "a writer rate limit prevents an early reconciliation snapshot",
+            );
+          }
+          assert.isDefined(labels);
+          return IssueSnapshot.make({
+            payload: payload(labels),
+            contentHash: ContentHash.make((labels.includes("ready") ? "b" : "a").repeat(64)),
+          });
+        }),
+    };
+    const writer = Layer.succeed(GitHubItemWriter)({
+      updateLabels: (_repository, _item, mutation) =>
+        Effect.gen(function* () {
+          assert.isDefined(labels);
+          labels = [...new Set([...labels, ...mutation.add])];
+          if (move === "rate limit") {
+            const error = GitHubRateLimitError.make({
+              operation: "update-item-labels",
+              retryAt: DateTime.makeUnsafe((yield* Clock.currentTimeMillis) + 300),
+              message: "Wait before removing the source label",
+            });
+            writeFailure = error;
+            return yield* error;
+          }
+          labels = labels.filter((label) => !mutation.remove.includes(label));
+          return labels;
+        }),
+    });
+
+    const issues = Layer.succeed(GitHubIssueWriter)({
+      create: (repo, input) =>
+        Effect.sync(() => {
+          assert.strictEqual(repo, repository);
+          posts.push(input.labels);
+          labels = input.labels;
+          return payload(labels);
+        }),
+    });
+    return {
+      layer: Layer.mergeAll(writer, issues, Layer.succeed(GitHubPolling, github)),
+      posts,
+      changeRequests: () => changeRequests,
+      writeFailure: () => writeFailure,
+    };
+  });
+
+const ready = BoardLaneId.make("authored:Ready");
+const draft = CreateIssue.make({
+  project: ProjectId.make("factory"),
+  repository,
+  title: "Online backup",
+  body: "Allow an online backup.",
+});
+const readyIssue = CreateIssue.make({ ...draft, toLane: ready });
+
+const boardFixture = (gitHubFixture = fakeGitHub(), operatorLayer = Operator.layer) =>
+  Effect.gen(function* () {
+    const github = yield* gitHubFixture;
+    const fixtureInstance = yield* instance;
+    const fs = yield* FileSystem.FileSystem;
+    const currentDirectory = yield* fs.makeTempDirectoryScoped({
+      directory: sqliteTempDirectory(),
+      prefix: "usine-self-write-",
+    });
+    const directory = InstanceDirectory.make(currentDirectory);
+    const executor = Layer.succeed(StepExecutor)({
+      workers: Effect.succeed([WorkerName.make("local")]),
+      isLive: () => Effect.succeed(false),
+      outcome: () => Effect.succeedNone,
+      recover: () => Effect.succeed("found" as const),
+      intervene: () => Effect.void,
+      interrupt: () => Effect.void,
+      occupy: (worker) => Effect.succeed({ worker, kind: "local", release: Effect.void }),
+      sweep: Effect.void,
+      discard: () => Effect.void,
+      reserve: () => Effect.die("approval must precede worker reservation"),
+      execute: () => Effect.die("approval must precede an Attempt"),
+    });
+    const engine = localEngineLayer(directory).pipe(
+      Layer.provide(catalogPools),
+      Layer.provide(executor),
+      Layer.provide(alwaysHoldsLayer),
+      Layer.provide(LoopEffects.none),
+    );
+    const dependencies = Layer.mergeAll(
+      testAppLayer,
+      engine,
+      github.layer,
+      celWithStreams,
+      WorkerStatus.idle,
+      ConfigParser.layer.pipe(Layer.provide(celWithStreams)),
+      inertGitHubLabelWriterLayer,
+      Layer.succeed(GitHubItemHistory)({
+        writerChanges: () => Effect.die("Board moves read no Item history"),
+      }),
+      noGitHubMerges,
+    );
+    const pollingLayer = testPollingLayer().pipe(
+      Layer.provideMerge(gitHubHostOverStore),
+      Layer.provide(intakeLayer),
+      Layer.provideMerge(idleCiMonitor),
+      Layer.provideMerge(dependencies),
+    );
+    const layer = operatorLayer.pipe(
+      Layer.provide(memoryWalkthroughReviewStoreLayer),
+      Layer.provide(fixedInstanceLayer(fixtureInstance)),
+      Layer.provide(configurationLayer),
+      Layer.provide(pollingSourcesLayer),
+      Layer.provideMerge(pollingLayer),
+      Layer.provide(catalogPools),
+    );
+
+    const services = yield* Layer.build(layer);
+    const polling = Context.get(services, TestPolling);
+    const operator = Context.get(services, Operator);
+    const reader = Context.get(services, RunReader);
+    const startPolling = Effect.gen(function* () {
+      const fiber = yield* polling.run(fixedInstance(fixtureInstance)).pipe(Effect.forkScoped);
+      const status = Context.get(services, SourceStatus);
+      yield* awaitCondition(
+        Effect.map(status.report(gitHubPluginName), ({ repositories }) => repositories.size),
+        (size) => size > 0,
+      ).pipe(Effect.raceFirst(Fiber.join(fiber)));
+      assert.strictEqual(github.changeRequests(), 1);
+    });
+    const waitForApproval = Effect.gen(function* () {
+      const overview = yield* awaitCondition(operator.overview, (value) =>
+        value.projects.some((project) =>
+          (project.runs ?? []).some((run) => run.state._tag === "Waiting"),
+        ),
+      );
+      assert.strictEqual(overview.projects[0]?.runs?.length, 1);
+      assert.strictEqual(
+        overview.projects[0]?.board.lanes.find((lane) => lane.id === ready)?.items[0]?.number,
+        74,
+      );
+      assert.strictEqual(
+        github.changeRequests(),
+        1,
+        "a self-write fetches the item without repeating conditional change detection",
+      );
+      const waiting = overview.projects[0]?.runs?.[0];
+      assert(waiting !== undefined);
+      return waiting.id;
+    });
+    const checkNextPoll = (id: RunId) =>
+      Effect.gen(function* () {
+        yield* polling.poll(fixtureInstance);
+        const runs = yield* reader.list({ closedLimit: 10 });
+        assert.strictEqual(runs.length, 1);
+        assert.strictEqual(runs[0]?.run.id, id);
+        assert.strictEqual(runs[0]?.attempts.length, 0);
+      });
+    return {
+      operator,
+      github,
+      moves: Context.get(services, BoardMoves),
+      backoff: Context.get(services, GitHubBackoff),
+      startPolling,
+      waitForApproval,
+      checkNextPoll,
+    };
+  }).pipe(Effect.provide(NodeServices.layer));
+
 describe("Board self-writes", () => {
-  for (const outcome of ["success", "rate limit", "creation", "unlabeled"] as const) {
+  for (const outcome of ["success", "rate limit"] as const) {
     it.live(
-      outcome === "unlabeled"
-        ? "shows an issue without a lane in Unmapped before the source starts"
-        : `reconciles a Board write after ${outcome} and opens one approval before the next poll`,
+      `reconciles a board move after ${outcome} and opens one approval before the next poll`,
       () =>
         Effect.gen(function* () {
-          const fixtureInstance = yield* instance;
-          const fs = yield* FileSystem.FileSystem;
-          const currentDirectory = yield* fs.makeTempDirectoryScoped({
-            directory: sqliteTempDirectory(),
-            prefix: "usine-self-write-",
+          const { operator, github, moves, startPolling, waitForApproval, checkNextPoll } =
+            yield* boardFixture(fakeGitHub(outcome));
+          yield* startPolling;
+          const move = BoardMove.make({
+            repository,
+            item: GitHubItemNumber.make(74),
+            toLane: ready,
           });
-          const directory = InstanceDirectory.make(currentDirectory);
-          let labels: ReadonlyArray<string> = outcome === "creation" ? [] : ["backlog"];
-          let writeFailure: Option.Option<GitHubAppError> = Option.none();
-          let changeRequests = 0;
-          const catalog = yield* Schema.decodeEffect(RepositoryLabelCatalog)({
-            entityTag: null,
-            labels: ["ready", "backlog"].map((name) => ({
-              name,
-              color: "123456",
-              description: null,
+          const applyMove = Effect.gen(function* () {
+            if (outcome === "success") return yield* operator.moveBoardItem(move);
+
+            const error = yield* operator.moveBoardItem(move).pipe(Effect.flip);
+            assert.strictEqual(
+              error,
+              github.writeFailure(),
+              "the original writer failure reaches the caller",
+            );
+          });
+
+          yield* applyMove;
+          const recorded = yield* moves.onItem(
+            gitHubItemKey(repository, 74),
+            DateTime.makeUnsafe(0),
+          );
+          assert.deepStrictEqual(
+            recorded.map(({ fromLane, toLane, added, removed }) => ({
+              fromLane,
+              toLane,
+              added,
+              removed,
             })),
-          });
-          const github: GitHubPolling["Service"] = {
-            itemLabels: () => Effect.die("unused item labels"),
-            baseRefHead: unmovedBaseRefHead,
-            checkOpenIssues: () => Effect.succeed({ missing: [], changed: [] }),
-            changes: (_repository, cursor) =>
-              Effect.gen(function* () {
-                changeRequests += 1;
-                const now = yield* Clock.currentTimeMillis;
-                return RepositoryChanges.make({
-                  cursor,
-                  items:
-                    labels.length === 0
-                      ? []
-                      : [ChangedIssue.make({ number: 74, updatedAt: DateTime.makeUnsafe(now) })],
-                  backlog: false,
-                  nextPollAt: Option.some(DateTime.makeUnsafe(now + 60000)),
-                });
-              }),
-            labels: () => Effect.succeed(catalog),
-            snapshot: () =>
-              Effect.gen(function* () {
-                if (
-                  Option.isSome(writeFailure) &&
-                  writeFailure.value._tag === "GitHubRateLimitError"
-                ) {
-                  assert(
-                    (yield* Clock.currentTimeMillis) >=
-                      DateTime.toEpochMillis(writeFailure.value.retryAt),
-                    "a writer rate limit prevents an early reconciliation snapshot",
-                  );
-                }
-                return IssueSnapshot.make({
-                  payload: payload(labels),
-                  contentHash: ContentHash.make((labels.includes("ready") ? "b" : "a").repeat(64)),
-                });
-              }),
-          };
-          const writer = Layer.succeed(GitHubItemWriter)({
-            updateLabels: (_repository, _item, mutation) =>
-              Effect.gen(function* () {
-                labels = [...new Set([...labels, ...mutation.add])];
-                if (outcome !== "success") {
-                  const error = GitHubRateLimitError.make({
-                    operation: "update-item-labels",
-                    retryAt: DateTime.makeUnsafe((yield* Clock.currentTimeMillis) + 300),
-                    message: "Wait before removing the source label",
-                  });
-                  writeFailure = Option.some(error);
-                  return yield* error;
-                }
-                labels = labels.filter((label) => !mutation.remove.includes(label));
-                return labels;
-              }),
-          });
-          const executor = Layer.succeed(StepExecutor)({
-            workers: Effect.succeed([WorkerName.make("local")]),
-            isLive: () => Effect.succeed(false),
-            outcome: () => Effect.succeedNone,
-            recover: () => Effect.succeed("found" as const),
-            intervene: () => Effect.void,
-            interrupt: () => Effect.void,
-            occupy: (worker) => Effect.succeed({ worker, kind: "local", release: Effect.void }),
-            sweep: Effect.void,
-            discard: () => Effect.void,
-            reserve: () => Effect.die("approval must precede worker reservation"),
-            execute: () => Effect.die("approval must precede an Attempt"),
-          });
-          const engine = localEngineLayer(directory).pipe(
-            Layer.provide(catalogPools),
-            Layer.provide(executor),
-            Layer.provide(alwaysHoldsLayer),
-            Layer.provide(LoopEffects.none),
+            [{ fromLane: "Backlog", toLane: "Ready", added: ["ready"], removed: ["backlog"] }],
+            "the move is recorded whatever its label write did",
           );
-          const dependencies = Layer.mergeAll(
-            testAppLayer,
-            engine,
-            writer,
-            Layer.succeed(GitHubIssueWriter)({
-              create: (repo, input) =>
-                Effect.sync(() => {
-                  assert.strictEqual(repo, repository);
-                  labels = input.labels;
-                  return payload(labels);
-                }),
-            }),
-            celWithStreams,
-            WorkerStatus.idle,
-            ConfigParser.layer.pipe(Layer.provide(celWithStreams)),
-            inertGitHubLabelWriterLayer,
-            Layer.succeed(GitHubPolling, github),
-            Layer.succeed(GitHubItemHistory)({
-              writerChanges: () => Effect.die("Board moves read no Item history"),
-            }),
-            noGitHubMerges,
-          );
-          const pollingLayer = testPollingLayer().pipe(
-            Layer.provideMerge(gitHubHostOverStore),
-            Layer.provide(intakeLayer),
-            Layer.provideMerge(idleCiMonitor),
-            Layer.provideMerge(dependencies),
-          );
-          const layer = Operator.layer.pipe(
-            Layer.provide(memoryWalkthroughReviewStoreLayer),
-            Layer.provide(fixedInstanceLayer(fixtureInstance)),
-            Layer.provide(configurationLayer),
-            Layer.provide(pollingSourcesLayer),
-            Layer.provideMerge(pollingLayer),
-            Layer.provide(catalogPools),
-          );
-          yield* Effect.gen(function* () {
-            const polling = yield* TestPolling;
-            const operator = yield* Operator;
-            const reader = yield* RunReader;
 
-            const draft = CreateIssue.make({
-              project: ProjectId.make("factory"),
-              repository,
-              title: "Online backup",
-              body: "Allow an online backup.",
-            });
-            if (outcome === "unlabeled") {
-              const created = yield* operator.createIssue(draft);
-              assert.isEmpty(labels);
-              const task = yield* operator.task(repository, created.number);
-              assert.strictEqual(task.title, draft.title);
-              assert.strictEqual(task.lane.id, "fallback:unmapped");
-              return;
-            }
-
-            const fiber = yield* polling.run(fixedInstance(fixtureInstance)).pipe(Effect.forkChild);
-            const status = yield* SourceStatus;
-            yield* awaitCondition(
-              Effect.map(status.report(gitHubPluginName), ({ repositories }) => repositories.size),
-              (size) => size > 0,
-            ).pipe(Effect.raceFirst(Fiber.join(fiber)));
-            assert.strictEqual(changeRequests, 1);
-            const move = BoardMove.make({
-              repository,
-              item: GitHubItemNumber.make(74),
-              toLane: BoardLaneId.make("authored:Ready"),
-            });
-            const applyMove = Effect.gen(function* () {
-              if (outcome === "success") return yield* operator.moveBoardItem(move);
-
-              const error = yield* operator.moveBoardItem(move).pipe(Effect.flip);
-              assert(Option.isSome(writeFailure));
-              assert.strictEqual(
-                error,
-                writeFailure.value,
-                "the original writer failure reaches the caller",
-              );
-            });
-            if (outcome === "creation") {
-              const created = yield* operator.createIssue(
-                CreateIssue.make({ ...draft, toLane: move.toLane }),
-              );
-              assert.strictEqual(created.url, payload(labels).url);
-              assert.deepStrictEqual(labels, ["ready"]);
-              const task = yield* operator.task(repository, created.number);
-              assert.strictEqual(task.lane.id, move.toLane);
-              const board = (yield* operator.overview).projects[0]?.board;
-              assert.strictEqual(
-                board?.lanes.find((lane) => lane.id === move.toLane)?.items[0]?.number,
-                created.number,
-              );
-            } else {
-              yield* applyMove;
-
-              const recorded = yield* (yield* BoardMoves).onItem(
-                gitHubItemKey(repository, 74),
-                DateTime.makeUnsafe(0),
-              );
-              assert.deepStrictEqual(
-                recorded.map(({ fromLane, toLane, added, removed }) => ({
-                  fromLane,
-                  toLane,
-                  added,
-                  removed,
-                })),
-                [{ fromLane: "Backlog", toLane: "Ready", added: ["ready"], removed: ["backlog"] }],
-                "the move is recorded whatever its label write did",
-              );
-            }
-            const overview = yield* awaitCondition(operator.overview, (value) =>
-              value.projects.some((project) =>
-                (project.runs ?? []).some((run) => run.state._tag === "Waiting"),
-              ),
-            );
-            assert.strictEqual(overview.projects[0]?.runs?.length, 1);
-            assert.strictEqual(
-              overview.projects[0]?.board.lanes.find((lane) => lane.id === move.toLane)?.items[0]
-                ?.number,
-              74,
-            );
-            assert.strictEqual(
-              changeRequests,
-              1,
-              "a self-write fetches the moved Item without repeating conditional change detection",
-            );
-            const waiting = overview.projects[0]?.runs?.[0];
-            assert(waiting !== undefined);
-            if (outcome !== "creation") yield* applyMove;
-
-            yield* polling.poll(fixtureInstance);
-            const runs = yield* reader.list({ closedLimit: 10 });
-            assert.strictEqual(runs.length, 1);
-            assert.strictEqual(runs[0]?.run.id, waiting.id);
-            assert.strictEqual(runs[0]?.attempts.length, 0);
-            yield* Fiber.interrupt(fiber);
-          }).pipe(Effect.provide(layer));
-        }).pipe(Effect.provide(NodeServices.layer)),
+          const waiting = yield* waitForApproval;
+          yield* applyMove;
+          yield* checkNextPoll(waiting);
+        }),
     );
   }
+
+  it.live("creates an issue in a lane and opens one approval before the next poll", () =>
+    Effect.gen(function* () {
+      const { operator, github, startPolling, waitForApproval, checkNextPoll } =
+        yield* boardFixture();
+      yield* startPolling;
+      const created = yield* operator.createIssue(readyIssue);
+      assert.strictEqual(created.url, payload(["ready"]).url);
+      assert.deepStrictEqual(github.posts, [["ready"]]);
+      const task = yield* operator.task(repository, created.number);
+      assert.strictEqual(task.lane.id, ready);
+      const board = (yield* operator.overview).projects[0]?.board;
+      assert.strictEqual(
+        board?.lanes.find((lane) => lane.id === ready)?.items[0]?.number,
+        created.number,
+      );
+      const waiting = yield* waitForApproval;
+      yield* checkNextPoll(waiting);
+    }),
+  );
+
+  it.live("shows an unlabeled issue in Unmapped before the source starts", () =>
+    Effect.gen(function* () {
+      const { operator, github } = yield* boardFixture();
+      const created = yield* operator.createIssue(draft);
+      assert.deepStrictEqual(github.posts, [[]]);
+      const task = yield* operator.task(repository, created.number);
+      assert.strictEqual(task.title, draft.title);
+      assert.strictEqual(task.lane.id, "fallback:unmapped");
+    }),
+  );
+
+  it.live(
+    "returns the published URL once and refreshes the board when the initial store write fails",
+    () =>
+      Effect.gen(function* () {
+        const failure = EnginePersistenceError.make({ operation: "record issue", cause: "locked" });
+        const locked = Operator.layer.pipe(
+          Layer.updateService(ItemProjectionWriter, (writer) => ({
+            ...writer,
+            upsert: () => Effect.fail(failure),
+          })),
+        );
+        const { operator, github, startPolling, waitForApproval } = yield* boardFixture(
+          fakeGitHub(),
+          locked,
+        );
+        yield* startPolling;
+        const created = yield* operator.createIssue(readyIssue);
+        assert.strictEqual(created.url, "https://github.com/basaltbytes/usine/issues/74");
+        yield* waitForApproval;
+        assert.deepStrictEqual(github.posts, [["ready"]]);
+      }),
+  );
+
+  it.live(
+    "defers instance requests until GitHub's reset time when issue creation hits a rate limit",
+    () =>
+      Effect.gen(function* () {
+        const reset = (yield* Clock.currentTimeMillis) + 60_000;
+        const failure = GitHubRateLimitError.make({
+          operation: "create-issue",
+          retryAt: DateTime.makeUnsafe(reset),
+          message: "Rate limit exceeded",
+        });
+        const limited = Operator.layer.pipe(
+          Layer.updateService(GitHubIssueWriter, () => ({ create: () => Effect.fail(failure) })),
+        );
+        const { operator, backoff } = yield* boardFixture(fakeGitHub(), limited);
+        const error = yield* operator.createIssue(draft).pipe(Effect.flip);
+        assert.strictEqual(error, failure);
+        const until = yield* backoff.until;
+        assert.strictEqual(until, reset);
+      }),
+  );
 });

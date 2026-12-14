@@ -1,15 +1,27 @@
 import { assert, it } from "@effect/vitest";
 import { RepositoryName } from "@usine/core/repository";
-import { Effect, Layer, Redacted, Schema } from "effect";
+import { DateTime, Effect, Layer, Redacted, Schema } from "effect";
 import { HttpClient, type HttpClientRequest, HttpClientResponse } from "effect/http";
 import { GitHubIdentity } from "../src/identity/identity.ts";
 import { GitHubIssueWriter } from "../src/issue-writer.ts";
 import { IssuePayload } from "../src/polling/payload.ts";
 
+const repository = RepositoryName.make("acme/tools");
+const input = { title: "Backups", body: "First line\nSecond line", labels: ["ready"] };
+
+const writerLayer = (client: HttpClient.HttpClient) =>
+  GitHubIssueWriter.layer.pipe(
+    Layer.provide(
+      Layer.mock(GitHubIdentity)({
+        kind: "app",
+        token: Effect.succeed({ value: Redacted.make("instance-token") }),
+      }),
+    ),
+    Layer.provide(Layer.succeed(HttpClient.HttpClient, client)),
+  );
+
 it.effect("publishes the issue and lane labels together and projects GitHub's response", () =>
   Effect.gen(function* () {
-    const repository = RepositoryName.make("acme/tools");
-    const input = { title: "Backups", body: "First line\nSecond line", labels: ["ready"] };
     const requests: Array<HttpClientRequest.HttpClientRequest> = [];
     const client = HttpClient.make((request) => {
       requests.push(request);
@@ -34,17 +46,8 @@ it.effect("publishes the issue and lane labels together and projects GitHub's re
         ),
       );
     });
-    const layer = GitHubIssueWriter.layer.pipe(
-      Layer.provide(
-        Layer.mock(GitHubIdentity)({
-          kind: "app",
-          token: Effect.succeed({ value: Redacted.make("instance-token") }),
-        }),
-      ),
-      Layer.provide(Layer.succeed(HttpClient.HttpClient, client)),
-    );
     const result = yield* GitHubIssueWriter.use((writer) => writer.create(repository, input)).pipe(
-      Effect.provide(layer),
+      Effect.provide(writerLayer(client)),
     );
     assert.strictEqual(requests.length, 1);
     const [request] = requests;
@@ -60,5 +63,31 @@ it.effect("publishes the issue and lane labels together and projects GitHub's re
     assert.deepStrictEqual(issue.labels.nodes, [{ name: "Ready" }]);
     assert.strictEqual(issue.author?.login, "factory[bot]");
     assert.strictEqual(issue.body, input.body);
+  }),
+);
+
+it.effect("returns the reset time when GitHub refuses issue creation at the rate limit", () =>
+  Effect.gen(function* () {
+    const client = HttpClient.make((request) =>
+      Effect.succeed(
+        HttpClientResponse.fromWeb(
+          request,
+          Response.json(
+            { message: "API rate limit exceeded" },
+            {
+              status: 403,
+              headers: { "x-ratelimit-remaining": "0", "x-ratelimit-reset": "1800000000" },
+            },
+          ),
+        ),
+      ),
+    );
+    const error = yield* GitHubIssueWriter.use((writer) => writer.create(repository, input)).pipe(
+      Effect.flip,
+      Effect.provide(writerLayer(client)),
+    );
+    assert(error._tag === "GitHubRateLimitError");
+    assert.strictEqual(error.operation, "create-issue");
+    assert.strictEqual(DateTime.toEpochMillis(error.retryAt), 1_800_000_000_000);
   }),
 );

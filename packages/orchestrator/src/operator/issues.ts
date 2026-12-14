@@ -27,7 +27,7 @@ import type { TargetErrors, WriteTargets } from "./operations/declarations.ts";
 import { authorizeWrite } from "./operations/resolution.ts";
 import type { BackendUnavailableError } from "./setup.ts";
 
-/** A refused issue, a failed GitHub write, or a failure to store the issue. */
+/** A failed access or destination check, or a failed GitHub write. */
 export type CreateIssueError =
   | AccessDenied
   | RepositoryNotInProjectError
@@ -72,6 +72,24 @@ export const issueAction = <E extends TargetErrors & { readonly repository: neve
           payload,
         });
         yield* projections.upsert(projection).pipe(
+          Effect.matchEffect({
+            onFailure: (error) =>
+              Effect.logWarning(
+                "GitHub created the issue but the board update failed. A refresh will retry the update",
+                {
+                  repository,
+                  item: number,
+                  errorTag: error._tag,
+                  operation: error.operation,
+                },
+              ),
+            onSuccess: () =>
+              Effect.logInfo("Recorded new GitHub issue on the board", {
+                repository,
+                item: number,
+                labels: payload.labels.nodes.map(({ name }) => name),
+              }),
+          }),
           Effect.ensuring(
             sources
               .refreshStream(
@@ -90,11 +108,6 @@ export const issueAction = <E extends TargetErrors & { readonly repository: neve
               ),
           ),
         );
-        yield* Effect.logInfo("Recorded new GitHub issue on the board", {
-          repository,
-          item: number,
-          labels,
-        });
         return CreatedIssue.make({ repository, number, url: payload.url });
       },
       Effect.tapError((error) =>

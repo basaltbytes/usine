@@ -55,7 +55,9 @@ Open browser tabs update immediately without a reload. See [Web pages](/referenc
 
 ## Create a GitHub issue
 
-With `operate` access, select **New issue** on the project board. Choose a repository, enter the title and body, and select **Create issue**. The board shows the issue immediately.
+With `operate` access, select **New issue** on the project board. Choose a repository, enter the title and body, and select **Create issue**. The board normally shows the issue immediately.
+
+If GitHub creates the issue but usine can't update the board, the dialog still closes. Check GitHub before you submit the issue again. The board shows the issue after the next successful refresh.
 
 Choose a writable **Destination lane** to apply its labels at creation and start matching loops. **No lane** creates the issue without labels. It appears in **Unmapped** unless a configured lane matches open issues by state.
 
