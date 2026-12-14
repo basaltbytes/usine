@@ -30,6 +30,7 @@ import {
 import {
   AgentFailureView,
   AttemptView,
+  AwaitingCiAttemptView,
   FailedAttemptView,
   LocalWorkerAccess,
   RunDetailView,
@@ -172,6 +173,14 @@ it("completes unfinished Markdown only while the last row is a live agent messag
   const agent = record(1, TextOutput.make({ session: parent, text: "**Checking" }));
   mount([agent], runId, undefined, [liveAttempt]);
   expect(row(1).querySelector("strong")?.textContent).toBe("Checking");
+
+  const awaitingCi = AttemptView.make({
+    ...liveAttempt,
+    outcome: AwaitingCiAttemptView.make({}),
+    endedAt: agent.receivedAt,
+  });
+  mount([agent], runId, undefined, [awaitingCi]);
+  expect(row(1).textContent).toBe("**Checking");
 
   const operator = TranscriptEventView.make({
     sequence: TranscriptSequence.make(2),
