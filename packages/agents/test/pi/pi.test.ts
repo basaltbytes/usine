@@ -27,6 +27,7 @@ import { Harness, BrainSpec, ModelId } from "@usine/core/agent/brain";
 import {
   AgentSessionId,
   ChildSession,
+  ContextUsage,
   HarnessSession,
   HarnessSessionId,
   sessionPool,
@@ -845,43 +846,33 @@ describe("Pi child backend", () => {
     );
   });
 
-  it.effect("reports each provider retry, the recovery, and Pi's first answer once", () => {
+  it.effect("reports Pi's retries and recovery with context only for answers", () => {
     const listeners: Array<(event: PiSessionEvent) => void> = [];
     const publish = (event: PiSessionEvent) => {
       for (const listener of listeners) listener(event);
     };
-    const retry = (attempt: number, errorMessage: string): PiSessionEvent => ({
-      type: "auto_retry_start",
-      attempt,
-      maxAttempts: 3,
-      delayMs: 2_000,
-      errorMessage,
-    });
+    const end = (message: PiMessage) => publish({ type: "message_end", message });
+    const retry = (attempt: number, errorMessage: string) => {
+      publish({ type: "auto_retry_start", attempt, maxAttempts: 3, delayMs: 2_000, errorMessage });
+    };
     const session: PiSession = {
       abort: () => Promise.resolve(),
       dispose: () => undefined,
+      getContextUsage: () => ({ contextWindow: 32768 }),
       messages: [],
       prompt: () => {
-        // Neither a failed nor an aborted request is an answer from the provider.
-        publish({
-          type: "message_end",
-          message: fauxAssistantMessage([], { stopReason: "aborted" }),
-        });
-        publish(retry(1, "terminated"));
-        publish({
-          type: "message_end",
-          message: fauxAssistantMessage([], {
-            stopReason: "error",
-            errorMessage: "429 Too Many Requests",
-          }),
-        });
-        publish(retry(2, "429 Too Many Requests"));
-        publish({ type: "message_end", message: fauxAssistantMessage("Pi child done.") });
+        end(fauxAssistantMessage([], { stopReason: "aborted" }));
+        retry(1, "terminated");
+        const errorMessage = "429 Too Many Requests";
+        end(fauxAssistantMessage([], { stopReason: "error", errorMessage }));
+        retry(2, errorMessage);
+        end(fauxAssistantMessage("Pi child done."));
         publish({ type: "auto_retry_end", success: true, attempt: 2 });
-        publish({ type: "message_end", message: fauxAssistantMessage("Pi child checked.") });
+        end(fauxAssistantMessage("Pi child checked."));
         publish({ type: "agent_settled", aborted: false });
         // Retry numbering restarts at 1 on the next turn; a retry that Pi abandons has no recovery.
-        publish(retry(1, "terminated"));
+        end(fauxAssistantMessage([], { stopReason: "error", errorMessage: "terminated" }));
+        retry(1, "terminated");
         publish({ type: "auto_retry_end", success: false, attempt: 1, finalError: "terminated" });
         publish({ type: "agent_settled", aborted: false });
         return Promise.resolve();
@@ -912,6 +903,11 @@ describe("Pi child backend", () => {
       Effect.gen(function* () {
         const running = yield* (yield* ChildBackend).launch(childRequest);
         const [events] = yield* Effect.all([Stream.runCollect(running.events), running.result]);
+        const context = Option.some(ContextUsage.make({ used: 0, window: 32768 }));
+        assert.deepStrictEqual(
+          events.flatMap((event) => (event._tag === "SessionTokensUpdated" ? [event.context] : [])),
+          [Option.none(), Option.none(), context, context, Option.none()],
+        );
         assert.deepStrictEqual(
           events
             .filter((event) => event._tag !== "SessionTokensUpdated")

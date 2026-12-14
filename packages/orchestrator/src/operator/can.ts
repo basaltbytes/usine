@@ -608,6 +608,13 @@ export const personalProject = (viewer: Viewer, project: ProjectView): ProjectVi
       ),
     }),
     can: {
+      createIssue: entryFor(
+        viewer,
+        "operator.createIssue",
+        writeDeclarations.createIssue.permission,
+        scope,
+        allowed,
+      ),
       createEntity: {
         loop: createEntityEntry(viewer, "loop", id),
         label: createEntityEntry(viewer, "label", id),

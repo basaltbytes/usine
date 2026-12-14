@@ -1,4 +1,5 @@
-import { LaneItemState, LaneName, LaneSource } from "@usine/core/project";
+import { nonBlankString } from "@usine/core/checks";
+import { ProjectId, LaneItemState, LaneName, LaneSource } from "@usine/core/project";
 import { ItemKey, PullRequestNumber } from "@usine/core/item";
 import { LoopName } from "@usine/core/loop";
 import { RepositoryName } from "@usine/core/repository";
@@ -252,4 +253,31 @@ export class BoardMove extends Schema.Class<BoardMove, Brand.Brand<"@usine/api/b
     description:
       "Use a writable lane ID (authored:<name>, for example authored:Ready) or its exact, unique name (Ready). IDs take precedence. Proposed lanes (proposed:<name>) and state-only lanes are read-only.",
   }),
+}) {}
+
+/** Text to publish in a project repository, with an optional writable destination. */
+export const CreateIssuePayload = Schema.Struct({
+  repository: RepositoryName,
+  title: nonBlankString("Enter an issue title."),
+  body: Schema.String,
+  toLane: Schema.optionalKey(BoardMove.fields.toLane),
+});
+
+/** A project-scoped request to publish a GitHub issue. */
+export class CreateIssue extends Schema.Class<
+  CreateIssue,
+  Brand.Brand<"@usine/api/board/CreateIssue">
+>("@usine/api/CreateIssue")({
+  project: ProjectId,
+  ...CreateIssuePayload.fields,
+}) {}
+
+/** Identifies the new board item and links to the issue on GitHub. */
+export class CreatedIssue extends Schema.Class<
+  CreatedIssue,
+  Brand.Brand<"@usine/api/board/CreatedIssue">
+>("@usine/api/CreatedIssue")({
+  repository: RepositoryName,
+  number: PullRequestNumber,
+  url: Schema.NonEmptyString,
 }) {}

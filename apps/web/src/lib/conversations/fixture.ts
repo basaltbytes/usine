@@ -4,12 +4,15 @@ import { AgentName } from "@usine/core/agent";
 import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import {
   type AgentSessionEvent,
+  type ContextUsage,
   ReasoningOutput,
   RoleName,
   RoleSession,
   SessionTokensUpdated,
   TextOutput,
+  type TokenBreakdown,
   TokenCount,
+  UsdAmount,
   ToolFinished,
   ToolStarted,
   AgentSessionId,
@@ -152,6 +155,24 @@ export const conversationOf = (
   };
 };
 
+export const reportedUsage = (
+  tokens: number,
+  costUsd?: number,
+  {
+    breakdown,
+    context,
+  }: { readonly breakdown?: TokenBreakdown; readonly context?: ContextUsage } = {},
+) =>
+  Option.some(
+    SessionTokensUpdated.make({
+      session,
+      totalTokens: TokenCount.make(tokens),
+      costUsd: costUsd === undefined ? Option.none() : Option.some(UsdAmount.make(costUsd)),
+      breakdown: Option.fromNullishOr(breakdown),
+      context: Option.fromNullishOr(context),
+    }),
+  );
+
 export const running = (minute: number) => Running.make({ startedAt: at(minute) });
 export const queued = Queued.make({});
 export const answered = (minute: number) =>
@@ -171,7 +192,7 @@ export const interrupted = (minute: number) =>
     failure: Interrupted.make({}),
     usage: Option.none(),
   });
-const canceledBy = (minute: number, by: TurnMember) =>
+export const canceledBy = (minute: number, by: TurnMember) =>
   Canceled.make({
     startedAt: Option.some(at(minute)),
     endedAt: at(minute + 1),

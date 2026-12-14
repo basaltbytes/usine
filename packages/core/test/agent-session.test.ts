@@ -3,6 +3,7 @@ import { DateTime, Effect, Option, Schema } from "effect";
 import {
   AgentSession,
   AgentSessionEvent,
+  ContextUsage,
   RateLimitWindow,
   usedUpUntil,
 } from "../src/agent/session.ts";
@@ -30,6 +31,29 @@ describe("agent sessions", () => {
         const encoded = yield* Schema.encodeEffect(codec)(event);
         expect(encoded).toEqual(stored);
       }
+    }),
+  );
+
+  it("publishes a named JSON Schema definition requiring both context counts", () => {
+    const { definitions } = Schema.toJsonSchemaDocument(ContextUsage);
+    expect(definitions["Agent/ContextUsageEncoded"]).toMatchObject({
+      required: expect.arrayContaining(["used", "window"]),
+    });
+  });
+
+  it.effect("round-trips context usage and keeps older usage reports unmetered for context", () =>
+    Effect.gen(function* () {
+      const session = { _tag: "ParentSession", id: "parent-1", agent: "developer", brain };
+      const stored = { _tag: "SessionTokensUpdated", session, totalTokens: 120 };
+      const codec = Schema.toCodecJson(AgentSessionEvent);
+      for (const report of [stored, { ...stored, context: { used: 800, window: 1000 } }]) {
+        const event = yield* Schema.decodeEffect(codec)(report);
+        const encoded = yield* Schema.encodeEffect(codec)(event);
+        expect(encoded).toEqual(report);
+      }
+      yield* Effect.flip(
+        Schema.decodeEffect(codec)({ ...stored, context: { used: 0, window: 0 } }),
+      );
     }),
   );
 

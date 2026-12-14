@@ -2,8 +2,8 @@ import type { WorkflowRerun, WorkflowRerunRefusedError } from "@usine/core/ci";
 import type { EffectRefusedError } from "@usine/core/effect";
 import { EffectRunner, type EffectNotRetryable } from "@usine/engine/effects";
 import { CodeHost } from "@usine/executor";
-import { plainText } from "@usine/core/message";
-import { toApiError } from "./api-errors.ts";
+import { type CreateIssueError, issueAction } from "./issues.ts";
+export type { CreateIssueError } from "./issues.ts";
 import { jsonKey } from "@usine/core/json-key";
 import {
   AccessDenied,
@@ -28,7 +28,7 @@ export {
 } from "./operations/declarations.ts";
 import {
   authorizeWrite,
-  CallRefusedError,
+  type CallRefusedError,
   type CallTargetNotFoundError,
   readableTargets,
   resolveWriteRequest,
@@ -108,13 +108,13 @@ import type {
 import { type MergeCheckError, type MergeError, PullRequestMerger } from "./merge/merger.ts";
 export { type MergeCheckError, type MergeError, PullRequestMerger } from "./merge/merger.ts";
 import type { GitHubError } from "@usine/github/identity";
-import { Context, DateTime, Effect, Exit, Layer, Match, Option, Result, Schema } from "effect";
+import { Context, DateTime, Effect, Exit, Layer, Match, Option, Result } from "effect";
 import { projectedItem, pullRequestSource } from "../board/items.ts";
 import type { ItemEntryCursor, ItemView } from "@usine/api/task";
 import { itemPage } from "./item/projection.ts";
 import { BillingPools } from "@usine/core/agent/pool";
 import { RepositoryLabelProjectionReader } from "@usine/engine/repository-label-projection";
-import { prepareBoardMove } from "./board-move.ts";
+import { prepareBoardMove, resolveBoardRequest } from "./board-move.ts";
 import { labelMutationForBoardMove } from "../board/projection.ts";
 import { LoopMatches } from "../loop-matches.ts";
 import { TriggerSources } from "../plugins/supervisor.ts";
@@ -124,7 +124,7 @@ import { GitHubBackoff } from "../github-client/backoff.ts";
 import { RefreshHint } from "@usine/plugin/source";
 import { runSettings } from "../trigger-submission.ts";
 import { CycleBudgetResetView } from "@usine/api/needs";
-import { BoardMove } from "@usine/api/board";
+import type { BoardMove, CreateIssue, CreatedIssue } from "@usine/api/board";
 import {
   type BoardItemNotFoundError,
   BoardItemNotFoundError as BoardItemNotFound,
@@ -200,6 +200,7 @@ export type OperatorError =
   | StepOutputNotFoundError
   | StepOutputPrunedError
   | BoardMoveError
+  | CreateIssueError
   | CycleBudgetResetRejectedError
   | RunGitHubChangesError
   | ConfigurationStoreError
@@ -935,6 +936,8 @@ const makeOperator = Effect.gen(function* () {
     return state;
   });
 
+  const createIssue = yield* issueAction(executingTargets, boardReaders);
+
   const moveBoardItem = Effect.fn("Operator.moveBoardItem")(
     function* (move: BoardMove) {
       const instance = yield* instances.get;
@@ -1099,32 +1102,7 @@ const makeOperator = Effect.gen(function* () {
         ),
     };
     const resolved = yield* resolveWriteRequest(readableTargets(targets), request);
-    // Check read access before revealing whether the item exists or which lanes accept moves.
-    const move = resolved.request.input;
-    if (!Schema.is(BoardMove)(move)) return resolved;
-    const { target } = yield* prepareBoardMove(boardReaders, instance, move).pipe(
-      Effect.tapError((error) =>
-        Effect.logInfo("Supervisor board move refused", {
-          repository: move.repository,
-          item: move.item,
-          lane: move.toLane,
-          errorTag: error._tag,
-          message: error.message,
-        }),
-      ),
-      Effect.mapError((error) =>
-        CallRefusedError.make({
-          message: plainText(toApiError(error, request.operation).message),
-        }),
-      ),
-    );
-    return {
-      ...resolved,
-      request: {
-        ...resolved.request,
-        input: BoardMove.make({ repository: move.repository, item: move.item, toLane: target.id }),
-      },
-    };
+    return yield* resolveBoardRequest(boardReaders, instance, resolved);
   });
 
   const authorizeRequest = Effect.fn("Operator.authorizeWrite")(function* <
@@ -1155,6 +1133,7 @@ const makeOperator = Effect.gen(function* () {
       ).pipe(Effect.andThen(plugins.preflight(plugin))),
     checkGitHubAccess,
     githubAccess,
+    createIssue,
     moveBoardItem,
     mergeCheck,
     mergePullRequest,
@@ -1292,6 +1271,10 @@ const makeSetupOperator = (errorTag: string) =>
       runPluginPreflight: refuse("runPluginPreflight", (plugin: PluginName) => ({ plugin })),
       checkGitHubAccess: refuse("checkGitHubAccess", () => ({}))(),
       githubAccess: refuse("githubAccess", () => ({}))(),
+      createIssue: refuse("createIssue", ({ repository, project }: CreateIssue) => ({
+        repository,
+        project,
+      })),
       moveBoardItem: refuse("moveBoardItem", (move: BoardMove) => ({
         repository: move.repository,
         item: move.item,
@@ -1463,6 +1446,8 @@ export class Operator extends Context.Service<
      * GitHub without an App, which has no App access to check.
      */
     readonly githubAccess: Effect.Effect<GitHubAccessView, AccessDenied | BackendUnavailableError>;
+    /** Publishes the issue, stores its board snapshot, and requests loop evaluation. */
+    readonly createIssue: (input: CreateIssue) => Effect.Effect<CreatedIssue, CreateIssueError>;
     /**
      * Records the move, swaps lane labels on GitHub, and hints a refresh of the Item's Board
      * position and Loop matches. If the move can't be recorded, nothing is sent to GitHub.

@@ -1,3 +1,4 @@
+import { NewIssue } from "~/features/projects/components/new-issue";
 import { proposedLanesHint } from "~/features/projects/strings";
 import {
   DndContext,
@@ -113,6 +114,16 @@ export const ProjectBoard = ({ project, loops, stalled, disabled, openRun }: Pro
     <div className="flex min-w-0 min-h-96 flex-1 flex-col gap-4 pt-5">
       <PageHeading
         title={projectName(project)}
+        actions={
+          !disabled && project.id !== undefined && project.can.createIssue.allowed ? (
+            <NewIssue
+              key={id}
+              project={id}
+              repositories={project.repositories}
+              lanes={project.board.lanes}
+            />
+          ) : undefined
+        }
         leading={<RepositoryMark repository={project.repository} size="title" />}
         counts={`${lanes.length} lane${lanes.length === 1 ? "" : "s"}, ${itemCount} item${itemCount === 1 ? "" : "s"}`}
         className="px-4 md:px-5"

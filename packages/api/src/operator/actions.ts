@@ -1,8 +1,10 @@
+import { ProjectId } from "@usine/core/project";
+import { CreateIssuePayload, CreatedIssue } from "../board.ts";
 import { WorkflowRerun } from "@usine/core/ci";
 import { Schema } from "effect";
 import { HttpApiEndpoint, OpenApi } from "effect/http-api";
 import { UpgradeView } from "../upgrade.ts";
-import { actionErrors, upgradeErrors } from "./errors.ts";
+import { actionErrors, createIssueErrors, upgradeErrors } from "./errors.ts";
 import { attemptPayload, runParams } from "./requests.ts";
 
 export const acknowledged = Schema.Struct({ ok: Schema.Literal(true) }).annotate({
@@ -42,4 +44,16 @@ export const checkUpgrade = HttpApiEndpoint.post("checkUpgrade", "/api/upgrade/c
   .annotate(
     OpenApi.Description,
     "Checks the configured channel and returns the updated upgrade status without requesting installation. Skips the registry lookup when upgrades are off or unsupported. If verification fails, the server keeps the last verified release.",
+  );
+
+export const createIssue = HttpApiEndpoint.post("createIssue", "/api/projects/:project/issues", {
+  error: createIssueErrors,
+  params: { project: ProjectId },
+  payload: CreateIssuePayload,
+  success: CreatedIssue,
+})
+  .annotate(OpenApi.Summary, "Create a GitHub issue")
+  .annotate(
+    OpenApi.Description,
+    "Publishes the title and full body as the instance's GitHub identity in a repository of this project. Set toLane to a writable lane ID or exact, unique name to apply its labels at creation and trigger matching loops. Omit toLane for no labels. Returns the issue number and URL.",
   );

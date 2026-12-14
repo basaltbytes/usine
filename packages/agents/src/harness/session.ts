@@ -15,7 +15,7 @@ import {
   ToolStarted,
 } from "@usine/core/agent/session";
 import { Cause, Deferred, Effect, MutableRef, Option, Queue, Ref, Result, Schema } from "effect";
-import { addUsage, piMessageUsage, type SessionUsage } from "./usage.ts";
+import { addUsage, piContext, piMessageUsage, type SessionUsage } from "./usage.ts";
 import {
   type AgentSessionError,
   ChildSessionLifecycle,
@@ -365,18 +365,23 @@ export const subscribePiSession = (
     };
     const unsubscribe = piSession.subscribe((event) => {
       if (event.type === "message_end") {
-        const usage = piMessageUsage(event.message);
-        if (Option.isSome(usage)) {
-          total = addUsage(total, usage.value);
-          offer(SessionTokensUpdated.make({ session, ...total }));
-        }
         const message = event.message;
-        if (
-          !answered &&
+        const modelAnswer =
           message.role === "assistant" &&
           message.stopReason !== "error" &&
-          message.stopReason !== "aborted"
-        ) {
+          message.stopReason !== "aborted";
+        const usage = piMessageUsage(message);
+        if (Option.isSome(usage)) {
+          total = addUsage(total, usage.value);
+          offer(
+            SessionTokensUpdated.make({
+              session,
+              ...total,
+              context: modelAnswer ? piContext(message.usage, piSession) : Option.none(),
+            }),
+          );
+        }
+        if (!answered && modelAnswer) {
           answered = true;
           log(
             Effect.logInfo("Pi session got its provider's first answer", {

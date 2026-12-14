@@ -44,15 +44,20 @@ const projectFields = {
   /** Failures from creating this Project's declared labels, which don't block the Board. */
   preflightFindings: Schema.Array(LabelPreflightFinding),
   /**
-   * Whether this member may create each kind of configuration entity that belongs to the project,
-   * and talk to the supervisor in the project's scope, now.
+   * Whether this member may create issues and configuration entities or talk to the supervisor
+   * in this project.
    */
   can: Schema.Struct({
+    createIssue: Can,
     createEntity: Schema.Struct({ loop: Can, label: Can }),
     converse: Can,
   }).pipe(
     Schema.withConstructorDefault(
-      Effect.succeed({ createEntity: { loop: allowed, label: allowed }, converse: allowed }),
+      Effect.succeed({
+        createIssue: allowed,
+        createEntity: { loop: allowed, label: allowed },
+        converse: allowed,
+      }),
     ),
   ),
 };

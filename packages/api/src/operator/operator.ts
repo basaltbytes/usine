@@ -1,4 +1,4 @@
-import { acknowledged, checkUpgrade, ciActions } from "./actions.ts";
+import { acknowledged, checkUpgrade, ciActions, createIssue } from "./actions.ts";
 import { StaleOn, staleOn, staleOnAndDaily } from "../changes.ts";
 import { ConfigurationRevisionNumber, ConfigurationEntityId } from "@usine/core/configuration";
 import { RunAgainResult } from "@usine/core/run/again";
@@ -708,6 +708,7 @@ export const OperatorApi = operatorApi.add(
         .annotate(StaleOn, "never")
         .annotate(OpenApi.Summary, "Read a project task")
         .annotate(OpenApi.Description, `Reads a task of a project repository. ${taskDescription}`),
+      createIssue,
       HttpApiEndpoint.post("moveProjectItem", "/api/projects/:project/items/:item/lane", {
         error: [...boardMoveErrors, RepositoryNotInProject],
         params: projectItemParams,

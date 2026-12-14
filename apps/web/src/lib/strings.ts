@@ -119,6 +119,7 @@ export const membersLabel = "Members";
 export const tokensPageLabel = "Tokens";
 export const signOutLabel = "Sign out";
 
+export const noIssueLaneLabel = "No lane (no labels)";
 export const repositoryFilterLabel = "Repository";
 export const allRepositoriesLabel = "All repositories";
 export const repositoryCountLabel = (count: number): string => `${count} repositories`;

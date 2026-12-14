@@ -1,4 +1,5 @@
 import { ArrowUpIcon, StopIcon } from "@phosphor-icons/react";
+import type { ContextUsage } from "@usine/core/agent/session";
 import { type Ref, useId } from "react";
 import {
   InputGroup,
@@ -7,10 +8,14 @@ import {
   InputGroupText,
   InputGroupTextarea,
 } from "~/components/ui/input-group";
+import { TextTooltip } from "~/components/text-tooltip";
+import { Progress, ProgressLabel, ProgressValue } from "~/components/ui/progress";
 import { Spinner } from "~/components/ui/spinner";
 import { sendOnEnter } from "~/lib/composer";
 import { composerHint, composerPlaceholder } from "~/lib/strings";
 import {
+  contextLabel,
+  contextDetail,
   followUpPlaceholder,
   messageLabel,
   messagePlaceholder,
@@ -22,6 +27,7 @@ import {
 
 type PromptInputProps = {
   readonly value: string;
+  readonly context?: ContextUsage | undefined;
   readonly change: (value: string) => void;
   readonly send: () => void;
   readonly sending: boolean;
@@ -40,6 +46,7 @@ type PromptInputProps = {
  */
 export const PromptInput = ({
   value,
+  context,
   change,
   send,
   sending,
@@ -75,6 +82,19 @@ export const PromptInput = ({
           onKeyDown={(event) => sendOnEnter(event, () => event.currentTarget.form?.requestSubmit())}
         />
         <InputGroupAddon variant="composer" align="block-end" className="cursor-default">
+          {context !== undefined && (
+            <TextTooltip text={contextDetail(context)} repeats>
+              <Progress
+                value={context.used}
+                max={context.window}
+                aria-valuetext={contextDetail(context)}
+                className="w-28 shrink-0"
+              >
+                <ProgressLabel>{contextLabel}</ProgressLabel>
+                <ProgressValue />
+              </Progress>
+            </TextTooltip>
+          )}
           <InputGroupText
             weight="normal"
             id={hint}

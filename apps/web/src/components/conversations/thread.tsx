@@ -1,7 +1,6 @@
 import { KanbanIcon, LinkSimpleIcon, SquaresFourIcon, UserIcon } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  type Conversation as ConversationRecord,
   type ConversationId,
   defaultFormat,
   MessageBody,
@@ -24,6 +23,7 @@ import { PanelFooter } from "~/components/conversations/footer";
 import { PaneHeader } from "~/components/conversations/pane-header";
 import { PromptInput } from "~/components/conversations/prompt-input";
 import { TimelineEmpty, TurnMessages } from "~/components/conversations/timeline";
+import { ConversationUsage } from "~/components/conversations/usage";
 import { useMember, useReadOnlyReason, useScopeName } from "~/hooks/use-conversation-access";
 import { useMarkRead } from "~/hooks/use-mark-read";
 import { conversationApi, rejectionMessage } from "~/lib/api";
@@ -46,12 +46,16 @@ import {
   isPending,
   withPendingPost,
 } from "~/lib/conversations/timeline";
+import { conversationUsage, type Usage } from "~/lib/conversations/usage";
 import { dayTimeLabel, timestampLabel } from "~/lib/strings";
 import { TextTooltip } from "~/components/text-tooltip";
 
-type ThreadFactsProps = { readonly conversation: ConversationRecord };
+type ThreadFactsProps = {
+  readonly conversation: Conversation["conversation"];
+  readonly usage: Usage | undefined;
+};
 
-const ThreadFacts = ({ conversation }: ThreadFactsProps) => {
+const ThreadFacts = ({ conversation, usage }: ThreadFactsProps) => {
   const scope = useScopeName(conversation.scope);
   const started = DateTime.formatIso(conversation.createdAt);
   return (
@@ -80,6 +84,7 @@ const ThreadFacts = ({ conversation }: ThreadFactsProps) => {
           <span className="font-mono text-xs wrap-anywhere">{conversation.anchor.value.kind}</span>
         </PageFact>
       )}
+      <ConversationUsage usage={usage} />
     </div>
   );
 };
@@ -92,10 +97,11 @@ const notReadyMessage = (cause: unknown) =>
 type ThreadBodyProps = {
   readonly id: ConversationId;
   readonly record: Conversation;
+  readonly context: Usage["context"];
   readonly composerRef: RefObject<HTMLTextAreaElement | null>;
 };
 
-const ThreadBody = ({ id, record, composerRef }: ThreadBodyProps) => {
+const ThreadBody = ({ id, record, context, composerRef }: ThreadBodyProps) => {
   const queryClient = useQueryClient();
   const member = useMember();
   const readOnly = useReadOnlyReason(record.conversation.scope);
@@ -189,6 +195,7 @@ const ThreadBody = ({ id, record, composerRef }: ThreadBodyProps) => {
           {cancel.isError && <ErrorAlert message={rejectionMessage(cancel.error)} />}
           <PromptInput
             inputRef={composerRef}
+            context={context}
             value={draft}
             change={setDraft}
             sending={post.isPending}
@@ -234,12 +241,13 @@ export const Thread = ({ id, composerRef, back }: ThreadProps) => {
         )}
       </PaneHeader>
     );
+  const usage = conversationUsage(record.data.turns);
   return (
     <>
       <PaneHeader back={back} title={record.data.conversation.title}>
-        <ThreadFacts conversation={record.data.conversation} />
+        <ThreadFacts conversation={record.data.conversation} usage={usage} />
       </PaneHeader>
-      <ThreadBody id={id} record={record.data} composerRef={composerRef} />
+      <ThreadBody id={id} record={record.data} context={usage?.context} composerRef={composerRef} />
     </>
   );
 };

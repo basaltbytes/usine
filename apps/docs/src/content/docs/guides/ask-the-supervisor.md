@@ -22,6 +22,20 @@ Ask the supervisor about runs, tasks, and repository source code for a project o
 
 To stop an active turn, clear the input box and select the square **Stop** button. To cancel a queued turn, select **Cancel turn** on its row and confirm.
 
+## Check token usage and cost
+
+The conversation header shows the total tokens and estimated cost in US dollars. **Last turn** shows how much the most recent turn with a usage report added. The figures stay visible while the next turn runs.
+
+Hover over the token count or tap it to see exact counts. With a keyboard, focus the count and press **Enter**. When the harness provides a breakdown, the popover lists input, cache writes, output, and cache reads for the conversation. The total excludes cache reads.
+
+The figures appear after the first usage report. Prices appear only when the harness reports them.
+
+## Check the context window
+
+The **Context** gauge in the message box shows how much of the model's full context window the latest request used. Hover over the gauge to see the input token count and the window size. The input count includes cache reads and writes. The percentage can decrease when the harness compacts the conversation.
+
+The gauge appears only when the latest usage report includes both counts.
+
 ## Post from a script
 
 [Create a device token](/guides/create-a-device-token/) for a member who can post in the conversation's scope. The local admin token has no member identity, so the server refuses its messages with HTTP 403 `access.denied` and `data.reason` set to `member_required`.
@@ -63,12 +77,14 @@ References inside fenced code blocks or outside your read scope stay plain text.
 
 Pending permission requests appear inline with the operation, target, scope (**Instance** or project), and arguments. Project maintainers can allow changes to their project's lanes. Changes to other project settings require an instance admin.
 
+To create a GitHub issue, tell the supervisor which project repository to use and what to file. If you want to start work, name a writable lane in the same message. The supervisor uses `createIssue`, and usine checks the repository and lane before asking for permission. Review the title, full body, and destination. **Allow once** publishes the issue with the lane's labels. The outcome links to the issue on GitHub.
+
 For a [board move](/guides/move-a-task/), usine checks that the item is on the board and that the destination accepts moves before asking for permission. usine checks the board again when the move runs. If the lane is missing, ambiguous, or read-only, the supervisor receives the writable lane IDs and can correct the move in the same turn. If there are no writable lanes, [configure a lane with a label source](/reference/configuration/projects/#lane).
 
 1. Review the operation and exact arguments.
 2. Choose an action:
    - **Allow once**: runs the operation once as you.
-   - **Allow always for `<project>`**: runs the operation and creates a standing grant so future calls to that operation in the same project run without prompting. (Instance-level operations, agent messages, pull request merges, configuration writes, and all requests under `web_pages: essential` offer **Allow once** and **Deny** only.)
+   - **Allow always for `<project>`**: runs the operation and creates a standing grant so future calls to that operation in the same project run without prompting. (Instance-level operations, agent messages, issue creation, pull request merges, configuration writes, and all requests under `web_pages: essential` offer **Allow once** and **Deny** only.)
    - **Deny**: cancels the operation.
 3. Check the recorded outcome beneath the request (**Ran**, **Failed**, or **Interrupted by a restart, outcome unknown**). Once every request in the turn has an answer, the supervisor resumes with the outcomes.
 
