@@ -14,6 +14,7 @@ import { NodeCrypto, NodeFileSystem, NodeHttpClient } from "@effect/platform-nod
 import { assert, describe, it } from "@effect/vitest";
 import { AttachmentId } from "@usine/core/conversation";
 import {
+  attachmentDirectory,
   attachmentPath,
   SeatRequest,
   SupervisorPlacement,
@@ -415,16 +416,20 @@ describe("a supervisor sandbox on a container runtime", () => {
         ...codexTurn("supervisor:c1"),
         attachments: [{ reference, data: new Uint8Array([79, 75]) }],
       });
-      const path = yield* Effect.gen(function* () {
+      const { path, cwd } = yield* Effect.gen(function* () {
         const seat = yield* placement.open(request);
         const file = attachmentPath(seat.cwd, reference);
         assert.strictEqual(file, `${seat.cwd}/.usine-attachments/${reference.id}.txt`);
         const text = yield* fs.readFileString(file);
         assert.strictEqual(text, "OK");
-        return file;
+        return { path: file, cwd: seat.cwd };
       }).pipe(Effect.scoped);
       const remains = yield* fs.exists(path);
       assert.isFalse(remains);
+      yield* fs.makeDirectory(attachmentDirectory(cwd), { recursive: true });
+      yield* fs.writeFileString(path, "left over after a crash");
+      yield* placement.open(codexTurn("supervisor:c1"));
+      assert.isFalse(yield* fs.exists(path), "the next turn cannot read a previous turn's files");
     }).pipe(Effect.scoped, Effect.provide([podman([]), NodeFileSystem.layer])),
   );
 

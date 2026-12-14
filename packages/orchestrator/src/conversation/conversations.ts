@@ -25,6 +25,7 @@ import {
   type AttachmentUpload,
   bodyText,
   isAttachedMessage,
+  makeAttachedMessage,
   type StoredAttachment,
   cancelTurn,
   Conversation,
@@ -233,7 +234,16 @@ export const conversationsLayer = Layer.effect(
       attachment: AttachmentId,
     ) {
       yield* Effect.annotateCurrentSpan({ conversation: id, attachment });
-      const found = yield* store.attachment(id, attachment);
+      const found = yield* store.attachment(id, attachment).pipe(
+        Effect.tapError(({ operation, cause }) =>
+          Effect.logError("Could not load conversation attachment", {
+            conversation: id,
+            attachment,
+            operation,
+            cause: Schema.isSchemaError(cause) ? cause._tag : Cause.pretty(Cause.fail(cause)),
+          }),
+        ),
+      );
       if (Option.isNone(found)) {
         yield* Effect.logWarning("Attachment not found in conversation", {
           conversation: id,
@@ -252,8 +262,13 @@ export const conversationsLayer = Layer.effect(
             Effect.gen(function* () {
               const file = yield* loadFile(id, ref.id);
               const { name, mediaType, size } = file.reference;
-              if (ref.name !== name || ref.mediaType !== mediaType || ref.size !== size)
+              if (ref.name !== name || ref.mediaType !== mediaType || ref.size !== size) {
+                yield* Effect.logInfo("Attachment metadata differs from the stored file", {
+                  conversation: id,
+                  attachment: ref.id,
+                });
                 return yield* invalidFile;
+              }
               return file;
             }),
           )
@@ -392,7 +407,13 @@ export const conversationsLayer = Layer.effect(
         const attachments =
           message.role === "member"
             ? yield* filesFor(conversation.id, message.body).pipe(
-                Effect.mapError(() => stopped("Could not read the message attachments.")),
+                Effect.mapError((error) =>
+                  stopped(
+                    error._tag === "InvalidAttachment"
+                      ? error.message
+                      : `Could not ${error.operation}.`,
+                  ),
+                ),
               )
             : [];
         const repositories = yield* repositoriesFor(conversation.scope, member.grants);
@@ -792,22 +813,34 @@ export const conversationsLayer = Layer.effect(
           Option.map(request.anchor, ({ kind, reference }) => anchorOf(kind, reference)),
         ).pipe(Effect.provideService(Digest.Digest, digest));
         const at = yield* now;
+        const conversationId = ConversationId.make(yield* newId);
+        yield* Effect.annotateCurrentSpan({ conversation: conversationId });
+        if (isAttachedMessage(request.message.body)) {
+          yield* Effect.logInfo(
+            "Conversation start refused because the message references existing files",
+            {
+              conversation: conversationId,
+              attachments: request.message.body.attachments.map(({ id }) => id),
+            },
+          );
+          return yield* invalidFile;
+        }
         const text = yield* bodyText(request.message.body);
         const attachments = yield* Effect.forEach(request.uploads, makeFile);
+        const references = attachments.map(({ reference }) => reference);
         const body =
-          attachments.length === 0
+          references.length === 0
             ? request.message.body
-            : MessageBody.make({
-                text,
-                attachments: attachments.map(({ reference }) => reference),
-              });
-        if (
-          isAttachedMessage(request.message.body) ||
-          (attachments.length > 0 && !isAttachedMessage(body))
-        )
-          return yield* invalidFile;
-        const newConversation = yield* newId;
-        const conversationId = ConversationId.make(newConversation);
+            : yield* makeAttachedMessage(text, references).pipe(
+                Effect.tapError(() =>
+                  Effect.logInfo("Conversation start refused because the uploads are invalid", {
+                    conversation: conversationId,
+                    attachments: references.map(({ id }) => id),
+                  }),
+                ),
+                Effect.mapError(() => invalidFile),
+                Effect.map((message) => MessageBody.make(message)),
+              );
         const firstTurn = yield* newId;
         const turnId = TurnId.make(firstTurn);
         const conversation = Conversation.make({

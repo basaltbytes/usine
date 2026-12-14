@@ -1,5 +1,6 @@
 import { assert, it } from "@effect/vitest";
 import { DateTime, Effect, Option, Schema } from "effect";
+import { Base64 } from "effect/encoding";
 import {
   administratorPermissions,
   GitHubUserId,
@@ -108,6 +109,26 @@ it.effect("decodes the file metadata and bytes from uploads and stored attachmen
   }),
 );
 
+it("accepts eight distinct files and rejects a ninth even when all are small", () => {
+  const attachments = Array.from({ length: 9 }, (_, index) => ({
+    ...log,
+    id: `eb6a77dd-3390-404b-9128-d65e67493f4${index}`,
+  }));
+  assert.isTrue(isAttachedMessage({ text: "", attachments: attachments.slice(0, 8) }));
+  assert.isFalse(isAttachedMessage({ text: "", attachments }));
+});
+
+it("limits a single upload to 2 MiB of decoded data", () => {
+  const upload = (bytes: number) =>
+    Schema.decodeUnknownOption(AttachmentUpload)({
+      name: log.name,
+      mediaType: log.mediaType,
+      data: Base64.encode(new Uint8Array(bytes)),
+    });
+  assert.isTrue(Option.isSome(upload(2 * 1024 * 1024)));
+  assert.isTrue(Option.isNone(upload(2 * 1024 * 1024 + 1)));
+});
+
 it("accepts files totaling exactly 2 MiB and rejects one extra byte across files", () => {
   const file = { ...screenshot, size: 2 * 1024 * 1024 - log.size };
   assert.isTrue(isAttachedMessage({ text: "", attachments: [file, log] }));
@@ -140,6 +161,8 @@ it.effect("uses the caption or, for files alone, the file names in message order
     const filesOnly = yield* bodyText(MessageBody.make({ text: "", attachments }));
     assert.strictEqual(captioned, "Why did this fail?");
     assert.strictEqual(filesOnly, "screen.png, build.log");
+    const blank = yield* bodyText(MessageBody.make({ text: "  ", attachments }));
+    assert.strictEqual(blank, "screen.png, build.log");
   }),
 );
 

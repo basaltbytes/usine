@@ -131,6 +131,14 @@ export const AttachedMessage = Schema.Struct({
 });
 export const isAttachedMessage = Schema.is(AttachedMessage);
 
+export const makeAttachedMessage = (text: string, attachments: ReadonlyArray<Attachment>) =>
+  Schema.decodeUnknownEffect(AttachedMessage)({ text, attachments });
+
+export const attachedMessageText = (
+  text: string,
+  attachments: ReadonlyArray<Pick<Attachment, "name">>,
+) => (text.trim() === "" ? attachments.map(({ name }) => name).join(", ") : text);
+
 export const isAttachmentImage = Schema.is(
   Schema.Literals(["image/png", "image/jpeg", "image/webp", "image/gif"]),
 );
@@ -147,9 +155,7 @@ const isText = Schema.is(Schema.String);
 export const bodyText = (body: MessageBody): Effect.Effect<string> => {
   if (isText(body)) return Effect.succeed(body);
   if (isAttachedMessage(body))
-    return Effect.succeed(
-      body.text !== "" ? body.text : body.attachments.map(({ name }) => name).join(", "),
-    );
+    return Effect.succeed(attachedMessageText(body.text, body.attachments));
   return jsonText(body);
 };
 

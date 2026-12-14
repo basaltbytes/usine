@@ -253,6 +253,8 @@ const conversations = (store: Layer.Layer<ConversationStore | PermissionStore>, 
     return { layer, starts, grants, refused, calls, observed, ran, current };
   });
 
+const logFile = { name: "logs.txt", mediaType: "text/plain", data: new Uint8Array([97]) };
+
 const message = (text: string) => ({
   body: MessageBody.make(text),
   format: defaultFormat,
@@ -330,22 +332,31 @@ describe("conversations with the supervisor", () => {
           const file = yield* service.attachment(id, body.attachments[0].id);
           assert.deepStrictEqual(file.data, image.data);
           yield* until(id, (turns) => turns[0]?.state._tag === "Succeeded");
-          const log = { name: "logs.txt", mediaType: "text/plain", data: new Uint8Array([97]) };
           const viewerOnly = Effect.provideService(RequestPermissions, viewer);
-          const denied = yield* service.upload(id, log).pipe(viewerOnly, Effect.flip);
+          const denied = yield* service.upload(id, logFile).pipe(viewerOnly, Effect.flip);
           assert.strictEqual(denied._tag, "AccessDenied");
           const hidden = yield* service
             .attachment(id, file.reference.id)
             .pipe(Effect.provideService(RequestPermissions, []), Effect.flip);
           assert.strictEqual(hidden._tag, "ConversationNotFound");
-          const ref = yield* service.upload(id, log);
-          const follow = (name: string) => ({
+          const ref = yield* service.upload(id, logFile);
+          const follow = (attachment: typeof ref) => ({
             ...message("Read"),
-            body: MessageBody.make({ text: "Read", attachments: [{ ...ref, name }] }),
+            body: MessageBody.make({ text: "Read", attachments: [attachment] }),
           });
-          const forged = yield* service.post(id, follow("other.txt"), as(ada)).pipe(Effect.flip);
-          assert.strictEqual(forged._tag, "InvalidAttachment");
-          yield* service.post(id, follow(log.name), as(ada));
+          const referenced = yield* service
+            .start({ ...request("Read"), message: follow(ref) }, as(ada))
+            .pipe(Effect.flip);
+          assert.strictEqual(referenced._tag, "InvalidAttachment");
+          for (const forged of [
+            { ...ref, name: "other.txt" },
+            { ...ref, mediaType: "image/png" },
+            { ...ref, size: ref.size + 1 },
+          ]) {
+            const refused = yield* service.post(id, follow(forged), as(ada)).pipe(Effect.flip);
+            assert.strictEqual(refused._tag, "InvalidAttachment");
+          }
+          yield* service.post(id, follow(ref), as(ada));
           yield* until(id, (turns) => turns[1]?.state._tag === "Succeeded");
           assert.deepStrictEqual(
             starts.map((start) => [
@@ -354,16 +365,28 @@ describe("conversations with the supervisor", () => {
             ]),
             [
               ["StartPrompt", [{ type: "image", name: image.name, data: image.data }]],
-              ["StartResume", [{ type: "file", name: log.name, data: log.data }]],
+              ["StartResume", [{ type: "file", name: logFile.name, data: logFile.data }]],
             ],
           );
           const other = yield* service.start(request("Hello"), as(ada));
           const foreign = yield* service
-            .post(other.conversation.id, follow(log.name), as(ada))
+            .post(other.conversation.id, follow(ref), as(ada))
             .pipe(Effect.flip);
           assert.strictEqual(foreign._tag, "InvalidAttachment");
         }).pipe(asOperator, Effect.provide(layer));
       }).pipe(Effect.scoped),
+  );
+
+  it.live("refuses a first message when separate uploads together exceed 2 MiB", () =>
+    Effect.gen(function* () {
+      const store = yield* memoryStore;
+      const { layer } = yield* conversations(store, { scripts: [] });
+      const full = { ...logFile, name: "full.txt", data: new Uint8Array(2 * 1024 * 1024) };
+      const refused = yield* Conversations.use((service) =>
+        service.start({ ...request("Read"), uploads: [full, logFile] }, as(ada)),
+      ).pipe(asOperator, Effect.provide(layer), Effect.flip);
+      assert.strictEqual(refused._tag, "InvalidAttachment");
+    }).pipe(Effect.scoped),
   );
 
   it.live("uses the current admin persona across conversations and replaces it on resume", () =>
@@ -844,6 +867,13 @@ describe("conversations with the supervisor", () => {
   it.live("reports setup required and refuses messages without a sandbox or a supervisor", () =>
     Effect.gen(function* () {
       const store = yield* memoryStore;
+      const ready = yield* conversations(store, { scripts: [script("Hello")] });
+      const id = yield* Effect.gen(function* () {
+        const service = yield* Conversations;
+        const { conversation } = yield* service.start(request("Hello"), as(ada));
+        yield* until(conversation.id, (turns) => turns[0]?.state._tag === "Succeeded");
+        return conversation.id;
+      }).pipe(asOperator, Effect.provide(ready.layer));
       const missing = SupervisorUnavailable.make({ message: "Podman or Docker isn't installed" });
       const noSandbox: SupervisorPlacementService = {
         kind: "container",
@@ -870,6 +900,9 @@ describe("conversations with the supervisor", () => {
           );
           const refused = yield* service.start(request("Hello"), as(ada)).pipe(Effect.flip);
           assert.strictEqual(refused._tag, "SupervisorNotReady");
+          const upload = yield* service.upload(id, logFile).pipe(Effect.flip);
+          assert.strictEqual(upload._tag, "SupervisorNotReady");
+          assert.strictEqual(upload.message, reason);
         }).pipe(asOperator, Effect.provide(layer));
       }
     }).pipe(Effect.scoped),
@@ -1063,6 +1096,9 @@ describe("the supervisor on an instance with a local worker", () => {
           assert.strictEqual(refusedStart._tag, "SupervisorNotReady");
           assert.strictEqual(refusedStart.message, reason);
           const id = answered.conversation.id;
+          const refusedUpload = yield* service.upload(id, logFile).pipe(Effect.flip);
+          assert.strictEqual(refusedUpload._tag, "SupervisorNotReady");
+          assert.strictEqual(refusedUpload.message, reason);
           const refusedPost = yield* service
             .post(id, message("And now?"), as(grace))
             .pipe(Effect.flip);

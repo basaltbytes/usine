@@ -875,6 +875,26 @@ it("uploads a pasted image and displays its thumbnail after the conversation ref
   await expect.element(remove).not.toBeInTheDocument();
 });
 
+for (const [limit, sizes] of [
+  ["more than eight files", Array.from({ length: 9 }, () => 1)],
+  ["more than 2 MiB across files", [2 * 1024 * 1024, 1]],
+] as const) {
+  it(`refuses a drop of ${limit} and explains the attachment limits`, async () => {
+    await mount("/tokens?conversation=new");
+    await expect.element(panel().getByRole("button", { name: "Attach files" })).toBeEnabled();
+    const dataTransfer = new DataTransfer();
+    for (const [index, size] of sizes.entries())
+      dataTransfer.items.add(new File([new Uint8Array(size)], `file-${index}.txt`));
+    composer()
+      .element()
+      .dispatchEvent(new DragEvent("drop", { bubbles: true, dataTransfer }));
+    await expect
+      .element(panel().getByText("Attach up to 8 files totaling 2 MiB or less per message."))
+      .toBeVisible();
+    await expect.element(sendButton()).toBeDisabled();
+  });
+}
+
 it("keeps a dropped file after a refused first message and lets the member remove it", async () => {
   const reply = answer;
   let payload: unknown;

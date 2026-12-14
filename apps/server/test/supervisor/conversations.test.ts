@@ -26,7 +26,11 @@ import {
 } from "@usine/core/conversation";
 import { ProjectId } from "@usine/core/project";
 import { TurnAccess } from "@usine/orchestrator/conversation/access";
-import { Conversations, SupervisorReady } from "@usine/orchestrator/conversation";
+import {
+  Conversations,
+  InvalidAttachment,
+  SupervisorReady,
+} from "@usine/orchestrator/conversation";
 import { Permissions } from "@usine/orchestrator/conversation/permissions";
 import {
   ConversationRecord,
@@ -150,10 +154,12 @@ const fixture = (grants: MemberGrants = { current: administratorPermissions }) =
           size: data.byteLength,
         }),
       attachment: (_id, id) =>
-        Effect.succeed({
-          reference: { id, name: "test.png", mediaType: "image/png", size: 2 },
-          data: new Uint8Array([0, 255]),
-        }),
+        id !== "c96f9856-8992-4625-9605-b51f7649aef9"
+          ? Effect.fail(InvalidAttachment.make({ message: "Missing file" }))
+          : Effect.succeed({
+              reference: { id, name: "test.png", mediaType: "image/png", size: 2 },
+              data: new Uint8Array([0, 255]),
+            }),
       post: (_id, _message, { member, credential }) =>
         Effect.sync(() => {
           posts.push(credential);
@@ -230,6 +236,13 @@ describe("conversations over the operator API", () => {
         });
         assert.strictEqual(read.status, 200);
         assert.include(read.text, '"data":"AP8="');
+        const missing = yield* request(viewer.secret)({
+          method: "GET",
+          url: `${url}/e292dc19-8749-4bf8-8112-000000000001`,
+          body: Option.none(),
+        });
+        assert.strictEqual(missing.status, 422);
+        assert.include(missing.text, "conversation.invalid_attachment");
       }).pipe(Effect.scoped),
   );
 

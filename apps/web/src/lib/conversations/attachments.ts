@@ -1,4 +1,5 @@
 import {
+  attachedMessageText,
   type AttachmentUpload,
   type ConversationId,
   defaultFormat,
@@ -8,8 +9,7 @@ import { conversationApi } from "~/lib/api";
 
 export type Draft = { readonly text: string; readonly files: ReadonlyArray<File> };
 
-export const draftText = ({ text, files }: Draft) =>
-  text.trim() === "" ? files.map(({ name }) => name).join(", ") : text;
+export const draftText = ({ text, files }: Draft) => attachedMessageText(text, files);
 
 const uploadsFor = (files: ReadonlyArray<File>): Promise<AttachmentUpload[]> =>
   Promise.all(

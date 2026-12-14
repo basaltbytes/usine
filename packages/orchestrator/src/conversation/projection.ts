@@ -1,4 +1,5 @@
 import {
+  attachedMessageText,
   isAttachedMessage,
   MessageBody,
   MessageSequence,
@@ -39,9 +40,7 @@ const previewOf = (body: MessageBody): string => {
     isText(body)
       ? body
       : isAttachedMessage(body)
-        ? body.text !== ""
-          ? body.text
-          : body.attachments[0].name
+        ? attachedMessageText(body.text, body.attachments)
         : ""
   )
     .replaceAll(/!?\[([^\]]*)\]\([^)]*\)/gu, "$1")
