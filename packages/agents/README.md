@@ -1,5 +1,7 @@
 # @usine/agents
 
+Supervisor turns accept attachments on the first message and when reopening a session. The harness contract carries text, images, and files. Claude Code receives image and PDF blocks, Codex receives local image items, and Pi receives image content. For other files, the prompt names the file and its workspace path. The text adapter uses paths for all attachments.
+
 A supervisor seat runs on this host (`LocalProcess`), where its turns keep all the harness's tools, or in an `ExecShell` with a container. Session admission refuses a harness that retains all its tools for a read-only role when its actual host has no container. Pi refuses read-only tools without a host runner; hosted `read` accepts regular files up to 2 MiB, and commands cap combined stdout and stderr at 4 MiB. `SeatRequest.model` restricts the sandbox relay to the configured model. Supervisor Codex connections enforce `SupervisorSeat.protocolFrameMib`, which defaults to 4 MiB and comes from `settings.supervisor_limits.protocol_frame_mib`. Increase it for saved histories that exceed the default. Ordinary coding sessions retain their unbounded app-server reader.
 
 

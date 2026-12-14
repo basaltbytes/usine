@@ -1,9 +1,14 @@
 // @module-tag timing
+import { NodeServices } from "@effect/platform-node";
+import { openCodeRuntime } from "../../src/harness/opencode/opencode.ts";
+import { attachmentStarts, sendAttachments } from "../contract/attachments.ts";
 import { assert, describe, it } from "@effect/vitest";
 import { Interrupt, Steer } from "@usine/core/attempt/channel";
 import { Effect, Fiber, Option } from "effect";
 import {
   assertPrompt,
+  childRequest,
+  scriptedServer,
   event,
   execution,
   interrupted,
@@ -14,6 +19,28 @@ import {
 import { taskTurn } from "../../src/harness/user-turn.ts";
 
 describe("OpenCode runtime", () => {
+  it.live("posts all attachment paths in the OpenCode prompt on open and resume", () =>
+    Effect.gen(function* () {
+      for (const start of attachmentStarts(childRequest, SESSION)) {
+        const server = yield* scriptedServer;
+        yield* Effect.gen(function* () {
+          const runtime = yield* openCodeRuntime;
+          const opening = yield* sendAttachments(runtime, childRequest, start).pipe(
+            Effect.forkScoped,
+          );
+          const bridge = yield* server.bridge;
+          const prompt = yield* bridge.request;
+          assertPrompt(
+            prompt,
+            "Compare these.\nAttached file shot.png: /work/1.png\nAttached file spec.pdf: /work/2.pdf\nAttached file log.txt: /work/3.txt",
+          );
+          yield* bridge.reply(prompt, 200, { data: { id: "msg_prompt" } });
+          yield* Fiber.join(opening);
+        }).pipe(Effect.scoped, Effect.provide([server.layer, NodeServices.layer]));
+      }
+    }),
+  );
+
   it.live("sets the command environment of its session before it posts the task", () =>
     Effect.gen(function* () {
       const { bridge } = yield* launched("OLD");

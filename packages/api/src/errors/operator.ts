@@ -539,6 +539,12 @@ export type ReloadRefusal = RestartRequiredRefusal | ReloadPreflightRefusal | Fa
 
 // conversation
 
+export class InvalidAttachment extends ApiError<InvalidAttachment>()(
+  "conversation.invalid_attachment",
+  422,
+  { detail: Schema.String },
+) {}
+
 export class ConversationNotFound extends ApiError<ConversationNotFound>()(
   "conversation.not_found",
   404,
@@ -643,6 +649,7 @@ export const operatorErrors = [
   RestartRequiredRefusal,
   ReloadPreflightRefusal,
   FactoryConfigRefusal,
+  InvalidAttachment,
   ConversationNotFound,
   TurnNotFound,
   ProjectUnknown,

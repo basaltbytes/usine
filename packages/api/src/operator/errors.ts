@@ -17,6 +17,7 @@ import {
   ConfigurationInvalidRefusal,
   ConfigurationNotFound,
   ConfigurationRevertRefusal,
+  InvalidAttachment,
   ConversationNotFound,
   CycleBudgetResetRejected,
   FactoryConfigRefusal,
@@ -219,6 +220,7 @@ export const accessCheckErrors = [
 /** A refused or failed request about a conversation with the supervisor. */
 export const conversationErrors = [
   SupervisorNotReady,
+  InvalidAttachment,
   ConversationNotFound,
   TurnNotFound,
   ProjectUnknown,

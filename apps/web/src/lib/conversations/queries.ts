@@ -1,5 +1,6 @@
 import { queryOptions, type QueryClient } from "@tanstack/react-query";
 import type {
+  AttachmentId,
   ConversationId,
   EventSequence,
   MessageSequence,
@@ -65,6 +66,23 @@ export const withRead = (
 });
 
 export const conversationKey = (id: ConversationId) => ["conversation", id] as const;
+
+export const attachmentQuery = (conversation: ConversationId, attachment: AttachmentId) =>
+  queryOptions({
+    queryKey: ["conversation-attachment", conversation, attachment],
+    queryFn: () =>
+      conversationApi((client) =>
+        client.conversationAttachment({ params: { conversation, attachment } }),
+      ),
+    staleTime: Infinity,
+    meta: {
+      refreshLabel: "Conversation attachment",
+      read: {
+        operation: "conversation.conversationAttachment",
+        params: { conversation, attachment },
+      },
+    },
+  });
 
 /** One conversation with its messages and turns. */
 export const conversationQuery = (id: ConversationId) =>

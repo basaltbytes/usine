@@ -1,10 +1,12 @@
 import { AccessScope } from "@usine/core/access";
 import {
   Conversation,
+  StoredAttachment,
   type ConversationId,
   EventSequence,
   followedUp,
   followUpOf,
+  isAttachedMessage,
   isOpen,
   Message,
   MessageSequence,
@@ -14,8 +16,9 @@ import {
   Turn,
   TurnEvent,
 } from "@usine/core/conversation";
-import { DateTime, Effect, Layer, Option, Schema } from "effect";
+import { Clock, DateTime, Effect, Layer, Option, Schema } from "effect";
 import { Migrator, SqlClient } from "effect/sql";
+import { checkAttachmentBudget, missingUpload, pruneUnusedUploads } from "../attachments.ts";
 import {
   ConversationNotFound,
   ConversationStore,
@@ -28,10 +31,14 @@ const json = <S extends Schema.Top>(schema: S) =>
   schema.pipe(Schema.toCodecJson, Schema.fromJsonString);
 
 const ConversationJson = json(Conversation);
+const AttachmentJson = json(StoredAttachment);
 const MessageJson = json(Message);
 const TurnJson = json(Turn);
 const EventJson = json(TurnEvent);
 
+const decodeUsage = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ size: Schema.Int, uses: Schema.Int })),
+);
 const LastRow = Schema.Struct({ last: Schema.NullOr(Schema.Int) });
 
 // Every value written was validated at construction, so an encoding failure is a defect.
@@ -83,7 +90,22 @@ export const sqliteConversationStoreLayer = Layer.effect(
           yield* sql`CREATE TABLE usine_conversation_turn_events (conversation_id TEXT NOT NULL REFERENCES usine_conversations (id), sequence INTEGER NOT NULL, turn_id TEXT NOT NULL REFERENCES usine_conversation_turns (id), value TEXT NOT NULL, PRIMARY KEY (conversation_id, sequence))`;
         }),
         // `read_at` is an ISO 8601 UTC string, which compares in time order with the stored turn ends.
+        "0003_attachments": sql`CREATE TABLE usine_conversation_attachments (conversation_id TEXT NOT NULL REFERENCES usine_conversations (id), id TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY (conversation_id, id))`,
         "0002_conversation_reads": sql`CREATE TABLE usine_conversation_reads (conversation_id TEXT NOT NULL REFERENCES usine_conversations (id), member_id INTEGER NOT NULL, through INTEGER NOT NULL, read_at TEXT NOT NULL, PRIMARY KEY (conversation_id, member_id))`,
+        "0004_attachment_usage": Effect.gen(function* () {
+          yield* sql`ALTER TABLE usine_conversation_attachments ADD COLUMN size INTEGER NOT NULL DEFAULT 0`;
+          yield* sql`ALTER TABLE usine_conversation_attachments ADD COLUMN uses INTEGER NOT NULL DEFAULT 0`;
+          yield* sql`ALTER TABLE usine_conversation_attachments ADD COLUMN uploaded_at INTEGER NOT NULL DEFAULT 0`;
+          const now = yield* Clock.currentTimeMillis;
+          yield* sql`UPDATE usine_conversation_attachments AS a
+            SET size = json_extract(a.value, '$.reference.size'), uploaded_at = ${now},
+                uses = (
+                  SELECT count(*) FROM usine_conversation_messages m, json_each(m.value, '$.body.attachments') f
+                  WHERE m.conversation_id = a.conversation_id AND json_extract(m.value, '$.role') = 'member'
+                    AND CASE WHEN f.type = 'object' THEN json_extract(f.value, '$.id') END = a.id
+                )`;
+          yield* sql`CREATE INDEX usine_pending_uploads ON usine_conversation_attachments (uploaded_at) WHERE uses = 0`;
+        }),
       }),
     }).pipe(Effect.orDie);
 
@@ -100,6 +122,31 @@ export const sqliteConversationStoreLayer = Layer.effect(
         Effect.flatMap(([row]) => Schema.decodeUnknownEffect(LastRow)(row)),
         Effect.map(({ last }) => MessageSequence.make((last ?? 0) + 1)),
       );
+    yield* pruneUnusedUploads((cutoff) =>
+      sql`DELETE FROM usine_conversation_attachments WHERE uses = 0 AND uploaded_at <= ${cutoff} RETURNING id`.pipe(
+        Effect.map((rows) => rows.length),
+        Effect.catchTag("SqlError", failure("remove unused conversation uploads")),
+      ),
+    );
+
+    const checkBudget = (conversation: ConversationId) =>
+      sql`SELECT size, uses FROM usine_conversation_attachments WHERE conversation_id = ${conversation}`.pipe(
+        Effect.flatMap(decodeUsage),
+        Effect.flatMap((files) => checkAttachmentBudget(conversation, files)),
+      );
+    const insertAttachment = (conversation: ConversationId, file: StoredAttachment, uses: number) =>
+      Effect.gen(function* () {
+        const value = yield* encode(AttachmentJson)(file);
+        const uploadedAt = yield* Clock.currentTimeMillis;
+        yield* sql`INSERT INTO usine_conversation_attachments ${sql.insert({
+          conversation_id: conversation,
+          id: file.reference.id,
+          value,
+          size: file.data.byteLength,
+          uploaded_at: uploadedAt,
+          uses,
+        })}`;
+      });
     const insertMessage = (message: Message) =>
       Effect.gen(function* () {
         const value = yield* encode(MessageJson)(message);
@@ -154,7 +201,7 @@ export const sqliteConversationStoreLayer = Layer.effect(
     };
 
     return ConversationStore.of({
-      create: Effect.fn("ConversationStore.create")(function* (conversation, post) {
+      create: Effect.fn("ConversationStore.create")(function* (conversation, post, attachments) {
         yield* Effect.annotateCurrentSpan({ conversation: conversation.id });
         return yield* Effect.gen(function* () {
           const value = yield* encode(ConversationJson)(conversation);
@@ -167,11 +214,33 @@ export const sqliteConversationStoreLayer = Layer.effect(
             created_at: DateTime.toEpochMillis(conversation.createdAt),
             value,
           })}`;
+          for (const file of attachments) yield* insertAttachment(conversation.id, file, 1);
           const { message, turn } = posted(post, MessageSequence.make(1));
           yield* insertMessage(message);
           yield* insertTurn(turn);
           return ConversationRecord.make({ conversation, messages: [message], turns: [turn] });
         }).pipe(transaction, Effect.catchTag("SqlError", failure("create a conversation")));
+      }),
+      upload: Effect.fn("ConversationStore.upload")(function* (conversation, file) {
+        yield* Effect.annotateCurrentSpan({ conversation, attachment: file.reference.id });
+        yield* Effect.gen(function* () {
+          const [exists] =
+            yield* sql`SELECT id FROM usine_conversations WHERE id = ${conversation}`;
+          if (exists === undefined) return yield* ConversationNotFound.make({ conversation });
+          yield* insertAttachment(conversation, file, 0);
+          yield* checkBudget(conversation);
+        }).pipe(
+          transaction,
+          Effect.catchTag(["SqlError", "SchemaError"], failure("upload an attachment")),
+        );
+      }),
+      attachment: Effect.fn("ConversationStore.attachment")(function* (conversation, id) {
+        yield* Effect.annotateCurrentSpan({ conversation, attachment: id });
+        return yield* sql`SELECT value FROM usine_conversation_attachments WHERE conversation_id = ${conversation} AND id = ${id}`.pipe(
+          Effect.flatMap(decodeValues(AttachmentJson)),
+          Effect.map(([file]) => Option.fromUndefinedOr(file)),
+          Effect.catch(failure("read an attachment")),
+        );
       }),
       followUp: Effect.fn("ConversationStore.followUp")(function* (post) {
         yield* Effect.annotateCurrentSpan({
@@ -203,6 +272,14 @@ export const sqliteConversationStoreLayer = Layer.effect(
             yield* sql`SELECT id FROM usine_conversations WHERE id = ${post.conversation}`;
           if (exists === undefined)
             return yield* ConversationNotFound.make({ conversation: post.conversation });
+          if (isAttachedMessage(post.body)) {
+            for (const { id } of post.body.attachments) {
+              const updated = yield* sql`UPDATE usine_conversation_attachments SET uses = uses + 1
+                WHERE conversation_id = ${post.conversation} AND id = ${id} RETURNING id`;
+              if (updated.length === 0) return yield* missingUpload(post.conversation, id);
+            }
+            yield* checkBudget(post.conversation);
+          }
           const sequence = yield* nextMessage(post.conversation);
           const { message, turn } = posted(post, sequence);
           yield* insertMessage(message);

@@ -2,6 +2,7 @@ import { NodeFileSystem } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { SeatRequest, SupervisorPlacement } from "@usine/agents/supervisor";
 import { Harness, ModelId } from "@usine/core/agent/brain";
+import { AttachmentId } from "@usine/core/conversation";
 import { AgentSessionId } from "@usine/core/agent/session";
 import {
   ContainerImage,
@@ -240,6 +241,30 @@ describe("supervisor conversation storage", () => {
         assert.include(refused.message, "is a SymbolicLink, not a directory");
         assert.lengthOf(turnRuns(calls), 0);
       }),
+    ),
+  );
+
+  it.live("opens a fresh session and saves it when staged files exceed the session limit", () =>
+    withRoot((root) =>
+      Effect.gen(function* () {
+        const limits = SupervisorLimits.make({ conversationSizeMib: ContainerScratchMib.make(1) });
+        const sandbox = yield* sandboxAt(root, limits);
+        const data = new Uint8Array(1024 ** 2 + 1);
+        const reference = {
+          id: AttachmentId.make("c96f9856-8992-4625-9605-b51f7649aef9"),
+          name: "trace.txt",
+          mediaType: "text/plain",
+          size: data.byteLength,
+        };
+        const seat = yield* sandbox.open(
+          SeatRequest.make({
+            ...turn,
+            attachments: [{ reference, data }],
+          }),
+        );
+        assert.isFalse(seat.restored);
+        yield* sandbox.save(seat);
+      }).pipe(Effect.scoped, Effect.provide(podman([]))),
     ),
   );
 

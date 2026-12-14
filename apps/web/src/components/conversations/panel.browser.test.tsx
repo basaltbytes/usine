@@ -10,6 +10,8 @@ import {
   Conversation,
   ConversationId,
   ConversationTitle,
+  MemberMessage,
+  MessageBody,
   Succeeded,
   TurnSource,
 } from "@usine/core/conversation";
@@ -545,6 +547,8 @@ it("stops from the keyboard, keeps focus in the message box, and shows a refusal
   await expect.element(stopButton()).toBeEnabled();
   await composer().click();
   await userEvent.tab();
+  await expect.element(panel().getByRole("button", { name: "Attach files" })).toHaveFocus();
+  await userEvent.tab();
   await expect.element(stopButton()).toHaveFocus();
   await userEvent.keyboard("{Enter}");
   await expect
@@ -837,4 +841,115 @@ it("shows a posted message at once and rolls it back with the refusal", async ()
     .toBeVisible();
   await expect.element(composer()).toHaveValue("Follow-up\nquestion");
   expect(messages().getByText("Not sent", { exact: true }).elements()).toHaveLength(0);
+});
+
+it("uploads a pasted image and displays its thumbnail after the conversation refreshes", async () => {
+  const name = "screen.png";
+  const mediaType = "image/png";
+  const data =
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+  const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+  const reference = {
+    id: "c96f9856-8992-4625-9605-b51f7649aef9",
+    name,
+    mediaType,
+    size: bytes.length,
+  };
+  const reply = answer;
+  let upload: unknown;
+  let posted: unknown;
+  answer = async (input, init) => {
+    const url = String(input instanceof Request ? input.url : input);
+    if (url.endsWith("/attachments")) {
+      upload = await new Response(init?.body).json();
+      return Response.json(reference);
+    }
+    if (url.endsWith(`/attachments/${reference.id}`)) return Response.json({ reference, data });
+    return reply(input, init);
+  };
+  server.conversations.set(conversationId, answeredConversation());
+  server.post = async (_id, body) => {
+    posted = body;
+    const record = conversationOf([
+      { turn: "t-2", member: ada, minute: 2, text: "Look", state: queued },
+    ]);
+    const message = record.messages[0];
+    const turn = record.turns[0];
+    if (message?.role !== "member" || turn === undefined) throw new Error("Missing message");
+    const attached = MemberMessage.make({
+      ...message,
+      body: MessageBody.make({ text: "Look", attachments: [reference] }),
+    });
+    server.conversations.set(conversationId, { ...record, messages: [attached] });
+    return encodedResponse(PostedView, { message: attached, turn });
+  };
+  await mount(`/tokens?conversation=${conversationId}`);
+  await composer().fill("Look");
+  const transfer = new DataTransfer();
+  transfer.items.add(new File([bytes], name, { type: mediaType }));
+  composer()
+    .element()
+    .dispatchEvent(new ClipboardEvent("paste", { bubbles: true, clipboardData: transfer }));
+  const remove = panel().getByRole("button", { name: "Remove screen.png" });
+  await expect.element(remove).toBeVisible();
+  await sendButton().click();
+  await expect.element(messages().getByRole("img", { name })).toBeVisible();
+  expect(upload).toEqual({ name, mediaType, data });
+  expect(posted).toMatchObject({ body: { text: "Look", attachments: [reference] } });
+  await expect.element(remove).not.toBeInTheDocument();
+});
+
+for (const [limit, sizes] of [
+  ["more than eight files", Array.from({ length: 9 }, () => 1)],
+  ["more than 2 MiB across files", [2 * 1024 * 1024, 1]],
+] as const) {
+  it(`refuses a drop of ${limit} and explains the attachment limits`, async () => {
+    await mount("/tokens?conversation=new");
+    await expect.element(panel().getByRole("button", { name: "Attach files" })).toBeEnabled();
+    const dataTransfer = new DataTransfer();
+    for (const [index, size] of sizes.entries())
+      dataTransfer.items.add(new File([new Uint8Array(size)], `file-${index}.txt`));
+    composer()
+      .element()
+      .dispatchEvent(new DragEvent("drop", { bubbles: true, dataTransfer }));
+    await expect
+      .element(panel().getByText("Attach up to 8 files totaling 2 MiB or less per message."))
+      .toBeVisible();
+    await expect.element(sendButton()).toBeDisabled();
+  });
+}
+
+it("keeps a dropped file after a refused first message and lets the member remove it", async () => {
+  const reply = answer;
+  let payload: unknown;
+  answer = async (input, init) => {
+    if (
+      init?.method === "POST" &&
+      String(input instanceof Request ? input.url : input).endsWith("/api/conversations")
+    ) {
+      payload = await new Response(init.body).json();
+      return errorResponse(
+        "conversation.invalid_attachment",
+        { detail: "Unavailable" },
+        "Unavailable",
+        422,
+      );
+    }
+    return reply(input, init);
+  };
+  await mount("/tokens?conversation=new");
+  await expect.element(panel().getByRole("button", { name: "Attach files" })).toBeEnabled();
+  const dataTransfer = new DataTransfer();
+  dataTransfer.items.add(new File(["OK"], "log.txt", { type: "text/plain" }));
+  composer()
+    .element()
+    .dispatchEvent(new DragEvent("drop", { bubbles: true, dataTransfer }));
+  await expect.element(sendButton()).toBeEnabled();
+  await sendButton().click();
+  await expect.element(panel().getByText("Unavailable")).toBeVisible();
+  expect(payload).toMatchObject({
+    uploads: [{ name: "log.txt", mediaType: "text/plain", data: "T0s=" }],
+  });
+  await panel().getByRole("button", { name: "Remove log.txt" }).click();
+  await expect.element(sendButton()).toBeDisabled();
 });

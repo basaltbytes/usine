@@ -1,5 +1,6 @@
 import type { AccessDenied } from "@usine/core/access";
 import {
+  type InvalidAttachment,
   type ConversationRequest,
   Conversations,
   type SupervisorNotReady,
@@ -30,6 +31,7 @@ import {
 import { ACTIONS_PAGE, EVENTS_PAGE } from "@usine/api/conversation";
 import {
   AccessDenied as AccessDeniedError,
+  InvalidAttachment as InvalidAttachmentError,
   ConversationNotFound as ConversationNotFoundError,
   GrantNotFound as GrantNotFoundError,
   NotGrantable as NotGrantableError,
@@ -51,6 +53,7 @@ import { CurrentOperation } from "../operator/failure.ts";
 type ConversationFailure =
   | AccessDenied
   | SupervisorNotReady
+  | InvalidAttachment
   | ConversationNotFound
   | TurnNotFound
   | UnknownProject
@@ -75,6 +78,8 @@ const toApiError = (error: ConversationFailure, operation: string) => {
       });
     case "SupervisorNotReady":
       return apiError(SupervisorNotReadyError, { detail: error.message });
+    case "InvalidAttachment":
+      return apiError(InvalidAttachmentError, { detail: error.message });
     case "ConversationNotFound":
       return apiError(ConversationNotFoundError, { conversation: error.conversation });
     case "TurnNotFound":
@@ -202,6 +207,7 @@ export const conversationHandlers = HttpApiBuilder.group(OperatorApi, "conversat
         const caller = yield* actor;
         const request: ConversationRequest = {
           scope: payload.scope,
+          uploads: payload.uploads ?? [],
           anchor: Option.fromUndefinedOr(payload.anchor),
           title: Option.fromUndefinedOr(payload.title),
           message: {
@@ -234,6 +240,21 @@ export const conversationHandlers = HttpApiBuilder.group(OperatorApi, "conversat
           .events(params.conversation, after, EVENTS_PAGE)
           .pipe(Effect.catch(failure));
         return { events, next: events.at(-1)?.sequence ?? after };
+      }),
+    )
+    .handle("uploadAttachment", ({ params, payload }) =>
+      Effect.gen(function* () {
+        const conversation = yield* conversations;
+        yield* actor;
+        return yield* conversation.upload(params.conversation, payload).pipe(Effect.catch(failure));
+      }),
+    )
+    .handle("conversationAttachment", ({ params }) =>
+      Effect.gen(function* () {
+        const conversation = yield* conversations;
+        return yield* conversation
+          .attachment(params.conversation, params.attachment)
+          .pipe(Effect.catch(failure));
       }),
     )
     .handle("postMessage", ({ params, payload }) =>

@@ -1,4 +1,10 @@
-import { MessageBody, MessageSequence, type Turn } from "@usine/core/conversation";
+import {
+  attachedMessageText,
+  isAttachedMessage,
+  MessageBody,
+  MessageSequence,
+  type Turn,
+} from "@usine/core/conversation";
 import { Option, Schema } from "effect";
 import { isGrantable } from "../operator/operations/permissions.ts";
 import type { GrantEntry, RequestEntry } from "./permissions/permissions.ts";
@@ -30,7 +36,13 @@ const isText = Schema.is(Schema.String);
  * string for a body that isn't text.
  */
 const previewOf = (body: MessageBody): string => {
-  const text = (isText(body) ? body : "")
+  const text = (
+    isText(body)
+      ? body
+      : isAttachedMessage(body)
+        ? attachedMessageText(body.text, body.attachments)
+        : ""
+  )
     .replaceAll(/!?\[([^\]]*)\]\([^)]*\)/gu, "$1")
     .replaceAll(/[*_`#>~]+/gu, "")
     .replaceAll(/\s+/gu, " ")

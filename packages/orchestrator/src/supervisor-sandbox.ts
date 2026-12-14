@@ -1,3 +1,4 @@
+import { SupervisorSourceTrees } from "./conversation/service.ts";
 import {
   SupervisorPlacement,
   type SupervisorPlacementService,
@@ -10,7 +11,6 @@ import {
   containerSandboxLayer,
   fileHomesLayer,
   makeSupervisorSources,
-  type SupervisorSources,
 } from "@usine/executor/supervisor";
 import {
   type GitHubError,
@@ -82,11 +82,7 @@ export const supervisorSandboxLayer = (
     }),
   );
 
-/** The source that supervisor turns read: each repository's default-branch head. */
-export class SupervisorSourceTrees extends Context.Service<
-  SupervisorSourceTrees,
-  SupervisorSources
->()("@usine/orchestrator/supervisor-sandbox/SupervisorSourceTrees") {}
+export { SupervisorSourceTrees } from "./conversation/service.ts";
 
 /**
  * The supervisor's source under the instance's `.usine/supervisor/sources`, fetched from GitHub

@@ -4,19 +4,11 @@ import type { Harnesses } from "@usine/agents/harness/registry";
 import {
   SeatRequest,
   SupervisorPlacement,
-  type SupervisorPlacementKind,
-  type SupervisorTools,
   SupervisorTurn,
   type SupervisorUnavailable,
   supervisorUnavailable,
 } from "@usine/agents/supervisor";
-import {
-  type AccessScope,
-  AccessDenied,
-  type GitHubUserId,
-  permits,
-  RequestPermissions,
-} from "@usine/core/access";
+import { type AccessScope, permits, RequestPermissions } from "@usine/core/access";
 import {
   AgentSessionId,
   type AgentSessionEvent,
@@ -24,14 +16,10 @@ import {
 } from "@usine/core/agent/session";
 import { ChangeBus } from "@usine/core/changes";
 import {
-  type AnchorKey,
-  type AnchorKind,
-  type AnchorReference,
   bodyText,
   cancelTurn,
   Conversation,
   ConversationId,
-  ConversationTitle,
   type EndedTurn,
   type EventSequence,
   failTurn,
@@ -40,9 +28,7 @@ import {
   isQueued,
   isRunning,
   MessageBody,
-  type MessageFormat,
   MessageSequence,
-  type PostingCredential,
   type QueuedTurn,
   Reply,
   resumePoint,
@@ -54,22 +40,15 @@ import {
   type TurnEvent,
   type TurnFailure,
   TurnId,
-  type TurnMember,
   TurnSource,
 } from "@usine/core/conversation";
 import type { OperatorLogin } from "@usine/core/operator";
-import type {
-  Answer,
-  PermissionRequest,
-  PermissionRequestId,
-} from "@usine/core/permission-request";
 import type { RepositoryName } from "@usine/core/repository";
 import {
   Array as Arr,
   type Brand,
   Cause,
   Clock,
-  Context,
   DateTime,
   Deferred,
   Effect,
@@ -84,38 +63,23 @@ import {
 } from "effect";
 import { CurrentInstance } from "../current-instance/current-instance.ts";
 import { visibleRepository } from "../operator/access.ts";
-import { SupervisorSourceTrees } from "../supervisor-sandbox.ts";
 import { TurnAccess } from "./access.ts";
 import { type TurnInput, turnPrompt } from "./context.ts";
-import type { Actor } from "./permissions/acting.ts";
-import {
-  type NotGrantable,
-  type PermissionRequestNotFound,
-  Permissions,
-  type RequestAnswered,
-} from "./permissions/permissions.ts";
-import type { PermissionStoreError } from "./permissions/store.ts";
-import {
-  ConversationNotFound,
-  ConversationStore,
-  type ConversationStoreError,
-  type TurnConflict,
-} from "./store.ts";
+import { Conversations, SupervisorSourceTrees } from "./service.ts";
+import { Permissions } from "./permissions/permissions.ts";
+import { ConversationStore } from "./store.ts";
 import {
   type ConversationRecord,
-  type ConversationSummary,
   lastActivity,
-  type Posted,
   ReadMarker,
-  SupervisorNotReady,
   SupervisorReady,
   SupervisorSetupRequired,
   type SupervisorStatus,
   TurnNotFound,
-  UnknownProject,
 } from "./model.ts";
 
 export {
+  InvalidAttachment,
   SupervisorNotReady,
   SupervisorReady,
   SupervisorSetupRequired,
@@ -124,132 +88,13 @@ export {
   UnknownProject,
 } from "./model.ts";
 
-/** Where the supervisor runs, the harness tools that its turns keep, and whether a member can ask. */
-export interface SupervisorPlacementFacts {
-  readonly kind: SupervisorPlacementKind;
-  readonly tools: SupervisorTools;
-  /** Why the member can't post to the supervisor there, or `None` when they can. */
-  readonly refusal: Option.Option<string>;
-}
-
-/** Who posts a message: the member, and the credential they post with. */
-export interface Poster {
-  readonly member: TurnMember;
-  readonly credential: PostingCredential;
-}
-
-/** A member message, and the format that the member asks the answer to use. */
-export interface MessageRequest {
-  readonly format: MessageFormat;
-  readonly body: MessageBody;
-  readonly reply: MessageFormat;
-}
-
-/** What a member sends to start a conversation. */
-export interface ConversationRequest {
-  readonly scope: AccessScope;
-  readonly anchor: Option.Option<{
-    readonly kind: AnchorKind;
-    readonly reference: AnchorReference;
-  }>;
-  readonly title: Option.Option<ConversationTitle>;
-  readonly message: MessageRequest;
-}
-
-/**
- * Members' conversations with the supervisor. Reads need `read` on the conversation's scope, and
- * a conversation that the member can't read is not found. Writes need `operate`. A conversation
- * runs one turn at a time, in message order, each with the access of the member who posted its
- * message. Every change publishes a `conversation` change notice to the scope's readers.
- */
-export class Conversations extends Context.Service<
+export {
   Conversations,
-  {
-    readonly status: Effect.Effect<SupervisorStatus>;
-    /**
-     * Where the supervisor runs, which of the harness's own tools its turns keep there, and why
-     * the caller can't post to it, if they can't.
-     */
-    readonly placement: Effect.Effect<SupervisorPlacementFacts>;
-    /**
-     * The conversations that the caller can read, with the anchor `key` or all, latest activity
-     * first. With a `reader`, each says whether it is unread for that member.
-     */
-    readonly list: (
-      key: Option.Option<AnchorKey>,
-      reader: Option.Option<GitHubUserId>,
-    ) => Effect.Effect<ReadonlyArray<ConversationSummary>, ConversationStoreError>;
-    /** Counts conversations the caller can read that have unread activity for `member`. */
-    readonly unreadCount: (member: GitHubUserId) => Effect.Effect<number, ConversationStoreError>;
-    /**
-     * Marks `id` read by `member` through the message `through`, or through its last message if
-     * `through` is later. Needs `read` on the scope. A marker never moves back, and marking read
-     * notifies no one.
-     */
-    readonly markRead: (
-      id: ConversationId,
-      through: MessageSequence,
-      member: GitHubUserId,
-    ) => Effect.Effect<ReadMarker, ConversationNotFound | ConversationStoreError>;
-    readonly start: (
-      request: ConversationRequest,
-      poster: Poster,
-    ) => Effect.Effect<
-      ConversationRecord,
-      AccessDenied | SupervisorNotReady | UnknownProject | ConversationStoreError
-    >;
-    readonly read: (
-      id: ConversationId,
-    ) => Effect.Effect<ConversationRecord, ConversationNotFound | ConversationStoreError>;
-    /** At most `limit` events after `after`, in order. */
-    readonly events: (
-      id: ConversationId,
-      after: EventSequence | 0,
-      limit: number,
-    ) => Effect.Effect<ReadonlyArray<TurnEvent>, ConversationNotFound | ConversationStoreError>;
-    /** Appends a member message and queues its turn behind the conversation's earlier turns. */
-    readonly post: (
-      id: ConversationId,
-      message: MessageRequest,
-      poster: Poster,
-    ) => Effect.Effect<
-      Posted,
-      AccessDenied | ConversationNotFound | SupervisorNotReady | ConversationStoreError
-    >;
-    /**
-     * Cancels a queued turn, or stops a running one and keeps its events. Returns the turn once
-     * its end is stored: canceled, or the state it reached first.
-     */
-    readonly cancel: (
-      id: ConversationId,
-      turn: TurnId,
-      by: OperatorLogin,
-    ) => Effect.Effect<
-      Turn,
-      AccessDenied | ConversationNotFound | TurnNotFound | ConversationStoreError | TurnConflict
-    >;
-    /**
-     * Applies `by`'s answer to a permission request of the conversation once, as
-     * `Permissions.answer` does, and runs the turn that reports the outcomes once every request
-     * of the turn has an answer.
-     */
-    readonly answer: (
-      id: ConversationId,
-      request: PermissionRequestId,
-      answer: Answer,
-      by: Actor,
-    ) => Effect.Effect<
-      PermissionRequest,
-      | AccessDenied
-      | ConversationNotFound
-      | PermissionRequestNotFound
-      | RequestAnswered
-      | NotGrantable
-      | PermissionStoreError
-      | ConversationStoreError
-    >;
-  }
->()("@usine/orchestrator/conversation/conversations") {}
+  type ConversationRequest,
+  type MessageRequest,
+  type Poster,
+  type SupervisorPlacementFacts,
+} from "./service.ts";
 
 /** Why a running turn ended without an answer, with the usage it reported. */
 class TurnStopped extends Schema.TaggedError<
@@ -369,11 +214,8 @@ export const conversationsLayer = Layer.effect(
         reason: current._tag === "SupervisorReady" ? null : current.reason,
       });
     }).pipe(Effect.withSpan("Conversations.publishCheckedStatus"), Effect.forkScoped);
-    const { readable, requireOn, start, post, postEvent } = yield* posting(
-      store,
-      instances,
-      status,
-    );
+    const { readable, requireOn, start, post, postEvent, upload, attachment, filesFor } =
+      yield* posting(store, instances, status);
     /** The repositories in `scope` that `grants` can read, whose source the turn mounts. */
     const repositoriesFor = (scope: AccessScope, grants: Parameters<typeof permits>[0]) =>
       Effect.map(instances.get, (instance): ReadonlyArray<RepositoryName> => {
@@ -440,6 +282,18 @@ export const conversationsLayer = Layer.effect(
           );
           return yield* stopped(refused.value.message);
         }
+        const attachments =
+          message.role === "member"
+            ? yield* filesFor(conversation.id, message.body).pipe(
+                Effect.mapError((error) =>
+                  stopped(
+                    error._tag === "InvalidAttachment"
+                      ? error.message
+                      : `Could not ${error.operation}.`,
+                  ),
+                ),
+              )
+            : [];
         const repositories = yield* repositoriesFor(conversation.scope, member.grants);
         const trees = yield* sources.prepare(repositories).pipe(Effect.mapError(unavailable));
         const resume = resumePoint(
@@ -452,6 +306,7 @@ export const conversationsLayer = Layer.effect(
               harness: supervisorBrain.harness,
               model: supervisorBrain.model,
               sources: trees,
+              attachments,
               saved: resume.session,
             }),
           )
@@ -482,6 +337,7 @@ export const conversationsLayer = Layer.effect(
               saved: seat.restored ? resume.session : Option.none(),
               usage: resume.usage,
               message: prompt,
+              attachments,
             }),
             observe,
           )
@@ -836,6 +692,8 @@ export const conversationsLayer = Layer.effect(
           }),
         );
       }),
+      upload,
+      attachment,
       start: (request, poster) =>
         start(request, poster).pipe(
           Effect.tap(announce),

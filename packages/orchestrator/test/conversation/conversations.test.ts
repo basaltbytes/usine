@@ -1,38 +1,31 @@
 // @module-tag timing
 import { NodeCrypto, NodeFileSystem, NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
-import { ExecShell } from "@usine/agents/child-host";
 import { catalog, HarnessCatalog } from "@usine/agents/harness";
-import type { Start } from "@usine/agents/harness/contract";
 import { Harnesses } from "@usine/agents/harness/registry";
 import type { HarnessRuntime, ProbeTarget } from "@usine/agents/harness/node";
-import { WorkingDirectory } from "@usine/agents/runtime";
 import {
-  runSupervisorTurn,
   SupervisorPlacement,
   type SupervisorPlacementService,
   SupervisorSeat,
-  SupervisorSource,
   SupervisorUnavailable,
 } from "@usine/agents/supervisor";
 import {
   GitHubUserId,
   InstanceScope,
   PermissionGrant,
-  permits,
-  ProjectScope,
   RequestPermissions,
 } from "@usine/core/access";
 import { HarnessReady } from "@usine/core/agent/capability";
 import { InstanceDirectory, InstanceId } from "@usine/core/instance";
-import { ChangeBus, changeBusLayer, type ScopedChange } from "@usine/core/changes";
+import type { ScopedChange } from "@usine/core/changes";
 import {
   PostedWithSession,
-  turnGrants,
   AnchorKind,
   AnchorReference,
   defaultFormat,
   MessageBody,
+  isAttachedMessage,
   MessageSequence,
   type Turn,
   TurnMember,
@@ -41,8 +34,7 @@ import {
 import { EnginePersistenceError } from "@usine/engine/engine";
 import { OperatorLogin } from "@usine/core/operator";
 import { CallTarget, OperationCall, OperationName } from "@usine/core/permission-request";
-import { ProjectId } from "@usine/core/project";
-import { CommitSha, RepositoryName } from "@usine/core/repository";
+import { RepositoryName } from "@usine/core/repository";
 import { WorkerName } from "@usine/core/worker";
 import {
   Context,
@@ -58,19 +50,15 @@ import {
   Schema,
   Scope,
 } from "effect";
-import { Toolkit } from "effect/ai";
 import { ChildProcessSpawner } from "effect/process";
-import { TurnAccess, TurnAccessError, type TurnRequests } from "../../src/conversation/access.ts";
 import {
   type ConversationRequest,
   Conversations,
-  conversationsLayer,
   SupervisorSetupRequired,
 } from "../../src/conversation/conversations.ts";
 import { TestClock } from "effect/testing";
 import { SupervisorEvents } from "../../src/conversation/events/events.ts";
 import {
-  type Settings,
   conversationInstance,
   failureMatch,
   history,
@@ -78,169 +66,29 @@ import {
   sqliteStores,
   withRules,
 } from "./events/fixture.ts";
-import { memoryConversationStoreLayer } from "../../src/conversation/memory.ts";
-import { ActingCalls } from "../../src/conversation/permissions/acting.ts";
 import { memoryPermissionStoreLayer } from "../../src/conversation/permissions/memory.ts";
-import { Permissions, permissionsLayer } from "../../src/conversation/permissions/permissions.ts";
-import { PermissionStore } from "../../src/conversation/permissions/store.ts";
+import { Permissions } from "../../src/conversation/permissions/permissions.ts";
 import { ConversationStore } from "../../src/conversation/store.ts";
 import { supervisorPlacementLayer } from "../../src/supervisor-placement.ts";
-import { SupervisorSourceTrees } from "../../src/supervisor-sandbox.ts";
-import { CurrentInstance } from "../../src/current-instance/current-instance.ts";
-import { fixedInstance, fixedInstanceLayer } from "../support/current-instance.ts";
-import { brain, script, type Script, scriptedHarness } from "./harness.ts";
+import { fixedInstanceLayer } from "../support/current-instance.ts";
+import { available, brain, seat, script } from "./harness.ts";
+import {
+  conversations,
+  eventsStored,
+  until,
+  head,
+  memoryStore,
+  operator,
+  project,
+  type Setup,
+} from "./fixture.ts";
 
-const project = ProjectScope.make({ project: ProjectId.make("factory") });
 const ada = TurnMember.make({ id: GitHubUserId.make(7), login: OperatorLogin.make("ada") });
 const grace = TurnMember.make({ id: GitHubUserId.make(8), login: OperatorLogin.make("grace") });
-const operator = [
-  PermissionGrant.make({ permission: "read", scope: project }),
-  PermissionGrant.make({ permission: "operate", scope: project }),
-];
 const viewer = [PermissionGrant.make({ permission: "read", scope: project })];
 const as = (member: TurnMember) => ({ member, credential: PostedWithSession.make({}) });
 
-/** The commit that every turn reads of each repository. */
-const head = CommitSha.make("0123456789abcdef0123456789abcdef01234567");
-
-const container = { runtime: "docker", name: "test-container" };
-const seat = SupervisorSeat.make({
-  host: Object.assign(
-    ExecShell.make({
-      destination: "test-container",
-      container,
-      transport: { run: () => Effect.die("The scripted harness runs no command") },
-    }),
-    { container },
-  ),
-  worker: WorkerName.make("orchestrator"),
-  cwd: WorkingDirectory.make("/conversation"),
-  environment: {},
-  credential: "gateway",
-  restored: true,
-});
-
-const available: SupervisorPlacementService = {
-  kind: "container",
-  tools: "read",
-  refusal: () => Option.none(),
-  unavailable: Effect.succeedNone,
-  checked: Effect.succeedNone,
-  brainUnavailable: () => Effect.succeedNone,
-  open: () => Effect.succeed(seat),
-  save: () => Effect.void,
-};
-
-type ObservedTurn = { message: string; seat: SupervisorSeat; outcomes: TurnRequests["outcomes"] };
-
-/** Runs the scripted tool calls before the harness replies, unless the poster lost access. */
-const access = (
-  grants: Ref.Ref<ReadonlyArray<PermissionGrant>>,
-  refused: Ref.Ref<Option.Option<string>>,
-  calls: Ref.Ref<ReadonlyArray<OperationCall>>,
-  observed: Array<ObservedTurn>,
-) =>
-  Layer.succeed(TurnAccess)({
-    open: (_member, _credential, scope, requests) =>
-      Effect.gen(function* () {
-        const refusal = yield* Ref.get(refused);
-        if (Option.isSome(refusal)) return yield* TurnAccessError.make({ message: refusal.value });
-        const current = yield* Ref.get(grants);
-        return {
-          posterGrants: current,
-          grants: turnGrants(scope, current),
-          needsYou: ['{"_tag":"ApprovalNeed","runId":"run-1"}'],
-          needsTotal: 3,
-          run: (turn, observe) =>
-            Effect.gen(function* () {
-              const { message, seat } = turn;
-              observed.push({ message, seat, outcomes: requests.outcomes });
-              const pending = yield* Ref.getAndSet(calls, []);
-              yield* Effect.forEach(pending, (call, index) =>
-                requests.call(call, Option.some(`call-${index}`)).pipe(Effect.orDie),
-              );
-              return yield* runSupervisorTurn(turn, Toolkit.empty, observe);
-            }),
-        };
-      }),
-  });
-
-interface Setup {
-  readonly scripts: Array<Script>;
-  readonly settings?: Settings;
-  readonly sandbox?: SupervisorPlacementService;
-  /** Records the change notices instead of a change bus, when given. */
-  readonly published?: Array<ScopedChange>;
-  /** The directory that holds each repository's exported source; `/sources` by default. */
-  readonly sources?: string;
-}
-
-/** Runs each allowed call as a success, records it, and gives each member `grants`. */
-const acting = (grants: Ref.Ref<ReadonlyArray<PermissionGrant>>, ran: Array<OperationCall>) =>
-  Layer.succeed(ActingCalls)({
-    access: () =>
-      Effect.map(Ref.get(grants), (current) => ({
-        permits: ({ permission, scope }) => permits(current, permission, scope),
-      })),
-    run: (_actor, call) =>
-      Effect.sync(() => {
-        ran.push(call);
-        return { _tag: "Succeeded" as const, result: '{"ok":true}' };
-      }),
-  });
-
-/**
- * The conversations of one orchestrator process on `store`, with a scripted harness. Building it
- * again on the same store is a restart.
- */
-const conversations = (store: Layer.Layer<ConversationStore | PermissionStore>, setup: Setup) =>
-  Effect.gen(function* () {
-    const starts: Array<Start> = [];
-    const observed: Array<ObservedTurn> = [];
-    const ran: Array<OperationCall> = [];
-    const grants = yield* Ref.make<ReadonlyArray<PermissionGrant>>(operator);
-    const refused = yield* Ref.make(Option.none<string>());
-    const calls = yield* Ref.make<ReadonlyArray<OperationCall>>([]);
-    const loaded = yield* conversationInstance(setup.settings ?? { supervisor: brain });
-    const current = yield* Ref.make(loaded);
-    const layer = conversationsLayer.pipe(
-      Layer.provideMerge(permissionsLayer),
-      Layer.provide(
-        Layer.mergeAll(
-          store,
-          access(grants, refused, calls, observed),
-          acting(grants, ran),
-          scriptedHarness(setup.scripts, starts),
-          Layer.succeed(CurrentInstance)({ ...fixedInstance(loaded), get: Ref.get(current) }),
-          Layer.succeed(SupervisorSourceTrees)({
-            prepare: (repositories) =>
-              Effect.succeed(
-                repositories.map((repository) =>
-                  SupervisorSource.make({
-                    repository,
-                    revision: head,
-                    directory: `${setup.sources ?? "/sources"}/${repository}`,
-                  }),
-                ),
-              ),
-          }),
-          setup.published === undefined
-            ? changeBusLayer
-            : Layer.succeed(ChangeBus, {
-                publish: (changes) =>
-                  Effect.sync(() => {
-                    setup.published?.push(...changes);
-                  }),
-                open: Effect.die("The test reads no change notices"),
-              }),
-          NodeServices.layer,
-          NodeCrypto.layer,
-        ),
-      ),
-      Layer.provide(Layer.succeed(SupervisorPlacement, setup.sandbox ?? available)),
-    );
-    return { layer, starts, grants, refused, calls, observed, ran, current };
-  });
+const logFile = { name: "logs.txt", mediaType: "text/plain", data: new Uint8Array([97]) };
 
 const message = (text: string) => ({
   body: MessageBody.make(text),
@@ -255,41 +103,8 @@ const request = (text: string): ConversationRequest => ({
   }),
   title: Option.none(),
   message: message(text),
+  uploads: [],
 });
-
-/** Waits until the stored conversation satisfies `done`. */
-const until = (
-  conversation: Parameters<Conversations["Service"]["read"]>[0],
-  done: (turns: ReadonlyArray<Turn>) => boolean,
-) =>
-  Effect.gen(function* () {
-    const service = yield* Conversations;
-    while (true) {
-      const record = yield* service.read(conversation);
-      if (done(record.turns)) return record;
-      yield* Effect.sleep("5 millis");
-    }
-  }).pipe(Effect.timeout("5 seconds"), Effect.orDie);
-
-/** One in-memory store; layers built on it again share its records, as a restart does. */
-const memoryStore = Effect.map(
-  Layer.build(Layer.merge(memoryConversationStoreLayer, memoryPermissionStoreLayer)),
-  (context) => Layer.succeedContext(context),
-);
-
-/** Waits until the conversation has stored `count` events. */
-const eventsStored = (
-  conversation: Parameters<Conversations["Service"]["read"]>[0],
-  count: number,
-) =>
-  Effect.gen(function* () {
-    const service = yield* Conversations;
-    while (true) {
-      const events = yield* service.events(conversation, 0, 100);
-      if (events.length >= count) return;
-      yield* Effect.sleep("5 millis");
-    }
-  }).pipe(Effect.timeout("5 seconds"), Effect.orDie);
 
 const queueLog = () => {
   const entries: Array<unknown> = [];
@@ -304,6 +119,87 @@ const states = (turns: ReadonlyArray<Turn>) => turns.map(({ state }) => state._t
 const asOperator = Effect.provideService(RequestPermissions, operator);
 
 describe("conversations with the supervisor", () => {
+  it.live(
+    "sends the files of each message on open and resume and rejects forged or foreign references",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* memoryStore;
+        const { layer, starts } = yield* conversations(store, {
+          scripts: [script("one"), script("two"), script("other")],
+        });
+        yield* Effect.gen(function* () {
+          const service = yield* Conversations;
+          const image = {
+            name: "shot.png",
+            mediaType: "image/png",
+            data: new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]),
+          };
+          const first = yield* service.start({ ...request("Look"), uploads: [image] }, as(ada));
+          const id = first.conversation.id;
+          const body = first.messages[0]?.body;
+          assert(isAttachedMessage(body));
+          assert.strictEqual(body.text, "Look");
+          const file = yield* service.attachment(id, body.attachments[0].id);
+          assert.deepStrictEqual(file.data, image.data);
+          yield* until(id, (turns) => turns[0]?.state._tag === "Succeeded");
+          const viewerOnly = Effect.provideService(RequestPermissions, viewer);
+          const denied = yield* service.upload(id, logFile).pipe(viewerOnly, Effect.flip);
+          assert.strictEqual(denied._tag, "AccessDenied");
+          const hidden = yield* service
+            .attachment(id, file.reference.id)
+            .pipe(Effect.provideService(RequestPermissions, []), Effect.flip);
+          assert.strictEqual(hidden._tag, "ConversationNotFound");
+          const ref = yield* service.upload(id, { ...logFile, mediaType: "image/png" });
+          assert.strictEqual(ref.mediaType, "application/octet-stream");
+          const follow = (attachment: typeof ref) => ({
+            ...message("Read"),
+            body: MessageBody.make({ text: "Read", attachments: [attachment] }),
+          });
+          const referenced = yield* service
+            .start({ ...request("Read"), message: follow(ref) }, as(ada))
+            .pipe(Effect.flip);
+          assert.strictEqual(referenced._tag, "InvalidAttachment");
+          for (const forged of [
+            { ...ref, name: "other.txt" },
+            { ...ref, mediaType: "image/png" },
+            { ...ref, size: ref.size + 1 },
+          ]) {
+            const refused = yield* service.post(id, follow(forged), as(ada)).pipe(Effect.flip);
+            assert.strictEqual(refused._tag, "InvalidAttachment");
+          }
+          yield* service.post(id, follow(ref), as(ada));
+          yield* until(id, (turns) => turns[1]?.state._tag === "Succeeded");
+          assert.deepStrictEqual(
+            starts.map((start) => [
+              start._tag,
+              start.attachments.map(({ type, name, data }) => ({ type, name, data })),
+            ]),
+            [
+              ["StartPrompt", [{ type: "image", name: image.name, data: image.data }]],
+              ["StartResume", [{ type: "file", name: logFile.name, data: logFile.data }]],
+            ],
+          );
+          const other = yield* service.start(request("Hello"), as(ada));
+          const foreign = yield* service
+            .post(other.conversation.id, follow(ref), as(ada))
+            .pipe(Effect.flip);
+          assert.strictEqual(foreign._tag, "InvalidAttachment");
+        }).pipe(asOperator, Effect.provide(layer));
+      }).pipe(Effect.scoped),
+  );
+
+  it.live("refuses a first message when separate uploads together exceed 2 MiB", () =>
+    Effect.gen(function* () {
+      const store = yield* memoryStore;
+      const { layer } = yield* conversations(store, { scripts: [] });
+      const full = { ...logFile, name: "full.txt", data: new Uint8Array(2 * 1024 * 1024) };
+      const refused = yield* Conversations.use((service) =>
+        service.start({ ...request("Read"), uploads: [full, logFile] }, as(ada)),
+      ).pipe(asOperator, Effect.provide(layer), Effect.flip);
+      assert.strictEqual(refused._tag, "InvalidAttachment");
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("retries pending matches after setup and saver access recover", () =>
     Effect.gen(function* () {
       const outage = EnginePersistenceError.make({ operation: "read access", cause: "offline" });
@@ -851,6 +747,13 @@ describe("conversations with the supervisor", () => {
   it.live("reports setup required and refuses messages without a sandbox or a supervisor", () =>
     Effect.gen(function* () {
       const store = yield* memoryStore;
+      const ready = yield* conversations(store, { scripts: [script("Hello")] });
+      const id = yield* Effect.gen(function* () {
+        const service = yield* Conversations;
+        const { conversation } = yield* service.start(request("Hello"), as(ada));
+        yield* until(conversation.id, (turns) => turns[0]?.state._tag === "Succeeded");
+        return conversation.id;
+      }).pipe(asOperator, Effect.provide(ready.layer));
       const missing = SupervisorUnavailable.make({ message: "Podman or Docker isn't installed" });
       const noSandbox: SupervisorPlacementService = {
         kind: "container",
@@ -877,6 +780,9 @@ describe("conversations with the supervisor", () => {
           );
           const refused = yield* service.start(request("Hello"), as(ada)).pipe(Effect.flip);
           assert.strictEqual(refused._tag, "SupervisorNotReady");
+          const upload = yield* service.upload(id, logFile).pipe(Effect.flip);
+          assert.strictEqual(upload._tag, "SupervisorNotReady");
+          assert.strictEqual(upload.message, reason);
         }).pipe(asOperator, Effect.provide(layer));
       }
     }).pipe(Effect.scoped),
@@ -1070,6 +976,9 @@ describe("the supervisor on an instance with a local worker", () => {
           assert.strictEqual(refusedStart._tag, "SupervisorNotReady");
           assert.strictEqual(refusedStart.message, reason);
           const id = answered.conversation.id;
+          const refusedUpload = yield* service.upload(id, logFile).pipe(Effect.flip);
+          assert.strictEqual(refusedUpload._tag, "SupervisorNotReady");
+          assert.strictEqual(refusedUpload.message, reason);
           const refusedPost = yield* service
             .post(id, message("And now?"), as(grace))
             .pipe(Effect.flip);

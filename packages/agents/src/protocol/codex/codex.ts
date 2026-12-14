@@ -26,6 +26,7 @@ import {
   PlanThreadItem,
   ReasoningThreadItem,
   TextUserInput,
+  LocalImageUserInput,
   ThreadResumeResponse as GeneratedThreadResumeResponse,
   ThreadStartResponse as GeneratedThreadStartResponse,
   ThreadTokenUsageUpdatedNotification,
@@ -180,9 +181,14 @@ const TextInput = Schema.Struct({
   text_elements: Schema.Array(Schema.Never),
 });
 
+const TurnInputs = Schema.Union([
+  TextInput,
+  LocalImageUserInput.mapFields(({ type, path }) => ({ type, path })),
+]).pipe(Schema.Array);
+
 export const TurnStartParams = Schema.Struct({
   threadId: Schema.String,
-  input: Schema.Array(TextInput),
+  input: TurnInputs,
   cwd: Schema.String.pipe(Schema.NullOr, Schema.optionalKey),
   approvalPolicy: ApprovalPolicy,
   sandboxPolicy: Schema.Struct({ type: Schema.Literal("dangerFullAccess") }).pipe(
@@ -198,7 +204,7 @@ export type TurnStartParams = typeof TurnStartParams.Type;
 export const TurnSteerParams = Schema.Struct({
   threadId: Schema.String,
   expectedTurnId: Schema.String,
-  input: Schema.Array(TextInput),
+  input: TurnInputs,
 });
 export type TurnSteerParams = typeof TurnSteerParams.Type;
 

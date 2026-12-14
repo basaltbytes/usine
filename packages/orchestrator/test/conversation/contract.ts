@@ -14,6 +14,8 @@ import {
 } from "@usine/core/agent/session";
 import {
   type Anchor,
+  AttachmentId,
+  StoredAttachment,
   anchorOf,
   AnchorKind,
   AnchorReference,
@@ -45,6 +47,7 @@ import { ProjectId } from "@usine/core/project";
 import { CommitSha, RepositoryName } from "@usine/core/repository";
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { DateTime, Effect, Layer, Option, type Scope } from "effect";
+import { TestClock } from "effect/testing";
 import { ConversationStore } from "../../src/conversation/store.ts";
 import { ReadMarker } from "../../src/conversation/model.ts";
 
@@ -110,6 +113,23 @@ const postTo = (
     at: at(minute),
   });
 
+const upload = (index: number, size: number) =>
+  StoredAttachment.make({
+    reference: {
+      id: AttachmentId.make(`e292dc19-8749-4bf8-8112-${String(index).padStart(12, "0")}`),
+      name: "trace.bin",
+      mediaType: "application/octet-stream",
+      size,
+    },
+    data: new Uint8Array(size),
+  });
+
+const postFile = (conversation: Conversation, turn: string, file: StoredAttachment) =>
+  MemberPost.make({
+    ...postTo(conversation, turn, 1, "Read"),
+    body: MessageBody.make({ text: "Read", attachments: [file.reference] }),
+  });
+
 const queuedOf = (turn: Turn | undefined) =>
   turn !== undefined && isQueued(turn)
     ? Effect.succeed(turn)
@@ -129,6 +149,102 @@ export const conversationStoreContract = (adapter: StoreAdapter) =>
         );
       }).pipe(Effect.scoped);
 
+    it.effect(
+      "rejects uploads to missing conversations and isolates the first and later files",
+      () =>
+        withStore((store) =>
+          Effect.gen(function* () {
+            const first = conversationOf("first", 1);
+            const other = conversationOf("other", 2);
+            const file = (id: string) => ({
+              reference: {
+                id: AttachmentId.make(id),
+                name: "trace.bin",
+                mediaType: "application/octet-stream",
+                size: 3,
+              },
+              data: new Uint8Array([0, 255, 31]),
+            });
+            const initial = file("c96f9856-8992-4625-9605-b51f7649aef9");
+            const later = file("e292dc19-8749-4bf8-8112-000000000001");
+            const missing = yield* store.upload(first.id, initial).pipe(Effect.flip);
+            assert.strictEqual(missing._tag, "ConversationNotFound");
+            yield* store.create(first, postTo(first, "t1", 1, "Read"), [initial]);
+            yield* store.create(other, postTo(other, "t2", 2, "Hello"), []);
+            yield* store.upload(first.id, later);
+            for (const item of [initial, later]) {
+              const stored = yield* store.attachment(first.id, item.reference.id);
+              const foreign = yield* store.attachment(other.id, item.reference.id);
+              assert.deepStrictEqual(stored, Option.some(item));
+              assert.deepStrictEqual(foreign, Option.none());
+            }
+          }),
+        ),
+    );
+
+    it.effect(
+      "counts the first message, pending uploads and repeated references against 12 MiB",
+      () =>
+        withStore((store) =>
+          Effect.gen(function* () {
+            const conversation = conversationOf("files", 1);
+            const full = upload(1, 2 * 1024 ** 2);
+            yield* store.create(conversation, postFile(conversation, "t1", full), [full]);
+            for (let i = 2; i <= 5; i++) yield* store.post(postFile(conversation, `t${i}`, full));
+            const pending = upload(2, 2 * 1024 ** 2);
+            yield* store.upload(conversation.id, pending);
+            const extra = upload(3, 1);
+            const refused = yield* store.upload(conversation.id, extra).pipe(Effect.flip);
+            assert(refused._tag === "InvalidAttachment");
+            assert.include(refused.message, "12 MiB");
+            const missing = yield* store.attachment(conversation.id, extra.reference.id);
+            assert.deepStrictEqual(missing, Option.none());
+            yield* store.post(postFile(conversation, "t6", pending));
+            const repeat = yield* store
+              .post(postFile(conversation, "t7", pending))
+              .pipe(Effect.flip);
+            assert.strictEqual(repeat._tag, "InvalidAttachment");
+            const other = conversationOf("other", 2);
+            yield* store.create(other, postTo(other, "t8", 2, "Hello"), []);
+            yield* store.upload(other.id, extra);
+          }),
+        ),
+    );
+
+    it.effect("expires only unused uploads and releases their slots even without new traffic", () =>
+      withStore((store) =>
+        Effect.gen(function* () {
+          const conversation = conversationOf("files", 1);
+          const first = upload(1, 1);
+          const posted = upload(2, 1);
+          const abandoned = upload(3, 0);
+          yield* store.create(conversation, postFile(conversation, "t1", first), [first]);
+          yield* store.upload(conversation.id, posted);
+          yield* store.post(postFile(conversation, "t2", posted));
+          for (let i = 3; i <= 64; i++) yield* store.upload(conversation.id, upload(i, 0));
+          const next = upload(65, 0);
+          const refused = yield* store.upload(conversation.id, next).pipe(Effect.flip);
+          assert(refused._tag === "InvalidAttachment");
+          assert.include(refused.message, "64");
+          yield* TestClock.adjust("14 minutes");
+          const pending = yield* store.attachment(conversation.id, abandoned.reference.id);
+          assert.deepStrictEqual(pending, Option.some(abandoned));
+          yield* TestClock.adjust("2 minutes");
+          const expired = yield* store.attachment(conversation.id, abandoned.reference.id);
+          assert.deepStrictEqual(expired, Option.none());
+          const stale = yield* store
+            .post(postFile(conversation, "t3", abandoned))
+            .pipe(Effect.flip);
+          assert.strictEqual(stale._tag, "InvalidAttachment");
+          for (const file of [first, posted]) {
+            const kept = yield* store.attachment(conversation.id, file.reference.id);
+            assert.deepStrictEqual(kept, Option.some(file));
+          }
+          yield* store.upload(conversation.id, next);
+        }),
+      ),
+    );
+
     it.effect("creates a conversation and returns an anchor of an unknown kind unchanged", () =>
       withStore((store) =>
         Effect.gen(function* () {
@@ -140,6 +256,7 @@ export const conversationStoreContract = (adapter: StoreAdapter) =>
           const created = yield* store.create(
             conversation,
             postTo(conversation, "t1", 1, "What needs me?"),
+            [],
           );
           assert.strictEqual(created.messages[0]?.sequence, 1);
           assert.strictEqual(created.turns[0]?.state._tag, "Queued");
@@ -160,7 +277,7 @@ export const conversationStoreContract = (adapter: StoreAdapter) =>
           Effect.gen(function* () {
             const conversation = conversationOf("c1", 1);
             const post = postTo(conversation, "t1", 1, "Retry run 1");
-            const created = yield* store.create(conversation, post);
+            const created = yield* store.create(conversation, post, []);
             const queued = yield* queuedOf(created.turns[0]);
             const running = startTurn(queued, at(2));
             yield* store.transition(queued, running);
@@ -204,7 +321,7 @@ export const conversationStoreContract = (adapter: StoreAdapter) =>
       withStore((store) =>
         Effect.gen(function* () {
           const conversation = conversationOf("c1", 1);
-          yield* store.create(conversation, postTo(conversation, "t1", 1, "first"));
+          yield* store.create(conversation, postTo(conversation, "t1", 1, "first"), []);
           const second = yield* store.post(postTo(conversation, "t2", 2, "second"));
           assert.strictEqual(second.message.sequence, 2);
           assert.strictEqual(second.turn.message, 2);
@@ -240,6 +357,7 @@ export const conversationStoreContract = (adapter: StoreAdapter) =>
             yield* store.create(
               conversation,
               postTo(conversation, `t-${conversation.id}`, 1, "hi"),
+              [],
             );
           const second = yield* store.post(postTo(plain, "t-plain-2", 2, "again"));
           const anchored = yield* store.list(Option.some(anchor.key), Option.none());
@@ -267,7 +385,11 @@ export const conversationStoreContract = (adapter: StoreAdapter) =>
             ...conversationOf("c1", 1),
             scope: InstanceScope.make(),
           });
-          const created = yield* store.create(conversation, postTo(conversation, "t1", 1, "first"));
+          const created = yield* store.create(
+            conversation,
+            postTo(conversation, "t1", 1, "first"),
+            [],
+          );
           const second = yield* store.post(postTo(conversation, "t2", 2, "second"));
           const queued = yield* queuedOf(created.turns[0]);
           const running = startTurn(queued, at(3));
@@ -338,7 +460,11 @@ export const conversationStoreContract = (adapter: StoreAdapter) =>
       withStore((store) =>
         Effect.gen(function* () {
           const conversation = conversationOf("c1", 1);
-          const created = yield* store.create(conversation, postTo(conversation, "t1", 1, "first"));
+          const created = yield* store.create(
+            conversation,
+            postTo(conversation, "t1", 1, "first"),
+            [],
+          );
           const second = yield* store.post(postTo(conversation, "t2", 2, "second"));
           const firstTurn = yield* queuedOf(created.turns[0]);
           const first = yield* store.append(firstTurn, [text("one"), text("two")]);
@@ -373,6 +499,7 @@ export const conversationStoreContract = (adapter: StoreAdapter) =>
           yield* store.create(
             conversation,
             MemberPost.make({ ...postTo(conversation, "event", 1, "Explain"), automatic: true }),
+            [],
           );
           const unread = yield* store.unreadCount(member.id, () => true);
           assert.strictEqual(unread, 1);
@@ -391,9 +518,9 @@ export const conversationStoreContract = (adapter: StoreAdapter) =>
             ...conversationOf("c3", 3),
             scope: InstanceScope.make(),
           });
-          yield* store.create(first, postTo(first, "t1", 1, "first"));
-          yield* store.create(second, postTo(second, "t2", 2, "second"));
-          yield* store.create(instance, postTo(instance, "t3", 3, "instance"));
+          yield* store.create(first, postTo(first, "t1", 1, "first"), []);
+          yield* store.create(second, postTo(second, "t2", 2, "second"), []);
+          yield* store.create(instance, postTo(instance, "t3", 3, "instance"), []);
           yield* store.post(postTo(first, "t4", 4, "again"));
           const all = yield* store.unreadCount(other.id, () => true);
           const projects = yield* store.unreadCount(other.id, (scope) => scope._tag === "Project");
@@ -414,6 +541,7 @@ export const conversationStoreContract = (adapter: StoreAdapter) =>
             const created = yield* store.create(
               conversation,
               postTo(conversation, "t1", 1, "first"),
+              [],
             );
             const expectUnread = (reader: TurnMember, expected: boolean) =>
               Effect.gen(function* () {
@@ -508,7 +636,11 @@ export const conversationStoreContract = (adapter: StoreAdapter) =>
       withStore((store, fixture) =>
         Effect.gen(function* () {
           const conversation = conversationOf("c1", 1);
-          const created = yield* store.create(conversation, postTo(conversation, "t1", 1, "first"));
+          const created = yield* store.create(
+            conversation,
+            postTo(conversation, "t1", 1, "first"),
+            [],
+          );
           const queued = yield* queuedOf(created.turns[0]);
           const running = startTurn(queued, at(2));
           yield* store.transition(queued, running);

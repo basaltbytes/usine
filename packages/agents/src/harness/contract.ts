@@ -61,12 +61,27 @@ export class SessionSpec extends Schema.Class<
   allowUsageCredits: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),
 }) {}
 
+/** An attachment available at `path` on the harness's host. */
+export const PromptAttachment = Schema.Struct({
+  type: Schema.Literals(["image", "file"]),
+  name: Schema.String,
+  mediaType: Schema.String,
+  path: Schema.NonEmptyString,
+  data: Schema.Uint8ArrayFromBase64,
+});
+export type PromptAttachment = typeof PromptAttachment.Type;
+
+export type PromptContent = { readonly type: "text"; readonly text: string } | PromptAttachment;
+
 /** Starts a new conversation with `text` as its first message. */
 export class StartPrompt extends Schema.TaggedClass<
   StartPrompt,
   Brand.Brand<"@usine/agents/harness/contract/StartPrompt">
 >("@usine/agents/StartPrompt")("StartPrompt", {
   text: Schema.NonEmptyString,
+  attachments: Schema.Array(PromptAttachment).pipe(
+    Schema.withConstructorDefault(Effect.succeed([])),
+  ),
 }) {}
 
 /** Reopens the saved conversation `reference` without sending a message. */
@@ -75,6 +90,10 @@ export class StartResume extends Schema.TaggedClass<
   Brand.Brand<"@usine/agents/harness/contract/StartResume">
 >("@usine/agents/StartResume")("StartResume", {
   reference: HarnessSession,
+  /** Files for the next turn sent on recovery. */
+  attachments: Schema.Array(PromptAttachment).pipe(
+    Schema.withConstructorDefault(Effect.succeed([])),
+  ),
 }) {}
 
 /** How `HarnessRuntime.open` starts a session. */

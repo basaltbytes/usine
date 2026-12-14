@@ -535,10 +535,6 @@
       "rules": { "max-lines": ["error", { "max": 3954 }] }
     },
     {
-      "files": ["packages/orchestrator/test/conversation/conversations.test.ts"],
-      "rules": { "max-lines": ["error", { "max": 1089 }] }
-    },
-    {
       "files": ["packages/orchestrator/test/local-worker/local-worker.test.ts"],
       "rules": { "max-lines": ["error", { "max": 1445 }] }
     },

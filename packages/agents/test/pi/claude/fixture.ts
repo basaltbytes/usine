@@ -9,7 +9,7 @@ const plainArgs = (command: { readonly args: ReadonlyArray<CommandLine.Word> }):
   command.args.map((arg) => (Redacted.isRedacted(arg) ? Redacted.value(arg) : arg));
 
 /** A single login lock for all Workers, since each test launches its children on one Worker. */
-const loginLock = Layer.effect(
+export const loginLock = Layer.effect(
   HostLoginLock,
   Effect.map(Semaphore.make(1), (mutex) =>
     HostLoginLock.of({ withLock: () => (effect) => mutex.withPermit(effect) }),

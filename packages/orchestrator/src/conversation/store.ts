@@ -2,6 +2,8 @@ import { type AccessScope, GitHubUserId } from "@usine/core/access";
 import type { AgentSessionEvent } from "@usine/core/agent/session";
 import {
   type AnchorKey,
+  type AttachmentId,
+  type StoredAttachment,
   Conversation,
   ConversationId,
   type EndedTurn,
@@ -18,7 +20,13 @@ import {
   TurnId,
 } from "@usine/core/conversation";
 import { type Brand, Context, type Effect, Option, Schema } from "effect";
-import { ConversationRecord, ReadMarker, ConversationSummary, Posted } from "./model.ts";
+import {
+  type InvalidAttachment,
+  ConversationRecord,
+  ReadMarker,
+  ConversationSummary,
+  Posted,
+} from "./model.ts";
 export { ConversationRecord, ConversationSummary, Posted, ReadMarker } from "./model.ts";
 
 /** The conversation store couldn't read or write. */
@@ -58,7 +66,16 @@ export class ConversationStore extends Context.Service<
     readonly create: (
       conversation: Conversation,
       post: MemberPost,
+      attachments: ReadonlyArray<StoredAttachment>,
     ) => Effect.Effect<ConversationRecord, ConversationStoreError>;
+    readonly upload: (
+      conversation: ConversationId,
+      file: StoredAttachment,
+    ) => Effect.Effect<void, ConversationStoreError | ConversationNotFound | InvalidAttachment>;
+    readonly attachment: (
+      conversation: ConversationId,
+      id: AttachmentId,
+    ) => Effect.Effect<Option.Option<StoredAttachment>, ConversationStoreError>;
     /**
      * Appends the outcomes message of `post` and queues the turn that reports them, unless that
      * turn exists. Returns the queued turn, or `None` when it existed.
@@ -69,7 +86,7 @@ export class ConversationStore extends Context.Service<
     /** Appends the member message of `post` to its conversation and queues its turn. */
     readonly post: (
       post: MemberPost,
-    ) => Effect.Effect<Posted, ConversationStoreError | ConversationNotFound>;
+    ) => Effect.Effect<Posted, ConversationStoreError | ConversationNotFound | InvalidAttachment>;
     readonly get: (
       id: ConversationId,
     ) => Effect.Effect<Option.Option<ConversationRecord>, ConversationStoreError>;

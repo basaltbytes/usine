@@ -1,0 +1,186 @@
+import { NodeCrypto, NodeServices } from "@effect/platform-node";
+import type { Start } from "@usine/agents/harness/contract";
+import {
+  runSupervisorTurn,
+  SupervisorPlacement,
+  type SupervisorPlacementService,
+  type SupervisorSeat,
+  SupervisorSource,
+} from "@usine/agents/supervisor";
+import { PermissionGrant, permits, ProjectScope } from "@usine/core/access";
+import { ChangeBus, changeBusLayer, type ScopedChange } from "@usine/core/changes";
+import { type Turn, turnGrants } from "@usine/core/conversation";
+import type { OperationCall } from "@usine/core/permission-request";
+import { ProjectId } from "@usine/core/project";
+import { CommitSha } from "@usine/core/repository";
+import { Effect, Layer, Option, Ref } from "effect";
+import { Toolkit } from "effect/ai";
+import { TurnAccess, TurnAccessError, type TurnRequests } from "../../src/conversation/access.ts";
+import { Conversations, conversationsLayer } from "../../src/conversation/conversations.ts";
+import { type Settings, conversationInstance } from "./events/fixture.ts";
+import { memoryConversationStoreLayer } from "../../src/conversation/memory.ts";
+import { ActingCalls } from "../../src/conversation/permissions/acting.ts";
+import { memoryPermissionStoreLayer } from "../../src/conversation/permissions/memory.ts";
+import { permissionsLayer } from "../../src/conversation/permissions/permissions.ts";
+import type { PermissionStore } from "../../src/conversation/permissions/store.ts";
+import type { ConversationStore } from "../../src/conversation/store.ts";
+import { SupervisorSourceTrees } from "../../src/supervisor-sandbox.ts";
+import { CurrentInstance } from "../../src/current-instance/current-instance.ts";
+import { fixedInstance } from "../support/current-instance.ts";
+import { available, brain, type Script, scriptedHarness } from "./harness.ts";
+
+export const project = ProjectScope.make({ project: ProjectId.make("factory") });
+export const operator = [
+  PermissionGrant.make({ permission: "read", scope: project }),
+  PermissionGrant.make({ permission: "operate", scope: project }),
+];
+/** The commit that every turn reads of each repository. */
+export const head = CommitSha.make("0123456789abcdef0123456789abcdef01234567");
+
+type ObservedTurn = { message: string; seat: SupervisorSeat; outcomes: TurnRequests["outcomes"] };
+
+/** Runs the scripted tool calls before the harness replies, unless the poster lost access. */
+const access = (
+  grants: Ref.Ref<ReadonlyArray<PermissionGrant>>,
+  refused: Ref.Ref<Option.Option<string>>,
+  calls: Ref.Ref<ReadonlyArray<OperationCall>>,
+  observed: Array<ObservedTurn>,
+) =>
+  Layer.succeed(TurnAccess)({
+    open: (_member, _credential, scope, requests) =>
+      Effect.gen(function* () {
+        const refusal = yield* Ref.get(refused);
+        if (Option.isSome(refusal)) return yield* TurnAccessError.make({ message: refusal.value });
+        const current = yield* Ref.get(grants);
+        return {
+          posterGrants: current,
+          grants: turnGrants(scope, current),
+          needsYou: ['{"_tag":"ApprovalNeed","runId":"run-1"}'],
+          needsTotal: 3,
+          run: (turn, observe) =>
+            Effect.gen(function* () {
+              const { message, seat } = turn;
+              observed.push({ message, seat, outcomes: requests.outcomes });
+              const pending = yield* Ref.getAndSet(calls, []);
+              yield* Effect.forEach(pending, (call, index) =>
+                requests.call(call, Option.some(`call-${index}`)).pipe(Effect.orDie),
+              );
+              return yield* runSupervisorTurn(turn, Toolkit.empty, observe);
+            }),
+        };
+      }),
+  });
+
+export interface Setup {
+  readonly scripts: Array<Script>;
+  readonly settings?: Settings;
+  readonly sandbox?: SupervisorPlacementService;
+  /** Records the change notices instead of a change bus, when given. */
+  readonly published?: Array<ScopedChange>;
+  /** The directory that holds each repository's exported source; `/sources` by default. */
+  readonly sources?: string;
+}
+
+/** Runs each allowed call as a success, records it, and gives each member `grants`. */
+const acting = (grants: Ref.Ref<ReadonlyArray<PermissionGrant>>, ran: Array<OperationCall>) =>
+  Layer.succeed(ActingCalls)({
+    access: () =>
+      Effect.map(Ref.get(grants), (current) => ({
+        permits: ({ permission, scope }) => permits(current, permission, scope),
+      })),
+    run: (_actor, call) =>
+      Effect.sync(() => {
+        ran.push(call);
+        return { _tag: "Succeeded" as const, result: '{"ok":true}' };
+      }),
+  });
+
+/**
+ * The conversations of one orchestrator process on `store`, with a scripted harness. Building it
+ * again on the same store is a restart.
+ */
+export const conversations = (
+  store: Layer.Layer<ConversationStore | PermissionStore>,
+  setup: Setup,
+) =>
+  Effect.gen(function* () {
+    const starts: Array<Start> = [];
+    const observed: Array<ObservedTurn> = [];
+    const ran: Array<OperationCall> = [];
+    const grants = yield* Ref.make<ReadonlyArray<PermissionGrant>>(operator);
+    const refused = yield* Ref.make(Option.none<string>());
+    const calls = yield* Ref.make<ReadonlyArray<OperationCall>>([]);
+    const loaded = yield* conversationInstance(setup.settings ?? { supervisor: brain });
+    const current = yield* Ref.make(loaded);
+    const layer = conversationsLayer.pipe(
+      Layer.provideMerge(permissionsLayer),
+      Layer.provide(
+        Layer.mergeAll(
+          store,
+          access(grants, refused, calls, observed),
+          acting(grants, ran),
+          scriptedHarness(setup.scripts, starts),
+          Layer.succeed(CurrentInstance)({ ...fixedInstance(loaded), get: Ref.get(current) }),
+          Layer.succeed(SupervisorSourceTrees)({
+            prepare: (repositories) =>
+              Effect.succeed(
+                repositories.map((repository) =>
+                  SupervisorSource.make({
+                    repository,
+                    revision: head,
+                    directory: `${setup.sources ?? "/sources"}/${repository}`,
+                  }),
+                ),
+              ),
+          }),
+          setup.published === undefined
+            ? changeBusLayer
+            : Layer.succeed(ChangeBus, {
+                publish: (changes) =>
+                  Effect.sync(() => {
+                    setup.published?.push(...changes);
+                  }),
+                open: Effect.die("The test reads no change notices"),
+              }),
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+      Layer.provide(Layer.succeed(SupervisorPlacement, setup.sandbox ?? available)),
+    );
+    return { layer, starts, grants, refused, calls, observed, ran, current };
+  });
+
+/** One in-memory store; layers built on it again share its records, as a restart does. */
+export const memoryStore = Effect.map(
+  Layer.build(Layer.merge(memoryConversationStoreLayer, memoryPermissionStoreLayer)),
+  (context) => Layer.succeedContext(context),
+);
+
+/** Waits until the stored conversation satisfies `done`. */
+export const until = (
+  conversation: Parameters<Conversations["Service"]["read"]>[0],
+  done: (turns: ReadonlyArray<Turn>) => boolean,
+) =>
+  Effect.gen(function* () {
+    const service = yield* Conversations;
+    while (true) {
+      const record = yield* service.read(conversation);
+      if (done(record.turns)) return record;
+      yield* Effect.sleep("5 millis");
+    }
+  }).pipe(Effect.timeout("5 seconds"), Effect.orDie);
+
+/** Waits until the conversation has stored `count` events. */
+export const eventsStored = (
+  conversation: Parameters<Conversations["Service"]["read"]>[0],
+  count: number,
+) =>
+  Effect.gen(function* () {
+    const service = yield* Conversations;
+    while (true) {
+      const events = yield* service.events(conversation, 0, 100);
+      if (events.length >= count) return;
+      yield* Effect.sleep("5 millis");
+    }
+  }).pipe(Effect.timeout("5 seconds"), Effect.orDie);

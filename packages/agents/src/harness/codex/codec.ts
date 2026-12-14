@@ -25,7 +25,17 @@ import {
   SessionOperationError,
 } from "../../runtime.ts";
 import { type CodexClient, operationError } from "./app-server.ts";
+import type { Start } from "../contract.ts";
+import { promptContent, type UserTurnText } from "../user-turn.ts";
 import { Receipt } from "../receipts.ts";
+
+export const codexInput = (message: UserTurnText, files: Start["attachments"]) => {
+  const [text, ...images] = promptContent(message, files, (file) => file.type === "image");
+  return [
+    { ...text, text_elements: [] },
+    ...images.map(({ path }) => ({ type: "localImage" as const, path })),
+  ];
+};
 
 /** Returns the text of a recorded user message as the executor sent it. */
 const userMessageText = (item: typeof UserMessageItem.Type): string =>

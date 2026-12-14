@@ -68,6 +68,7 @@ export const waitingRequest = (
         reply: defaultFormat,
         at,
       }),
+      [],
     );
     const request = requested({
       id: PermissionRequestId.make("r-1"),

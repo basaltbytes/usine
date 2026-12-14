@@ -22,6 +22,16 @@ Ask the supervisor about runs, tasks, and repository source code for a project o
 
 To stop an active turn, clear the input box and select the square **Stop** button. To cancel a queued turn, select **Cancel turn** on its row and confirm.
 
+## Attach images and files
+
+Paste a screenshot into the message box, drop files onto it, or select **Attach files**. You can attach up to eight files totaling 2 MiB per message, including the first message in a conversation. Select a filename to remove it before sending.
+
+Each conversation accepts up to 64 attachments totaling 12 MiB. If a message fails to send, unused uploads count toward the limit for about 15 minutes. Start a new conversation if you need to send more files.
+
+Everyone who can read the conversation can download its files. Review screenshots and logs for secrets before sending them. The thread shows thumbnails for PNG, JPEG, GIF, and WebP images. Select the download button below an image or next to a filename to save the file.
+
+The supervisor receives images and PDFs directly when the harness supports them and the file signature matches the declared type. For other files, the prompt includes a path in the turn's workspace. Attach a file again if a later turn needs to open it.
+
 ## Check token usage and cost
 
 The conversation header shows the total tokens and estimated cost in US dollars. **Last turn** shows how much the most recent turn with a usage report added. The figures stay visible while the next turn runs.
@@ -54,6 +64,7 @@ Use the returned `conversation.id` in `GET /api/conversations/:conversation` to 
 If you restrict **Operations** on the device token, the same limits apply to the supervisor's reads on each turn. Allow the operations the script and the supervisor need.
 
 - To start a thread, allow `conversation.startConversation`. To send follow-ups, allow `conversation.postMessage`.
+- To upload files for follow-ups, allow `conversation.uploadAttachment`. To download files, allow `conversation.conversationAttachment`.
 - To read the answer, allow `conversation.conversation`. If the script reads turn events instead, allow `conversation.conversationEvents`.
 - For the question above, allow `operator.desk` so the supervisor can see which runs need attention. Add `operator.detail` if it needs to inspect individual runs.
 

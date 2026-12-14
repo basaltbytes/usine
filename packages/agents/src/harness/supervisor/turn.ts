@@ -1,3 +1,4 @@
+import { isAttachmentImage, StoredAttachment } from "@usine/core/conversation";
 import { BrainSpec } from "@usine/core/agent/brain";
 import {
   AgentSessionId,
@@ -19,10 +20,12 @@ import { type ContinuationPolicy, continuationPolicy } from "../continuation.ts"
 import { SessionSpec, StartPrompt, StartResume } from "../contract.ts";
 import { Harnesses } from "../registry.ts";
 import { admitSupervisor, supervisor, supervisorAgent } from "./role.ts";
-import { SupervisorSeat } from "./placement.ts";
+import { attachmentPath, SupervisorSeat } from "./placement.ts";
 import { taskTurn } from "../user-turn.ts";
 
 export {
+  attachmentDirectory,
+  attachmentPath,
   refusingPlacement,
   SeatRequest,
   SupervisorPlacement,
@@ -51,6 +54,9 @@ export class SupervisorTurn extends Schema.Class<
    */
   usage: Schema.Option(SessionTokensUpdated),
   message: Schema.NonEmptyString,
+  attachments: Schema.Array(StoredAttachment).pipe(
+    Schema.withConstructorDefault(Effect.succeed([])),
+  ),
 }) {}
 
 /** A supervisor turn that returned no answer, with the usage that the session had spent. */
@@ -199,13 +205,21 @@ export const runSupervisorTurn = Effect.fn("Supervisor.turn")(function* <
   const base = yield* continuationPolicy(spec, turn.message, restart).pipe(
     Effect.provideService(ChildSessionJournal, ChildSessionJournal.noop),
   );
+  const attachments = turn.attachments.map(({ reference, data }) => ({
+    type: isAttachmentImage(reference.mediaType) ? ("image" as const) : ("file" as const),
+    name: reference.name,
+    mediaType: reference.mediaType,
+    data,
+    path: attachmentPath(seat.cwd, reference),
+  }));
   const message = yield* Effect.gen(function* () {
     const native = yield* Option.match(turn.saved, {
-      onNone: () => runtime.open(spec, StartPrompt.make({ text: turn.message }), base, tools),
+      onNone: () =>
+        runtime.open(spec, StartPrompt.make({ text: turn.message, attachments }), base, tools),
       onSome: (reference) =>
         runtime.open(
           spec,
-          StartResume.make({ reference }),
+          StartResume.make({ reference, attachments }),
           nextTurnPolicy(spec, base, turn.message),
           tools,
         ),

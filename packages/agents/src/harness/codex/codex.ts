@@ -81,6 +81,7 @@ import {
   ModelKindItem,
   rateLimitsSnapshot,
   UserMessageKindItem,
+  codexInput,
   codexReceipts,
 } from "./codec.ts";
 import {
@@ -333,13 +334,15 @@ const makeCodexSessions = Effect.gen(function* () {
     const runsTools = Effect.map(channel.toolsInFlight, Arr.isReadonlyArrayNonEmpty);
     // A turn that ends while the send is in flight has moved the input to `pending`.
     const forgetInput = (input: TurnInput) => dropInputs((candidate) => candidate === input);
+    const inputItems = (input: TurnInput) =>
+      codexInput(input.message, input.kind === "own" ? start.attachments : []);
     const startTurn = Effect.fn("CodexRuntime.startTurn")(function* (input: TurnInput) {
       yield* Effect.annotateCurrentSpan({ sessionId: session.id });
       const encodedTurnStartParams = yield* Schema.encodeEffect(
         Schema.toCodecJson(TurnStartParams),
       )({
         ...turnParams,
-        input: [{ type: "text", text: input.message, text_elements: [] }],
+        input: inputItems(input),
       }).pipe(Effect.orDie);
       const { connection } = yield* Ref.updateAndGet(state, (current) => ({
         ...current,
@@ -490,7 +493,7 @@ const makeCodexSessions = Effect.gen(function* () {
       )({
         threadId: thread.id,
         expectedTurnId: current.turnId,
-        input: [{ type: "text", text: input.message, text_elements: [] }],
+        input: inputItems(input),
       }).pipe(Effect.orDie);
       yield* Ref.update(state, (latest) => ({
         ...latest,

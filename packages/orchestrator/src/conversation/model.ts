@@ -10,6 +10,13 @@ import {
 } from "@usine/core/conversation";
 import { type Brand, DateTime, Option, Schema } from "effect";
 
+export class InvalidAttachment extends Schema.TaggedError<
+  InvalidAttachment,
+  Brand.Brand<"@usine/orchestrator/conversation/model/InvalidAttachment">
+>("@usine/orchestrator/InvalidAttachment")("InvalidAttachment", {
+  message: Schema.NonEmptyString,
+}) {}
+
 /** A conversation with its messages and turns, both in message order. */
 export class ConversationRecord extends Schema.Class<
   ConversationRecord,

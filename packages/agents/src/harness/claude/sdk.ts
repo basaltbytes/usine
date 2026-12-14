@@ -2,7 +2,10 @@
 // @effect-diagnostics newPromise:off
 // SDK hooks, transactions, and async iterators require Promise callbacks.
 // @effect-diagnostics asyncFunction:off
-import type { UserTurnText } from "../user-turn.ts";
+import { isAttachmentImage } from "@usine/core/conversation";
+import { Base64 } from "effect/encoding";
+import type { PromptAttachment } from "../contract.ts";
+import { promptContent, type UserTurnText } from "../user-turn.ts";
 import {
   query as openClaudeQuery,
   type Options,
@@ -27,8 +30,7 @@ export interface ClaudeUserMessage {
   readonly message: {
     /** The conversation role required by the SDK for input. */
     readonly role: "user";
-    /** The task or guidance text, passed unchanged to Claude Code. */
-    readonly content: UserTurnText;
+    readonly content: ReturnType<typeof claudeContent>;
   };
   /** Always `null`: this input is not a response to a tool call. */
   readonly parent_tool_use_id: null;
@@ -231,7 +233,31 @@ export class AsyncInput implements AsyncIterable<ClaudeUserMessage> {
   }
 }
 
-export const userMessage = (content: UserTurnText, uuid?: string): ClaudeUserMessage => {
+const claudeContent = (message: UserTurnText, files: ReadonlyArray<PromptAttachment>) => {
+  const [text, ...parts] = promptContent(
+    message,
+    files,
+    (file) => isAttachmentImage(file.mediaType) || file.mediaType === "application/pdf",
+  );
+  if (parts.length === 0) return text.text;
+  const blocks = parts.map((file) => {
+    const data = Base64.encode(file.data);
+    return isAttachmentImage(file.mediaType)
+      ? ({ type: "image", source: { type: "base64", media_type: file.mediaType, data } } as const)
+      : ({
+          type: "document",
+          source: { type: "base64", media_type: "application/pdf", data },
+        } as const);
+  });
+  return [text, ...blocks] satisfies SDKUserMessage["message"]["content"];
+};
+
+export const userMessage = (
+  message: UserTurnText,
+  uuid: string | undefined,
+  files: ReadonlyArray<PromptAttachment>,
+): ClaudeUserMessage => {
+  const content = claudeContent(message, files);
   const input: ClaudeUserMessage = {
     type: "user",
     message: { role: "user", content },

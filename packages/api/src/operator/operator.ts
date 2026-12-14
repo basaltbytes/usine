@@ -79,33 +79,13 @@ import { ItemView } from "../task/item.ts";
 import { ConfigurationSummaryView } from "../configuration/summary.ts";
 import { DeskPage } from "../desk.ts";
 import { RunStatisticsView, StatisticsView, StatisticsWindow } from "../statistics.ts";
-import { AnchorKey, ConversationId, EventSequence, TurnId } from "@usine/core/conversation";
-import { PermissionRequestId, StandingGrantId } from "@usine/core/permission-request";
-import {
-  AnswerPayload,
-  ConversationEventsView,
-  ConversationStatusView,
-  ConversationsView,
-  ConversationView,
-  MarkReadPayload,
-  MessagePayload,
-  PermissionRequestView,
-  PostedView,
-  ReadMarkerView,
-  StandingGrantsView,
-  StandingGrantView,
-  StartConversationPayload,
-  SupervisorActionsView,
-  TurnView,
-} from "../conversation.ts";
-
+import { conversationGroup } from "./conversation.ts";
 import {
   accessCheckErrors,
   actionErrors,
   boardMoveErrors,
   configurationChoiceErrors,
   configurationErrors,
-  conversationErrors,
   gitHubChangesErrors,
   gitHubIdentityErrors,
   loopErrors,
@@ -150,167 +130,6 @@ const operatorApi = HttpApi.make("OperatorApi")
     OpenApi.Description,
     "Read instance state, manage configuration, and operate runs. Requests use instance bearer tokens or browser sessions. API paths remain under /api.",
   );
-
-const conversationGroup = HttpApiGroup.make("conversation")
-  .annotate(OpenApi.Title, "Conversations")
-  .annotate(
-    OpenApi.Description,
-    "Members' conversations with the supervisor, and the permission requests and standing grants of its turns. A conversation is readable by every member who can read its scope; a conversation that the caller can't read is not found. Posting needs operate on the scope. Each change emits a `conversation` change notice, and each change to a standing grant or an allowed call a `permission` notice. A supervisor turn can't call any of these operations.",
-  )
-  .add(
-    HttpApiEndpoint.get("conversationStatus", "/api/conversations/status", {
-      error: conversationErrors,
-      success: ConversationStatusView,
-    })
-      .annotate(StaleOn, staleOn({ kind: "configuration" }))
-      .annotate(OpenApi.Summary, "Read the supervisor's status")
-      .annotate(
-        OpenApi.Description,
-        "Returns `ready`, or `setup-required` with the reason, such as a harness that isn't signed in or a host without a container runtime. `placement` says where the supervisor runs: `host`, on the orchestrator host as local attempts run, or `container`, in the read-only supervisor sandbox. `tools` says which of the harness's own tools its turns keep: `all` on `host`, `read` in the `container`. `refusal` says why the caller can't post there, such as a member who isn't an instance admin on `host`, or is null.",
-      ),
-    HttpApiEndpoint.get("unreadConversations", "/api/conversations/unread", {
-      error: conversationErrors,
-      success: Schema.Struct({ count: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)) }),
-    })
-      .annotate(StaleOn, staleOn({ kind: "conversation" }))
-      .annotate(OpenApi.Summary, "Count unread conversations")
-      .annotate(
-        OpenApi.Description,
-        "Returns the number of readable conversations with unread activity for the calling member. A credential without a member gets zero.",
-      ),
-    HttpApiEndpoint.get("conversations", "/api/conversations", {
-      error: conversationErrors,
-      query: Schema.Struct({
-        anchor: Schema.optionalKey(queryValue.pipe(Schema.decodeTo(AnchorKey))),
-      }),
-      success: ConversationsView,
-    })
-      .annotate(StaleOn, staleOn({ kind: "conversation" }))
-      .annotate(OpenApi.Summary, "List conversations")
-      .annotate(
-        OpenApi.Description,
-        "Lists the conversations that the caller can read, latest activity first. Each has its latest turn, a preview of its latest message, and, for a member, whether it has activity they haven't read. `anchor` selects those with that anchor key: the lowercase hex SHA-256 of the JSON array `[kind, reference]`.",
-      ),
-    HttpApiEndpoint.post("startConversation", "/api/conversations", {
-      error: conversationErrors,
-      payload: StartConversationPayload,
-      success: ConversationView,
-    })
-      .annotate(OpenApi.Summary, "Start a conversation")
-      .annotate(
-        OpenApi.Description,
-        "Stores the conversation with its first message and queues the turn that answers it. Needs operate on the scope and a ready supervisor.",
-      ),
-    HttpApiEndpoint.get("conversation", "/api/conversations/:conversation", {
-      error: conversationErrors,
-      params: { conversation: ConversationId },
-      success: ConversationView,
-    })
-      .annotate(StaleOn, staleOn({ kind: "conversation", param: "conversation" }))
-      .annotate(OpenApi.Summary, "Read a conversation")
-      .annotate(
-        OpenApi.Description,
-        "Returns the conversation with its messages, its turns, and its turns' permission requests, each with whether the caller can answer it.",
-      ),
-    HttpApiEndpoint.get("conversationEvents", "/api/conversations/:conversation/events", {
-      error: conversationErrors,
-      params: { conversation: ConversationId },
-      query: Schema.Struct({
-        after: Schema.optionalKey(
-          queryValue.pipe(
-            Schema.decodeTo(Schema.FiniteFromString),
-            Schema.decodeTo(Schema.Union([EventSequence, Schema.Literal(0)])),
-          ),
-        ),
-      }),
-      success: ConversationEventsView,
-    })
-      .annotate(StaleOn, staleOn({ kind: "conversation", param: "conversation" }))
-      .annotate(OpenApi.Summary, "Read turn events")
-      .annotate(
-        OpenApi.Description,
-        "Returns up to 200 session events of the conversation's turns after the sequence `after`, in order. Pass the returned `next` to read on.",
-      ),
-    HttpApiEndpoint.post("postMessage", "/api/conversations/:conversation/messages", {
-      error: conversationErrors,
-      params: { conversation: ConversationId },
-      payload: MessagePayload,
-      success: PostedView,
-    })
-      .annotate(OpenApi.Summary, "Post a message")
-      .annotate(
-        OpenApi.Description,
-        "Appends a member message and queues the turn that answers it, behind the conversation's earlier turns. The turn runs with the caller's access.",
-      ),
-    HttpApiEndpoint.post("markRead", "/api/conversations/:conversation/read", {
-      error: conversationErrors,
-      params: { conversation: ConversationId },
-      payload: MarkReadPayload,
-      success: ReadMarkerView,
-    })
-      .annotate(OpenApi.Summary, "Mark a conversation read")
-      .annotate(
-        OpenApi.Description,
-        "Marks the conversation read by the calling member through the message `through`, or through its last message if `through` is later. A marker never moves back. Needs a member credential and read on the scope. It notifies no one.",
-      ),
-    HttpApiEndpoint.post("cancelTurn", "/api/conversations/:conversation/turns/:turn/cancel", {
-      error: conversationErrors,
-      params: { conversation: ConversationId, turn: TurnId },
-      success: TurnView,
-    })
-      .annotate(OpenApi.Summary, "Cancel a turn")
-      .annotate(
-        OpenApi.Description,
-        "Cancels a queued turn, or stops a running one and keeps the events it produced. Returns the turn once its end is stored.",
-      ),
-    HttpApiEndpoint.post(
-      "answerRequest",
-      "/api/conversations/:conversation/requests/:request/answer",
-      {
-        error: conversationErrors,
-        params: { conversation: ConversationId, request: PermissionRequestId },
-        payload: AnswerPayload,
-        success: PermissionRequestView,
-      },
-    )
-      .annotate(OpenApi.Summary, "Answer a permission request")
-      .annotate(
-        OpenApi.Description,
-        "Answers a waiting permission request of a supervisor turn with `once`, `always`, or `deny`. `once` runs the call as the caller, `always` also stores a standing grant for the operation in the call's project, and `deny` runs nothing. `always` is refused with 400 `conversation.not_grantable` for an operation outside a project. Returns 403 `access.denied` when the caller's access doesn't permit the operation in its scope, and 409 `conversation.request_answered` for a request that has an answer; neither changes anything. Returns the request with the outcome of the call. When every request of the turn has an answer, usine queues the turn that reports the outcomes to the supervisor.",
-      ),
-    HttpApiEndpoint.get("supervisorGrants", "/api/supervisor/grants", {
-      error: conversationErrors,
-      success: StandingGrantsView,
-    })
-      .annotate(StaleOn, staleOn({ kind: "permission" }))
-      .annotate(OpenApi.Summary, "List standing grants")
-      .annotate(
-        OpenApi.Description,
-        "Lists the standing grants that aren't revoked, in projects that the caller can read, oldest first. Each says whether it applies now, and whether the caller can revoke it.",
-      ),
-    HttpApiEndpoint.delete("revokeSupervisorGrant", "/api/supervisor/grants/:grant", {
-      error: conversationErrors,
-      params: { grant: StandingGrantId },
-      success: StandingGrantView,
-    })
-      .annotate(OpenApi.Summary, "Revoke a standing grant")
-      .annotate(
-        OpenApi.Description,
-        "Revokes a standing grant, so later calls of its operation in its project wait for a member again. Needs the access that the grant's operation needs in its project. Revoking a revoked grant changes nothing.",
-      ),
-    HttpApiEndpoint.get("supervisorActions", "/api/supervisor/actions", {
-      error: conversationErrors,
-      success: SupervisorActionsView,
-    })
-      .annotate(StaleOn, staleOn({ kind: "permission" }))
-      .annotate(OpenApi.Summary, "List the calls that supervisor turns ran")
-      .annotate(
-        OpenApi.Description,
-        "Lists up to 100 calls that members allowed or standing grants covered, in conversations that the caller can read, latest answer first, each with the member who allowed it, the grant if any, and its outcome.",
-      ),
-  )
-  .annotate(HttpApi.PayloadParseOptions, { onExcessProperty: "error" })
-  .middleware(OperatorHttpPolicy);
 
 const walkthroughGroup = HttpApiGroup.make("walkthrough")
   .annotate(OpenApi.Title, "Walkthroughs")

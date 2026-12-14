@@ -89,7 +89,7 @@ import {
   trackInput,
 } from "./state.ts";
 import { type OpenCodeTools, serveOpenCodeTools } from "./tools.ts";
-import type { UserTurnText } from "../user-turn.ts";
+import { promptContent, type UserTurnText } from "../user-turn.ts";
 
 export { openCodeServerLive } from "./server.ts";
 
@@ -290,7 +290,11 @@ const makeOpenCodeSessions = Effect.gen(function* () {
         yield* (yield* current)
           .read(PostedInput, "steer", "POST", `${sessionPath}/prompt`, {
             ...Option.match(openCodeId, { onNone: () => ({}), onSome: (value) => ({ id: value }) }),
-            text: message,
+            text: promptContent(
+              message,
+              Option.isNone(messageId) ? start.attachments : [],
+              () => false,
+            )[0].text,
             delivery: "steer",
           })
           .pipe(

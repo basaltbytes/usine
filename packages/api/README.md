@@ -1,5 +1,7 @@
 # @usine/api
 
+`conversation.uploadAttachment` stores a file for an existing conversation and returns its reference. Send the reference in `body.attachments` alongside `body.text` with `conversation.postMessage`. For the first message, include `uploads` with `conversation.startConversation`. Each upload carries `name`, `mediaType`, and base64 `data`. Readers can fetch a file with `conversation.conversationAttachment`.
+
 `PermissionRequestNeed` identifies a supervisor request the reader can answer. Open `conversation` to review the arguments and answer `request`. The entry stays visible until a member answers.
 
 `BackgroundWaitNeed` identifies the run, item, attempt, and session, with the time the session answered and its latest background work. With `can.intervene.allowed`, send `ReturnAnswer` to the run’s `intervene` endpoint using the need’s `attemptId` and `target`. Cycle budget needs and desk entries report refunded runs separately in each loop’s counts.

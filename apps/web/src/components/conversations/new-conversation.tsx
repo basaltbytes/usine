@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { AccessScope } from "@usine/core/access";
-import { type ConversationId, defaultFormat, MessageBody } from "@usine/core/conversation";
+import type { ConversationId } from "@usine/core/conversation";
 import type { ProjectId } from "@usine/core/project";
 import { isApiError } from "@usine/api/errors";
 import { type RefObject, useId, useState } from "react";
@@ -13,6 +13,7 @@ import { PanelFooter } from "~/components/conversations/footer";
 import { PaneHeader } from "~/components/conversations/pane-header";
 import { PromptInput } from "~/components/conversations/prompt-input";
 import { INSTANCE_CHOICE, useMember, useScopeChoices } from "~/hooks/use-conversation-access";
+import { type Draft, draftText, firstMessage } from "~/lib/conversations/attachments";
 import { conversationApi, rejectionMessage } from "~/lib/api";
 import { conversationStatusQuery, conversationsQuery } from "~/lib/conversations/queries";
 import {
@@ -49,19 +50,17 @@ export const NewConversation = ({ project, opened, back, composerRef }: NewConve
     choices[0]?.value;
   const scope = choices.find((choice) => choice.value === value)?.scope;
   const start = useMutation({
-    mutationFn: ({ text, scope }: { readonly text: string; readonly scope: AccessScope }) =>
-      conversationApi((client) =>
+    mutationFn: async ({ text, files, scope }: Draft & { readonly scope: AccessScope }) => {
+      const initial = await firstMessage({ text, files });
+      return conversationApi((client) =>
         client.startConversation({
           payload: {
             scope,
-            message: {
-              body: MessageBody.make(text),
-              format: defaultFormat,
-              reply: { format: defaultFormat },
-            },
+            ...initial,
           },
         }),
-      ),
+      );
+    },
     onMutate: () => setDraft(""),
     onError: (_error, { text }) => setDraft((current) => (current === "" ? text : current)),
     onSuccess: async (record) => {
@@ -107,7 +106,7 @@ export const NewConversation = ({ project, opened, back, composerRef }: NewConve
                 <Bubble variant="muted" align="end" className="max-w-[85%]">
                   <BubbleContent variant="message" pending>
                     <p className="text-md whitespace-pre-wrap wrap-anywhere">
-                      {start.variables.text}
+                      {draftText(start.variables)}
                     </p>
                   </BubbleContent>
                 </Bubble>
@@ -130,7 +129,7 @@ export const NewConversation = ({ project, opened, back, composerRef }: NewConve
               value={draft}
               change={setDraft}
               sending={start.isPending}
-              send={() => start.mutate({ text: draft, scope })}
+              send={(draft, clear) => start.mutate({ ...draft, scope }, { onSuccess: clear })}
             />
           )}
         </div>

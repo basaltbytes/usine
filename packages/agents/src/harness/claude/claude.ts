@@ -539,7 +539,7 @@ const makeClaudeSessions = Effect.gen(function* () {
     const prompts = startsIdle
       ? []
       : yield* Effect.forEach(Option.toArray(startPrompt(start)), (text) =>
-          Effect.map(clientId, (uuid) => userMessage(text, uuid)),
+          Effect.map(clientId, (uuid) => userMessage(text, uuid, start.attachments)),
         );
     const launched = yield* launchWithRetries(
       spec,
@@ -595,8 +595,9 @@ const makeClaudeSessions = Effect.gen(function* () {
       yield* Effect.annotateCurrentSpan({ sessionId: session.id });
       const uuid = id ?? (yield* clientId);
       const { current, betweenTurns } = yield* Ref.get(state);
+      const files = id === undefined ? start.attachments : [];
       yield* Effect.try({
-        try: () => current.input.offer(userMessage(message, uuid)),
+        try: () => current.input.offer(userMessage(message, uuid, files)),
         catch: (cause) => operationError("steer", spec, "Can't send a message to Claude", cause),
       });
       return betweenTurns ? ("next-turn" as const) : ("queued" as const);

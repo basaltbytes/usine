@@ -2,6 +2,10 @@ import { SupervisorPlacementKind, SupervisorTools } from "@usine/core/agent";
 import { AccessScope } from "@usine/core/access";
 import {
   AnchorKind,
+  AttachmentUpload,
+  isAttachedMessage,
+  MAX_ATTACHMENTS,
+  MAX_ATTACHMENT_BYTES,
   AnchorReference,
   Conversation,
   ConversationId,
@@ -53,9 +57,17 @@ export const ConversationStatusView = Schema.Struct({
   refusal: Schema.NullOr(Schema.String),
 }).annotate({ title: "Supervisor status" });
 
+const hasAttachments = Schema.is(
+  Schema.Struct({ text: Schema.String, attachments: Schema.Array(Schema.Json) }),
+);
+
 /** A member message. `format` and `reply.format` default to `markdown`. */
 export const MessagePayload = Schema.Struct({
-  body: MessageBody,
+  body: MessageBody.check(
+    Schema.makeFilter((body) => !hasAttachments(body) || isAttachedMessage(body), {
+      message: "Invalid attachment references or attachments exceed the message limit.",
+    }),
+  ),
   format: MessageFormat.pipe(Schema.withDecodingDefaultKey(Effect.succeed(defaultFormat))),
   /** The format that the member asks the answer to use; the caller validates the answer. */
   reply: Schema.Struct({ format: MessageFormat }).pipe(
@@ -70,6 +82,16 @@ export const StartConversationPayload = Schema.Struct({
   /** Defaults to the first line of the message. */
   title: Schema.optionalKey(ConversationTitle),
   message: MessagePayload,
+  /** First-message uploads are stored in the same transaction as the conversation. */
+  uploads: Schema.Array(AttachmentUpload)
+    .check(
+      Schema.isMaxLength(MAX_ATTACHMENTS),
+      Schema.makeFilter(
+        (files) =>
+          files.reduce((total, file) => total + file.data.byteLength, 0) <= MAX_ATTACHMENT_BYTES,
+      ),
+    )
+    .pipe(Schema.optionalKey),
 }).annotate({ title: "New conversation" });
 
 /** A turn as the API shows it: who posted the message, but nothing about their credential. */

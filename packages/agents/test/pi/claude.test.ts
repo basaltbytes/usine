@@ -7,7 +7,9 @@ import { jsonKey } from "@usine/core/json-key";
 // SDK hooks, transactions, and async iterators require Promise callbacks.
 // @effect-diagnostics asyncFunction:off
 import { assert, describe, it } from "@effect/vitest";
-import { claudeChild, claudeChildWith, workerCommands } from "./claude/fixture.ts";
+import { NodeCrypto, NodeServices } from "@effect/platform-node";
+import { attachmentStarts, sendAttachments } from "../contract/attachments.ts";
+import { claudeChild, claudeChildWith, loginLock, workerCommands } from "./claude/fixture.ts";
 import { BrainSpec, Effort, Harness, ModelId } from "@usine/core/agent/brain";
 import {
   type AgentSessionEvent,
@@ -71,6 +73,7 @@ import {
   WorkingDirectory,
 } from "../../src/runtime.ts";
 import {
+  claudeRuntime,
   ClaudeSdk,
   type ClaudeQuery,
   type ClaudeQueryOptions,
@@ -380,7 +383,7 @@ describe("Claude child backend", () => {
     it.effect(`restores a ${supervision} Claude child without starting a turn`, () =>
       Effect.gen(function* () {
         const output = yield* Queue.make<Schema.Json, Cause.Done>();
-        const received = yield* Queue.make<string>();
+        const received = yield* Queue.make<ClaudeUserMessage["message"]["content"]>();
         const context = yield* Effect.context<never>();
         const saved = HarnessSession.make({
           id: HarnessSessionId.make("paused-claude"),
@@ -811,28 +814,34 @@ describe("Claude child backend", () => {
     }),
   );
 
+  /** A Claude SDK whose output the test writes, and the user messages that the harness sent. */
+  const typedTurnSdk = Effect.gen(function* () {
+    const inputs = yield* Queue.make<ClaudeUserMessage>();
+    const output = yield* Queue.make<Schema.Json, Cause.Done>();
+    const sdk = Layer.succeed(ClaudeSdk)({
+      open: (input) => {
+        void (async () => {
+          for await (const message of input) {
+            Queue.offerUnsafe(inputs, message);
+            Queue.offerUnsafe(output, rateLimitEvent);
+          }
+        })();
+        return {
+          ...scripted([]),
+          close: () => Queue.endUnsafe(output),
+          [Symbol.asyncIterator]: () =>
+            Stream.toAsyncIterable(Stream.fromQueue(output))[Symbol.asyncIterator](),
+        };
+      },
+    });
+    return { inputs, output, sdk };
+  });
+
   it.effect("acknowledges folded guidance on a typed turn while leaving pending sends queued", () =>
     Effect.gen(function* () {
-      const inputs = yield* Queue.make<ClaudeUserMessage>();
-      const output = yield* Queue.make<Schema.Json, Cause.Done>();
+      const { inputs, output, sdk } = yield* typedTurnSdk;
       const idle = yield* Deferred.make<void>();
       const receipts = yield* Queue.make<string>();
-      const sdk = Layer.succeed(ClaudeSdk)({
-        open: (input) => {
-          void (async () => {
-            for await (const message of input) {
-              Queue.offerUnsafe(inputs, message);
-              Queue.offerUnsafe(output, rateLimitEvent);
-            }
-          })();
-          return {
-            ...scripted([]),
-            close: () => Queue.endUnsafe(output),
-            [Symbol.asyncIterator]: () =>
-              Stream.toAsyncIterable(Stream.fromQueue(output))[Symbol.asyncIterator](),
-          };
-        },
-      });
       yield* Effect.gen(function* () {
         const running = yield* (yield* ChildBackend).launch(
           ChildRequest.make({ ...request(), held: true }),
@@ -903,26 +912,9 @@ describe("Claude child backend", () => {
 
   it.effect("keeps guidance unread when the result's receipts leave it out", () =>
     Effect.gen(function* () {
-      const inputs = yield* Queue.make<ClaudeUserMessage>();
-      const output = yield* Queue.make<Schema.Json, Cause.Done>();
+      const { inputs, output, sdk } = yield* typedTurnSdk;
       const idle = yield* Queue.make<void>();
       const receipts = yield* Queue.make<string>();
-      const sdk = Layer.succeed(ClaudeSdk)({
-        open: (input) => {
-          void (async () => {
-            for await (const message of input) {
-              Queue.offerUnsafe(inputs, message);
-              Queue.offerUnsafe(output, rateLimitEvent);
-            }
-          })();
-          return {
-            ...scripted([]),
-            close: () => Queue.endUnsafe(output),
-            [Symbol.asyncIterator]: () =>
-              Stream.toAsyncIterable(Stream.fromQueue(output))[Symbol.asyncIterator](),
-          };
-        },
-      });
       yield* Effect.gen(function* () {
         const running = yield* (yield* ChildBackend).launch(
           ChildRequest.make({ ...request(), held: true }),
@@ -974,28 +966,39 @@ describe("Claude child backend", () => {
     }).pipe(Effect.scoped),
   );
 
-  /** A Claude SDK whose output the test writes, and the user messages that the harness sent. */
-  const typedTurnSdk = Effect.gen(function* () {
-    const inputs = yield* Queue.make<ClaudeUserMessage>();
-    const output = yield* Queue.make<Schema.Json, Cause.Done>();
-    const sdk = Layer.succeed(ClaudeSdk)({
-      open: (input) => {
-        void (async () => {
-          for await (const message of input) {
-            Queue.offerUnsafe(inputs, message);
-            Queue.offerUnsafe(output, rateLimitEvent);
-          }
-        })();
-        return {
-          ...scripted([]),
-          close: () => Queue.endUnsafe(output),
-          [Symbol.asyncIterator]: () =>
-            Stream.toAsyncIterable(Stream.fromQueue(output))[Symbol.asyncIterator](),
-        };
-      },
-    });
-    return { inputs, output, sdk };
-  });
+  it.effect(
+    "sends images and PDFs as Claude blocks and other paths as text on open and resume",
+    () =>
+      Effect.gen(function* () {
+        const child = request();
+        for (const start of attachmentStarts(child, "claude-session-1")) {
+          const { inputs, sdk } = yield* typedTurnSdk;
+          yield* Effect.gen(function* () {
+            const runtime = yield* claudeRuntime;
+            yield* sendAttachments(runtime, child, start);
+            const input = yield* Queue.take(inputs);
+            assert.deepStrictEqual(
+              input.message.content,
+              [
+                { type: "text", text: "Compare these.\nAttached file log.txt: /work/3.txt" },
+                {
+                  type: "image",
+                  source: { type: "base64", media_type: "image/png", data: "AP8=" },
+                },
+                {
+                  type: "document",
+                  source: { type: "base64", media_type: "application/pdf", data: "AQ==" },
+                },
+              ],
+              start._tag,
+            );
+          }).pipe(
+            Effect.scoped,
+            Effect.provide([sdk, loginLock, NodeServices.layer, NodeCrypto.layer]),
+          );
+        }
+      }),
+  );
 
   // Claude folds a message queued during a typed turn in between tool rounds, and names it only on
   // the turn's result: in `user_message_uuids`, or through `queued_turn_count` on older versions.
