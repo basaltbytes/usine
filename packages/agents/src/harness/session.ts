@@ -365,24 +365,23 @@ export const subscribePiSession = (
     };
     const unsubscribe = piSession.subscribe((event) => {
       if (event.type === "message_end") {
-        const usage = piMessageUsage(event.message);
+        const message = event.message;
+        const modelAnswer =
+          message.role === "assistant" &&
+          message.stopReason !== "error" &&
+          message.stopReason !== "aborted";
+        const usage = piMessageUsage(message);
         if (Option.isSome(usage)) {
           total = addUsage(total, usage.value);
           offer(
             SessionTokensUpdated.make({
               session,
               ...total,
-              context: piContext(event.message, piSession),
+              context: modelAnswer ? piContext(message.usage, piSession) : Option.none(),
             }),
           );
         }
-        const message = event.message;
-        if (
-          !answered &&
-          message.role === "assistant" &&
-          message.stopReason !== "error" &&
-          message.stopReason !== "aborted"
-        ) {
+        if (!answered && modelAnswer) {
           answered = true;
           log(
             Effect.logInfo("Pi session got its provider's first answer", {

@@ -43,6 +43,7 @@ describe("Claude query tokens", () => {
     meter.read(assistant("one", 2000, null));
     meter.read(assistant("two", 4000, null));
     meter.read(assistant("three", 5000, "tool"));
+    meter.read({ ...assistant("error", 0, null), error: "rate_limit" });
     assert.deepStrictEqual(
       sessionUsage(meter.read(result)).context,
       Option.some(ContextUsage.make({ used: 507000, window: 1000000 })),

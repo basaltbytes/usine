@@ -2,6 +2,7 @@
 import { seedViews } from "~/features/projects/views-fixture";
 import { overviewViewAnswer } from "~/lib/testing/views";
 import { sessionOf } from "~/lib/testing/access";
+import { tooltipText } from "~/lib/testing/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import { type PermissionGrant, PermissionGrant as Grant } from "@usine/core/access";
@@ -343,9 +344,9 @@ it("shows the latest request’s share of the context window in the phone compos
   );
   await invalidateChanges(queryClient, notice(2));
   await expect.element(gauge.getByText("60%")).toBeVisible();
-  await expect
-    .element(gauge)
-    .toHaveAttribute("aria-valuetext", "120,000 of 200,000 tokens in the context window");
+  const detail = "120,000 of 200,000 tokens in the context window";
+  await expect.element(gauge).toHaveAttribute("aria-valuetext", detail);
+  expect(await tooltipText(gauge)).toBe(detail);
   await expect.element(panel().getByRole("button", { name: "Stop" })).toBeVisible();
 });
 

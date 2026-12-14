@@ -8,7 +8,8 @@ import {
 import { Effect, flow, Option, Schema } from "effect";
 import type { CodexTokenUsage } from "../protocol/codex/codex.ts";
 import { UsageCount } from "../protocol/count.ts";
-import type { PiMessage, PiSession } from "./pi/sdk.ts";
+import type { Usage } from "@earendil-works/pi-ai";
+import type { PiSession } from "./pi/sdk.ts";
 import { isModelAnswer } from "./claude/codec.ts";
 import { LONG_CONTEXT_INPUT_TOKENS } from "./codex/descriptor.ts";
 
@@ -49,11 +50,8 @@ export const piMessageUsage = flow(
 /** Pi persists the message after notifying subscribers, so its estimate still covers the
  * previous request. Pair the new message's input counts with Pi's model window.
  */
-export const piContext = (message: PiMessage, session: PiSession) => {
-  if (message.role !== "assistant") return Option.none<ContextUsage>();
-  const { input, cacheRead, cacheWrite } = message.usage;
-  return requestContext(input + cacheRead + cacheWrite, session.getContextUsage?.()?.contextWindow);
-};
+export const piContext = ({ input, cacheRead, cacheWrite }: Usage, session: PiSession) =>
+  requestContext(input + cacheRead + cacheWrite, session.getContextUsage?.()?.contextWindow);
 
 /** Adds a message's usage to a session total; the cost is `Some` once any message has a cost. */
 export const addUsage = (total: SessionUsage, message: SessionUsage): SessionUsage => ({
