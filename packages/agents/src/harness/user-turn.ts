@@ -1,9 +1,25 @@
 import type { OperatorMessage, Steer } from "@usine/core/attempt/channel";
 import { Schema } from "effect";
+import type { PromptAttachment, PromptContent } from "./contract.ts";
 import type { InterruptedTool } from "../runtime.ts";
 
 const UserTurnText = Schema.String.pipe(Schema.brand("UserTurnText"));
 export type UserTurnText = typeof UserTurnText.Type;
+
+/** Keeps native input parts and names every other attachment in the text sent to the harness. */
+export const promptContent = (
+  message: UserTurnText,
+  files: ReadonlyArray<PromptAttachment> = [],
+  native: (file: PromptAttachment) => boolean = () => false,
+): readonly [Extract<PromptContent, { type: "text" }>, ...PromptAttachment[]] => {
+  const parts: PromptAttachment[] = [];
+  const lines: string[] = [message];
+  for (const file of files) {
+    if (native(file)) parts.push(file);
+    else lines.push(`Attached file ${file.name.replaceAll(/\s/gu, " ")}: ${file.path}`);
+  }
+  return [{ type: "text", text: lines.join("\n") }, ...parts];
+};
 
 /** The rendered task supplied by the role that opens the session. */
 export const taskTurn = (task: string): UserTurnText => UserTurnText.make(task);

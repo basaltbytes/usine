@@ -13,7 +13,9 @@ import { failedPiTurn } from "./refusal.ts";
 import type { PiMessage, PiSession } from "./sdk.ts";
 import { Receipt } from "../receipts.ts";
 import { lastPiMessageText, piUserMessageText, type SessionChannel } from "../session.ts";
-import type { UserTurnText } from "../user-turn.ts";
+import { Base64 } from "effect/encoding";
+import type { Start } from "../contract.ts";
+import { promptContent, taskTurn, type UserTurnText } from "../user-turn.ts";
 
 /** Creates a gate that blocks Pi tool calls and provider requests at their next boundary while an operator pause is active. */
 export const piPauseGate = Effect.gen(function* () {
@@ -64,6 +66,7 @@ export const piTurns = Effect.fn("PiTurns.start")(function* (options: {
   readonly sdk: PiSession;
   readonly channel: SessionChannel;
   readonly prompt: Option.Option<UserTurnText>;
+  readonly attachments?: Start["attachments"];
   readonly policy: ContinuationPolicy;
   readonly lastText: () => string | undefined;
   /** The wait for background work after an answer, in minutes, or `None` for no limit. */
@@ -82,7 +85,20 @@ export const piTurns = Effect.fn("PiTurns.start")(function* (options: {
     Ref.set(launched, true).pipe(
       Effect.andThen(
         Effect.tryPromise({
-          try: () => options.sdk.prompt(message),
+          try: () => {
+            const [text, ...images] = promptContent(
+              message,
+              options.attachments,
+              (file) => file.type === "image",
+            );
+            return options.sdk.prompt(taskTurn(text.text), {
+              images: images.map(({ mediaType, data }) => ({
+                type: "image",
+                mimeType: mediaType,
+                data: Base64.encode(data),
+              })),
+            });
+          },
           catch: (cause) => options.error("stream", cause),
         }).pipe(
           // Pi's prompt returns when the turn ends.

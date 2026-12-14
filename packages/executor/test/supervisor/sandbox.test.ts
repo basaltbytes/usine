@@ -12,7 +12,13 @@ import { memoryHomesLayer } from "../../src/supervisor/homes/memory.ts";
 import { bindMount } from "../../src/bind-mount.ts";
 import { NodeCrypto, NodeFileSystem, NodeHttpClient } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
-import { SeatRequest, SupervisorPlacement, SupervisorSource } from "@usine/agents/supervisor";
+import { AttachmentId } from "@usine/core/conversation";
+import {
+  attachmentPath,
+  SeatRequest,
+  SupervisorPlacement,
+  SupervisorSource,
+} from "@usine/agents/supervisor";
 import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { AgentSessionId } from "@usine/core/agent/session";
 import { jsonKey } from "@usine/core/json-key";
@@ -392,6 +398,32 @@ describe("a supervisor sandbox on a container runtime", () => {
       }).pipe(Effect.scoped, Effect.provide(podman(calls)));
       assert.lengthOf(turnRuns(calls), 7);
     }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
+  );
+
+  it.live("stages uploads under generated names for only the turn that requested them", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped();
+      const placement = yield* sandboxAt(root);
+      const reference = {
+        id: AttachmentId.make("c96f9856-8992-4625-9605-b51f7649aef9"),
+        name: "../../private.txt",
+        mediaType: "text/plain",
+        size: 2,
+      };
+      const request = SeatRequest.make({
+        ...codexTurn("supervisor:c1"),
+        attachments: [{ reference, data: new Uint8Array([79, 75]) }],
+      });
+      const path = yield* Effect.gen(function* () {
+        const seat = yield* placement.open(request);
+        const file = attachmentPath(seat.cwd, reference);
+        assert.strictEqual(file, `${seat.cwd}/.usine-attachments/${reference.id}.txt`);
+        assert.strictEqual(yield* fs.readFileString(file), "OK");
+        return file;
+      }).pipe(Effect.scoped);
+      assert.isFalse(yield* fs.exists(path));
+    }).pipe(Effect.scoped, Effect.provide([podman([]), NodeFileSystem.layer])),
   );
 
   it.live("mounts an existing workspace for a turn without sources, and with them after", () =>

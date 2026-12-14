@@ -20,6 +20,7 @@ import { Cache, Effect, Exit, FileSystem, Layer, Option, Result } from "effect";
 import { allowlistedEnvironment } from "../child-command.ts";
 import { HOST_ENVIRONMENT_ALLOWLIST, harnessDefaults } from "../child-environment.ts";
 import { agentsHarnessProbe } from "../harness-preflight.ts";
+import { stageAttachments } from "./attachments.ts";
 import { confinedDirectory } from "./confine.ts";
 import { conversationKey } from "./names.ts";
 
@@ -183,6 +184,7 @@ export const hostPlacementLayer = (options: HostPlacementOptions) =>
             ),
           ),
         );
+        yield* stageAttachments(fs, cwd, request);
         for (const source of request.sources) {
           const owner = source.repository.slice(0, source.repository.indexOf("/"));
           yield* confinedDirectory(fs, options.root, `${cwd}/${owner}`);

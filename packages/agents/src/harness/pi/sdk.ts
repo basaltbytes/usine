@@ -3,6 +3,7 @@
 import type { UserTurnText } from "../user-turn.ts";
 import {
   type Api,
+  type ImageContent,
   type AssistantMessage,
   getSupportedThinkingLevels,
   type Model,
@@ -52,7 +53,7 @@ export interface PiSession {
   /** Registers an SDK event listener and returns the function that removes it. */
   readonly subscribe: (listener: (event: PiSessionEvent) => void) => () => void;
   /** Sends the task text and waits for the turn to settle; SDK failures reject the promise. */
-  readonly prompt: (prompt: UserTurnText) => Promise<void>;
+  readonly prompt: (prompt: UserTurnText, options?: { images: ImageContent[] }) => Promise<void>;
   /** Queues guidance for the next model call; `handled` means an input hook consumed it. The backend treats `queued` and `void` as awaiting delivery. */
   readonly steer: (message: UserTurnText) => Promise<"handled" | "queued" | void>;
   /** Stops the active turn and waits for the agent to become idle. */

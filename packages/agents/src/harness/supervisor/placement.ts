@@ -1,6 +1,7 @@
 import type { PermissionGrant } from "@usine/core/access";
 import { type BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import { AgentSessionId, HarnessSession } from "@usine/core/agent/session";
+import { type Attachment, StoredAttachment } from "@usine/core/conversation";
 import { CommitSha, RepositoryName } from "@usine/core/repository";
 import { MessageSizeMib, WorkerName } from "@usine/core/worker";
 import { type Brand, Context, Effect, Option, Schema, type Scope } from "effect";
@@ -70,6 +71,12 @@ export class SupervisorUnavailable extends Schema.TaggedError<
   message: Schema.NonEmptyString,
 }) {}
 
+export const attachmentDirectory = (cwd: string) => `${cwd}/.usine-attachments`;
+
+/** Only a generated ID and a simple extension can enter the workspace path. */
+export const attachmentPath = (cwd: string, file: Attachment) =>
+  `${attachmentDirectory(cwd)}/${file.id}${file.name.match(/\.[a-zA-Z0-9]{1,12}$/u)?.[0] ?? ""}`;
+
 /** What one supervisor turn asks of its placement. */
 export class SeatRequest extends Schema.Class<
   SeatRequest,
@@ -83,6 +90,7 @@ export class SeatRequest extends Schema.Class<
   model: ModelId,
   /** The repositories that the session reads, each in its own directory under the seat's `cwd`. */
   sources: Schema.Array(SupervisorSource),
+  attachments: StoredAttachment.pipe(Schema.Array, Schema.optionalKey),
   /** The session that the conversation's previous turn saved, if any. */
   saved: Schema.Option(HarnessSession).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 }) {}

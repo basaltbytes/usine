@@ -18,6 +18,7 @@ import {
 import { type BrainSpec, type Harness, ModelId } from "@usine/core/agent/brain";
 import type { ModelProvider } from "@usine/core/agent/provider";
 import { conversationKey, type ConversationKey } from "./names.ts";
+import { stageAttachments } from "./attachments.ts";
 import { confinedDirectory } from "./confine.ts";
 import { bindMount, mountField } from "../bind-mount.ts";
 import { prepareImage } from "./image.ts";
@@ -792,6 +793,7 @@ const makeContainerSandbox = Effect.fn("SupervisorSandbox.make")(function* (
       (directory) => confinedDirectory(fs, options.root, directory),
       { discard: true },
     );
+    yield* stageAttachments(fs, paths.workspace, request);
     const written = yield* checkWorkspaceSize(fs, paths.workspace, limits);
     const wired = yield* Option.match(credentialOf(request.harness), {
       onNone: () =>

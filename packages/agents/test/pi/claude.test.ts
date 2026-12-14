@@ -380,7 +380,7 @@ describe("Claude child backend", () => {
     it.effect(`restores a ${supervision} Claude child without starting a turn`, () =>
       Effect.gen(function* () {
         const output = yield* Queue.make<Schema.Json, Cause.Done>();
-        const received = yield* Queue.make<string>();
+        const received = yield* Queue.make<ClaudeUserMessage["message"]["content"]>();
         const context = yield* Effect.context<never>();
         const saved = HarnessSession.make({
           id: HarnessSessionId.make("paused-claude"),

@@ -2,7 +2,10 @@
 // @effect-diagnostics newPromise:off
 // SDK hooks, transactions, and async iterators require Promise callbacks.
 // @effect-diagnostics asyncFunction:off
-import type { UserTurnText } from "../user-turn.ts";
+import { isAttachmentImage } from "@usine/core/conversation";
+import { Base64 } from "effect/encoding";
+import type { PromptAttachment } from "../contract.ts";
+import { promptContent, type UserTurnText } from "../user-turn.ts";
 import {
   query as openClaudeQuery,
   type Options,
@@ -27,8 +30,7 @@ export interface ClaudeUserMessage {
   readonly message: {
     /** The conversation role required by the SDK for input. */
     readonly role: "user";
-    /** The task or guidance text, passed unchanged to Claude Code. */
-    readonly content: UserTurnText;
+    readonly content: SDKUserMessage["message"]["content"];
   };
   /** Always `null`: this input is not a response to a tool call. */
   readonly parent_tool_use_id: null;
@@ -231,7 +233,32 @@ export class AsyncInput implements AsyncIterable<ClaudeUserMessage> {
   }
 }
 
-export const userMessage = (content: UserTurnText, uuid?: string): ClaudeUserMessage => {
+export const userMessage = (
+  message: UserTurnText,
+  uuid?: string,
+  files?: ReadonlyArray<PromptAttachment>,
+): ClaudeUserMessage => {
+  const [text, ...parts] = promptContent(
+    message,
+    files,
+    (file) => file.type === "image" || file.mediaType === "application/pdf",
+  );
+  const content: SDKUserMessage["message"]["content"] = parts.length === 0 ? text.text : [text];
+  if (typeof content !== "string") {
+    for (const file of parts) {
+      const data = Base64.encode(file.data);
+      if (isAttachmentImage(file.mediaType))
+        content.push({
+          type: "image",
+          source: { type: "base64", media_type: file.mediaType, data },
+        });
+      else
+        content.push({
+          type: "document",
+          source: { type: "base64", media_type: "application/pdf", data },
+        });
+    }
+  }
   const input: ClaudeUserMessage = {
     type: "user",
     message: { role: "user", content },
