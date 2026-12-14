@@ -64,6 +64,7 @@ export const operatorPermissions = {
   pullRequestFiles: "read",
   projectBlob: "read",
   projectTask: "read",
+  createIssue: "operate",
   moveProjectItem: "operate",
   pauseProjectLoop: "operate",
   unpauseProjectLoop: "operate",

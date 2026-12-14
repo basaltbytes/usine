@@ -1,3 +1,5 @@
+import { gitHubItemKey } from "@usine/github/item";
+import { CreatedIssue } from "@usine/api/board";
 import { RunAgainResult } from "@usine/core/run/again";
 import { permits } from "@usine/core/access";
 import { callCeiling, type CallOutcome, type OperationCall } from "@usine/core/permission-request";
@@ -99,7 +101,18 @@ export const actingCallsLayer = Layer.effect(
           pluginOperation: Option.getOrNull(pluginOperation),
           status: response.status,
         });
-        if (result.isError !== true && call.operation === "runAgain") {
+        if (result.isError === true) return { _tag: "Refused", error: text } satisfies CallOutcome;
+        if (call.operation === "createIssue") {
+          const issue = yield* Schema.decodeEffect(Schema.fromJsonString(CreatedIssue))(
+            response.text,
+          ).pipe(Effect.orDie);
+          return {
+            _tag: "Succeeded",
+            result: text,
+            created: { kind: "item", id: gitHubItemKey(issue.repository, issue.number) },
+          } satisfies CallOutcome;
+        }
+        if (call.operation === "runAgain") {
           const opened = yield* Schema.decodeEffect(Schema.fromJsonString(RunAgainResult))(
             response.text,
           ).pipe(Effect.orDie);
@@ -112,9 +125,7 @@ export const actingCallsLayer = Layer.effect(
                 : { kind: "ask", id: opened.ask.id },
           } satisfies CallOutcome;
         }
-        return result.isError === true
-          ? ({ _tag: "Refused", error: text } satisfies CallOutcome)
-          : ({ _tag: "Succeeded", result: text } satisfies CallOutcome);
+        return { _tag: "Succeeded", result: text } satisfies CallOutcome;
       }),
     });
   }),

@@ -154,6 +154,23 @@ Download both with `npm pack @usine/api@<version>`, or read them from `node_modu
 - `GET /api/projects/:owner/:repository/tasks/:item` returns linked items, board lane, `runLanes` (the board lane each run was triggered from, for grouping task **History**), `runsTotal`, and the newest runs as `RunSummaryView`; fetch additional runs via `/tasks/:item/runs?offset=<n>`.
 - Usage and statistics list billing pools in catalog order (`pool` ID and `label`), and **Needs attention** pool warnings include the pool label. Plan-pool costs are estimates.
 
+## Create a GitHub issue
+
+Send `POST /api/projects/:project/issues` (`operator.createIssue`) with `operate` access on the project. The repository must belong to that project.
+
+```json
+{
+  "repository": "acme/api",
+  "title": "Add online backups",
+  "body": "Keep reads available during backup.",
+  "toLane": "Ready"
+}
+```
+
+usine publishes the title and body as the instance's GitHub identity. The optional `toLane` follows the [board move rules](#move-a-board-item). GitHub receives the lane's labels at creation so matching loops can start without a separate move. Omit `toLane` to create the issue without labels.
+
+The response contains `repository`, `number`, and `url`. The board and task reads include the new issue when the call returns.
+
 ## Move a board item
 
 Send `POST /api/projects/:owner/:repository/items/:item/lane` with `{ "toLane": "authored:Ready" }`. For `POST /api/projects/:project/items/:item/lane`, include `repository` in the body as `owner/name`.
@@ -212,9 +229,10 @@ Members interact with the [supervisor](/reference/configuration/settings/#superv
 
 - `GET /api/conversations/status` reports `ready` or `setup-required` with a reason, `placement` (`host` on local-worker instances, else `container`), `tools` (`all` or `read`), and any caller `refusal`.
 - `POST /api/conversations` creates a thread with a scope, optional `anchor` (`kind` and `reference`, indexed by SHA-256 `key`), optional title, and initial message. `GET /api/conversations` lists readable threads sorted by `lastActivity` (filtering by `?anchor=<key>` when given), including `preview` and per-member `unread`.
+- `GET /api/conversations/:conversation` returns the thread and its turns. An ended turn's `state.usage` can include `context`. Its `used` field counts input tokens in the latest request, including cache reads and writes. Its `window` field gives the model's full context window in tokens.
 - `GET /api/conversations/unread` returns `{"count": 3}` for a member with three unread conversations in scopes they can read. A credential without a member gets a count of zero.
 - `POST /api/conversations/:conversation/read` advances the caller's read marker (`{"through": <sequence>}`).
-- `GET /api/conversations/:conversation/events?after=<sequence>` streams up to 200 session events per page.
+- `GET /api/conversations/:conversation/events?after=<sequence>` streams up to 200 session events per page. A `ReasoningOutput` event contains the session and the full reasoning text the harness supplied in `text`. Assistant messages use `TextOutput`.
 
 Each posted message queues one sequential turn whose read-only token mirrors the posting member's permissions and operation ceiling. Any call requiring `operate`, `maintain`, or `admin` becomes a permission request unless covered by a standing grant.
 

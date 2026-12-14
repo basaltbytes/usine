@@ -7,7 +7,7 @@ import { jsonKey } from "@usine/core/json-key";
 // SDK hooks, transactions, and async iterators require Promise callbacks.
 // @effect-diagnostics asyncFunction:off
 import { assert, describe, it } from "@effect/vitest";
-import { NodeCrypto } from "@effect/platform-node";
+import { claudeChild, claudeChildWith, workerCommands } from "./claude/fixture.ts";
 import { BrainSpec, Effort, Harness, ModelId } from "@usine/core/agent/brain";
 import {
   type AgentSessionEvent,
@@ -37,18 +37,16 @@ import {
   Option,
   Predicate,
   Queue,
-  Redacted,
   Ref,
   Schema,
   Scope,
-  Semaphore,
-  Sink,
   Stream,
 } from "effect";
 import { createInterface } from "node:readline";
 import { jsonLine, scriptedOwner, scriptedTarget } from "../child-host/scripted-owner.ts";
+import { collectLogs } from "../logs.ts";
 import { TestClock } from "effect/testing";
-import { ChildProcessSpawner, type CommandLine } from "effect/process";
+import { ChildProcessSpawner } from "effect/process";
 import {
   Interrupt,
   OperatorMessage,
@@ -74,75 +72,14 @@ import {
 } from "../../src/runtime.ts";
 import {
   ClaudeSdk,
-  claudeChildLayer,
   type ClaudeQuery,
   type ClaudeQueryOptions,
 } from "../../src/harness/claude/claude.ts";
 import { BACKGROUND_TURN_GRACE } from "../../src/harness/conversation/background.ts";
 
-/** Returns the command's arguments with any `Redacted` value revealed. */
-const plainArgs = (command: { readonly args: ReadonlyArray<CommandLine.Word> }): Array<string> =>
-  command.args.map((arg) => (Redacted.isRedacted(arg) ? Redacted.value(arg) : arg));
-
-/** A single login lock for all Workers, since each test launches its children on one Worker. */
-const loginLock = Layer.effect(
-  HostLoginLock,
-  Effect.map(Semaphore.make(1), (mutex) =>
-    HostLoginLock.of({ withLock: () => (effect) => mutex.withPermit(effect) }),
-  ),
-);
-
-const encoder = new TextEncoder();
 // The fake SDK decodes each stdout line inside its async iterator.
 // @effect-diagnostics-next-line schemaSync:off
 const decodeStdoutLine = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Json));
-
-/**
- * Returns a process spawner for the backend's commands on Workers, which records each command line
- * and answers it with `exitCode` and `stdout`.
- */
-const workerCommands = (exitCode: number, stdout = "") => {
-  const commands: Array<ReadonlyArray<string>> = [];
-  const layer = Layer.succeed(ChildProcessSpawner.ChildProcessSpawner)(
-    ChildProcessSpawner.make((command) =>
-      Effect.gen(function* () {
-        if (command._tag !== "StandardCommand") return yield* Effect.die("unexpected pipeline");
-        commands.push([command.command, ...plainArgs(command)]);
-        return ChildProcessSpawner.makeHandle({
-          pid: ChildProcessSpawner.ProcessId(123),
-          exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(exitCode)),
-          isRunning: Effect.succeed(false),
-          kill: () => Effect.void,
-          stdin: Sink.drain,
-          stdout: Stream.make(encoder.encode(stdout)),
-          stderr: Stream.empty,
-          all: Stream.empty,
-          getInputFd: () => Sink.drain,
-          getOutputFd: () => Stream.empty,
-          unref: Effect.succeed(Effect.void),
-        });
-      }),
-    ),
-  );
-  return { commands, layer };
-};
-
-/**
- * The Claude backend, with a login lock that the test can also acquire, `commands` on Workers, and
- * `journal` for its children's checkpoints.
- */
-const claudeChildWith = (
-  commands: Layer.Layer<ChildProcessSpawner.ChildProcessSpawner>,
-  journal: Layer.Layer<ChildSessionJournal> = ChildSessionJournal.layerNoop,
-) =>
-  claudeChildLayer.pipe(
-    Layer.provideMerge(loginLock),
-    Layer.provideMerge(journal),
-    Layer.provide(commands),
-    Layer.provide(NodeCrypto.layer),
-  );
-
-const claudeChild = claudeChildWith(workerCommands(0).layer);
 
 /** The event that shows Claude's first API request succeeded with a working login. */
 const rateLimitEvent = { type: "rate_limit_event", rate_limit_info: { status: "allowed" } };
@@ -3416,6 +3353,63 @@ describe("Claude child backend", () => {
           claudeChild.pipe(Layer.provideMerge(sdk), Layer.provideMerge(Logger.layer([logger]))),
         ),
       ),
+    );
+  });
+
+  it.effect("streams only visible assistant thinking before the answer in block order", () => {
+    const logs = collectLogs(["Info"]);
+    const thinking = "Check the lane.\nThen the task.\n";
+    const sdk = Layer.succeed(ClaudeSdk)({
+      open: () =>
+        scripted([
+          { type: "user", message: { content: [{ type: "thinking", thinking: "User input" }] } },
+          {
+            type: "assistant",
+            message: {
+              model: "claude-sonnet-4-6",
+              content: [
+                { type: "thinking", thinking, signature: "signature" },
+                { type: "redacted_thinking", data: "opaque" },
+                { type: "thinking", thinking: " \n  " },
+                { type: "text", text: "Done." },
+              ],
+            },
+          },
+          { type: "result", subtype: "success", result: "Done." },
+        ]),
+    });
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const childRequest = request();
+        const session = yield* (yield* ChildBackend).launch(childRequest);
+        const [events, result] = yield* Effect.all([
+          Stream.runCollect(session.events),
+          session.result,
+        ]);
+        assert.deepStrictEqual(
+          events.flatMap((event) =>
+            event._tag === "ReasoningOutput" || event._tag === "TextOutput"
+              ? [[event._tag, event.text]]
+              : [],
+          ),
+          [
+            ["ReasoningOutput", thinking],
+            ["TextOutput", "Done."],
+          ],
+        );
+        assert.strictEqual(result.message, "Done.");
+        assert.deepStrictEqual(
+          logs.records.flatMap(({ message }) =>
+            Array.isArray(message) && message[0] === "Skipping a Claude thinking block"
+              ? [message[1]]
+              : [],
+          ),
+          [
+            { sessionId: childRequest.session.id, reason: "redacted" },
+            { sessionId: childRequest.session.id, reason: "no text" },
+          ],
+        );
+      }).pipe(Effect.provide(claudeChild.pipe(Layer.provide(sdk), Layer.provideMerge(logs.layer)))),
     );
   });
 

@@ -1,5 +1,5 @@
-import type { DateTime } from "effect";
-import { Schema } from "effect";
+import { CreatedIssue } from "@usine/api/board";
+import { type DateTime, Option, Schema } from "effect";
 import type { TurnMember } from "@usine/core/conversation";
 import {
   type Allowance,
@@ -19,6 +19,7 @@ import {
   callRunningLabel,
   coveredByGrantLabel,
 } from "~/lib/conversations/strings";
+import { noIssueLaneLabel } from "~/lib/strings";
 import type { Conversation, PermissionRequest } from "~/lib/conversations/timeline";
 
 /**
@@ -119,7 +120,7 @@ const valueText = (value: Schema.Json) => (isScalar(value) ? String(value) : JSO
  * Returns the arguments of a call as rows: the path and query parameters, then the fields of the
  * body, each by its own name.
  */
-export const argumentRows = (args: PermissionRequest["arguments"]): ReadonlyArray<ArgumentRow> =>
+const argumentRows = (args: PermissionRequest["arguments"]): ReadonlyArray<ArgumentRow> =>
   Object.entries(args).flatMap(([name, value]) =>
     name === "body" && isRecord(value)
       ? Object.entries(value).map(([field, inner]) => ({ name: field, value: valueText(inner) }))
@@ -130,6 +131,36 @@ export const argumentRows = (args: PermissionRequest["arguments"]): ReadonlyArra
 const OPEN_ARGUMENTS = 240;
 
 /** Whether the arguments are short enough to show open. */
-export const argumentsFit = (rows: ReadonlyArray<ArgumentRow>): boolean =>
+const argumentsFit = (rows: ReadonlyArray<ArgumentRow>): boolean =>
   rows.reduce((total, { name, value }) => total + name.length + value.length, 0) <=
     OPEN_ARGUMENTS && rows.every(({ value }) => !value.includes("\n"));
+
+const decodeIssue = Schema.decodeOption(Schema.fromJsonString(CreatedIssue));
+
+export interface RequestPresentation {
+  readonly rows: ReadonlyArray<ArgumentRow>;
+  readonly folded: boolean;
+  readonly link: { readonly href: string; readonly label: string } | null;
+}
+
+/** Show the full issue and its destination before approval, even for long drafts. */
+export const requestPresentation = ({
+  arguments: args,
+  operation,
+  state,
+}: PermissionRequest): RequestPresentation => {
+  const rows = argumentRows(args);
+  if (operation !== "createIssue") return { rows, folded: !argumentsFit(rows), link: null };
+
+  const issue = state._tag === "Ran" ? decodeIssue(state.result) : Option.none();
+  return {
+    rows: rows.some(({ name }) => name === "toLane")
+      ? rows
+      : [...rows, { name: "toLane", value: noIssueLaneLabel }],
+    folded: false,
+    link: Option.match(issue, {
+      onNone: () => null,
+      onSome: ({ repository, number, url }) => ({ href: url, label: `${repository}#${number}` }),
+    }),
+  };
+};

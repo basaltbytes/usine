@@ -27,6 +27,10 @@
       "types": "./dist/item-history.d.ts",
       "default": "./dist/item-history.js"
     },
+    "./issue-writer": {
+      "types": "./dist/issue-writer.d.ts",
+      "default": "./dist/issue-writer.js"
+    },
     "./item-writer": {
       "types": "./dist/item-writer.d.ts",
       "default": "./dist/item-writer.js"

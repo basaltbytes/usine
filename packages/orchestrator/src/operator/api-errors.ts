@@ -25,6 +25,7 @@ import {
   OutputPruned,
   PermissionMissing,
   RepositoryWithoutProject,
+  RepositoryNotInProject,
   RunInterventionRejected,
   RunNotFound,
   RunOperationRejected,
@@ -66,6 +67,7 @@ interface ApiErrorByTag {
   readonly RosterAgentNotFoundError: AgentNotFound;
   readonly LoopNotFoundError: LoopNotFound;
   readonly PluginNotFoundError: PluginNotFound;
+  readonly RepositoryNotInProjectError: RepositoryNotInProject;
   readonly BoardProjectNotFoundError: RepositoryWithoutProject;
   readonly BoardItemNotFoundError: ItemNotFound;
   readonly BoardLaneNotFoundError: LaneNotFound;
@@ -177,6 +179,11 @@ const apiErrorOf = (error: OperatorError, operation: string) => {
       return apiError(LoopNotFound, { loop: error.loop });
     case "PluginNotFoundError":
       return apiError(PluginNotFound, { plugin: error.plugin });
+    case "RepositoryNotInProjectError":
+      return apiError(RepositoryNotInProject, {
+        project: error.project,
+        repository: error.repository,
+      });
     case "BoardProjectNotFoundError":
       return apiError(RepositoryWithoutProject, { repository: error.repository });
     case "BoardItemNotFoundError":

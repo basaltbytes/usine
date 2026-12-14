@@ -40,8 +40,8 @@ import { rejectionMessage } from "~/lib/api";
 import {
   allowanceLabel,
   type ArgumentRow,
-  argumentRows,
-  argumentsFit,
+  type RequestPresentation,
+  requestPresentation,
   callOutcome,
   type RequestTone,
   requestTone,
@@ -86,13 +86,11 @@ const ArgumentList = ({ rows }: ArgumentListProps) => (
   </dl>
 );
 
-type ArgumentsProps = { readonly request: PermissionRequest };
+type ArgumentsProps = Pick<RequestPresentation, "rows" | "folded">;
 
-/** The call's arguments, open when they are short and folded otherwise. */
-const Arguments = ({ request }: ArgumentsProps) => {
-  const rows = argumentRows(request.arguments);
+const Arguments = ({ rows, folded }: ArgumentsProps) => {
   if (rows.length === 0) return <p className="text-xs text-muted-foreground">{noArgumentsLabel}</p>;
-  if (argumentsFit(rows)) return <ArgumentList rows={rows} />;
+  if (!folded) return <ArgumentList rows={rows} />;
   return (
     <Collapsible>
       <CollapsibleTrigger
@@ -150,13 +148,13 @@ const Result = ({ text }: ResultProps) => (
 );
 
 type OutcomeProps = {
-  readonly request: PermissionRequest;
+  readonly state: PermissionRequest["state"];
   readonly project: string;
+  readonly link: RequestPresentation["link"];
 };
 
 /** Who allowed the call and what it did. */
-const Outcome = ({ request, project }: OutcomeProps) => {
-  const { state } = request;
+const Outcome = ({ state, project, link }: OutcomeProps) => {
   if (state._tag === "Waiting" || state._tag === "Denied") return null;
   return (
     <div className="space-y-2">
@@ -166,6 +164,14 @@ const Outcome = ({ request, project }: OutcomeProps) => {
         <span className={state._tag === "Ran" ? "text-foreground" : undefined}>
           {callOutcome(state).label}
         </span>
+        {link !== null && (
+          <>
+            {" "}
+            <a className="underline" href={link.href} target="_blank" rel="noopener noreferrer">
+              {link.label}
+            </a>
+          </>
+        )}
       </p>
       {state._tag === "Failed" && (
         <p className="max-h-32 overflow-auto text-sm whitespace-pre-wrap text-destructive wrap-anywhere">
@@ -193,6 +199,7 @@ export const PermissionRequestBlock = ({ request }: PermissionRequestBlockProps)
   // The essential pages hide Standing grants, where a member revokes a grant.
   const configuration = useShowsView("configuration");
   const tone = requestTone(request);
+  const { rows, folded, link } = requestPresentation(request);
   const send = (value: Answer) => answer.mutate({ request: request.id, answer: value });
   return (
     <Confirmation
@@ -222,7 +229,7 @@ export const PermissionRequestBlock = ({ request }: PermissionRequestBlockProps)
         </span>
       </ConfirmationTitle>
       <div className="pl-6">
-        <Arguments request={request} />
+        <Arguments rows={rows} folded={folded} />
       </div>
       <div className="space-y-2 pl-6">
         <ConfirmationRequest>
@@ -263,7 +270,7 @@ export const PermissionRequestBlock = ({ request }: PermissionRequestBlockProps)
           </ConfirmationActions>
         )}
         <ConfirmationAccepted>
-          <Outcome request={request} project={scope} />
+          <Outcome state={request.state} project={scope} link={link} />
         </ConfirmationAccepted>
         <ConfirmationRejected>
           {request.state._tag === "Denied" && (

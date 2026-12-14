@@ -132,7 +132,13 @@ import {
   Tracer,
 } from "effect";
 import { TestClock } from "effect/testing";
-import { BoardLaneId, BoardLaneReference, BoardMove, boardTaskRuns } from "@usine/api/board";
+import {
+  BoardLaneId,
+  BoardLaneReference,
+  BoardMove,
+  CreateIssue,
+  boardTaskRuns,
+} from "@usine/api/board";
 import {
   ColdTranscriptRequest,
   EarlierTranscriptRequest,
@@ -4923,6 +4929,14 @@ describe("Operator write access", () => {
       (operator, id) => Effect.flatMap(intervention, (input) => operator.intervene(id, input)),
       { attemptId, action: { _tag: "Steer", message: "Continue" } },
     ),
+    createIssue: {
+      raw: { params: { project: "alpha" }, body: { repository, title: "Backups", body: "" } },
+      input: CreateIssue.make({ project: alpha.project, repository, title: "Backups", body: "" }),
+      target: repository,
+      scope: alpha,
+      permission: "operate",
+      call: Option.some((operator, input) => operator.createIssue(input)),
+    },
     moveProjectItem: {
       raw: {
         params: { project: "alpha", item: "31" },
@@ -5158,6 +5172,12 @@ describe("Operator write access", () => {
             );
           assert.strictEqual(hiddenMove._tag, "CallTargetNotFoundError");
           assert.strictEqual(hiddenMove.message, "The repository of the call was not found.");
+          const wrongProject = CreateIssue.make({
+            ...samples.createIssue.input,
+            project: beta.project,
+          });
+          const outside = yield* Effect.flip(operator.createIssue(wrongProject));
+          assert.strictEqual(outside._tag, "RepositoryNotInProjectError");
           assert.isTrue(writeDeclarations.rerunWorkflow.grantable);
           const unregistered = WorkflowRerun.make({
             ...samples.rerunWorkflow.input,

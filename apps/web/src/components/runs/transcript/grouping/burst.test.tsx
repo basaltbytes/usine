@@ -11,6 +11,7 @@ import {
   ParentSession,
   SessionIdle,
   SessionStarted,
+  ReasoningOutput,
   TextOutput,
   ToolFinished,
   ToolStarted,
@@ -148,9 +149,10 @@ it("folds the calls between two messages into one line that says what ran", () =
       path: "src/conversation.tsx",
       edits: [{ oldText: "before", newText: "after" }],
     }),
-    ...completed(3, "Bash", { command: "pnpm test" }, [{ type: "text", text: "One test failed" }]),
-    record(5, TextOutput.make({ session: parent, text: "The checks need attention." })),
-    finished(6, "after-message", "shell"),
+    record(3, ReasoningOutput.make({ session: parent, text: "Check the change." })),
+    ...completed(4, "Bash", { command: "pnpm test" }, [{ type: "text", text: "One test failed" }]),
+    record(6, TextOutput.make({ session: parent, text: "The checks need attention." })),
+    finished(7, "after-message", "shell"),
   ];
   const html = render(events);
 

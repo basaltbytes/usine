@@ -17,7 +17,10 @@ interface Mark {
 }
 
 export const effectMarks = ({ call, state }: PermissionRequest): ReadonlyArray<Mark> => {
-  if (state._tag === "Allowed" && call.operation === "runAgain")
+  if (
+    state._tag === "Allowed" &&
+    (call.operation === "runAgain" || call.operation === "createIssue")
+  )
     return [{ origin: resolving, through: null, snapshotAfter: null }];
   if (state._tag !== "Allowed" && state._tag !== "Ran") return [];
   const ended = state._tag === "Allowed" ? null : DateTime.toEpochMillis(state.endedAt);

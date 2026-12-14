@@ -283,6 +283,11 @@ export const AgentMessageItem = AgentMessageThreadItem.mapFields(({ type, id, te
   text,
   phase,
 }));
+export const ReasoningItem = ReasoningThreadItem.mapFields(({ type, content, summary }) => ({
+  type,
+  content,
+  summary,
+}));
 /** Tool kinds are closed because toolName branches on each recognized kind. */
 export const ToolItem = Schema.Struct({
   type: Schema.Union([
@@ -388,7 +393,11 @@ const TokenCounts = TokenUsageBreakdown.mapFields(
 export const CodexTokenUsage = ThreadTokenUsageUpdatedNotification.mapFields(
   ({ threadId, tokenUsage }) => ({
     threadId: replaces(threadId, Schema.NonEmptyString),
-    tokenUsage: tokenUsage.mapFields(() => ({ total: TokenCounts, last: TokenCounts })),
+    tokenUsage: tokenUsage.mapFields(({ modelContextWindow }) => ({
+      total: TokenCounts,
+      last: TokenCounts,
+      modelContextWindow,
+    })),
   }),
 );
 export type CodexTokenUsage = typeof CodexTokenUsage.Type;

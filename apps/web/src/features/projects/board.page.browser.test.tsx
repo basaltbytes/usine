@@ -7,6 +7,8 @@ import { AccessContext, sessionQuery } from "~/lib/permissions";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import { Schema } from "effect";
+import { allowed, refused } from "@usine/core/can";
+import { Message, MessageCode } from "@usine/core/message";
 import { StateLaneSource, LaneName } from "@usine/core/project";
 import { RepositoryName } from "@usine/core/repository";
 import { ItemKey, PullRequestNumber } from "@usine/core/item";
@@ -18,7 +20,7 @@ import {
   BoardView,
   ReadOnlyBoardLaneView,
 } from "@usine/api/board";
-import { ProjectView, ReadyOverview } from "@usine/api/overview";
+import { NeedsSetupOverview, ProjectView, ReadyOverview } from "@usine/api/overview";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it } from "vitest";
@@ -151,6 +153,38 @@ const visitBothEnds = async () => {
   await expect.poll(() => viewport.scrollLeft).toBe(0);
   expectLaneReachable("Backlog");
 };
+
+it("shows New issue only while the project permits creation and setup is complete", async () => {
+  const id = projectId(project);
+  const denied = refused(
+    Message.make({
+      code: MessageCode.make("access.denied"),
+      data: { needs: "operate", project: id },
+      message: `You need the operate permission on ${id}.`,
+    }),
+  );
+  const configured = ProjectView.make({
+    ...project,
+    id,
+    repositories: [repository],
+    can: { ...project.can, createIssue: allowed },
+  });
+  const overview = { projects: [configured], loops: [], needsYou: [], webPages: "all" } as const;
+  seedViews(queryClient, NeedsSetupOverview.make({ ...overview, errorTag: "MissingCredentials" }));
+  await mountBoard(1024);
+  const action = page.getByRole("button", { name: "New issue" });
+  await expect.element(action).not.toBeInTheDocument();
+
+  seedViews(queryClient, ReadyOverview.make(overview));
+  await expect.element(action).toBeVisible();
+
+  const viewer = ProjectView.make({
+    ...configured,
+    can: { ...configured.can, createIssue: denied },
+  });
+  seedViews(queryClient, ReadyOverview.make({ ...overview, projects: [viewer] }));
+  await expect.element(action).not.toBeInTheDocument();
+});
 
 it("keeps both Board ends reachable when the desktop sidebar is expanded and collapsed", async () => {
   await mountBoard(1024);

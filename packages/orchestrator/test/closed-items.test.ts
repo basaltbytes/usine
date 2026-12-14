@@ -1,3 +1,4 @@
+import { GitHubIssueWriter } from "@usine/github/issue-writer";
 import { StreamName, PluginName } from "@usine/core/plugin";
 import { gitHubHostOverStore } from "./support/polling.ts";
 import { LoopEffects } from "@usine/engine/effects";
@@ -280,6 +281,7 @@ const withFactory = <A, E>(
       ConfigParser.layer.pipe(Layer.provide(celWithStreams)),
       inertGitHubLabelWriterLayer,
       Layer.succeed(GitHubPolling, fakeGitHub(items)),
+      Layer.mock(GitHubIssueWriter)({}),
       Layer.succeed(GitHubItemWriter)({
         updateLabels: (_repository, number, mutation) =>
           Effect.sync(() => {

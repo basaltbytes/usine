@@ -1,3 +1,4 @@
+import { CreateIssue } from "@usine/api/board";
 import {
   deploymentFields,
   ServerOrigin,
@@ -74,6 +75,7 @@ export const CLI_USAGE = `Usage:
   usine sign-in [<instance-url>] [--browser | --code]
   usine sign-in-link
   usine mcp [--origin <url>]
+  usine create-issue <project> <owner/repo> --title <title> --body <body> [--lane <lane>] [--origin <url>]
   usine rerun-workflow <owner/repo> <run-id> [--failed] [--origin <url>]
   usine stop [--timeout <seconds>] [--force]
   usine restart [--timeout <seconds>] [--force]
@@ -87,7 +89,8 @@ export const CLI_USAGE = `Usage:
 Options:
   -p, --port <port>            Listen on this port (default: 7331)
   --host <address>             Listen address (default 127.0.0.1, USINE_HOST)
-  --origin <url>               Public server origin for up, or instance to contact for mcp or rerun-workflow
+  --origin <url>               Public server origin for up, or instance to contact for mcp, create-issue, or rerun-workflow
+  --lane <lane>                Apply a writable lane’s labels when creating the issue
   --failed                     Rerun only failed jobs and their dependents
   --ui-url <url>               Public same-site UI origin (USINE_UI_URL)
   --web <dir>                  Serve a matching web build (USINE_WEB)
@@ -120,7 +123,7 @@ Environment:
   USINE_ALLOW_INSECURE_HTTP      Set to 1 for the same effect as --allow-insecure-http
   USINE_LOG_LEVEL                Log at this level if --log-level is not set
   USINE_ALLOW_VOLATILE_INSTANCE  Set to 1 for the same effect as --allow-volatile-instance
-  USINE_TOKEN                    The instance token for mcp or rerun-workflow with --origin
+  USINE_TOKEN                    The instance token for mcp, create-issue, or rerun-workflow with --origin
 
 Every command reads .env in the instance folder for the variables that the environment doesn't set.`;
 
@@ -273,6 +276,14 @@ export class McpCommand extends Schema.TaggedClass<
   origin: Schema.Option(UiOrigin),
 }) {}
 
+export class CreateIssueCommand extends Schema.TaggedClass<
+  CreateIssueCommand,
+  Brand.Brand<"@usine/server/cli/CreateIssueCommand">
+>()("CreateIssueCommand", {
+  origin: Schema.Option(UiOrigin),
+  request: CreateIssue,
+}) {}
+
 export class RerunWorkflowCommand extends Schema.TaggedClass<
   RerunWorkflowCommand,
   Brand.Brand<"@usine/server/cli/RerunWorkflowCommand">
@@ -309,6 +320,7 @@ export const CliCommand = Schema.Union([
   ConfigCommand,
   SignInCommand,
   McpCommand,
+  CreateIssueCommand,
   RerunWorkflowCommand,
   ProviderCommand,
   HelpCommand,
@@ -620,6 +632,43 @@ const commandOrigin = (args: ReadonlyArray<string>) => {
   return Effect.asSome(decodeUiOrigin("--origin", origin));
 };
 
+const createIssueCommandOf = (args: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const [project, repository, ...flags] = args;
+    const values = new Map<string, string>();
+    for (let index = 0; index < flags.length; index += 2) {
+      const flag = flags[index];
+      const value = flags[index + 1];
+      if (
+        flag === undefined ||
+        value === undefined ||
+        !["--title", "--body", "--lane", "--origin"].includes(flag) ||
+        values.has(flag)
+      )
+        return yield* usageError();
+      values.set(flag, value);
+    }
+    const toLane = values.get("--lane");
+    const fields = {
+      project,
+      repository,
+      title: values.get("--title"),
+      body: values.get("--body"),
+    };
+    const request = yield* Schema.decodeUnknownEffect(CreateIssue)(
+      toLane === undefined ? fields : { ...fields, toLane },
+    );
+    const url = values.get("--origin");
+    const origin = yield* commandOrigin(url === undefined ? [] : ["--origin", url]);
+    return CreateIssueCommand.make({ request, origin });
+  }).pipe(
+    Effect.mapError(() =>
+      usageError(
+        "Usage: usine create-issue <project> <owner/repo> --title <title> --body <body> [--lane <lane>] [--origin <url>]",
+      ),
+    ),
+  );
+
 const rerunCommandOf = (args: ReadonlyArray<string>) =>
   Effect.gen(function* () {
     const [name, id, ...flags] = args;
@@ -643,6 +692,7 @@ const rerunCommandOf = (args: ReadonlyArray<string>) =>
 const SUBCOMMANDS: ReadonlySet<string> = new Set([
   "config",
   "mcp",
+  "create-issue",
   "rerun-workflow",
   "login",
   "logout",
@@ -727,6 +777,8 @@ export const parseCli = Effect.fn("Cli.parse")((
       });
     case "mcp":
       return Effect.map(commandOrigin(rest), (origin) => McpCommand.make({ origin }));
+    case "create-issue":
+      return createIssueCommandOf(rest);
     case "rerun-workflow":
       return rerunCommandOf(rest);
     case "config":

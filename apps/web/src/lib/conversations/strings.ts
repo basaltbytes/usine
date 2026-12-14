@@ -1,9 +1,13 @@
+import type { ContextUsage } from "@usine/core/agent/session";
 import type { SupervisorPlacementKind } from "@usine/core/agent";
 import type { TurnFailure } from "@usine/core/conversation";
+import { tokensLabel, usdLabel } from "~/lib/strings";
+import type { Usage } from "./usage";
 
 export const conversationsTitle = "Conversations";
 export const newConversationLabel = "New conversation";
 export const openConversationsLabel = "Ask the supervisor";
+export const conversationUsageLabel = "Conversation usage";
 export const conversationPanelLabel = "Conversations with the supervisor";
 export const conversationListLabel = "Conversations";
 export const backToListLabel = "Back to conversations";
@@ -57,6 +61,7 @@ export const cancelingTurnLabel = "Canceling…";
 
 export const queuedLabel = "Queued";
 export const queuedBehindLabel = "Queued after the turn before it";
+export const reasoningLabel = "Reasoning";
 export const runningLabel = "Running";
 export const canceledLabel = (by: string) => `Canceled by ${by}`;
 export const failedLabel = "Failed";
@@ -91,3 +96,35 @@ export const callInterruptedLabel = "Interrupted by a restart, outcome unknown";
 export const argumentsLabel = "Arguments";
 export const resultLabel = "Result";
 export const noArgumentsLabel = "No arguments";
+
+const count = new Intl.NumberFormat("en");
+
+export const contextLabel = "Context";
+export const contextDetail = ({ used, window }: ContextUsage) =>
+  `${count.format(used)} of ${count.format(window)} tokens in the context window`;
+
+const usageLabel = ({ tokens, costUsd }: Usage["lastTurn"], formatTokens = tokensLabel) => {
+  const values = [];
+  if (tokens !== undefined)
+    values.push(`${formatTokens(tokens)} ${tokens === 1 ? "token" : "tokens"}`);
+  if (costUsd !== undefined) values.push(usdLabel(costUsd));
+  return values.join(" · ");
+};
+
+export const usageLabels = ({ total, lastTurn, breakdown }: Usage) => {
+  const last = usageLabel(lastTurn);
+  const detail = [`Conversation total: ${usageLabel(total, count.format)}`];
+  if (breakdown !== undefined)
+    detail.push(
+      `Input: ${count.format(breakdown.input)}`,
+      `Cache writes: ${count.format(breakdown.cacheWrite)}`,
+      `Output: ${count.format(breakdown.output)}`,
+      `Cache reads (excluded from total): ${count.format(breakdown.cachedInput)}`,
+    );
+  if (last !== "") detail.push(`Last turn: ${usageLabel(lastTurn, count.format)}`);
+  return {
+    total: usageLabel(total),
+    lastTurn: last !== "" ? `Last turn: ${last}` : undefined,
+    detail: detail.join("\n"),
+  };
+};

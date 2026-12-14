@@ -106,13 +106,15 @@ For reported issues, `harvestFacts` checks the creation time against `AttemptWin
 
 ## Sessions and usage
 
-Outbound `SessionEvent` envelopes keep parent and first-level child session identity.
+Outbound `SessionEvent` envelopes keep parent and first-level child session identity. `ReasoningOutput` stores the full reasoning text supplied by the harness separately from the assistant's `TextOutput` and final answer.
 
 `Steer` and `OperatorMessage` carry an `OperatorMessageId` UUID, assigned by usine when the action is constructed. `@usine/core/agent/session` owns the ID, and the session event `OperatorMessageRead` names the message that a session read. Encoding preserves it across retries and restarts. Legacy actions without an ID receive one when decoded. `HarnessSession.make` takes the harness's conversation ID; the Claude adapter draws a UUID for a new conversation, because Claude Code takes its ID from the caller.
 
 An `InterventionApplied` receipt uses the original input sequence and intervention. Its state's `forwardedTo` is the child ID when a parent steer is forwarded, or `None` for direct delivery and older receipts. `queued` stays true until the receiving session reads the message. Later receipts update the same input's delivery status.
 
 `SessionTokensUpdated` has a session's cumulative `TokenCount` and, as `costUsd`, the `UsdAmount` its harness priced it at: Pi from its model catalog, Claude Code from the Agent SDK. Codex sets no price. Older transcripts decode it to `Option.none()`.
+
+The optional `context` field records the latest request's input tokens (`used`), including cache reads and writes, and the model's full context window (`window`). Both counts describe one request. Older reports and harnesses that lack either count decode to `Option.none()` for this field.
 
 `HarnessSession.modelProvider` records the native provider ID used for Codex continuation, separately from the credential kind and billing pool. Older records decode it as `None`.
 

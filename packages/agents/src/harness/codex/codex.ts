@@ -29,6 +29,7 @@ import {
   SessionStarted,
   HarnessSession,
   SessionTokensUpdated,
+  ReasoningOutput,
   TextOutput,
   ToolFinished,
   ToolStarted,
@@ -56,6 +57,7 @@ import {
   isToolStatus,
   isTurnStatus,
   RateLimitsUpdated,
+  ReasoningItem,
   ThreadStartParams,
   ThreadStartResponse,
   TurnCompleted,
@@ -67,6 +69,7 @@ import {
 } from "../../protocol/codex/codex.ts";
 import {
   AgentMessageKindItem,
+  ReasoningKindItem,
   decodeItem,
   decodeResponse,
   decodeNotification,
@@ -660,6 +663,20 @@ const makeCodexSessions = Effect.gen(function* () {
             }
             const item = notification.value.item;
             if (Schema.is(ModelKindItem)(item)) yield* reportModelOutput();
+            if (Schema.is(ReasoningKindItem)(item)) {
+              const reasoning = yield* decodeItem(ReasoningItem, "reasoning", session.id, item);
+              if (Option.isNone(reasoning)) return;
+              const { content, summary } = reasoning.value;
+              const output = (parts: ReadonlyArray<string> | undefined) =>
+                ReasoningOutput.makeOption({ session, text: parts?.join("\n") ?? "" });
+              const event = Option.orElse(output(content), () => output(summary));
+              if (Option.isNone(event))
+                return yield* Effect.logInfo("Skipping a Codex reasoning item", {
+                  sessionId: session.id,
+                  reason: "no text",
+                });
+              return yield* channel.emit(event.value);
+            }
             if (Schema.is(AgentMessageKindItem)(item)) {
               const message = yield* decodeItem(
                 AgentMessageItem,

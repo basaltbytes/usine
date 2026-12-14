@@ -98,7 +98,7 @@ it("shows a turn of 40 calls as one group that counts its failures and names its
   ]);
   const calls = [
     ...supervisorCalls(38),
-    { tool: "mcp__usine__run", input: { run: "run-9999" }, outcome: "failed" as const },
+    { tool: "mcp__usine__detail", input: { runId: "run-9999" }, outcome: "failed" as const },
     {
       tool: "Read",
       input: { file_path: "packages/config/src/loop.ts" },
@@ -113,6 +113,6 @@ it("shows a turn of 40 calls as one group that counts its failures and names its
   expect(group.calls.filter((call) => call.state._tag === "Error")).toHaveLength(1);
   expect(currentCall(group.calls)?.name).toBe("Read");
   expect(burstSummary({ tools: group.calls })).toBe(
-    "16 tool calls · read approval.ts, loop.ts · 8 more calls",
+    "Overview attention (8 calls) · read approval.ts, loop.ts · 16 more calls",
   );
 });

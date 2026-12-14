@@ -25,6 +25,8 @@ const commandPurpose = (command: string | undefined): "tests" | "build" | "comma
 
 const activityKey = (activity: ToolActivity): string => {
   switch (activity._tag) {
+    case "Operation":
+      return JSON.stringify([activity.title, activity.subject]);
     case "Files":
       return activity.operation;
     case "Command":
@@ -35,11 +37,11 @@ const activityKey = (activity: ToolActivity): string => {
 };
 
 // A file name in a summary is the shortest path suffix that is unique among all recorded paths. If
-// it does not fit in `FILE_SUBJECT_LIMIT` characters, the summary shows a file count instead.
-const FILE_SUBJECT_LIMIT = 56;
+// it does not fit in `SUBJECT_LIMIT` characters, the summary shows a file count instead.
+const SUBJECT_LIMIT = 56;
 const compactPath = (path: string, paths: ReadonlyArray<string>): string | undefined => {
   // The extra character detects a directory name cut off at the start of the window.
-  const parts = path.slice(-(FILE_SUBJECT_LIMIT + 1)).split("/");
+  const parts = path.slice(-(SUBJECT_LIMIT + 1)).split("/");
   for (let depth = 1; depth < parts.length; depth++) {
     const suffix = parts.slice(-depth).join("/");
     if (
@@ -47,7 +49,7 @@ const compactPath = (path: string, paths: ReadonlyArray<string>): string | undef
     )
       return suffix;
   }
-  return path.length <= FILE_SUBJECT_LIMIT ? path : undefined;
+  return path.length <= SUBJECT_LIMIT ? path : undefined;
 };
 
 const fileSummary = (
@@ -82,7 +84,7 @@ const fileSummary = (
   const readable = names.every(
     (name) => name.trim() !== "" && !/[^\p{L}\p{N} ._@()+/-]/u.test(name),
   );
-  return subject.length <= FILE_SUBJECT_LIMIT && readable ? `${verb} ${subject}` : counted;
+  return subject.length <= SUBJECT_LIMIT && readable ? `${verb} ${subject}` : counted;
 };
 
 const activitySummary = (
@@ -105,6 +107,14 @@ const activitySummary = (
       return count === 1 ? "searched" : `searched ${count} times`;
     case "Delegation":
       return `delegated ${count} task${plural}`;
+    case "Operation": {
+      const name = first.title.replace(/([a-z])([A-Z])/gu, "$1 $2").toLowerCase();
+      const subject =
+        first.subject.length > SUBJECT_LIMIT
+          ? `${first.subject.slice(0, SUBJECT_LIMIT - 1)}…`
+          : first.subject;
+      return `${name} ${subject}${count === 1 ? "" : ` (${count} calls)`}`;
+    }
     case "Tool":
       return `${count} tool call${plural}`;
   }

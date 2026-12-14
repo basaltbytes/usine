@@ -1,3 +1,4 @@
+import { GitHubIssueWriter } from "@usine/github/issue-writer";
 // @module-tag timing
 import { PluginName } from "@usine/core/plugin";
 import { LoopEffects } from "@usine/engine/effects";
@@ -183,6 +184,7 @@ it.live(
             Layer.mergeAll(
               current,
               Layer.mock(ConfigurationStore)({}),
+              Layer.mock(GitHubIssueWriter)({}),
               Layer.mock(GitHubItemWriter)({}),
               Layer.mock(GitHubMerges)({}),
               Layer.mock(GitHubItemHistory)({}),

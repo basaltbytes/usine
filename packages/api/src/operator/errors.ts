@@ -86,6 +86,15 @@ export const taskErrors = [...runStoreErrors, RepositoryWithoutProject, ItemNotF
 /** A task read of a repository that a request path names. */
 export const projectTaskErrors = [...taskErrors, RepositoryNotInProject] as const;
 
+export const createIssueErrors = [
+  ...gitHubErrors,
+  RepositoryNotInProject,
+  LaneNotFound,
+  LaneReadOnly,
+  StoreFailed,
+  Unavailable,
+] as const;
+
 /** A refused or failed board move. */
 export const boardMoveErrors = [
   ...runStoreErrors,
@@ -109,6 +118,7 @@ export const loopErrors = [LoopNotFound, StoreFailed, Unavailable] as const;
 /** A refused or failed action of the operator on runs, needs, and workers. */
 export const actionErrors = [
   ...mergeErrors,
+  RepositoryNotInProject,
   OutcomeLabelsRefused,
   CancellationUnconfirmed,
   RunInterventionRejected,

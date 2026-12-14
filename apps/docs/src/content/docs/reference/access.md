@@ -32,7 +32,7 @@ An instance admin binding sets `role: admin` and `scope: { _tag: Instance }`. Pr
 | Role | Scope | Default | Description |
 | --- | --- | --- | --- |
 | `viewer` | project | none | Read tasks, runs, transcripts, loops, and lanes. |
-| `operator` | project | none | Viewer access plus approve, retry, cancel, message, pause, reset cycle budgets, and move cards. |
+| `operator` | project | none | Viewer access plus approve, retry, cancel, message, pause, reset cycle budgets, create issues, and move cards. |
 | `maintainer` | project | none | Operator access plus edit loops, declared project labels, and project lanes, and merge pull requests. |
 | `admin` | instance | first enrolled member | Full access, including membership, bindings, workers, registry, settings, and upgrades. |
 
