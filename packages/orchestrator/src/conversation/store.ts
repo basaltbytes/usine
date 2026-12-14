@@ -2,6 +2,8 @@ import { type AccessScope, GitHubUserId } from "@usine/core/access";
 import type { AgentSessionEvent } from "@usine/core/agent/session";
 import {
   type AnchorKey,
+  type AttachmentId,
+  type StoredAttachment,
   Conversation,
   ConversationId,
   type EndedTurn,
@@ -58,7 +60,16 @@ export class ConversationStore extends Context.Service<
     readonly create: (
       conversation: Conversation,
       post: MemberPost,
+      attachments?: ReadonlyArray<StoredAttachment>,
     ) => Effect.Effect<ConversationRecord, ConversationStoreError>;
+    readonly upload: (
+      conversation: ConversationId,
+      file: StoredAttachment,
+    ) => Effect.Effect<void, ConversationStoreError | ConversationNotFound>;
+    readonly attachment: (
+      conversation: ConversationId,
+      id: AttachmentId,
+    ) => Effect.Effect<Option.Option<StoredAttachment>, ConversationStoreError>;
     /**
      * Appends the outcomes message of `post` and queues the turn that reports them, unless that
      * turn exists. Returns the queued turn, or `None` when it existed.

@@ -1,6 +1,7 @@
 import type { GitHubUserId } from "@usine/core/access";
 import {
   type Conversation,
+  type StoredAttachment,
   type ConversationId,
   EventSequence,
   followedUp,
@@ -25,6 +26,7 @@ import {
 } from "./model.ts";
 
 interface Stored {
+  readonly attachments: ReadonlyArray<StoredAttachment>;
   readonly conversation: Conversation;
   readonly messages: ReadonlyArray<Message>;
   readonly turns: ReadonlyArray<Turn>;
@@ -82,14 +84,38 @@ export const memoryConversationStoreLayer = Layer.effect(
       });
 
     return ConversationStore.of({
-      create: Effect.fn("ConversationStore.create")(function* (conversation, post) {
+      create: Effect.fn("ConversationStore.create")(function* (
+        conversation,
+        post,
+        attachments = [],
+      ) {
         yield* Effect.annotateCurrentSpan({ conversation: conversation.id });
         return yield* Effect.gen(function* () {
           const { message, turn } = posted(post, MessageSequence.make(1));
-          const stored = { conversation, messages: [message], turns: [turn], events: [] };
+          const stored = {
+            conversation,
+            attachments,
+            messages: [message],
+            turns: [turn],
+            events: [],
+          };
           yield* save(stored);
           return record(stored);
         }).pipe(serialized);
+      }),
+      upload: Effect.fn("ConversationStore.upload")(function* (conversation, file) {
+        yield* Effect.annotateCurrentSpan({ conversation, attachment: file.reference.id });
+        yield* Effect.gen(function* () {
+          const stored = yield* load(conversation);
+          if (Option.isNone(stored)) return yield* ConversationNotFound.make({ conversation });
+          yield* save({ ...stored.value, attachments: [...stored.value.attachments, file] });
+        }).pipe(serialized);
+      }),
+      attachment: Effect.fn("ConversationStore.attachment")(function* (conversation, id) {
+        yield* Effect.annotateCurrentSpan({ conversation, attachment: id });
+        return Option.flatMap(yield* load(conversation), ({ attachments }) =>
+          Option.fromUndefinedOr(attachments.find(({ reference }) => reference.id === id)),
+        );
       }),
       followUp: Effect.fn("ConversationStore.followUp")(function* (post) {
         yield* Effect.annotateCurrentSpan({

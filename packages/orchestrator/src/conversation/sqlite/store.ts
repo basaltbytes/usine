@@ -1,6 +1,7 @@
 import { AccessScope } from "@usine/core/access";
 import {
   Conversation,
+  StoredAttachment,
   type ConversationId,
   EventSequence,
   followedUp,
@@ -28,6 +29,7 @@ const json = <S extends Schema.Top>(schema: S) =>
   schema.pipe(Schema.toCodecJson, Schema.fromJsonString);
 
 const ConversationJson = json(Conversation);
+const AttachmentJson = json(StoredAttachment);
 const MessageJson = json(Message);
 const TurnJson = json(Turn);
 const EventJson = json(TurnEvent);
@@ -83,6 +85,7 @@ export const sqliteConversationStoreLayer = Layer.effect(
           yield* sql`CREATE TABLE usine_conversation_turn_events (conversation_id TEXT NOT NULL REFERENCES usine_conversations (id), sequence INTEGER NOT NULL, turn_id TEXT NOT NULL REFERENCES usine_conversation_turns (id), value TEXT NOT NULL, PRIMARY KEY (conversation_id, sequence))`;
         }),
         // `read_at` is an ISO 8601 UTC string, which compares in time order with the stored turn ends.
+        "0003_attachments": sql`CREATE TABLE usine_conversation_attachments (conversation_id TEXT NOT NULL REFERENCES usine_conversations (id), id TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY (conversation_id, id))`,
         "0002_conversation_reads": sql`CREATE TABLE usine_conversation_reads (conversation_id TEXT NOT NULL REFERENCES usine_conversations (id), member_id INTEGER NOT NULL, through INTEGER NOT NULL, read_at TEXT NOT NULL, PRIMARY KEY (conversation_id, member_id))`,
       }),
     }).pipe(Effect.orDie);
@@ -100,6 +103,11 @@ export const sqliteConversationStoreLayer = Layer.effect(
         Effect.flatMap(([row]) => Schema.decodeUnknownEffect(LastRow)(row)),
         Effect.map(({ last }) => MessageSequence.make((last ?? 0) + 1)),
       );
+    const insertAttachment = (conversation: ConversationId, file: StoredAttachment) =>
+      Effect.gen(function* () {
+        const value = yield* encode(AttachmentJson)(file);
+        yield* sql`INSERT INTO usine_conversation_attachments ${sql.insert({ conversation_id: conversation, id: file.reference.id, value })}`;
+      });
     const insertMessage = (message: Message) =>
       Effect.gen(function* () {
         const value = yield* encode(MessageJson)(message);
@@ -154,7 +162,11 @@ export const sqliteConversationStoreLayer = Layer.effect(
     };
 
     return ConversationStore.of({
-      create: Effect.fn("ConversationStore.create")(function* (conversation, post) {
+      create: Effect.fn("ConversationStore.create")(function* (
+        conversation,
+        post,
+        attachments = [],
+      ) {
         yield* Effect.annotateCurrentSpan({ conversation: conversation.id });
         return yield* Effect.gen(function* () {
           const value = yield* encode(ConversationJson)(conversation);
@@ -167,11 +179,29 @@ export const sqliteConversationStoreLayer = Layer.effect(
             created_at: DateTime.toEpochMillis(conversation.createdAt),
             value,
           })}`;
+          for (const file of attachments) yield* insertAttachment(conversation.id, file);
           const { message, turn } = posted(post, MessageSequence.make(1));
           yield* insertMessage(message);
           yield* insertTurn(turn);
           return ConversationRecord.make({ conversation, messages: [message], turns: [turn] });
         }).pipe(transaction, Effect.catchTag("SqlError", failure("create a conversation")));
+      }),
+      upload: Effect.fn("ConversationStore.upload")(function* (conversation, file) {
+        yield* Effect.annotateCurrentSpan({ conversation, attachment: file.reference.id });
+        yield* Effect.gen(function* () {
+          const [exists] =
+            yield* sql`SELECT id FROM usine_conversations WHERE id = ${conversation}`;
+          if (exists === undefined) return yield* ConversationNotFound.make({ conversation });
+          yield* insertAttachment(conversation, file);
+        }).pipe(transaction, Effect.catchTag("SqlError", failure("upload an attachment")));
+      }),
+      attachment: Effect.fn("ConversationStore.attachment")(function* (conversation, id) {
+        yield* Effect.annotateCurrentSpan({ conversation, attachment: id });
+        return yield* sql`SELECT value FROM usine_conversation_attachments WHERE conversation_id = ${conversation} AND id = ${id}`.pipe(
+          Effect.flatMap(decodeValues(AttachmentJson)),
+          Effect.map(([file]) => Option.fromUndefinedOr(file)),
+          Effect.catch(failure("read an attachment")),
+        );
       }),
       followUp: Effect.fn("ConversationStore.followUp")(function* (post) {
         yield* Effect.annotateCurrentSpan({

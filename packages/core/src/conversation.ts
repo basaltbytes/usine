@@ -88,6 +88,52 @@ export type MessageFormat = typeof MessageFormat.Type;
 /** The format of a member message or reply that names none. */
 export const defaultFormat = MessageFormat.make("markdown");
 
+/** The total bytes of the files in one message, before base64 encoding. */
+export const MAX_ATTACHMENT_BYTES = 2 * 1024 * 1024;
+export const MAX_ATTACHMENTS = 8;
+
+export const AttachmentId = Schema.String.check(Schema.isUUID(4)).pipe(
+  Schema.brand("AttachmentId"),
+);
+export type AttachmentId = typeof AttachmentId.Type;
+
+const fileMetadata = {
+  name: Schema.NonEmptyString.check(Schema.isMaxLength(255)),
+  mediaType: Schema.NonEmptyString.check(Schema.isMaxLength(255)),
+};
+const fileData = Schema.Uint8ArrayFromBase64.check(Schema.isMaxLength(MAX_ATTACHMENT_BYTES));
+
+export const AttachmentUpload = Schema.Struct({ ...fileMetadata, data: fileData });
+export type AttachmentUpload = typeof AttachmentUpload.Type;
+
+/** The metadata kept in a message. The bytes are stored separately in the same conversation. */
+export const Attachment = Schema.Struct({
+  id: AttachmentId,
+  ...fileMetadata,
+  size: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: MAX_ATTACHMENT_BYTES })),
+});
+export type Attachment = typeof Attachment.Type;
+
+export const StoredAttachment = Schema.Struct({ reference: Attachment, data: fileData });
+export type StoredAttachment = typeof StoredAttachment.Type;
+
+export const AttachedMessage = Schema.Struct({
+  text: Schema.String,
+  attachments: Schema.NonEmptyArray(Attachment).check(
+    Schema.isMaxLength(MAX_ATTACHMENTS),
+    Schema.makeFilter(
+      (files) =>
+        new Set(files.map(({ id }) => id)).size === files.length &&
+        files.reduce((total, file) => total + file.size, 0) <= MAX_ATTACHMENT_BYTES,
+    ),
+  ),
+});
+export const isAttachedMessage = Schema.is(AttachedMessage);
+
+export const isAttachmentImage = Schema.is(
+  Schema.Literals(["image/png", "image/jpeg", "image/webp", "image/gif"]),
+);
+
 /** A message's content: any JSON value except an empty string. */
 export const MessageBody = Schema.Json.check(
   Schema.makeFilter((body) => body !== "", { message: "Expected a non-empty message body" }),
@@ -96,9 +142,13 @@ export type MessageBody = typeof MessageBody.Type;
 
 const isText = Schema.is(Schema.String);
 
-/** The text of `body` for the model: a string as it is, any other value as JSON. */
-export const bodyText = (body: MessageBody): Effect.Effect<string> =>
-  isText(body) ? Effect.succeed(body) : jsonText(body);
+/** The text of a message, or its JSON representation for other structured bodies. */
+export const bodyText = (body: MessageBody): Effect.Effect<string> => {
+  if (isText(body)) return Effect.succeed(body);
+  if (isAttachedMessage(body))
+    return Effect.succeed(body.text || body.attachments.map(({ name }) => name).join(", "));
+  return jsonText(body);
+};
 
 /** A conversation with the supervisor, readable by every member who can read its scope. */
 export class Conversation extends Schema.Class<

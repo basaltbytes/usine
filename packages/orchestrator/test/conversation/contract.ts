@@ -14,6 +14,7 @@ import {
 } from "@usine/core/agent/session";
 import {
   type Anchor,
+  AttachmentId,
   anchorOf,
   AnchorKind,
   AnchorReference,
@@ -128,6 +129,39 @@ export const conversationStoreContract = (adapter: StoreAdapter) =>
           Effect.provide(fixture.open),
         );
       }).pipe(Effect.scoped);
+
+    it.effect("keeps the first and later uploads out of other conversations", () =>
+      withStore((store) =>
+        Effect.gen(function* () {
+          const first = conversationOf("first", 1);
+          const other = conversationOf("other", 2);
+          const file = (id: string) => ({
+            reference: {
+              id: AttachmentId.make(id),
+              name: "trace.bin",
+              mediaType: "application/octet-stream",
+              size: 3,
+            },
+            data: new Uint8Array([0, 255, 31]),
+          });
+          const initial = file("c96f9856-8992-4625-9605-b51f7649aef9");
+          const later = file("e292dc19-8749-4bf8-8112-000000000001");
+          yield* store.create(first, postTo(first, "t1", 1, "Read"), [initial]);
+          yield* store.create(other, postTo(other, "t2", 2, "Hello"));
+          yield* store.upload(first.id, later);
+          for (const item of [initial, later]) {
+            assert.deepStrictEqual(
+              yield* store.attachment(first.id, item.reference.id),
+              Option.some(item),
+            );
+            assert.deepStrictEqual(
+              yield* store.attachment(other.id, item.reference.id),
+              Option.none(),
+            );
+          }
+        }),
+      ),
+    );
 
     it.effect("creates a conversation and returns an anchor of an unknown kind unchanged", () =>
       withStore((store) =>
