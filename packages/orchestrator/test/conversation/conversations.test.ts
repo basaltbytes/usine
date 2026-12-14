@@ -35,6 +35,7 @@ import {
   AnchorReference,
   defaultFormat,
   MessageBody,
+  isAttachedMessage,
   MessageSequence,
   type Turn,
   TurnMember,
@@ -305,6 +306,65 @@ const states = (turns: ReadonlyArray<Turn>) => turns.map(({ state }) => state._t
 const asOperator = Effect.provideService(RequestPermissions, operator);
 
 describe("conversations with the supervisor", () => {
+  it.live(
+    "sends the files of each message on open and resume and rejects forged or foreign references",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* memoryStore;
+        const { layer, starts } = yield* conversations(store, {
+          scripts: [script("one"), script("two"), script("other")],
+        });
+        yield* Effect.gen(function* () {
+          const service = yield* Conversations;
+          const image = {
+            name: "shot.png",
+            mediaType: "image/png",
+            data: new Uint8Array([0, 255]),
+          };
+          const first = yield* service.start({ ...request("Look"), uploads: [image] }, as(ada));
+          const id = first.conversation.id;
+          const body = first.messages[0]?.body;
+          assert(isAttachedMessage(body));
+          assert.strictEqual(body.text, "Look");
+          const file = yield* service.attachment(id, body.attachments[0].id);
+          assert.deepStrictEqual(file.data, image.data);
+          yield* until(id, (turns) => turns[0]?.state._tag === "Succeeded");
+          const log = { name: "logs.txt", mediaType: "text/plain", data: new Uint8Array([97]) };
+          const viewerOnly = Effect.provideService(RequestPermissions, viewer);
+          const denied = yield* service.upload(id, log).pipe(viewerOnly, Effect.flip);
+          assert.strictEqual(denied._tag, "AccessDenied");
+          const hidden = yield* service
+            .attachment(id, file.reference.id)
+            .pipe(Effect.provideService(RequestPermissions, []), Effect.flip);
+          assert.strictEqual(hidden._tag, "ConversationNotFound");
+          const ref = yield* service.upload(id, log);
+          const follow = (name: string) => ({
+            ...message("Read"),
+            body: MessageBody.make({ text: "Read", attachments: [{ ...ref, name }] }),
+          });
+          const forged = yield* service.post(id, follow("other.txt"), as(ada)).pipe(Effect.flip);
+          assert.strictEqual(forged._tag, "InvalidAttachment");
+          yield* service.post(id, follow(log.name), as(ada));
+          yield* until(id, (turns) => turns[1]?.state._tag === "Succeeded");
+          assert.deepStrictEqual(
+            starts.map((start) => [
+              start._tag,
+              start.attachments?.map(({ type, name, data }) => ({ type, name, data })),
+            ]),
+            [
+              ["StartPrompt", [{ type: "image", name: image.name, data: image.data }]],
+              ["StartResume", [{ type: "file", name: log.name, data: log.data }]],
+            ],
+          );
+          const other = yield* service.start(request("Hello"), as(ada));
+          const foreign = yield* service
+            .post(other.conversation.id, follow(log.name), as(ada))
+            .pipe(Effect.flip);
+          assert.strictEqual(foreign._tag, "InvalidAttachment");
+        }).pipe(asOperator, Effect.provide(layer));
+      }).pipe(Effect.scoped),
+  );
+
   it.live("uses the current admin persona across conversations and replaces it on resume", () =>
     Effect.gen(function* () {
       const first = "# Reviews\nAsk the owner before merging.";

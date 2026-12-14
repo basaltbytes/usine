@@ -110,6 +110,8 @@ export const conversationPermissions = {
   startConversation: "operate",
   conversation: "read",
   conversationEvents: "read",
+  uploadAttachment: "operate",
+  conversationAttachment: "read",
   postMessage: "operate",
   markRead: "read",
   cancelTurn: "operate",

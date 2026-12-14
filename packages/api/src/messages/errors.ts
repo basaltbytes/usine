@@ -21,6 +21,7 @@ import {
   ConfigurationInvalidRefusal,
   ConfigurationNotFound,
   ConfigurationRevertRefusal,
+  InvalidAttachment,
   ConversationNotFound,
   CrossSiteRequest,
   CycleBudgetResetRejected,
@@ -364,6 +365,7 @@ export const errorEntries = {
     FactoryConfigRefusal,
     'usine couldn\'t load {file}. The {stage} check failed: "{detail}"',
   ),
+  "conversation.invalid_attachment": error(InvalidAttachment, "{detail}"),
   "conversation.not_found": error(
     ConversationNotFound,
     "Conversation {conversation} was not found.",

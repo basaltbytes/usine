@@ -79,7 +79,16 @@ import { ItemView } from "../task/item.ts";
 import { ConfigurationSummaryView } from "../configuration/summary.ts";
 import { DeskPage } from "../desk.ts";
 import { RunStatisticsView, StatisticsView, StatisticsWindow } from "../statistics.ts";
-import { AnchorKey, ConversationId, EventSequence, TurnId } from "@usine/core/conversation";
+import {
+  Attachment,
+  AttachmentId,
+  AttachmentUpload,
+  StoredAttachment,
+  AnchorKey,
+  ConversationId,
+  EventSequence,
+  TurnId,
+} from "@usine/core/conversation";
 import { PermissionRequestId, StandingGrantId } from "@usine/core/permission-request";
 import {
   AnswerPayload,
@@ -230,6 +239,32 @@ const conversationGroup = HttpApiGroup.make("conversation")
       .annotate(
         OpenApi.Description,
         "Returns up to 200 session events of the conversation's turns after the sequence `after`, in order. Pass the returned `next` to read on.",
+      ),
+    HttpApiEndpoint.post("uploadAttachment", "/api/conversations/:conversation/attachments", {
+      error: conversationErrors,
+      params: { conversation: ConversationId },
+      payload: AttachmentUpload,
+      success: Attachment,
+    })
+      .annotate(OpenApi.Summary, "Upload a conversation attachment")
+      .annotate(
+        OpenApi.Description,
+        "Send a name, mediaType and base64 data. Include the returned reference in the attachments array of a message body with text.",
+      ),
+    HttpApiEndpoint.get(
+      "conversationAttachment",
+      "/api/conversations/:conversation/attachments/:attachment",
+      {
+        error: conversationErrors,
+        params: { conversation: ConversationId, attachment: AttachmentId },
+        success: StoredAttachment,
+      },
+    )
+      .annotate(StaleOn, staleOn({ kind: "conversation", param: "conversation" }))
+      .annotate(OpenApi.Summary, "Read a conversation attachment")
+      .annotate(
+        OpenApi.Description,
+        "Returns the attachment reference and its base64 data to a reader of this conversation.",
       ),
     HttpApiEndpoint.post("postMessage", "/api/conversations/:conversation/messages", {
       error: conversationErrors,

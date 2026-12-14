@@ -27,7 +27,12 @@ import {
   type AnchorKind,
   anchorOf,
   type AnchorReference,
+  type Attachment,
+  AttachmentId,
+  type AttachmentUpload,
   bodyText,
+  isAttachedMessage,
+  type StoredAttachment,
   cancelTurn,
   Conversation,
   ConversationId,
@@ -106,6 +111,7 @@ import {
 import {
   type ConversationRecord,
   type ConversationSummary,
+  InvalidAttachment,
   lastActivity,
   type Posted,
   ReadMarker,
@@ -118,6 +124,7 @@ import {
 } from "./model.ts";
 
 export {
+  InvalidAttachment,
   SupervisorNotReady,
   SupervisorReady,
   SupervisorSetupRequired,
@@ -156,6 +163,7 @@ export interface ConversationRequest {
   }>;
   readonly title: Option.Option<ConversationTitle>;
   readonly message: MessageRequest;
+  readonly uploads?: ReadonlyArray<AttachmentUpload>;
 }
 
 /**
@@ -198,7 +206,25 @@ export class Conversations extends Context.Service<
       poster: Poster,
     ) => Effect.Effect<
       ConversationRecord,
-      AccessDenied | SupervisorNotReady | UnknownProject | ConversationStoreError
+      | AccessDenied
+      | SupervisorNotReady
+      | UnknownProject
+      | ConversationStoreError
+      | InvalidAttachment
+    >;
+    readonly upload: (
+      id: ConversationId,
+      file: AttachmentUpload,
+    ) => Effect.Effect<
+      Attachment,
+      AccessDenied | ConversationNotFound | ConversationStoreError | SupervisorNotReady
+    >;
+    readonly attachment: (
+      id: ConversationId,
+      attachment: AttachmentId,
+    ) => Effect.Effect<
+      StoredAttachment,
+      ConversationNotFound | ConversationStoreError | InvalidAttachment
     >;
     readonly read: (
       id: ConversationId,
@@ -216,7 +242,11 @@ export class Conversations extends Context.Service<
       poster: Poster,
     ) => Effect.Effect<
       Posted,
-      AccessDenied | ConversationNotFound | SupervisorNotReady | ConversationStoreError
+      | InvalidAttachment
+      | AccessDenied
+      | ConversationNotFound
+      | SupervisorNotReady
+      | ConversationStoreError
     >;
     /**
      * Cancels a queued turn, or stops a running one and keeps its events. Returns the turn once
@@ -357,6 +387,49 @@ export const conversationsLayer = Layer.effect(
         { audience: conversation.scope, target: { kind: "conversation", id: conversation.id } },
       ]);
     const newId = random.uuidV4();
+    const makeFile = (file: AttachmentUpload) =>
+      Effect.map(newId, (id): StoredAttachment => ({
+        reference: {
+          id: AttachmentId.make(id),
+          name: file.name,
+          mediaType: file.mediaType,
+          size: file.data.byteLength,
+        },
+        data: file.data,
+      }));
+    const invalidFile = InvalidAttachment.make({
+      message: "The attachment is missing or invalid for this conversation.",
+    });
+    const loadFile = Effect.fn("Conversations.loadFile")(function* (
+      id: ConversationId,
+      attachment: AttachmentId,
+    ) {
+      yield* Effect.annotateCurrentSpan({ conversation: id, attachment });
+      const found = yield* store.attachment(id, attachment);
+      if (Option.isNone(found)) {
+        yield* Effect.logWarning("Attachment not found in conversation", {
+          conversation: id,
+          attachment,
+        });
+        return yield* invalidFile;
+      }
+      return found.value;
+    });
+    const filesFor = (
+      id: ConversationId,
+      body: MessageBody,
+    ): Effect.Effect<ReadonlyArray<StoredAttachment>, ConversationStoreError | InvalidAttachment> =>
+      isAttachedMessage(body)
+        ? Effect.forEach(body.attachments, (ref) =>
+            Effect.gen(function* () {
+              const file = yield* loadFile(id, ref.id);
+              const { name, mediaType, size } = file.reference;
+              if (ref.name !== name || ref.mediaType !== mediaType || ref.size !== size)
+                return yield* invalidFile;
+              return file;
+            }),
+          )
+        : Effect.succeed([]);
     const now = Effect.map(Clock.currentTimeMillis, (millis) => DateTime.makeUnsafe(millis));
     const settings = Effect.map(instances.get, ({ config }) => config.settings);
 
@@ -488,6 +561,12 @@ export const conversationsLayer = Layer.effect(
           );
           return yield* stopped(refused.value.message);
         }
+        const attachments =
+          message.role === "member"
+            ? yield* filesFor(conversation.id, message.body).pipe(
+                Effect.mapError(() => stopped("Could not read the message attachments.")),
+              )
+            : [];
         const repositories = yield* repositoriesFor(conversation.scope, member.grants);
         const trees = yield* sources.prepare(repositories).pipe(Effect.mapError(unavailable));
         const resume = resumePoint(
@@ -500,6 +579,7 @@ export const conversationsLayer = Layer.effect(
               harness: supervisorBrain.harness,
               model: supervisorBrain.model,
               sources: trees,
+              attachments,
               saved: resume.session,
             }),
           )
@@ -530,6 +610,7 @@ export const conversationsLayer = Layer.effect(
               saved: seat.restored ? resume.session : Option.none(),
               usage: resume.usage,
               message: prompt,
+              attachments,
             }),
             observe,
           )
@@ -884,6 +965,19 @@ export const conversationsLayer = Layer.effect(
         ).pipe(Effect.provideService(Digest.Digest, digest));
         const at = yield* now;
         const text = yield* bodyText(request.message.body);
+        const attachments = yield* Effect.forEach(request.uploads ?? [], makeFile);
+        const body =
+          attachments.length === 0
+            ? request.message.body
+            : MessageBody.make({
+                text,
+                attachments: attachments.map(({ reference }) => reference),
+              });
+        if (
+          isAttachedMessage(request.message.body) ||
+          (attachments.length > 0 && !isAttachedMessage(body))
+        )
+          return yield* invalidFile;
         const newConversation = yield* newId;
         const conversationId = ConversationId.make(newConversation);
         const firstTurn = yield* newId;
@@ -904,8 +998,10 @@ export const conversationsLayer = Layer.effect(
             member,
             credential,
             ...request.message,
+            body,
             at,
           }),
+          attachments,
         );
         yield* notify(conversation);
         yield* Effect.logInfo("Conversation started", {
@@ -915,6 +1011,26 @@ export const conversationsLayer = Layer.effect(
         });
         yield* wake(conversationId);
         return record;
+      }),
+      upload: Effect.fn("Conversations.upload")(function* (id, upload) {
+        yield* Effect.annotateCurrentSpan({ conversation: id });
+        const record = yield* readable(id);
+        yield* requireOn("operate", record.conversation);
+        yield* requireReady;
+        yield* requireAdmitted;
+        const file = yield* makeFile(upload);
+        yield* store.upload(id, file);
+        yield* Effect.logInfo("Stored conversation attachment", {
+          conversation: id,
+          attachment: file.reference.id,
+          size: file.reference.size,
+        });
+        return file.reference;
+      }),
+      attachment: Effect.fn("Conversations.attachment")(function* (id, attachment) {
+        yield* Effect.annotateCurrentSpan({ conversation: id, attachment });
+        yield* readable(id);
+        return yield* loadFile(id, attachment);
       }),
       read: Effect.fn("Conversations.read")(function* (id) {
         yield* Effect.annotateCurrentSpan({ conversation: id });
@@ -931,6 +1047,7 @@ export const conversationsLayer = Layer.effect(
         yield* requireOn("operate", record.conversation);
         yield* requireReady;
         yield* requireAdmitted;
+        yield* filesFor(id, message.body);
         const newTurn = yield* newId;
         const turnId = TurnId.make(newTurn);
         const at = yield* now;

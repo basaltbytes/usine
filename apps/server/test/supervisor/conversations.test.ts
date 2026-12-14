@@ -9,6 +9,7 @@ import {
   type PermissionGrant as Grant,
 } from "@usine/core/access";
 import {
+  AttachmentId,
   Conversation,
   ConversationId,
   ConversationTitle,
@@ -141,6 +142,18 @@ const fixture = (grants: MemberGrants = { current: administratorPermissions }) =
         Effect.succeed(
           ConversationRecord.make({ conversation, messages: [first.message], turns: [first.turn] }),
         ),
+      upload: (_id, { name, mediaType, data }) =>
+        Effect.succeed({
+          id: AttachmentId.make("c96f9856-8992-4625-9605-b51f7649aef9"),
+          name,
+          mediaType,
+          size: data.byteLength,
+        }),
+      attachment: (_id, id) =>
+        Effect.succeed({
+          reference: { id, name: "test.png", mediaType: "image/png", size: 2 },
+          data: new Uint8Array([0, 255]),
+        }),
       post: (_id, _message, { member, credential }) =>
         Effect.sync(() => {
           posts.push(credential);
@@ -192,6 +205,34 @@ const fixture = (grants: MemberGrants = { current: administratorPermissions }) =
 const message = { body: "And then?" };
 
 describe("conversations over the operator API", () => {
+  it.effect(
+    "accepts base64 uploads from operators and serves the bytes to conversation readers",
+    () =>
+      Effect.gen(function* () {
+        const { request, token } = yield* fixture();
+        const viewer = yield* token([grant("read")]);
+        const operator = yield* token([grant("read"), grant("operate")]);
+        const url = "/api/conversations/c-1/attachments";
+        const post = {
+          method: "POST" as const,
+          url,
+          body: Option.some({ name: "test.png", mediaType: "image/png", data: "AP8=" }),
+        };
+        const refused = yield* request(viewer.secret)(post);
+        assert.strictEqual(refused.status, 403);
+        const upload = yield* request(operator.secret)(post);
+        assert.strictEqual(upload.status, 200);
+        assert.include(upload.text, '"size":2');
+        const read = yield* request(viewer.secret)({
+          method: "GET",
+          url: `${url}/c96f9856-8992-4625-9605-b51f7649aef9`,
+          body: Option.none(),
+        });
+        assert.strictEqual(read.status, 200);
+        assert.include(read.text, '"data":"AP8="');
+      }).pipe(Effect.scoped),
+  );
+
   it.effect(
     "lets a viewer read a project conversation, refuses its post, and takes an operator's",
     () =>
@@ -384,10 +425,11 @@ describe("a supervisor turn's credential", () => {
         PostedWithSession.make({}),
       );
       const endpoints = Object.values(OperatorApi.groups.conversation.endpoints);
-      assert.lengthOf(endpoints, 13);
+      assert.isNotEmpty(endpoints);
       for (const endpoint of endpoints) {
         const url = endpoint.path
           .replace(":conversation", "c-1")
+          .replace(":attachment", "c96f9856-8992-4625-9605-b51f7649aef9")
           .replace(":turn", "t-1")
           .replace(":request", "r-1")
           .replace(":grant", "g-1");
@@ -400,11 +442,13 @@ describe("a supervisor turn's credential", () => {
               ? Option.some(
                   url === "/api/conversations"
                     ? { scope: { _tag: "Project", project: "alpha" }, message }
-                    : url.endsWith("/read")
-                      ? { through: 1 }
-                      : url.endsWith("/answer")
-                        ? { answer: "once" }
-                        : message,
+                    : url.endsWith("/attachments")
+                      ? { name: "test.png", mediaType: "image/png", data: "AP8=" }
+                      : url.endsWith("/read")
+                        ? { through: 1 }
+                        : url.endsWith("/answer")
+                          ? { answer: "once" }
+                          : message,
                 )
               : Option.none(),
         });

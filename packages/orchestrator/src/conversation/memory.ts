@@ -113,7 +113,8 @@ export const memoryConversationStoreLayer = Layer.effect(
       }),
       attachment: Effect.fn("ConversationStore.attachment")(function* (conversation, id) {
         yield* Effect.annotateCurrentSpan({ conversation, attachment: id });
-        return Option.flatMap(yield* load(conversation), ({ attachments }) =>
+        const stored = yield* load(conversation);
+        return Option.flatMap(stored, ({ attachments }) =>
           Option.fromUndefinedOr(attachments.find(({ reference }) => reference.id === id)),
         );
       }),

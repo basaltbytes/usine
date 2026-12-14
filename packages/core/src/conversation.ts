@@ -146,7 +146,9 @@ const isText = Schema.is(Schema.String);
 export const bodyText = (body: MessageBody): Effect.Effect<string> => {
   if (isText(body)) return Effect.succeed(body);
   if (isAttachedMessage(body))
-    return Effect.succeed(body.text || body.attachments.map(({ name }) => name).join(", "));
+    return Effect.succeed(
+      body.text !== "" ? body.text : body.attachments.map(({ name }) => name).join(", "),
+    );
   return jsonText(body);
 };
 

@@ -41,6 +41,7 @@ export {
   ConfigurationInvalidRefusal,
   ConfigurationNotFound,
   ConfigurationRevertRefusal,
+  InvalidAttachment,
   ConversationNotFound,
   CycleBudgetResetRejected,
   FactoryConfigRefusal,
