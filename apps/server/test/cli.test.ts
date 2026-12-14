@@ -49,6 +49,46 @@ const noEnvironment = {
 };
 
 describe("usine CLI", () => {
+  it.effect("keeps the issue text and optional destination for the selected instance", () =>
+    Effect.gen(function* () {
+      const args = [
+        "create-issue",
+        "tools",
+        "acme/api",
+        "--body",
+        "First\nSecond",
+        "--title",
+        "Backups",
+      ];
+      const local = yield* parseCli(args, noEnvironment);
+      assert(local._tag === "CreateIssueCommand");
+      assert.deepStrictEqual(
+        { ...local.request },
+        {
+          project: "tools",
+          repository: "acme/api",
+          title: "Backups",
+          body: "First\nSecond",
+        },
+      );
+      const remote = yield* parseCli(
+        [...args, "--origin", "https://usine.example", "--lane", "Ready"],
+        noEnvironment,
+      );
+      assert(remote._tag === "CreateIssueCommand");
+      assert.strictEqual(remote.request.toLane, "Ready");
+      assert.deepEqual(remote.origin, Option.some("https://usine.example"));
+      for (const invalid of [
+        args.slice(0, -2),
+        [...args, "--lane"],
+        [...args, "--title", "Duplicate"],
+      ]) {
+        const error = yield* Effect.flip(parseCli(invalid, noEnvironment));
+        assert.equal(error._tag, "CliUsageError");
+      }
+    }),
+  );
+
   it.effect("parses workflow reruns for a local or remote instance", () =>
     Effect.gen(function* () {
       const args = ["rerun-workflow", "acme/api", "43098104121"];
