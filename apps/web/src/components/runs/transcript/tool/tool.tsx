@@ -9,7 +9,16 @@ import {
   WrenchIcon,
 } from "@phosphor-icons/react";
 import { Option } from "effect";
-import { Tool, ToolContent, ToolHeader, ToolOutput } from "~/components/ai-elements/tool";
+import {
+  TraceCollapsible,
+  TraceCollapsibleContent,
+  TraceCollapsibleTrigger,
+  TraceDescription,
+  TraceIcon,
+  TraceLine,
+  TraceTitle,
+} from "~/components/ui/trace";
+import { UsineMark } from "~/components/usine-mark";
 import { Button } from "~/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "~/components/ui/collapsible";
 import { useMessageScroller } from "~/components/ui/message-scroller";
@@ -19,7 +28,7 @@ import { presentTool, type ToolPresentation } from "~/lib/runs/transcript/tool/p
 import { useTranscriptDisclosure } from "~/components/runs/transcript/grouping/disclosure";
 
 /** The icon of each tool category. */
-export const toolIcons = {
+const toolIcons = {
   command: TerminalWindowIcon,
   read: FileTextIcon,
   edit: PencilSimpleIcon,
@@ -34,7 +43,7 @@ type ToolDetailsProps = {
   readonly view: ToolPresentation;
 };
 
-export const ToolDetails = ({ entry, view }: ToolDetailsProps) => {
+const ToolDetails = ({ entry, view }: ToolDetailsProps) => {
   const state = entry.state;
   const patchFirst =
     view.category === "edit" &&
@@ -54,7 +63,10 @@ export const ToolDetails = ({ entry, view }: ToolDetailsProps) => {
         {view.output.length > 0 ? (
           <ToolSections sections={view.output} category={view.category} />
         ) : (
-          <ToolOutput title={state._tag === "Error" ? "Error" : "Result"}>
+          <div className="space-y-2">
+            <h4 className="text-xs font-medium text-muted-foreground">
+              {state._tag === "Error" ? "Error" : "Result"}
+            </h4>
             <p className="text-muted-foreground">
               {state._tag === "Running"
                 ? "Waiting for a result…"
@@ -62,7 +74,7 @@ export const ToolDetails = ({ entry, view }: ToolDetailsProps) => {
                   ? "Session ended before a result"
                   : "No output recorded"}
             </p>
-          </ToolOutput>
+          </div>
         )}
       </div>
       {patchFirst && input}
@@ -123,7 +135,7 @@ export const ToolDetails = ({ entry, view }: ToolDetailsProps) => {
 };
 
 /** Returns the disclosure state of a tool call; opening it stops following the bottom of the transcript before its content expands. */
-export const useToolDisclosure = (key: string) => {
+const useToolDisclosure = (key: string) => {
   const { scrollToMessage } = useMessageScroller();
   const disclosure = useTranscriptDisclosure();
   return {
@@ -139,10 +151,7 @@ type TranscriptToolRowProps = { readonly entry: TranscriptTool };
 
 export const TranscriptToolRow = ({ entry }: TranscriptToolRowProps) => {
   const disclosure = useToolDisclosure(entry.key);
-  const view = presentTool(entry);
-  const Icon = toolIcons[view.category];
   const state = entry.state;
-  const status = state._tag === "Finished" ? "Completed" : state._tag;
   const duration = Option.match(entry.start, {
     onNone: () => "",
     onSome: ({ receivedAt }) => {
@@ -153,21 +162,44 @@ export const TranscriptToolRow = ({ entry }: TranscriptToolRowProps) => {
     },
   });
   return (
-    <Tool data-transcript-id={entry.key} {...disclosure}>
-      <ToolHeader
-        title={view.title}
-        status={status}
-        icon={<Icon aria-hidden="true" />}
-        description={view.subject}
-        aria-label={`${view.title}: ${view.subject} · ${status}`}
+    <ToolRow entry={entry} data-transcript-id={entry.key} duration={duration} {...disclosure} />
+  );
+};
+
+type ToolRowProps = {
+  readonly entry: ToolCall;
+  readonly duration?: string;
+  readonly open?: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+};
+
+export const ToolRow = ({ entry, duration, ...disclosure }: ToolRowProps) => {
+  const view = presentTool(entry);
+  const Icon = toolIcons[view.category];
+  const status = entry.state._tag === "Finished" ? "Completed" : entry.state._tag;
+  return (
+    <TraceCollapsible {...disclosure}>
+      {view.lead !== undefined && (
+        <p className="line-clamp-2 text-md wrap-anywhere text-muted-foreground">{view.lead}</p>
+      )}
+      <TraceCollapsibleTrigger
+        aria-label={`${view.accessibleTitle ?? view.title}: ${view.subject} · ${status}`}
       >
-        {duration !== "" && (
-          <span className="font-mono text-xs text-muted-foreground">{duration}</span>
-        )}
-      </ToolHeader>
-      <ToolContent>
+        <TraceLine
+          status={status === "Running" ? "running" : status === "Error" ? "error" : undefined}
+        >
+          <TraceIcon>{status === "Running" ? <UsineMark running /> : <Icon />}</TraceIcon>
+          <TraceTitle>
+            {view.title}
+            {view.lead === undefined && <span className="ml-2 font-mono">{view.subject}</span>}
+          </TraceTitle>
+          {status !== "Completed" && <span className="shrink-0">{status}</span>}
+          {duration && <TraceDescription>{duration}</TraceDescription>}
+        </TraceLine>
+      </TraceCollapsibleTrigger>
+      <TraceCollapsibleContent>
         <ToolDetails entry={entry} view={view} />
-      </ToolContent>
-    </Tool>
+      </TraceCollapsibleContent>
+    </TraceCollapsible>
   );
 };

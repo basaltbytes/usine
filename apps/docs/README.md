@@ -8,6 +8,8 @@ The [loop reference](src/content/docs/reference/configuration/loops.md) describe
 
 The [upgrade guide](src/content/docs/guides/upgrade-an-instance.md) explains how to refresh the release that a managed server offers.
 
+The [run guide](src/content/docs/guides/follow-a-run.md) covers inspecting tool calls. The [agent messaging guide](src/content/docs/guides/message-an-agent.md) explains how to send multiline guidance to a live session.
+
 The supervisor guide explains how to [check the context window](src/content/docs/guides/ask-the-supervisor.md#check-the-context-window), [post from a script with a device token](src/content/docs/guides/ask-the-supervisor.md#post-from-a-script), [review permission requests](src/content/docs/guides/ask-the-supervisor.md#answer-a-permission-request) from **Needs attention**, and check their outcomes. The [operator API reference](src/content/docs/reference/operator-api.mdx#move-a-board-item) describes lane IDs, names, and move errors.
 
 The [standing instructions reference](src/content/docs/reference/configuration/settings.md#standing-instructions) describes how to edit and revert the supervisor persona.

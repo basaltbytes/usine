@@ -3,6 +3,9 @@ import type { BrainSpec, Harness } from "@usine/core/agent/brain";
 import type { StatisticsWindow } from "@usine/api/statistics";
 import type { StreamView } from "@usine/api/configuration";
 
+export const composerHint = "Enter to send, Shift+Enter for a new line";
+export const composerPlaceholder = (prompt: string) => `${prompt}. ${composerHint}`;
+
 /** Returns a brain as text: its harness's label, model, and effort, separated by " · ". */
 export const brainLine = (
   brain: Pick<BrainSpec, "harness" | "model" | "effort">,

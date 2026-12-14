@@ -53,7 +53,6 @@ export const attachLabel = "Attach files";
 export const removeAttachmentLabel = (name: string) => `Remove ${name}`;
 export const downloadAttachmentLabel = (name: string) => `Download ${name}`;
 export const attachmentLimit = `Attach up to ${MAX_ATTACHMENTS} files totaling ${MAX_ATTACHMENT_BYTES / 1024 ** 2} MiB or less per message.`;
-export const composerHint = "Enter to send, Shift+Enter for a new line";
 export const sendLabel = "Send";
 export const sendingLabel = "Sending…";
 export const stopLabel = "Stop";

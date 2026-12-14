@@ -13,7 +13,7 @@ Send guidance to a live agent session while keeping the attempt's transcript int
 ## Procedure
 
 1. Open the **run page** (from the run drawer, select **Open run page**; the live session composer is on the run page, while the run drawer hosts the supervisor message box).
-2. Select the active attempt in the outline, locate the composer below the transcript (**Message this child**), and send your guidance. Sending a message places a **hold** so an idle session waits for your release before returning its result; a busy session queues the message until its next delivery point.
+2. Select the active attempt in the outline, locate the composer below the transcript (**Message this child**), and type your guidance. Press Enter to send or Shift+Enter to insert a new line. Sending a message places a **hold** so an idle session waits for your release before returning its result; a busy session queues the message until its next delivery point.
 3. Read the agent's reply and delivery status. Select **Pause session** to interrupt active work if needed.
 4. Select **Release child** when the session can finish and return its final result to the coordinator.
 

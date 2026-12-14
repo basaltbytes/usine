@@ -11,6 +11,8 @@ import type { RunId } from "@usine/core/run";
 import { SessionIntervention } from "@usine/api/run";
 import { useId, useState } from "react";
 import { runDetailKey } from "~/lib/runs/queries";
+import { sendOnEnter } from "~/lib/composer";
+import { composerPlaceholder } from "~/lib/strings";
 import { api } from "~/lib/api";
 import { CommandButton } from "~/components/command-palette/button";
 import { Textarea } from "~/components/ui/textarea";
@@ -63,13 +65,10 @@ export const SessionComposer = ({
         value={message}
         onChange={(event) => setMessage(event.target.value)}
         rows={3}
-        placeholder={paused ? "Send guidance to resume" : "Add guidance or ask a question"}
-        onKeyDown={(event) => {
-          if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
-            event.preventDefault();
-            send();
-          }
-        }}
+        placeholder={composerPlaceholder(
+          paused ? "Send guidance to resume" : "Add guidance or ask a question",
+        )}
+        onKeyDown={(event) => sendOnEnter(event, send)}
       />
       <div className="flex flex-wrap items-center gap-2">
         <CommandButton

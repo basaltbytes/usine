@@ -1,14 +1,18 @@
-import { CaretRightIcon } from "@phosphor-icons/react";
 import { Option } from "effect";
 import type { ComponentProps, ReactNode } from "react";
-import { Button } from "~/components/ui/button";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "~/components/ui/collapsible";
+import {
+  Trace,
+  TraceCollapsible,
+  TraceCollapsibleContent,
+  TraceCollapsibleTrigger,
+  TraceLine,
+  TraceTitle,
+} from "~/components/ui/trace";
 import { UsineMark } from "~/components/usine-mark";
 import { burstSummary, callActivityLabel } from "~/lib/runs/transcript/grouping/summary";
 import type { ToolCall } from "~/lib/runs/transcript/model";
 import { presentTool } from "~/lib/runs/transcript/tool/presentation";
 import { durationLabel } from "~/lib/strings";
-import { cn } from "~/lib/utils";
 import { TextTooltip } from "~/components/text-tooltip";
 
 type CurrentCallProps = { readonly call: ToolCall };
@@ -25,7 +29,7 @@ const CurrentCall = ({ call }: CurrentCallProps) => {
   );
 };
 
-type ToolGroupProps = Omit<ComponentProps<typeof Collapsible>, "children"> & {
+type ToolGroupProps = Omit<ComponentProps<typeof TraceCollapsible>, "children"> & {
   readonly tools: ReadonlyArray<ToolCall>;
   /** Names non-tool activity that opens with the calls, even before the first call. */
   readonly activityLabel?: string | undefined;
@@ -50,57 +54,48 @@ export const ToolGroup = ({
   span = Option.none(),
   current,
   children,
-  className,
   ...props
 }: ToolGroupProps) => {
   const failed = tools.filter((tool) => tool.state._tag === "Error").length;
   const running =
     current === undefined ? tools.filter((tool) => tool.state._tag === "Running").length : 0;
   return (
-    <Collapsible className={cn("min-w-0", className)} {...props}>
-      <CollapsibleTrigger
-        render={
-          <Button
-            tone="muted"
-            variant="disclosure"
-            size="disclosure"
-            className="-mx-2 w-[calc(100%+1rem)] justify-start text-left whitespace-normal data-[panel-open]:[&>svg]:rotate-90"
-          />
-        }
-      >
-        <CaretRightIcon aria-hidden="true" className="shrink-0 transition-transform" />
-        <span className="min-w-0">
-          {activityLabel}
-          {activityLabel !== undefined && tools.length > 0 && " · "}
-          {burstSummary({ tools })}
-          {failed > 0 && <span className="text-destructive">, {failed} failed</span>}
-          {running > 0 && (
-            <span className="text-run-active">
-              , <UsineMark running className="mr-1 inline-block size-3 align-middle" />
-              {running} running
-            </span>
-          )}
-          {Option.match(span, {
-            onNone: () => null,
-            onSome: (milliseconds) => (
-              <>
-                {" · "}
-                <span className="font-mono tabular-nums">{durationLabel(milliseconds)}</span>
-              </>
-            ),
-          })}
-          {tools.length > 0 && (
-            <span className="sr-only">
-              {" "}
-              · {tools.length} {tools.length === 1 ? "tool call" : "tool calls"}
-            </span>
-          )}
-        </span>
-      </CollapsibleTrigger>
+    <TraceCollapsible {...props}>
+      <TraceCollapsibleTrigger>
+        <TraceLine>
+          <TraceTitle className="whitespace-normal wrap-anywhere">
+            {activityLabel}
+            {activityLabel !== undefined && tools.length > 0 && " · "}
+            {burstSummary({ tools })}
+            {failed > 0 && <span className="text-destructive">, {failed} failed</span>}
+            {running > 0 && (
+              <span className="text-run-active">
+                , <UsineMark running className="mr-1 inline-block size-3 align-middle" />
+                {running} running
+              </span>
+            )}
+            {Option.match(span, {
+              onNone: () => null,
+              onSome: (milliseconds) => (
+                <>
+                  {" · "}
+                  <span className="font-mono tabular-nums">{durationLabel(milliseconds)}</span>
+                </>
+              ),
+            })}
+            {tools.length > 0 && (
+              <span className="sr-only">
+                {" "}
+                · {tools.length} {tools.length === 1 ? "tool call" : "tool calls"}
+              </span>
+            )}
+          </TraceTitle>
+        </TraceLine>
+      </TraceCollapsibleTrigger>
       {current !== undefined && <CurrentCall call={current} />}
-      <CollapsibleContent className="collapsible-motion -mx-2 space-y-1 px-2 pt-1 pb-2">
-        {children}
-      </CollapsibleContent>
-    </Collapsible>
+      <TraceCollapsibleContent>
+        <Trace>{children}</Trace>
+      </TraceCollapsibleContent>
+    </TraceCollapsible>
   );
 };

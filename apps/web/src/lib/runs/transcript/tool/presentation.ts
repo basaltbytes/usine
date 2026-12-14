@@ -30,6 +30,9 @@ export interface ToolPresentation {
   readonly category: "command" | "read" | "edit" | "write" | "search" | "agent" | "tool";
   readonly activity: ToolActivity;
   readonly title: string;
+  readonly accessibleTitle?: string;
+  /** Text above the trigger in place of its inline subject. */
+  readonly lead?: string;
   /** The tool's full name, with its MCP server. */
   readonly name: string;
   readonly subject: string;
@@ -151,10 +154,13 @@ const search = ({ input, output, name }: Payload): Body => {
 const agent = ({ input, output }: Payload): Body => {
   const request = object(input);
   const task = string(request.task) ?? string(request.prompt);
+  const subject = string(request.description) ?? task ?? "Delegated task";
   return {
     activity: { _tag: "Delegation" },
-    title: "Delegate",
-    subject: string(request.description) ?? task ?? "Delegated task",
+    title: "Delegated a task",
+    accessibleTitle: "Delegated task",
+    lead: task ?? subject,
+    subject,
     input: [
       ...(task === undefined ? [] : [{ _tag: "Text" as const, label: "Task", text: task }]),
       ...fields("Agent", request, ["task", "prompt"]),

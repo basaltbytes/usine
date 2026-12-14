@@ -42,7 +42,7 @@ const markInterpolations = (node: MarkdownNode): void => {
 // Only text nodes are marked; code spans and code blocks are left as written.
 const remarkInterpolations = () => markInterpolations;
 
-type InterpolationProps = { readonly children?: ReactNode };
+type InterpolationProps = { readonly children?: ReactNode; readonly node?: unknown };
 
 const Interpolation = ({ children }: InterpolationProps) => (
   <TextTooltip text="Filled in from the item when a run opens">

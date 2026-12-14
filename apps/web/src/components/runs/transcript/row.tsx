@@ -1,4 +1,5 @@
 import { Match, Option } from "effect";
+import type { MarkdownMode } from "~/components/markdown";
 import { Delegation } from "~/components/runs/transcript/delegation";
 import { GitHubChangeLine, LoopLabelsLine } from "~/components/runs/transcript/github-change";
 import { ToolBurst } from "~/components/runs/transcript/grouping/burst";
@@ -9,11 +10,17 @@ import { ReaderLine } from "~/components/runs/transcript/reader-line";
 import type { ChapterRow } from "~/lib/runs/transcript/document/model";
 import { cn } from "~/lib/utils";
 
-type RowProps = { readonly row: ChapterRow; readonly speaker: string | null };
+type RowProps = {
+  readonly row: ChapterRow;
+  readonly speaker: string | null;
+  readonly mode: MarkdownMode;
+};
 
-export const Row = ({ row, speaker }: RowProps) =>
+export const Row = ({ row, speaker, mode }: RowProps) =>
   Match.valueTags(row, {
-    Message: (message) => <Message row={message} speaker={speaker} />,
+    Message: (message) => (
+      <Message row={message} speaker={speaker} mode={message.from === "agent" ? mode : "static"} />
+    ),
     Note: (note) => (
       <ReaderLine gutter={<Gutter receivedAt={note.receivedAt} speaker={speaker} />}>
         <p
