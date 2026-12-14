@@ -2,16 +2,22 @@ import { OperatorApi } from "@usine/api/operator";
 import { Schema } from "effect";
 import { object, string } from "./sections";
 
-const pathParameters = new Map<string, ReadonlyArray<string>>(
+const endpoints = new Map<
+  string,
+  { readonly parameters: ReadonlyArray<string>; readonly hasPayload: boolean }
+>(
   [
     ...Object.values(OperatorApi.groups.operator.endpoints),
     ...Object.values(OperatorApi.groups.operations.endpoints),
-  ].map(({ identifier, path }) => [
+  ].map(({ identifier, path, payload }) => [
     identifier,
-    path
-      .split("/")
-      .filter((part) => part.startsWith(":"))
-      .map((part) => part.slice(1)),
+    {
+      parameters: path
+        .split("/")
+        .filter((part) => part.startsWith(":"))
+        .map((part) => part.slice(1)),
+      hasPayload: payload.size > 0,
+    },
   ]),
 );
 
@@ -24,12 +30,14 @@ export const operationSubject = (
   input: Schema.Json | undefined,
 ): string | undefined => {
   if (server !== undefined && server !== "usine") return undefined;
+  const endpoint = endpoints.get(operation);
+  if (endpoint === undefined) return undefined;
   const args = object(input);
-  const parameters = pathParameters.get(operation);
-  if (parameters === undefined)
-    return server === "usine" && operation === "run" ? string(args.run) : undefined;
-  if (parameters.length === 0)
+  const { parameters, hasPayload } = endpoint;
+  if (parameters.length === 0) {
+    if (hasPayload) return string(object(args.body).repository);
     return operation === "overview" ? (string(args.view) ?? "instance") : "instance";
+  }
 
   if (parameters.includes("item") && isParameter(args.item)) {
     const body = object(args.body);

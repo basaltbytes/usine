@@ -111,8 +111,8 @@ const failedTurn = () =>
   ]);
 
 const failedCall = {
-  tool: "mcp__usine__run",
-  input: { run: "run-9999" },
+  tool: "mcp__usine__detail",
+  input: { runId: "run-9999" },
   outcome: "failed",
 } as const;
 const gateText = "Run 7431 waits on the start-dev gate. Reading the loop's approval rule.";

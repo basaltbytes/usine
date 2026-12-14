@@ -170,6 +170,15 @@ describe("supervisor tool presentation", () => {
     );
   });
 
+  it("shows the repository or parameter count for operations targeted by the request body", () => {
+    const rerun = running("rerunWorkflow", {
+      body: { repository: "usine", workflowRunId: 7431, failedOnly: true },
+    });
+    assert.equal(burstSummary({ tools: [rerun] }), "Rerun workflow usine");
+    const reset = running("resetCycleBudget", { body: { askId: "ask-1" } });
+    assert.equal(presentTool(reset).subject, "1 parameter");
+  });
+
   it("names the lane of a Codex operation and leaves other servers' arguments alone", () => {
     const lane = (namespace: string) =>
       running("dynamic_tool", {

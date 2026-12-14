@@ -224,7 +224,7 @@ const supervisorTools: ReadonlyArray<Call> = [
   { tool: "mcp__usine__overview", input: { view: "attention" } },
   { tool: "Read", input: { file_path: "packages/orchestrator/src/run/approval.ts" } },
   { tool: "Grep", input: { pattern: "awaitingApproval" } },
-  { tool: "mcp__usine__run", input: { run: "run-7431" } },
+  { tool: "mcp__usine__detail", input: { runId: "run-7431" } },
   { tool: "Read", input: { file_path: "packages/config/src/loop.ts" } },
 ];
 

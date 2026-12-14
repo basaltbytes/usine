@@ -495,7 +495,7 @@ it("folds a finished turn's 40 tool calls into one line that counts the failed o
     stepEvents("t-1", 1, [
       "Checking the overview for run 7431.",
       ...supervisorCalls(39),
-      { tool: "mcp__usine__run", input: { run: "run-9999" }, outcome: "failed" },
+      { tool: "mcp__usine__detail", input: { runId: "run-9999" }, outcome: "failed" },
     ]),
   );
   await mount(`/tokens?conversation=${conversationId}`);
@@ -508,7 +508,7 @@ it("folds a finished turn's 40 tool calls into one line that counts the failed o
   await groups.click();
   await expect.poll(() => toolRows().elements().length).toBe(40);
   await expect
-    .element(messages().getByRole("button", { name: /^run: .* · Error$/u }))
+    .element(messages().getByRole("button", { name: "detail: run-9999 · Error" }))
     .toBeVisible();
 });
 

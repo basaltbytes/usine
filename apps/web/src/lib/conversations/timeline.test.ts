@@ -98,7 +98,7 @@ it("shows a turn of 40 calls as one group that counts its failures and names its
   ]);
   const calls = [
     ...supervisorCalls(38),
-    { tool: "mcp__usine__run", input: { run: "run-9999" }, outcome: "failed" as const },
+    { tool: "mcp__usine__detail", input: { runId: "run-9999" }, outcome: "failed" as const },
     {
       tool: "Read",
       input: { file_path: "packages/config/src/loop.ts" },
