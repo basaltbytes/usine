@@ -9,8 +9,9 @@ import { ChildBackend, ChildSessionJournal } from "../../src/runtime.ts";
 import { connectionLayer, request, successfulResponses } from "./codex/fixture.ts";
 import { child } from "./conversation/fixture.ts";
 
-it.effect("keeps Pi thinking separate from the answer and omits redacted content", () =>
-  Effect.gen(function* () {
+it.effect("keeps Pi thinking separate from the answer and logs redacted and blank skips", () => {
+  const logs = collectLogs(["Info"]);
+  return Effect.gen(function* () {
     const session = child("pi");
     const channel = yield* sessionChannel({ sessionId: session.id, label: "Pi test" });
     const message = fauxAssistantMessage([
@@ -40,8 +41,17 @@ it.effect("keeps Pi thinking separate from the answer and omits redacted content
       ["Check the task.\n"],
     );
     assert.strictEqual(subscription.lastText(), "Done.");
-  }),
-);
+    assert.deepStrictEqual(
+      logs.records.flatMap(({ message }) =>
+        Array.isArray(message) && message[0] === "Skipping a Pi thinking block" ? [message[1]] : [],
+      ),
+      [
+        { sessionId: session.id, reason: "redacted" },
+        { sessionId: session.id, reason: "no text" },
+      ],
+    );
+  }).pipe(Effect.provide(logs.layer));
+});
 
 const codexChild = codexChildLayer.pipe(Layer.provideMerge(ChildSessionJournal.layerNoop));
 
@@ -80,7 +90,8 @@ it.effect(
     );
     return Effect.scoped(
       Effect.gen(function* () {
-        const running = yield* (yield* ChildBackend).launch(request());
+        const childRequest = request();
+        const running = yield* (yield* ChildBackend).launch(childRequest);
         const [events, result] = yield* Effect.all([
           Stream.runCollect(running.events),
           running.result,
@@ -92,6 +103,18 @@ it.effect(
         );
         assert.isTrue(
           logs.records.some(({ annotations }) => annotations["itemType"] === "reasoning"),
+        );
+        assert.deepStrictEqual(
+          logs.records.flatMap(({ message }) =>
+            Array.isArray(message) && message[0] === "Skipping a Codex reasoning item"
+              ? [message[1]]
+              : [],
+          ),
+          [
+            { sessionId: childRequest.session.id, reason: "no text" },
+            { sessionId: childRequest.session.id, reason: "no text" },
+          ],
+          "both missing fields and empty arrays explain why no reasoning was recorded",
         );
       }).pipe(
         Effect.provide(codexChild.pipe(Layer.provideMerge(server), Layer.provideMerge(logs.layer))),

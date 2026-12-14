@@ -44,6 +44,7 @@ import {
 } from "effect";
 import { createInterface } from "node:readline";
 import { jsonLine, scriptedOwner, scriptedTarget } from "../child-host/scripted-owner.ts";
+import { collectLogs } from "../logs.ts";
 import { TestClock } from "effect/testing";
 import { ChildProcessSpawner } from "effect/process";
 import {
@@ -3356,6 +3357,7 @@ describe("Claude child backend", () => {
   });
 
   it.effect("streams only visible assistant thinking before the answer in block order", () => {
+    const logs = collectLogs(["Info"]);
     const thinking = "Check the lane.\nThen the task.\n";
     const sdk = Layer.succeed(ClaudeSdk)({
       open: () =>
@@ -3378,7 +3380,8 @@ describe("Claude child backend", () => {
     });
     return Effect.scoped(
       Effect.gen(function* () {
-        const session = yield* (yield* ChildBackend).launch(request());
+        const childRequest = request();
+        const session = yield* (yield* ChildBackend).launch(childRequest);
         const [events, result] = yield* Effect.all([
           Stream.runCollect(session.events),
           session.result,
@@ -3395,7 +3398,18 @@ describe("Claude child backend", () => {
           ],
         );
         assert.strictEqual(result.message, "Done.");
-      }).pipe(Effect.provide(claudeChild.pipe(Layer.provide(sdk)))),
+        assert.deepStrictEqual(
+          logs.records.flatMap(({ message }) =>
+            Array.isArray(message) && message[0] === "Skipping a Claude thinking block"
+              ? [message[1]]
+              : [],
+          ),
+          [
+            { sessionId: childRequest.session.id, reason: "redacted" },
+            { sessionId: childRequest.session.id, reason: "no text" },
+          ],
+        );
+      }).pipe(Effect.provide(claudeChild.pipe(Layer.provide(sdk), Layer.provideMerge(logs.layer)))),
     );
   });
 
