@@ -1,3 +1,4 @@
+import { checkRules } from "./rule.ts";
 import { ToolRegistry, toolProblem } from "./tool.ts";
 import { toolFields } from "@usine/core/tool";
 import type { ToolSpec } from "@usine/plugin/tool";
@@ -676,13 +677,7 @@ export const VERSION_1_LABELS_MESSAGE =
 
 /** Fails at `path` of `file` with `message`, a key that moved to another place. */
 const movedKey = (file: InstancePath, path: ReadonlyArray<string>, message: string) =>
-  ConfigFileError.make({
-    file,
-    stage: "schema",
-    expression: Option.none(),
-    message: `${message}\n  at ${formatPath(path)}`,
-    details: [{ path, message }],
-  });
+  problemsError(file, [{ path, message }]);
 
 /**
  * Returns the problem of the first key of `fields` that moved, `settings.poll_interval` or a
@@ -752,17 +747,7 @@ const makeParseUsineYaml = (
           onExcessProperty: "error",
           errors: "all",
         }).pipe(Effect.mapError((error) => schemaError(file, error)));
-        for (const [index, { trigger }] of decoded.rules.entries()) {
-          const stream = yield* streamDescriptor(streams, file, trigger.on);
-          if (trigger.if !== undefined)
-            yield* engine
-              .checkBoolean(trigger.if, loopEnvironment(stream.environment))
-              .pipe(
-                Effect.mapError((error) =>
-                  expressionError(file, error, ["rules", index, "trigger", "if"]),
-                ),
-              );
-        }
+        yield* checkRules(file, decoded.rules, streams, engine);
         return yield* checkPluginEntries(file, catalog, decoded);
       }),
   );

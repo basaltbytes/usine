@@ -399,9 +399,9 @@ export const sqliteConfigurationLayer = Layer.effect(
 
             const committed = yield* commit(parser, current, request.expected, request.changes, {
               actor: request.actor,
-              ...(request.changes.some(({ key }) => key.kind === "rule")
-                ? { saver: yield* RuleSaver }
-                : {}),
+              saver: request.changes.some(({ key }) => key.kind === "rule")
+                ? yield* RuleSaver
+                : undefined,
               message: request.message,
               time: yield* DateTime.now,
             });

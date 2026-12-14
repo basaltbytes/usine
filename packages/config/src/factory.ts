@@ -1,8 +1,7 @@
 import { catalog } from "@usine/agents/harness";
-import { CycleLimit, DEFAULT_CYCLE_LIMIT } from "@usine/core/cycle-budget";
-import { ValidSelector } from "./selector.ts";
-import { TriggerFromFlat } from "./stream/trigger.ts";
-import { AccessScope, RoleBinding } from "@usine/core/access";
+import { SupervisorRule } from "./rule.ts";
+export { SupervisorRule } from "./rule.ts";
+import { RoleBinding } from "@usine/core/access";
 import { UpgradeChannel, UpgradeMode } from "@usine/core/upgrade";
 import { AgentPersona } from "@usine/core/agent";
 import { BrainSpec } from "@usine/core/agent/brain";
@@ -864,28 +863,6 @@ const ManagedRepos = Schema.Array(ManagedRepoFromYaml).check(
 );
 
 const Workers = Schema.Array(WorkerFromYaml).check(Schema.isNonEmpty(), uniqueNames);
-
-/** A supervisor subscription in usine.yaml and in the configuration store. */
-export const SupervisorRule = Schema.Struct({
-  name: nonBlankString("Give the rule a name."),
-  scope: AccessScope,
-  selector: Schema.OptionFromOptionalKey(ValidSelector),
-  trigger: TriggerFromFlat.check(
-    Schema.makeFilter(
-      ({ if: condition, label, without, backfill, settings }) =>
-        condition !== undefined &&
-        label.length === 0 &&
-        without.length === 0 &&
-        backfill === undefined &&
-        Object.keys(settings).length === 0,
-      { message: "A supervisor trigger requires on and if only." },
-    ),
-  ),
-  instruction: nonBlankString("Give the supervisor an instruction."),
-  paused: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
-  maxCycles: CycleLimit.pipe(Schema.withDecodingDefaultKey(Effect.succeed(DEFAULT_CYCLE_LIMIT))),
-}).pipe(Schema.encodeKeys({ maxCycles: "max_cycles" }));
-export type SupervisorRule = typeof SupervisorRule.Type;
 
 /** The decoded `usine.yaml`. */
 export class UsineConfig extends Schema.Class<
