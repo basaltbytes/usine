@@ -28,7 +28,7 @@ Paste a screenshot into the message box, drop files onto it, or select **Attach 
 
 Everyone who can read the conversation can download its files. Review screenshots and logs for secrets before sending them. The thread shows thumbnails for PNG, JPEG, GIF, and WebP images. Select the download button below an image or next to a filename to save the file.
 
-The supervisor receives images directly when the harness supports them. For other files, the prompt includes a path in the turn's workspace. Attach a file again if a later turn needs to open it.
+The supervisor receives images and PDFs directly when the harness supports them and the file signature matches the declared type. For other files, the prompt includes a path in the turn's workspace. Attach a file again if a later turn needs to open it.
 
 ## Check token usage and cost
 

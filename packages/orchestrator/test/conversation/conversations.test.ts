@@ -292,7 +292,7 @@ describe("conversations with the supervisor", () => {
           const image = {
             name: "shot.png",
             mediaType: "image/png",
-            data: new Uint8Array([0, 255]),
+            data: new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]),
           };
           const first = yield* service.start({ ...request("Look"), uploads: [image] }, as(ada));
           const id = first.conversation.id;
@@ -309,7 +309,8 @@ describe("conversations with the supervisor", () => {
             .attachment(id, file.reference.id)
             .pipe(Effect.provideService(RequestPermissions, []), Effect.flip);
           assert.strictEqual(hidden._tag, "ConversationNotFound");
-          const ref = yield* service.upload(id, logFile);
+          const ref = yield* service.upload(id, { ...logFile, mediaType: "image/png" });
+          assert.strictEqual(ref.mediaType, "application/octet-stream");
           const follow = (attachment: typeof ref) => ({
             ...message("Read"),
             body: MessageBody.make({ text: "Read", attachments: [attachment] }),

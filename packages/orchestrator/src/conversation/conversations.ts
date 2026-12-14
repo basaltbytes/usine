@@ -76,6 +76,7 @@ import {
 import { Digest, SecureRandom } from "effect/crypto";
 import { CurrentInstance } from "../current-instance/current-instance.ts";
 import { visibleRepository } from "../operator/access.ts";
+import { storedAttachment } from "./attachments.ts";
 import { TurnAccess } from "./access.ts";
 import { type TurnInput, turnPrompt } from "./context.ts";
 import { Conversations, SupervisorSourceTrees } from "./service.ts";
@@ -216,16 +217,21 @@ export const conversationsLayer = Layer.effect(
         { audience: conversation.scope, target: { kind: "conversation", id: conversation.id } },
       ]);
     const newId = random.uuidV4();
-    const makeFile = (file: AttachmentUpload) =>
-      Effect.map(newId, (id): StoredAttachment => ({
-        reference: {
-          id: AttachmentId.make(id),
-          name: file.name,
-          mediaType: file.mediaType,
-          size: file.data.byteLength,
-        },
-        data: file.data,
-      }));
+    const makeFile = Effect.fn("Conversations.makeFile")(function* (
+      conversation: ConversationId,
+      upload: AttachmentUpload,
+    ) {
+      const id = yield* newId;
+      const file = storedAttachment(AttachmentId.make(id), upload);
+      const attachment = file.reference.id;
+      yield* Effect.annotateCurrentSpan({ conversation, attachment });
+      if (file.reference.mediaType !== upload.mediaType)
+        yield* Effect.logInfo("Attachment signature mismatch, sending file by path", {
+          conversation,
+          attachment,
+        });
+      return file;
+    });
     const invalidFile = InvalidAttachment.make({
       message: "The attachment is missing or invalid for this conversation.",
     });
@@ -827,7 +833,9 @@ export const conversationsLayer = Layer.effect(
           return yield* invalidFile;
         }
         const text = yield* bodyText(request.message.body);
-        const attachments = yield* Effect.forEach(request.uploads, makeFile);
+        const attachments = yield* Effect.forEach(request.uploads, (upload) =>
+          makeFile(conversationId, upload),
+        );
         const references = attachments.map(({ reference }) => reference);
         const body =
           references.length === 0
@@ -882,7 +890,7 @@ export const conversationsLayer = Layer.effect(
         yield* requireOn("operate", record.conversation);
         yield* requireReady;
         yield* requireAdmitted;
-        const file = yield* makeFile(upload);
+        const file = yield* makeFile(id, upload);
         yield* store.upload(id, file);
         yield* Effect.logInfo("Stored conversation attachment", {
           conversation: id,

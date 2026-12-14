@@ -73,9 +73,26 @@ export class SupervisorUnavailable extends Schema.TaggedError<
 
 export const attachmentDirectory = (cwd: string) => `${cwd}/.usine-attachments`;
 
+const attachmentExtension = (file: Attachment) => {
+  switch (file.mediaType) {
+    case "image/png":
+      return ".png";
+    case "image/jpeg":
+      return ".jpg";
+    case "image/webp":
+      return ".webp";
+    case "image/gif":
+      return ".gif";
+    case "application/pdf":
+      return ".pdf";
+    default:
+      return file.name.match(/\.[a-zA-Z0-9]{1,12}$/u)?.[0] ?? "";
+  }
+};
+
 /** Only a generated ID and a simple extension can enter the workspace path. */
 export const attachmentPath = (cwd: string, file: Attachment) =>
-  `${attachmentDirectory(cwd)}/${file.id}${file.name.match(/\.[a-zA-Z0-9]{1,12}$/u)?.[0] ?? ""}`;
+  `${attachmentDirectory(cwd)}/${file.id}${attachmentExtension(file)}`;
 
 /** What one supervisor turn asks of its placement. */
 export class SeatRequest extends Schema.Class<
