@@ -4,7 +4,6 @@ import {
   AgentSession,
   AgentSessionEvent,
   RateLimitWindow,
-  ReasoningOutput,
   usedUpUntil,
 } from "../src/agent/session.ts";
 
@@ -34,7 +33,7 @@ describe("agent sessions", () => {
     }),
   );
 
-  it.effect("replays the entire reasoning block separately from answer text", () =>
+  it.effect("preserves reasoning on replay and explains why blank blocks are invalid", () =>
     Effect.gen(function* () {
       const session = {
         _tag: "RoleSession",
@@ -52,9 +51,8 @@ describe("agent sessions", () => {
       const event = yield* Schema.decodeEffect(codec)(stored);
       const encoded = yield* Schema.encodeEffect(codec)(event);
       expect(encoded).toEqual(stored);
-      expect(ReasoningOutput.makeOption({ session: event.session, text: " \n\t" })).toEqual(
-        Option.none(),
-      );
+      const error = yield* Effect.flip(Schema.decodeEffect(codec)({ ...stored, text: " \n\t" }));
+      expect(error.message).toContain("non-blank reasoning text");
     }),
   );
 
