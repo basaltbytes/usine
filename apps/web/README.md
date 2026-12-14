@@ -462,6 +462,8 @@ A run waiting after a provider capacity refusal shows the provider's message, th
 
 Configuration entity headings include edit controls and a compact link to **Instance > Settings > History**, filtered by entity. The link shows the latest change's actor and relative time when available. History accepts paired `kind` and `identifier` search parameters, including names of deleted entities. **All entities** clears the filter. Diffs, older revisions, and confirmed reverts appear on History. Project maintainers can revert revisions that affect only the selected project or loop; instance admins can revert revisions across entities. **Cmd+Enter** or **Ctrl+Enter** submits the active editor form. Forms stop at 768px, and controls use larger targets and 16px input text on phones and touch devices.
 
+**New issue** on a project board lets operators select a repository and publish the title and body with an optional writable lane. In a conversation, the permission request shows the full text before **Allow once**. The outcome links to the issue on GitHub.
+
 A project board combines tasks from all project repositories. Cards show a repository mark and name when the project has several repositories; moves change labels in the card's repository. The task list has a repository filter, and the task page's repository control opens that filtered list. Old `/projects/<owner>/<name>/...` URLs redirect to the repository's project, preserving the repository on task links.
 
 ## Member authentication

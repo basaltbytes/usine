@@ -49,6 +49,11 @@ const runCommand = Effect.fnUntraced(function* (directory: InstanceDirectory) {
         Effect.promise(() => import("./providers/cli.ts")),
         ({ providerCommand }) => providerCommand(directory, command),
       ),
+    CreateIssueCommand: (command) =>
+      Effect.flatMap(
+        Effect.promise(() => import("./create-issue.ts")),
+        ({ createIssue }) => createIssue(directory, command),
+      ),
     RerunWorkflowCommand: (command) =>
       Effect.flatMap(
         Effect.promise(() => import("./rerun-workflow.ts")),

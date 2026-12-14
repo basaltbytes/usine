@@ -5,7 +5,7 @@ import { adminGrants, sessionOf } from "~/lib/testing/access";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import { type PermissionGrant, PermissionGrant as Grant } from "@usine/core/access";
-import { StandingGrantId } from "@usine/core/permission-request";
+import { RequestRan, StandingGrantId } from "@usine/core/permission-request";
 import { ProjectId } from "@usine/core/project";
 import type { WebPages } from "@usine/core/configuration";
 import { ReadyOverview } from "@usine/api/overview";
@@ -136,6 +136,63 @@ afterEach(() => {
   flushSync(() => root.unmount());
   queryClient.clear();
   host.remove();
+});
+
+it("shows the full issue before approval and links the published issue in the outcome", async () => {
+  const repository = "acme/api";
+  const url = "https://github.com/acme/api/issues/42";
+  const body = "First line\n" + "More detail. ".repeat(30) + "Final line";
+  const fields = {
+    operation: "createIssue",
+    summary: "Create a GitHub issue",
+    arguments: {
+      project: "usine",
+      body: { repository, title: "Backups", body, toLane: "authored:Ready" },
+    },
+    target: repository,
+    grantable: false,
+  };
+  requesting([
+    retryRequest(fields),
+    retryRequest({
+      ...fields,
+      id: "r-2",
+      toolCall: "call-3",
+      answerable: false,
+      state: RequestRan.make({
+        ...ranOnce(4),
+        result: JSON.stringify({ repository, number: 42, url }),
+      }),
+    }),
+  ]);
+  await mount(`/conversations?conversation=${conversationId}`, adminGrants);
+  const draft = request(fields.summary).first();
+  await expect.element(draft.getByText("Backups")).toBeVisible();
+  await expect.element(draft.getByText("authored:Ready")).toBeVisible();
+  await expect.element(draft.getByText(/Final line/)).toBeVisible();
+  await expect.element(draft.getByRole("button", { name: "Allow once" })).toBeVisible();
+  await expect
+    .element(page.getByRole("link", { name: "acme/api#42" }))
+    .toHaveAttribute("href", url);
+});
+
+it("shows that approving an issue without a destination applies no labels", async () => {
+  const summary = "Create a GitHub issue";
+  requesting([
+    retryRequest({
+      operation: "createIssue",
+      summary,
+      arguments: {
+        project: "usine",
+        body: { repository: "acme/api", title: "Backups", body: "Keep reads available." },
+      },
+      target: "acme/api",
+      grantable: false,
+    }),
+  ]);
+  await mount(`/conversations?conversation=${conversationId}`, adminGrants);
+  await expect.element(request(summary).getByText("toLane")).toBeVisible();
+  await expect.element(request(summary).getByText("No lane (no labels)")).toBeVisible();
 });
 
 it("answers a request once at its call and shows who allowed it and what it did", async () => {

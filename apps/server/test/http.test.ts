@@ -346,6 +346,7 @@ const overview = ReadyOverview.make({
       labels: [],
       preflightFindings: [],
       can: {
+        createIssue: allowed,
         createEntity: { loop: allowed, label: allowed },
         converse: refused(coreMessage("auth.member_required", { action: "converse" })),
       },
@@ -3153,6 +3154,7 @@ describe("what the operator HTTP API answers for the caller", () => {
       assert(tokenRun !== undefined);
       assert.deepStrictEqual(tokenRun.can.approve, { allowed: true });
       assert.deepStrictEqual(tokenRun.can.cancel, notGranted("cancel"));
+      assert.deepStrictEqual(full.projects[0]?.can.createIssue, notGranted("createIssue"));
       assert.deepStrictEqual(
         full.projects[0]?.board.lanes[0]?.items[0]?.can.move,
         notGranted("moveProjectItem"),

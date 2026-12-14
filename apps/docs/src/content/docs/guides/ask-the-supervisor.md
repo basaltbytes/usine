@@ -75,12 +75,14 @@ References inside fenced code blocks or outside your read scope stay plain text.
 
 Pending permission requests appear inline with the operation, target, scope (**Instance** or project), and arguments. Project maintainers can allow changes to their project's lanes. Changes to other project settings require an instance admin.
 
+To create a GitHub issue, tell the supervisor which project repository to use and what to file. If you want to start work, name a writable lane in the same message. The supervisor uses `createIssue`, and usine checks the repository and lane before asking for permission. Review the title, full body, and destination. **Allow once** publishes the issue with the lane's labels. The outcome links to the issue on GitHub.
+
 For a [board move](/guides/move-a-task/), usine checks that the item is on the board and that the destination accepts moves before asking for permission. usine checks the board again when the move runs. If the lane is missing, ambiguous, or read-only, the supervisor receives the writable lane IDs and can correct the move in the same turn. If there are no writable lanes, [configure a lane with a label source](/reference/configuration/projects/#lane).
 
 1. Review the operation and exact arguments.
 2. Choose an action:
    - **Allow once**: runs the operation once as you.
-   - **Allow always for `<project>`**: runs the operation and creates a standing grant so future calls to that operation in the same project run without prompting. (Instance-level operations, agent messages, pull request merges, configuration writes, and all requests under `web_pages: essential` offer **Allow once** and **Deny** only.)
+   - **Allow always for `<project>`**: runs the operation and creates a standing grant so future calls to that operation in the same project run without prompting. (Instance-level operations, agent messages, issue creation, pull request merges, configuration writes, and all requests under `web_pages: essential` offer **Allow once** and **Deny** only.)
    - **Deny**: cancels the operation.
 3. Check the recorded outcome beneath the request (**Ran**, **Failed**, or **Interrupted by a restart, outcome unknown**). Once every request in the turn has an answer, the supervisor resumes with the outcomes.
 

@@ -250,6 +250,20 @@ usine sign-in-link
 
 When the instance has no UI URL, the command prints the bare token. Paste it into the browser authorization page. Requires a regular `.usine/admin-token` file owned by the current user with mode `0600`. With a [personal identity](/guides/use-your-github-login/), the link is the only way to sign in, and it signs in as the GitHub account of the token. See [Access](/reference/access/).
 
+## usine create-issue
+
+```sh
+usine create-issue <project> <owner/repo> --title <title> --body <body> [--lane <lane>] [--origin <url>]
+```
+
+Creates a GitHub issue in a repository of the named project and prints the issue URL. Pass the project ID and the full repository name. Use `--body ""` for an empty body. To apply labels and trigger matching loops in the same request, pass a writable lane ID or exact, unique name.
+
+```sh
+usine create-issue tools acme/api --title "Add online backups" --body "Keep reads available during backup." --lane Ready
+```
+
+Run the command from the running instance folder to use its local admin token. For a remote instance, pass `--origin` and set `USINE_TOKEN` to a device token with `operate` on the project. A token with an operation ceiling needs `operator.createIssue`.
+
 ## usine rerun-workflow
 
 ```sh

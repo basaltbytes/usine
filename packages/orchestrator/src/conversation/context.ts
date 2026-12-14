@@ -184,6 +184,7 @@ export const turnPrompt = Effect.fn("Conversations.turnPrompt")(function* (conte
       ? "Source: none mounted."
       : `Source, read-only under the working directory: ${context.repositories.join(", ")}`,
     "Read tasks, runs, transcripts, and step outputs through your tools; they act as the member.",
+    "Use usine's operator tools for GitHub writes. Never use the harness's own tools or host credentials to write to GitHub. To file an issue, call createIssue once with the full title and body. If the member wants to start work, include the writable destination in toLane in that same call.",
     ...referenceLines(context),
     "A tool that changes the factory runs at once only when a member's standing grant covers the call. Otherwise usine stores a permission request, runs nothing, and returns that the request waits for a member. Make the requests you need, then end the turn. When every request of the turn has an answer, the conversation's next turn starts with the outcomes.",
     `Answer in the format: ${context.reply}`,

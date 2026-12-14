@@ -1,3 +1,4 @@
+import { GitHubIssueWriter } from "@usine/github/issue-writer";
 import { EffectApplications, EffectRunner } from "@usine/engine/effects";
 import { noStepOutputs } from "./step-outputs.ts";
 import { memoryWalkthroughReviewStoreLayer } from "../../src/walkthrough-review/memory.ts";
@@ -11,7 +12,7 @@ import { StreamName, PluginName } from "@usine/core/plugin";
 import { ProjectId } from "@usine/core/project";
 import { testAppLayer } from "./github-app.ts";
 import { GitHubIdentity } from "@usine/github/identity";
-import { GitHubApp } from "@usine/github/github-app";
+import { GitHubApp, GitHubApiError } from "@usine/github/github-app";
 import { configurationLayer } from "./configuration.ts";
 import { fixedInstanceLayer } from "./current-instance.ts";
 import { AttentionAcknowledgements, type AttentionAcknowledgement } from "@usine/engine/attention";
@@ -61,6 +62,7 @@ import {
   ItemContentHash,
   ItemProjection,
   ItemProjectionReader,
+  ItemProjectionWriter,
 } from "@usine/engine/item-projection";
 import { LoopControl, LoopRuntimeState } from "@usine/engine/loop-control";
 import {
@@ -723,6 +725,17 @@ export const testLayer = (
     noStepOutputs,
     reader,
     controls,
+    Layer.mock(GitHubIssueWriter)({
+      create: () =>
+        Effect.fail(
+          GitHubApiError.make({
+            operation: "create-issue",
+            status: Option.some(403),
+            message: "Issues disabled",
+          }),
+        ),
+    }),
+    Layer.mock(ItemProjectionWriter)({}),
     github,
     history,
     boardMoves,
