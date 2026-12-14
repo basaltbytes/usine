@@ -1,3 +1,5 @@
+import { CreateIssue, CreatedIssue } from "@usine/api/board";
+import { PullRequestNumber } from "@usine/core/item";
 import { WorkflowRerun } from "@usine/core/ci";
 import { testViewer } from "../support/viewer.ts";
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
@@ -143,6 +145,7 @@ const fixture = (
   plugins: Option.Option<PluginOperations["Service"]> = Option.none(),
 ) =>
   Effect.gen(function* () {
+    const issues: Array<CreateIssue> = [];
     const reruns: Array<WorkflowRerun> = [];
     const approvals: Array<{ readonly runId: RunId; readonly actor: Option.Option<string> }> = [];
     const services = yield* authFixture([alice], alice, () => grants.current);
@@ -157,6 +160,15 @@ const fixture = (
     );
     const operator = Layer.mock(Operator)({
       viewer: testViewer(),
+      createIssue: (input) =>
+        Effect.sync(() => {
+          issues.push(input);
+          return CreatedIssue.make({
+            repository,
+            number: PullRequestNumber.make(42),
+            url: `https://github.com/${repository}/issues/42`,
+          });
+        }),
       rerunWorkflow: (input) =>
         Effect.sync(() => {
           reruns.push(input);
@@ -173,6 +185,7 @@ const fixture = (
             permission: "operate" as const,
             request,
           });
+        if (request.operation === "createIssue") return found(repository);
         if (
           request.operation === "rerunWorkflow" &&
           Schema.is(WorkflowRerun)(request.input) &&
@@ -320,7 +333,7 @@ const fixture = (
           }).pipe(Effect.provide(toolkit.handlers));
         return { names: Object.keys(toolkit.toolkit.tools), handle, calls };
       });
-    return { approvals, reruns, services, stores, tools, session, request, toolsOfTurn };
+    return { approvals, issues, reruns, services, stores, tools, session, request, toolsOfTurn };
   });
 
 /**
@@ -430,6 +443,43 @@ describe("a supervisor turn's calls that need more than read", () => {
       assert.match(draft, /^The arguments are invalid:/);
       assert.lengthOf(calls, 4, "an unreadable target or invalid arguments make no request");
       assert.isEmpty(approvals, "nothing ran");
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("publishes an issue only after a one-time answer and returns its URL", () =>
+    Effect.gen(function* () {
+      const { issues, request, session, stores, toolsOfTurn } = yield* fixture({
+        current: [grant("read"), grant("operate")],
+      });
+      const { handle, calls } = yield* toolsOfTurn(alpha);
+      const args = {
+        project: "alpha",
+        body: { repository, title: "Backups", body: "First\nSecond", toLane: "authored:Ready" },
+      };
+      const stored = yield* handle("createIssue", args);
+      assert.include(stored, "stored permission request");
+      assert.lengthOf(calls, 1);
+      const [call] = calls;
+      assert(call !== undefined);
+      assert.deepStrictEqual(call.arguments, args);
+      const waiting = yield* waitingRequest(stores, call);
+      const answer = (value: string) =>
+        request(session)({
+          method: "POST",
+          url: `/api/conversations/c-1/requests/${waiting.id}/answer`,
+          body: Option.some({ answer: value }),
+        });
+      const always = yield* answer("always");
+      assert.include(always.text, "conversation.not_grantable");
+      assert.isEmpty(issues);
+      const allowed = yield* answer("once");
+      assert.strictEqual(allowed.status, 200, allowed.text);
+      assert.include(allowed.text, '"_tag":"Ran"');
+      assert.include(allowed.text, `https://github.com/${repository}/issues/42`);
+      assert.deepStrictEqual<ReadonlyArray<unknown>>(
+        issues.map((input) => ({ ...input })),
+        [{ project: args.project, ...args.body }],
+      );
     }).pipe(Effect.scoped),
   );
 

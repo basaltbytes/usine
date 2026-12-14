@@ -8,7 +8,7 @@ import type { RepositoryName } from "@usine/core/repository";
 import type { RunId } from "@usine/core/run";
 import type { WorkerName } from "@usine/core/worker";
 import { Effect } from "effect";
-import type { BoardMove } from "@usine/api/board";
+import type { BoardMove, CreateIssue } from "@usine/api/board";
 import type { PullRequestMerge } from "@usine/api/task";
 
 /**
@@ -29,6 +29,7 @@ export interface WriteInputs {
   readonly retryWithCurrentAgent: RunId;
   readonly runAgain: RunId;
   readonly intervene: RunId;
+  readonly createIssue: CreateIssue;
   readonly moveProjectItem: BoardMove;
   readonly moveBoardItem: BoardMove;
   readonly mergePullRequest: PullRequestMerge;
@@ -100,6 +101,7 @@ export interface WriteLookups {
   readonly retryWithCurrentAgent: "run";
   readonly runAgain: "run";
   readonly intervene: "run";
+  readonly createIssue: "repository";
   readonly moveProjectItem: "repository";
   readonly moveBoardItem: "repository";
   readonly mergePullRequest: "repository";
@@ -137,9 +139,8 @@ export interface FoundTarget<Input> {
 export interface GrantStatement {
   /**
    * Whether a standing grant can cover a call of the operation in a project. `false` for an
-   * operation that a member allows only once: one that sends free text to a coding agent that can
-   * push, and a configuration write, which can rewrite a prompt that agents run. A call outside a
-   * project is never grantable, whatever this states.
+   * operation that a member allows only once, such as publishing an issue or sending free text
+   * to a coding agent. A call outside a project is never grantable.
    */
   readonly grantable: boolean;
 }
@@ -247,6 +248,16 @@ export const writeDeclarations: WriteDeclarations = {
   retryWithCurrentAgent: { ...run, grantable: true },
   runAgain: { ...run, grantable: false },
   intervene: { ...run, grantable: false },
+  createIssue: {
+    permission: "operate",
+    grantable: false,
+    resolve: (input, targets) =>
+      Effect.map(targets.repository(input.repository), (scope) => ({
+        target: input.repository,
+        scope,
+        input,
+      })),
+  },
   moveProjectItem: { ...boardMove, grantable: true },
   moveBoardItem: { ...boardMove, grantable: true },
   // A merge changes the default branch; a member reads the diff before each one.

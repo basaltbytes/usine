@@ -154,6 +154,23 @@ Download both with `npm pack @usine/api@<version>`, or read them from `node_modu
 - `GET /api/projects/:owner/:repository/tasks/:item` returns linked items, board lane, `runLanes` (the board lane each run was triggered from, for grouping task **History**), `runsTotal`, and the newest runs as `RunSummaryView`; fetch additional runs via `/tasks/:item/runs?offset=<n>`.
 - Usage and statistics list billing pools in catalog order (`pool` ID and `label`), and **Needs attention** pool warnings include the pool label. Plan-pool costs are estimates.
 
+## Create a GitHub issue
+
+Send `POST /api/projects/:project/issues` (`operator.createIssue`) with `operate` access on the project. The repository must belong to that project.
+
+```json
+{
+  "repository": "acme/api",
+  "title": "Add online backups",
+  "body": "Keep reads available during backup.",
+  "toLane": "Ready"
+}
+```
+
+usine publishes the title and body as the instance's GitHub identity. The optional `toLane` follows the [board move rules](#move-a-board-item). GitHub receives the lane's labels at creation so matching loops can start without a separate move. Omit `toLane` to create the issue without labels.
+
+The response contains `repository`, `number`, and `url`. The board and task reads include the new issue when the call returns.
+
 ## Move a board item
 
 Send `POST /api/projects/:owner/:repository/items/:item/lane` with `{ "toLane": "authored:Ready" }`. For `POST /api/projects/:project/items/:item/lane`, include `repository` in the body as `owner/name`.

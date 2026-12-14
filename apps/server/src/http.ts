@@ -1,3 +1,4 @@
+import { CreateIssue } from "@usine/api/board";
 import { webSecurityHeaders } from "@usine/web";
 import { GitHubFiles } from "@usine/github/files";
 import { GitHubBlobs } from "@usine/github/blobs";
@@ -378,6 +379,11 @@ const handlers = HttpApiBuilder.group(
       .handle("projectTask", ({ params, query }) =>
         requireProjectRepository(params.project, query.repository).pipe(
           Effect.andThen(taskRead(query.repository, params.item)),
+        ),
+      )
+      .handle("createIssue", ({ params, payload }) =>
+        fromOperator((operator) =>
+          operator.createIssue(CreateIssue.make({ ...params, ...payload })),
         ),
       )
       .handle("moveProjectItem", ({ params, payload }) =>

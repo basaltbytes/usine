@@ -1,8 +1,9 @@
+import { ProjectId } from "@usine/core/project";
 import { GitHubItemNumber } from "@usine/github/item";
 import { RepositoryName } from "@usine/core/repository";
 import { type Brand, Schema } from "effect";
 import { BoardLaneId, BoardLaneReference, laneErrorData } from "@usine/api/board";
-import { LaneNotFound, LaneReadOnly } from "@usine/api/errors";
+import { LaneNotFound, LaneReadOnly, RepositoryNotInProject } from "@usine/api/errors";
 import { apiError, mergeRefusalError } from "@usine/api/messages";
 import { MergeRefusal } from "@usine/core/merge";
 import { plainText } from "@usine/core/message";
@@ -13,6 +14,22 @@ import { LoopName } from "@usine/core/loop";
 import { PluginName } from "@usine/core/plugin";
 import { AttemptId } from "@usine/core/attempt";
 import type { EnginePersistenceError, RunStoreError } from "@usine/engine/engine";
+
+/** The repository doesn't belong to the project named in the request. */
+export class RepositoryNotInProjectError extends Schema.TaggedError<
+  RepositoryNotInProjectError,
+  Brand.Brand<"@usine/orchestrator/operator/errors/RepositoryNotInProjectError">
+>("@usine/orchestrator/RepositoryNotInProjectError")("RepositoryNotInProjectError", {
+  project: ProjectId,
+  repository: RepositoryName,
+}) {
+  override get message() {
+    return plainText(
+      apiError(RepositoryNotInProject, { project: this.project, repository: this.repository })
+        .message,
+    );
+  }
+}
 
 /** The requested Project isn't in the operator overview. */
 export class BoardProjectNotFoundError extends Schema.TaggedError<

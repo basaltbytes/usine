@@ -68,7 +68,7 @@ const project = {
   repository: "acme/shop",
   status: "active",
   preflightFindings: [],
-  can: { createEntity: { loop: allowed, label: allowed }, converse: allowed },
+  can: { createIssue: allowed, createEntity: { loop: allowed, label: allowed }, converse: allowed },
   runs: [parkedRun],
 };
 

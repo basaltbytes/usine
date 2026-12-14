@@ -47,6 +47,7 @@ import { appIdentityLayer } from "@usine/github/identity/app";
 import { personalIdentityLayer, personalTokenLayer } from "@usine/github/identity/personal";
 import { GitHubAccessInspector } from "@usine/github/diagnosis";
 import { GitHubItemHistory } from "@usine/github/item-history";
+import { GitHubIssueWriter } from "@usine/github/issue-writer";
 import { GitHubItemWriter } from "@usine/github/item-writer";
 import { GitHubMerges } from "@usine/github/merge";
 import { GitHubLabelWriter } from "@usine/github/label-writer";
@@ -454,6 +455,7 @@ export const runtimeLayer = (
         ciReconciler,
         itemHistory,
         github,
+        GitHubIssueWriter.layer.pipe(Layer.provide(github), Layer.provide(externalHttpClientLayer)),
         merges,
         supervisorPlacement,
         githubAccess,

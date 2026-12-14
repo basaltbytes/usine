@@ -110,7 +110,7 @@ const call = (toolkit: ReturnType<typeof operatorToolkit>, name: string, params:
   }).pipe(Effect.provide(toolkit.handlers));
 
 describe("the supervisor's operator toolkit", () => {
-  it.effect("asks a member only for a board item and a writable destination", () =>
+  it.effect("checks board moves and issue destinations before storing a request", () =>
     Effect.gen(function* () {
       const { document, router, services, tools } = yield* fixture;
       const { authentication } = services;
@@ -194,6 +194,29 @@ describe("the supervisor's operator toolkit", () => {
       assert.deepStrictEqual(stored[1]?.arguments.body, {
         repository: "basaltbytes/usine",
         toLane: "authored:In review",
+      });
+      const draft = {
+        repository: "basaltbytes/usine",
+        title: "Backups",
+        body: "First line\nSecond line",
+      };
+      const create = (project: string, toLane: string) =>
+        call(toolkit, "createIssue", { project, body: { ...draft, toLane } });
+      const outside = yield* create("beta", "In review");
+      assert.isTrue(outside.isFailure);
+      const invalid = yield* create("alpha", "Missing");
+      assert.isTrue(invalid.isFailure);
+      assert.include(invalid.text, "authored:In review");
+      const unmapped = yield* create("alpha", "Unmapped");
+      assert.isTrue(unmapped.isFailure);
+      assert.include(unmapped.text, "read-only");
+      assert.lengthOf(stored, 2);
+      const issue = yield* create("alpha", "In review");
+      assert.isFalse(issue.isFailure, issue.text);
+      assert.lengthOf(stored, 3);
+      assert.deepStrictEqual(stored[2]?.arguments, {
+        project: "alpha",
+        body: { ...draft, toLane: "authored:In review" },
       });
       const mutation = yield* Ref.get(writes);
       assert.isNull(mutation);

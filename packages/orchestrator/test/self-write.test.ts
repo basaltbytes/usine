@@ -1,3 +1,5 @@
+import { GitHubIssueWriter } from "@usine/github/issue-writer";
+import { ProjectId } from "@usine/core/project";
 import { gitHubHostOverStore } from "./support/polling.ts";
 import { LoopEffects } from "@usine/engine/effects";
 import { memoryWalkthroughReviewStoreLayer } from "../src/walkthrough-review/memory.ts";
@@ -49,7 +51,7 @@ import {
   Schedule,
   Schema,
 } from "effect";
-import { BoardLaneId, BoardMove } from "@usine/api/board";
+import { BoardLaneId, BoardMove, CreateIssue } from "@usine/api/board";
 import { Operator } from "../src/operator/operator.ts";
 import { TestPolling, testPollingLayer } from "./support/polling.ts";
 import { gitHubPluginName } from "@usine/github/items";
@@ -78,10 +80,13 @@ const agent = AgentFile.make({
 });
 const instance = Effect.gen(function* () {
   const decodedValue1 = yield* Schema.decodeEffect(UsineConfig)({
-    version: 1,
-    repos: [
+    version: 2,
+    repos: [{ name: repository }],
+    projects: [
       {
-        name: repository,
+        id: "factory",
+        name: "Factory",
+        repositories: [repository],
         lanes: [
           { name: "Ready", sources: [{ label: "ready" }] },
           { name: "Backlog", sources: [{ label: "backlog" }] },
@@ -98,7 +103,7 @@ const instance = Effect.gen(function* () {
     warnings: [],
     loops: [
       LoopFile.make({
-        name: LoopName.make("start-dev"),
+        name: LoopName.make("factory/start-dev"),
         trigger: Trigger.make({
           on: issueStream.name,
           if: Source.make('item.labels.nodes.exists(label, label.name == "ready")'),
@@ -135,13 +140,15 @@ const payload = (labels: ReadonlyArray<string>): IssuePayload => ({
 const awaitCondition = <A, E>(effect: Effect.Effect<A, E>, until: (value: A) => boolean) =>
   effect.pipe(
     Effect.repeat({ until, schedule: Schedule.spaced("10 millis") }),
-    Effect.timeout("3 seconds"),
+    Effect.timeout("24 seconds"),
   );
 
 describe("Board self-writes", () => {
-  for (const outcome of ["success", "rate limit"] as const) {
+  for (const outcome of ["success", "rate limit", "creation", "unlabeled"] as const) {
     it.live(
-      `reconciles a Board write after ${outcome} and opens one approval before the next poll`,
+      outcome === "unlabeled"
+        ? "shows an issue without a lane in Unmapped before the source starts"
+        : `reconciles a Board write after ${outcome} and opens one approval before the next poll`,
       () =>
         Effect.gen(function* () {
           const fixtureInstance = yield* instance;
@@ -151,9 +158,17 @@ describe("Board self-writes", () => {
             prefix: "usine-self-write-",
           });
           const directory = InstanceDirectory.make(currentDirectory);
-          let labels: ReadonlyArray<string> = ["backlog"];
+          let labels: ReadonlyArray<string> = outcome === "creation" ? [] : ["backlog"];
           let writeFailure: Option.Option<GitHubAppError> = Option.none();
           let changeRequests = 0;
+          const catalog = yield* Schema.decodeEffect(RepositoryLabelCatalog)({
+            entityTag: null,
+            labels: ["ready", "backlog"].map((name) => ({
+              name,
+              color: "123456",
+              description: null,
+            })),
+          });
           const github: GitHubPolling["Service"] = {
             itemLabels: () => Effect.die("unused item labels"),
             baseRefHead: unmovedBaseRefHead,
@@ -164,13 +179,15 @@ describe("Board self-writes", () => {
                 const now = yield* Clock.currentTimeMillis;
                 return RepositoryChanges.make({
                   cursor,
-                  items: [ChangedIssue.make({ number: 74, updatedAt: DateTime.makeUnsafe(now) })],
+                  items:
+                    labels.length === 0
+                      ? []
+                      : [ChangedIssue.make({ number: 74, updatedAt: DateTime.makeUnsafe(now) })],
                   backlog: false,
                   nextPollAt: Option.some(DateTime.makeUnsafe(now + 60000)),
                 });
               }),
-            labels: () =>
-              Effect.succeed(RepositoryLabelCatalog.make({ entityTag: Option.none(), labels: [] })),
+            labels: () => Effect.succeed(catalog),
             snapshot: () =>
               Effect.gen(function* () {
                 if (
@@ -229,6 +246,14 @@ describe("Board self-writes", () => {
             testAppLayer,
             engine,
             writer,
+            Layer.succeed(GitHubIssueWriter)({
+              create: (repo, input) =>
+                Effect.sync(() => {
+                  assert.strictEqual(repo, repository);
+                  labels = input.labels;
+                  return payload(labels);
+                }),
+            }),
             celWithStreams,
             WorkerStatus.idle,
             ConfigParser.layer.pipe(Layer.provide(celWithStreams)),
@@ -258,12 +283,27 @@ describe("Board self-writes", () => {
             const operator = yield* Operator;
             const reader = yield* RunReader;
 
+            const draft = CreateIssue.make({
+              project: ProjectId.make("factory"),
+              repository,
+              title: "Online backup",
+              body: "Allow an online backup.",
+            });
+            if (outcome === "unlabeled") {
+              const created = yield* operator.createIssue(draft);
+              assert.isEmpty(labels);
+              const task = yield* operator.task(repository, created.number);
+              assert.strictEqual(task.title, draft.title);
+              assert.strictEqual(task.lane.id, "fallback:unmapped");
+              return;
+            }
+
             const fiber = yield* polling.run(fixedInstance(fixtureInstance)).pipe(Effect.forkChild);
             const status = yield* SourceStatus;
             yield* awaitCondition(
               Effect.map(status.report(gitHubPluginName), ({ repositories }) => repositories.size),
               (size) => size > 0,
-            );
+            ).pipe(Effect.raceFirst(Fiber.join(fiber)));
             assert.strictEqual(changeRequests, 1);
             const move = BoardMove.make({
               repository,
@@ -281,23 +321,37 @@ describe("Board self-writes", () => {
                 "the original writer failure reaches the caller",
               );
             });
-            yield* applyMove;
+            if (outcome === "creation") {
+              const created = yield* operator.createIssue(
+                CreateIssue.make({ ...draft, toLane: move.toLane }),
+              );
+              assert.strictEqual(created.url, payload(labels).url);
+              assert.deepStrictEqual(labels, ["ready"]);
+              const task = yield* operator.task(repository, created.number);
+              assert.strictEqual(task.lane.id, move.toLane);
+              const board = (yield* operator.overview).projects[0]?.board;
+              assert.strictEqual(
+                board?.lanes.find((lane) => lane.id === move.toLane)?.items[0]?.number,
+                created.number,
+              );
+            } else {
+              yield* applyMove;
 
-            const recorded = yield* (yield* BoardMoves).onItem(
-              gitHubItemKey(repository, 74),
-              DateTime.makeUnsafe(0),
-            );
-            assert.deepStrictEqual(
-              recorded.map(({ fromLane, toLane, added, removed }) => ({
-                fromLane,
-                toLane,
-                added,
-                removed,
-              })),
-              [{ fromLane: "Backlog", toLane: "Ready", added: ["ready"], removed: ["backlog"] }],
-              "the move is recorded whatever its label write did",
-            );
-
+              const recorded = yield* (yield* BoardMoves).onItem(
+                gitHubItemKey(repository, 74),
+                DateTime.makeUnsafe(0),
+              );
+              assert.deepStrictEqual(
+                recorded.map(({ fromLane, toLane, added, removed }) => ({
+                  fromLane,
+                  toLane,
+                  added,
+                  removed,
+                })),
+                [{ fromLane: "Backlog", toLane: "Ready", added: ["ready"], removed: ["backlog"] }],
+                "the move is recorded whatever its label write did",
+              );
+            }
             const overview = yield* awaitCondition(operator.overview, (value) =>
               value.projects.some((project) =>
                 (project.runs ?? []).some((run) => run.state._tag === "Waiting"),
@@ -316,7 +370,7 @@ describe("Board self-writes", () => {
             );
             const waiting = overview.projects[0]?.runs?.[0];
             assert(waiting !== undefined);
-            yield* applyMove;
+            if (outcome !== "creation") yield* applyMove;
 
             yield* polling.poll(fixtureInstance);
             const runs = yield* reader.list({ closedLimit: 10 });

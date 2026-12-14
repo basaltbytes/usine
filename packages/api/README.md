@@ -14,6 +14,8 @@ The package depends only on `@usine/core` and `effect`, and imports no Node or p
 
 `POST /api/github/actions/rerun` accepts a `WorkflowRerun` with `repository`, `workflowRunId`, and `failedOnly`. The `operator.rerunWorkflow` endpoint requires project `operate` access. A `RunFailureNeed` with `incompleteWorkflowRunIds` offers a `usine.rerun_workflow` action for each ID.
 
+`operator.createIssue` sends `POST /api/projects/:project/issues` with `repository`, `title`, `body`, and an optional `toLane`. It requires `operate` on the project and returns the repository, issue number, and GitHub URL. The project's `can.createIssue` entry covers this operation.
+
 `moveBoardItem` and `moveProjectItem` accept a writable lane ID such as `authored:Ready` or an exact, unique lane name in `toLane`. Lane errors include the number of writable destinations in `writableCount` and their comma-separated IDs in `writableLanes`.
 
 `operator.checkUpgrade` (`POST /api/upgrade/check`) takes no body and returns the refreshed `UpgradeView`. It requires instance `admin` access. Use `operator.upgradeStatus` to read the cached result.

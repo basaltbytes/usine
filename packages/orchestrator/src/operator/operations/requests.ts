@@ -8,7 +8,7 @@ import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { WorkerName } from "@usine/core/worker";
 import { Effect, Schema } from "effect";
-import { BoardMove } from "@usine/api/board";
+import { BoardMove, CreateIssue, CreateIssuePayload } from "@usine/api/board";
 import type { ConfigurationInputs } from "../configuration/declarations.ts";
 import { LoopDraft } from "@usine/api/configuration";
 import {
@@ -121,6 +121,8 @@ const pluginParamsOf = decodeParams(pluginParams);
 const plugin: Decode<PluginName> = (raw) =>
   Effect.map(pluginParamsOf(raw), (params) => params.name);
 const attentionKey: Decode<AttentionKey> = decodePayload(AttentionKey);
+const projectOf = decodeParams({ project: ProjectId });
+const issuePayloadOf = decodePayload(CreateIssuePayload);
 const projectItemParamsOf = decodeParams(projectItemParams);
 const projectItemMovePayloadOf = decodePayload(projectItemMovePayload);
 const repositoryItemParamsOf = decodeParams(repositoryItemParams);
@@ -160,6 +162,11 @@ const writeInputs: WriteInputDecoders = {
   retryWithCurrentAgent: runId,
   runAgain: runIdWith(EditAndRetry),
   intervene: runIdWith(SessionIntervention),
+  createIssue: (raw) =>
+    Effect.map(
+      Effect.all({ params: projectOf(raw), payload: issuePayloadOf(raw) }),
+      ({ params, payload }) => CreateIssue.make({ ...params, ...payload }),
+    ),
   moveProjectItem: (raw) =>
     Effect.map(
       Effect.all({ params: projectItemParamsOf(raw), payload: projectItemMovePayloadOf(raw) }),
@@ -256,6 +263,7 @@ const entityIdentifier = (request: ConfigurationEntityRequest) => ({
   identifier: request.identifier,
 });
 const resolvedParameters: ResolvedParameters = {
+  createIssue: ({ project, ...body }) => ({ project, body }),
   moveBoardItem: ({ toLane }) => ({ body: { toLane } }),
   moveProjectItem: ({ repository, toLane }) => ({ body: { repository, toLane } }),
   pause: (loop) => ({ loop }),
