@@ -1,4 +1,3 @@
-import { permits } from "@usine/core/access";
 import { SupervisorEvents } from "@usine/orchestrator/conversation/events";
 import { sqliteEventJournalLayer } from "@usine/orchestrator/conversation/sqlite/events";
 import { configurationCodeHost } from "@usine/orchestrator/credentials";
@@ -303,26 +302,12 @@ const start = Effect.fnUntraced(function* (
         Effect.forkScoped,
       );
     const events = yield* Layer.build(
-      SupervisorEvents.layer(({ member, credential }, scope, placement) =>
-        auth.authentication.postingAccess(member.id, credential).pipe(
-          Effect.map(
-            ({ permissions }) =>
-              permits(permissions, "operate", scope) &&
-              (placement === undefined || Option.isNone(placement.refusal(permissions))),
-          ),
-          Effect.catch((error) =>
-            Effect.logInfo("Supervisor rule saver is unavailable", {
-              member: member.id,
-              message: error.message,
-            }).pipe(Effect.as(false)),
-          ),
+      SupervisorEvents.layer(({ member, credential }) =>
+        Effect.map(
+          auth.authentication.postingAccess(member.id, credential),
+          ({ permissions }) => permissions,
         ),
-      ).pipe(
-        Layer.provide(sqliteEventJournalLayer),
-        Layer.provide(database),
-        Layer.provide(NodeCrypto.layer),
-        Layer.orDie,
-      ),
+      ).pipe(Layer.provide(sqliteEventJournalLayer), Layer.provide(database), Layer.orDie),
     );
     const runtime = runtimeLayer(directory, instanceId, github, database).pipe(
       Layer.provide(Layer.succeed(CurrentInstance, instances)),

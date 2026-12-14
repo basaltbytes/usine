@@ -46,7 +46,6 @@ import { type Brand, Clock, Context, DateTime, Effect, Fiber, Layer, Option, Sch
 import { SecureRandom } from "effect/crypto";
 import { covers, isGrantable } from "../../operator/operations/permissions.ts";
 import { ConversationNotFound, ConversationStore, type ConversationStoreError } from "../store.ts";
-import { CallTargets } from "../events/origin.ts";
 import { ActingCalls, type ActorAccess, type Actor } from "./acting.ts";
 import { type ActionAudience, PermissionStore, type PermissionStoreError } from "./store.ts";
 
@@ -392,7 +391,6 @@ export const permissionsLayer = Layer.effect(
         });
         return settled;
       }).pipe(
-        Effect.provideService(CallTargets, new Set()),
         Effect.withSpan("Permissions.settleCall", {
           attributes: { request: request.id, operation: request.call.operation },
         }),

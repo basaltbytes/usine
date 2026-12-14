@@ -1,3 +1,4 @@
+import { RunAgainResult } from "@usine/core/run/again";
 import { permits } from "@usine/core/access";
 import { callCeiling, type CallOutcome, type OperationCall } from "@usine/core/permission-request";
 import { OperationName as PluginOperationName } from "@usine/core/plugin";
@@ -98,6 +99,19 @@ export const actingCallsLayer = Layer.effect(
           pluginOperation: Option.getOrNull(pluginOperation),
           status: response.status,
         });
+        if (result.isError !== true && call.operation === "runAgain") {
+          const opened = yield* Schema.decodeEffect(Schema.fromJsonString(RunAgainResult))(
+            response.text,
+          ).pipe(Effect.orDie);
+          return {
+            _tag: "Succeeded",
+            result: text,
+            created:
+              opened._tag === "Claimed"
+                ? { kind: "run", id: opened.runId }
+                : { kind: "ask", id: opened.ask.id },
+          } satisfies CallOutcome;
+        }
         return result.isError === true
           ? ({ _tag: "Refused", error: text } satisfies CallOutcome)
           : ({ _tag: "Succeeded", result: text } satisfies CallOutcome);

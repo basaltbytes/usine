@@ -5,13 +5,14 @@ import { ActingMember, OperatorLogin } from "@usine/core/operator";
 import { Effect, Layer, Logger, Option, Redacted, Schema } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { IpNetwork } from "effect/net";
-import { administratorPermissions } from "@usine/core/access";
+import { RuleSaver } from "@usine/config/configuration";
+import { administratorPermissions, InstanceScope } from "@usine/core/access";
 import { assert, describe, it } from "@effect/vitest";
 import { authenticatedRoutes } from "../../src/auth/http.ts";
 import { enrollAtStart, seedOperator } from "../../src/auth/authentication.ts";
 import { GitHubSignIn } from "../../src/auth/github.ts";
 import { AuthStore } from "../../src/auth/store.ts";
-import { PostedWithSession } from "@usine/core/conversation";
+import { PostedWithSession, PostedWithToken } from "@usine/core/conversation";
 import {
   GitHubAuthorizationFailed,
   GitHubSignInOff,
@@ -19,7 +20,7 @@ import {
   PersonalIdentityOnly,
 } from "@usine/api/errors";
 import { apiError } from "@usine/api/messages";
-import { GitHubUser, Member, TokenName } from "../../src/auth/model.ts";
+import { GitHubUser, Member, TokenName, OperationId } from "../../src/auth/model.ts";
 import { authFixture, alice, bob, carol, localSecret, memberAccessOf } from "./fixture.ts";
 import { cookie, linkToken, request } from "./requests.ts";
 
@@ -45,8 +46,11 @@ it.live(
           HttpRouter.add(
             "POST",
             "/api/future-route",
-            Effect.map(ActingMember, (member) =>
-              HttpServerResponse.jsonUnsafe({ actor: Option.getOrNull(member) }),
+            Effect.zipWith(ActingMember, RuleSaver, (member, saver) =>
+              HttpServerResponse.jsonUnsafe({
+                actor: Option.getOrNull(member),
+                saver: saver?.credential,
+              }),
             ),
           ).pipe(Layer.provide(guard.layer)),
         ),
@@ -106,7 +110,10 @@ it.live(
         request(app, "/api/future-route", "POST", {}, authorized),
       );
       const currentResponseBody = yield* Effect.promise(() => action.json());
-      assert.deepEqual(currentResponseBody, { actor: "alice" });
+      assert.deepEqual(currentResponseBody, {
+        actor: "alice",
+        saver: { _tag: "PostedWithSession" },
+      });
       const decodedValue5 = yield* Effect.promise(() =>
         request(app, "/api/auth/sign-out", "POST", {}, authorized),
       );
@@ -187,6 +194,45 @@ it.live("issues a device token once, refuses non-members, and expires one-time l
     if (Option.isNone(result)) return;
     const access = yield* services.authentication.authenticate(Redacted.value(result.value.secret));
     assert.equal(Option.getOrNull(access.member)?.login, alice.login);
+    const { guard } = authenticatedRoutes(services);
+    const app = HttpRouter.toWebHandler(
+      HttpRouter.add(
+        "GET",
+        "/api/saver",
+        Effect.map(RuleSaver, (saver) => HttpServerResponse.jsonUnsafe(saver?.credential ?? null)),
+      ).pipe(Layer.provide(guard.layer)),
+      { disableLogger: true },
+    );
+    yield* Effect.addFinalizer(() => Effect.promise(() => app.dispose()));
+    const saverFor = (secret: Redacted.Redacted<string>) =>
+      Effect.gen(function* () {
+        const response = yield* Effect.promise(() =>
+          request(app, "/api/saver", "GET", undefined, {
+            authorization: "Bearer " + Redacted.value(secret),
+          }),
+        );
+        assert.strictEqual(response.status, 200);
+        return yield* Effect.promise(() => response.json());
+      });
+    const deviceToken = yield* Effect.fromOption(access.token);
+    const posted = PostedWithToken.make({ tokenId: deviceToken.id });
+    const deviceSaver = yield* saverFor(result.value.secret);
+    assert.deepEqual(deviceSaver, { _tag: "PostedWithToken", tokenId: deviceToken.id });
+    const turn = yield* services.authentication.turnCredential(
+      alice.id,
+      InstanceScope.make(),
+      posted,
+    );
+    const call = yield* services.authentication.callCredential(
+      alice.id,
+      posted,
+      administratorPermissions,
+      OperationId.make("operator.retry"),
+    );
+    const turnSaver = yield* saverFor(turn);
+    const callSaver = yield* saverFor(call);
+    assert.isNull(turnSaver);
+    assert.isNull(callSaver);
 
     assert.equal(
       (yield* services.authentication.pollDevice(Redacted.value(started.id)).pipe(Effect.flip))

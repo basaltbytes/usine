@@ -1,3 +1,6 @@
+import type { CallEffect } from "@usine/core/permission-request";
+import type { ItemKey } from "@usine/core/item";
+import { gitHubItemKey } from "@usine/github/item";
 import { type WorkflowRerun } from "@usine/core/ci";
 import { type AttentionKey } from "@usine/core/attention";
 import { type AccessScope, InstanceScope } from "@usine/core/access";
@@ -7,7 +10,7 @@ import type { PluginName } from "@usine/core/plugin";
 import type { RepositoryName } from "@usine/core/repository";
 import type { RunId } from "@usine/core/run";
 import type { WorkerName } from "@usine/core/worker";
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 import type { BoardMove } from "@usine/api/board";
 import type { PullRequestMerge } from "@usine/api/task";
 
@@ -74,7 +77,12 @@ export type SameTargetErrors<E> = { readonly [K in keyof TargetErrors]: E };
 /** How the Operator finds the targets of write operations; `E` is what each lookup fails with. */
 export interface WriteTargets<E extends TargetErrors> {
   /** The scope of the run's repository. */
-  readonly run: (runId: RunId) => Effect.Effect<AccessScope, E["run"]>;
+  readonly run: (
+    runId: RunId,
+  ) => Effect.Effect<
+    { readonly scope: AccessScope; readonly ciItem: Option.Option<ItemKey> },
+    E["run"]
+  >;
   readonly repository: (repository: RepositoryName) => Effect.Effect<AccessScope, E["repository"]>;
   /** The loop that `loop` names, project-qualified, and its scope. */
   readonly loop: (
@@ -127,6 +135,7 @@ export interface WriteLookups {
 export interface FoundTarget<Input> {
   /** The target in words, such as `run 4f2c`. */
   readonly target: string;
+  readonly effects?: ReadonlyArray<CallEffect>;
   /** Where the operation checks its permission. */
   readonly scope: AccessScope;
   /** The input as resolved, such as a short loop name qualified with its project. */
@@ -164,11 +173,19 @@ type WriteResolver<Input, Lookup extends keyof TargetErrors> = Omit<
 
 const instanceTarget = (target: string) => ({ target, scope: InstanceScope.make() });
 
-const run: WriteResolver<RunId, "run"> = {
+const runTarget = (
+  effects: (runId: RunId, ciItem: Option.Option<ItemKey>) => ReadonlyArray<CallEffect>,
+): WriteResolver<RunId, "run"> => ({
   permission: "operate",
   resolve: (runId, targets) =>
-    Effect.map(targets.run(runId), (scope) => ({ target: `run ${runId}`, scope, input: runId })),
-};
+    Effect.map(targets.run(runId), ({ scope, ciItem }) => ({
+      target: `run ${runId}`,
+      scope,
+      input: runId,
+      effects: effects(runId, ciItem),
+    })),
+});
+const run = runTarget((id) => [{ kind: "run", id }]);
 
 const boardMove: WriteResolver<BoardMove, "repository"> = {
   permission: "operate",
@@ -177,6 +194,7 @@ const boardMove: WriteResolver<BoardMove, "repository"> = {
       target: `${move.repository}#${move.item}`,
       scope,
       input: move,
+      effects: [{ kind: "item", id: gitHubItemKey(move.repository, move.item) }],
     })),
 };
 
@@ -187,6 +205,7 @@ const pullRequestMerge: WriteResolver<PullRequestMerge, "repository"> = {
       target: `${merge.repository}#${merge.pullRequest} at ${merge.head.slice(0, 7)}`,
       scope,
       input: merge,
+      effects: [{ kind: "item", id: gitHubItemKey(merge.repository, merge.pullRequest) }],
     })),
 };
 
@@ -207,12 +226,22 @@ const attention: WriteResolver<AttentionKey, never> = {
 
 const worker: WriteResolver<WorkerName, never> = {
   permission: "admin",
-  resolve: (name) => Effect.succeed({ ...instanceTarget(`worker ${name}`), input: name }),
+  resolve: (name) =>
+    Effect.succeed({
+      ...instanceTarget(`worker ${name}`),
+      input: name,
+      effects: [{ kind: "worker", id: name }],
+    }),
 };
 
 const plugin: WriteResolver<PluginName, never> = {
   permission: "admin",
-  resolve: (name) => Effect.succeed({ ...instanceTarget(`plugin ${name}`), input: name }),
+  resolve: (name) =>
+    Effect.succeed({
+      ...instanceTarget(`plugin ${name}`),
+      input: name,
+      effects: [{ kind: "source", id: name }],
+    }),
 };
 
 const instance: WriteResolver<void, never> = {
@@ -230,7 +259,13 @@ export const writeDeclarations: WriteDeclarations = {
   retry: { ...run, grantable: true },
   cancel: { ...run, grantable: true },
   resolveFailure: { ...run, grantable: true },
-  applyCiLabels: { ...run, grantable: true },
+  applyCiLabels: {
+    ...runTarget((id, item) => [
+      { kind: "run", id },
+      ...Option.toArray(Option.map(item, (id): CallEffect => ({ kind: "item", id }))),
+    ]),
+    grantable: true,
+  },
   rerunWorkflow: {
     permission: "operate",
     grantable: true,
@@ -245,7 +280,7 @@ export const writeDeclarations: WriteDeclarations = {
   pickOutcome: { ...run, grantable: true },
   editAndRetry: { ...run, grantable: false },
   retryWithCurrentAgent: { ...run, grantable: true },
-  runAgain: { ...run, grantable: false },
+  runAgain: { ...runTarget(() => []), grantable: false },
   intervene: { ...run, grantable: false },
   moveProjectItem: { ...boardMove, grantable: true },
   moveBoardItem: { ...boardMove, grantable: true },
@@ -263,6 +298,7 @@ export const writeDeclarations: WriteDeclarations = {
         target: `cycle budget ask ${askId}`,
         scope,
         input: askId,
+        effects: [{ kind: "ask", id: askId }],
       })),
   },
   dismissNeed: { ...attention, grantable: false },

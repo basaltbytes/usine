@@ -1,3 +1,4 @@
+import { posting, type QueuedMessage } from "./posting.ts";
 import { dispatchEvents } from "./events/dispatch.ts";
 import type { Harnesses } from "@usine/agents/harness/registry";
 import {
@@ -13,7 +14,6 @@ import {
   type AccessScope,
   AccessDenied,
   type GitHubUserId,
-  type Permission,
   permits,
   RequestPermissions,
 } from "@usine/core/access";
@@ -26,7 +26,6 @@ import { ChangeBus } from "@usine/core/changes";
 import {
   type AnchorKey,
   type AnchorKind,
-  anchorOf,
   type AnchorReference,
   bodyText,
   cancelTurn,
@@ -40,7 +39,6 @@ import {
   isOpen,
   isQueued,
   isRunning,
-  MemberPost,
   MessageBody,
   type MessageFormat,
   MessageSequence,
@@ -84,7 +82,6 @@ import {
   Stream,
   SynchronizedRef,
 } from "effect";
-import { Digest, SecureRandom } from "effect/crypto";
 import { CurrentInstance } from "../current-instance/current-instance.ts";
 import { visibleRepository } from "../operator/access.ts";
 import { SupervisorSourceTrees } from "../supervisor-sandbox.ts";
@@ -299,15 +296,6 @@ const causeFields = <E>(cause: Cause.Cause<E>) => {
   };
 };
 
-/** The first non-blank line of `text`, at most 80 characters. */
-const titleOf = (text: string) => {
-  const line = text
-    .split("\n")
-    .map((candidate) => candidate.trim())
-    .find((candidate) => candidate !== "");
-  return ConversationTitle.make(line === undefined ? "Conversation" : line.slice(0, 80));
-};
-
 const isUsage = (event: AgentSessionEvent): event is SessionTokensUpdated =>
   event._tag === "SessionTokensUpdated";
 
@@ -347,8 +335,6 @@ export const conversationsLayer = Layer.effect(
     const sources = yield* SupervisorSourceTrees;
     const instances = yield* CurrentInstance;
     const bus = yield* ChangeBus;
-    const random = yield* SecureRandom.SecureRandom;
-    const digest = yield* Digest.Digest;
     const harnesses = yield* Effect.context<Harnesses>();
     const scope = yield* Effect.scope;
     const workers = yield* SynchronizedRef.make(new Map<ConversationId, Worker>());
@@ -357,7 +343,6 @@ export const conversationsLayer = Layer.effect(
       bus.publish([
         { audience: conversation.scope, target: { kind: "conversation", id: conversation.id } },
       ]);
-    const newId = random.uuidV4();
     const now = Effect.map(Clock.currentTimeMillis, (millis) => DateTime.makeUnsafe(millis));
     const settings = Effect.map(instances.get, ({ config }) => config.settings);
 
@@ -384,45 +369,11 @@ export const conversationsLayer = Layer.effect(
         reason: current._tag === "SupervisorReady" ? null : current.reason,
       });
     }).pipe(Effect.withSpan("Conversations.publishCheckedStatus"), Effect.forkScoped);
-    const requireReady = Effect.gen(function* () {
-      const current = yield* status;
-      if (current._tag === "SupervisorReady") return;
-      yield* Effect.logInfo("Supervisor message refused: setup required", {
-        reason: current.reason,
-      });
-      return yield* SupervisorNotReady.make({ message: current.reason });
-    });
-    /** Refuses a member whom the supervisor's placement doesn't admit, before anything is stored. */
-    const requireAdmitted = Effect.gen(function* () {
-      const grants = yield* RequestPermissions;
-      const refusal = placement.refusal(grants);
-      if (Option.isNone(refusal)) return;
-      yield* Effect.logInfo("Supervisor message refused: the placement doesn't admit the member", {
-        placement: placement.kind,
-        reason: refusal.value.message,
-      });
-      return yield* SupervisorNotReady.make({ message: refusal.value.message });
-    });
-    const requireOn = Effect.fn("Conversations.requireOn")(function* (
-      permission: Permission,
-      conversation: Conversation,
-    ) {
-      const grants = yield* RequestPermissions;
-      if (permits(grants, permission, conversation.scope)) return;
-      yield* Effect.logWarning("Conversation permission refused", {
-        conversation: conversation.id,
-        permission,
-      });
-      return yield* AccessDenied.make({ permission });
-    });
-    /** The record of `id`, or not found when it is absent or the member can't read it. */
-    const readable = Effect.fn("Conversations.readable")(function* (id: ConversationId) {
-      const record = yield* store.get(id);
-      const grants = yield* RequestPermissions;
-      if (Option.isSome(record) && permits(grants, "read", record.value.conversation.scope))
-        return record.value;
-      return yield* ConversationNotFound.make({ conversation: id });
-    });
+    const { readable, requireOn, start, post, postEvent } = yield* posting(
+      store,
+      instances,
+      status,
+    );
     /** The repositories in `scope` that `grants` can read, whose source the turn mounts. */
     const repositoriesFor = (scope: AccessScope, grants: Parameters<typeof permits>[0]) =>
       Effect.map(instances.get, (instance): ReadonlyArray<RepositoryName> => {
@@ -805,7 +756,20 @@ export const conversationsLayer = Layer.effect(
       Effect.withSpan("Conversations.recover"),
     );
     yield* recover;
-    yield* dispatchEvents(store, instances, status, notify, wake);
+    const announce = Effect.fn("Conversations.announce")(function* ({
+      conversation,
+      turn,
+    }: QueuedMessage) {
+      yield* Effect.annotateCurrentSpan({ conversation: conversation.id, turn });
+      yield* notify(conversation);
+      yield* Effect.logInfo("Queued supervisor message", {
+        conversation: conversation.id,
+        turn,
+        anchored: Option.isSome(conversation.anchor),
+      });
+      yield* wake(conversation.id);
+    });
+    yield* dispatchEvents(instances, status, postEvent, announce);
 
     const cancelRunning = Effect.fn("Conversations.cancelRunning")(function* (
       id: ConversationId,
@@ -866,58 +830,11 @@ export const conversationsLayer = Layer.effect(
           }),
         );
       }),
-      start: Effect.fn("Conversations.start")(function* (request, { member, credential }) {
-        yield* Effect.annotateCurrentSpan({ member: member.login });
-        const grants = yield* RequestPermissions;
-        if (!permits(grants, "operate", request.scope)) {
-          yield* Effect.logWarning("Conversation start refused", { member: member.login });
-          return yield* AccessDenied.make({ permission: "operate" });
-        }
-        if (request.scope._tag === "Project") {
-          const project = request.scope.project;
-          const { config } = yield* instances.get;
-          if (!config.projects.some(({ id }) => id === project))
-            return yield* UnknownProject.make({ message: `Project ${project} doesn't exist.` });
-        }
-        yield* requireReady;
-        yield* requireAdmitted;
-        const anchor = yield* Effect.transposeOption(
-          Option.map(request.anchor, ({ kind, reference }) => anchorOf(kind, reference)),
-        ).pipe(Effect.provideService(Digest.Digest, digest));
-        const at = yield* now;
-        const text = yield* bodyText(request.message.body);
-        const newConversation = yield* newId;
-        const conversationId = ConversationId.make(newConversation);
-        const firstTurn = yield* newId;
-        const turnId = TurnId.make(firstTurn);
-        const conversation = Conversation.make({
-          id: conversationId,
-          title: Option.getOrElse(request.title, () => titleOf(text)),
-          scope: request.scope,
-          anchor,
-          createdBy: member.login,
-          createdAt: at,
-        });
-        const record = yield* store.create(
-          conversation,
-          MemberPost.make({
-            conversation: conversationId,
-            turn: turnId,
-            member,
-            credential,
-            ...request.message,
-            at,
-          }),
-        );
-        yield* notify(conversation);
-        yield* Effect.logInfo("Conversation started", {
-          conversation: conversationId,
-          member: member.login,
-          anchored: Option.isSome(anchor),
-        });
-        yield* wake(conversationId);
-        return record;
-      }),
+      start: (request, poster) =>
+        start(request, poster).pipe(
+          Effect.tap(announce),
+          Effect.map(({ value }) => value),
+        ),
       read: Effect.fn("Conversations.read")(function* (id) {
         yield* Effect.annotateCurrentSpan({ conversation: id });
         return yield* readable(id);
@@ -927,34 +844,11 @@ export const conversationsLayer = Layer.effect(
         yield* readable(id);
         return yield* store.events(id, after, limit);
       }),
-      post: Effect.fn("Conversations.post")(function* (id, message, { member, credential }) {
-        yield* Effect.annotateCurrentSpan({ conversation: id, member: member.login });
-        const record = yield* readable(id);
-        yield* requireOn("operate", record.conversation);
-        yield* requireReady;
-        yield* requireAdmitted;
-        const newTurn = yield* newId;
-        const turnId = TurnId.make(newTurn);
-        const at = yield* now;
-        const posted = yield* store.post(
-          MemberPost.make({
-            conversation: id,
-            turn: turnId,
-            member,
-            credential,
-            ...message,
-            at,
-          }),
-        );
-        yield* notify(record.conversation);
-        yield* Effect.logInfo("Member message posted", {
-          conversation: id,
-          turn: turnId,
-          queuedBehind: record.turns.filter(isOpen).length,
-        });
-        yield* wake(id);
-        return posted;
-      }),
+      post: (id, message, poster) =>
+        post(id, message, poster).pipe(
+          Effect.tap(announce),
+          Effect.map(({ value }) => value),
+        ),
       cancel: Effect.fn("Conversations.cancel")(function* (id, turnId, by) {
         yield* Effect.annotateCurrentSpan({ conversation: id, turn: turnId });
         const record = yield* readable(id);

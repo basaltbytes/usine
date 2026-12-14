@@ -1,18 +1,31 @@
 import { jsonKey } from "@usine/core/json-key";
-import { Context, Effect } from "effect";
+import type { CallEffect, PermissionRequest } from "@usine/core/permission-request";
+import type { ItemKey } from "@usine/core/item";
+import { DateTime, Schema } from "effect";
 
-interface Target {
-  readonly origin: string;
-  readonly kind: "run" | "ask" | "item";
+export const EventOrigin = Schema.NonEmptyString.pipe(Schema.brand("EventOrigin"));
+export type EventOrigin = typeof EventOrigin.Type;
+export const originOf = (target: CallEffect | { readonly kind: "need"; readonly id: ItemKey }) =>
+  EventOrigin.make(jsonKey([target.kind, target.id]));
+
+export const resolving = EventOrigin.make("resolving");
+
+interface Mark {
+  readonly origin: EventOrigin;
+  readonly through: number | null;
+  readonly snapshotAfter: number | null;
 }
 
-/** The targets a call discovers while it runs, before an API or plugin formats its result. */
-export const CallTargets = Context.Reference<Set<Target> | undefined>(
-  "@usine/orchestrator/conversation/events/origin/CallTargets",
-  { defaultValue: () => undefined },
-);
-
-export const recordTarget = (kind: Target["kind"], id: string) =>
-  Effect.map(CallTargets, (targets) => {
-    targets?.add({ kind, origin: jsonKey([kind, id]) });
-  });
+export const effectMarks = ({ call, state }: PermissionRequest): ReadonlyArray<Mark> => {
+  if (state._tag === "Allowed" && call.operation === "runAgain")
+    return [{ origin: resolving, through: null, snapshotAfter: null }];
+  if (state._tag !== "Allowed" && state._tag !== "Ran") return [];
+  const ended = state._tag === "Allowed" ? null : DateTime.toEpochMillis(state.endedAt);
+  const targets =
+    state._tag === "Ran" && state.created !== undefined ? [state.created] : (call.effects ?? []);
+  return targets.map((target) => ({
+    origin: originOf(target),
+    through: target.kind === "item" ? ended : null,
+    snapshotAfter: target.kind === "worker" || target.kind === "source" ? ended : null,
+  }));
+};

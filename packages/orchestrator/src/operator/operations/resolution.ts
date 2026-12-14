@@ -1,5 +1,5 @@
 import { type AccessDenied, type AccessScope, requirePermission } from "@usine/core/access";
-import { CallTarget, type WritePermission } from "@usine/core/permission-request";
+import { type CallEffect, CallTarget, type WritePermission } from "@usine/core/permission-request";
 import { type Brand, Effect, Schema } from "effect";
 import {
   type FoundTarget,
@@ -34,6 +34,7 @@ export class CallRefusedError extends Schema.TaggedError<
 /** A supervisor turn's call of `request`, resolved without running it. */
 export interface CallResolution<Request> {
   readonly target: CallTarget;
+  readonly effects?: ReadonlyArray<CallEffect> | undefined;
   readonly scope: AccessScope;
   readonly permission: WritePermission;
   /** The request with its input as resolved, such as a short loop name qualified with its project. */
@@ -88,7 +89,7 @@ export const callTarget = (text: string) => CallTarget.make(text.slice(0, 300));
 export const readableTargets = <E extends SameTargetErrors<{ readonly _tag: string }>>(
   targets: WriteTargets<E>,
 ): WriteTargets<SameTargetErrors<CallTargetNotFoundError>> => ({
-  run: (runId) => readable("run", targets.run(runId), itself),
+  run: (runId) => readable("run", targets.run(runId), ({ scope }) => scope),
   repository: (repository) => readable("repository", targets.repository(repository), itself),
   loop: (loop) => readable("loop", targets.loop(loop), ({ scope }) => scope),
   cycleBudgetAsk: (askId) => readable("cycle budget ask", targets.cycleBudgetAsk(askId), itself),
@@ -117,6 +118,7 @@ export const resolveWriteRequest = <K extends WriteOperation, E extends TargetEr
   const declaration = writeDeclarations[request.operation];
   return Effect.map(declaration.resolve(request.input, targets), (found) => ({
     target: callTarget(found.target),
+    effects: found.effects,
     scope: found.scope,
     permission: declaration.permission,
     request: { operation: request.operation, input: found.input },

@@ -13,6 +13,7 @@ import { EntityHistoryLink } from "~/features/configuration/components/editor/hi
 type SupervisorRulesProps = { readonly configuration: ConfigurationView };
 export const SupervisorRules = ({ configuration }: SupervisorRulesProps) => {
   const [creating, setCreating] = useState(false);
+  const close = () => setCreating(false);
   return (
     <section className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -25,7 +26,7 @@ export const SupervisorRules = ({ configuration }: SupervisorRulesProps) => {
       </div>
       <p>{ruleCopy.today(configuration.supervisorEventTurnsToday)}</p>
       <p className="text-muted-foreground">{ruleCopy.hint}</p>
-      {creating && <CreationForm kind="rule" cancel={() => setCreating(false)} />}
+      {creating && <CreationForm kind="rule" cancel={close} onSaved={close} />}
       {configuration.rules.map(({ name, scope, stream, paused, active }) => {
         const entity = entityKey("rule", name);
         return (

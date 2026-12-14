@@ -2,36 +2,47 @@ import type { SupervisorPlacementService } from "@usine/agents/supervisor";
 import { ConfigurationStore, type ConfigurationRevision } from "@usine/config/configuration";
 import { SupervisorRule, type UsineConfig } from "@usine/config/factory";
 import { matchesSelector } from "@usine/config/selector";
-import type { AccessScope } from "@usine/core/access";
-import { AnchorKind, AnchorReference, type Conversation } from "@usine/core/conversation";
+import { permits, type PermissionGrant } from "@usine/core/access";
+import { NeedView } from "@usine/api/needs";
+import { ConfigurationRevisionNumber, ConfigurationEntityId } from "@usine/core/configuration";
+import { CycleGeneration } from "@usine/core/cycle-budget";
+import { ItemKey } from "@usine/core/item";
+import { RunId } from "@usine/core/run";
+import { EventOrigin, originOf } from "./origin.ts";
+import {
+  AnchorKind,
+  AnchorReference,
+  type ConversationId,
+  type TurnId,
+} from "@usine/core/conversation";
 import { needStream, runStream } from "@usine/core/factory-event";
 import { jsonKey } from "@usine/core/json-key";
 import { LoopName } from "@usine/core/loop";
 import type { PermissionRequest } from "@usine/core/permission-request";
-import { canonicalRepositoryName, RepositoryName } from "@usine/core/repository";
+import { canonicalRepositoryName } from "@usine/core/repository";
 import { EnginePersistenceError } from "@usine/engine/engine";
 import type { Observation, SubscribedLoop } from "@usine/plugin/source";
 import { Context, DateTime, Effect, Equal, Layer, Option, Ref, Schema } from "effect";
 import type { Actor } from "../permissions/acting.ts";
-import type { ConversationStore } from "../store.ts";
 
 export interface Subscription {
   readonly rule: SupervisorRule;
-  readonly revision: number;
+  readonly revision: ConfigurationRevisionNumber;
+  readonly grants: ReadonlyArray<PermissionGrant>;
   readonly saver: Actor;
   readonly source: SubscribedLoop;
 }
 
 export const MatchRecord = Schema.Struct({
-  rule: Schema.String,
-  revision: Schema.Int,
+  rule: ConfigurationEntityId,
+  revision: ConfigurationRevisionNumber,
   kind: AnchorKind,
   reference: AnchorReference,
-  item: Schema.String,
-  generation: Schema.Int,
+  item: ItemKey,
+  generation: CycleGeneration,
   description: Schema.String,
-  origin: Schema.String,
-  changedAt: Schema.Int,
+  origin: EventOrigin,
+  changedAt: Schema.DateTimeUtcFromMillis,
 });
 export type MatchRecord = typeof MatchRecord.Type;
 
@@ -42,11 +53,20 @@ export class EventJournal extends Context.Service<
     readonly record: (key: string, match: MatchRecord) => Effect.Effect<void, Failure>;
     readonly count: Effect.Effect<number, Failure>;
     readonly pending: Effect.Effect<boolean, Failure>;
-    readonly dispatch: (
-      store: ConversationStore["Service"],
-      active: ReadonlyArray<Subscription>,
-      limit: Option.Option<number>,
-    ) => Effect.Effect<ReadonlyArray<Conversation>, Failure>;
+    readonly transaction: <A>(work: Effect.Effect<A, Failure>) => Effect.Effect<A, Failure>;
+    readonly resolving: Effect.Effect<boolean, Failure>;
+    readonly matches: Effect.Effect<
+      ReadonlyArray<{
+        readonly key: string;
+        readonly value: MatchRecord;
+        readonly suppressed: boolean;
+      }>,
+      Failure
+    >;
+    readonly cycles: (match: MatchRecord) => Effect.Effect<number, Failure>;
+    readonly busy: (conversation: ConversationId) => Effect.Effect<boolean, Failure>;
+    readonly discard: (key: string) => Effect.Effect<void, Failure>;
+    readonly charge: (key: string, turn: TurnId, at: DateTime.Utc) => Effect.Effect<void, Failure>;
     readonly effect: (request: PermissionRequest) => Effect.Effect<void, Failure>;
     readonly observedNeeds: (started: DateTime.Utc) => Effect.Effect<void, Failure>;
   }
@@ -54,9 +74,7 @@ export class EventJournal extends Context.Service<
 
 type Access = (
   saver: Actor,
-  scope: AccessScope,
-  placement?: SupervisorPlacementService,
-) => Effect.Effect<boolean>;
+) => Effect.Effect<ReadonlyArray<PermissionGrant>, { readonly message: string }>;
 
 export class SupervisorEvents extends Context.Service<
   SupervisorEvents,
@@ -77,6 +95,7 @@ export class SupervisorEvents extends Context.Service<
         const cache = yield* Ref.make<
           | {
               readonly config: UsineConfig;
+              readonly next: ConfigurationRevisionNumber;
               readonly saves: ReadonlyMap<string, ConfigurationRevision>;
             }
           | undefined
@@ -106,19 +125,45 @@ export class SupervisorEvents extends Context.Service<
                   saves.set(key.identifier, revision);
                 else saves.delete(key.identifier);
               }
-            yield* Ref.set(cache, { config, saves });
+            yield* Ref.set(cache, {
+              config,
+              saves,
+              next: ConfigurationRevisionNumber.make((revisions.at(-1)?.number ?? 0) + 1),
+            });
             return saves;
           });
-          const saves = cached?.config === config ? cached.saves : yield* readSaves;
+          const current =
+            cached?.config === config &&
+            (yield* history.revision(cached.next).pipe(
+              Effect.mapBoth({
+                onSuccess: Option.isNone,
+                onFailure: ({ operation, cause }) =>
+                  EnginePersistenceError.make({ operation, cause }),
+              }),
+            ));
+          const saves = current ? cached.saves : yield* readSaves;
           const subscriptions: Array<Subscription> = [];
           for (const rule of config.rules) {
             if (rule.paused) continue;
             const saved = saves.get(rule.name);
+            const grants =
+              saved?.saver === undefined
+                ? []
+                : yield* access(saved.saver).pipe(
+                    Effect.catch(({ message }) =>
+                      Effect.logInfo("Supervisor rule saver is unavailable", {
+                        rule: rule.name,
+                        message,
+                      }).pipe(Effect.as([])),
+                    ),
+                  );
             if (
               saved?.saver === undefined ||
-              !(yield* access(saved.saver, rule.scope, placement))
+              !permits(grants, "read", rule.scope) ||
+              !permits(grants, "operate", rule.scope) ||
+              (placement !== undefined && Option.isSome(placement.refusal(grants)))
             ) {
-              yield* Effect.logDebug("Supervisor rule inactive because its saver cannot post", {
+              yield* Effect.logInfo("Supervisor rule inactive because its saver cannot post", {
                 rule: rule.name,
               });
               continue;
@@ -138,6 +183,7 @@ export class SupervisorEvents extends Context.Service<
               rule,
               revision: saved.number,
               saver: saved.saver,
+              grants,
               source: {
                 name: LoopName.make("usine.rule:" + rule.name),
                 stream: trigger.on,
@@ -159,14 +205,36 @@ export class SupervisorEvents extends Context.Service<
     );
 }
 
-const repositoryOfNeed = Schema.decodeUnknownOption(
-  Schema.Struct({
-    repository: Schema.optionalKey(RepositoryName),
-    ask: Schema.optionalKey(Schema.Struct({ repository: RepositoryName })),
-  }),
-);
-const failureRepository = Schema.decodeUnknownOption(Schema.Struct({ repository: RepositoryName }));
-const runOf = Schema.decodeUnknownOption(Schema.Struct({ id: Schema.String }));
+const decodeNeed = Schema.decodeUnknownOption(NeedView);
+const decodeRun = Schema.decodeUnknownOption(Schema.Struct({ id: RunId }));
+
+const needRepository = (need: NeedView) => {
+  switch (need._tag) {
+    case "SourceFailureNeed":
+      return Option.getOrUndefined(need.failure.repository);
+    case "BoardProjectionNeed":
+      return need.failure.repository;
+    case "CycleBudgetNeed":
+      return need.ask.repository;
+    default:
+      return "repository" in need ? need.repository : undefined;
+  }
+};
+
+const needOrigin = (need: NeedView, item: ItemKey) => {
+  switch (need._tag) {
+    case "SourceFailureNeed":
+      return originOf({ kind: "source", id: need.source });
+    case "BoardProjectionNeed":
+      return originOf({ kind: "item", id: need.failure.itemKey });
+    case "CycleBudgetNeed":
+      return originOf({ kind: "ask", id: need.ask.id });
+    default:
+      return "worker" in need
+        ? originOf({ kind: "worker", id: need.worker })
+        : originOf({ kind: "need", id: item });
+  }
+};
 
 /** Resolves a need's repository from the entry. The stream itself has no work repository. */
 export const eventMatch = (
@@ -180,17 +248,14 @@ export const eventMatch = (
     Option.exists(changedAt, (at) => DateTime.isLessThan(at, source.since))
   )
     return Option.none();
-  if (stream === needStream && payload.kind === "PermissionRequestNeed") return Option.none();
-  const need =
-    stream === needStream ? Option.getOrUndefined(repositoryOfNeed(payload.need)) : undefined;
-  const entry = Schema.is(Schema.JsonObject)(payload.need) ? payload.need : {};
+  const need = stream === needStream ? Option.getOrUndefined(decodeNeed(payload.need)) : undefined;
+  if (
+    stream === needStream &&
+    (need === undefined || need._tag === "PermissionRequestNeed" || need._tag !== payload.kind)
+  )
+    return Option.none();
   const repository =
-    Option.getOrUndefined(observation.repository) ??
-    need?.repository ??
-    need?.ask?.repository ??
-    (stream === needStream
-      ? Option.getOrUndefined(failureRepository(entry.failure))?.repository
-      : undefined);
+    need === undefined ? Option.getOrUndefined(observation.repository) : needRepository(need);
   if (
     repository === undefined
       ? rule.scope._tag === "Project" || Option.isSome(rule.selector)
@@ -200,28 +265,22 @@ export const eventMatch = (
   )
     return Option.none();
   const run =
-    stream === runStream
-      ? Option.getOrUndefined(runOf(payload.run))?.id
-      : stream === needStream && Schema.is(Schema.String)(payload.run)
-        ? payload.run
+    need !== undefined && "runId" in need
+      ? need.runId
+      : stream === runStream
+        ? Option.getOrUndefined(decodeRun(payload.run))?.id
         : undefined;
+  if (stream === runStream && run === undefined) return Option.none();
   const kind = AnchorKind.make(run === undefined ? "item" : "run");
-  const description = stream === needStream ? String(payload.kind) : stream;
+  const description = need?._tag ?? stream;
   const origin =
     run !== undefined
-      ? jsonKey(["run", run])
-      : stream !== needStream
-        ? jsonKey(["item", item])
-        : Schema.is(Schema.String)(entry.worker)
-          ? jsonKey(["worker", entry.worker])
-          : Schema.is(Schema.String)(entry.source)
-            ? jsonKey(["source", entry.source])
-            : Schema.is(Schema.JsonObject)(entry.ask) && Schema.is(Schema.String)(entry.ask.id)
-              ? jsonKey(["ask", entry.ask.id])
-              : jsonKey(["need", item]);
-  const timestamp = Option.match(changedAt, { onNone: () => 0, onSome: DateTime.toEpochMillis });
+      ? originOf({ kind: "run", id: run })
+      : need !== undefined
+        ? needOrigin(need, item)
+        : originOf({ kind: "item", id: item });
   return Option.map(Schema.decodeOption(AnchorReference)(run ?? item), (reference) => ({
-    rule: rule.name,
+    rule: ConfigurationEntityId.make(rule.name),
     revision,
     kind,
     reference,
@@ -229,6 +288,6 @@ export const eventMatch = (
     generation: observation.cycleGeneration,
     description,
     origin,
-    changedAt: timestamp,
+    changedAt: Option.getOrElse(changedAt, () => DateTime.makeUnsafe(0)),
   }));
 };

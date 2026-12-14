@@ -1,5 +1,3 @@
-import { recordTarget } from "../conversation/events/origin.ts";
-import { gitHubItemKey } from "@usine/github/item";
 import type { LoadedInstance } from "@usine/config/instance";
 import type { AttemptId } from "@usine/core/attempt";
 import { rerunEligibility, type WorkflowRerun } from "@usine/core/ci";
@@ -111,7 +109,6 @@ export const rerunOperations = Effect.gen(function* () {
       );
     if (trigger._tag === "RerunWatch" && runs.failed.length > 0)
       return yield* notPassed("GitHub Actions still reports failed or canceled workflows.");
-    yield* recordTarget("item", gitHubItemKey(failed.repository, pullRequest));
     const mutations = greenEffects(failed.repository, handoff);
     yield* effects
       .green(failed, mutations, trigger._tag === "RerunWatch" ? "ci" : "operator", pullRequest)

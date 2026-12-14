@@ -1,4 +1,4 @@
-import { recordTarget } from "../conversation/events/origin.ts";
+import { gitHubItemKey } from "@usine/github/item";
 import type { WorkflowRerun, WorkflowRerunRefusedError } from "@usine/core/ci";
 import type { EffectRefusedError } from "@usine/core/effect";
 import { EffectRunner, type EffectNotRetryable } from "@usine/engine/effects";
@@ -617,7 +617,15 @@ const makeOperator = Effect.gen(function* () {
     run: (runId) =>
       reader.inspect(runId).pipe(
         Effect.tap(({ repository }) => Effect.annotateCurrentSpan({ runId, repository })),
-        Effect.map(({ repository }) => repositoryScope(instance, repository)),
+        Effect.map(({ repository, run: { state } }) => ({
+          scope: repositoryScope(instance, repository),
+          ciItem:
+            state._tag === "Failed"
+              ? Option.map(state.unfinishedCi, ({ pullRequest }) =>
+                  gitHubItemKey(repository, pullRequest),
+                )
+              : Option.none(),
+        })),
       ),
     repository: (repository) => Effect.succeed(repositoryScope(instance, repository)),
     loop: (requested) =>
@@ -866,8 +874,6 @@ const makeOperator = Effect.gen(function* () {
           requestedBy: yield* requestActor(instance.config.operator),
         }),
       );
-      if (result._tag === "Claimed") yield* recordTarget("run", result.runId);
-      else yield* recordTarget("ask", result.ask.id);
       yield* Effect.logInfo(
         "Operator ran a Run again",
         Match.valueTags(result, {

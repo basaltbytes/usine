@@ -68,6 +68,9 @@ import {
   conversationsLayer,
   SupervisorSetupRequired,
 } from "../../src/conversation/conversations.ts";
+import { TestClock } from "effect/testing";
+import { SupervisorEvents } from "../../src/conversation/events/events.ts";
+import { failureMatch, history, saveRules, sqliteStores, withRules } from "./events/fixture.ts";
 import { memoryConversationStoreLayer } from "../../src/conversation/memory.ts";
 import { ActingCalls } from "../../src/conversation/permissions/acting.ts";
 import { memoryPermissionStoreLayer } from "../../src/conversation/permissions/memory.ts";
@@ -305,6 +308,53 @@ const states = (turns: ReadonlyArray<Turn>) => turns.map(({ state }) => state._t
 const asOperator = Effect.provideService(RequestPermissions, operator);
 
 describe("conversations with the supervisor", () => {
+  it.effect("defers matches during setup and wakes the supervisor when it becomes ready", () =>
+    Effect.gen(function* () {
+      const services = SupervisorEvents.layer(() => Effect.succeed(operator)).pipe(
+        Layer.provideMerge(Layer.mergeAll(history, sqliteStores, memoryPermissionStoreLayer)),
+      );
+      const stores = yield* Layer.build(services);
+      const events = Context.get(stores, SupervisorEvents);
+      const notices: Array<ScopedChange> = [];
+      const setup = yield* conversations(Layer.succeedContext(stores), {
+        scripts: [script("Investigated")],
+        published: notices,
+      });
+      const rule = { name: "failures", instruction: "Explain this failure." };
+      const ready = yield* Ref.get(setup.current);
+      const initial = yield* withRules(ready, [{ ...rule, paused: true }]);
+      const enabled = yield* withRules(ready, [{ ...rule, paused: false }]);
+      yield* saveRules(initial, as(ada)).pipe(Effect.provideContext(stores));
+      yield* saveRules(enabled, as(ada)).pipe(Effect.provideContext(stores));
+      const [active] = yield* events.active(enabled.config);
+      assert(active !== undefined);
+      const unset = yield* instance({});
+      const unavailable = yield* withRules(unset, [{ ...rule, paused: false }]);
+      yield* Ref.set(setup.current, unavailable);
+      yield* events.journal.record("failure", failureMatch(active));
+      yield* Effect.gen(function* () {
+        const service = yield* Conversations;
+        yield* TestClock.adjust("2 seconds");
+        const before = yield* service.list(Option.none(), Option.none());
+        assert.isEmpty(before);
+        const waiting = yield* events.journal.pending;
+        assert.isTrue(waiting);
+        yield* Ref.set(setup.current, enabled);
+        yield* TestClock.adjust("2 seconds");
+        const [summary] = yield* service.list(Option.none(), Option.some(ada.id));
+        assert(summary !== undefined);
+        const record = yield* service.read(summary.conversation.id);
+        assert.deepStrictEqual(states(record.turns), ["Succeeded"]);
+        assert.include(setup.observed[0]?.message ?? "", rule.instruction);
+        assert.isTrue(
+          notices.some(
+            ({ target }) => target.kind === "conversation" && target.id === summary.conversation.id,
+          ),
+        );
+      }).pipe(asOperator, Effect.provide(setup.layer), Effect.provideContext(stores));
+    }).pipe(Effect.scoped),
+  );
+
   it.live("uses the current admin persona across conversations and replaces it on resume", () =>
     Effect.gen(function* () {
       const first = "# Reviews\nAsk the owner before merging.";
