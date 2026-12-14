@@ -66,6 +66,8 @@ it("preserves resolved and newly created targets when a settled permission reque
   const targets = [
     { kind: "run", id: "original" },
     { kind: "item", id: "repo#3" },
+    { kind: "checks", id: "repo#3", head: "a".repeat(40) },
+    { kind: "need", key: { id: "run-failure", revision: "failed" } },
     { kind: "worker", id: "builder" },
     { kind: "source", id: "github" },
   ] as const;
@@ -81,7 +83,7 @@ it("preserves resolved and newly created targets when a settled permission reque
   const restored = Option.flatMap(stored, Schema.decodeOption(codec));
   assert(Option.isSome(restored) && restored.value.state._tag === "Ran");
   assert.deepStrictEqual(restored.value.call.effects, effects.value);
-  assert.deepStrictEqual(restored.value.state.created, { kind: "ask", id: "budget" });
+  assert.deepStrictEqual(restored.value.state.created, created.value);
   assert.strictEqual(restored.value.state.result, "{}");
   const existing = settle(request, at, { _tag: "Succeeded", result: "ok" });
   assert(existing.state._tag === "Ran");

@@ -1,5 +1,6 @@
 ---
 "@usine/core": minor
+"@usine/github": minor
 "@usine/config": minor
 "@usine/api": minor
 "@usine/orchestrator": minor

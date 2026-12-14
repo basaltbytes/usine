@@ -13,8 +13,15 @@ import {
   appendReason,
 } from "./http.ts";
 import type { GitHubIdentity } from "./identity/identity.ts";
+import { GitHubItemNumber } from "./item.ts";
 import { RepositoryId } from "./installation.ts";
 
+const PullRequests = Schema.Array(
+  Schema.Struct({
+    number: GitHubItemNumber,
+    base: Schema.Struct({ repo: Schema.Struct({ id: RepositoryId }) }),
+  }),
+);
 const Run = Schema.Struct({
   id: WorkflowRunId,
   head_sha: CommitSha,
@@ -22,11 +29,7 @@ const Run = Schema.Struct({
   head_repository: Schema.NullOr(Schema.Struct({ id: RepositoryId })),
   repository: Schema.Struct({ id: RepositoryId, full_name: RepositoryName }),
   event: Schema.String,
-  pull_requests: Schema.Array(
-    Schema.Struct({
-      base: Schema.Struct({ repo: Schema.Struct({ id: RepositoryId }) }),
-    }),
-  ),
+  pull_requests: PullRequests,
   status: Schema.String,
   run_attempt: WorkflowRunFacts.fields.attempt,
 });
@@ -76,10 +79,11 @@ export const prepareRerun = (identity: GitHubIdentity["Service"], http: HttpClie
       const run = yield* read(runUrl, Run);
       yield* Effect.annotateCurrentSpan({ head: run.head_sha, attempt: run.run_attempt });
       // GitHub omits pull request links for forks. The event still identifies a pull request run.
+      const localNumbers = (pulls: typeof PullRequests.Type) =>
+        pulls.filter(({ base }) => base.repo.id === run.repository.id).map(({ number }) => number);
+      const linked = localNumbers(run.pull_requests);
       const pullRequest =
-        run.event === "pull_request" ||
-        run.event === "pull_request_target" ||
-        run.pull_requests.some(({ base }) => base.repo.id === run.repository.id);
+        run.event === "pull_request" || run.event === "pull_request_target" || linked.length > 0;
       const scope = Effect.gen(function* () {
         if (pullRequest) return "pull_request" as const;
         const repo = yield* read(repoUrl, Repository);
@@ -99,6 +103,13 @@ export const prepareRerun = (identity: GitHubIdentity["Service"], http: HttpClie
           attempt: run.run_attempt,
           scope: yield* scope,
         }),
+        pullRequests:
+          pullRequest && linked.length === 0
+            ? Effect.map(
+                read(`${repoUrl}/commits/${run.head_sha}/pulls`, PullRequests),
+                localNumbers,
+              )
+            : Effect.succeed(linked),
         submit: send(HttpClientRequest.post(`${runUrl}/${action}`), 201).pipe(
           Effect.andThen(
             Effect.logInfo("GitHub accepted the workflow rerun", {

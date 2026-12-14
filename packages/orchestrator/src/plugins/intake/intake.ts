@@ -1,6 +1,7 @@
 import {
   SupervisorEvents,
   eventMatch,
+  observeChecks,
   type Subscription,
 } from "../../conversation/events/events.ts";
 import { streamValues } from "../../stream-environment.ts";
@@ -683,6 +684,7 @@ const makeIntakes = Effect.gen(function* () {
           ]);
           yield* supervisor.value.journal.record(key, match.value);
         }
+        yield* observeChecks(supervisor.value.journal, observation);
       }
       const loops = routedLoops(
         subscriptions,

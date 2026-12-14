@@ -1,3 +1,5 @@
+import { CommitSha } from "./repository.ts";
+import { AttentionKey } from "./attention.ts";
 import { CycleBudgetAskId } from "./cycle-budget.ts";
 import { ItemKey } from "./item.ts";
 import { PluginName } from "./plugin.ts";
@@ -35,8 +37,10 @@ export type CallTarget = typeof CallTarget.Type;
 
 /** An entity changed by a call, for excluding the change from supervisor triggers. */
 export const CallEffect = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("need"), key: AttentionKey }),
   Schema.Struct({ kind: Schema.Literal("run"), id: RunId }),
   Schema.Struct({ kind: Schema.Literal("item"), id: ItemKey }),
+  Schema.Struct({ kind: Schema.Literal("checks"), id: ItemKey, head: CommitSha }),
   Schema.Struct({ kind: Schema.Literal("ask"), id: CycleBudgetAskId }),
   Schema.Struct({ kind: Schema.Literal("worker"), id: WorkerName }),
   Schema.Struct({ kind: Schema.Literal("source"), id: PluginName }),

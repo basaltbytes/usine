@@ -1,3 +1,5 @@
+import type { WorkflowRerun } from "@usine/core/ci";
+import type { WorkflowItem } from "../../ci/ci.ts";
 import { type AccessDenied, type AccessScope, requirePermission } from "@usine/core/access";
 import { type CallEffect, CallTarget, type WritePermission } from "@usine/core/permission-request";
 import { type Brand, Effect, Schema } from "effect";
@@ -114,13 +116,27 @@ export const authorizeWrite = <K extends WriteOperation, E extends TargetErrors>
 export const resolveWriteRequest = <K extends WriteOperation, E extends TargetErrors>(
   targets: WriteTargets<E>,
   request: WriteRequest<K>,
-): Effect.Effect<WriteResolution<K>, E[WriteLookups[K]]> => {
+  workflowItems: (
+    workflow: WorkflowRerun,
+  ) => Effect.Effect<ReadonlyArray<WorkflowItem>, E["repository"]>,
+): Effect.Effect<WriteResolution<K>, E[WriteLookups[K]] | E["repository"]> => {
   const declaration = writeDeclarations[request.operation];
-  return Effect.map(declaration.resolve(request.input, targets), (found) => ({
-    target: callTarget(found.target),
-    effects: found.effects,
-    scope: found.scope,
-    permission: declaration.permission,
-    request: { operation: request.operation, input: found.input },
-  }));
+  return Effect.gen(function* () {
+    const found = yield* declaration.resolve(request.input, targets);
+    const effects =
+      "workflow" in found.effects
+        ? (yield* workflowItems(found.effects.workflow)).map(({ item, head }): CallEffect => ({
+            kind: "checks",
+            id: item,
+            head,
+          }))
+        : found.effects;
+    return {
+      target: callTarget(found.target),
+      effects,
+      scope: found.scope,
+      permission: declaration.permission,
+      request: { operation: request.operation, input: found.input },
+    };
+  });
 };

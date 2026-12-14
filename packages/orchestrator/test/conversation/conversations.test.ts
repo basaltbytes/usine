@@ -38,6 +38,7 @@ import {
   TurnMember,
   TurnSource,
 } from "@usine/core/conversation";
+import { EnginePersistenceError } from "@usine/engine/engine";
 import { OperatorLogin } from "@usine/core/operator";
 import { CallTarget, OperationCall, OperationName } from "@usine/core/permission-request";
 import { ProjectId } from "@usine/core/project";
@@ -303,11 +304,13 @@ const states = (turns: ReadonlyArray<Turn>) => turns.map(({ state }) => state._t
 const asOperator = Effect.provideService(RequestPermissions, operator);
 
 describe("conversations with the supervisor", () => {
-  it.effect("defers matches during setup and wakes the supervisor when it becomes ready", () =>
+  it.effect("retries pending matches after setup and saver access recover", () =>
     Effect.gen(function* () {
-      const services = SupervisorEvents.layer(() => Effect.succeed(operator)).pipe(
-        Layer.provideMerge(Layer.mergeAll(history, sqliteStores, memoryPermissionStoreLayer)),
-      );
+      const outage = EnginePersistenceError.make({ operation: "read access", cause: "offline" });
+      let offline = false;
+      const services = SupervisorEvents.layer(() =>
+        offline ? Effect.fail(outage) : Effect.succeed(operator),
+      ).pipe(Layer.provideMerge(Layer.mergeAll(history, sqliteStores, memoryPermissionStoreLayer)));
       const stores = yield* Layer.build(services);
       const events = Context.get(stores, SupervisorEvents);
       const { entries, logger } = queueLog();
@@ -335,7 +338,12 @@ describe("conversations with the supervisor", () => {
         assert.isEmpty(before);
         const waiting = yield* events.journal.pending;
         assert.isTrue(waiting);
+        offline = true;
         yield* Ref.set(setup.current, enabled);
+        yield* TestClock.adjust("2 seconds");
+        const pending = yield* events.journal.pending;
+        assert.isTrue(pending);
+        offline = false;
         yield* TestClock.adjust("2 seconds");
         const [summary] = yield* service.list(Option.none(), Option.some(ada.id));
         assert(summary !== undefined);

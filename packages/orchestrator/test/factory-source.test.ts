@@ -1,3 +1,4 @@
+import { WorkflowRerun, WorkflowRunId } from "@usine/core/ci";
 import { jsonKey } from "@usine/core/json-key";
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { sqliteConfigurationLayer } from "@usine/config/sqlite";
@@ -81,7 +82,7 @@ import { CiFixRecheck } from "../src/ci/fix-recheck.ts";
 import { configurationCodeHost } from "../src/credentials.ts";
 import { listenerKey } from "../src/factory/listener.ts";
 import { FactorySource } from "../src/factory/source.ts";
-import { partitionNeeds } from "../src/operator/attention.ts";
+import { attentionKey, partitionNeeds } from "../src/operator/attention.ts";
 import {
   CycleBudgetFact,
   RunFailureFact,
@@ -725,7 +726,19 @@ rules:
               itemUrl: null,
             });
           const previous = yield* ask("previous");
+          const dismissed = failure("dismissed");
+          const restored = failure("restored");
           const calls: ReadonlyArray<WriteRequest> = [
+            { operation: "dismissNeed", input: attentionKey(dismissed) },
+            { operation: "undoDismissNeed", input: attentionKey(restored) },
+            {
+              operation: "rerunWorkflow",
+              input: WorkflowRerun.make({
+                repository,
+                workflowRunId: WorkflowRunId.make(42),
+                failedOnly: true,
+              }),
+            },
             { operation: "resetCycleBudget", input: previous.id },
             { operation: "retry", input: RunId.make("retry") },
             { operation: "moveBoardItem", input: move },
@@ -778,6 +791,8 @@ rules:
           );
           yield* events.journal.observedNeeds(DateTime.subtract(now, { milliseconds: 1 }), []);
           yield* TestClock.adjust("1 second");
+          yield* observeNeed(dismissed);
+          yield* observeNeed(restored);
           yield* observeNeed(budget(previous));
           yield* observeNeed(budget(opened));
           yield* observeNeed(pausedWorker);
@@ -787,16 +802,43 @@ rules:
           yield* TestClock.adjust("1 second");
           yield* observeNeed(failure("retry"));
           const github = yield* intake(gitHubPluginName, pullRequestStream.name);
-          const pr = (label: string, hash: string, repo = repository, at = now, number = 7) =>
+          const pr = (
+            label: string,
+            hash: string,
+            repo = repository,
+            at = now,
+            number = 7,
+            head = "a".repeat(40),
+            state = "SUCCESS",
+          ) =>
             github.observe({
               ...observation,
               stream: pullRequestStream.name,
               item: gitHubItemKey(repo, number),
               repository: Option.some(repo),
               changedAt: Option.some(at),
-              payload: { labels: { nodes: [{ name: label }] } },
+              payload: {
+                labels: { nodes: [{ name: label }] },
+                headRefOid: head,
+                statusCheckRollup: { state },
+              },
               fingerprint: [hash],
             });
+          const checkingAt = yield* DateTime.now;
+          yield* pr(
+            "ready-to-merge",
+            "checking",
+            repository,
+            checkingAt,
+            12,
+            "a".repeat(40),
+            "PENDING",
+          );
+          yield* TestClock.adjust("1 second");
+          const rerunAt = yield* DateTime.now;
+          yield* pr("ready-to-merge", "rerun", repository, rerunAt, 12);
+          const afterGrant = yield* dispatch();
+          assert.isEmpty(afterGrant, "A granted workflow rerun must not trigger another turn");
           yield* pr("ready-to-merge", "moved", repository, now, 8);
           yield* pr("ready-to-merge", "ci", repository, now, 9);
           yield* pr("ready-to-merge", "outside-selector", other);
@@ -888,6 +930,12 @@ rules:
             laterMatches.map(({ anchor }) => Option.getOrNull(anchor)?.kind),
             ["run", "item"],
           );
+          yield* pr("ready-to-merge", "new-head", repository, later, 13, "b".repeat(40));
+          const newHead = yield* dispatch();
+          assert.lengthOf(newHead, 1, "The rerun must not suppress checks on another head");
+          yield* pr("ready-to-merge", "after-rerun", repository, later, 12);
+          const afterRerun = yield* dispatch();
+          assert.lengthOf(afterRerun, 1, "The rerun must not suppress a later PR update");
           grants = [PermissionGrant.make({ permission: "operate", scope: conversation.scope })];
           const cannotRead = yield* events.active(resumed.config);
           assert.deepStrictEqual(cannotRead, []);

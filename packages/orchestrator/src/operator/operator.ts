@@ -33,6 +33,7 @@ import {
   type CallRefusedError,
   type CallTargetNotFoundError,
   readableTargets,
+  findable,
   resolveWriteRequest,
   type WriteResolution,
 } from "./operations/resolution.ts";
@@ -1111,7 +1112,9 @@ const makeOperator = Effect.gen(function* () {
           }),
         ),
     };
-    const resolved = yield* resolveWriteRequest(readableTargets(targets), request);
+    const resolved = yield* resolveWriteRequest(readableTargets(targets), request, (workflow) =>
+      findable("workflow run", ci.workflowItems(workflow)),
+    );
     return yield* resolveBoardRequest(boardReaders, instance, resolved);
   });
 
@@ -1268,7 +1271,9 @@ const makeSetupOperator = (errorTag: string) =>
         request: WriteRequest<K>,
       ) {
         yield* Effect.annotateCurrentSpan({ operation: request.operation });
-        return yield* resolveWriteRequest(readableTargets(targets), request);
+        return yield* resolveWriteRequest(readableTargets(targets), request, () =>
+          findable("workflow run", unavailableTarget("workflow run")),
+        );
       }),
       authorizeWrite: Effect.fn("Operator.authorizeWrite")(function* <K extends WriteOperation>(
         request: WriteRequest<K>,

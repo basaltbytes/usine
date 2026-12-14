@@ -6,6 +6,7 @@ import { permits, type PermissionGrant } from "@usine/core/access";
 import { NeedView } from "@usine/api/needs";
 import { ConfigurationRevisionNumber, ConfigurationEntityId } from "@usine/core/configuration";
 import { CycleGeneration } from "@usine/core/cycle-budget";
+import { CiFixState, pullRequestStreamName } from "@usine/github/items";
 import { ItemKey } from "@usine/core/item";
 import { RunId } from "@usine/core/run";
 import { EventOrigin, originOf } from "./origin.ts";
@@ -19,7 +20,7 @@ import { needStream, runStream } from "@usine/core/factory-event";
 import { jsonKey } from "@usine/core/json-key";
 import { LoopName } from "@usine/core/loop";
 import type { PermissionRequest } from "@usine/core/permission-request";
-import { canonicalRepositoryName } from "@usine/core/repository";
+import { CommitSha, canonicalRepositoryName } from "@usine/core/repository";
 import { EnginePersistenceError } from "@usine/engine/engine";
 import type { Observation, SubscribedLoop } from "@usine/plugin/source";
 import { Context, DateTime, Effect, Equal, Layer, Option, Ref, Schema } from "effect";
@@ -42,6 +43,7 @@ export const MatchRecord = Schema.Struct({
   generation: CycleGeneration,
   description: Schema.String,
   origin: EventOrigin,
+  related: Schema.optional(EventOrigin),
   changedAt: Schema.DateTimeUtcFromMillis,
 });
 export type MatchRecord = typeof MatchRecord.Type;
@@ -69,6 +71,10 @@ export class EventJournal extends Context.Service<
     readonly charge: (key: string, turn: TurnId, at: DateTime.Utc) => Effect.Effect<void, Failure>;
     readonly effect: (request: PermissionRequest) => Effect.Effect<void, Failure>;
     readonly awaitingSnapshot: Effect.Effect<boolean, Failure>;
+    readonly observedChecks: (
+      origin: EventOrigin,
+      changedAt: DateTime.Utc,
+    ) => Effect.Effect<void, Failure>;
     readonly observedNeeds: (
       started: DateTime.Utc,
       openRuns: ReadonlyArray<RunId>,
@@ -76,9 +82,7 @@ export class EventJournal extends Context.Service<
   }
 >()("@usine/orchestrator/conversation/events/events/EventJournal") {}
 
-type Access = (
-  saver: Actor,
-) => Effect.Effect<ReadonlyArray<PermissionGrant>, { readonly message: string }>;
+type Access = (saver: Actor) => Effect.Effect<ReadonlyArray<PermissionGrant>, Failure>;
 
 export class SupervisorEvents extends Context.Service<
   SupervisorEvents,
@@ -150,17 +154,7 @@ export class SupervisorEvents extends Context.Service<
           for (const rule of config.rules) {
             if (rule.paused) continue;
             const saved = saves.get(rule.name);
-            const grants =
-              saved?.saver === undefined
-                ? []
-                : yield* access(saved.saver).pipe(
-                    Effect.catch(({ message }) =>
-                      Effect.logInfo("Supervisor rule saver is unavailable", {
-                        rule: rule.name,
-                        message,
-                      }).pipe(Effect.as([])),
-                    ),
-                  );
+            const grants = saved?.saver === undefined ? [] : yield* access(saved.saver);
             if (
               saved?.saver === undefined ||
               !permits(grants, "read", rule.scope) ||
@@ -225,7 +219,7 @@ const needRepository = (need: NeedView) => {
   }
 };
 
-const needOrigin = (need: NeedView, item: ItemKey) => {
+const needOrigin = (need: NeedView) => {
   switch (need._tag) {
     case "SourceFailureNeed":
       return originOf({ kind: "source", id: need.source });
@@ -236,8 +230,27 @@ const needOrigin = (need: NeedView, item: ItemKey) => {
     default:
       return "worker" in need
         ? originOf({ kind: "worker", id: need.worker })
-        : originOf({ kind: "need", id: item });
+        : originOf({ kind: "need", key: need.attention });
   }
+};
+
+const decodeHead = Schema.decodeUnknownOption(CommitSha);
+const decodeRollup = Schema.decodeUnknownOption(CiFixState.fields.statusCheckRollup);
+const checksOrigin = ({ stream, item, payload }: Observation) =>
+  stream === pullRequestStreamName
+    ? Option.map(decodeHead(payload.headRefOid), (head) =>
+        originOf({ kind: "checks", id: item, head }),
+      )
+    : Option.none<EventOrigin>();
+
+export const observeChecks = (journal: EventJournal["Service"], observation: Observation) => {
+  const origin = checksOrigin(observation);
+  const { changedAt, payload } = observation;
+  if (Option.isNone(origin) || Option.isNone(changedAt)) return Effect.void;
+  const rollup = Option.getOrNull(decodeRollup(payload.statusCheckRollup));
+  if (rollup === null || rollup.state === "PENDING" || rollup.state === "EXPECTED")
+    return Effect.void;
+  return journal.observedChecks(origin.value, changedAt.value);
 };
 
 /** Resolves a need's repository from the entry. The stream itself has no work repository. */
@@ -281,8 +294,12 @@ export const eventMatch = (
     run !== undefined
       ? originOf({ kind: "run", id: run })
       : need !== undefined
-        ? needOrigin(need, item)
+        ? needOrigin(need)
         : originOf({ kind: "item", id: item });
+  const related =
+    need !== undefined
+      ? originOf({ kind: "need", key: need.attention })
+      : Option.getOrUndefined(checksOrigin(observation));
   return Option.map(Schema.decodeOption(AnchorReference)(run ?? item), (reference) => ({
     rule: ConfigurationEntityId.make(rule.name),
     revision,
@@ -292,6 +309,7 @@ export const eventMatch = (
     generation: observation.cycleGeneration,
     description,
     origin,
+    related,
     changedAt: Option.getOrElse(changedAt, () => DateTime.makeUnsafe(0)),
   }));
 };

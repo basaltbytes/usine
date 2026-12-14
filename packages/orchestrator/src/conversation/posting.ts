@@ -225,9 +225,21 @@ export const posting = Effect.fn("Conversations.posting")(function* (
         Effect.asSome,
       );
     },
-    Effect.mapError((cause) =>
-      EnginePersistenceError.make({ operation: "post supervisor event", cause }),
-    ),
+    (effect, { subscription: { rule, saver } }) =>
+      effect.pipe(
+        Effect.catchTag(
+          ["AccessDenied", "SupervisorNotReady", "UnknownProject", "ConversationNotFound"],
+          (refusal) =>
+            Effect.logInfo("Deferred supervisor matches after a posting refusal", {
+              rule: rule.name,
+              member: saver.member.id,
+              reason: refusal._tag,
+            }).pipe(Effect.as(Option.none<QueuedMessage>())),
+        ),
+        Effect.catchTag("ConversationStoreError", ({ operation, cause }) =>
+          Effect.fail(EnginePersistenceError.make({ operation, cause })),
+        ),
+      ),
   );
   return { start, post, readable, requireOn, postEvent };
 });

@@ -1,13 +1,20 @@
 import { createdEffectDecoder } from "../../operator/operations/declarations.ts";
 import { jsonKey } from "@usine/core/json-key";
 import type { CallEffect, PermissionRequest } from "@usine/core/permission-request";
-import type { ItemKey } from "@usine/core/item";
 import { DateTime, Schema } from "effect";
 
 export const EventOrigin = Schema.NonEmptyString.pipe(Schema.brand("EventOrigin"));
 export type EventOrigin = typeof EventOrigin.Type;
-export const originOf = (target: CallEffect | { readonly kind: "need"; readonly id: ItemKey }) =>
-  EventOrigin.make(jsonKey([target.kind, target.id]));
+export const originOf = (target: CallEffect) => {
+  switch (target.kind) {
+    case "need":
+      return EventOrigin.make(jsonKey([target.kind, target.key.id, target.key.revision]));
+    case "checks":
+      return EventOrigin.make(jsonKey([target.kind, target.id, target.head]));
+    default:
+      return EventOrigin.make(jsonKey([target.kind, target.id]));
+  }
+};
 
 export const resolving = EventOrigin.make("resolving");
 
@@ -27,6 +34,6 @@ export const effectMarks = ({ call, state }: PermissionRequest): ReadonlyArray<M
   return targets.map((target) => ({
     origin: originOf(target),
     through: target.kind === "item" ? ended : null,
-    snapshotAfter: target.kind === "item" ? null : ended,
+    snapshotAfter: target.kind === "item" || target.kind === "checks" ? null : ended,
   }));
 };

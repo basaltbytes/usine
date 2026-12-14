@@ -8,6 +8,9 @@ import { resolveWriteRequest } from "../../../src/operator/operations/resolution
 import {
   allow,
   AllowedOnce,
+  covered,
+  CoveredByGrant,
+  StandingGrantId,
   requested,
   PermissionRequestId,
   settle,
@@ -16,6 +19,8 @@ import {
 } from "@usine/core/permission-request";
 import { PermissionStore } from "../../../src/conversation/permissions/store.ts";
 import type { Conversation, Turn } from "@usine/core/conversation";
+import { CommitSha } from "@usine/core/repository";
+import { gitHubItemKey } from "@usine/github/item";
 import type { ItemKey } from "@usine/core/item";
 import { DateTime, Effect, Option } from "effect";
 
@@ -39,6 +44,13 @@ export const supervisorCalls = Effect.fn("Test.supervisorCalls")(function* (
         cycleBudgetAsk: () => Effect.succeed(conversation.scope),
       },
       write,
+      ({ repository }) =>
+        Effect.succeed(
+          [12, 13].map((number) => ({
+            item: gitHubItemKey(repository, number),
+            head: CommitSha.make("a".repeat(40)),
+          })),
+        ),
     );
     const call = OperationCall.make({
       operation: OperationName.make(write.operation),
@@ -49,19 +61,24 @@ export const supervisorCalls = Effect.fn("Test.supervisorCalls")(function* (
       permission: resolved.permission,
       effects: resolved.effects,
     });
-    const request = allow(
-      requested({
-        id: PermissionRequestId.make(id),
-        conversation: conversation.id,
-        turn: turn.id,
-        audience: conversation.scope,
-        call,
-        requestedAt: now,
-        toolCall: Option.none(),
-      }),
-      AllowedOnce.make({ by: turn.member, at: now }),
+    const fields = {
+      id: PermissionRequestId.make(id),
+      conversation: conversation.id,
+      turn: turn.id,
+      audience: conversation.scope,
+      call,
+      requestedAt: now,
+      toolCall: Option.none(),
+    };
+    const grant = StandingGrantId.make("rerun");
+    const request =
+      write.operation === "rerunWorkflow"
+        ? covered(fields, CoveredByGrant.make({ by: turn.member, at: now, grant }))
+        : allow(requested(fields), AllowedOnce.make({ by: turn.member, at: now }));
+    yield* permissions.create(
+      request,
+      request.state.allowance._tag === "CoveredByGrant" ? Option.some(grant) : Option.none(),
     );
-    yield* permissions.create(request, Option.none());
     return Effect.fn("Test.finishCall")(function* (result = "{}") {
       const decode = createdEffectDecoder(call.operation);
       const success = { _tag: "Succeeded" as const, result };

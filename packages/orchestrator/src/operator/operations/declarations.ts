@@ -138,7 +138,7 @@ export interface WriteLookups {
 export interface FoundTarget<Input> {
   /** The target in words, such as `run 4f2c`. */
   readonly target: string;
-  readonly effects?: ReadonlyArray<CallEffect>;
+  readonly effects: ReadonlyArray<CallEffect> | { readonly workflow: WorkflowRerun };
   /** Where the operation checks its permission. */
   readonly scope: AccessScope;
   /** The input as resolved, such as a short loop name qualified with its project. */
@@ -220,12 +220,18 @@ const loop: WriteResolver<LoopName, "loop"> = {
       target: `loop ${resolved}`,
       scope,
       input: resolved,
+      effects: [],
     })),
 };
 
 const attention: WriteResolver<AttentionKey, never> = {
   permission: "admin",
-  resolve: (key) => Effect.succeed({ ...instanceTarget(`attention item ${key.id}`), input: key }),
+  resolve: (key) =>
+    Effect.succeed({
+      ...instanceTarget(`attention item ${key.id}`),
+      input: key,
+      effects: [{ kind: "need", key }],
+    }),
 };
 
 const worker: WriteResolver<WorkerName, never> = {
@@ -250,7 +256,7 @@ const plugin: WriteResolver<PluginName, never> = {
 
 const instance: WriteResolver<void, never> = {
   permission: "admin",
-  resolve: (input) => Effect.succeed({ ...instanceTarget("the instance"), input }),
+  resolve: (input) => Effect.succeed({ ...instanceTarget("the instance"), input, effects: [] }),
 };
 
 /** The declaration of each write operation. */
@@ -278,6 +284,7 @@ export const writeDeclarations: WriteDeclarations = {
         target: `${input.repository} workflow run ${input.workflowRunId} (${input.failedOnly ? "failed jobs" : "all jobs"})`,
         scope,
         input,
+        effects: { workflow: input },
       })),
   },
   retryEffect: { ...run, grantable: true },
@@ -313,6 +320,7 @@ export const writeDeclarations: WriteDeclarations = {
         target: input.repository,
         scope,
         input,
+        effects: [],
       })),
   },
   moveProjectItem: { ...boardMove, grantable: true },

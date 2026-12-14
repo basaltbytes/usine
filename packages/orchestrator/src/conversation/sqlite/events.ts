@@ -61,6 +61,21 @@ export const sqliteEventJournalLayer = Layer.effect(
             onFailure: failure("check pending supervisor effects"),
           }),
         ),
+      observedChecks: Effect.fn("SupervisorEvents.observedChecks")(
+        function* (origin, changedAt) {
+          yield* Effect.annotateCurrentSpan({ origin });
+          const closed =
+            yield* sql`UPDATE usine_supervisor_effects SET through=${DateTime.toEpochMillis(changedAt)}
+            WHERE origin=${origin} AND through IS NULL RETURNING request`;
+          if (closed.length > 0)
+            yield* Effect.logInfo("Closed supervisor workflow effects after checks settled", {
+              origin,
+              changedAt,
+              requests: closed.length,
+            });
+        },
+        Effect.mapError(failure("close supervisor workflow effects")),
+      ),
       observedNeeds: Effect.fn("SupervisorEvents.observedNeeds")(
         function* (started, openRuns) {
           const open = openRuns.map((id) => originOf({ kind: "run", id }));
@@ -117,7 +132,7 @@ export const sqliteEventJournalLayer = Layer.effect(
         }),
       ),
       matches: sql`SELECT key,value, EXISTS (SELECT 1 FROM usine_supervisor_effects
-        WHERE origin=json_extract(value,'$.origin') AND (through IS NULL OR through>=json_extract(value,'$.changedAt'))) AS suppressed
+        WHERE origin IN (json_extract(value,'$.origin'),json_extract(value,'$.related')) AND (through IS NULL OR through>=json_extract(value,'$.changedAt'))) AS suppressed
         FROM usine_supervisor_matches WHERE turn IS NULL AND discarded=0 ORDER BY rowid`.pipe(
         Effect.flatMap(records),
         Effect.mapError(failure("select supervisor matches")),

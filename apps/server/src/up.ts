@@ -40,7 +40,7 @@ import { ServerUpgrades, UpgradeError } from "./upgrade/control.ts";
 import { systemUpgradePlatform } from "./upgrade/platform.ts";
 import { localSqliteLayer, SqliteReader } from "@usine/engine/local-sqlite";
 import type { RunDatabase, TranscriptCodec } from "@usine/engine/database";
-import type { EnginePersistenceError } from "@usine/engine/engine";
+import { EnginePersistenceError } from "@usine/engine/engine";
 import { configurationLayer, initializeConfiguration } from "./configuration/runtime.ts";
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { InstanceDirectory, type InstanceId } from "@usine/core/instance";
@@ -303,9 +303,21 @@ const start = Effect.fnUntraced(function* (
       );
     const events = yield* Layer.build(
       SupervisorEvents.layer(({ member, credential }) =>
-        Effect.map(
-          auth.authentication.postingAccess(member.id, credential),
-          ({ permissions }) => permissions,
+        auth.authentication.postingAccess(member.id, credential).pipe(
+          Effect.map(({ permissions }) => permissions),
+          Effect.catch((error) => {
+            if (error.code === "usine.store_failed")
+              return Effect.fail(
+                EnginePersistenceError.make({
+                  operation: error.data.operation,
+                  cause: error,
+                }),
+              );
+            return Effect.logInfo("Supervisor rule saver cannot use the saved credential", {
+              member: member.id,
+              reason: error.code,
+            }).pipe(Effect.as([]));
+          }),
         ),
       ).pipe(Layer.provide(sqliteEventJournalLayer), Layer.provide(database), Layer.orDie),
     );

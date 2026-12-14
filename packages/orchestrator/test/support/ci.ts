@@ -9,6 +9,7 @@ export const idleCiMonitor = Layer.succeed(CiMonitor)({
       failures: [],
       nextPollAt: Option.none(),
     }),
+  workflowItems: () => Effect.succeed([]),
   rerunWorkflow: () => Effect.void,
   applyLabelsAfterGreen: () => Effect.die("unused CI labels"),
 });

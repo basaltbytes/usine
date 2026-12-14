@@ -693,7 +693,10 @@ describe("a supervisor turn's calls that need more than read", () => {
       assert.strictEqual(response.status, 200);
       const settled = yield* Context.get(stores, PermissionStore).get(waiting.id);
       assert(Option.isSome(settled) && settled.value.state._tag === "Ran");
-      assert.deepStrictEqual(settled.value.state.created, { kind: "run", id: "new-run" });
+      assert.deepStrictEqual(settled.value.state.created, {
+        kind: "run",
+        id: RunId.make("new-run"),
+      });
     }).pipe(Effect.scoped),
   );
 

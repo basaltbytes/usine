@@ -2,6 +2,7 @@ import { NodeCrypto } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { administratorPermissions, GitHubUserId, TokenId } from "@usine/core/access";
 import {
+  AnchorReference,
   PostedWithSession,
   PostedWithToken,
   TurnMember,
@@ -73,6 +74,43 @@ export const journalContract = (
         assert.deepStrictEqual(
           queued.map(({ conversation }) => conversation.scope._tag),
           ["Project", "Instance"],
+        );
+      }).pipe(Effect.provide(services)),
+    );
+    it.effect("defers a refused group and lets the next rule use the daily budget", () =>
+      Effect.gen(function* () {
+        const { instance, events, postEvent } = yield* setup;
+        const names = ["first", "second"];
+        const initial = yield* withRules(instance, names.map(paused));
+        yield* saveRules(initial, ada);
+        const live = yield* withRules(instance, names.map(enabled));
+        yield* saveRules(live, ada);
+        const active = yield* events.active(live.config);
+        const { journal } = events;
+        for (const sub of active) {
+          const key = sub.rule.name;
+          yield* journal.record(key, {
+            ...failureMatch(sub),
+            reference: AnchorReference.make(key),
+          });
+        }
+        const refused = active.map((sub) =>
+          sub.rule.name === "first" ? { ...sub, grants: [] } : sub,
+        );
+        const queued = yield* dispatchMatches(journal, refused, Option.some(1), postEvent);
+        assert.deepStrictEqual<ReadonlyArray<string>>(
+          queued.flatMap(({ rules }) => rules),
+          ["second"],
+        );
+        const pending = yield* journal.matches;
+        assert.deepStrictEqual(
+          pending.map(({ key }) => key),
+          ["first"],
+        );
+        const retry = yield* dispatchMatches(journal, active, Option.some(2), postEvent);
+        assert.deepStrictEqual<ReadonlyArray<string>>(
+          retry.flatMap(({ rules }) => rules),
+          ["first"],
         );
       }).pipe(Effect.provide(services)),
     );

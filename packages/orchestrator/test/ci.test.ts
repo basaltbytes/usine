@@ -1585,6 +1585,8 @@ it.effect("only eligible reruns submit and watch matching waits until expiry or 
           workflowRunId: WorkflowRunId.make(partialRun.id),
           failedOnly: false,
         });
+        const items = yield* monitor.workflowItems(request);
+        assert.deepStrictEqual(items, [{ item: gitHubItemKey(repository, 815), head }]);
         const eligible = yield* Ref.get(setup.rerunFacts);
         for (const { scope, attempt, reason } of [
           { scope: "pull_request", attempt: 3, reason: "limit" },
