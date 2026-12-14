@@ -3,6 +3,7 @@ import { DateTime, Effect, Option, Schema } from "effect";
 import {
   AgentSession,
   AgentSessionEvent,
+  ContextUsage,
   RateLimitWindow,
   usedUpUntil,
 } from "../src/agent/session.ts";
@@ -32,6 +33,13 @@ describe("agent sessions", () => {
       }
     }),
   );
+
+  it("publishes a named JSON Schema definition requiring both context counts", () => {
+    const { definitions } = Schema.toJsonSchemaDocument(ContextUsage);
+    expect(definitions["Agent/ContextUsageEncoded"]).toMatchObject({
+      required: expect.arrayContaining(["used", "window"]),
+    });
+  });
 
   it.effect("round-trips context usage and keeps older usage reports unmetered for context", () =>
     Effect.gen(function* () {
