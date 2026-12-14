@@ -1,6 +1,7 @@
 import { CycleLimit, DEFAULT_CYCLE_LIMIT } from "@usine/core/cycle-budget";
 import { ValidSelector } from "./selector.ts";
-import { TriggerFromFlat } from "./stream/trigger.ts";
+import type { Source } from "@usine/core/expression";
+import { type Trigger, TriggerFromFlat } from "./stream/trigger.ts";
 import { AccessScope } from "@usine/core/access";
 import { nonBlankString } from "@usine/core/checks";
 import { Effect, Option, Schema } from "effect";
@@ -14,14 +15,14 @@ export const SupervisorRule = Schema.Struct({
   name: nonBlankString("Give the rule a name."),
   scope: AccessScope,
   selector: Schema.OptionFromOptionalKey(ValidSelector),
-  trigger: TriggerFromFlat.check(
-    Schema.makeFilter(
-      ({ if: condition, label, without, backfill, settings }) =>
-        condition !== undefined &&
-        label.length === 0 &&
-        without.length === 0 &&
-        backfill === undefined &&
-        Object.keys(settings).length === 0,
+  trigger: TriggerFromFlat.pipe(
+    Schema.refine(
+      (trigger): trigger is Trigger & { readonly if: Source } =>
+        trigger.if !== undefined &&
+        trigger.label.length === 0 &&
+        trigger.without.length === 0 &&
+        trigger.backfill === undefined &&
+        Object.keys(trigger.settings).length === 0,
       { message: "A supervisor trigger requires on and if only." },
     ),
   ),
@@ -31,12 +32,15 @@ export const SupervisorRule = Schema.Struct({
 }).pipe(Schema.encodeKeys({ maxCycles: "max_cycles" }));
 export type SupervisorRule = typeof SupervisorRule.Type;
 
-export const checkRules: (
+type CheckRules = (
   file: InstancePath,
   rules: ReadonlyArray<SupervisorRule>,
   streams: StreamCatalog["Service"],
   engine: ExpressionEngine["Service"],
-) => Effect.Effect<void, ConfigFileError> = Effect.fn("ConfigParser.checkRules")(function* (
+) => Effect.Effect<void, ConfigFileError>;
+
+// Stryker disable next-line StringLiteral: The span name only labels traces of rule validation.
+export const checkRules: CheckRules = Effect.fn("ConfigParser.checkRules")(function* (
   file: InstancePath,
   rules: ReadonlyArray<SupervisorRule>,
   streams: StreamCatalog["Service"],
@@ -59,17 +63,16 @@ export const checkRules: (
         details: [{ path: [...path, "on"], message }],
       });
     }
-    if (trigger.if !== undefined)
-      yield* engine.checkBoolean(trigger.if, loopEnvironment(stream.value.environment)).pipe(
-        Effect.mapError(({ source, message }) =>
-          ConfigFileError.make({
-            file,
-            stage: "expression",
-            expression: Option.some(source),
-            message,
-            details: [{ path: [...path, "if"], expression: source, message }],
-          }),
-        ),
-      );
+    yield* engine.checkBoolean(trigger.if, loopEnvironment(stream.value.environment)).pipe(
+      Effect.mapError(({ source, message }) =>
+        ConfigFileError.make({
+          file,
+          stage: "expression",
+          expression: Option.some(source),
+          message,
+          details: [{ path: [...path, "if"], expression: source, message }],
+        }),
+      ),
+    );
   }
 });

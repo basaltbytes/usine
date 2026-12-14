@@ -24,6 +24,9 @@ import {
   Configuration,
   ConfigurationChange,
   ConfigurationEntity,
+  ConfigurationEntityKey,
+  ConfigurationEntityId,
+  validateConfiguration,
 } from "../../src/configuration/store.ts";
 import { fixture, initialChanges, metadata, parser, zero } from "./support.ts";
 
@@ -52,6 +55,51 @@ const withoutResume = (harness: string) =>
   });
 
 describe("configuration domain without layers", () => {
+  it.effect("routes errors in a mixed configuration draft to each entity's editor", () =>
+    Effect.gen(function* () {
+      const draft = (
+        kind: ConfigurationEntityKey["kind"],
+        name: string,
+        value: Schema.JsonObject,
+      ) =>
+        ConfigurationEntity.make({
+          key: ConfigurationEntityKey.make({ kind, identifier: ConfigurationEntityId.make(name) }),
+          value,
+        });
+      const error = yield* Effect.flip(
+        validateConfiguration(parser, [
+          draft("settings", "instance", { version: 3 }),
+          draft("worker", "local", { name: "local", kind: "unknown" }),
+          draft("repository", "acme/app", { name: "acme/app", tags: 1 }),
+          draft("binding", "admin", {
+            name: "admin",
+            role: "admin",
+            member: 0,
+            scope: { _tag: "Instance" },
+          }),
+          draft("rule", "review", {
+            name: "review",
+            scope: { _tag: "Instance" },
+            trigger: { on: "pr" },
+            instruction: "Review.",
+          }),
+        ]),
+      );
+      expect(new Set(error.problems.map(({ file }) => file))).toEqual(
+        new Set([
+          "settings:instance",
+          "worker:local",
+          "repository:acme/app",
+          "binding:admin",
+          "rule:review",
+        ]),
+      );
+      expect(
+        error.problems.find(({ file }) => file === "settings:instance")?.details,
+      ).toMatchObject([{ path: ["version"] }]);
+    }),
+  );
+
   it.effect.each(["acme/one", `{ expression: '"acme/one"' }`])(
     "refuses a second schedule match when saving the loop or its project with repository %s",
     (repository) =>

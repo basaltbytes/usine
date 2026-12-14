@@ -44,6 +44,7 @@ export const configurationEntities = (
   return [
     entity("settings", "instance", settings),
     ...Object.entries(plugins ?? {}).map(([name, value]) => entity("plugin", name, value)),
+    // Stryker disable next-line ArrayDeclaration: Encoding always includes the defaulted rules array, even for legacy instances.
     ...(rules ?? []).map((value) => entity("rule", value.name, value)),
     ...(bindings ?? []).map((value) => entity("binding", value.name, value)),
     ...(workers ?? []).map((value) => entity("worker", value.name, value)),

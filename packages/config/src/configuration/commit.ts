@@ -317,11 +317,10 @@ export const commit = (
           const errors = config.workers
             .filter(({ kind }) => kind === "exe.dev")
             .map(({ name }) => problem(`worker:${name}`, exeDevWorkerRefusal(name)));
-          for (const { key, before, after } of result.revision.changes) {
+          for (const { key, before } of result.revision.changes) {
             if (
               key.kind === "rule" &&
               Option.isNone(before) &&
-              Option.isSome(after) &&
               config.rules.some((rule) => rule.name === key.identifier && !rule.paused)
             )
               errors.push(

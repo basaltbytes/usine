@@ -13,6 +13,7 @@ import {
 
 /** Set by authenticated requests. File imports have no member authority. */
 export const RuleSaver = Context.Reference<ConfigurationRevision["saver"]>(
+  // Stryker disable next-line StringLiteral: Requests and stores use the same reference regardless of its key.
   "@usine/config/RuleSaver",
   { defaultValue: () => undefined },
 );
