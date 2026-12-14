@@ -1,4 +1,4 @@
-import { SupervisorUnavailable } from "@usine/agents/supervisor";
+import { attachmentDirectory, SupervisorUnavailable } from "@usine/agents/supervisor";
 import type { SupervisorLimits } from "@usine/core/worker";
 import { Effect, Fiber, FileSystem, Option, Result, Stream } from "effect";
 import { ChildProcess, type ChildProcessSpawner } from "effect/process";
@@ -48,15 +48,18 @@ export const capBytes =
       );
     });
 
-/** The bytes in the regular files under `path`, without following links; 0 when it is absent. */
-const directoryBytes = Effect.fn("SupervisorStorage.directoryBytes")(function* (
+/** Counts persisted workspace files, excluding staged uploads and symbolic links. */
+const workspaceBytes = Effect.fn("SupervisorStorage.workspaceBytes")(function* (
   fs: FileSystem.FileSystem,
   path: string,
 ) {
   if (!(yield* fs.exists(path))) return 0;
+  const staged = attachmentDirectory(path);
   let bytes = 0;
   for (const entry of yield* fs.readDirectory(path, { recursive: true })) {
-    const info = yield* fs.lstat(`${path}/${entry}`);
+    const file = `${path}/${entry}`;
+    if (file.startsWith(`${staged}/`)) continue;
+    const info = yield* fs.lstat(file);
     if (info.type === "File") bytes += Number(info.size);
   }
   return bytes;
@@ -71,7 +74,7 @@ export const checkWorkspaceSize = Effect.fn("SupervisorStorage.checkWorkspaceSiz
   workspace: string,
   limits: SupervisorLimits,
 ) {
-  const bytes = yield* directoryBytes(fs, workspace).pipe(
+  const bytes = yield* workspaceBytes(fs, workspace).pipe(
     Effect.mapError((error) =>
       SupervisorUnavailable.make({
         message: `Can't measure the conversation's saved sessions: ${error.message}`,
