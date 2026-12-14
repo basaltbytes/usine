@@ -1,3 +1,4 @@
+// @module-tag timing
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ProjectId } from "@usine/core/project";
 import { RepositoryName } from "@usine/core/repository";
