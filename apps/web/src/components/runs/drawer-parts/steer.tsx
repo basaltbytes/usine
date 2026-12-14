@@ -14,6 +14,7 @@ import { PromptInput } from "~/components/conversations/prompt-input";
 import { ErrorAlert } from "~/components/error-alert";
 import { useReadOnlyReason } from "~/hooks/use-conversation-access";
 import { useOpenConversation } from "~/hooks/use-open-conversation";
+import { type Draft, uploadsFor } from "~/lib/conversations/attachments";
 import { conversationApi, rejectionMessage } from "~/lib/api";
 import { conversationsQuery } from "~/lib/conversations/queries";
 import { steerPlaceholder, steerPreamble, steerTitle } from "~/lib/runs/strings";
@@ -36,11 +37,13 @@ export const Steer = ({ run, project, item }: SteerProps) => {
   const readOnly = useReadOnlyReason(scope);
   const [draft, setDraft] = useState("");
   const start = useMutation({
-    mutationFn: (text: string) =>
-      conversationApi((client) =>
+    mutationFn: async ({ text, files }: Draft) => {
+      const uploads = await uploadsFor(files);
+      return conversationApi((client) =>
         client.startConversation({
           payload: {
             scope,
+            ...(uploads.length === 0 ? {} : { uploads }),
             anchor: { kind: AnchorKind.make("run"), reference: AnchorReference.make(run.id) },
             title: ConversationTitle.make(steerTitle(run.loop, item)),
             message: {
@@ -52,7 +55,8 @@ export const Steer = ({ run, project, item }: SteerProps) => {
             },
           },
         }),
-      ),
+      );
+    },
     onSuccess: async (record) => {
       setDraft("");
       await queryClient.invalidateQueries({ queryKey: conversationsQuery().queryKey });
@@ -67,7 +71,7 @@ export const Steer = ({ run, project, item }: SteerProps) => {
         value={draft}
         change={setDraft}
         sending={start.isPending}
-        send={() => start.mutate(draft)}
+        send={(draft, clear) => start.mutate(draft, { onSuccess: clear })}
         placeholder={steerPlaceholder}
       />
     </div>

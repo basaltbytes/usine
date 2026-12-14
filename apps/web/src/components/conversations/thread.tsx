@@ -1,11 +1,6 @@
 import { KanbanIcon, LinkSimpleIcon, SquaresFourIcon, UserIcon } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  type ConversationId,
-  defaultFormat,
-  MessageBody,
-  type TurnId,
-} from "@usine/core/conversation";
+import { type ConversationId, defaultFormat, type TurnId } from "@usine/core/conversation";
 import { isApiError } from "@usine/api/errors";
 import { DateTime } from "effect";
 import { type RefObject, useState } from "react";
@@ -26,6 +21,7 @@ import { TimelineEmpty, TurnMessages } from "~/components/conversations/timeline
 import { ConversationUsage } from "~/components/conversations/usage";
 import { useMember, useReadOnlyReason, useScopeName } from "~/hooks/use-conversation-access";
 import { useMarkRead } from "~/hooks/use-mark-read";
+import { type Draft, draftText, messageBody } from "~/lib/conversations/attachments";
 import { conversationApi, rejectionMessage } from "~/lib/api";
 import {
   conversationEventsQuery,
@@ -115,29 +111,31 @@ const ThreadBody = ({ id, record, context, composerRef }: ThreadBodyProps) => {
       queryClient.invalidateQueries({ queryKey: conversationsQuery().queryKey }),
     ]);
   const post = useMutation({
-    mutationFn: (text: string) =>
-      conversationApi((client) =>
+    mutationFn: async (draft: Draft) => {
+      const body = await messageBody(id, draft);
+      return conversationApi((client) =>
         client.postMessage({
           params: { conversation: id },
           payload: {
-            body: MessageBody.make(text),
+            body,
             format: defaultFormat,
             reply: { format: defaultFormat },
           },
         }),
-      ),
-    onMutate: async (text) => {
+      );
+    },
+    onMutate: async (draft) => {
       await queryClient.cancelQueries({ queryKey: conversationKey(id) });
       const previous = queryClient.getQueryData<Conversation>(conversationKey(id));
       if (previous !== undefined && member !== undefined)
         queryClient.setQueryData(
           conversationKey(id),
-          withPendingPost(previous, text, member, DateTime.nowUnsafe()),
+          withPendingPost(previous, draftText(draft), member, DateTime.nowUnsafe()),
         );
       setDraft("");
       return { previous };
     },
-    onError: (_error, text, context) => {
+    onError: (_error, { text }, context) => {
       if (context?.previous !== undefined)
         queryClient.setQueryData(conversationKey(id), context.previous);
       setDraft((current) => (current === "" ? text : current));
@@ -199,7 +197,7 @@ const ThreadBody = ({ id, record, context, composerRef }: ThreadBodyProps) => {
             value={draft}
             change={setDraft}
             sending={post.isPending}
-            send={() => post.mutate(draft)}
+            send={(draft, clear) => post.mutate(draft, { onSuccess: clear })}
             stop={
               readOnly === undefined && running !== undefined
                 ? () => cancel.mutate(running.id)

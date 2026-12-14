@@ -1,6 +1,10 @@
-import { ArrowUpIcon, StopIcon } from "@phosphor-icons/react";
+import { ArrowUpIcon, StopIcon, PaperclipIcon, XIcon } from "@phosphor-icons/react";
 import type { ContextUsage } from "@usine/core/agent/session";
-import { type Ref, useId } from "react";
+import { MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES } from "@usine/core/conversation";
+import type { Draft } from "~/lib/conversations/attachments";
+import { ErrorAlert } from "~/components/error-alert";
+import { Button } from "~/components/ui/button";
+import { type Ref, useId, useRef, useState } from "react";
 import {
   InputGroup,
   InputGroupAddon,
@@ -12,6 +16,9 @@ import { TextTooltip } from "~/components/text-tooltip";
 import { Progress, ProgressLabel, ProgressValue } from "~/components/ui/progress";
 import { Spinner } from "~/components/ui/spinner";
 import {
+  attachLabel,
+  attachmentLimit,
+  removeAttachmentLabel,
   composerHint,
   contextLabel,
   contextDetail,
@@ -28,7 +35,7 @@ type PromptInputProps = {
   readonly value: string;
   readonly context?: ContextUsage | undefined;
   readonly change: (value: string) => void;
-  readonly send: () => void;
+  readonly send: (draft: Draft, clear: () => void) => void;
   readonly sending: boolean;
   /** Cancels the running turn, or `undefined` when no turn runs or the member may not cancel. */
   readonly stop?: (() => void) | undefined;
@@ -40,7 +47,7 @@ type PromptInputProps = {
 
 /**
  * The AI Elements prompt input on the Input Group: a message box that sends with Enter and takes
- * a new line with Shift+Enter, with one button in its bottom row. While a turn runs and the box is
+ * a new line with Shift+Enter, with file uploads by paste, drop, or file picker. While a turn runs and the box is
  * empty, the button stops the turn; with text, it sends a message that queues after the turn.
  */
 export const PromptInput = ({
@@ -55,16 +62,77 @@ export const PromptInput = ({
   placeholder,
 }: PromptInputProps) => {
   const hint = useId();
-  const empty = value.trim().length === 0;
+  const picker = useRef<HTMLInputElement>(null);
+  const [files, setFiles] = useState<ReadonlyArray<File>>([]);
+  const [tooLarge, setTooLarge] = useState(false);
+  const empty = value.trim().length === 0 && files.length === 0;
+  const add = (incoming: FileList) => {
+    if (sending || incoming.length === 0) return;
+    const next = [...files, ...incoming];
+    const over =
+      next.length > MAX_ATTACHMENTS ||
+      next.reduce((size, file) => size + file.size, 0) > MAX_ATTACHMENT_BYTES;
+    setTooLarge(over);
+    if (!over) setFiles(next);
+  };
   return (
     <form
+      onPaste={(event) => {
+        if (event.clipboardData.files.length === 0) return;
+        event.preventDefault();
+        add(event.clipboardData.files);
+      }}
+      onDragOver={(event) => {
+        if (event.dataTransfer.types.includes("Files")) event.preventDefault();
+      }}
+      onDrop={(event) => {
+        if (!event.dataTransfer.types.includes("Files")) return;
+        event.preventDefault();
+        add(event.dataTransfer.files);
+      }}
       onSubmit={(event) => {
         event.preventDefault();
         if (empty || sending) return;
-        send();
+        setTooLarge(false);
+        send({ text: value, files }, () => setFiles([]));
         event.currentTarget.querySelector("textarea")?.focus();
       }}
     >
+      <input
+        hidden
+        ref={picker}
+        type="file"
+        multiple
+        aria-label={attachLabel}
+        disabled={sending}
+        onChange={(event) => {
+          if (event.target.files !== null) add(event.target.files);
+          event.target.value = "";
+        }}
+      />
+      {tooLarge && <ErrorAlert message={attachmentLimit} />}
+      {files.length > 0 && (
+        <div className="mb-2 flex flex-wrap gap-1">
+          {files.map((file, index) => (
+            <Button
+              key={`${index}-${file.name}`}
+              type="button"
+              size="sm"
+              variant="outline"
+              className="max-w-full"
+              disabled={sending}
+              aria-label={removeAttachmentLabel(file.name)}
+              onClick={() => {
+                setFiles(files.filter((_, position) => position !== index));
+                setTooLarge(false);
+              }}
+            >
+              <span className="truncate">{file.name}</span>
+              <XIcon />
+            </Button>
+          ))}
+        </div>
+      )}
       <InputGroup variant="composer">
         <InputGroupTextarea
           variant="composer"
@@ -86,6 +154,16 @@ export const PromptInput = ({
           }}
         />
         <InputGroupAddon variant="composer" align="block-end" className="cursor-default">
+          <InputGroupButton
+            type="button"
+            size="icon-sm"
+            aria-label={attachLabel}
+            disabled={sending}
+            className="pointer-coarse:size-11 max-sm:size-11"
+            onClick={() => picker.current?.click()}
+          >
+            <PaperclipIcon />
+          </InputGroupButton>
           {context !== undefined && (
             <TextTooltip text={contextDetail(context)} repeats>
               <Progress

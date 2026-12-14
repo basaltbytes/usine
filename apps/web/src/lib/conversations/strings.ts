@@ -1,6 +1,6 @@
 import type { ContextUsage } from "@usine/core/agent/session";
 import type { SupervisorPlacementKind } from "@usine/core/agent";
-import type { TurnFailure } from "@usine/core/conversation";
+import { MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES, type TurnFailure } from "@usine/core/conversation";
 import { tokensLabel, usdLabel } from "~/lib/strings";
 import type { Usage } from "./usage";
 
@@ -49,6 +49,10 @@ export const scopeLabel = "Scope";
 export const messageLabel = "Message";
 export const messagePlaceholder = "Ask about runs, tasks, or the source";
 export const followUpPlaceholder = "Ask a follow-up, queued after the running turn";
+export const attachLabel = "Attach files";
+export const removeAttachmentLabel = (name: string) => `Remove ${name}`;
+export const downloadAttachmentLabel = (name: string) => `Download ${name}`;
+export const attachmentLimit = `Attach up to ${MAX_ATTACHMENTS} files totaling ${MAX_ATTACHMENT_BYTES / 1024 ** 2} MiB or less per message.`;
 export const composerHint = "Enter to send, Shift+Enter for a new line";
 export const sendLabel = "Send";
 export const sendingLabel = "Sending…";

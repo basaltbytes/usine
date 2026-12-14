@@ -1,7 +1,13 @@
 import { DateTime } from "effect";
-import type { MemberMessage, OutcomesMessage, SupervisorMessage } from "@usine/core/conversation";
+import {
+  isAttachedMessage,
+  type MemberMessage,
+  type OutcomesMessage,
+  type SupervisorMessage,
+} from "@usine/core/conversation";
 import type { ProjectId } from "@usine/core/project";
 import type { ReactNode } from "react";
+import { MessageAttachment } from "./attachment";
 import { Markdown } from "~/components/markdown";
 import { ReferenceScopeContext } from "~/components/references/scope";
 import { StateMark, StatusBadge } from "~/components/status-badge";
@@ -60,6 +66,22 @@ type MessageTextProps = {
 };
 
 const MessageText = ({ message, className }: MessageTextProps) => {
+  if (message.role === "member" && isAttachedMessage(message.body))
+    return (
+      <div className="space-y-2">
+        {message.body.text !== "" &&
+          (message.format === "markdown" ? (
+            <Markdown className="text-md wrap-anywhere">{message.body.text}</Markdown>
+          ) : (
+            <p className="text-md whitespace-pre-wrap wrap-anywhere">{message.body.text}</p>
+          ))}
+        <div className="flex flex-wrap gap-2">
+          {message.body.attachments.map((file) => (
+            <MessageAttachment key={file.id} conversation={message.conversation} file={file} />
+          ))}
+        </div>
+      </div>
+    );
   const markdown = markdownBody(message);
   return markdown === undefined ? (
     <p className={cn("text-md whitespace-pre-wrap wrap-anywhere", className)}>
