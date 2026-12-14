@@ -247,15 +247,17 @@ export const decodeCallRequest = <K extends CallOperation>(
 ): Effect.Effect<CallRequest<K>, Schema.SchemaError> =>
   Effect.map(callInputs[operation](raw), (input) => ({ operation, input }));
 
-/** For each operation whose input the resolution can change, the path parameters that name it. */
+/** For each operation whose input the resolution can change, the arguments to store. */
 type ResolvedParameters = {
-  readonly [K in CallOperation]?: (input: CallInputs[K]) => Readonly<Record<string, string>>;
+  readonly [K in CallOperation]?: (input: CallInputs[K]) => Schema.JsonObject;
 };
 
 const entityIdentifier = (request: ConfigurationEntityRequest) => ({
   identifier: request.identifier,
 });
 const resolvedParameters: ResolvedParameters = {
+  moveBoardItem: ({ toLane }) => ({ body: { toLane } }),
+  moveProjectItem: ({ repository, toLane }) => ({ body: { repository, toLane } }),
   pause: (loop) => ({ loop }),
   unpause: (loop) => ({ loop }),
   draftConfigurationEntity: entityIdentifier,
@@ -264,10 +266,10 @@ const resolvedParameters: ResolvedParameters = {
 };
 
 /**
- * Returns the path parameters that name the input of a resolved request, such as a short loop name
+ * Returns the arguments that name the input of a resolved request, such as a short loop name
  * qualified with its project, so that a stored call runs on what was resolved. Empty for an
  * operation whose input the resolution doesn't change.
  */
 export const callParameters = <K extends CallOperation>(
   request: CallRequest<K>,
-): Readonly<Record<string, string>> => resolvedParameters[request.operation]?.(request.input) ?? {};
+): Schema.JsonObject => resolvedParameters[request.operation]?.(request.input) ?? {};

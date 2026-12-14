@@ -150,6 +150,9 @@ const error = <Code extends ApiErrorCode, Data>(
   template: string,
 ): MessageEntry<Data> => entry(type.code, type.data, template);
 
+const laneAdvice =
+  "{writableCount, plural, =0 {This board has no writable lanes. Configure a lane with a label source.} =1 {Use the writable lane ID {writableLanes}.} other {The writable lane IDs are {writableLanes}.}}";
+
 /** The catalog entries of the API errors, one per code. */
 export const errorEntries = {
   "access.denied": error(
@@ -187,11 +190,11 @@ export const errorEntries = {
     "No project holds the repository {repository}.",
   ),
   "usine.item_not_found": error(ItemNotFound, "Item {repository}#{item} isn't on the board."),
-  "usine.lane_not_found": error(LaneNotFound, "Lane {lane} was not found on the board."),
-  "usine.lane_read_only": error(
-    LaneReadOnly,
-    "Lane {lane} is read-only. To move items, configure label-backed lanes in usine.yaml.",
+  "usine.lane_not_found": error(
+    LaneNotFound,
+    `{reason, select, ambiguous {More than one lane is named {lane}.} other {Lane {lane} was not found on the board.}} ${laneAdvice}`,
   ),
+  "usine.lane_read_only": error(LaneReadOnly, `Lane {lane} is read-only. ${laneAdvice}`),
   "usine.loop_not_found": error(
     LoopNotFound,
     "No loaded loop is named {loop}, or the short name is ambiguous. Use project/loop.",

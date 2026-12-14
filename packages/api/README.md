@@ -16,6 +16,8 @@ The package depends only on `@usine/core` and `effect`, and imports no Node or p
 
 Conversation events and run transcripts carry completed reasoning as `ReasoningOutput`. Its `text` field contains the full text supplied by the harness. Read assistant messages from `TextOutput`.
 
+`moveBoardItem` and `moveProjectItem` accept a writable lane ID such as `authored:Ready` or an exact, unique lane name in `toLane`. Lane errors include the number of writable destinations in `writableCount` and their comma-separated IDs in `writableLanes`.
+
 `operator.checkUpgrade` (`POST /api/upgrade/check`) takes no body and returns the refreshed `UpgradeView`. It requires instance `admin` access. Use `operator.upgradeStatus` to read the cached result.
 
 `conversation.unreadConversations` (`GET /api/conversations/unread`) returns `{ count }` for the calling member’s readable conversations. A conversation change invalidates the count and the list. Marking a conversation read updates only that member’s state and sends no change notice.

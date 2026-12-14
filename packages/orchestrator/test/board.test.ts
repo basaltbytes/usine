@@ -22,11 +22,14 @@ import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { ItemContentHash, ItemProjection } from "@usine/engine/item-projection";
 import { DateTime, Effect, Option, Schema } from "effect";
+import { resolveBoardLane } from "../src/operator/board-move.ts";
 import { labelMutationForBoardMove, projectBoard } from "../src/board/projection.ts";
 import {
   BoardTaskView,
   BoardItemLink,
   BoardLaneId,
+  BoardLaneReference,
+  BoardMove,
   BoardPullRequestView,
   BoardView,
   ReadOnlyBoardLaneView,
@@ -463,6 +466,61 @@ describe("Board projection", () => {
         assert.strictEqual(card.runCount, 3);
         assert.strictEqual(card.run?.id, reviewRun.id);
       }
+    }),
+  );
+
+  it.effect("resolves a unique lane name and reports the writable IDs for an ambiguous one", () =>
+    Effect.gen(function* () {
+      const writable = (id: string, name: string) =>
+        WritableBoardLaneView.make({
+          id: BoardLaneId.make(id),
+          name: LaneName.make(name),
+          origin: "authored",
+          labels: [ready],
+          sources: [LabelLaneSource.make({ label: ready })],
+          items: [],
+          totalItems: 0,
+        });
+      const board = BoardView.make({
+        failures: [],
+        lanes: [
+          writable("authored:Ready", "Ready"),
+          writable("authored:A", "Review"),
+          writable("authored:B", "Review"),
+          writable("authored:fallback:unmapped", "fallback:unmapped"),
+          ReadOnlyBoardLaneView.make({
+            id: BoardLaneId.make("fallback:unmapped"),
+            name: LaneName.make("Unmapped"),
+            sources: [],
+            origin: "fallback",
+            items: [],
+            totalItems: 0,
+          }),
+        ],
+      });
+      const resolve = (lane: string) =>
+        resolveBoardLane(
+          board,
+          BoardMove.make({
+            repository,
+            item: CoreItemNumber.make(33),
+            toLane: BoardLaneReference.make(lane),
+          }),
+        );
+      assert.strictEqual((yield* resolve("Ready")).id, "authored:Ready");
+      const ambiguous = yield* Effect.flip(resolve("Review"));
+      assert.strictEqual(ambiguous._tag, "BoardLaneNotFoundError");
+      assert.include(ambiguous.message, "More than one lane");
+      assert.deepStrictEqual<ReadonlyArray<string>>(ambiguous.writableLaneIds, [
+        "authored:Ready",
+        "authored:A",
+        "authored:B",
+        "authored:fallback:unmapped",
+      ]);
+      assert.include(ambiguous.message, "authored:A, authored:B");
+      const readOnly = yield* Effect.flip(resolve("fallback:unmapped"));
+      assert.strictEqual(readOnly._tag, "BoardLaneReadOnlyError");
+      assert.include(readOnly.message, "authored:Ready");
     }),
   );
 
