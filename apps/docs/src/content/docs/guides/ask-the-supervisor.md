@@ -30,6 +30,12 @@ Hover over the token count or tap it to see exact counts. With a keyboard, focus
 
 The figures appear after the first usage report. Prices appear only when the harness reports them.
 
+## Check the context window
+
+The **Context** gauge in the message box shows how much of the model's full context window the latest request used. Hover over the gauge to see the input token count and the window size. The input count includes cache reads and writes. The percentage can decrease when the harness compacts the conversation.
+
+The gauge appears only when the latest usage report includes both counts.
+
 ## Post from a script
 
 [Create a device token](/guides/create-a-device-token/) for a member who can post in the conversation's scope. The local admin token has no member identity, so the server refuses its messages with HTTP 403 `access.denied` and `data.reason` set to `member_required`.

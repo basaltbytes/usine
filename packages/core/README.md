@@ -114,6 +114,8 @@ An `InterventionApplied` receipt uses the original input sequence and interventi
 
 `SessionTokensUpdated` has a session's cumulative `TokenCount` and, as `costUsd`, the `UsdAmount` its harness priced it at: Pi from its model catalog, Claude Code from the Agent SDK. Codex sets no price. Older transcripts decode it to `Option.none()`.
 
+The optional `context` field records the latest request's input tokens (`used`), including cache reads and writes, and the model's full context window (`window`). Both counts describe one request. Older reports and harnesses that lack either count decode to `Option.none()` for this field.
+
 `HarnessSession.modelProvider` records the native provider ID used for Codex continuation, separately from the credential kind and billing pool. Older records decode it as `None`.
 
 `ChildSession.gatewayCredential` is the `GatewayCredentialKind` the gateway in front of the child's worker used for its model requests: none if the child used its harness's login, and in older transcripts. `sessionPool(session)` reads the pool recorded at launch, with historical inference for older sessions; it is the only function in this package that names harnesses and pools.

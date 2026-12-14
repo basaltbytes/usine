@@ -2,6 +2,7 @@
 import { seedViews } from "~/features/projects/views-fixture";
 import { overviewViewAnswer } from "~/lib/testing/views";
 import { sessionOf } from "~/lib/testing/access";
+import { tooltipText } from "~/lib/testing/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import { type PermissionGrant, PermissionGrant as Grant } from "@usine/core/access";
@@ -12,7 +13,7 @@ import {
   Succeeded,
   TurnSource,
 } from "@usine/core/conversation";
-import { TokenBreakdown } from "@usine/core/agent/session";
+import { ContextUsage, TokenBreakdown } from "@usine/core/agent/session";
 import { CommitSha } from "@usine/core/repository";
 import { ProjectView, ReadyOverview } from "@usine/api/overview";
 import { refused } from "@usine/core/can";
@@ -292,7 +293,7 @@ it("updates conversation totals and the last turn cost when the supervisor finis
       first,
       {
         ...followUp,
-        state: Succeeded.make({ ...answered(3), usage: reportedUsage(12345, 1.25, breakdown) }),
+        state: Succeeded.make({ ...answered(3), usage: reportedUsage(12345, 1.25, { breakdown }) }),
       },
     ]),
   );
@@ -308,6 +309,45 @@ it("updates conversation totals and the last turn cost when the supervisor finis
   expect(detail).toContain("Cache writes: 45");
   expect(detail).toContain("Output: 2,300");
   expect(detail).toContain("Cache reads (excluded from total): 2,000");
+});
+
+it("shows the latest request’s share of the context window in the phone composer", async () => {
+  await page.viewport(375, 740);
+  const first = {
+    turn: "t-1",
+    member: ada,
+    text: "Why?",
+    minute: 1,
+    state: Succeeded.make({ ...answered(1), usage: reportedUsage(14567) }),
+  };
+  const followUp = { turn: "t-2", member: ada, text: "What next?", minute: 3 };
+  server.conversations.set(
+    conversationId,
+    conversationOf([first, { ...followUp, state: running(3) }]),
+  );
+  await mount(`/tokens?conversation=${conversationId}`);
+  const gauge = panel().getByRole("progressbar", { name: "Context" });
+  await expect.element(composer()).toBeVisible();
+  await expect.element(gauge).not.toBeInTheDocument();
+
+  const context = ContextUsage.make({ used: 120000, window: 200000 });
+  server.conversations.set(
+    conversationId,
+    conversationOf([
+      first,
+      {
+        ...followUp,
+        state: Succeeded.make({ ...answered(3), usage: reportedUsage(18000, 1, { context }) }),
+      },
+      { turn: "t-3", member: ada, text: "Check again.", minute: 5, state: running(5) },
+    ]),
+  );
+  await invalidateChanges(queryClient, notice(2));
+  await expect.element(gauge.getByText("60%")).toBeVisible();
+  const detail = "120,000 of 200,000 tokens in the context window";
+  await expect.element(gauge).toHaveAttribute("aria-valuetext", detail);
+  expect(await tooltipText(gauge)).toBe(detail);
+  await expect.element(panel().getByRole("button", { name: "Stop" })).toBeVisible();
 });
 
 it("opens unpriced usage on a phone by tap and by keyboard", async () => {
