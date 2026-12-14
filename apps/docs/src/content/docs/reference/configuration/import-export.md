@@ -44,6 +44,7 @@ Agent and loop names use lowercase kebab-case (`a-z`, `0-9`, single hyphens), an
 | `projects` | list of projects | `[]` | Project membership, lanes, and declared labels. |
 | `workers` | non-empty list of workers | one local worker | Ordered worker definitions. |
 | `bindings` | list of role bindings | `[]` | Member roles on the instance or a project. |
+| `rules` | list of [supervisor rules](/guides/ask-the-supervisor/#start-turns-from-events) | `[]` | Import new rules paused. Resume each rule as a signed-in member. |
 | `plugins` | table of [plugin entries](/reference/configuration/plugins/) | `{}` | Each plugin's package, secret variables, and settings, keyed by plugin name. The bundled `github` and `schedule` plugins run with their defaults without an entry. |
 
 The smallest valid `usine.yaml` is `version: 2` with `repos: []`. Complete example:

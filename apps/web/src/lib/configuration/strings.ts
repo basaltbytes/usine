@@ -44,3 +44,21 @@ export const navigationCopy = {
   plugins: "Plugins",
   newProject: "New project",
 };
+
+export const ruleCopy = {
+  title: "Supervisor rules",
+  today: (count: number) => `Event turns queued today (UTC) · ${count}`,
+  hint: "New rules start paused. Clear Paused and save to start a rule with your current access.",
+  paused: "Paused",
+  inactive:
+    "Inactive. The last member who saved this rule can no longer start a turn in its scope.",
+  active: "Active",
+  scope: "Scope",
+  instance: "Instance",
+  stream: "Stream",
+  condition: "CEL condition",
+  instruction: "Instruction",
+  repos: "Repository names, separated by commas",
+  tags: "Repository tags, separated by commas",
+  cycles: "Maximum turns per item",
+};

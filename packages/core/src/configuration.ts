@@ -12,6 +12,7 @@ export const ConfigurationEntityKind = Schema.Literals([
   "loop",
   "agent",
   "binding",
+  "rule",
   "plugin",
 ]);
 export type ConfigurationEntityKind = typeof ConfigurationEntityKind.Type;

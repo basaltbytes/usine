@@ -82,7 +82,7 @@ export const isUnread = (
     (message) =>
       message.sequence > through &&
       message.role !== "usine" &&
-      !(message.role === "member" && own.has(message.turn)),
+      !(message.role === "member" && message.automatic !== true && own.has(message.turn)),
   );
   const failed = turns.some(
     ({ state }) =>

@@ -307,6 +307,7 @@ export class GitHubChecks extends Context.Service<
     readonly prepareRerun: (request: WorkflowRerun) => Effect.Effect<
       {
         readonly run: WorkflowRunFacts;
+        readonly pullRequests: Effect.Effect<ReadonlyArray<GitHubItemNumber>, GitHubError>;
         readonly submit: Effect.Effect<void, GitHubError>;
       },
       GitHubError

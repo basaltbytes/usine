@@ -65,6 +65,16 @@ export const entityTemplate = (
   agent: string,
 ): ConfigurationDraft => {
   switch (kind) {
+    case "rule":
+      return {
+        text: writeYaml({
+          name: identifier,
+          scope: { _tag: "Instance" },
+          paused: true,
+          trigger: { on: "usine.need", if: 'kind == "RunFailureNeed"' },
+          instruction: "Explain why the run failed and suggest a next step.",
+        }),
+      };
     case "binding":
       return { value: { name: identifier, role: "viewer" } };
     case "agent":

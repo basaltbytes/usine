@@ -1,5 +1,5 @@
 import { baseRefund, baseRefundNote } from "./base-refund.ts";
-import { rawItemRef } from "@usine/core/item";
+import { type ItemKey, rawItemRef } from "@usine/core/item";
 import {
   CiNotPassedError,
   checksUrl,
@@ -152,10 +152,18 @@ const observeItem = Effect.fn("CiMonitor.observeItem")(function* (
   };
 });
 
+export interface WorkflowItem {
+  readonly item: ItemKey;
+  readonly head: CommitSha;
+}
+
 /** Settles persisted CI waits during polling and webhook hints, without worker reservations. */
 export class CiMonitor extends Context.Service<
   CiMonitor,
   {
+    readonly workflowItems: (
+      request: WorkflowRerun,
+    ) => Effect.Effect<ReadonlyArray<WorkflowItem>, GitHubError>;
     /** Reruns the workflow on GitHub and watches matching incomplete waits again. */
     readonly rerunWorkflow: (
       request: WorkflowRerun,
@@ -754,6 +762,14 @@ export class CiMonitor extends Context.Service<
 
       const { rerunWorkflow, applyLabelsAfterGreen, reconcileRerun } = yield* rerunOperations;
       return {
+        workflowItems: Effect.fn("CiMonitor.workflowItems")(function* (request: WorkflowRerun) {
+          yield* Effect.annotateCurrentSpan({ ...request });
+          const { run, pullRequests } = yield* checks.prepareRerun(request);
+          return (yield* pullRequests).map((number) => ({
+            item: gitHubItemKey(request.repository, number),
+            head: run.head,
+          }));
+        }),
         rerunWorkflow,
         applyLabelsAfterGreen,
         reconcile: Effect.fn("CiMonitor.reconcile")(

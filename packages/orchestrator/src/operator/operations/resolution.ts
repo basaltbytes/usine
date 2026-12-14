@@ -1,5 +1,7 @@
+import type { WorkflowRerun } from "@usine/core/ci";
+import type { WorkflowItem } from "../../ci/ci.ts";
 import { type AccessDenied, type AccessScope, requirePermission } from "@usine/core/access";
-import { CallTarget, type WritePermission } from "@usine/core/permission-request";
+import { type CallEffect, CallTarget, type WritePermission } from "@usine/core/permission-request";
 import { type Brand, Effect, Schema } from "effect";
 import {
   type FoundTarget,
@@ -34,6 +36,7 @@ export class CallRefusedError extends Schema.TaggedError<
 /** A supervisor turn's call of `request`, resolved without running it. */
 export interface CallResolution<Request> {
   readonly target: CallTarget;
+  readonly effects?: ReadonlyArray<CallEffect> | undefined;
   readonly scope: AccessScope;
   readonly permission: WritePermission;
   /** The request with its input as resolved, such as a short loop name qualified with its project. */
@@ -88,7 +91,7 @@ export const callTarget = (text: string) => CallTarget.make(text.slice(0, 300));
 export const readableTargets = <E extends SameTargetErrors<{ readonly _tag: string }>>(
   targets: WriteTargets<E>,
 ): WriteTargets<SameTargetErrors<CallTargetNotFoundError>> => ({
-  run: (runId) => readable("run", targets.run(runId), itself),
+  run: (runId) => readable("run", targets.run(runId), ({ scope }) => scope),
   repository: (repository) => readable("repository", targets.repository(repository), itself),
   loop: (loop) => readable("loop", targets.loop(loop), ({ scope }) => scope),
   cycleBudgetAsk: (askId) => readable("cycle budget ask", targets.cycleBudgetAsk(askId), itself),
@@ -113,12 +116,27 @@ export const authorizeWrite = <K extends WriteOperation, E extends TargetErrors>
 export const resolveWriteRequest = <K extends WriteOperation, E extends TargetErrors>(
   targets: WriteTargets<E>,
   request: WriteRequest<K>,
-): Effect.Effect<WriteResolution<K>, E[WriteLookups[K]]> => {
+  workflowItems: (
+    workflow: WorkflowRerun,
+  ) => Effect.Effect<ReadonlyArray<WorkflowItem>, E["repository"]>,
+): Effect.Effect<WriteResolution<K>, E[WriteLookups[K]] | E["repository"]> => {
   const declaration = writeDeclarations[request.operation];
-  return Effect.map(declaration.resolve(request.input, targets), (found) => ({
-    target: callTarget(found.target),
-    scope: found.scope,
-    permission: declaration.permission,
-    request: { operation: request.operation, input: found.input },
-  }));
+  return Effect.gen(function* () {
+    const found = yield* declaration.resolve(request.input, targets);
+    const effects =
+      "workflow" in found.effects
+        ? (yield* workflowItems(found.effects.workflow)).map(({ item, head }): CallEffect => ({
+            kind: "checks",
+            id: item,
+            head,
+          }))
+        : found.effects;
+    return {
+      target: callTarget(found.target),
+      effects,
+      scope: found.scope,
+      permission: declaration.permission,
+      request: { operation: request.operation, input: found.input },
+    };
+  });
 };

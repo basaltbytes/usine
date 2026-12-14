@@ -1,3 +1,4 @@
+import { gitHubItemKey } from "@usine/github/item";
 import type { WorkflowRerun, WorkflowRerunRefusedError } from "@usine/core/ci";
 import type { EffectRefusedError } from "@usine/core/effect";
 import { EffectRunner, type EffectNotRetryable } from "@usine/engine/effects";
@@ -21,6 +22,7 @@ import {
   type WriteTargets,
 } from "./operations/declarations.ts";
 export {
+  createdEffectDecoder,
   isWriteOperation,
   type WriteInputs,
   type WriteOperation,
@@ -31,6 +33,7 @@ import {
   type CallRefusedError,
   type CallTargetNotFoundError,
   readableTargets,
+  findable,
   resolveWriteRequest,
   type WriteResolution,
 } from "./operations/resolution.ts";
@@ -617,7 +620,15 @@ const makeOperator = Effect.gen(function* () {
     run: (runId) =>
       reader.inspect(runId).pipe(
         Effect.tap(({ repository }) => Effect.annotateCurrentSpan({ runId, repository })),
-        Effect.map(({ repository }) => repositoryScope(instance, repository)),
+        Effect.map(({ repository, run: { state } }) => ({
+          scope: repositoryScope(instance, repository),
+          ciItem:
+            state._tag === "Failed"
+              ? Option.map(state.unfinishedCi, ({ pullRequest }) =>
+                  gitHubItemKey(repository, pullRequest),
+                )
+              : Option.none(),
+        })),
       ),
     repository: (repository) => Effect.succeed(repositoryScope(instance, repository)),
     loop: (requested) =>
@@ -1101,7 +1112,9 @@ const makeOperator = Effect.gen(function* () {
           }),
         ),
     };
-    const resolved = yield* resolveWriteRequest(readableTargets(targets), request);
+    const resolved = yield* resolveWriteRequest(readableTargets(targets), request, (workflow) =>
+      findable("workflow run", ci.workflowItems(workflow)),
+    );
     return yield* resolveBoardRequest(boardReaders, instance, resolved);
   });
 
@@ -1258,7 +1271,9 @@ const makeSetupOperator = (errorTag: string) =>
         request: WriteRequest<K>,
       ) {
         yield* Effect.annotateCurrentSpan({ operation: request.operation });
-        return yield* resolveWriteRequest(readableTargets(targets), request);
+        return yield* resolveWriteRequest(readableTargets(targets), request, () =>
+          findable("workflow run", unavailableTarget("workflow run")),
+        );
       }),
       authorizeWrite: Effect.fn("Operator.authorizeWrite")(function* <K extends WriteOperation>(
         request: WriteRequest<K>,

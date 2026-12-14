@@ -161,6 +161,7 @@ const entityWrite: Omit<ConfigurationDeclaration<EntityInput>, "grantable"> = {
     if (Option.isNone(key))
       return yield* refuse("Pass kind as a configuration entity kind, and identifier.");
     const { kind } = key.value;
+    if (kind === "rule") return yield* refuse("Only a member can change a supervisor rule.");
     if (kind === "binding") return yield* refuse(refusedBindings);
     if (Option.isNone(entityWriteTarget(key.value)))
       return yield* refuse("Pass identifier as a project ID.");

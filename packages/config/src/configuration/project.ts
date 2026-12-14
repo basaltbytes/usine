@@ -62,6 +62,7 @@ export const projectChanges = <C extends Change>(
         return qualifies(key.identifier);
       case "label":
         return qualifies(key.identifier) && !isInstanceLabelChange({ key, before, after });
+      case "rule":
       case "binding":
         return bindsProject(before, project) || bindsProject(after, project);
       case "repository":

@@ -272,6 +272,7 @@ export const InstanceCan = Schema.Struct({
     loop: Can,
     agent: Can,
     binding: Can,
+    rule: Can,
     plugin: Can,
   }),
   converse: Can,

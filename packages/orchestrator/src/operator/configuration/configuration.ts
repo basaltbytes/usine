@@ -1,3 +1,4 @@
+import { SupervisorEvents } from "../../conversation/events/events.ts";
 import { RequestPermissions, InstanceScope, ProjectScope, permits } from "@usine/core/access";
 import { visibleRepository, visibleLoop } from "../access.ts";
 import { loopStateCan, workerStateCan } from "../can.ts";
@@ -89,6 +90,7 @@ const workerConnection = (worker: Worker) =>
       };
 
 const makeOperatorConfiguration = Effect.gen(function* () {
+  const events = yield* Effect.serviceOption(SupervisorEvents);
   const controls = yield* LoopControl;
   const placement = yield* SupervisorPlacement;
   const repositoryLabels = yield* RepositoryLabelProjectionReader;
@@ -301,7 +303,16 @@ const makeOperatorConfiguration = Effect.gen(function* () {
     const unavailable = Option.isSome(settings.supervisor)
       ? yield* supervisorUnavailable(placement, settings.supervisor.value)
       : Option.none();
+    const active = Option.isSome(events) ? yield* events.value.active(config, placement) : [];
     const configuration = ConfigurationView.make({
+      supervisorEventTurnsToday: Option.isSome(events) ? yield* events.value.journal.count : 0,
+      rules: config.rules.map((rule) => ({
+        name: rule.name,
+        stream: rule.trigger.on,
+        scope: rule.scope,
+        paused: rule.paused,
+        active: active.some((entry) => entry.rule.name === rule.name),
+      })),
       bindings: config.bindings,
       projects: config.projects,
       loops,
@@ -369,6 +380,8 @@ const makeOperatorConfiguration = Effect.gen(function* () {
     return ConfigurationView.make({
       ...configuration,
       bindings: [],
+      rules: [],
+      supervisorEventTurnsToday: 0,
       workers: [],
       removedWorkers: [],
       invalidAgents: [],

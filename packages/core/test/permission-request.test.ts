@@ -1,5 +1,5 @@
 import { assert, it } from "@effect/vitest";
-import { DateTime, Option } from "effect";
+import { DateTime, Option, Schema } from "effect";
 import { GitHubUserId, InstanceScope } from "../src/access.ts";
 import { ConversationId, TurnId, TurnMember } from "../src/conversation.ts";
 import { OperatorLogin } from "../src/operator.ts";
@@ -11,6 +11,8 @@ import {
   OperationName,
   outcomeLine,
   PermissionRequestId,
+  PermissionRequest,
+  CallEffect,
   requested,
   settle,
 } from "../src/permission-request.ts";
@@ -58,4 +60,37 @@ it.each([
     line,
     `- Move a repository item: owner/repo#3. Allowed once by alice. Failed: ${reason}`,
   );
+});
+
+it("preserves resolved and newly created targets when a settled permission request is stored", () => {
+  const targets = [
+    { kind: "run", id: "original" },
+    { kind: "item", id: "repo#3" },
+    { kind: "checks", id: "repo#3", head: "a".repeat(40) },
+    { kind: "need", key: { id: "run-failure", revision: "failed" } },
+    { kind: "worker", id: "builder" },
+    { kind: "source", id: "github" },
+  ] as const;
+  const effects = Schema.decodeOption(Schema.Array(CallEffect))(targets);
+  assert(Option.isSome(effects));
+  const call = OperationCall.make({ ...request.call, effects: effects.value });
+  const allowed = allow(requested({ ...request, call }), AllowedOnce.make({ by, at }));
+  const created = Schema.decodeOption(CallEffect)({ kind: "ask", id: "budget" });
+  assert(Option.isSome(created));
+  const settled = settle(allowed, at, { _tag: "Succeeded", result: "{}", created: created.value });
+  const codec = PermissionRequest.pipe(Schema.toCodecJson, Schema.fromJsonString);
+  const stored = Schema.encodeOption(codec)(settled);
+  const restored = Option.flatMap(stored, Schema.decodeOption(codec));
+  assert(Option.isSome(restored) && restored.value.state._tag === "Ran");
+  assert.deepStrictEqual(restored.value.call.effects, effects.value);
+  assert.deepStrictEqual(restored.value.state.created, created.value);
+  assert.strictEqual(restored.value.state.result, "{}");
+  const existing = settle(request, at, { _tag: "Succeeded", result: "ok" });
+  assert(existing.state._tag === "Ran");
+  assert.isUndefined(existing.state.created);
+});
+
+it("rejects a stored call effect without an identity", () => {
+  const decode = Schema.decodeUnknownOption(CallEffect);
+  assert.isTrue(Option.isNone(decode({ kind: "run" })));
 });

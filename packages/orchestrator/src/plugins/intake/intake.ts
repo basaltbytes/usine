@@ -1,3 +1,9 @@
+import {
+  SupervisorEvents,
+  eventMatch,
+  observeChecks,
+  type Subscription,
+} from "../../conversation/events/events.ts";
 import { streamValues } from "../../stream-environment.ts";
 import { CodeHost } from "@usine/executor";
 import { workContext } from "../../credentials.ts";
@@ -13,7 +19,7 @@ import type { CycleGeneration } from "@usine/core/cycle-budget";
 import { DedupKey } from "@usine/core/event";
 import type { FactoryDepth } from "@usine/core/factory-event";
 import { isSourceItemKey, type ItemKey, type ItemRef } from "@usine/core/item";
-import { GitHubItemKey } from "@usine/github/item";
+import { evaluationFailureKey, evaluationSourceFailure } from "./failure.ts";
 import { jsonKey } from "@usine/core/json-key";
 import { InvalidItemLabelsError, type RepositoryLabel } from "@usine/core/label";
 import type { LoopName } from "@usine/core/loop";
@@ -73,7 +79,6 @@ import {
   triggerSubmission,
   resolveWorkRepository,
 } from "../../trigger-submission.ts";
-import { coreFailure, loopEvaluationFailed } from "../core-messages.ts";
 import { SourceFailures } from "../source/failures.ts";
 import { SourceStatus } from "../source/status.ts";
 import { closeAsksOfClosedItems } from "./closed-item-asks.ts";
@@ -98,6 +103,7 @@ export interface IntakeInstance {
  * that `reconcile` subscribed on the source's streams.
  */
 export interface IntakeSubscriptions extends IntakeInstance {
+  readonly rules?: ReadonlyArray<Subscription>;
   /** Each unpaused loop on the source's streams, with its `key`, `backfill` and `since`. */
   readonly loops: ReadonlyArray<SubscribedLoop>;
 }
@@ -157,9 +163,7 @@ export interface SourceIntake {
 
 const isProjectedLabel = Schema.is(ProjectedLabel);
 
-/** Returns the key of the source failure of `loop` on `item`. */
-export const evaluationFailureKey = (loop: LoopName, item: ItemKey): string =>
-  `evaluation:${loop}:${item}`;
+export { evaluationFailureKey } from "./failure.ts";
 
 /**
  * Returns the dedup key of `loop`'s Event for an observation: the loop, the observation's
@@ -223,63 +227,11 @@ interface ReportedFailure {
   readonly fingerprint: string;
 }
 
-const decodeGitHubItemKey = Schema.decodeUnknownOption(GitHubItemKey);
-
-/** Names an item in a sentence: `#28` for an issue or pull request, else its repository. */
-const itemReference = (item: ItemKey, repository: RepositoryName): string =>
-  Option.match(decodeGitHubItemKey(item), {
-    onSome: ([, , number]) => `#${number}`,
-    onNone: () => `in ${repository}`,
-  });
-
-const failedPart = (failure: LoopEvaluationFailure): string =>
-  failure.stage === "repository"
-    ? "repository"
-    : failure.stage === "labels"
-      ? "reading the item's labels"
-      : failure.stage === "if"
-        ? "if:"
-        : Option.match(failure.expression, {
-            onNone: () => "prompt",
-            onSome: (expression) => `prompt {{ ${expression} }}`,
-          });
-
-/** Returns the source failure of a loop that couldn't evaluate an item of `stream`. */
-const evaluationSourceFailure = (
-  stream: StreamDescriptor,
-  repository: Option.Option<RepositoryName>,
-  item: ItemKey,
-  failure: LoopEvaluationFailure,
-) =>
-  coreFailure(
-    loopEvaluationFailed,
-    {
-      loop: failure.loop,
-      repository: Option.getOrElse(repository, () => ""),
-      item,
-      stream: stream.name,
-      streamLabel: stream.label,
-      stage: failure.stage,
-      part: failedPart(failure),
-      reference: Option.match(repository, {
-        onNone: () => item,
-        onSome: (repo) => itemReference(item, repo),
-      }),
-      expression: Option.getOrNull(failure.expression),
-      errorTag: failure.errorTag,
-      error: failure.message,
-    },
-    {
-      key: evaluationFailureKey(failure.loop, item),
-      repository: Option.getOrUndefined(repository),
-      loop: failure.loop,
-    },
-  );
-
 const toPluginError = (error: IntakeError): PluginError =>
   error._tag === "PluginError" ? error : PluginError.make({ message: error.message, cause: error });
 
 const makeIntakes = Effect.gen(function* () {
+  const supervisor = yield* Effect.serviceOption(SupervisorEvents);
   const budgets = yield* CycleBudgets;
   const catalog = yield* StreamCatalog;
   const registry = yield* EffectRegistry;
@@ -429,7 +381,14 @@ const makeIntakes = Effect.gen(function* () {
       loops: subscribed.length,
       paused: onStreams.length - subscribed.length,
     });
-    return { instance, paused, loops: subscribed } satisfies IntakeSubscriptions;
+    const rules =
+      Option.isSome(supervisor) &&
+      instance.config.rules.some((rule) => streams.includes(rule.trigger.on) && !rule.paused)
+        ? (yield* supervisor.value.active(instance.config)).filter(({ source }) =>
+            streams.includes(source.stream),
+          )
+        : [];
+    return { instance, paused, loops: subscribed, rules } satisfies IntakeSubscriptions;
   });
 
   const descriptorOf = (stream: StreamName) =>
@@ -693,6 +652,39 @@ const makeIntakes = Effect.gen(function* () {
           item: observation.item,
         });
         return empty;
+      }
+      if (Option.isSome(supervisor)) {
+        for (const subscription of subscriptions.rules ?? []) {
+          const match = eventMatch(subscription, observation);
+          if (Option.isNone(match)) continue;
+          const { rule } = subscription;
+          const verdict = yield* Effect.result(
+            evaluateTrigger(
+              rule,
+              Option.getOrUndefined(repository),
+              observation.payload,
+              labelsReader,
+            ),
+          );
+          if (Result.isFailure(verdict)) {
+            yield* Effect.logWarning("Could not evaluate supervisor rule", {
+              rule: rule.name,
+              item: observation.item,
+              message: verdict.failure.message,
+            });
+            continue;
+          }
+          if (verdict.success !== "matched") continue;
+          const key = jsonKey([
+            rule.name,
+            observation.stream,
+            observation.item,
+            observation.cycleGeneration,
+            ...observation.fingerprint,
+          ]);
+          yield* supervisor.value.journal.record(key, match.value);
+        }
+        yield* observeChecks(supervisor.value.journal, observation);
       }
       const loops = routedLoops(
         subscriptions,

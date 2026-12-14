@@ -79,7 +79,7 @@ import { CiMonitor } from "../../src/ci/ci.ts";
 import { CiFixRecheck } from "../../src/ci/fix-recheck.ts";
 import { noApprovalNotes } from "../../src/approval.ts";
 import { triggerSubmission } from "../../src/trigger-submission.ts";
-import { gitHubItemKey } from "@usine/github/item";
+import { GitHubItemNumber, gitHubItemKey } from "@usine/github/item";
 import { catalogPools } from "./pools.ts";
 import { appIdentityKind } from "./github-app.ts";
 import { celWithStreams, pullRequestStream } from "./streams.ts";
@@ -291,6 +291,7 @@ export const scenario = Effect.fn("test.ciScenario")(function* (
           completed: true,
           ...facts,
         }),
+        pullRequests: Effect.succeed([GitHubItemNumber.make(815)]),
         submit: Ref.update(submittedReruns, (requests) => [...requests, request]),
       })),
     workflowRuns: () => workflowRuns.pipe(Ref.get, Effect.flatten),

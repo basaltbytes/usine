@@ -15,6 +15,7 @@ import { TriggerSources } from "./plugins/supervisor.ts";
 export const idleTriggersLayer = Layer.mergeAll(
   Layer.succeed(CiMonitor)({
     reconcile: () => Effect.succeed({ outcomes: [], failures: [], nextPollAt: Option.none() }),
+    workflowItems: () => Effect.succeed([]),
     rerunWorkflow: () =>
       Effect.fail(
         GitHubApiError.make({

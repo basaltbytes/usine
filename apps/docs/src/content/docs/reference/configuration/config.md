@@ -58,6 +58,7 @@ Validates the edited file on exit and saves one revision; unchanged content, a n
 | `agent` | agent name | Brain spec and persona. |
 | `label` | `project/label` | Declared project label. |
 | `binding` | binding name | Member role and scope. |
+| `rule` | rule name | [Supervisor event rule](/guides/ask-the-supervisor/#start-turns-from-events). |
 | `plugin` | plugin name | A plugin's package, secret variables, and settings. See [Plugins](/reference/configuration/plugins/). |
 
 See [Reference](/reference/) for the schema of each entity.
@@ -75,7 +76,7 @@ usine config log agent developer
 
 Prints tab-separated revision number, actor, ISO 8601 UTC timestamp, and message in ascending order.
 
-In the web UI, **Instance > Settings > History** displays all revisions with diffs and **Revert** controls, while `<Project> > Settings > History` lists revisions that changed that project, its loops, declared labels, repositories, or project role bindings. Use **Filter** with an entity type and identifier (such as `widgets/start-dev` for a loop, `widgets/ready-for-agent` for a label, or `instance` for settings) to narrow the log, including deleted entities. Entity forms also support **Cmd+Enter** / **Ctrl+Enter** to save.
+In the web UI, **Instance > Settings > History** displays all revisions with diffs and **Revert** controls, while `<Project> > Settings > History` lists revisions that changed that project, its loops, declared labels, repositories, project role bindings, or supervisor rules. Use **Filter** with an entity type and identifier (such as `widgets/start-dev` for a loop, `widgets/ready-for-agent` for a label, or `instance` for settings) to narrow the log, including deleted entities. Entity forms also support **Cmd+Enter** / **Ctrl+Enter** to save.
 
 ## Revision application
 

@@ -29,6 +29,7 @@ import { plainText } from "@usine/core/message";
 import { apiError, coreMessage } from "@usine/api/messages";
 import { OperatorApi } from "@usine/api/operator";
 import { permits, InstanceScope, RequestPermissions } from "@usine/core/access";
+import { RuleSaver } from "@usine/config/configuration";
 import { ActingMember, localActor } from "@usine/core/operator";
 import { KeptAdministrator } from "@usine/orchestrator/operator";
 import { NodeHttpServer } from "@effect/platform-node";
@@ -61,6 +62,7 @@ import {
   withSession,
 } from "./cookies.ts";
 import {
+  postingActor,
   RequestAccess,
   RequestCredential,
   RequestCredentialKind,
@@ -701,6 +703,7 @@ export const authenticatedRoutes = (services: AuthServices) => {
         ),
         Effect.provideService(RequestAccess, Option.some(access)),
         Effect.provideService(RequestMember, access.member),
+        Effect.provideService(RuleSaver, Option.getOrUndefined(postingActor(access))),
         Effect.provideService(RequestToken, access.token),
         Effect.provideService(RequestCredentialKind, Option.some(access.credential)),
         Effect.provideService(

@@ -11,6 +11,13 @@ import {
   StaleRevision,
 } from "./model.ts";
 
+/** Set by authenticated requests. File imports have no member authority. */
+export const RuleSaver = Context.Reference<ConfigurationRevision["saver"]>(
+  // Stryker disable next-line StringLiteral: Requests and stores use the same reference regardless of its key.
+  "@usine/config/RuleSaver",
+  { defaultValue: () => undefined },
+);
+
 /** A request to apply entity changes against an expected current revision. */
 export interface ConfigurationCommit {
   /** The revision read before preparing changes; a mismatch fails with `StaleRevision`. */

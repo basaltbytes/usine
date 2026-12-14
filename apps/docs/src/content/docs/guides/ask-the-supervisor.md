@@ -105,3 +105,41 @@ Open the header inbox or **Conversations** in the sidebar to see threads sorted 
 The header shows how many conversations have unread activity for you. Opening a conversation marks it read. When you return to another tab or window, the header and any open inbox refresh your unread state. While live updates are connected, an idle conversation makes no periodic requests. When the conversation changes, the page fetches only events after the last one it received.
 
 If an orchestrator restart interrupts a turn, it displays **The orchestrator restarted during the turn**; resend your message to retry. If the inbox shows **Supervisor not set up**, check the displayed reason (such as a missing harness login or container runtime) at `/setup`. See [Conversations](/reference/operator-api/#conversations) in the API reference.
+
+## Start turns from events
+
+By default, no event starts a supervisor turn. An instance admin can create a **Supervisor rule** under **Instance > Settings**. Give the rule a unique name, choose the instance or a project, and enter a stream, a CEL condition, and an instruction. Save the rule paused. To start it, edit it again, clear **Paused**, and save.
+
+For example, these two rules in `usine.yaml` ask about a project's failed runs and pull requests ready to merge in one repository.
+
+```yaml
+rules:
+  - name: explain-failures
+    scope: { _tag: Project, project: widgets }
+    paused: true
+    trigger:
+      on: usine.need
+      if: 'kind == "RunFailureNeed"'
+    instruction: Explain why this run failed and suggest a next step.
+    max_cycles: 3
+  - name: check-merge
+    scope: { _tag: Instance }
+    selector: { repos: [acme/widgets] }
+    paused: true
+    trigger:
+      on: github.pr
+      if: 'item.labels.nodes.exists(label, label.name == "ready-to-merge")'
+    instruction: Summarize the review and check whether this pull request can merge.
+```
+
+Rules use the same [streams and CEL conditions as loops](/reference/configuration/loops/#factory-streams). Choose an item stream that needs no extra settings. For `usine.need`, the condition can read `kind`, `need`, `run`, and `subject`. Supervisor permission requests never trigger a rule. The optional selector narrows the scope to the listed `repos`, repositories with any of the listed `tags`, or both. A need without a repository can match only an instance rule without a selector.
+
+A turn uses the current access of the member who last saved the rule. **Inactive** means that the rule lacks a member who can post in its scope. For example, an import from the local CLI carries no member identity. Edit and save the rule as a signed-in member to take responsibility for it. Each tool call uses the same access checks, standing grants, and permission requests as a conversation you start yourself.
+
+The turn appears unread in the inbox for members who can read the scope. It uses the newest conversation anchored to the run or item in that scope, or starts one. While an event turn is queued or running, later matches wait. Matches with the same scope, anchor, and member credential share the next message. Pausing stops new turns and drops pending matches. Turns already queued or running finish with the original member's access checks.
+
+If usine can't read the saver's access, it keeps pending matches and retries. If the supervisor refuses a post, other conversations can still receive turns.
+
+Rules skip changes caused by supervisor actions. For example, if the supervisor retries a run, rules skip events for that run through the first needs snapshot that shows it has finished. If you retry the same run later and it fails again, that failure can start a new turn. When the supervisor reruns a workflow, rules skip updates to the linked pull requests on that commit through the first observation of settled checks. A push to a new commit can still trigger a rule.
+
+Each rule can queue up to `max_cycles` turns per item (default 3) between cycle budget resets. To limit all rules together, set **Supervisor event turns per day** in **Instance > Settings**. The count resets at midnight UTC. Matches over either limit are skipped. Member messages and replies to permission requests don't use this budget.

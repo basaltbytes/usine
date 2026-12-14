@@ -1,4 +1,5 @@
 import { ConfigurationRevisionNumber } from "@usine/core/configuration";
+import { PostingCredential, TurnMember } from "@usine/core/conversation";
 import { OperatorActor } from "@usine/core/operator";
 import { type Brand, Option, Schema } from "effect";
 import { ConfigFileError } from "../file.ts";
@@ -70,6 +71,8 @@ export class ConfigurationRevision extends Schema.Class<
   number: ConfigurationRevisionNumber.check(Schema.isGreaterThan(0)),
   /** The operator login attributed to this change, or `None` when unavailable. */
   actor: Schema.Option(OperatorActor),
+  /** The authenticated saver of a supervisor rule. No credential secret is stored. */
+  saver: Schema.optional(Schema.Struct({ member: TurnMember, credential: PostingCredential })),
   /** The UTC time of the commit, supplied by the caller or store clock. */
   time: Schema.DateTimeUtc,
   /** The optional operator description of the change. */

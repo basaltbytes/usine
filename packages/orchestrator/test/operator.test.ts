@@ -71,7 +71,7 @@ import {
 } from "@usine/core/attempt";
 import { EventId, Event } from "@usine/core/event";
 import { ItemKey, PullRequestNumber as CoreItemNumber } from "@usine/core/item";
-import { GitHubItemNumber } from "@usine/github/item";
+import { gitHubItemKey, GitHubItemNumber } from "@usine/github/item";
 import { CommitSha, RepositoryName } from "@usine/core/repository";
 import { RunId, Run } from "@usine/core/run";
 import { ApprovalSource, RunApproval } from "@usine/core/run/approval";
@@ -1314,8 +1314,21 @@ describe("Operator", () => {
           ],
         });
         yield* Effect.gen(function* () {
-          const overview = yield* (yield* Operator).overview;
-
+          const operator = yield* Operator;
+          const overview = yield* operator.overview;
+          const resolution = yield* operator.resolveWrite({
+            operation: "applyCiLabels",
+            input: runId,
+          });
+          assert.deepStrictEqual(
+            resolution.effects,
+            Option.isSome(unfinishedCi)
+              ? [
+                  { kind: "run", id: runId },
+                  { kind: "item", id: gitHubItemKey(repository, handoff.pullRequest) },
+                ]
+              : [{ kind: "run", id: runId }],
+          );
           const need = overview.needsYou.find((entry) => entry._tag === "RunFailureNeed");
           assert(need?._tag === "RunFailureNeed");
           if (Option.isSome(unfinishedCi)) {
