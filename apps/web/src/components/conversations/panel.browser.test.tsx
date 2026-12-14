@@ -528,6 +528,8 @@ it("stops from the keyboard, keeps focus in the message box, and shows a refusal
   await expect.element(stopButton()).toBeEnabled();
   await composer().click();
   await userEvent.tab();
+  await expect.element(panel().getByRole("button", { name: "Attach files" })).toHaveFocus();
+  await userEvent.tab();
   await expect.element(stopButton()).toHaveFocus();
   await userEvent.keyboard("{Enter}");
   await expect
