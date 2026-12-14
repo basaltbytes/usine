@@ -148,6 +148,28 @@ describe("supervisor tool presentation", () => {
     assert.equal(presentTool(running("task", { task: "Check it." })).title, "Delegate");
   });
 
+  it("names the plugin operation in a bare supervisor call", () => {
+    const call = running("callOperation", {
+      operation: "sentry.recheck",
+      body: { parameters: {}, repository: null },
+    });
+    assert.equal(presentTool(call).subject, "sentry.recheck");
+    assert.equal(burstSummary({ tools: [call] }), "Call operation sentry.recheck");
+  });
+
+  it("takes operation targets from the endpoint path and reserves instance for unscoped calls", () => {
+    const revision = running("configurationRevision", { number: 12 });
+    const revert = running("revertConfigurationRevision", { number: 12 });
+    assert.equal(presentTool(revision).subject, "12");
+    assert.equal(burstSummary({ tools: [revert] }), "Revert configuration revision 12");
+    assert.equal(presentTool(running("configurationRevision", {})).subject, "0 parameters");
+    assert.equal(presentTool(running("configurationHead", {})).subject, "instance");
+    assert.equal(
+      presentTool(running("runOutput", { runId: "run-1", name: "report" })).subject,
+      "run-1 / report",
+    );
+  });
+
   it("names the lane of a Codex operation and leaves other servers' arguments alone", () => {
     const lane = (namespace: string) =>
       running("dynamic_tool", {
