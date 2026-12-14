@@ -3,13 +3,11 @@ import { PageFact } from "~/components/page";
 import { Button } from "~/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "~/components/ui/popover";
 import { conversationUsageLabel, usageLabels } from "~/lib/conversations/strings";
-import type { Turn } from "~/lib/conversations/timeline";
-import { conversationUsage } from "~/lib/conversations/usage";
+import type { Usage } from "~/lib/conversations/usage";
 
-type ConversationUsageProps = { readonly turns: ReadonlyArray<Turn> };
+type ConversationUsageProps = { readonly usage: Usage | undefined };
 
-export const ConversationUsage = ({ turns }: ConversationUsageProps) => {
-  const usage = conversationUsage(turns);
+export const ConversationUsage = ({ usage }: ConversationUsageProps) => {
   if (usage === undefined) return null;
   const labels = usageLabels(usage);
   return (

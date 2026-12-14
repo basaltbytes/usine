@@ -46,13 +46,16 @@ import {
   isPending,
   withPendingPost,
 } from "~/lib/conversations/timeline";
+import { conversationUsage, type Usage } from "~/lib/conversations/usage";
 import { dayTimeLabel, timestampLabel } from "~/lib/strings";
 import { TextTooltip } from "~/components/text-tooltip";
 
-type ThreadFactsProps = { readonly record: Conversation };
+type ThreadFactsProps = {
+  readonly conversation: Conversation["conversation"];
+  readonly usage: Usage | undefined;
+};
 
-const ThreadFacts = ({ record }: ThreadFactsProps) => {
-  const { conversation } = record;
+const ThreadFacts = ({ conversation, usage }: ThreadFactsProps) => {
   const scope = useScopeName(conversation.scope);
   const started = DateTime.formatIso(conversation.createdAt);
   return (
@@ -81,7 +84,7 @@ const ThreadFacts = ({ record }: ThreadFactsProps) => {
           <span className="font-mono text-xs wrap-anywhere">{conversation.anchor.value.kind}</span>
         </PageFact>
       )}
-      <ConversationUsage turns={record.turns} />
+      <ConversationUsage usage={usage} />
     </div>
   );
 };
@@ -94,10 +97,11 @@ const notReadyMessage = (cause: unknown) =>
 type ThreadBodyProps = {
   readonly id: ConversationId;
   readonly record: Conversation;
+  readonly context: Usage["context"];
   readonly composerRef: RefObject<HTMLTextAreaElement | null>;
 };
 
-const ThreadBody = ({ id, record, composerRef }: ThreadBodyProps) => {
+const ThreadBody = ({ id, record, context, composerRef }: ThreadBodyProps) => {
   const queryClient = useQueryClient();
   const member = useMember();
   const readOnly = useReadOnlyReason(record.conversation.scope);
@@ -191,6 +195,7 @@ const ThreadBody = ({ id, record, composerRef }: ThreadBodyProps) => {
           {cancel.isError && <ErrorAlert message={rejectionMessage(cancel.error)} />}
           <PromptInput
             inputRef={composerRef}
+            context={context}
             value={draft}
             change={setDraft}
             sending={post.isPending}
@@ -236,12 +241,13 @@ export const Thread = ({ id, composerRef, back }: ThreadProps) => {
         )}
       </PaneHeader>
     );
+  const usage = conversationUsage(record.data.turns);
   return (
     <>
       <PaneHeader back={back} title={record.data.conversation.title}>
-        <ThreadFacts record={record.data} />
+        <ThreadFacts conversation={record.data.conversation} usage={usage} />
       </PaneHeader>
-      <ThreadBody id={id} record={record.data} composerRef={composerRef} />
+      <ThreadBody id={id} record={record.data} context={usage?.context} composerRef={composerRef} />
     </>
   );
 };

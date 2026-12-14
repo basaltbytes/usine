@@ -4,6 +4,7 @@ import { AgentName } from "@usine/core/agent";
 import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import {
   type AgentSessionEvent,
+  type ContextUsage,
   ReasoningOutput,
   RoleName,
   RoleSession,
@@ -154,13 +155,21 @@ export const conversationOf = (
   };
 };
 
-export const reportedUsage = (tokens: number, costUsd?: number, breakdown?: TokenBreakdown) =>
+export const reportedUsage = (
+  tokens: number,
+  costUsd?: number,
+  {
+    breakdown,
+    context,
+  }: { readonly breakdown?: TokenBreakdown; readonly context?: ContextUsage } = {},
+) =>
   Option.some(
     SessionTokensUpdated.make({
       session,
       totalTokens: TokenCount.make(tokens),
       costUsd: costUsd === undefined ? Option.none() : Option.some(UsdAmount.make(costUsd)),
       breakdown: Option.fromNullishOr(breakdown),
+      context: Option.fromNullishOr(context),
     }),
   );
 

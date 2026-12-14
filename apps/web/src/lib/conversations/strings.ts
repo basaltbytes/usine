@@ -1,7 +1,8 @@
+import type { ContextUsage } from "@usine/core/agent/session";
 import type { SupervisorPlacementKind } from "@usine/core/agent";
 import type { TurnFailure } from "@usine/core/conversation";
 import { tokensLabel, usdLabel } from "~/lib/strings";
-import type { conversationUsage } from "./usage";
+import type { Usage } from "./usage";
 
 export const conversationsTitle = "Conversations";
 export const newConversationLabel = "New conversation";
@@ -96,8 +97,11 @@ export const argumentsLabel = "Arguments";
 export const resultLabel = "Result";
 export const noArgumentsLabel = "No arguments";
 
-type Usage = NonNullable<ReturnType<typeof conversationUsage>>;
 const count = new Intl.NumberFormat("en");
+
+export const contextLabel = "Context";
+export const contextDetail = ({ used, window }: ContextUsage) =>
+  `${count.format(used)} of ${count.format(window)} tokens in the context window`;
 
 const usageLabel = ({ tokens, costUsd }: Usage["lastTurn"], formatTokens = tokensLabel) => {
   const values = [];

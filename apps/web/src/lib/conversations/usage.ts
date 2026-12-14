@@ -21,5 +21,8 @@ export const conversationUsage = (turns: ReadonlyArray<Turn>) => {
           : undefined,
     },
     breakdown: Option.getOrUndefined(latest.breakdown),
+    context: Option.getOrUndefined(latest.context),
   };
 };
+
+export type Usage = NonNullable<ReturnType<typeof conversationUsage>>;
