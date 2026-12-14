@@ -1,5 +1,7 @@
 # @usine/orchestrator
 
+`ConversationStore` keeps file bytes separately from message references. First-message uploads commit with conversation creation. `Conversations` checks follow-up references against the files of the same conversation before queueing a turn and loads the files again when the turn runs.
+
 The core registers `usine.run` and `usine.need` alongside plugin streams. The need watcher compares the instance overview, including dismissed needs, before member filters. The supervisor gives each factory listener its own delivery fiber and durable cursor. The streams and other listeners continue while a listener retries.
 
 Loop effects use the plugin registry. The orchestrator renders CEL expressions against the recorded payload and run context, then the supervisor calls the plugin. CI uses the same runner for saved green changes. Needs attention offers **Send again** for a failed application that ran after commit.

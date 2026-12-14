@@ -1,5 +1,7 @@
 # @usine/web
 
+In the supervisor composer, paste a screenshot, drop files, or select **Attach files**. Select a filename to remove it before sending. Posted messages show image thumbnails and a download button for each file.
+
 The usine web UI. The package ships a static build in `dist` and exports `webSecurityHeaders(apiOrigin?)`. The server installs this package at its own version and serves it by default.
 
 To host the UI separately, copy `dist` to a static host on the same site as the server. Serve `index.html` for client routes, set the headers returned by `webSecurityHeaders("https://usine.example.com")` on the shell and assets, and serve `{"api":"https://usine.example.com"}` at `/usine-client.json`. Set the public UI origin with `usine up --ui-url https://app.example.com`. A missing or malformed settings file stops startup before any API request. The client sends cookies with requests to that API and reads CSRF from the session response.

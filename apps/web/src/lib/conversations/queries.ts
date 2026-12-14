@@ -75,7 +75,13 @@ export const attachmentQuery = (conversation: ConversationId, attachment: Attach
         client.conversationAttachment({ params: { conversation, attachment } }),
       ),
     staleTime: Infinity,
-    meta: { refreshLabel: "Conversation attachment", read: { operation: "conversation.conversationAttachment", params: { conversation, attachment } } },
+    meta: {
+      refreshLabel: "Conversation attachment",
+      read: {
+        operation: "conversation.conversationAttachment",
+        params: { conversation, attachment },
+      },
+    },
   });
 
 /** One conversation with its messages and turns. */

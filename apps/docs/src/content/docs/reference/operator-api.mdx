@@ -236,6 +236,14 @@ Members interact with the [supervisor](/reference/configuration/settings/#superv
 
 Each posted message queues one sequential turn whose read-only token mirrors the posting member's permissions and operation ceiling. Any call requiring `operate`, `maintain`, or `admin` becomes a permission request unless covered by a standing grant.
 
+### Conversation attachments
+
+Members who can post can attach up to eight files totaling 2 MiB per message. Each upload has a `name`, a `mediaType` such as `image/png`, and base64-encoded `data`. The size limit applies before encoding.
+
+- To attach files to the first message, pass an array of uploads in the top-level `uploads` field of `POST /api/conversations` and the message text in `message.body`. The server stores the files and the conversation together.
+- For a follow-up, send each upload to `POST /api/conversations/:conversation/attachments`. The response contains `id`, `name`, `mediaType`, and `size` in bytes. Pass those references unchanged in `body.attachments` alongside `body.text` in `POST /api/conversations/:conversation/messages`. A reference to a missing file, a file in another conversation, or a file with different metadata returns HTTP 422 `conversation.invalid_attachment`.
+- Readers can retrieve a file with `GET /api/conversations/:conversation/attachments/:attachment`. The response contains `reference` and base64-encoded `data`. Conversation reads include only the references.
+
 ### Permission requests
 
 `GET /api/views/attention` includes a `PermissionRequestNeed` for each waiting request the caller can answer in a conversation they can read. Use its `conversation` and `request` IDs to read the conversation and answer the request. Answering clears the entry for everyone.
