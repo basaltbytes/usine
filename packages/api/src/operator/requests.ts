@@ -10,7 +10,7 @@ import { RepositoryName } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { WorkerName } from "@usine/core/worker";
 import { Schema } from "effect";
-import { BoardLaneId } from "../board.ts";
+import { BoardMove } from "../board.ts";
 
 import { ConfigurationEntityRequest } from "../configuration/entities.ts";
 import { repositoryPart } from "./reads.ts";
@@ -40,9 +40,9 @@ export const attemptPayload = Schema.Struct({ attemptId: AttemptId });
 export const outcomePickPayload = Schema.Struct({ attemptId: AttemptId, outcome: OutcomeName });
 export const projectItemMovePayload = Schema.Struct({
   repository: RepositoryName,
-  toLane: BoardLaneId,
+  toLane: BoardMove.fields.toLane,
 });
-export const laneMovePayload = Schema.Struct({ toLane: BoardLaneId });
+export const laneMovePayload = Schema.Struct({ toLane: BoardMove.fields.toLane });
 export const cycleBudgetResetPayload = Schema.Struct({ askId: CycleBudgetAskId });
 export const revisionParams = {
   number: Schema.FiniteFromString.pipe(Schema.decodeTo(ConfigurationRevisionNumber)),

@@ -174,7 +174,7 @@ export const blobErrors = [
 export const projectErrors = [...observationErrors, ProjectNotFound] as const;
 
 /** A failure to read a lane's page of cards. */
-export const laneErrors = [...observationErrors, LaneNotFound] as const;
+export const laneErrors = [...projectErrors, LaneNotFound] as const;
 
 /** A failure to read or change the instance's configuration, or a refused reload. */
 export const configurationErrors = [

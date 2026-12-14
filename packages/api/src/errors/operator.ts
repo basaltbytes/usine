@@ -23,6 +23,7 @@ import { RunId } from "@usine/core/run";
 import { StepOutputName } from "@usine/core/step/output";
 import { ExecutorOperation, WorkerCapability, WorkerName } from "@usine/core/worker";
 import { Schema } from "effect";
+import { BoardLaneReference } from "../board.ts";
 import { RestartBlock } from "../configuration/instance.ts";
 import { ApiError } from "./api-error.ts";
 
@@ -79,13 +80,22 @@ export class ItemNotFound extends ApiError<ItemNotFound>()("usine.item_not_found
   item: Schema.Int,
 }) {}
 
+const laneDestination = {
+  lane: BoardLaneReference,
+  writableLanes: Schema.String,
+  writableCount: Schema.Int,
+};
+
 export class LaneNotFound extends ApiError<LaneNotFound>()("usine.lane_not_found", 404, {
-  lane: Schema.String,
+  ...laneDestination,
+  reason: Schema.Literals(["missing", "ambiguous"]),
 }) {}
 
-export class LaneReadOnly extends ApiError<LaneReadOnly>()("usine.lane_read_only", 409, {
-  lane: Schema.String,
-}) {}
+export class LaneReadOnly extends ApiError<LaneReadOnly>()(
+  "usine.lane_read_only",
+  409,
+  laneDestination,
+) {}
 
 /** No loaded loop has the name, or its short name is ambiguous. */
 export class LoopNotFound extends ApiError<LoopNotFound>()("usine.loop_not_found", 404, {

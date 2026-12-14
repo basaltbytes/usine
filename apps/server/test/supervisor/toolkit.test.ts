@@ -5,18 +5,40 @@ import { ActingMember } from "@usine/core/operator";
 import { ProjectId } from "@usine/core/project";
 import type { RunId } from "@usine/core/run";
 import { operatorPermissions } from "@usine/api/permissions";
-import { Context, Effect, Layer, Option, Redacted, Result, Schema, Stream } from "effect";
+import {
+  Context,
+  DateTime,
+  Effect,
+  Layer,
+  Option,
+  Redacted,
+  Ref,
+  Result,
+  Schema,
+  Stream,
+} from "effect";
 import { HttpRouter } from "effect/http";
 import { authenticatedRoutes } from "../../src/auth/http.ts";
 import { OperationId, TokenName } from "../../src/auth/model.ts";
-import { Operator } from "@usine/orchestrator/operator";
+import { ConfigurationEditor, Operator } from "@usine/orchestrator/operator";
 import { apiRoutes } from "../../src/http.ts";
 import { apiCatalogs } from "../streams.ts";
 import { routedOperatorCall } from "../../src/mcp/http.ts";
 import { loadOperatorTools, PublishedApi } from "../../src/mcp/tools.ts";
 import { operatorOpenApi } from "@usine/api/openapi";
 import { memberOperatorToolkit, operatorToolkit } from "../../src/supervisor/toolkit.ts";
-import { authFixture } from "../auth/fixture.ts";
+import { ConversationId, PostedWithSession, TurnId } from "@usine/core/conversation";
+import { type OperationCall, PermissionRequestId, requested } from "@usine/core/permission-request";
+import type { ProjectionRevision } from "@usine/engine/run-reader";
+import type { ItemLabelMutation } from "@usine/github/item-writer";
+import { fixedInstanceLayer } from "../../../../packages/orchestrator/test/support/current-instance.ts";
+import {
+  type RecordedApproval,
+  projectLoopsInstance,
+  testLayer,
+} from "../../../../packages/orchestrator/test/support/operator.ts";
+import { turnToolkit } from "../../src/supervisor/turns.ts";
+import { alice, authFixture } from "../auth/fixture.ts";
 
 const alpha = ProjectScope.make({ project: ProjectId.make("alpha") });
 const grant = (permission: "read" | "operate") =>
@@ -69,7 +91,7 @@ const fixture = Effect.gen(function* () {
   const router = Context.get(context, HttpRouter.HttpRouter);
   const document = yield* Schema.decodeUnknownEffect(PublishedApi)(operatorOpenApi());
   const tools = yield* loadOperatorTools(document);
-  return { approvals, router, services, token, tools };
+  return { approvals, document, router, services, token, tools };
 });
 
 /**
@@ -88,6 +110,96 @@ const call = (toolkit: ReturnType<typeof operatorToolkit>, name: string, params:
   }).pipe(Effect.provide(toolkit.handlers));
 
 describe("the supervisor's operator toolkit", () => {
+  it.effect("asks a member only for a board item and a writable destination", () =>
+    Effect.gen(function* () {
+      const { document, router, services, tools } = yield* fixture;
+      const { authentication } = services;
+      const secret = yield* authentication.turnCredential(
+        alice.id,
+        alpha,
+        PostedWithSession.make({}),
+      );
+      const writes = yield* Ref.make<ItemLabelMutation | null>(null);
+      const approvals = yield* Ref.make<ReadonlyArray<RecordedApproval>>([]);
+      const reads = yield* Ref.make(0);
+      const revision = yield* Ref.make(Option.none<ProjectionRevision>());
+      const instance = yield* projectLoopsInstance;
+      const operator = testLayer(approvals, writes, reads, revision).pipe(
+        Layer.provide(fixedInstanceLayer(instance)),
+      );
+      const context = yield* Layer.build(
+        Layer.merge(operator, Layer.mock(ConfigurationEditor)({})),
+      );
+      const stored: Array<OperationCall> = [];
+      const toolkit = yield* turnToolkit(
+        {
+          authentication,
+          document,
+          router,
+          tools,
+          plugins: Option.none(),
+          operator: Context.get(context, Operator),
+          editor: Context.get(context, ConfigurationEditor),
+        },
+        secret,
+        Option.none(),
+        {
+          call: (operation, toolCall) =>
+            Effect.sync(() => {
+              stored.push(operation);
+              return requested({
+                id: PermissionRequestId.make("r-1"),
+                conversation: ConversationId.make("c-1"),
+                audience: alpha,
+                turn: TurnId.make("t-1"),
+                toolCall,
+                call: operation,
+                requestedAt: DateTime.makeUnsafe(0),
+              });
+            }),
+        },
+        Option.none(),
+      );
+      const move = (item: number, toLane: string) =>
+        call(toolkit, "moveBoardItem", {
+          owner: "basaltbytes",
+          repository: "usine",
+          item,
+          body: { toLane },
+        });
+      const missing = yield* move(404, "In review");
+      assert.isTrue(missing.isFailure);
+      assert.include(missing.text, "basaltbytes/usine#404");
+      const unknown = yield* move(31, "Nowhere");
+      assert.isTrue(unknown.isFailure);
+      assert.include(unknown.text, "authored:In review");
+      const readOnly = yield* move(31, "fallback:unmapped");
+      assert.isTrue(readOnly.isFailure);
+      assert.include(readOnly.text, "read-only");
+      assert.include(readOnly.text, "authored:In review");
+      assert.isEmpty(stored);
+      const valid = yield* move(31, "In review");
+      assert.isFalse(valid.isFailure);
+      assert.include(valid.text, "stored permission request");
+      assert.deepStrictEqual(
+        stored.map(({ arguments: args }) => args.body),
+        [{ toLane: "authored:In review" }],
+      );
+      const projectMove = yield* call(toolkit, "moveProjectItem", {
+        project: "alpha",
+        item: 31,
+        body: { repository: "basaltbytes/usine", toLane: "In review" },
+      });
+      assert.isFalse(projectMove.isFailure);
+      assert.deepStrictEqual(stored[1]?.arguments.body, {
+        repository: "basaltbytes/usine",
+        toLane: "authored:In review",
+      });
+      const mutation = yield* Ref.get(writes);
+      assert.isNull(mutation);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("lists only the operator tools that the member's token permits", () =>
     Effect.gen(function* () {
       const { router, services, token, tools } = yield* fixture;

@@ -8,8 +8,12 @@ import { allowed, Can } from "@usine/core/can";
 import { RunStateView, RunSummaryView } from "./run/view.ts";
 import { TaskUsageView } from "./run/usage.ts";
 
+/** A lane ID or exact name supplied before the board resolves the destination. */
+export const BoardLaneReference = Schema.NonEmptyString.pipe(Schema.brand("BoardLaneReference"));
+export type BoardLaneReference = typeof BoardLaneReference.Type;
+
 /** The ID of a lane on a Project's Board. */
-export const BoardLaneId = Schema.NonEmptyString.pipe(Schema.brand("BoardLaneId"));
+export const BoardLaneId = BoardLaneReference.pipe(Schema.brand("BoardLaneId"));
 
 /** The ID of a lane on a project's board. */
 export type BoardLaneId = typeof BoardLaneId.Type;
@@ -199,6 +203,15 @@ export class BoardView extends Schema.Class<BoardView, Brand.Brand<"@usine/api/b
   failures: Schema.Array(BoardProjectionError),
 }) {}
 
+export const writableLaneIds = (board: BoardView): ReadonlyArray<BoardLaneId> =>
+  board.lanes.flatMap((lane) => (lane._tag === "WritableBoardLane" ? [lane.id] : []));
+
+export const laneErrorData = (lane: BoardLaneReference, ids: ReadonlyArray<BoardLaneId>) => ({
+  lane,
+  writableLanes: ids.join(", "),
+  writableCount: ids.length,
+});
+
 /**
  * A project's board as its page shows it: the lanes of closed and merged items are counted, and
  * every other lane has its cards.
@@ -235,6 +248,8 @@ export class BoardMove extends Schema.Class<BoardMove, Brand.Brand<"@usine/api/b
   repository: RepositoryName,
   /** The GitHub item number to move within the repository. */
   item: PullRequestNumber,
-  /** The destination lane ID; it must identify a writable authored lane. */
-  toLane: BoardLaneId,
+  toLane: BoardLaneReference.annotate({
+    description:
+      "Use a writable lane ID (authored:<name>, for example authored:Ready) or its exact, unique name (Ready). IDs take precedence. Proposed lanes (proposed:<name>) and state-only lanes are read-only.",
+  }),
 }) {}

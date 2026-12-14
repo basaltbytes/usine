@@ -761,7 +761,12 @@ export const projectLoopsInstance = Effect.gen(function* () {
     version: 2,
     repos: [{ name: repository }, { name: "acme/hidden" }],
     projects: [
-      { id: "alpha", name: "Alpha", repositories: [repository] },
+      {
+        id: "alpha",
+        name: "Alpha",
+        repositories: [repository],
+        lanes: [{ name: "In review", sources: [{ label: "ready-for-review" }] }],
+      },
       { id: "beta", name: "Beta", repositories: ["acme/hidden"] },
     ],
   });

@@ -68,6 +68,22 @@ describe("operator MCP tools", () => {
     }),
   );
 
+  it.effect("describes authored and proposed lane IDs on both move tools", () =>
+    Effect.gen(function* () {
+      const published = yield* tools;
+      for (const operation of ["moveBoardItem", "moveProjectItem"]) {
+        const tool = published.find(({ name }) => name === operation);
+        const body = yield* Schema.decodeUnknownEffect(
+          Schema.Struct({
+            properties: Schema.Struct({ toLane: Schema.Struct({ description: Schema.String }) }),
+          }),
+        )(tool?.descriptor.inputSchema.properties?.body);
+        assert.include(body.properties.toLane.description, "authored:Ready");
+        assert.include(body.properties.toLane.description, "proposed:");
+      }
+    }),
+  );
+
   it.effect("builds no tool from the views group", () =>
     Effect.gen(function* () {
       const document = yield* Schema.decodeUnknownEffect(PublishedApi)(operatorOpenApi());
