@@ -62,19 +62,13 @@ pub enum EnvError {
     NodeNotFound { searched_path: String },
 }
 
-fn format_node_not_found(searched_path: &str) -> String {
-    let base = format!(
-        "Unable to locate an executable `node` runtime for local @usine/server (v{ver}). \
-         Install Node.js (and `npm install -g @usine/server@{ver}` if needed), \
-         set {NODE_BIN_ENV} or pass `--server-entry <path>`, or connect to a remote usine \
-         instance (remote instances do not require a local server).",
+fn format_node_not_found(_searched_path: &str) -> String {
+    format!(
+        "Node.js runtime not found for local @usine/server. Install Node.js \
+         (and `npm install -g @usine/server@{ver}`), set {NODE_BIN_ENV} or \
+         `--server-entry <path>`, or connect to a remote instance.",
         ver = CLIENT_VERSION,
-    );
-    if searched_path.is_empty() {
-        base
-    } else {
-        format!("{base} Searched PATH: {searched_path}")
-    }
+    )
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

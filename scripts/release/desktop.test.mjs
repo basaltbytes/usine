@@ -23,6 +23,9 @@ const writeChecksumsScript = join(releaseDir, "write-checksums.sh");
 const verifyArtifactsScript = join(releaseDir, "verify-artifacts.sh");
 const planDesktopScript = join(releaseDir, "plan-desktop.sh");
 const signMacosScript = join(releaseDir, "sign-macos.sh");
+const buildMacosDmgScript = join(releaseDir, "build-macos-dmg.sh");
+const writeDmgDsStoreScript = join(releaseDir, "write-dmg-dsstore.py");
+const dmgBackgroundTiff = join(releaseDir, "dmg-background.tiff");
 const signLinuxScript = join(releaseDir, "sign-linux.sh");
 const checkGlibcScript = join(releaseDir, "check-glibc-floor.sh");
 const generateManifestScript = join(releaseDir, "generate-manifest.mjs");
@@ -460,17 +463,48 @@ test("sign-linux.sh produces verifiable Ed25519 signatures and check-glibc-floor
   assert.match(badFloor.stderr, /GLIBC_2\.38/u);
 });
 
-test("sign-macos.sh builds APFS ULFO disk images and preserves resource forks with ditto", () => {
-  const script = readFileSync(signMacosScript, "utf8");
-  assert.match(script, /hdiutil create[\s\S]*-fs APFS/u);
-  assert.match(script, /hdiutil create[\s\S]*-format ULFO/u);
-  assert.doesNotMatch(script, /-format UDZO/u);
-  const dittoZipCalls = script.match(/\/usr\/bin\/ditto -c -k[^\n]*/gu) ?? [];
+test("sign-macos.sh and build-macos-dmg.sh build styled APFS ULFO disk images and preserve resource forks", (t) => {
+  const signScript = readFileSync(signMacosScript, "utf8");
+  assert.match(signScript, /build-macos-dmg\.sh/u);
+  assert.doesNotMatch(signScript, /-format UDZO/u);
+  const dittoZipCalls = signScript.match(/\/usr\/bin\/ditto -c -k[^\n]*/gu) ?? [];
   assert.equal(dittoZipCalls.length, 2);
   for (const call of dittoZipCalls) {
     assert.match(call, /--sequesterRsrc/u);
     assert.match(call, /--keepParent/u);
   }
+
+  const dmgScript = readFileSync(buildMacosDmgScript, "utf8");
+  assert.match(dmgScript, /hdiutil create[\s\S]*-fs APFS[\s\S]*-type UDIF/u);
+  assert.match(dmgScript, /hdiutil convert[\s\S]*-format ULFO/u);
+  assert.doesNotMatch(dmgScript, /-format UDZO/u);
+  assert.match(dmgScript, /dmg-background\.tiff/u);
+  assert.match(dmgScript, /\.VolumeIcon\.icns/u);
+  assert.match(dmgScript, /write-dmg-dsstore\.py/u);
+  assert.ok(existsSync(dmgBackgroundTiff), "dmg-background.tiff must exist in .github/release");
+  assert.ok(readFileSync(dmgBackgroundTiff).length > 1000);
+
+  // Verify write-dmg-dsstore.py emits a valid Bud1 .DS_Store with bwsp, icvp, pBBk, and Iloc records.
+  const scratch = makeScratch(t, "usine-dsstore-test-");
+  mkdirSync(join(scratch, ".background"), { recursive: true });
+  writeFileSync(join(scratch, ".background", "background.tiff"), "fake-tiff-bytes");
+  const fakeBookmark = join(scratch, "bg.bookmark");
+  writeFileSync(fakeBookmark, "bookFAKEBOOKMARKPAYLOAD");
+
+  const dsRun = spawnSync(
+    "python3",
+    [writeDmgDsStoreScript, scratch, "Usine", ".background/background.tiff", fakeBookmark],
+    { encoding: "utf8" },
+  );
+  assert.equal(dsRun.status, 0, dsRun.stderr);
+
+  const dsBytes = readFileSync(join(scratch, ".DS_Store"));
+  assert.equal(dsBytes.subarray(4, 8).toString("ascii"), "Bud1");
+  assert.ok(dsBytes.includes(Buffer.from("bwsp", "ascii")));
+  assert.ok(dsBytes.includes(Buffer.from("icvp", "ascii")));
+  assert.ok(dsBytes.includes(Buffer.from("pBBk", "ascii")));
+  assert.ok(dsBytes.includes(Buffer.from("Iloc", "ascii")));
+  assert.ok(dsBytes.includes(Buffer.from("bookFAKEBOOKMARKPAYLOAD", "ascii")));
 });
 
 test("Usine.entitlements stays minimal, non-sandboxed, and mirrors packaging/macos/Usine.entitlements", () => {

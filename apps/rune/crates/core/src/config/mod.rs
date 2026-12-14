@@ -593,15 +593,11 @@ pub(crate) fn bundled_resource_dir_candidates(exe_path: &Path) -> Vec<PathBuf> {
     dirs
 }
 
-fn format_server_entry_not_found(searched: &[PathBuf]) -> String {
+fn format_server_entry_not_found(_searched: &[PathBuf]) -> String {
     format!(
-        "Unable to locate a local @usine/server installation (v{ver}). \
-         Install the matching CLI with `npm install -g @usine/server@{ver}`, \
-         pass `--server-entry <path>`, or connect to a remote usine instance \
-         (remote instances do not require a local server). \
-         Checked {count} candidate locations.",
+        "Local @usine/server not found. Run `npm install -g @usine/server@{ver}`, \
+         pass `--server-entry <path>`, or connect to a remote instance.",
         ver = CLIENT_VERSION,
-        count = searched.len(),
     )
 }
 
