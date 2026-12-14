@@ -75,12 +75,10 @@ import {
 import { Digest, SecureRandom } from "effect/crypto";
 import { CurrentInstance } from "../current-instance/current-instance.ts";
 import { visibleRepository } from "../operator/access.ts";
-import { SupervisorSourceTrees } from "../supervisor-sandbox.ts";
 import { TurnAccess } from "./access.ts";
 import { type TurnInput, turnPrompt } from "./context.ts";
-import { Conversations } from "./service.ts";
+import { Conversations, SupervisorSourceTrees } from "./service.ts";
 import { Permissions } from "./permissions/permissions.ts";
-
 import { ConversationNotFound, ConversationStore, type ConversationStoreError } from "./store.ts";
 import {
   type ConversationRecord,

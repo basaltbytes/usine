@@ -1,3 +1,4 @@
+import type { SupervisorSources } from "@usine/executor/supervisor";
 import type { SupervisorPlacementKind, SupervisorTools } from "@usine/agents/supervisor";
 import type { AccessScope, AccessDenied, GitHubUserId } from "@usine/core/access";
 import type {
@@ -46,6 +47,12 @@ import type {
   TurnNotFound,
   UnknownProject,
 } from "./model.ts";
+
+/** The source that supervisor turns read: each repository's default-branch head. */
+export class SupervisorSourceTrees extends Context.Service<
+  SupervisorSourceTrees,
+  SupervisorSources
+>()("@usine/orchestrator/supervisor-sandbox/SupervisorSourceTrees") {}
 
 /** Where the supervisor runs, the harness tools that its turns keep, and whether a member can ask. */
 export interface SupervisorPlacementFacts {
