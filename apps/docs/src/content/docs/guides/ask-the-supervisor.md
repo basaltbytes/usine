@@ -26,7 +26,7 @@ To stop an active turn, clear the input box and select the square **Stop** butto
 
 The conversation header shows the total tokens and estimated cost in US dollars. **Last turn** shows how much the most recent turn with a usage report added. The figures stay visible while the next turn runs.
 
-Hover over the token count, focus it with the keyboard, or tap it to see exact counts. When the harness provides a breakdown, the tooltip lists input, cache writes, output, and cache reads for the conversation. The total excludes cache reads.
+Hover over the token count or tap it to see exact counts. With a keyboard, focus the count and press **Enter**. When the harness provides a breakdown, the popover lists input, cache writes, output, and cache reads for the conversation. The total excludes cache reads.
 
 The figures appear after the first usage report. Prices appear only when the harness reports them.
 

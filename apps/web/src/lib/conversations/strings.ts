@@ -6,6 +6,7 @@ import type { conversationUsage } from "./usage";
 export const conversationsTitle = "Conversations";
 export const newConversationLabel = "New conversation";
 export const openConversationsLabel = "Ask the supervisor";
+export const conversationUsageLabel = "Conversation usage";
 export const conversationPanelLabel = "Conversations with the supervisor";
 export const conversationListLabel = "Conversations";
 export const backToListLabel = "Back to conversations";

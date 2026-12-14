@@ -22,7 +22,8 @@ const usageOf = (...states: ReadonlyArray<TurnState>) => {
       state,
     })),
   );
-  return conversationUsage([...turns].reverse());
+  // Moving the first report to the end puts the latest of three reports in the middle.
+  return conversationUsage([...turns.slice(1), ...turns.slice(0, 1)]);
 };
 
 it("keeps the latest reported totals through unmetered and pending turns in message order", () => {
@@ -51,4 +52,13 @@ it("does not attribute the full price to a turn after an unpriced report", () =>
   );
   expect(usage?.total.costUsd).toBe(0.1);
   expect(usage?.lastTurn).toEqual({ tokens: 40, costUsd: undefined });
+});
+
+it("keeps the new totals but omits negative turn deltas when usage resets", () => {
+  const usage = usageOf(
+    Succeeded.make({ ...answered(1), usage: reportedUsage(120000, 2) }),
+    Succeeded.make({ ...answered(2), usage: reportedUsage(5000, 0.1) }),
+  );
+  expect(usage?.total).toEqual({ tokens: 5000, costUsd: 0.1 });
+  expect(usage?.lastTurn).toEqual({ tokens: undefined, costUsd: undefined });
 });

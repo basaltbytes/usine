@@ -46,7 +46,6 @@ import {
 } from "~/lib/conversations/fixture";
 import { sessionQuery } from "~/lib/permissions";
 import { taskOverview, taskRepository } from "~/lib/tasks/fixture";
-import { keyboardTooltipText, tooltipText } from "~/lib/testing/tooltip";
 import { routeTree } from "~/route-tree.gen";
 import "~/index.css";
 
@@ -300,7 +299,10 @@ it("updates conversation totals and the last turn cost when the supervisor finis
   await invalidateChanges(queryClient, notice(2));
   const usage = panel().getByRole("button", { name: /12\.3K tokens · \$1\.25/u });
   await expect.element(usage.getByText("Last turn: 345 tokens · $0.25")).toBeVisible();
-  const detail = await tooltipText(usage);
+  await usage.hover();
+  const popover = page.getByRole("dialog", { name: "Conversation usage" });
+  await expect.element(popover).toBeVisible();
+  const detail = popover.element().textContent;
   expect(detail).toContain("12,345 tokens");
   expect(detail).toContain("Input: 10,000");
   expect(detail).toContain("Cache writes: 45");
@@ -308,7 +310,7 @@ it("updates conversation totals and the last turn cost when the supervisor finis
   expect(detail).toContain("Cache reads (excluded from total): 2,000");
 });
 
-it("shows unpriced usage on a phone without inventing a price or a breakdown", async () => {
+it("opens unpriced usage on a phone by tap and by keyboard", async () => {
   await page.viewport(375, 740);
   server.conversations.set(
     conversationId,
@@ -326,9 +328,23 @@ it("shows unpriced usage on a phone without inventing a price or a breakdown", a
   const usage = panel().getByRole("button", { name: /14\.6K tokens/u });
   await expect.element(usage).toBeVisible();
   expect(usage.element().textContent).not.toContain("$");
-  expect(await keyboardTooltipText(usage)).toBe(
+
+  const button = usage.element();
+  const popover = page.getByRole("dialog", { name: "Conversation usage" });
+  await expect.element(popover).not.toBeInTheDocument();
+  for (const type of ["pointerdown", "pointerup", "click"]) {
+    button.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType: "touch" }));
+  }
+  await expect.element(popover).toBeVisible();
+  expect(popover.element().textContent).toBe(
     "Conversation total: 14,567 tokens\nLast turn: 14,567 tokens",
   );
+
+  await userEvent.keyboard("{Escape}");
+  await expect.element(popover).not.toBeInTheDocument();
+  button.focus();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(popover).toBeVisible();
 });
 
 it("streams a running turn's text and tool call, then shows the answer once", async () => {
