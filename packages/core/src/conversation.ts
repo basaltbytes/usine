@@ -93,6 +93,7 @@ export const MAX_ATTACHMENT_BYTES = 2 * 1024 * 1024;
 export const MAX_ATTACHMENTS = 8;
 
 export const AttachmentId = Schema.String.check(Schema.isUUID(4)).pipe(
+  // Stryker disable next-line StringLiteral: The brand distinguishes types at compile time. isUUID validates the ID.
   Schema.brand("AttachmentId"),
 );
 export type AttachmentId = typeof AttachmentId.Type;
