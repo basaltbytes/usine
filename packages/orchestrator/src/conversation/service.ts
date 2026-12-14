@@ -52,7 +52,7 @@ import type {
 export class SupervisorSourceTrees extends Context.Service<
   SupervisorSourceTrees,
   SupervisorSources
->()("@usine/orchestrator/supervisor-sandbox/SupervisorSourceTrees") {}
+>()("@usine/orchestrator/conversation/service/SupervisorSourceTrees") {}
 
 /** Where the supervisor runs, the harness tools that its turns keep, and whether a member can ask. */
 export interface SupervisorPlacementFacts {
@@ -202,4 +202,4 @@ export class Conversations extends Context.Service<
       | ConversationStoreError
     >;
   }
->()("@usine/orchestrator/conversation/conversations") {}
+>()("@usine/orchestrator/conversation/service/Conversations") {}
