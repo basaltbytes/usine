@@ -793,7 +793,7 @@ export const conversationsLayer = Layer.effect(
         ).pipe(Effect.provideService(Digest.Digest, digest));
         const at = yield* now;
         const text = yield* bodyText(request.message.body);
-        const attachments = yield* Effect.forEach(request.uploads ?? [], makeFile);
+        const attachments = yield* Effect.forEach(request.uploads, makeFile);
         const body =
           attachments.length === 0
             ? request.message.body

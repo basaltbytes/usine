@@ -54,7 +54,9 @@ export class SupervisorTurn extends Schema.Class<
    */
   usage: Schema.Option(SessionTokensUpdated),
   message: Schema.NonEmptyString,
-  attachments: StoredAttachment.pipe(Schema.Array, Schema.optionalKey),
+  attachments: Schema.Array(StoredAttachment).pipe(
+    Schema.withConstructorDefault(Effect.succeed([])),
+  ),
 }) {}
 
 /** A supervisor turn that returned no answer, with the usage that the session had spent. */
@@ -203,7 +205,7 @@ export const runSupervisorTurn = Effect.fn("Supervisor.turn")(function* <
   const base = yield* continuationPolicy(spec, turn.message, restart).pipe(
     Effect.provideService(ChildSessionJournal, ChildSessionJournal.noop),
   );
-  const attachments = (turn.attachments ?? []).map(({ reference, data }) => ({
+  const attachments = turn.attachments.map(({ reference, data }) => ({
     type: isAttachmentImage(reference.mediaType) ? ("image" as const) : ("file" as const),
     name: reference.name,
     mediaType: reference.mediaType,

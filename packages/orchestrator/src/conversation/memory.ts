@@ -84,11 +84,7 @@ export const memoryConversationStoreLayer = Layer.effect(
       });
 
     return ConversationStore.of({
-      create: Effect.fn("ConversationStore.create")(function* (
-        conversation,
-        post,
-        attachments = [],
-      ) {
+      create: Effect.fn("ConversationStore.create")(function* (conversation, post, attachments) {
         yield* Effect.annotateCurrentSpan({ conversation: conversation.id });
         return yield* Effect.gen(function* () {
           const { message, turn } = posted(post, MessageSequence.make(1));

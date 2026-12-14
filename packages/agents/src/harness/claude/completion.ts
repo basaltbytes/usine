@@ -184,7 +184,7 @@ export const claudeCompletion = <E1, R1, E2, R2>(
     const opened = yield* launch(
       spec,
       completionOptions(spec, schema),
-      [userMessage(prompt)],
+      [userMessage(prompt, undefined, [])],
       scope,
     );
     const pool = yield* billingPool(spec, opened.query);

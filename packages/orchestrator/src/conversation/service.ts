@@ -84,7 +84,7 @@ export interface ConversationRequest {
   }>;
   readonly title: Option.Option<ConversationTitle>;
   readonly message: MessageRequest;
-  readonly uploads?: ReadonlyArray<AttachmentUpload>;
+  readonly uploads: ReadonlyArray<AttachmentUpload>;
 }
 
 /**

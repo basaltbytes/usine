@@ -90,7 +90,9 @@ export class SeatRequest extends Schema.Class<
   model: ModelId,
   /** The repositories that the session reads, each in its own directory under the seat's `cwd`. */
   sources: Schema.Array(SupervisorSource),
-  attachments: StoredAttachment.pipe(Schema.Array, Schema.optionalKey),
+  attachments: Schema.Array(StoredAttachment).pipe(
+    Schema.withConstructorDefault(Effect.succeed([])),
+  ),
   /** The session that the conversation's previous turn saved, if any. */
   saved: Schema.Option(HarnessSession).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 }) {}

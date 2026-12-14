@@ -185,6 +185,7 @@ const running = (id: string, scope: AccessScope, poster: TurnMember = ada) =>
         reply: defaultFormat,
         at,
       }),
+      [],
     );
     const [queued] = record.turns;
     if (queued === undefined || !isQueued(queued))

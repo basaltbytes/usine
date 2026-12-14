@@ -292,7 +292,8 @@ const makeOpenCodeSessions = Effect.gen(function* () {
             ...Option.match(openCodeId, { onNone: () => ({}), onSome: (value) => ({ id: value }) }),
             text: promptContent(
               message,
-              Option.isNone(messageId) ? start.attachments : undefined,
+              Option.isNone(messageId) ? start.attachments : [],
+              () => false,
             )[0].text,
             delivery: "steer",
           })

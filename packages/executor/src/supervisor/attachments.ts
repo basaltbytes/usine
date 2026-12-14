@@ -8,11 +8,7 @@ import { Effect, type FileSystem } from "effect";
 
 /** Runs under the conversation lock, after the workspace has passed confinement checks. */
 export const stageAttachments = Effect.fn("Supervisor.stageAttachments")(
-  function* (
-    fs: FileSystem.FileSystem,
-    cwd: string,
-    { conversation, attachments = [] }: SeatRequest,
-  ) {
+  function* (fs: FileSystem.FileSystem, cwd: string, { conversation, attachments }: SeatRequest) {
     yield* Effect.annotateCurrentSpan({ conversation, files: attachments.length });
     const directory = attachmentDirectory(cwd);
     const clear = fs.remove(directory, { recursive: true, force: true });

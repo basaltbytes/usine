@@ -56,10 +56,13 @@ it("supplies the encoded image as Pi prompt input", () => {
 });
 
 it("keeps image paths in the prompt for a text-only harness", () => {
-  assert.deepStrictEqual(promptContent(message, files), [
-    {
-      type: "text",
-      text: "Compare these.\nAttached file shot.png: /work/1.png\nAttached file spec.pdf: /work/2.pdf\nAttached file log.txt: /work/3.txt",
-    },
-  ]);
+  assert.deepStrictEqual(
+    promptContent(message, files, () => false),
+    [
+      {
+        type: "text",
+        text: "Compare these.\nAttached file shot.png: /work/1.png\nAttached file spec.pdf: /work/2.pdf\nAttached file log.txt: /work/3.txt",
+      },
+    ],
+  );
 });

@@ -233,7 +233,7 @@ export class AsyncInput implements AsyncIterable<ClaudeUserMessage> {
   }
 }
 
-const claudeContent = (message: UserTurnText, files?: ReadonlyArray<PromptAttachment>) => {
+const claudeContent = (message: UserTurnText, files: ReadonlyArray<PromptAttachment>) => {
   const [text, ...parts] = promptContent(
     message,
     files,
@@ -254,8 +254,8 @@ const claudeContent = (message: UserTurnText, files?: ReadonlyArray<PromptAttach
 
 export const userMessage = (
   message: UserTurnText,
-  uuid?: string,
-  files?: ReadonlyArray<PromptAttachment>,
+  uuid: string | undefined,
+  files: ReadonlyArray<PromptAttachment>,
 ): ClaudeUserMessage => {
   const content = claudeContent(message, files);
   const input: ClaudeUserMessage = {

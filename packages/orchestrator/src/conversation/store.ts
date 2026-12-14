@@ -60,7 +60,7 @@ export class ConversationStore extends Context.Service<
     readonly create: (
       conversation: Conversation,
       post: MemberPost,
-      attachments?: ReadonlyArray<StoredAttachment>,
+      attachments: ReadonlyArray<StoredAttachment>,
     ) => Effect.Effect<ConversationRecord, ConversationStoreError>;
     readonly upload: (
       conversation: ConversationId,

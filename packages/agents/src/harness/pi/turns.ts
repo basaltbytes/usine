@@ -84,7 +84,7 @@ export const piTurns = Effect.fn("PiTurns.start")(function* (options: {
   readonly sdk: PiSession;
   readonly channel: SessionChannel;
   readonly prompt: Option.Option<UserTurnText>;
-  readonly attachments?: Start["attachments"];
+  readonly attachments: Start["attachments"];
   readonly policy: ContinuationPolicy;
   readonly lastText: () => string | undefined;
   /** The wait for background work after an answer, in minutes, or `None` for no limit. */

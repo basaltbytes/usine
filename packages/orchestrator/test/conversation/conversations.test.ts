@@ -266,6 +266,7 @@ const request = (text: string): ConversationRequest => ({
   }),
   title: Option.none(),
   message: message(text),
+  uploads: [],
 });
 
 /** Waits until the stored conversation satisfies `done`. */
@@ -349,7 +350,7 @@ describe("conversations with the supervisor", () => {
           assert.deepStrictEqual(
             starts.map((start) => [
               start._tag,
-              start.attachments?.map(({ type, name, data }) => ({ type, name, data })),
+              start.attachments.map(({ type, name, data }) => ({ type, name, data })),
             ]),
             [
               ["StartPrompt", [{ type: "image", name: image.name, data: image.data }]],

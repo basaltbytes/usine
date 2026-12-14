@@ -162,11 +162,7 @@ export const sqliteConversationStoreLayer = Layer.effect(
     };
 
     return ConversationStore.of({
-      create: Effect.fn("ConversationStore.create")(function* (
-        conversation,
-        post,
-        attachments = [],
-      ) {
+      create: Effect.fn("ConversationStore.create")(function* (conversation, post, attachments) {
         yield* Effect.annotateCurrentSpan({ conversation: conversation.id });
         return yield* Effect.gen(function* () {
           const value = yield* encode(ConversationJson)(conversation);

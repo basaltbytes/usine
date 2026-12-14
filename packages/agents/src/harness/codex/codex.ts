@@ -335,7 +335,7 @@ const makeCodexSessions = Effect.gen(function* () {
     // A turn that ends while the send is in flight has moved the input to `pending`.
     const forgetInput = (input: TurnInput) => dropInputs((candidate) => candidate === input);
     const inputItems = (input: TurnInput) =>
-      codexInput(input.message, input.kind === "own" ? start.attachments : undefined);
+      codexInput(input.message, input.kind === "own" ? start.attachments : []);
     const startTurn = Effect.fn("CodexRuntime.startTurn")(function* (input: TurnInput) {
       yield* Effect.annotateCurrentSpan({ sessionId: session.id });
       const encodedTurnStartParams = yield* Schema.encodeEffect(

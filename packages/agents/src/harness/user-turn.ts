@@ -9,8 +9,8 @@ export type UserTurnText = typeof UserTurnText.Type;
 /** Keeps native input parts and names every other attachment in the text sent to the harness. */
 export const promptContent = (
   message: UserTurnText,
-  files: ReadonlyArray<PromptAttachment> = [],
-  native: (file: PromptAttachment) => boolean = () => false,
+  files: ReadonlyArray<PromptAttachment>,
+  native: (file: PromptAttachment) => boolean,
 ): readonly [Extract<PromptContent, { type: "text" }>, ...PromptAttachment[]] => {
   const parts: PromptAttachment[] = [];
   const lines: string[] = [message];

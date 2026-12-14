@@ -79,7 +79,9 @@ export class StartPrompt extends Schema.TaggedClass<
   Brand.Brand<"@usine/agents/harness/contract/StartPrompt">
 >("@usine/agents/StartPrompt")("StartPrompt", {
   text: Schema.NonEmptyString,
-  attachments: PromptAttachment.pipe(Schema.Array, Schema.optionalKey),
+  attachments: Schema.Array(PromptAttachment).pipe(
+    Schema.withConstructorDefault(Effect.succeed([])),
+  ),
 }) {}
 
 /** Reopens the saved conversation `reference` without sending a message. */
@@ -89,7 +91,9 @@ export class StartResume extends Schema.TaggedClass<
 >("@usine/agents/StartResume")("StartResume", {
   reference: HarnessSession,
   /** Files for the next turn sent on recovery. */
-  attachments: PromptAttachment.pipe(Schema.Array, Schema.optionalKey),
+  attachments: Schema.Array(PromptAttachment).pipe(
+    Schema.withConstructorDefault(Effect.succeed([])),
+  ),
 }) {}
 
 /** How `HarnessRuntime.open` starts a session. */

@@ -147,7 +147,7 @@ export const conversationStoreContract = (adapter: StoreAdapter) =>
           const initial = file("c96f9856-8992-4625-9605-b51f7649aef9");
           const later = file("e292dc19-8749-4bf8-8112-000000000001");
           yield* store.create(first, postTo(first, "t1", 1, "Read"), [initial]);
-          yield* store.create(other, postTo(other, "t2", 2, "Hello"));
+          yield* store.create(other, postTo(other, "t2", 2, "Hello"), []);
           yield* store.upload(first.id, later);
           for (const item of [initial, later]) {
             const stored = yield* store.attachment(first.id, item.reference.id);
@@ -170,6 +170,7 @@ export const conversationStoreContract = (adapter: StoreAdapter) =>
           const created = yield* store.create(
             conversation,
             postTo(conversation, "t1", 1, "What needs me?"),
+            [],
           );
           assert.strictEqual(created.messages[0]?.sequence, 1);
           assert.strictEqual(created.turns[0]?.state._tag, "Queued");
@@ -190,7 +191,7 @@ export const conversationStoreContract = (adapter: StoreAdapter) =>
           Effect.gen(function* () {
             const conversation = conversationOf("c1", 1);
             const post = postTo(conversation, "t1", 1, "Retry run 1");
-            const created = yield* store.create(conversation, post);
+            const created = yield* store.create(conversation, post, []);
             const queued = yield* queuedOf(created.turns[0]);
             const running = startTurn(queued, at(2));
             yield* store.transition(queued, running);
@@ -234,7 +235,7 @@ export const conversationStoreContract = (adapter: StoreAdapter) =>
       withStore((store) =>
         Effect.gen(function* () {
           const conversation = conversationOf("c1", 1);
-          yield* store.create(conversation, postTo(conversation, "t1", 1, "first"));
+          yield* store.create(conversation, postTo(conversation, "t1", 1, "first"), []);
           const second = yield* store.post(postTo(conversation, "t2", 2, "second"));
           assert.strictEqual(second.message.sequence, 2);
           assert.strictEqual(second.turn.message, 2);
@@ -270,6 +271,7 @@ export const conversationStoreContract = (adapter: StoreAdapter) =>
             yield* store.create(
               conversation,
               postTo(conversation, `t-${conversation.id}`, 1, "hi"),
+              [],
             );
           const second = yield* store.post(postTo(plain, "t-plain-2", 2, "again"));
           const anchored = yield* store.list(Option.some(anchor.key), Option.none());
@@ -297,7 +299,11 @@ export const conversationStoreContract = (adapter: StoreAdapter) =>
             ...conversationOf("c1", 1),
             scope: InstanceScope.make(),
           });
-          const created = yield* store.create(conversation, postTo(conversation, "t1", 1, "first"));
+          const created = yield* store.create(
+            conversation,
+            postTo(conversation, "t1", 1, "first"),
+            [],
+          );
           const second = yield* store.post(postTo(conversation, "t2", 2, "second"));
           const queued = yield* queuedOf(created.turns[0]);
           const running = startTurn(queued, at(3));
@@ -368,7 +374,11 @@ export const conversationStoreContract = (adapter: StoreAdapter) =>
       withStore((store) =>
         Effect.gen(function* () {
           const conversation = conversationOf("c1", 1);
-          const created = yield* store.create(conversation, postTo(conversation, "t1", 1, "first"));
+          const created = yield* store.create(
+            conversation,
+            postTo(conversation, "t1", 1, "first"),
+            [],
+          );
           const second = yield* store.post(postTo(conversation, "t2", 2, "second"));
           const firstTurn = yield* queuedOf(created.turns[0]);
           const first = yield* store.append(firstTurn, [text("one"), text("two")]);
@@ -405,9 +415,9 @@ export const conversationStoreContract = (adapter: StoreAdapter) =>
             ...conversationOf("c3", 3),
             scope: InstanceScope.make(),
           });
-          yield* store.create(first, postTo(first, "t1", 1, "first"));
-          yield* store.create(second, postTo(second, "t2", 2, "second"));
-          yield* store.create(instance, postTo(instance, "t3", 3, "instance"));
+          yield* store.create(first, postTo(first, "t1", 1, "first"), []);
+          yield* store.create(second, postTo(second, "t2", 2, "second"), []);
+          yield* store.create(instance, postTo(instance, "t3", 3, "instance"), []);
           yield* store.post(postTo(first, "t4", 4, "again"));
           const all = yield* store.unreadCount(other.id, () => true);
           const projects = yield* store.unreadCount(other.id, (scope) => scope._tag === "Project");
@@ -428,6 +438,7 @@ export const conversationStoreContract = (adapter: StoreAdapter) =>
             const created = yield* store.create(
               conversation,
               postTo(conversation, "t1", 1, "first"),
+              [],
             );
             const expectUnread = (reader: TurnMember, expected: boolean) =>
               Effect.gen(function* () {
@@ -522,7 +533,11 @@ export const conversationStoreContract = (adapter: StoreAdapter) =>
       withStore((store, fixture) =>
         Effect.gen(function* () {
           const conversation = conversationOf("c1", 1);
-          const created = yield* store.create(conversation, postTo(conversation, "t1", 1, "first"));
+          const created = yield* store.create(
+            conversation,
+            postTo(conversation, "t1", 1, "first"),
+            [],
+          );
           const queued = yield* queuedOf(created.turns[0]);
           const running = startTurn(queued, at(2));
           yield* store.transition(queued, running);
