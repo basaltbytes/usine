@@ -1,7 +1,7 @@
 import { type AnyRouter, Link, useRouter } from "@tanstack/react-router";
 import { Schema } from "effect";
 import { type ComponentProps, createContext, use } from "react";
-import ReactMarkdown, { type Components, type Options } from "react-markdown";
+import { Streamdown, type Components, type StreamdownProps } from "streamdown";
 import remarkGfm from "remark-gfm";
 import { Reference } from "~/components/references/reference";
 import { ReferenceScopeContext } from "~/components/references/scope";
@@ -9,7 +9,7 @@ import { REFERENCE_ELEMENT, remarkReferences } from "~/lib/references/syntax";
 import { clientConfig } from "~/lib/client";
 import { cn } from "~/lib/utils";
 
-type RemarkPlugins = NonNullable<Options["remarkPlugins"]>;
+type RemarkPlugins = NonNullable<StreamdownProps["remarkPlugins"]>;
 
 const REMARK_PLUGINS: RemarkPlugins = [remarkGfm];
 
@@ -101,8 +101,28 @@ const MarkdownTable = ({ node: _node, className, ...props }: MarkdownTableProps)
   </div>
 );
 
-// Only `remarkReferences` makes reference elements, so they render only inside a reference scope.
+// Keep shadcn/typeset in charge of prose, lists, tables, and code in both rendering modes.
 const COMPONENTS: Components = {
+  p: "p",
+  strong: "strong",
+  h1: "h1",
+  h2: "h2",
+  h3: "h3",
+  h4: "h4",
+  h5: "h5",
+  h6: "h6",
+  blockquote: "blockquote",
+  ol: "ol",
+  ul: "ul",
+  li: "li",
+  hr: "hr",
+  code: "code",
+  pre: "pre",
+  thead: "thead",
+  tbody: "tbody",
+  tr: "tr",
+  th: "th",
+  td: "td",
   a: MarkdownLink,
   img: MarkdownImage,
   table: MarkdownTable,
@@ -112,6 +132,7 @@ const COMPONENTS: Components = {
 type MarkdownProps = {
   readonly children: string;
   readonly className?: string;
+  readonly streaming?: boolean;
   readonly remarkPlugins?: RemarkPlugins;
   readonly components?: Components;
 };
@@ -125,18 +146,21 @@ type MarkdownProps = {
 export const Markdown = ({
   children,
   className,
+  streaming = false,
   remarkPlugins = [],
   components = {},
 }: MarkdownProps) => {
   const scoped = use(ReferenceScopeContext) !== undefined;
   return (
-    <div className={cn("typeset typeset-chat", className)}>
-      <ReactMarkdown
-        remarkPlugins={[...REMARK_PLUGINS, ...(scoped ? [remarkReferences] : []), ...remarkPlugins]}
-        components={{ ...COMPONENTS, ...components }}
-      >
-        {children}
-      </ReactMarkdown>
-    </div>
+    <Streamdown
+      className={cn("typeset typeset-chat space-y-(--typeset-flow)", className)}
+      mode={streaming ? "streaming" : "static"}
+      // Leave raw HTML as text. Only remark plugins can create custom elements like references.
+      rehypePlugins={[]}
+      remarkPlugins={[...REMARK_PLUGINS, ...(scoped ? [remarkReferences] : []), ...remarkPlugins]}
+      components={{ ...components, ...COMPONENTS }}
+    >
+      {children}
+    </Streamdown>
   );
 };

@@ -23,7 +23,7 @@ Follow work on an issue or pull request from the task page, the run drawer, and 
    - The first paragraph of the result (with **Details** to expand more), links to commits, comments, and reviews created by the run, and contextual actions
 4. Select any run row to open the **run drawer** beside the page (with a shareable `?run=<id>` URL). The drawer has four tabs:
    - **Result**: final report, CI-passed summary, or live status and failure details
-   - **Transcript**: full attempt conversation with **Load earlier** pagination
+   - **Transcript**: full attempt conversation with **Load earlier** pagination. Markdown renders as the agent responds. Expand a tool summary, then a call to see its input and output. **Raw details** shows the recorded payloads.
    - **Prompt**: rendered Markdown prompt sent to the agent
    - **Trigger**: matched item summary, labels, and collapsible **Raw details** JSON payload
 

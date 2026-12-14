@@ -203,6 +203,7 @@ export const TurnMessages = ({
                     ) : (
                       <Markdown
                         key={step.key}
+                        streaming={entry.turn.state._tag === "Running" && step === activity.at(-1)}
                         className="py-1 text-md text-muted-foreground wrap-anywhere"
                       >
                         {step.text}

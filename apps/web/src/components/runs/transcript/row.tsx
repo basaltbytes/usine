@@ -9,11 +9,17 @@ import { ReaderLine } from "~/components/runs/transcript/reader-line";
 import type { ChapterRow } from "~/lib/runs/transcript/document/model";
 import { cn } from "~/lib/utils";
 
-type RowProps = { readonly row: ChapterRow; readonly speaker: string | null };
+type RowProps = {
+  readonly row: ChapterRow;
+  readonly speaker: string | null;
+  readonly streaming: boolean;
+};
 
-export const Row = ({ row, speaker }: RowProps) =>
+export const Row = ({ row, speaker, streaming }: RowProps) =>
   Match.valueTags(row, {
-    Message: (message) => <Message row={message} speaker={speaker} />,
+    Message: (message) => (
+      <Message row={message} speaker={speaker} streaming={streaming && message.from === "agent"} />
+    ),
     Note: (note) => (
       <ReaderLine gutter={<Gutter receivedAt={note.receivedAt} speaker={speaker} />}>
         <p

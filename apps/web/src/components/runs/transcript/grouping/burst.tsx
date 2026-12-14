@@ -10,7 +10,7 @@ import {
 import { ToolGroup } from "~/components/runs/transcript/grouping/tool-group";
 
 /** Returns the milliseconds from the first call's start to the last recorded result, or `None` if no call has returned or the span is under one second. */
-export const burstSpan = (tools: ReadonlyArray<TranscriptTool>): Option.Option<number> => {
+const burstSpan = (tools: ReadonlyArray<TranscriptTool>): Option.Option<number> => {
   const ends = tools.flatMap(({ state }) =>
     state._tag === "Finished" || state._tag === "Error" ? [Date.parse(state.receivedAt)] : [],
   );
@@ -44,10 +44,9 @@ export const ToolBurst = ({ burst }: ToolBurstProps) => {
       {/* The burst row already has content-visibility, so its calls render at their real heights. */}
       {burst.tools.map((tool) => (
         <MessageScrollerItem
-          inset
           key={tool.key}
           messageId={tool.key}
-          className="-mx-2 [content-visibility:visible]"
+          className="[content-visibility:visible]"
         >
           <TranscriptToolRow entry={tool} />
         </MessageScrollerItem>

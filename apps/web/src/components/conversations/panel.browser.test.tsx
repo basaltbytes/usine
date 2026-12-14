@@ -276,6 +276,12 @@ it("streams a running turn's text and tool call, then shows the answer once", as
   await expect.element(messages().getByText("Running overview")).toBeVisible();
   await expect.element(messages().getByText("Running", { exact: true }).first()).toBeVisible();
 
+  await group.click();
+  await messages()
+    .getByRole("button", { name: /· Running$/u })
+    .click();
+  await expect.element(messages().getByText("Waiting for a result…")).toBeVisible();
+
   server.events.set(conversationId, turnEvents("t-1", 1, true));
   server.conversations.set(
     conversationId,
@@ -298,9 +304,11 @@ it("streams a running turn's text and tool call, then shows the answer once", as
   ]);
   expect(messages().getByText("Running", { exact: true }).elements()).toHaveLength(0);
   expect(messages().getByText("Running overview").elements()).toHaveLength(0);
-  await group.click();
   await expect.element(group).toHaveAttribute("aria-expanded", "true");
-  await expect.element(messages().getByRole("button", { name: /· Completed$/u })).toBeVisible();
+  await expect
+    .element(messages().getByRole("button", { name: /· Completed$/u }))
+    .toHaveAttribute("aria-expanded", "true");
+  await expect.element(messages().getByText("ApprovalNeed", { exact: false })).toBeVisible();
 });
 
 const runningWithCalls = (calls: Parameters<typeof stepEvents>[2]) => {

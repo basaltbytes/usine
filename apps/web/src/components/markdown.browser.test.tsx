@@ -24,6 +24,18 @@ afterEach(() => {
 
 const render = (markdown: string) => flushSync(() => root.render(<Markdown>{markdown}</Markdown>));
 
+it("formats unfinished Markdown while streaming and preserves literal text once complete", () => {
+  const draft = "![chart](https://example.com/chart.png)\n\n**Still working";
+  flushSync(() => root.render(<Markdown streaming>{draft}</Markdown>));
+  expect(host.querySelector("strong")?.textContent).toBe("Still working");
+  expect(host.querySelector("img")).toBeNull();
+  expect(page.getByRole("link", { name: "chart" }).element().getAttribute("href")).toBe(
+    "https://example.com/chart.png",
+  );
+  render(draft);
+  expect(host.textContent).toContain("**Still working");
+});
+
 it("renders images as links to their URL, and as text inside a link", () => {
   render(
     [
@@ -37,6 +49,7 @@ it("renders images as links to their URL, and as text inside a link", () => {
     ].join("\n"),
   );
   expect(host.querySelectorAll("img")).toHaveLength(0);
+  expect(host.textContent).toContain('<img src="https://example.com/raw.png">');
   expect(page.getByRole("link", { name: "chart" }).element().getAttribute("href")).toBe(
     "https://example.com/chart.png?d=secret",
   );

@@ -100,7 +100,11 @@ export const ChapterView = ({ chapter, first, runTask, history }: ChapterViewPro
               gap === "apart" && "mt-4",
             )}
           >
-            <Row row={row} speaker={speaker} />
+            <Row
+              row={row}
+              speaker={speaker}
+              streaming={chapter.live && index === rows.length - 1}
+            />
           </MessageScrollerItem>
         );
       })}
