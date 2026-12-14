@@ -51,6 +51,7 @@ type NoticeOrigin =
       readonly session: AgentSession;
       readonly event: Exclude<
         AgentSessionEvent["_tag"],
+        | "ReasoningOutput"
         | "ToolStarted"
         | "ToolFinished"
         | "ProviderRetrying"
@@ -204,6 +205,7 @@ const sessionEntries = (
   let snapshotSeen = false;
   for (const record of group.events) {
     const event = record.event;
+    if (event._tag === "ReasoningOutput") continue;
     const at = { ...record, attemptId: group.attemptId };
     if (event._tag === "ToolStarted" || event._tag === "ToolFinished") {
       const key = JSON.stringify([group.attemptId, group.session.id, event.callId]);

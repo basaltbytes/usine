@@ -1,4 +1,4 @@
-import { request, successfulResponses, userMessage } from "./fixture.ts";
+import { connectionLayer, request, successfulResponses, userMessage } from "./fixture.ts";
 import { CONTINUATION_MESSAGE } from "../../../src/harness/continuation.ts";
 import { jsonKey } from "@usine/core/json-key";
 import { assert, describe, it } from "@effect/vitest";
@@ -75,42 +75,6 @@ import { taskTurn } from "../../../src/harness/user-turn.ts";
 const codexChild = codexChildLayer.pipe(Layer.provideMerge(ChildSessionJournal.layerNoop));
 
 const noDelivery: OnDelivery = () => Effect.void;
-
-const connectionLayer = (
-  responses: Readonly<Record<string, Schema.Json>>,
-  notifications: ReadonlyArray<CodexNotification> = [],
-  calls: Array<{ readonly method: string; readonly params: Schema.Json }> = [],
-  close: CodexConnection["close"] = Effect.void,
-  clients: Array<CodexClient> = [],
-) =>
-  Layer.succeed(CodexAppServer)({
-    stop: () => Effect.void,
-    open: (client) =>
-      Effect.sync(() => clients.push(client)).pipe(
-        Effect.as({
-          close,
-          notifications: Stream.fromIterable(notifications),
-          notify: (_operation, method, params) =>
-            Effect.sync(() => {
-              calls.push({ method, params });
-            }),
-          request: (_operation, method, params) =>
-            Effect.gen(function* () {
-              calls.push({ method, params });
-              const response = responses[method];
-              if (response === undefined) {
-                return yield* SessionOperationError.make({
-                  operation: "stream",
-                  sessionId: Option.none(),
-                  message: `Unexpected ${method}`,
-                  cause: new Error(method),
-                });
-              }
-              return response;
-            }),
-        } satisfies CodexConnection),
-      ),
-  });
 
 /** A request for a child on a remote host, whose lost app-server the backend replaces. */
 const remoteRequest = () =>

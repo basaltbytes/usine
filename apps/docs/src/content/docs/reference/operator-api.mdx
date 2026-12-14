@@ -231,7 +231,7 @@ Members interact with the [supervisor](/reference/configuration/settings/#superv
 - `POST /api/conversations` creates a thread with a scope, optional `anchor` (`kind` and `reference`, indexed by SHA-256 `key`), optional title, and initial message. `GET /api/conversations` lists readable threads sorted by `lastActivity` (filtering by `?anchor=<key>` when given), including `preview` and per-member `unread`.
 - `GET /api/conversations/unread` returns `{"count": 3}` for a member with three unread conversations in scopes they can read. A credential without a member gets a count of zero.
 - `POST /api/conversations/:conversation/read` advances the caller's read marker (`{"through": <sequence>}`).
-- `GET /api/conversations/:conversation/events?after=<sequence>` streams up to 200 session events per page.
+- `GET /api/conversations/:conversation/events?after=<sequence>` streams up to 200 session events per page. A `ReasoningOutput` event contains the session and the full reasoning text the harness supplied in `text`. Assistant messages use `TextOutput`.
 
 Each posted message queues one sequential turn whose read-only token mirrors the posting member's permissions and operation ceiling. Any call requiring `operate`, `maintain`, or `admin` becomes a permission request unless covered by a standing grant.
 
