@@ -49,7 +49,8 @@ export const attachmentStarts = (request: ChildRequest, id: string) => [
 
 export const sendAttachments = (runtime: HarnessRuntime, request: ChildRequest, start: Start) =>
   Effect.gen(function* () {
-    const spec = childSpec(request, yield* admitChild(catalog, request));
+    const admitted = yield* admitChild(catalog, request);
+    const spec = childSpec(request, admitted);
     const policy = yield* continuationPolicy(spec, text, childRestart(request)).pipe(
       Effect.provideService(ChildSessionJournal, ChildSessionJournal.noop),
     );

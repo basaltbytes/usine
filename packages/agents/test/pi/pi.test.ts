@@ -182,34 +182,38 @@ describe("Pi child backend", () => {
     prompt: "Implement the focused task.",
   });
 
+  const scriptedPi = (session: PiSession) =>
+    Layer.succeed(PiSdk)({
+      complete: noCompletion,
+      start: () =>
+        Promise.resolve({
+          _tag: "Started",
+          harnessSession: Option.none(),
+          model: childRequest.session.brain.model,
+          pool: apiKeys.id,
+          session,
+          tools: childTools,
+        }),
+    });
+
   it.effect("sends images and file paths to Pi on open and resume", () =>
     Effect.gen(function* () {
       const prompts = yield* Queue.make<Parameters<PiSession["prompt"]>>();
-      const sdk = Layer.succeed(PiSdk)({
-        complete: noCompletion,
-        start: () =>
-          Promise.resolve({
-            _tag: "Started",
-            harnessSession: Option.none(),
-            model: childRequest.session.brain.model,
-            pool: apiKeys.id,
-            tools: childTools,
-            session: {
-              abort: () => Promise.resolve(),
-              dispose: () => {},
-              messages: [],
-              subscribe: () => () => {},
-              steer: () => Promise.resolve(),
-              prompt: (...args) => {
-                Queue.offerUnsafe(prompts, args);
-                return Promise.resolve();
-              },
-            },
-          }),
+      const sdk = scriptedPi({
+        abort: () => Promise.resolve(),
+        dispose: () => {},
+        messages: [],
+        subscribe: () => () => {},
+        steer: () => Promise.resolve(),
+        prompt: (...args) => {
+          Queue.offerUnsafe(prompts, args);
+          return Promise.resolve();
+        },
       });
       for (const start of attachmentStarts(childRequest, "pi-session-1")) {
         yield* Effect.gen(function* () {
-          yield* sendAttachments(yield* piRuntime, childRequest, start);
+          const runtime = yield* piRuntime;
+          yield* sendAttachments(runtime, childRequest, start);
           const prompt = yield* Queue.take(prompts);
           assert.deepStrictEqual(
             prompt,
@@ -244,18 +248,7 @@ describe("Pi child backend", () => {
       steer: () => Promise.resolve(),
       subscribe: () => () => {},
     };
-    const sdk = Layer.succeed(PiSdk)({
-      complete: noCompletion,
-      start: () =>
-        Promise.resolve({
-          _tag: "Started",
-          harnessSession: Option.none(),
-          model: childRequest.session.brain.model,
-          pool: apiKeys.id,
-          session,
-          tools: childTools,
-        }),
-    });
+    const sdk = scriptedPi(session);
     return Effect.gen(function* () {
       yield* (yield* ChildBackend).launch(childRequest);
       while (rejectPrompt === undefined) yield* Effect.sleep("10 millis");
@@ -349,43 +342,32 @@ describe("Pi child backend", () => {
         for (const listener of listeners) listener(event);
       };
       let endTurn: (() => void) | undefined;
-      const sdk = Layer.succeed(PiSdk)({
-        complete: noCompletion,
-        start: () =>
-          Promise.resolve({
-            _tag: "Started",
-            harnessSession: Option.none(),
-            model: childRequest.session.brain.model,
-            pool: apiKeys.id,
-            tools: childTools,
-            session: {
-              messages: [],
-              dispose: () => {},
-              abort: () => Promise.resolve(),
-              subscribe: (listener) => {
-                listeners.push(listener);
-                return () => {};
-              },
-              // Pi starts the steer's message and then a tool call before `steer` returns, so the
-              // forked read waits for the intervention to finish and runs after the tool started.
-              steer: (text) => {
-                emit({
-                  type: "message_start",
-                  message: { role: "user", content: [{ type: "text", text }], timestamp: 0 },
-                });
-                emit({
-                  type: "tool_execution_start",
-                  toolCallId: "call-1",
-                  toolName: "bash",
-                  args: { command: "pnpm test" },
-                });
-                return Promise.resolve("queued" as const);
-              },
-              prompt: () =>
-                new Promise<void>((resolve) => {
-                  endTurn = resolve;
-                }),
-            },
+      const sdk = scriptedPi({
+        messages: [],
+        dispose: () => {},
+        abort: () => Promise.resolve(),
+        subscribe: (listener) => {
+          listeners.push(listener);
+          return () => {};
+        },
+        // Pi starts the steer's message and then a tool call before `steer` returns, so the
+        // forked read waits for the intervention to finish and runs after the tool started.
+        steer: (text) => {
+          emit({
+            type: "message_start",
+            message: { role: "user", content: [{ type: "text", text }], timestamp: 0 },
+          });
+          emit({
+            type: "tool_execution_start",
+            toolCallId: "call-1",
+            toolName: "bash",
+            args: { command: "pnpm test" },
+          });
+          return Promise.resolve("queued" as const);
+        },
+        prompt: () =>
+          new Promise<void>((resolve) => {
+            endTurn = resolve;
           }),
       });
       const result = yield* Effect.gen(function* () {
@@ -411,24 +393,13 @@ describe("Pi child backend", () => {
 
   it.effect("restores whether a held idle Pi report answers the operator", () =>
     Effect.gen(function* () {
-      const sdk = Layer.succeed(PiSdk)({
-        complete: noCompletion,
-        start: () =>
-          Promise.resolve({
-            _tag: "Started",
-            harnessSession: Option.none(),
-            model: childRequest.session.brain.model,
-            pool: apiKeys.id,
-            tools: childTools,
-            session: {
-              messages: [],
-              dispose: () => {},
-              abort: () => Promise.resolve(),
-              subscribe: () => () => {},
-              steer: () => Promise.resolve("handled" as const),
-              prompt: () => new Promise<void>(() => {}),
-            },
-          }),
+      const sdk = scriptedPi({
+        messages: [],
+        dispose: () => {},
+        abort: () => Promise.resolve(),
+        subscribe: () => () => {},
+        steer: () => Promise.resolve("handled" as const),
+        prompt: () => new Promise<void>(() => {}),
       });
       const result = yield* Effect.gen(function* () {
         const running = yield* (yield* ChildBackend).launch(
@@ -457,33 +428,22 @@ describe("Pi child backend", () => {
         if (event.type === "message_end" && event.message.role === "user") trace.push("saved");
       };
       const task: PiMessage = { role: "user", content: childRequest.prompt, timestamp: 0 };
-      const sdk = Layer.succeed(PiSdk)({
-        complete: noCompletion,
-        start: () =>
-          Promise.resolve({
-            _tag: "Started",
-            harnessSession: Option.none(),
-            model: childRequest.session.brain.model,
-            pool: apiKeys.id,
-            tools: childTools,
-            session: {
-              messages: [],
-              dispose: () => {},
-              abort: () => Promise.resolve(),
-              subscribe: (listener) => {
-                listeners.push(listener);
-                return () => {};
-              },
-              steer: () => Promise.resolve("queued" as const),
-              prompt: () => {
-                publish({ type: "message_start", message: task });
-                publish({ type: "message_end", message: task });
-                publish({ type: "message_end", message: fauxAssistantMessage("Pi child done.") });
-                publish({ type: "message_end", message: task });
-                return Promise.resolve();
-              },
-            },
-          }),
+      const sdk = scriptedPi({
+        messages: [],
+        dispose: () => {},
+        abort: () => Promise.resolve(),
+        subscribe: (listener) => {
+          listeners.push(listener);
+          return () => {};
+        },
+        steer: () => Promise.resolve("queued" as const),
+        prompt: () => {
+          publish({ type: "message_start", message: task });
+          publish({ type: "message_end", message: task });
+          publish({ type: "message_end", message: fauxAssistantMessage("Pi child done.") });
+          publish({ type: "message_end", message: task });
+          return Promise.resolve();
+        },
       });
       const result = yield* Effect.gen(function* () {
         const running = yield* (yield* ChildBackend).launch(childRequest);
@@ -510,27 +470,16 @@ describe("Pi child backend", () => {
   it.effect("reads no operator message at the start of the task that the message repeats", () =>
     Effect.gen(function* () {
       const listeners: Array<(event: PiSessionEvent) => void> = [];
-      const sdk = Layer.succeed(PiSdk)({
-        complete: noCompletion,
-        start: () =>
-          Promise.resolve({
-            _tag: "Started",
-            harnessSession: Option.none(),
-            model: childRequest.session.brain.model,
-            pool: apiKeys.id,
-            tools: childTools,
-            session: {
-              messages: [],
-              dispose: () => {},
-              abort: () => Promise.resolve(),
-              subscribe: (listener) => {
-                listeners.push(listener);
-                return () => {};
-              },
-              steer: () => Promise.resolve("queued" as const),
-              prompt: () => new Promise<void>(() => {}),
-            },
-          }),
+      const sdk = scriptedPi({
+        messages: [],
+        dispose: () => {},
+        abort: () => Promise.resolve(),
+        subscribe: (listener) => {
+          listeners.push(listener);
+          return () => {};
+        },
+        steer: () => Promise.resolve("queued" as const),
+        prompt: () => new Promise<void>(() => {}),
       });
       const echo = AttemptChannel.Steer.make({ message: childRequest.prompt });
       const reads: Array<string> = [];
@@ -929,18 +878,7 @@ describe("Pi child backend", () => {
         return () => undefined;
       },
     };
-    const sdk = Layer.succeed(PiSdk)({
-      complete: noCompletion,
-      start: () =>
-        Promise.resolve({
-          _tag: "Started",
-          harnessSession: Option.none(),
-          model: childRequest.session.brain.model,
-          pool: apiKeys.id,
-          session,
-          tools: childTools,
-        }),
-    });
+    const sdk = scriptedPi(session);
     const warnings: Array<string> = [];
     const logger = Logger.make<unknown, void>(({ logLevel, message }) => {
       if (logLevel === "Warn") warnings.push(jsonKey(message));

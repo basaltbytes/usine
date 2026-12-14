@@ -24,7 +24,8 @@ describe("OpenCode runtime", () => {
       for (const start of attachmentStarts(childRequest, SESSION)) {
         const server = yield* scriptedServer;
         yield* Effect.gen(function* () {
-          const opening = yield* sendAttachments(yield* openCodeRuntime, childRequest, start).pipe(
+          const runtime = yield* openCodeRuntime;
+          const opening = yield* sendAttachments(runtime, childRequest, start).pipe(
             Effect.forkScoped,
           );
           const bridge = yield* server.bridge;

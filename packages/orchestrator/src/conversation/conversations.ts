@@ -813,7 +813,8 @@ export const conversationsLayer = Layer.effect(
           Option.map(request.anchor, ({ kind, reference }) => anchorOf(kind, reference)),
         ).pipe(Effect.provideService(Digest.Digest, digest));
         const at = yield* now;
-        const conversationId = ConversationId.make(yield* newId);
+        const newConversation = yield* newId;
+        const conversationId = ConversationId.make(newConversation);
         yield* Effect.annotateCurrentSpan({ conversation: conversationId });
         if (isAttachedMessage(request.message.body)) {
           yield* Effect.logInfo(
@@ -838,8 +839,10 @@ export const conversationsLayer = Layer.effect(
                     attachments: references.map(({ id }) => id),
                   }),
                 ),
-                Effect.mapError(() => invalidFile),
-                Effect.map((message) => MessageBody.make(message)),
+                Effect.mapBoth({
+                  onFailure: () => invalidFile,
+                  onSuccess: (message) => MessageBody.make(message),
+                }),
               );
         const firstTurn = yield* newId;
         const turnId = TurnId.make(firstTurn);

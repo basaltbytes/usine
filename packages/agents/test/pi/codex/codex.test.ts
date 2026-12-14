@@ -175,7 +175,8 @@ describe("Codex child backend", () => {
       for (const start of attachmentStarts(child, "thread-1")) {
         const { server, submitted } = yield* lostAppServer([]);
         yield* Effect.gen(function* () {
-          yield* sendAttachments(yield* codexRuntime, child, start);
+          const runtime = yield* codexRuntime;
+          yield* sendAttachments(runtime, child, start);
           const { input } = yield* Schema.decodeUnknownEffect(
             Schema.Struct({ input: Schema.Array(Schema.Json) }),
           )(submitted.find(({ method }) => method === "turn/start")?.params);

@@ -2,7 +2,10 @@ import { catalog, HarnessCatalog, supervisor, supervisorAgent } from "@usine/age
 import type { NativeSession, Start } from "@usine/agents/harness/contract";
 import { Harnesses } from "@usine/agents/harness/registry";
 import type { HarnessRuntime } from "@usine/agents/harness/node";
-import { SessionResult } from "@usine/agents/runtime";
+import { ExecShell } from "@usine/agents/child-host";
+import { SupervisorSeat, type SupervisorPlacementService } from "@usine/agents/supervisor";
+import { WorkerName } from "@usine/core/worker";
+import { WorkingDirectory, SessionResult } from "@usine/agents/runtime";
 import { BrainSpec, Harness, ModelId } from "@usine/core/agent/brain";
 import {
   type AgentSessionEvent,
@@ -16,6 +19,34 @@ import {
 } from "@usine/core/agent/session";
 import * as AttemptChannel from "@usine/core/attempt/channel";
 import { Deferred, Effect, Option, Schema, Stream } from "effect";
+
+const container = { runtime: "docker", name: "test-container" };
+export const seat = SupervisorSeat.make({
+  host: Object.assign(
+    ExecShell.make({
+      destination: "test-container",
+      container,
+      transport: { run: () => Effect.die("The scripted harness runs no command") },
+    }),
+    { container },
+  ),
+  worker: WorkerName.make("orchestrator"),
+  cwd: WorkingDirectory.make("/conversation"),
+  environment: {},
+  credential: "gateway",
+  restored: true,
+});
+
+export const available: SupervisorPlacementService = {
+  kind: "container",
+  tools: "read",
+  refusal: () => Option.none(),
+  unavailable: Effect.succeedNone,
+  checked: Effect.succeedNone,
+  brainUnavailable: () => Effect.succeedNone,
+  open: () => Effect.succeed(seat),
+  save: () => Effect.void,
+};
 
 export const brain = BrainSpec.make({
   harness: Harness.make("claude"),

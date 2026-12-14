@@ -1,12 +1,10 @@
 // @module-tag timing
 import { NodeCrypto, NodeFileSystem, NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
-import { ExecShell } from "@usine/agents/child-host";
 import { catalog, HarnessCatalog } from "@usine/agents/harness";
 import type { Start } from "@usine/agents/harness/contract";
 import { Harnesses } from "@usine/agents/harness/registry";
 import type { HarnessRuntime, ProbeTarget } from "@usine/agents/harness/node";
-import { WorkingDirectory } from "@usine/agents/runtime";
 import {
   runSupervisorTurn,
   SupervisorPlacement,
@@ -79,7 +77,7 @@ import { supervisorPlacementLayer } from "../../src/supervisor-placement.ts";
 import { SupervisorSourceTrees } from "../../src/supervisor-sandbox.ts";
 import { CurrentInstance } from "../../src/current-instance/current-instance.ts";
 import { fixedInstance, fixedInstanceLayer } from "../support/current-instance.ts";
-import { brain, script, type Script, scriptedHarness } from "./harness.ts";
+import { available, brain, seat, script, type Script, scriptedHarness } from "./harness.ts";
 
 const project = ProjectScope.make({ project: ProjectId.make("factory") });
 const ada = TurnMember.make({ id: GitHubUserId.make(7), login: OperatorLogin.make("ada") });
@@ -113,34 +111,6 @@ const instance = (settings: Settings) =>
 
 /** The commit that every turn reads of each repository. */
 const head = CommitSha.make("0123456789abcdef0123456789abcdef01234567");
-
-const container = { runtime: "docker", name: "test-container" };
-const seat = SupervisorSeat.make({
-  host: Object.assign(
-    ExecShell.make({
-      destination: "test-container",
-      container,
-      transport: { run: () => Effect.die("The scripted harness runs no command") },
-    }),
-    { container },
-  ),
-  worker: WorkerName.make("orchestrator"),
-  cwd: WorkingDirectory.make("/conversation"),
-  environment: {},
-  credential: "gateway",
-  restored: true,
-});
-
-const available: SupervisorPlacementService = {
-  kind: "container",
-  tools: "read",
-  refusal: () => Option.none(),
-  unavailable: Effect.succeedNone,
-  checked: Effect.succeedNone,
-  brainUnavailable: () => Effect.succeedNone,
-  open: () => Effect.succeed(seat),
-  save: () => Effect.void,
-};
 
 type ObservedTurn = { message: string; seat: SupervisorSeat; outcomes: TurnRequests["outcomes"] };
 

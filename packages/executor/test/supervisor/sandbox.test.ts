@@ -429,7 +429,8 @@ describe("a supervisor sandbox on a container runtime", () => {
       yield* fs.makeDirectory(attachmentDirectory(cwd), { recursive: true });
       yield* fs.writeFileString(path, "left over after a crash");
       yield* placement.open(codexTurn("supervisor:c1"));
-      assert.isFalse(yield* fs.exists(path), "the next turn cannot read a previous turn's files");
+      const leftover = yield* fs.exists(path);
+      assert.isFalse(leftover, "the next turn cannot read a previous turn's files");
     }).pipe(Effect.scoped, Effect.provide([podman([]), NodeFileSystem.layer])),
   );
 

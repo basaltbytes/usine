@@ -9,7 +9,7 @@ it("rejects duplicate attachment references without refusing plain JSON messages
     mediaType: "image/png",
     size: 2,
   };
-  const decode = Schema.decodeUnknownOption(MessagePayload);
+  const decode = Schema.decodeOption(MessagePayload);
   assert.isTrue(Option.isSome(decode({ body: { text: "Look", attachments: [file] } })));
   assert.isTrue(Option.isSome(decode({ body: { text: "Look" } })));
   assert.isTrue(Option.isNone(decode({ body: { text: "Look", attachments: [file, file] } })));

@@ -28,6 +28,7 @@ import {
   failTurn,
   isAttachedMessage,
   isAttachmentImage,
+  makeAttachedMessage,
   Message,
   MemberPost,
   MessageBody,
@@ -120,7 +121,7 @@ it("accepts eight distinct files and rejects a ninth even when all are small", (
 
 it("limits a single upload to 2 MiB of decoded data", () => {
   const upload = (bytes: number) =>
-    Schema.decodeUnknownOption(AttachmentUpload)({
+    Schema.decodeOption(AttachmentUpload)({
       name: log.name,
       mediaType: log.mediaType,
       data: Base64.encode(new Uint8Array(bytes)),
@@ -129,13 +130,17 @@ it("limits a single upload to 2 MiB of decoded data", () => {
   assert.isTrue(Option.isNone(upload(2 * 1024 * 1024 + 1)));
 });
 
-it("accepts files totaling exactly 2 MiB and rejects one extra byte across files", () => {
-  const file = { ...screenshot, size: 2 * 1024 * 1024 - log.size };
-  assert.isTrue(isAttachedMessage({ text: "", attachments: [file, log] }));
-  assert.isFalse(
-    isAttachedMessage({ text: "", attachments: [file, { ...log, size: log.size + 1 }] }),
-  );
-});
+it.effect("accepts files totaling exactly 2 MiB and rejects one extra byte across files", () =>
+  Effect.gen(function* () {
+    const file = { ...screenshot, size: 2 * 1024 * 1024 - log.size };
+    const accepted = yield* makeAttachedMessage("Read", [file, log]);
+    assert.deepStrictEqual(accepted, { text: "Read", attachments: [file, log] });
+    const refused = yield* makeAttachedMessage("Read", [file, { ...log, size: log.size + 1 }]).pipe(
+      Effect.flip,
+    );
+    assert.strictEqual(refused._tag, "SchemaError");
+  }),
+);
 
 it("rejects malformed or repeated attachment IDs even when the file names differ", () => {
   assert.isFalse(isAttachedMessage({ text: "", attachments: [{ ...log, id: "bad-id" }] }));
