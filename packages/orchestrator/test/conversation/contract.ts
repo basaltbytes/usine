@@ -150,14 +150,10 @@ export const conversationStoreContract = (adapter: StoreAdapter) =>
           yield* store.create(other, postTo(other, "t2", 2, "Hello"));
           yield* store.upload(first.id, later);
           for (const item of [initial, later]) {
-            assert.deepStrictEqual(
-              yield* store.attachment(first.id, item.reference.id),
-              Option.some(item),
-            );
-            assert.deepStrictEqual(
-              yield* store.attachment(other.id, item.reference.id),
-              Option.none(),
-            );
+            const stored = yield* store.attachment(first.id, item.reference.id);
+            const foreign = yield* store.attachment(other.id, item.reference.id);
+            assert.deepStrictEqual(stored, Option.some(item));
+            assert.deepStrictEqual(foreign, Option.none());
           }
         }),
       ),

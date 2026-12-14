@@ -419,10 +419,12 @@ describe("a supervisor sandbox on a container runtime", () => {
         const seat = yield* placement.open(request);
         const file = attachmentPath(seat.cwd, reference);
         assert.strictEqual(file, `${seat.cwd}/.usine-attachments/${reference.id}.txt`);
-        assert.strictEqual(yield* fs.readFileString(file), "OK");
+        const text = yield* fs.readFileString(file);
+        assert.strictEqual(text, "OK");
         return file;
       }).pipe(Effect.scoped);
-      assert.isFalse(yield* fs.exists(path));
+      const remains = yield* fs.exists(path);
+      assert.isFalse(remains);
     }).pipe(Effect.scoped, Effect.provide([podman([]), NodeFileSystem.layer])),
   );
 

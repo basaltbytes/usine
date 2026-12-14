@@ -60,6 +60,24 @@ export const piReceipts = ({ message, toolCalls }: PiMessageStart): ReadonlyArra
     onSome: (text) => [Receipt.ByText({ text, at: toolCalls, item: Option.none() })],
   });
 
+export const piPrompt = (
+  message: UserTurnText,
+  files: Start["attachments"],
+): Parameters<PiSession["prompt"]> => {
+  const [text, ...images] = promptContent(message, files, (file) => file.type === "image");
+  if (images.length === 0) return [taskTurn(text.text)];
+  return [
+    taskTurn(text.text),
+    {
+      images: images.map(({ mediaType, data }) => ({
+        type: "image",
+        mimeType: mediaType,
+        data: Base64.encode(data),
+      })),
+    },
+  ];
+};
+
 /** Runs successive Pi turns in one SDK session; the conversation decides when the session completes. */
 export const piTurns = Effect.fn("PiTurns.start")(function* (options: {
   readonly session: AgentSession;
@@ -85,20 +103,7 @@ export const piTurns = Effect.fn("PiTurns.start")(function* (options: {
     Ref.set(launched, true).pipe(
       Effect.andThen(
         Effect.tryPromise({
-          try: () => {
-            const [text, ...images] = promptContent(
-              message,
-              options.attachments,
-              (file) => file.type === "image",
-            );
-            return options.sdk.prompt(taskTurn(text.text), {
-              images: images.map(({ mediaType, data }) => ({
-                type: "image",
-                mimeType: mediaType,
-                data: Base64.encode(data),
-              })),
-            });
-          },
+          try: () => options.sdk.prompt(...piPrompt(message, options.attachments)),
           catch: (cause) => options.error("stream", cause),
         }).pipe(
           // Pi's prompt returns when the turn ends.

@@ -81,6 +81,7 @@ import {
   ModelKindItem,
   rateLimitsSnapshot,
   UserMessageKindItem,
+  codexInput,
   codexReceipts,
 } from "./codec.ts";
 import {
@@ -111,7 +112,7 @@ import {
   initializeCodex,
   verifyCodexAccount,
 } from "./account.ts";
-import { promptContent, type UserTurnText } from "../user-turn.ts";
+import type { UserTurnText } from "../user-turn.ts";
 
 export { CodexAppServer, codexAppServerLive, type CodexConnection } from "./app-server.ts";
 
@@ -333,17 +334,8 @@ const makeCodexSessions = Effect.gen(function* () {
     const runsTools = Effect.map(channel.toolsInFlight, Arr.isReadonlyArrayNonEmpty);
     // A turn that ends while the send is in flight has moved the input to `pending`.
     const forgetInput = (input: TurnInput) => dropInputs((candidate) => candidate === input);
-    const inputItems = (input: TurnInput) => {
-      const [text, ...images] = promptContent(
-        input.message,
-        input.kind === "own" ? start.attachments : undefined,
-        (file) => file.type === "image",
-      );
-      return [
-        { ...text, text_elements: [] },
-        ...images.map(({ path }) => ({ type: "localImage" as const, path })),
-      ];
-    };
+    const inputItems = (input: TurnInput) =>
+      codexInput(input.message, input.kind === "own" ? start.attachments : undefined);
     const startTurn = Effect.fn("CodexRuntime.startTurn")(function* (input: TurnInput) {
       yield* Effect.annotateCurrentSpan({ sessionId: session.id });
       const encodedTurnStartParams = yield* Schema.encodeEffect(

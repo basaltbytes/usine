@@ -260,7 +260,7 @@ const conversationGroup = HttpApiGroup.make("conversation")
         success: StoredAttachment,
       },
     )
-      .annotate(StaleOn, staleOn({ kind: "conversation", param: "conversation" }))
+      .annotate(StaleOn, "never")
       .annotate(OpenApi.Summary, "Read a conversation attachment")
       .annotate(
         OpenApi.Description,
