@@ -1,4 +1,5 @@
 import { Array as Arr, type Brand, DateTime, Effect, Option, Schema } from "effect";
+import { nonBlankString } from "../checks.ts";
 import { GatewayCredentialKind } from "../worker.ts";
 import { AgentName } from "./agent.ts";
 import { BrainSpec } from "./brain.ts";
@@ -161,6 +162,15 @@ export class TextOutput extends Schema.TaggedClass<
   session: AgentSession,
   /** The completed assistant text; it need not be the session's final result. */
   text: Schema.NonEmptyString,
+}) {}
+
+/** The reasoning text that the harness exposed for a completed block. */
+export class ReasoningOutput extends Schema.TaggedClass<
+  ReasoningOutput,
+  Brand.Brand<"@usine/core/agent/session/ReasoningOutput">
+>("Agent/ReasoningOutput")("ReasoningOutput", {
+  session: AgentSession,
+  text: nonBlankString("Expected non-blank reasoning text"),
 }) {}
 
 /** The start of a tool call; `callId` matches the corresponding `ToolFinished`. */
@@ -518,6 +528,7 @@ export class ProviderAnswered extends Schema.TaggedClass<
 export const AgentSessionEvent = Schema.Union([
   SessionStarted,
   TextOutput,
+  ReasoningOutput,
   ToolStarted,
   ToolFinished,
   PoolRateLimitsUpdated,

@@ -1,3 +1,5 @@
+import type { ToolCall } from "~/lib/runs/transcript/model";
+import { burstSummary, callActivityLabel } from "~/lib/runs/transcript/grouping/summary";
 import { Option, Schema } from "effect";
 import { renderToStaticMarkup } from "react-dom/server";
 import { assert, describe, it } from "vitest";
@@ -121,6 +123,78 @@ describe("MCP tool presentation", () => {
     });
     assert.equal(view.title, "overview");
     assert.equal(view.name, "mcp__usine__overview");
-    assert.equal(view.subject, "1 parameter");
+    assert.equal(view.subject, "attention");
+  });
+});
+
+describe("supervisor tool presentation", () => {
+  const running = (name: string, input: Schema.Json): ToolCall => ({
+    key: "call",
+    name,
+    start: Option.some({ input }),
+    state: { _tag: "Running" },
+  });
+
+  it("distinguishes a task lookup from delegation and groups calls by target", () => {
+    const task = (item: number) => running("task", { owner: "org", repository: "repo", item });
+    const view = presentTool(task(1313));
+    assert.equal(callActivityLabel(view), "Running task");
+    assert.equal(view.subject, "org/repo#1313");
+    assert.equal(
+      burstSummary({ tools: [task(1313), task(12), task(1313)] }),
+      "Task org/repo#1313 (2 calls) · task org/repo#12",
+    );
+    assert.equal(presentTool(running("Task", { prompt: "Check it." })).title, "Delegate");
+    assert.equal(presentTool(running("task", { task: "Check it." })).title, "Delegate");
+  });
+
+  it("names the plugin operation in a bare supervisor call", () => {
+    const call = running("callOperation", {
+      operation: "sentry.recheck",
+      body: { parameters: {}, repository: null },
+    });
+    assert.equal(presentTool(call).subject, "sentry.recheck");
+    assert.equal(burstSummary({ tools: [call] }), "Call operation sentry.recheck");
+  });
+
+  it("takes operation targets from the endpoint path and reserves instance for unscoped calls", () => {
+    const revision = running("configurationRevision", { number: 12 });
+    const revert = running("revertConfigurationRevision", { number: 12 });
+    assert.equal(presentTool(revision).subject, "12");
+    assert.equal(burstSummary({ tools: [revert] }), "Revert configuration revision 12");
+    assert.equal(presentTool(running("configurationRevision", {})).subject, "0 parameters");
+    assert.equal(presentTool(running("configurationHead", {})).subject, "instance");
+    assert.equal(
+      presentTool(running("runOutput", { runId: "run-1", name: "report" })).subject,
+      "run-1 / report",
+    );
+  });
+
+  it("shows the repository or parameter count for operations targeted by the request body", () => {
+    const rerun = running("rerunWorkflow", {
+      body: { repository: "usine", workflowRunId: 7431, failedOnly: true },
+    });
+    assert.equal(burstSummary({ tools: [rerun] }), "Rerun workflow usine");
+    const reset = running("resetCycleBudget", { body: { askId: "ask-1" } });
+    assert.equal(presentTool(reset).subject, "1 parameter");
+  });
+
+  it("names the lane of a Codex operation and leaves other servers' arguments alone", () => {
+    const lane = (namespace: string) =>
+      running("dynamic_tool", {
+        type: "dynamicToolCall",
+        namespace,
+        tool: "boardLaneItems",
+        arguments: { project: "editor", lane: "review", offset: 50 },
+      });
+    const view = presentTool(lane("usine"));
+    assert.equal(callActivityLabel(view), "Running boardLaneItems");
+    assert.equal(view.subject, "editor / review");
+    assert.equal(burstSummary({ tools: [lane("usine")] }), "Board lane items editor / review");
+    assert.equal(presentTool(lane("plugin")).subject, "3 parameters");
+    assert.equal(
+      presentTool(running("mcp__plugin__overview", { view: "attention" })).subject,
+      "1 parameter",
+    );
   });
 });

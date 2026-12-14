@@ -10,6 +10,7 @@ import {
   ErrorNotification,
   isCodexErrorCode,
   ModelItemType,
+  ReasoningItem,
   type RateLimitsUpdated,
   type RateLimitWindow,
   ToolItem,
@@ -137,6 +138,7 @@ export const AgentMessageKindItem = Schema.Struct({ type: AgentMessageItem.field
 export const UserMessageKindItem = Schema.Struct({ type: UserMessageItem.fields.type });
 /** Matches a thread item that only the model produces, whether or not it decodes. */
 export const ModelKindItem = Schema.Struct({ type: ModelItemType });
+export const ReasoningKindItem = Schema.Struct({ type: ReasoningItem.fields.type });
 const MessageKindItem = Schema.Union([AgentMessageKindItem, UserMessageKindItem]);
 const ItemKind = Schema.Struct({ type: Schema.String });
 

@@ -1,5 +1,6 @@
 import { Match, Option, Schema } from "effect";
 import type { ToolCall } from "~/lib/runs/transcript/model";
+import { operationSubject } from "./operation";
 import { presentFile } from "~/lib/runs/transcript/tool/files";
 import {
   JsonObject,
@@ -21,6 +22,7 @@ export type ToolActivity =
       readonly paths: ReadonlyArray<string>;
     }
   | { readonly _tag: "Command"; readonly command: string | undefined }
+  | { readonly _tag: "Operation"; readonly title: string; readonly subject: string }
   | { readonly _tag: "Search" | "Delegation" | "Tool" };
 
 /** The display form of a tool call; the original payload is on `ToolCall`. */
@@ -35,7 +37,13 @@ export interface ToolPresentation {
   readonly output: ReadonlyArray<ToolSection>;
 }
 
-const toolCategory = (name: string): ToolPresentation["category"] => {
+const isWrapped = (value: typeof JsonObject.Type) =>
+  value.type === "mcpToolCall" || value.type === "dynamicToolCall";
+
+const toolCategory = (
+  name: string,
+  input: Schema.Json | undefined,
+): ToolPresentation["category"] => {
   switch (name.toLowerCase()) {
     case "bash":
     case "powershell":
@@ -55,9 +63,13 @@ const toolCategory = (name: string): ToolPresentation["category"] => {
     case "ls":
     case "web_search":
       return "search";
+    case "task": {
+      // A supervisor task lookup shares its name with the harness's Task delegation tool.
+      const args = object(input);
+      return args.item !== undefined || isWrapped(args) ? "tool" : "agent";
+    }
     case "subagent":
     case "agent":
-    case "task":
       return "agent";
     default:
       return "tool";
@@ -155,42 +167,41 @@ const agent = ({ input, output }: Payload): Body => {
   };
 };
 
-const MCP_NAME = /^mcp__.+?__(.+)$/u;
-
-/** Returns the operation of an MCP tool name `mcp__<server>__<operation>`, without the server prefix. */
-const mcpOperation = (name: string): string | undefined => MCP_NAME.exec(name)?.[1];
+const MCP_NAME = /^mcp__(.+?)__(.+)$/u;
 
 const tool = ({ input, output, name }: Payload): Body => {
   const request = object(input);
   const result = object(output);
-  const wrapped =
-    request.type === "mcpToolCall" ||
-    request.type === "dynamicToolCall" ||
-    result.type === "mcpToolCall" ||
-    result.type === "dynamicToolCall";
+  const wrapped = isWrapped(request) || isWrapped(result);
   const args = wrapped ? (request.arguments ?? result.arguments) : input;
-  const operation = wrapped ? (string(request.tool) ?? string(result.tool)) : mcpOperation(name);
-  const server =
-    string(request.server) ??
-    string(result.server) ??
-    string(request.namespace) ??
-    string(result.namespace);
+  const mcp = MCP_NAME.exec(name);
+  const operation = wrapped ? (string(request.tool) ?? string(result.tool)) : mcp?.[2];
+  const server = wrapped
+    ? (string(request.server) ??
+      string(result.server) ??
+      string(request.namespace) ??
+      string(result.namespace))
+    : mcp?.[1];
+  const title = operation !== undefined && operation !== "" ? operation : name;
+  const subject = operationSubject(server, title, args);
   return {
-    activity: { _tag: "Tool" },
-    title: operation !== undefined && operation !== "" ? operation : name,
+    activity: subject === undefined ? { _tag: "Tool" } : { _tag: "Operation", title, subject },
+    title,
     name:
       !wrapped || operation === undefined
         ? name
         : server === undefined
           ? operation
           : `${server} · ${operation}`,
-    subject: Schema.is(JsonObject)(args)
-      ? Object.keys(args).length === 1
-        ? "1 parameter"
-        : `${Object.keys(args).length} parameters`
-      : Schema.is(Schema.String)(args)
-        ? args
-        : "Tool details",
+    subject:
+      subject ??
+      (Schema.is(JsonObject)(args)
+        ? Object.keys(args).length === 1
+          ? "1 parameter"
+          : `${Object.keys(args).length} parameters`
+        : Schema.is(Schema.String)(args)
+          ? args
+          : "Tool details"),
     input: content(args, "Parameters"),
     output: wrapped
       ? [
@@ -212,7 +223,7 @@ export const presentTool = (entry: ToolCall): ToolPresentation => {
       Error: ({ output }) => output,
     }),
   };
-  const kind = toolCategory(entry.name);
+  const kind = toolCategory(entry.name, payload.input ?? payload.output);
   const presenters = {
     command,
     read: ({ input, output }: Payload) => presentFile(input, output, "read"),

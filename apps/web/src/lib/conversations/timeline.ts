@@ -11,7 +11,7 @@ import {
   type TurnMember,
 } from "@usine/core/conversation";
 import type { ConversationView, PermissionRequestView, TurnView } from "@usine/api/conversation";
-import { type DateTime, Option, Schema } from "effect";
+import { Array as Arr, type DateTime, Option, Schema } from "effect";
 import type { ToolCall } from "~/lib/runs/transcript/model";
 
 export type Conversation = typeof ConversationView.Type;
@@ -27,15 +27,20 @@ interface RequestStep {
   readonly request: PermissionRequest;
 }
 
-/** One step of a turn's activity, in the order the session reported it. */
-type Activity = TextStep | RequestStep | { readonly _tag: "Tool"; readonly call: ToolCall };
+type GroupRow =
+  | { readonly _tag: "Reasoning"; readonly key: string; readonly text: string }
+  | { readonly _tag: "Tool"; readonly call: ToolCall };
 
-/** The tool calls of a turn between two texts, shown as one line. */
+/** One step of a turn's activity, in the order the session reported it. */
+type Activity = TextStep | RequestStep | GroupRow;
+
+/** Reasoning and tool calls between messages or permission requests. */
 export interface ToolGroupStep {
   readonly _tag: "Tools";
-  /** The key of its first call, so it stays the same as calls are added. */
+  /** The first row identifies the group as more events arrive. */
   readonly key: string;
-  readonly calls: readonly [ToolCall, ...ToolCall[]];
+  readonly rows: ReadonlyArray<GroupRow>;
+  readonly calls: ReadonlyArray<ToolCall>;
 }
 
 /** A text of a turn, a permission request, or the tool calls between two of them. */
@@ -50,6 +55,7 @@ export interface TurnEntry {
   readonly message: MemberMessage | undefined;
   readonly outcomes: OutcomesMessage | undefined;
   readonly activity: ReadonlyArray<TurnStep>;
+  readonly latestReasoning: string | undefined;
   readonly reply: SupervisorMessage | undefined;
   /** Whether an earlier turn of the conversation is queued or running. */
   readonly behind: boolean;
@@ -71,7 +77,7 @@ const requestStep = (request: PermissionRequest): RequestStep => ({
 });
 
 /**
- * Returns the session events of `turn` as text, tool calls, and permission requests, each tool
+ * Returns the session events of `turn` as text, reasoning, tool calls, and permission requests, each tool
  * call paired by `callId`. A request takes the place of the tool call that made it; a request
  * whose call isn't among the events comes last.
  */
@@ -91,6 +97,12 @@ const turnActivity = (
   for (const { sequence, event } of events) {
     if (event._tag === "TextOutput")
       activity.push({ _tag: "Text", key: `${turn.id}:${sequence}`, text: event.text });
+    else if (event._tag === "ReasoningOutput")
+      activity.push({
+        _tag: "Reasoning",
+        key: `reasoning:${turn.id}:${sequence}`,
+        text: event.text,
+      });
     else if (event._tag === "ToolStarted" || event._tag === "ToolFinished") {
       const request = byCall.get(event.callId);
       if (request !== undefined) {
@@ -133,19 +145,30 @@ const turnActivity = (
   return activity;
 };
 
-/** Returns `activity` with each run of consecutive tool calls as one group. */
-const groupCalls = (activity: ReadonlyArray<Activity>): ReadonlyArray<TurnStep> => {
+/** Folds consecutive reasoning and tool calls without moving a permission request. */
+const groupActivity = (activity: ReadonlyArray<Activity>): ReadonlyArray<TurnStep> => {
   const steps: Array<TurnStep> = [];
+  let rows: Array<GroupRow> = [];
+  const flush = () => {
+    const first = rows[0];
+    if (first === undefined) return;
+    const key = first._tag === "Tool" ? first.call.key : first.key;
+    steps.push({
+      _tag: "Tools",
+      key: `tools:${key}`,
+      rows,
+      calls: rows.flatMap((row) => (row._tag === "Tool" ? [row.call] : [])),
+    });
+    rows = [];
+  };
   for (const step of activity) {
-    if (step._tag !== "Tool") {
+    if (step._tag === "Tool" || step._tag === "Reasoning") rows.push(step);
+    else {
+      flush();
       steps.push(step);
-      continue;
     }
-    const last = steps.at(-1);
-    if (last?._tag === "Tools")
-      steps[steps.length - 1] = { ...last, calls: [...last.calls, step.call] };
-    else steps.push({ _tag: "Tools", key: `tools:${step.call.key}`, calls: [step.call] });
   }
+  flush();
   return steps;
 };
 
@@ -164,12 +187,13 @@ export const conversationTimeline = (
       .filter(isSupervisor)
       .find((entry) => entry.turn === turn.id);
     const answer = reply === undefined ? undefined : bodyText(reply.body).trim();
-    const activity = groupCalls(
-      turnActivity(
-        turn,
-        events.filter((entry) => entry.turn === turn.id),
-        conversation.requests.filter((request) => request.turn === turn.id),
-      ).filter((step) => step._tag !== "Text" || step.text.trim() !== answer),
+    const activity = turnActivity(
+      turn,
+      events.filter((entry) => entry.turn === turn.id),
+      conversation.requests.filter((request) => request.turn === turn.id),
+    ).filter((step) => step._tag !== "Text" || step.text.trim() !== answer);
+    const reasoning = Option.getOrUndefined(
+      Arr.findLast(activity, (step) => step._tag === "Reasoning"),
     );
     return {
       turn,
@@ -179,7 +203,8 @@ export const conversationTimeline = (
       outcomes: conversation.messages
         .filter(isOutcomes)
         .find(({ sequence }) => sequence === turn.message),
-      activity,
+      activity: groupActivity(activity),
+      latestReasoning: reasoning?.text.trim().split(/\r?\n/u).at(-1)?.trim(),
       reply,
       behind: turns.slice(0, index).some(open),
     };
