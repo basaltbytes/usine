@@ -1,12 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ProjectScope } from "@usine/core/access";
-import {
-  AnchorKind,
-  AnchorReference,
-  ConversationTitle,
-  defaultFormat,
-  MessageBody,
-} from "@usine/core/conversation";
+import { AnchorKind, AnchorReference, ConversationTitle } from "@usine/core/conversation";
 import type { ProjectId } from "@usine/core/project";
 import type { RunView } from "@usine/api/run";
 import { useState } from "react";
@@ -14,7 +8,7 @@ import { PromptInput } from "~/components/conversations/prompt-input";
 import { ErrorAlert } from "~/components/error-alert";
 import { useReadOnlyReason } from "~/hooks/use-conversation-access";
 import { useOpenConversation } from "~/hooks/use-open-conversation";
-import { type Draft, uploadsFor } from "~/lib/conversations/attachments";
+import { type Draft, firstMessage } from "~/lib/conversations/attachments";
 import { conversationApi, rejectionMessage } from "~/lib/api";
 import { conversationsQuery } from "~/lib/conversations/queries";
 import { steerPlaceholder, steerPreamble, steerTitle } from "~/lib/runs/strings";
@@ -38,21 +32,17 @@ export const Steer = ({ run, project, item }: SteerProps) => {
   const [draft, setDraft] = useState("");
   const start = useMutation({
     mutationFn: async ({ text, files }: Draft) => {
-      const uploads = await uploadsFor(files);
+      const initial = await firstMessage({
+        text: `${steerPreamble(run.loop, run.repository, run.id)}\n\n${text}`,
+        files,
+      });
       return conversationApi((client) =>
         client.startConversation({
           payload: {
             scope,
-            uploads,
+            ...initial,
             anchor: { kind: AnchorKind.make("run"), reference: AnchorReference.make(run.id) },
             title: ConversationTitle.make(steerTitle(run.loop, item)),
-            message: {
-              body: MessageBody.make(
-                `${steerPreamble(run.loop, run.repository, run.id)}\n\n${text}`,
-              ),
-              format: defaultFormat,
-              reply: { format: defaultFormat },
-            },
           },
         }),
       );

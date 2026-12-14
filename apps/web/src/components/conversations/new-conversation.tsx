@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { AccessScope } from "@usine/core/access";
-import { type ConversationId, defaultFormat, MessageBody } from "@usine/core/conversation";
+import type { ConversationId } from "@usine/core/conversation";
 import type { ProjectId } from "@usine/core/project";
 import { isApiError } from "@usine/api/errors";
 import { type RefObject, useId, useState } from "react";
@@ -13,7 +13,7 @@ import { PanelFooter } from "~/components/conversations/footer";
 import { PaneHeader } from "~/components/conversations/pane-header";
 import { PromptInput } from "~/components/conversations/prompt-input";
 import { INSTANCE_CHOICE, useMember, useScopeChoices } from "~/hooks/use-conversation-access";
-import { type Draft, draftText, uploadsFor } from "~/lib/conversations/attachments";
+import { type Draft, draftText, firstMessage } from "~/lib/conversations/attachments";
 import { conversationApi, rejectionMessage } from "~/lib/api";
 import { conversationStatusQuery, conversationsQuery } from "~/lib/conversations/queries";
 import {
@@ -51,17 +51,12 @@ export const NewConversation = ({ project, opened, back, composerRef }: NewConve
   const scope = choices.find((choice) => choice.value === value)?.scope;
   const start = useMutation({
     mutationFn: async ({ text, files, scope }: Draft & { readonly scope: AccessScope }) => {
-      const uploads = await uploadsFor(files);
+      const initial = await firstMessage({ text, files });
       return conversationApi((client) =>
         client.startConversation({
           payload: {
             scope,
-            uploads,
-            message: {
-              body: MessageBody.make(draftText({ text, files })),
-              format: defaultFormat,
-              reply: { format: defaultFormat },
-            },
+            ...initial,
           },
         }),
       );
