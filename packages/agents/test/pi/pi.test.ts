@@ -49,7 +49,9 @@ import {
   type OnDelivery,
 } from "../../src/runtime.ts";
 import { LocalProcess, RemoteShell } from "../../src/child-host/child-host.ts";
-import { piChildLayer } from "../../src/harness/pi/pi.ts";
+import { NodeServices } from "@effect/platform-node";
+import { attachmentStarts, sendAttachments } from "../contract/attachments.ts";
+import { piChildLayer, piRuntime } from "../../src/harness/pi/pi.ts";
 import {
   environmentBashTool,
   piSessionTools,
@@ -179,6 +181,50 @@ describe("Pi child backend", () => {
     cwd: WorkingDirectory.make("/workspace/usine"),
     prompt: "Implement the focused task.",
   });
+
+  it.effect("sends images and file paths to Pi on open and resume", () =>
+    Effect.gen(function* () {
+      const prompts = yield* Queue.make<Parameters<PiSession["prompt"]>>();
+      const sdk = Layer.succeed(PiSdk)({
+        complete: noCompletion,
+        start: () =>
+          Promise.resolve({
+            _tag: "Started",
+            harnessSession: Option.none(),
+            model: childRequest.session.brain.model,
+            pool: apiKeys.id,
+            tools: childTools,
+            session: {
+              abort: () => Promise.resolve(),
+              dispose: () => {},
+              messages: [],
+              subscribe: () => () => {},
+              steer: () => Promise.resolve(),
+              prompt: (...args) => {
+                Queue.offerUnsafe(prompts, args);
+                return Promise.resolve();
+              },
+            },
+          }),
+      });
+      for (const start of attachmentStarts(childRequest, "pi-session-1")) {
+        yield* Effect.gen(function* () {
+          yield* sendAttachments(yield* piRuntime, childRequest, start);
+          const prompt = yield* Queue.take(prompts);
+          assert.deepStrictEqual(
+            prompt,
+            [
+              taskTurn(
+                "Compare these.\nAttached file spec.pdf: /work/2.pdf\nAttached file log.txt: /work/3.txt",
+              ),
+              { images: [{ type: "image", mimeType: "image/png", data: "AP8=" }] },
+            ],
+            start._tag,
+          );
+        }).pipe(Effect.scoped, Effect.provide([sdk, NodeServices.layer]));
+      }
+    }),
+  );
 
   it.live("suppresses a Pi prompt failure when its attempt is stopping", () => {
     let stopping = false;

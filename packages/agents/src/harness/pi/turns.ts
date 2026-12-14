@@ -60,7 +60,7 @@ export const piReceipts = ({ message, toolCalls }: PiMessageStart): ReadonlyArra
     onSome: (text) => [Receipt.ByText({ text, at: toolCalls, item: Option.none() })],
   });
 
-export const piPrompt = (
+const piPrompt = (
   message: UserTurnText,
   files: Start["attachments"],
 ): Parameters<PiSession["prompt"]> => {

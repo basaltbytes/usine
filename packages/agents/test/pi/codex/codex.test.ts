@@ -67,7 +67,9 @@ import {
   type CodexNotification,
 } from "../../../src/harness/codex/app-server.ts";
 import { ChildProcessLost } from "../../../src/child-host/process.ts";
-import { codexChildLayer } from "../../../src/harness/codex/codex.ts";
+import { NodeServices } from "@effect/platform-node";
+import { attachmentStarts, sendAttachments } from "../../contract/attachments.ts";
+import { codexChildLayer, codexRuntime } from "../../../src/harness/codex/codex.ts";
 import { collectLogs } from "../../logs.ts";
 import { taskTurn } from "../../../src/harness/user-turn.ts";
 
@@ -167,6 +169,33 @@ const lostAppServer = (turns: ReadonlyArray<Schema.Json>) =>
   });
 
 describe("Codex child backend", () => {
+  it.effect("sends local image items and file paths to Codex on open and resume", () =>
+    Effect.gen(function* () {
+      const child = request();
+      for (const start of attachmentStarts(child, "thread-1")) {
+        const { server, submitted } = yield* lostAppServer([]);
+        yield* Effect.gen(function* () {
+          yield* sendAttachments(yield* codexRuntime, child, start);
+          const { input } = yield* Schema.decodeUnknownEffect(
+            Schema.Struct({ input: Schema.Array(Schema.Json) }),
+          )(submitted.find(({ method }) => method === "turn/start")?.params);
+          assert.deepStrictEqual(
+            input,
+            [
+              {
+                type: "text",
+                text: "Compare these.\nAttached file spec.pdf: /work/2.pdf\nAttached file log.txt: /work/3.txt",
+                text_elements: [],
+              },
+              { type: "localImage", path: "/work/1.png" },
+            ],
+            start._tag,
+          );
+        }).pipe(Effect.scoped, Effect.provide([server, NodeServices.layer]));
+      }
+    }),
+  );
+
   for (const savedAnswer of [false, true])
     it.effect(
       `reattaches an active saved turn without starting a second turn (saved answer: ${savedAnswer})`,

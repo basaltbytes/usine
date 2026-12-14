@@ -7,7 +7,9 @@ import { jsonKey } from "@usine/core/json-key";
 // SDK hooks, transactions, and async iterators require Promise callbacks.
 // @effect-diagnostics asyncFunction:off
 import { assert, describe, it } from "@effect/vitest";
-import { claudeChild, claudeChildWith, workerCommands } from "./claude/fixture.ts";
+import { NodeCrypto, NodeServices } from "@effect/platform-node";
+import { attachmentStarts, sendAttachments } from "../contract/attachments.ts";
+import { claudeChild, claudeChildWith, loginLock, workerCommands } from "./claude/fixture.ts";
 import { BrainSpec, Effort, Harness, ModelId } from "@usine/core/agent/brain";
 import {
   type AgentSessionEvent,
@@ -71,6 +73,7 @@ import {
   WorkingDirectory,
 } from "../../src/runtime.ts";
 import {
+  claudeRuntime,
   ClaudeSdk,
   type ClaudeQuery,
   type ClaudeQueryOptions,
@@ -996,6 +999,39 @@ describe("Claude child backend", () => {
     });
     return { inputs, output, sdk };
   });
+
+  it.effect(
+    "sends images and PDFs as Claude blocks and other paths as text on open and resume",
+    () =>
+      Effect.gen(function* () {
+        const child = request();
+        for (const start of attachmentStarts(child, "claude-session-1")) {
+          const { inputs, sdk } = yield* typedTurnSdk;
+          yield* Effect.gen(function* () {
+            yield* sendAttachments(yield* claudeRuntime, child, start);
+            const input = yield* Queue.take(inputs);
+            assert.deepStrictEqual(
+              input.message.content,
+              [
+                { type: "text", text: "Compare these.\nAttached file log.txt: /work/3.txt" },
+                {
+                  type: "image",
+                  source: { type: "base64", media_type: "image/png", data: "AP8=" },
+                },
+                {
+                  type: "document",
+                  source: { type: "base64", media_type: "application/pdf", data: "AQ==" },
+                },
+              ],
+              start._tag,
+            );
+          }).pipe(
+            Effect.scoped,
+            Effect.provide([sdk, loginLock, NodeServices.layer, NodeCrypto.layer]),
+          );
+        }
+      }),
+  );
 
   // Claude folds a message queued during a typed turn in between tool rounds, and names it only on
   // the turn's result: in `user_message_uuids`, or through `queued_turn_count` on older versions.
