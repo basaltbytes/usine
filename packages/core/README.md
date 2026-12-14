@@ -198,3 +198,7 @@ Run `pnpm --filter @usine/core check` after building dependencies to check TypeS
 `@usine/core/cursor` exports `CursorKey`, the key of a durable cursor; `@usine/engine/cursor` re-exports it beside `CursorStore`.
 
 SSH machine providers include Hetzner Cloud, Boat, and boxd. The worker schemas define boxd snapshot names, region ids, captured sizes, and egress allowlist entries.
+
+## Supervisor event rules
+
+A configuration entity of kind `rule` identifies a supervisor rule by name. A `MemberPost` from a rule sets `automatic` on its message so the rule's saver sees it as unread too.
