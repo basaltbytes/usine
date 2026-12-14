@@ -176,6 +176,25 @@ it("shows the full issue before approval and links the published issue in the ou
     .toHaveAttribute("href", url);
 });
 
+it("shows that approving an issue without a destination applies no labels", async () => {
+  const summary = "Create a GitHub issue";
+  requesting([
+    retryRequest({
+      operation: "createIssue",
+      summary,
+      arguments: {
+        project: "usine",
+        body: { repository: "acme/api", title: "Backups", body: "Keep reads available." },
+      },
+      target: "acme/api",
+      grantable: false,
+    }),
+  ]);
+  await mount(`/conversations?conversation=${conversationId}`, adminGrants);
+  await expect.element(request(summary).getByText("toLane")).toBeVisible();
+  await expect.element(request(summary).getByText("No lane (no labels)")).toBeVisible();
+});
+
 it("answers a request once at its call and shows who allowed it and what it did", async () => {
   requesting([retryRequest(), loopChangeRequest({ answerable: false })]);
   await mount(`/conversations?conversation=${conversationId}`, adminGrants);
