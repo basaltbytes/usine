@@ -33,6 +33,22 @@ describe("agent sessions", () => {
     }),
   );
 
+  it.effect("round-trips context usage and keeps older usage reports unmetered for context", () =>
+    Effect.gen(function* () {
+      const session = { _tag: "ParentSession", id: "parent-1", agent: "developer", brain };
+      const stored = { _tag: "SessionTokensUpdated", session, totalTokens: 120 };
+      const codec = Schema.toCodecJson(AgentSessionEvent);
+      for (const report of [stored, { ...stored, context: { used: 800, window: 1000 } }]) {
+        const event = yield* Schema.decodeEffect(codec)(report);
+        const encoded = yield* Schema.encodeEffect(codec)(event);
+        expect(encoded).toEqual(report);
+      }
+      yield* Effect.flip(
+        Schema.decodeEffect(codec)({ ...stored, context: { used: 0, window: 0 } }),
+      );
+    }),
+  );
+
   it.effect("preserves reasoning on replay and explains why blank blocks are invalid", () =>
     Effect.gen(function* () {
       const session = {

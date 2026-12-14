@@ -346,6 +346,16 @@ export class TokenBreakdown extends Schema.Class<
   output: TokenTally,
 }) {}
 
+/** The latest model request's input and the model's full context window, in tokens. */
+export class ContextUsage extends Schema.Class<
+  ContextUsage,
+  Brand.Brand<"@usine/core/agent/session/ContextUsage">
+>("Agent/ContextUsage")({
+  /** Input tokens, including cache reads and writes. */
+  used: TokenTally,
+  window: Schema.Int.check(Schema.isGreaterThan(0)),
+}) {}
+
 /**
  * The session's cumulative token count and price, including later operator turns. `costUsd` is
  * `None` for harnesses that don't price usage, such as Codex, and for older transcripts.
@@ -374,6 +384,10 @@ export class SessionTokensUpdated extends Schema.TaggedClass<
    */
   longContext: Schema.OptionFromOptionalKey(TokenBreakdown).pipe(
     Schema.withConstructorDefault(Effect.succeed(Option.none<TokenBreakdown>())),
+  ),
+  /** The latest request's context usage, or `None` if the harness omits either count. */
+  context: Schema.OptionFromOptionalKey(ContextUsage).pipe(
+    Schema.withConstructorDefault(Effect.succeedNone),
   ),
   /** The current Claude process's cumulative usage, used when reattaching that process. */
   processUsage: Schema.OptionFromOptionalKey(
