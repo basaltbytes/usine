@@ -45,7 +45,6 @@ export const scopeLabel = "Scope";
 export const messageLabel = "Message";
 export const messagePlaceholder = "Ask about runs, tasks, or the source";
 export const followUpPlaceholder = "Ask a follow-up, queued after the running turn";
-export const composerHint = "Enter to send, Shift+Enter for a new line";
 export const sendLabel = "Send";
 export const sendingLabel = "Sending…";
 export const stopLabel = "Stop";

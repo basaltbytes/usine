@@ -289,7 +289,7 @@ Committed revisions apply live. There is no reload control. **Pause** and **Resu
 
 ## Intervening in a run
 
-A live attempt has a composer at the bottom of the reader for the parent, or for a child selected in the outline. **Pause session** waits for the next tool boundary; sending a message resumes. **Cancel run** asks for confirmation, then stops the whole attempt.
+A live attempt has a composer at the bottom of the reader for the parent, or for a child selected in the outline. In this composer and in Conversations, Enter sends the message and Shift+Enter inserts a new line. **Pause session** waits for the next tool boundary; sending a message resumes. **Cancel run** asks for confirmation, then stops the whole attempt.
 
 Each operator message receives a UUID when sent, so identical messages have separate delivery receipts.
 

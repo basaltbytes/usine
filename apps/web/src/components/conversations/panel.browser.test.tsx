@@ -432,7 +432,10 @@ it("sends a message typed during a running turn, which queues after it, and keep
   await expect.element(stopButton()).toBeVisible();
   await expect
     .element(composer())
-    .toHaveAttribute("placeholder", "Ask a follow-up, queued after the running turn");
+    .toHaveAttribute(
+      "placeholder",
+      "Ask a follow-up, queued after the running turn. Enter to send, Shift+Enter for a new line",
+    );
   await composer().fill("Which loop opened it?");
   await expect.element(sendButton()).toBeEnabled();
   expect(stopButton().elements()).toHaveLength(0);
@@ -671,7 +674,9 @@ it("shows a posted message at once and rolls it back with the refusal", async ()
   await mount(`/tokens?conversation=${conversationId}`);
   await expect.element(sendButton()).toBeDisabled();
   expect(stopButton().elements()).toHaveLength(0);
-  await composer().fill("Follow-up question");
+  await composer().fill("Follow-up");
+  await userEvent.keyboard("{Shift>}{Enter}{/Shift}question");
+  await expect.element(composer()).toHaveValue("Follow-up\nquestion");
   await userEvent.keyboard("{Enter}");
   await expect.element(messages().getByText("Follow-up question")).toBeVisible();
   await expect.element(messages().getByText("Not sent", { exact: true })).toBeVisible();
@@ -685,6 +690,6 @@ it("shows a posted message at once and rolls it back with the refusal", async ()
       ),
     )
     .toBeVisible();
-  await expect.element(composer()).toHaveValue("Follow-up question");
+  await expect.element(composer()).toHaveValue("Follow-up\nquestion");
   expect(messages().getByText("Not sent", { exact: true }).elements()).toHaveLength(0);
 });

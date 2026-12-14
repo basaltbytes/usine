@@ -148,12 +148,23 @@ it("addresses parent and child messages independently and exposes an explicit re
       </section>
     </>,
   );
-  await page.getByLabelText("Message this child").fill("Check the second approach with me");
-  await page
-    .getByRole("region", { name: "Child", exact: true })
-    .getByRole("button", { name: "Send", exact: true })
-    .click();
-  await expect.element(page.getByLabelText("Message this child")).toHaveValue("");
+  const child = page.getByLabelText("Message this child");
+  await expect
+    .element(child)
+    .toHaveAttribute(
+      "placeholder",
+      "Add guidance or ask a question. Enter to send, Shift+Enter for a new line",
+    );
+  await child.fill("Check the second approach");
+  child
+    .element()
+    .dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", isComposing: true, bubbles: true }),
+    );
+  await userEvent.keyboard("{Shift>}{Enter}{/Shift}with me");
+  await expect.element(child).toHaveValue("Check the second approach\nwith me");
+  await userEvent.keyboard("{Enter}");
+  await expect.element(child).toHaveValue("");
   await page.getByLabelText("Message the parent").fill("Continue after the review");
   await page.getByRole("button", { name: "Send and resume" }).click();
   await expect.element(page.getByLabelText("Message the parent")).toHaveValue("");
@@ -175,7 +186,7 @@ it("addresses parent and child messages independently and exposes an explicit re
       action: {
         _tag: "OperatorMessage",
         id: messageId,
-        message: "Check the second approach with me",
+        message: "Check the second approach\nwith me",
       },
     },
     {
