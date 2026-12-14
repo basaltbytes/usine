@@ -60,6 +60,7 @@ export const instanceCan = (access: Access): InstanceCan => {
     setScopes: tokens("setScopes"),
     revokeToken: tokens("revokeToken"),
     upgradeStatus: instanceEntry(who, "upgradeStatus"),
+    checkUpgrade: instanceEntry(who, "checkUpgrade"),
     requestUpgrade: instanceEntry(who, "requestUpgrade"),
     cancelUpgrade: instanceEntry(who, "cancelUpgrade"),
     checkGitHubAccess: instanceEntry(who, "checkGitHubAccess"),

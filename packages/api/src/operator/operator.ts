@@ -1,4 +1,4 @@
-import { acknowledged, ciActions } from "./actions.ts";
+import { acknowledged, checkUpgrade, ciActions } from "./actions.ts";
 import { StaleOn, staleOn, staleOnAndDaily } from "../changes.ts";
 import { ConfigurationRevisionNumber, ConfigurationEntityId } from "@usine/core/configuration";
 import { RunAgainResult } from "@usine/core/run/again";
@@ -369,6 +369,7 @@ export const OperatorApi = operatorApi.add(
           OpenApi.Description,
           "Returns the running release, available release, and upgrade progress.",
         ),
+      checkUpgrade,
       HttpApiEndpoint.delete("cancelUpgrade", "/api/upgrade", {
         error: upgradeErrors,
         success: acknowledged,

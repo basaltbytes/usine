@@ -6,7 +6,9 @@ Give coding agents [llms.txt](https://docs.usine.dev/llms.txt) for a page index 
 
 The [loop reference](src/content/docs/reference/configuration/loops.md) describes cycle refunds. The [background work settings](src/content/docs/reference/configuration/settings.md#background-work) explain how to return an answer while work is running.
 
-The [supervisor guide](src/content/docs/guides/ask-the-supervisor.md#answer-a-permission-request) explains how to review waiting requests from **Needs attention** and check their outcomes.
+The [upgrade guide](src/content/docs/guides/upgrade-an-instance.md) explains how to refresh the release that a managed server offers.
+
+The supervisor guide explains how to [post from a script with a device token](src/content/docs/guides/ask-the-supervisor.md#post-from-a-script), [review permission requests](src/content/docs/guides/ask-the-supervisor.md#answer-a-permission-request) from **Needs attention**, and check their outcomes.
 
 The [standing instructions reference](src/content/docs/reference/configuration/settings.md#standing-instructions) describes how to edit and revert the supervisor persona.
 

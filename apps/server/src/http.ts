@@ -349,6 +349,7 @@ const handlers = HttpApiBuilder.group(
         }),
       )
       .handle("upgradeStatus", () => fromUpgrades((upgrades) => upgrades.status))
+      .handle("checkUpgrade", () => fromUpgrades((upgrades) => upgrades.checkNow))
       .handle("cancelUpgrade", () => fromUpgrades((upgrades) => upgrades.cancel).pipe(acknowledge))
       .handle("serverVersion", () =>
         fromUpgrades((upgrades) => upgrades.status.pipe(Effect.map((status) => status.running))),

@@ -482,6 +482,8 @@ See [Development](../../README.md#development) for temporary storage selection a
 
 Run views expose `upgradeWait` while attempt admission defers them, and the desk reports `WaitingForUpgrade` with the requested version. Worker rows show the same upgrade wait while free slots remain available after cancellation. Overview refreshes these fields independently of persisted run changes. After ten minutes with deferred runs, `UpgradeDrainNeed` appears in Needs attention and supports dismissal and undo.
 
+`checkUpgrade` targets the instance and requires `admin`. A supervisor turn needs permission for each check. The server refreshes the available release without asking the engine to drain attempts.
+
 `GET /api/upgrade` reports the requested target and explains the waiting phase. `DELETE /api/upgrade` cancels a pending request before installation begins.
 
 ## HTTP API reference

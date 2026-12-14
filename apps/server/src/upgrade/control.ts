@@ -44,6 +44,7 @@ export class ServerUpgrades extends Context.Service<
   ServerUpgrades,
   {
     readonly cancel: Effect.Effect<void, UpgradeError>;
+    readonly checkNow: Effect.Effect<UpgradeView, UpgradeError>;
     readonly polling: Effect.Effect<never>;
     readonly status: Effect.Effect<UpgradeView, UpgradeError>;
     readonly request: (request: UpgradeRequest) => Effect.Effect<void, UpgradeError>;
@@ -52,6 +53,8 @@ export class ServerUpgrades extends Context.Service<
   static readonly layer = (options: UpgradeOptions) =>
     Layer.effect(ServerUpgrades, makeUpgrades(options));
 }
+
+type CheckTrigger = "manual" | "scheduled";
 
 type Progress =
   | { readonly phase: "idle" }
@@ -281,37 +284,50 @@ export const makeUpgrades = Effect.fn("Server.makeUpgrades")(function* (options:
     (effect) => lock.withPermit(Effect.uninterruptible(effect)),
   );
 
-  const check = Effect.fn("Server.checkUpgrade")(function* () {
-    const settings = yield* options.settings;
-    if (settings.upgradeMode === "off" || Result.isFailure(options.platform)) {
-      const previous = yield* Ref.getAndSet(available, Option.none());
-      if (Option.isSome(previous)) yield* changed;
-      yield* Effect.logDebug("Server upgrade check skipped", {
-        running: options.running,
-        mode: settings.upgradeMode,
-        supported: Result.isSuccess(options.platform),
+  const publishCandidate = (candidate: Option.Option<UpgradeCandidate>) =>
+    Ref.getAndSet(available, candidate).pipe(
+      Effect.flatMap((previous) => (Equal.equals(previous, candidate) ? Effect.void : changed)),
+      Effect.uninterruptible,
+    );
+  const checkLock = yield* Semaphore.make(1);
+  const refresh = Effect.fn("Server.refreshUpgradeCandidate")(function* (trigger: CheckTrigger) {
+    const { upgradeMode: mode, upgradeChannel: channel } = yield* options.settings;
+    const fields = { trigger, mode, channel, previous: options.running };
+    yield* Effect.annotateCurrentSpan(fields);
+    if (mode === "off" || Result.isFailure(options.platform)) {
+      yield* publishCandidate(Option.none());
+      const log = trigger === "manual" ? Effect.logInfo : Effect.logDebug;
+      yield* log("Server upgrade check skipped", {
+        ...fields,
+        result: "skipped",
+        reason: Result.isFailure(options.platform)
+          ? options.platform.failure.message
+          : "Upgrades are off",
       });
-      return;
+      return Option.none<UpgradeCandidate>();
     }
-    const target = yield* options.platform.success.lookup(settings.upgradeChannel);
-    yield* Effect.annotateCurrentSpan({
-      previous: options.running,
-      target,
-      channel: settings.upgradeChannel,
-    });
+    const target = yield* options.platform.success.lookup(channel);
+    yield* Effect.annotateCurrentSpan({ target });
     const newer = compareVersions(target, options.running) > 0;
     if (newer) yield* options.platform.success.checkDependencies(target);
     const candidate = newer
-      ? Option.some(UpgradeCandidate.make({ channel: settings.upgradeChannel, version: target }))
+      ? Option.some(UpgradeCandidate.make({ channel, version: target }))
       : Option.none();
-    const previous = yield* Ref.getAndSet(available, candidate);
-    if (!Equal.equals(previous, candidate)) yield* changed;
-    yield* Effect.logInfo("Server upgrade check completed", {
-      previous: options.running,
-      target,
-      channel: settings.upgradeChannel,
-      newer,
-    });
+    yield* publishCandidate(candidate);
+    const completed = { ...fields, target, result: newer ? "newer" : "current" };
+    yield* Effect.logInfo(
+      "Server upgrade check completed",
+      trigger === "manual" && newer && mode === "automatic"
+        ? { ...completed, automaticInstall: "deferred until the next scheduled check" }
+        : completed,
+    );
+    return candidate;
+  });
+
+  const scheduledCheck = Effect.fn("Server.checkUpgrade")(function* () {
+    const candidate = yield* refresh("scheduled");
+    if (Option.isNone(candidate)) return;
+    const { version: target } = candidate.value;
     const result = yield* outcome;
     const blocked = Option.exists(
       result,
@@ -322,7 +338,6 @@ export const makeUpgrades = Effect.fn("Server.makeUpgrades")(function* (options:
             (record.status === "rolled-back" && record.failureStage !== "install"))),
     );
     const currentSettings = yield* options.settings;
-    if (!newer) return;
     if (
       currentSettings.upgradeMode === "automatic" &&
       (yield* Ref.get(progress)).phase === "idle" &&
@@ -356,15 +371,20 @@ export const makeUpgrades = Effect.fn("Server.makeUpgrades")(function* (options:
       });
     }
   });
+  const logFailure = (trigger: CheckTrigger) => (error: UpgradeError) =>
+    Effect.logWarning("Server upgrade check failed", {
+      trigger,
+      previous: options.running,
+      reason: error.message,
+    });
+  const checkNow = checkLock.withPermit(
+    refresh("manual").pipe(Effect.andThen(status()), Effect.tapError(logFailure("manual"))),
+  );
+  const check = () => checkLock.withPermit(scheduledCheck());
   const polling = check().pipe(
-    Effect.catchTag("UpgradeError", (error) =>
-      Effect.logWarning("Server upgrade check failed", {
-        previous: options.running,
-        reason: error.message,
-      }),
-    ),
+    Effect.catchTag("UpgradeError", logFailure("scheduled")),
     Effect.andThen(Effect.sleep("5 minutes")),
     Effect.forever,
   );
-  return { status: status(), request, cancel: cancel(), check, polling };
+  return { status: status(), request, cancel: cancel(), check, checkNow, polling };
 });
