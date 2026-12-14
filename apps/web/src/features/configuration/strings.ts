@@ -218,6 +218,7 @@ const entityNoun = {
   repository: "repository",
   label: "label",
   binding: "role binding",
+  rule: "supervisor rule",
   settings: "settings",
   plugin: "plugin",
 } satisfies Record<ConfigurationEntityKind, string>;
@@ -249,6 +250,10 @@ export const emptyListCopy = {
   label: {
     title: "No labels",
     description: "usine creates each declared label in the repositories of its project.",
+  },
+  rule: {
+    title: "No supervisor rules",
+    description: "A rule starts a supervisor turn when an event matches its condition.",
   },
   binding: {
     title: "No role bindings",
@@ -421,6 +426,12 @@ export const ciPollIntervalEffect =
   "Seconds between the starts of two checks of the CI of pull requests that wait for it.";
 
 export const settingsFormFields = [
+  {
+    path: "settings.supervisor_event_turns_per_day",
+    label: "Supervisor event turns per day",
+    kind: "number",
+    description: "Maximum turns that rules can queue each UTC day. Leave blank for no limit.",
+  },
   {
     path: "settings.ci_poll_interval",
     label: "CI poll interval (seconds)",
@@ -743,6 +754,7 @@ export const historyCopy = {
     repository: "Repository",
     label: "Label",
     binding: "Role binding",
+    rule: "Supervisor rule",
     settings: "Settings",
     plugin: "Plugin",
   },

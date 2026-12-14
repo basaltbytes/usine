@@ -110,6 +110,7 @@ const kindLabels = {
   repository: "Repository",
   label: "Label",
   binding: "Role binding",
+  rule: "Supervisor rule",
   settings: "Settings",
   plugin: "Plugin",
 } satisfies Record<ConfigurationEntityKind, string>;

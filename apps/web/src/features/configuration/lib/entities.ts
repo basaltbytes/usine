@@ -11,7 +11,7 @@ import { loopParams } from "~/lib/configuration/loops";
 export const entityKey = (kind: ConfigurationEntityKind, identifier: string) =>
   ConfigurationEntityKey.make({ kind, identifier: ConfigurationEntityId.make(identifier) });
 
-type Scopes = Pick<ConfigurationView, "bindings" | "projects">;
+type Scopes = Pick<ConfigurationView, "bindings" | "projects" | "rules">;
 
 /** Returns the project that has `repository`, compared as GitHub compares names. */
 export const repositoryProject = (
@@ -43,8 +43,9 @@ export const inProject = (
       return Option.exists(qualifyingProject(identifier), (id) => id === project);
     case "repository":
       return repositoryProject(configuration, identifier)?.id === project;
+    case "rule":
     case "binding":
-      return configuration.bindings.some(
+      return (kind === "rule" ? configuration.rules : configuration.bindings).some(
         ({ name, scope }) =>
           name === identifier && scope._tag === "Project" && scope.project === project,
       );
@@ -65,6 +66,7 @@ export const entityHref = (
 ): string => {
   const segment = encodeURIComponent;
   switch (kind) {
+    case "rule":
     case "settings":
       return "/configuration/settings";
     case "project":
@@ -132,6 +134,7 @@ export const entityReferences = (
       return configuration.repositories.map(({ name }) => `project ${name}`);
     case "settings":
       return configuration.repositories.map(({ name }) => `project ${name}`);
+    case "rule":
     case "plugin":
       return [];
   }

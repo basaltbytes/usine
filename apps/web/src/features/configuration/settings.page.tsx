@@ -5,6 +5,7 @@ import {
   supervisorCopy,
   webPagesEffect,
 } from "~/features/configuration/strings";
+import { SupervisorRules } from "~/features/configuration/components/rules";
 import { entityKey } from "~/features/configuration/lib/entities";
 import { useCanEditEntity } from "~/features/configuration/hooks/can-edit";
 import type { ConfigurationView, SettingsView } from "@usine/api/configuration";
@@ -253,6 +254,7 @@ export const SettingsPage = ({ configuration, children }: SettingsPageProps) => 
       <div className="flex max-w-4xl flex-col gap-8 pt-2">
         {editable ? (
           <>
+            <SupervisorRules configuration={configuration} />
             <SettingsGroup title={settingsStatusTitle} settings={status(configuration.settings)} />
             {children}
           </>

@@ -72,6 +72,7 @@ const noAccess: Access = {
       loop: unread,
       agent: unread,
       binding: unread,
+      rule: unread,
       plugin: unread,
     },
     converse: unread,

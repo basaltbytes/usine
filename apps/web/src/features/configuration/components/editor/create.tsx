@@ -197,6 +197,10 @@ export const CreationForm = ({
               initial={base}
               cancel={cancel}
               onSaved={() => {
+                if (kind === "rule") {
+                  cancel();
+                  return;
+                }
                 // The saved entity's project is in the configuration that the save changed.
                 void client
                   .fetchQuery({ ...configurationQuery(), staleTime: 0 })
