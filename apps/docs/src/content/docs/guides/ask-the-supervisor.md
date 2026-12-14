@@ -22,6 +22,14 @@ Ask the supervisor about runs, tasks, and repository source code for a project o
 
 To stop an active turn, clear the input box and select the square **Stop** button. To cancel a queued turn, select **Cancel turn** on its row and confirm.
 
+## Check token usage and cost
+
+The conversation header shows the total tokens and estimated cost in US dollars. **Last turn** shows how much the most recent turn with a usage report added. The figures stay visible while the next turn runs.
+
+Hover over the token count or tap it to see exact counts. With a keyboard, focus the count and press **Enter**. When the harness provides a breakdown, the popover lists input, cache writes, output, and cache reads for the conversation. The total excludes cache reads.
+
+The figures appear after the first usage report. Prices appear only when the harness reports them.
+
 ## Post from a script
 
 [Create a device token](/guides/create-a-device-token/) for a member who can post in the conversation's scope. The local admin token has no member identity, so the server refuses its messages with HTTP 403 `access.denied` and `data.reason` set to `member_required`.

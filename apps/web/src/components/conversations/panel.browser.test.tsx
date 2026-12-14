@@ -9,8 +9,10 @@ import {
   Conversation,
   ConversationId,
   ConversationTitle,
+  Succeeded,
   TurnSource,
 } from "@usine/core/conversation";
+import { TokenBreakdown } from "@usine/core/agent/session";
 import { CommitSha } from "@usine/core/repository";
 import { ProjectView, ReadyOverview } from "@usine/api/overview";
 import { refused } from "@usine/core/can";
@@ -36,6 +38,7 @@ import {
   grace,
   markdownAnswer,
   queued,
+  reportedUsage,
   running,
   stepEvents,
   supervisorCalls,
@@ -259,6 +262,89 @@ it("marks unread rows and counts them, moves with j and k, and marks a conversat
   await expect.poll(inboxButtonName).toBe("Ask the supervisor");
   await expect.element(unreadRow).not.toBeInTheDocument();
   await expect.poll(() => server.reads.get(conversationId)).toBe(2);
+});
+
+it("updates conversation totals and the last turn cost when the supervisor finishes", async () => {
+  const first = {
+    turn: "t-1",
+    member: ada,
+    text: "Why?",
+    minute: 1,
+    state: Succeeded.make({ ...answered(1), usage: reportedUsage(12000, 1) }),
+  };
+  const followUp = { turn: "t-2", member: ada, text: "What next?", minute: 3 };
+  server.conversations.set(
+    conversationId,
+    conversationOf([first, { ...followUp, state: running(3) }]),
+  );
+  await mount(`/tokens?conversation=${conversationId}`, viewer);
+  await expect.element(panel().getByText("12K tokens · $1.00", { exact: true })).toBeVisible();
+
+  const breakdown = TokenBreakdown.make({
+    input: 10000,
+    cachedInput: 2000,
+    cacheWrite: 45,
+    output: 2300,
+  });
+  server.conversations.set(
+    conversationId,
+    conversationOf([
+      first,
+      {
+        ...followUp,
+        state: Succeeded.make({ ...answered(3), usage: reportedUsage(12345, 1.25, breakdown) }),
+      },
+    ]),
+  );
+  await invalidateChanges(queryClient, notice(2));
+  const usage = panel().getByRole("button", { name: /12\.3K tokens · \$1\.25/u });
+  await expect.element(usage.getByText("Last turn: 345 tokens · $0.25")).toBeVisible();
+  await usage.hover();
+  const popover = page.getByRole("dialog", { name: "Conversation usage" });
+  await expect.element(popover).toBeVisible();
+  const detail = popover.element().textContent;
+  expect(detail).toContain("12,345 tokens");
+  expect(detail).toContain("Input: 10,000");
+  expect(detail).toContain("Cache writes: 45");
+  expect(detail).toContain("Output: 2,300");
+  expect(detail).toContain("Cache reads (excluded from total): 2,000");
+});
+
+it("opens unpriced usage on a phone by tap and by keyboard", async () => {
+  await page.viewport(375, 740);
+  server.conversations.set(
+    conversationId,
+    conversationOf([
+      {
+        turn: "t-1",
+        member: ada,
+        text: "Why?",
+        minute: 1,
+        state: Succeeded.make({ ...answered(1), usage: reportedUsage(14567) }),
+      },
+    ]),
+  );
+  await mount(`/tokens?conversation=${conversationId}`);
+  const usage = panel().getByRole("button", { name: /14\.6K tokens/u });
+  await expect.element(usage).toBeVisible();
+  expect(usage.element().textContent).not.toContain("$");
+
+  const button = usage.element();
+  const popover = page.getByRole("dialog", { name: "Conversation usage" });
+  await expect.element(popover).not.toBeInTheDocument();
+  for (const type of ["pointerdown", "pointerup", "click"]) {
+    button.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType: "touch" }));
+  }
+  await expect.element(popover).toBeVisible();
+  expect(popover.element().textContent).toBe(
+    "Conversation total: 14,567 tokens\nLast turn: 14,567 tokens",
+  );
+
+  await userEvent.keyboard("{Escape}");
+  await expect.element(popover).not.toBeInTheDocument();
+  button.focus();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(popover).toBeVisible();
 });
 
 it("streams a running turn's text and tool call, then shows the answer once", async () => {

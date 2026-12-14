@@ -1,7 +1,6 @@
 import { KanbanIcon, LinkSimpleIcon, SquaresFourIcon, UserIcon } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  type Conversation as ConversationRecord,
   type ConversationId,
   defaultFormat,
   MessageBody,
@@ -24,6 +23,7 @@ import { PanelFooter } from "~/components/conversations/footer";
 import { PaneHeader } from "~/components/conversations/pane-header";
 import { PromptInput } from "~/components/conversations/prompt-input";
 import { TimelineEmpty, TurnMessages } from "~/components/conversations/timeline";
+import { ConversationUsage } from "~/components/conversations/usage";
 import { useMember, useReadOnlyReason, useScopeName } from "~/hooks/use-conversation-access";
 import { useMarkRead } from "~/hooks/use-mark-read";
 import { conversationApi, rejectionMessage } from "~/lib/api";
@@ -49,9 +49,10 @@ import {
 import { dayTimeLabel, timestampLabel } from "~/lib/strings";
 import { TextTooltip } from "~/components/text-tooltip";
 
-type ThreadFactsProps = { readonly conversation: ConversationRecord };
+type ThreadFactsProps = { readonly record: Conversation };
 
-const ThreadFacts = ({ conversation }: ThreadFactsProps) => {
+const ThreadFacts = ({ record }: ThreadFactsProps) => {
+  const { conversation } = record;
   const scope = useScopeName(conversation.scope);
   const started = DateTime.formatIso(conversation.createdAt);
   return (
@@ -80,6 +81,7 @@ const ThreadFacts = ({ conversation }: ThreadFactsProps) => {
           <span className="font-mono text-xs wrap-anywhere">{conversation.anchor.value.kind}</span>
         </PageFact>
       )}
+      <ConversationUsage turns={record.turns} />
     </div>
   );
 };
@@ -237,7 +239,7 @@ export const Thread = ({ id, composerRef, back }: ThreadProps) => {
   return (
     <>
       <PaneHeader back={back} title={record.data.conversation.title}>
-        <ThreadFacts conversation={record.data.conversation} />
+        <ThreadFacts record={record.data} />
       </PaneHeader>
       <ThreadBody id={id} record={record.data} composerRef={composerRef} />
     </>

@@ -9,7 +9,9 @@ import {
   RoleSession,
   SessionTokensUpdated,
   TextOutput,
+  type TokenBreakdown,
   TokenCount,
+  UsdAmount,
   ToolFinished,
   ToolStarted,
   AgentSessionId,
@@ -152,6 +154,16 @@ export const conversationOf = (
   };
 };
 
+export const reportedUsage = (tokens: number, costUsd?: number, breakdown?: TokenBreakdown) =>
+  Option.some(
+    SessionTokensUpdated.make({
+      session,
+      totalTokens: TokenCount.make(tokens),
+      costUsd: costUsd === undefined ? Option.none() : Option.some(UsdAmount.make(costUsd)),
+      breakdown: Option.fromNullishOr(breakdown),
+    }),
+  );
+
 export const running = (minute: number) => Running.make({ startedAt: at(minute) });
 export const queued = Queued.make({});
 export const answered = (minute: number) =>
@@ -171,7 +183,7 @@ export const interrupted = (minute: number) =>
     failure: Interrupted.make({}),
     usage: Option.none(),
   });
-const canceledBy = (minute: number, by: TurnMember) =>
+export const canceledBy = (minute: number, by: TurnMember) =>
   Canceled.make({
     startedAt: Option.some(at(minute)),
     endedAt: at(minute + 1),
