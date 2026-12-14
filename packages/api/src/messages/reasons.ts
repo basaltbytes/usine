@@ -32,6 +32,7 @@ export const reasonData = {
   "run.not_running": NoData,
   "usine.loop_paused": Schema.Struct({ loop: Schema.String }),
   "usine.loop_not_paused": Schema.Struct({ loop: Schema.String }),
+  "supervisor.answer_required": NoData,
   "usine.need_dismissed": NoData,
   "usine.need_not_dismissed": NoData,
   "usine.worker_preflight_running": Schema.Struct({ worker: Schema.String }),
@@ -78,6 +79,7 @@ export const reasonEntries: {
   "run.not_running": { template: "This run has no running attempt." },
   "usine.loop_paused": { template: "Loop {loop} is already paused." },
   "usine.loop_not_paused": { template: "Loop {loop} isn't paused." },
+  "supervisor.answer_required": { template: "Answer the request in its conversation." },
   "usine.need_dismissed": { template: "This need is already dismissed." },
   "usine.need_not_dismissed": { template: "This need isn't dismissed." },
   "usine.worker_preflight_running": {

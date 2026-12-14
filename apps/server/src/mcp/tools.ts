@@ -1,11 +1,11 @@
 import type { PermissionGrant } from "@usine/core/access";
 import { MinimumPermission, permitsSomewhere } from "@usine/orchestrator/operator/http";
-import { Data, Effect, Option, Predicate, Result, Schema } from "effect";
+import { Context, Data, Effect, Layer, Option, Predicate, Result, Schema } from "effect";
 import { McpSchema } from "effect/ai";
 import type { PluginOperationView } from "@usine/api/operations";
 import { jsonKey } from "@usine/core/json-key";
 import { ceilingAdmits, type OperationId } from "../auth/model.ts";
-import { PERMISSION_EXTENSION } from "@usine/api/openapi";
+import { operatorOpenApi, PERMISSION_EXTENSION } from "@usine/api/openapi";
 import { OperationPermission } from "@usine/api/permissions";
 
 /** The OpenAPI group whose operations become tools. */
@@ -382,6 +382,27 @@ export const loadOperatorTools = Effect.fn("Mcp.loadOperatorTools")(function* (
     });
   return generated.tools;
 });
+
+/** The server's operator tools, shared by MCP, supervisor turns, and allowed calls. */
+export class OperatorToolCatalog extends Context.Service<
+  OperatorToolCatalog,
+  {
+    readonly document: PublishedApi;
+    readonly tools: ReadonlyArray<OperatorTool>;
+    readonly byName: ReadonlyMap<string, OperatorTool>;
+  }
+>()("@usine/server/mcp/tools/OperatorToolCatalog") {
+  static readonly layer = Layer.effect(
+    OperatorToolCatalog,
+    Effect.gen(function* () {
+      const document = yield* Schema.decodeUnknownEffect(PublishedApi)(operatorOpenApi()).pipe(
+        Effect.orDie,
+      );
+      const tools = yield* loadOperatorTools(document);
+      return { document, tools, byName: new Map(tools.map((tool) => [tool.name, tool])) };
+    }),
+  );
+}
 
 /**
  * Returns the tools that the grants and the operation ceiling permit. The server checks every call

@@ -366,6 +366,7 @@ export class ConfigurationEditor extends Context.Service<
           yield* Effect.annotateCurrentSpan({ operation: request.operation });
           const snapshot = yield* findable("configuration", store.read);
           return yield* resolveConfigurationRequest(entitiesOf(snapshot), request).pipe(
+            Effect.provideService(ConfigParser, parser),
             Effect.tapError((error) =>
               error._tag === "CallRefusedError"
                 ? Effect.logInfo("Supervisor call refused", {

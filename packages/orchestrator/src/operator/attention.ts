@@ -1,3 +1,4 @@
+import type { WaitingRequest } from "@usine/core/permission-request";
 import { isOpenTag } from "@usine/core/run/state";
 import { AttentionKey, AttentionRevision } from "@usine/core/attention";
 import { jsonKey } from "@usine/core/json-key";
@@ -29,6 +30,7 @@ import {
   completeNeed,
   dismissalCan,
   NeedFact,
+  PermissionRequestFact,
   PoolLimitFact,
   RunFailureFact,
 } from "./needs/fact.ts";
@@ -99,6 +101,7 @@ export const needRepositories = (need: NeedFact) =>
     WorkerPausedNeed: () => [],
     PoolLimitNeed: () => [],
     CheckRunsWithheldNeed: () => [],
+    PermissionRequestNeed: () => [],
     UpgradeDrainNeed: () => [],
     ProviderCapacityNeed: () => [],
     UnresponsiveWorkerNeed: ({ attempts }) => attempts.map(({ repository }) => repository),
@@ -220,6 +223,36 @@ export const partitionNeeds = (
     (isDismissed ? dismissedNeeds : needsYou).push(need);
   }
   return { needsYou, dismissedNeeds };
+};
+
+/** Adds the reader's pending decisions after the shared overview has been filtered. */
+export const withPermissionRequests = (
+  overview: ReadyOverview,
+  requests: ReadonlyArray<WaitingRequest>,
+) => {
+  if (requests.length === 0) return overview;
+  const needs = requests.map(({ id, conversation, call, requestedAt }) => {
+    const fact = PermissionRequestFact.make({
+      id: `permission:${id}`,
+      request: id,
+      conversation,
+      summary: call.summary,
+      target: call.target,
+      since: requestedAt,
+    });
+    return completeNeed(fact, {
+      attention: attentionKey(fact),
+      notice: needNotice(fact),
+      projects: call.scope._tag === "Project" ? [call.scope.project] : [],
+      can: dismissalCan(false),
+    });
+  });
+  const needsYou = [...overview.needsYou, ...needs];
+  return ReadyOverview.make({
+    ...overview,
+    needsYou,
+    projects: projectAttention(overview.projects, needsYou),
+  });
 };
 
 /** Refreshes project and card attention when new needs arrive after the cached overview. */

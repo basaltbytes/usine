@@ -21,7 +21,6 @@ import {
 } from "../auth/request.ts";
 import { pluginOperationViews } from "../operator/operations.ts";
 import { packageVersion } from "../cli.ts";
-import { operatorOpenApi } from "@usine/api/openapi";
 import {
   MCP_PROTOCOLS,
   type OperatorCall,
@@ -32,12 +31,11 @@ import { type EndingSession, SessionAdmission, SessionEnd, sessionTable } from "
 import {
   CALL_OPERATION,
   CALL_OPERATION_TOOL,
-  loadOperatorTools,
+  OperatorToolCatalog,
   operationTool,
   type OperatorRequest,
   type OperatorResponse,
   type OperatorTool,
-  PublishedApi,
   visibleTools,
 } from "./tools.ts";
 
@@ -117,11 +115,7 @@ export const mcpRoutes = (allowedOrigins: ReadonlyArray<string>) =>
         ),
         Effect.orElseSucceed(() => "unknown"),
       );
-      const document = yield* Schema.decodeUnknownEffect(PublishedApi)(operatorOpenApi()).pipe(
-        Effect.orDie,
-      );
-      const tools = yield* loadOperatorTools(document);
-      const byName = new Map(tools.map((tool) => [tool.name, tool]));
+      const { document, tools, byName } = yield* OperatorToolCatalog;
       // The plugins' operations that `callOperation` describes, which the handler reads from the
       // request's `PluginOperations`; they change only with a restart.
       const described = new Map<string, PluginOperationView>();

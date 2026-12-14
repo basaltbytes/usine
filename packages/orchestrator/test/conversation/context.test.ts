@@ -107,6 +107,7 @@ describe("turnPrompt", () => {
       const [cut, whole] = outcomes;
       assert.isBelow(cut?.result.length ?? 0, 100_000);
       assert.include(cut?.cut, "of 100000 characters");
+      assert.include(cut?.cut, "readPermissionResult");
       assert.deepStrictEqual([whole?.result, whole?.cut], ['{"ok":true}', undefined]);
     }),
   );

@@ -8,12 +8,15 @@ import {
   permits,
   ProjectScope,
 } from "@usine/core/access";
+import { ChangeBus, changeBusLayer } from "@usine/core/changes";
 import { HarnessSession, HarnessSessionId } from "@usine/core/agent/session";
 import {
   Conversation,
   ConversationId,
   ConversationTitle,
   defaultFormat,
+  FollowUpPost,
+  followUpOf,
   MemberPost,
   MessageBody,
   PostedWithSession,
@@ -82,7 +85,10 @@ const upgrade = OperationCall.make({
 const intervene = OperationCall.make({
   operation: OperationName.make("intervene"),
   summary: "Send an operator message",
-  arguments: { runId: "run-1", body: { message: "Push the fix to main." } },
+  arguments: {
+    runId: "run-1",
+    body: { attemptId: "attempt-1", action: { _tag: "Steer", message: "Push the fix to main." } },
+  },
   target: CallTarget.make("run run-1"),
   scope: factory,
   permission: "operate",
@@ -189,11 +195,21 @@ const running = (id: string, scope: AccessScope, poster: TurnMember = ada) =>
   });
 
 describe("supervisor permissions", () => {
-  it.effect("runs a call that a grant covers in its project, and asks again in another", () =>
+  it.effect("runs a granted call and clears attention on denial in another project", () =>
     Effect.gen(function* () {
       const { ran, open } = yield* fixture();
       yield* Effect.gen(function* () {
         const permissions = yield* Permissions;
+        const bus = yield* ChangeBus;
+        const attention = Effect.map(bus.open, ({ history }) =>
+          history.flatMap(({ changes }) =>
+            changes.filter(({ target }) => target.kind === "attention"),
+          ),
+        );
+        const notice = {
+          audience: factory,
+          target: { kind: "attention", id: "instance" },
+        } as const;
         const inFactory = yield* running("c1", factory);
         const first = yield* permissions.gate(
           inFactory.conversation,
@@ -202,7 +218,11 @@ describe("supervisor permissions", () => {
           Option.none(),
         );
         assert.strictEqual(first.state._tag, "Waiting");
+        const waitingNotices = yield* attention;
+        assert.deepStrictEqual(waitingNotices, [notice], "a request started waiting");
         yield* permissions.answer(inFactory.conversation.id, first.id, "always", as(ada), noWake);
+        const answeredNotices = yield* attention;
+        assert.deepStrictEqual(answeredNotices, [notice, notice], "the answer cleared the request");
         const covered = yield* permissions.gate(
           inFactory.conversation,
           inFactory.turn,
@@ -210,6 +230,8 @@ describe("supervisor permissions", () => {
           Option.none(),
         );
         assert.strictEqual(covered.state._tag, "Ran");
+        const coveredNotices = yield* attention;
+        assert.deepStrictEqual(coveredNotices, answeredNotices, "a grant bypassed waiting");
         assert.strictEqual(
           covered.state._tag === "Ran" ? covered.state.allowance._tag : "none",
           "CoveredByGrant",
@@ -231,6 +253,18 @@ describe("supervisor permissions", () => {
           Option.none(),
         );
         assert.strictEqual(elsewhere.state._tag, "Waiting");
+        const instanceNotice = { ...notice, audience: onInstance.conversation.scope };
+        const instanceNotices = yield* attention;
+        assert.deepStrictEqual(instanceNotices, [...coveredNotices, instanceNotice]);
+        yield* permissions.answer(
+          onInstance.conversation.id,
+          elsewhere.id,
+          "deny",
+          as(ada),
+          noWake,
+        );
+        const deniedNotices = yield* attention;
+        assert.deepStrictEqual(deniedNotices, [...instanceNotices, instanceNotice]);
         const outside = yield* permissions
           .gate(inFactory.conversation, inFactory.turn, retry(other), Option.none())
           .pipe(Effect.flip);
@@ -240,7 +274,7 @@ describe("supervisor permissions", () => {
           .pipe(Effect.flip);
         assert.strictEqual(instanceWide._tag, "CallOutsideScope");
         assert.lengthOf(ran, 2);
-      }).pipe(Effect.provide(open));
+      }).pipe(Effect.provide(Layer.provideMerge(open, changeBusLayer)));
     }).pipe(Effect.scoped),
   );
 
@@ -429,6 +463,39 @@ describe("supervisor permissions", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect("reports a defective call as failed without waiting for a restart", () =>
+    Effect.gen(function* () {
+      const { open } = yield* fixture(Effect.die(new Error("internal details")));
+      yield* Effect.gen(function* () {
+        const permissions = yield* Permissions;
+        const { conversation, turn } = yield* running("c1", factory);
+        const request = yield* permissions.gate(conversation, turn, retry(factory), Option.none());
+        const conversations = yield* ConversationStore;
+        const session = HarnessSession.make({
+          id: HarnessSessionId.make("saved-conversation"),
+          cwd: "/conversation",
+        });
+        yield* conversations.transition(turn, succeedTurn(turn, at, session, Option.none()));
+        const woken: Array<ConversationId> = [];
+        yield* permissions.answer(conversation.id, request.id, "once", as(ada), (id) =>
+          Effect.sync(() => {
+            woken.push(id);
+          }),
+        );
+        const [entry] = yield* permissions.ofConversation(conversation.id, Option.none());
+        const state = entry?.request.state;
+        if (state?._tag !== "Failed") return assert.fail("Expected a stored failure");
+        assert.notInclude(state.error, "internal details");
+        assert.deepStrictEqual(woken, [conversation.id]);
+        const record = yield* conversations.get(conversation.id);
+        assert.deepStrictEqual(
+          Option.map(record, ({ turns }) => turns.map(({ state }) => state._tag)),
+          Option.some(["Succeeded", "Queued"]),
+        );
+      }).pipe(Effect.provide(open));
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("finishes an allowed call and queues its report when the answering caller stops", () =>
     Effect.gen(function* () {
       const started = yield* Deferred.make<void>();
@@ -481,6 +548,50 @@ describe("supervisor permissions", () => {
         assert.lengthOf(ran, 1);
       }).pipe(Effect.provide(open));
     }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "marks outcomes reported after a stop between queuing the follow-up and recording it",
+    () =>
+      Effect.gen(function* () {
+        const { open } = yield* fixture();
+        const request = yield* Effect.gen(function* () {
+          const { conversation, turn } = yield* running("c1", factory);
+          const permissions = yield* Permissions;
+          const waiting = yield* permissions.gate(
+            conversation,
+            turn,
+            retry(factory),
+            Option.none(),
+          );
+          yield* permissions.answer(conversation.id, waiting.id, "deny", as(ada), noWake);
+          const conversations = yield* ConversationStore;
+          const session = HarnessSession.make({
+            id: HarnessSessionId.make("saved-conversation"),
+            cwd: "/conversation",
+          });
+          yield* conversations.transition(turn, succeedTurn(turn, at, session, Option.none()));
+          yield* conversations.followUp(
+            FollowUpPost.make({
+              conversation: conversation.id,
+              reports: turn.id,
+              member: turn.member,
+              credential: turn.credential,
+              reply: turn.reply,
+              body: MessageBody.make("Retry denied."),
+              at,
+            }),
+          );
+          return waiting;
+        }).pipe(Effect.provide(open));
+        yield* Effect.gen(function* () {
+          const permissions = yield* Permissions;
+          const followed = yield* permissions.recover;
+          assert.isEmpty(followed, "the report was already queued");
+          const [entry] = yield* permissions.ofConversation(request.conversation, Option.none());
+          assert.deepStrictEqual(entry?.request.reportedIn, Option.some(followUpOf(request.turn)));
+        }).pipe(Effect.provide(open));
+      }).pipe(Effect.scoped),
   );
 
   it.effect("ends a call that ran at a stop as interrupted and reports it after the restart", () =>

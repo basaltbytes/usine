@@ -25,6 +25,9 @@ import {
 } from "@usine/core/conversation";
 import { ActingMember } from "@usine/core/operator";
 import {
+  allow,
+  AllowedOnce,
+  settle,
   CallTarget,
   callCeiling,
   OperationCall,
@@ -49,6 +52,7 @@ import {
 import { decodeWriteRequest, needsMoreThanRead } from "@usine/orchestrator/operator/http";
 import { PluginOperations } from "@usine/orchestrator/plugins/operations";
 import type { OperationCall as PluginOperationCall } from "@usine/plugin/operation";
+import { AttentionView, ReadyOverview } from "@usine/api/overview";
 import { OperatorApi } from "@usine/api/operator";
 import {
   Context,
@@ -70,7 +74,7 @@ import { OperationId, TokenName } from "../../src/auth/model.ts";
 import { apiRoutes } from "../../src/http.ts";
 import { apiCatalogs } from "../streams.ts";
 import { routedOperatorCall } from "../../src/mcp/http.ts";
-import { loadOperatorTools, PublishedApi } from "../../src/mcp/tools.ts";
+import { loadOperatorTools, OperatorToolCatalog, PublishedApi } from "../../src/mcp/tools.ts";
 import { operatorOpenApi } from "@usine/api/openapi";
 import { ProviderApi } from "@usine/api/providers";
 import { SetupApi } from "@usine/api/setup";
@@ -157,6 +161,15 @@ const fixture = (
     );
     const operator = Layer.mock(Operator)({
       viewer: testViewer(),
+      overview: Effect.succeed(
+        ReadyOverview.make({
+          projects: [],
+          loops: [],
+          needsYou: [],
+          dismissedNeeds: [],
+          webPages: "all",
+        }),
+      ),
       rerunWorkflow: (input) =>
         Effect.sync(() => {
           reruns.push(input);
@@ -210,6 +223,7 @@ const fixture = (
     });
     const permissions = permissionsLayer.pipe(
       Layer.provide(actingCallsLayer),
+      Layer.provide(OperatorToolCatalog.layer),
       Layer.provide(Layer.succeedContext(stores)),
       Layer.provide(Layer.succeed(Authentication, services.authentication)),
       Layer.provide([NodeServices.layer, NodeCrypto.layer]),
@@ -270,6 +284,7 @@ const fixture = (
       scope: AccessScope,
       ceiling?: Option.Option<ReadonlyArray<OperationId>>,
       credential: PostingCredential = PostedWithSession.make({}),
+      outcomes: ReadonlyArray<PermissionRequest> = [],
     ) =>
       Effect.gen(function* () {
         const posting = yield* services.authentication.postingAccess(alice.id, credential);
@@ -288,6 +303,7 @@ const fixture = (
           secret,
           ceiling ?? posting.operations,
           {
+            outcomes,
             call: (call, toolCall) =>
               Effect.sync((): PermissionRequest => {
                 calls.push(call);
@@ -370,6 +386,26 @@ const waitingRequest = (
   });
 
 describe("a supervisor turn's calls that need more than read", () => {
+  it.effect("reads a follow-up's stored result by request ID without running the call again", () =>
+    Effect.gen(function* () {
+      const { toolsOfTurn, stores, approvals } = yield* fixture({
+        current: [grant("read"), grant("operate")],
+      });
+      const waiting = yield* waitingRequest(stores);
+      const allowed = allow(waiting, AllowedOnce.make({ by: aliceMember, at }));
+      const result = "stored".repeat(3000);
+      const outcome = settle(allowed, at, { _tag: "Succeeded", result });
+      const followUp = yield* toolsOfTurn(alpha, Option.none(), PostedWithSession.make({}), [
+        outcome,
+      ]);
+      const read = yield* followUp.handle("readPermissionResult", { request: waiting.id });
+      assert.strictEqual(read, result);
+      const other = yield* followUp.handle("readPermissionResult", { request: "other" });
+      assert.include(other, "no result");
+      assert.isEmpty(approvals);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("go to the turn's requests and never run with the turn's credential", () =>
     Effect.gen(function* () {
       const grants: MemberGrants = { current: [grant("read"), grant("operate")] };
@@ -499,6 +535,76 @@ describe("a supervisor turn's calls that need more than read", () => {
       );
       assert.include(names, "approve");
       assert.notInclude(names, "retry");
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("lists a request in attention only while the reader can answer it", () =>
+    Effect.gen(function* () {
+      const grants: MemberGrants = { current: [grant("read")] };
+      const { request, session, stores, services } = yield* fixture(grants);
+      const waiting = yield* waitingRequest(stores);
+      const attention = (secret: Redacted.Redacted<string>) =>
+        request(secret)({
+          method: "GET",
+          url: "/api/views/attention",
+          body: Option.none(),
+        }).pipe(
+          Effect.flatMap(({ text }) =>
+            Schema.decodeEffect(Schema.fromJsonString(AttentionView))(text),
+          ),
+          Effect.map(({ needsYou }) => needsYou),
+        );
+      const hidden = yield* attention(session);
+      assert.isEmpty(hidden);
+      grants.current = [grant("read", beta), grant("operate")];
+      const unreadable = yield* attention(session);
+      assert.isEmpty(unreadable, "the reader can't open the conversation");
+      grants.current = [grant("read"), grant("operate", beta)];
+      const elsewhere = yield* attention(session);
+      assert.isEmpty(elsewhere, "the reader can operate only in beta");
+      grants.current = [grant("read"), grant("operate")];
+      const operations = [
+        OperationId.make("views.attention"),
+        OperationId.make("conversation.answerRequest"),
+        OperationId.make("conversation.conversation"),
+        OperationId.make("operator.approve"),
+      ];
+      const deviceAttention = (name: string, allowed: ReadonlyArray<OperationId>) =>
+        services.authentication
+          .createToken(Redacted.value(session), {
+            name: TokenName.make(name),
+            scopes: grants.current,
+            operations: Option.some(allowed),
+            pluginOperations: [],
+            expiresAt: Option.none(),
+          })
+          .pipe(Effect.flatMap(({ secret }) => attention(secret)));
+      const visible = yield* attention(session);
+      const unrestricted = yield* deviceAttention("All operations", operations);
+      assert.deepStrictEqual(unrestricted, visible);
+      for (const missing of [
+        "conversation.answerRequest",
+        "conversation.conversation",
+        "operator.approve",
+      ]) {
+        const limited = yield* deviceAttention(
+          `Without ${missing}`,
+          operations.filter((operation) => operation !== missing),
+        );
+        assert.isEmpty(limited, `the token lacks ${missing}`);
+      }
+      const [need] = visible;
+      if (need?._tag !== "PermissionRequestNeed") return assert.fail("Missing permission request");
+      assert.deepStrictEqual([need.conversation, need.request], [waiting.conversation, waiting.id]);
+      assert.include(need.notice.message, approve.target);
+      const denied = yield* request(session)({
+        method: "POST",
+        url: `/api/conversations/c-1/requests/${waiting.id}/answer`,
+        body: Option.some({ answer: "deny" }),
+      });
+      assert.strictEqual(denied.status, 200);
+      const after = yield* attention(session);
+      assert.isEmpty(after);
     }).pipe(Effect.scoped),
   );
 

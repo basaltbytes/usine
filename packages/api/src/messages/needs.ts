@@ -116,6 +116,10 @@ export const needData = {
     reason: Schema.Literals(["withheld", "personal_identity"]),
     login: Schema.String,
   }),
+  "supervisor.permission_requested": Schema.Struct({
+    summary: Schema.NonEmptyString,
+    target: Schema.NonEmptyString,
+  }),
   "usine.upgrade_deferring_runs": Schema.Struct({
     target: Schema.String,
     since: Schema.String,
@@ -296,6 +300,10 @@ export const needEntries: {
     title: "Loop {loop} can't post its check run",
     template:
       "{reason, select, personal_identity {GitHub lets only GitHub Apps create check runs, so usine posts no {check} check run while it acts as {login}. Runs of this loop still succeed.} other {The GitHub App installation withholds checks: write, so usine posts no {check} check run. Its runs still succeed. Grant Checks: Read and write in the GitHub App settings, then approve the change on the installation.}}",
+  },
+  "supervisor.permission_requested": {
+    title: "{summary}",
+    template: "The supervisor needs permission to act on {target}.",
   },
   "usine.upgrade_deferring_runs": {
     title: "Upgrade to {target} is deferring runs",

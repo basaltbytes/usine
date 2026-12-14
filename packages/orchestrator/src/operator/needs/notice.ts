@@ -243,6 +243,8 @@ export const needNotice = (
         { message: nonEmpty(message), since },
         addressActions(message),
       ),
+    PermissionRequestNeed: ({ summary, target }) =>
+      notice("supervisor.permission_requested", "warning", { summary, target }),
     UpgradeDrainNeed: ({ wait, deferredRuns }) =>
       notice("usine.upgrade_deferring_runs", "warning", {
         target: wait.target,

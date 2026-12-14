@@ -3,6 +3,7 @@ import {
   answeredAt,
   answeredByMember,
   isAllowed,
+  isWaiting,
   PermissionRequest,
   reportIn,
   revokeGrant,
@@ -158,6 +159,11 @@ export const sqlitePermissionStoreLayer = Layer.effect(
           Effect.catchTag(["SqlError", "SchemaError"], failure("read a turn's requests")),
         );
       }),
+      waiting: requestsWhere(sql`state = 'Waiting'`).pipe(
+        Effect.map((requests) => requests.filter(isWaiting)),
+        Effect.catchTag(["SqlError", "SchemaError"], failure("read waiting requests")),
+        Effect.withSpan("PermissionStore.waiting"),
+      ),
       running: requestsWhere(sql`state = 'Allowed'`).pipe(
         Effect.map((requests): ReadonlyArray<AllowedRequest> => requests.filter(isAllowed)),
         Effect.catchTag(["SqlError", "SchemaError"], failure("read running calls")),

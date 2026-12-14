@@ -58,6 +58,7 @@ import { ProjectId } from "@usine/core/project";
 import { authenticatedRoutes, type AuthServices } from "./auth/http.ts";
 import { RequestCredentialKind, RequestOperations } from "./auth/request.ts";
 import { ceilingAdmits } from "./auth/model.ts";
+import { OperatorToolCatalog } from "./mcp/tools.ts";
 import { mcpRoutes } from "./mcp/http.ts";
 import { EFFORTS } from "@usine/core/agent/brain";
 import { BillingPools } from "@usine/core/agent/pool";
@@ -835,7 +836,7 @@ export const serverLayer = (
   webhooks: Layer.Layer<never, never, HttpRouter.HttpRouter> = Layer.empty,
   setup?: Setup["Service"],
   conversations:
-    | Layer.Layer<Conversations | Permissions, never, HttpRouter.HttpRouter>
+    | Layer.Layer<Conversations | Permissions, never, HttpRouter.HttpRouter | OperatorToolCatalog>
     | Layer.Layer<never> = Layer.empty,
 ) => {
   const authenticated = authenticatedRoutes(auth);
@@ -861,6 +862,7 @@ export const serverLayer = (
         setup === undefined ? Layer.empty : Layer.succeed(Setup, setup),
       ),
     ),
+    Layer.provide(OperatorToolCatalog.layer),
   );
   return Layer.effectDiscard(
     Effect.gen(function* () {

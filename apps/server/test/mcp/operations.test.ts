@@ -1,5 +1,4 @@
 // @module-tag timing
-import { NodeHttpServer } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { CreateToken } from "@usine/api/auth";
 import {
@@ -23,7 +22,8 @@ import {
 import { authenticatedRoutes } from "../../src/auth/http.ts";
 import { TokenName } from "../../src/auth/model.ts";
 import { apiRoutes } from "../../src/http.ts";
-import { MCP_PATH, mcpRoutes } from "../../src/mcp/http.ts";
+import { MCP_PATH } from "../../src/mcp/http.ts";
+import { testMcpRoutes } from "./routes.ts";
 import { authFixture } from "../auth/fixture.ts";
 import { apiCatalogs } from "../streams.ts";
 import {
@@ -109,10 +109,7 @@ const withServer = <A, E>(
       const authenticated = authenticatedRoutes(services);
       const routes = Layer.mergeAll(
         apiRoutes.pipe(Layer.provide(apiCatalogs), Layer.provide(authenticated.guard.layer)),
-        mcpRoutes([]).pipe(
-          Layer.provide(authenticated.guard.layer),
-          Layer.provide(NodeHttpServer.layerHttpServices),
-        ),
+        testMcpRoutes.pipe(Layer.provide(authenticated.guard.layer)),
         authenticated.routes,
       ).pipe(
         HttpRouter.provideRequest(

@@ -61,7 +61,7 @@ import {
 } from "effect";
 import { Toolkit } from "effect/ai";
 import { ChildProcessSpawner } from "effect/process";
-import { TurnAccess, TurnAccessError } from "../../src/conversation/access.ts";
+import { TurnAccess, TurnAccessError, type TurnRequests } from "../../src/conversation/access.ts";
 import {
   type ConversationRequest,
   Conversations,
@@ -141,17 +141,14 @@ const available: SupervisorPlacementService = {
   save: () => Effect.void,
 };
 
-/**
- * Gives every turn the poster's `grants`, three needs, and no operator tools, or refuses it with
- * `refused`, as for a revoked token. A turn's session first sends each of `calls` to the turn's
- * requests, as a tool call would, `prompts` collects each turn's message, and `seats` its seat.
- */
+type ObservedTurn = { message: string; seat: SupervisorSeat; outcomes: TurnRequests["outcomes"] };
+
+/** Runs the scripted tool calls before the harness replies, unless the poster lost access. */
 const access = (
   grants: Ref.Ref<ReadonlyArray<PermissionGrant>>,
   refused: Ref.Ref<Option.Option<string>>,
   calls: Ref.Ref<ReadonlyArray<OperationCall>>,
-  prompts: Array<string>,
-  seats: Array<SupervisorSeat> = [],
+  observed: Array<ObservedTurn>,
 ) =>
   Layer.succeed(TurnAccess)({
     open: (_member, _credential, scope, requests) =>
@@ -166,8 +163,8 @@ const access = (
           needsTotal: 3,
           run: (turn, observe) =>
             Effect.gen(function* () {
-              prompts.push(turn.message);
-              seats.push(turn.seat);
+              const { message, seat } = turn;
+              observed.push({ message, seat, outcomes: requests.outcomes });
               const pending = yield* Ref.getAndSet(calls, []);
               yield* Effect.forEach(pending, (call, index) =>
                 requests.call(call, Option.some(`call-${index}`)).pipe(Effect.orDie),
@@ -209,8 +206,7 @@ const acting = (grants: Ref.Ref<ReadonlyArray<PermissionGrant>>, ran: Array<Oper
 const conversations = (store: Layer.Layer<ConversationStore | PermissionStore>, setup: Setup) =>
   Effect.gen(function* () {
     const starts: Array<Start> = [];
-    const prompts: Array<string> = [];
-    const seats: Array<SupervisorSeat> = [];
+    const observed: Array<ObservedTurn> = [];
     const ran: Array<OperationCall> = [];
     const grants = yield* Ref.make<ReadonlyArray<PermissionGrant>>(operator);
     const refused = yield* Ref.make(Option.none<string>());
@@ -222,7 +218,7 @@ const conversations = (store: Layer.Layer<ConversationStore | PermissionStore>, 
       Layer.provide(
         Layer.mergeAll(
           store,
-          access(grants, refused, calls, prompts, seats),
+          access(grants, refused, calls, observed),
           acting(grants, ran),
           scriptedHarness(setup.scripts, starts),
           Layer.succeed(CurrentInstance)({ ...fixedInstance(loaded), get: Ref.get(current) }),
@@ -253,7 +249,7 @@ const conversations = (store: Layer.Layer<ConversationStore | PermissionStore>, 
       ),
       Layer.provide(Layer.succeed(SupervisorPlacement, setup.sandbox ?? available)),
     );
-    return { layer, starts, grants, refused, calls, prompts, ran, seats, current };
+    return { layer, starts, grants, refused, calls, observed, ran, current };
   });
 
 const message = (text: string) => ({
@@ -314,7 +310,7 @@ describe("conversations with the supervisor", () => {
       const first = "# Reviews\nAsk the owner before merging.";
       const next = "Check the queue before reviewing.";
       const store = yield* memoryStore;
-      const { layer, prompts, current } = yield* conversations(store, {
+      const { layer, observed, current } = yield* conversations(store, {
         scripts: [script("one"), script("two"), script("three"), script("four")],
         settings: { supervisor: brain, supervisor_persona: first },
       });
@@ -332,6 +328,7 @@ describe("conversations with the supervisor", () => {
         yield* Ref.set(current, cleared);
         yield* service.post(conversation.id, message("Check again."), as(ada));
         yield* until(conversation.id, (turns) => turns[2]?.state._tag === "Succeeded");
+        const prompts = observed.map(({ message }) => message);
         const trusted = prompts.map((prompt) => prompt.split("<usine-data>")[0]);
         assert.include(trusted[0], first);
         assert.include(trusted[1], next);
@@ -722,12 +719,16 @@ describe("conversations with the supervisor", () => {
           done.messages.map(({ role }) => role),
           ["member", "supervisor", "usine", "supervisor"],
         );
-        assert.include(setup.prompts[1], "Include run IDs in reports.");
-        assert.include(
-          setup.prompts[1],
-          "Outcomes of the permission requests of the previous turn:",
-        );
-        assert.include(setup.prompts[1], '"answer":"allowed once","by":"grace","outcome":"ran"');
+        const [member, followUp] = setup.observed;
+        assert(member !== undefined && followUp !== undefined);
+        assert.deepStrictEqual(member.outcomes, []);
+        assert.lengthOf(followUp.outcomes, 1);
+        assert.strictEqual(followUp.outcomes[0]?.id, answered.id);
+        assert.deepStrictEqual(followUp.outcomes[0]?.state, answered.state);
+        const { message } = followUp;
+        assert.include(message, "Include run IDs in reports.");
+        assert.include(message, "Outcomes of the permission requests of the previous turn:");
+        assert.include(message, '"answer":"allowed once","by":"grace","outcome":"ran"');
         const again = yield* service
           .answer(id, waiting.request.id, "deny", as(grace))
           .pipe(Effect.flip);
@@ -949,7 +950,7 @@ describe("the supervisor on an instance with a local worker", () => {
         const store = yield* memoryStore;
         yield* fs.makeDirectory(`${directory}/sources/acme/app`, { recursive: true });
         yield* fs.writeFileString(`${directory}/sources/acme/app/README.md`, "# acme/app\n");
-        const { layer, seats, grants } = yield* conversations(store, {
+        const { layer, observed, grants } = yield* conversations(store, {
           scripts: [script("Nothing waits for you.")],
           sandbox: hostPlacement,
           sources: `${directory}/sources`,
@@ -975,7 +976,7 @@ describe("the supervisor on an instance with a local worker", () => {
             done.messages.flatMap(({ role, body }) => (role === "supervisor" ? [body] : [])),
             ["Nothing waits for you."],
           );
-          const [seat] = seats;
+          const seat = observed[0]?.seat;
           assert(seat !== undefined);
           assert.strictEqual(seat.host._tag, "LocalProcess");
           assert.strictEqual(seat.credential, "host-login");
@@ -1010,7 +1011,7 @@ describe("the supervisor on an instance with a local worker", () => {
           assert.deepStrictEqual(states(after.turns), ["Succeeded"], "no turn was queued");
           const listed = yield* service.list(Option.none(), Option.none());
           assert.lengthOf(listed, 1, "no conversation was stored");
-          assert.lengthOf(seats, 1, "no seat was opened");
+          assert.lengthOf(observed, 1, "no seat was opened");
         }).pipe(asOperator, Effect.provide(layer));
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.timeout("20 seconds")),
     30_000,

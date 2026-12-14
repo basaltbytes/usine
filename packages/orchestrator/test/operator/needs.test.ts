@@ -32,7 +32,7 @@ import { LoopName, OutcomeName } from "@usine/core/loop";
 import { type MessageEntry, MessageCode, renderMessageResult } from "@usine/core/message";
 import { catalog } from "@usine/api/messages";
 import { allowed, type Can } from "@usine/core/can";
-import { assertCatalogReason } from "../support/can.ts";
+import { assertCatalogReason, permissionRequestFact } from "../support/can.ts";
 import { OperationName, PluginName, SourceFailure } from "@usine/core/plugin";
 import { ProjectId } from "@usine/core/project";
 import { RepositoryName } from "@usine/core/repository";
@@ -248,6 +248,7 @@ const severities = {
   WorkerPausedNeed: "warning",
   PoolLimitNeed: "warning",
   ProviderCapacityNeed: "warning",
+  PermissionRequestNeed: "warning",
   UpgradeDrainNeed: "warning",
   BackgroundWaitNeed: "warning",
   ApprovalNeed: "information",
@@ -269,6 +270,7 @@ const everyKind = (): ReadonlyArray<NeedFact> => {
     credentialsRejected,
     checksFailing,
     token,
+    permissionRequestFact,
     UpgradeDrainFact.make({
       id: "upgrade-drain",
       wait: UpgradeWait.make({
