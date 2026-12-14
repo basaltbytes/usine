@@ -543,3 +543,7 @@ Instance > Workers supports the boxd SSH provisioner with a region id that sugge
 ## Agent tools
 
 The run transcript places each `ToolAction` beside the loop effects at the time the agent called the tool. The row shows the dotted tool name, arguments, state, and any failure. Read calls have only their usual transcript entries.
+
+## Supervisor event rules
+
+In **Instance > Settings**, admins can create and edit supervisor rules, check whether a rule is paused or inactive, open its history, and compare the number of event turns queued today with the daily limit.

@@ -189,7 +189,7 @@ export const sqliteConversationStoreLayer = Layer.effect(
             WHERE m.conversation_id = c.id
               AND m.sequence > coalesce(r.through, 0)
               AND json_extract(m.value, '$.role') <> 'usine'
-              AND NOT (json_extract(m.value, '$.role') = 'member' AND json_extract(t.value, '$.member.id') = ${member})
+              AND NOT (json_extract(m.value, '$.role') = 'member' AND json_extract(m.value, '$.automatic') IS NULL AND json_extract(t.value, '$.member.id') = ${member})
           ) OR EXISTS (
             SELECT 1 FROM usine_conversation_turns t
             WHERE t.conversation_id = c.id AND t.state = 'Failed'

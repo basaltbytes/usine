@@ -1,3 +1,4 @@
+import { checkRules } from "./rule.ts";
 import { ToolRegistry, toolProblem } from "./tool.ts";
 import { toolFields } from "@usine/core/tool";
 import type { ToolSpec } from "@usine/plugin/tool";
@@ -676,13 +677,7 @@ export const VERSION_1_LABELS_MESSAGE =
 
 /** Fails at `path` of `file` with `message`, a key that moved to another place. */
 const movedKey = (file: InstancePath, path: ReadonlyArray<string>, message: string) =>
-  ConfigFileError.make({
-    file,
-    stage: "schema",
-    expression: Option.none(),
-    message: `${message}\n  at ${formatPath(path)}`,
-    details: [{ path, message }],
-  });
+  problemsError(file, [{ path, message }]);
 
 /**
  * Returns the problem of the first key of `fields` that moved, `settings.poll_interval` or a
@@ -713,7 +708,11 @@ const checkPluginEntries = (
     : Effect.succeed(config);
 };
 
-const makeParseUsineYaml = (catalog: KnownPlugins) =>
+const makeParseUsineYaml = (
+  catalog: KnownPlugins,
+  streams: StreamCatalog["Service"],
+  engine: ExpressionEngine["Service"],
+) =>
   Effect.fn("ConfigParser.parseUsineYaml")(
     (file: InstancePath, source: string): Effect.Effect<UsineConfig, ConfigFileError> =>
       Effect.gen(function* () {
@@ -748,6 +747,7 @@ const makeParseUsineYaml = (catalog: KnownPlugins) =>
           onExcessProperty: "error",
           errors: "all",
         }).pipe(Effect.mapError((error) => schemaError(file, error)));
+        yield* checkRules(file, decoded.rules, streams, engine);
         return yield* checkPluginEntries(file, catalog, decoded);
       }),
   );
@@ -1245,7 +1245,7 @@ export const makeConfigParser = (
 ): ConfigParser["Service"] => ({
   configWarnings: makeConfigWarnings(engine),
   checkLoopDraft: makeCheckLoopDraft(tools, effects, engine, streams),
-  parseUsineYaml: makeParseUsineYaml(plugins),
+  parseUsineYaml: makeParseUsineYaml(plugins, streams, engine),
   parseAgentFile,
   parseLoopFile: makeParseLoopFile(tools, effects, engine, streams),
   invalidEffects: (file, loop, settings) =>

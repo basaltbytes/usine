@@ -1,3 +1,4 @@
+import { needStream } from "@usine/core/factory-event";
 import { allowed } from "@usine/core/can";
 import { ConfigurationEntityView } from "@usine/api/configuration";
 import { ConfigurationRevisionNumber } from "@usine/core/configuration";
@@ -520,6 +521,22 @@ describe("Settings page", () => {
     assert.notInclude(page, "Supervisor container");
     assert.notInclude(page, "read-only container");
     assert.notInclude(page, "Read and search");
+  });
+
+  it("shows the UTC count and distinguishes an inactive rule from a paused rule", async () => {
+    const rule = { scope: InstanceScope.make(), stream: needStream, active: false };
+    const configuration = ConfigurationView.make({
+      ...configurationFixture(),
+      supervisorEventTurnsToday: 7,
+      rules: [
+        { ...rule, name: "failures", paused: false },
+        { ...rule, name: "checks", paused: true },
+      ],
+    });
+    const page = text(await render(() => <SettingsPage configuration={configuration} />));
+    assert.include(page, "Event turns queued today (UTC) · 7");
+    assert.include(page, "failures Instance · usine.need · Inactive.");
+    assert.include(page, "checks Instance · usine.need · Paused");
   });
 
   it("shows an instance admin only the rows that aren't fields of the form", async () => {

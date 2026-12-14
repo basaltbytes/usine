@@ -35,6 +35,7 @@ type CreationFormProps = {
   /** False on a page whose title already says what the form creates: the form has no heading. */
   readonly titled?: boolean;
   readonly cancel: () => void;
+  readonly onSaved?: () => void;
 };
 
 export const CreationForm = ({
@@ -43,6 +44,7 @@ export const CreationForm = ({
   project: initialProject,
   titled = true,
   cancel,
+  onSaved,
 }: CreationFormProps) => {
   const members = useQuery({ ...membersQuery(), enabled: kind === "binding" });
   const selectedMember = members.data?.find(({ login }) => login === initialMember);
@@ -196,12 +198,15 @@ export const CreationForm = ({
               entity={entityKey(kind, editing)}
               initial={base}
               cancel={cancel}
-              onSaved={() => {
-                // The saved entity's project is in the configuration that the save changed.
-                void client
-                  .fetchQuery({ ...configurationQuery(), staleTime: 0 })
-                  .then((saved) => navigate({ to: entityHref(entityKey(kind, editing), saved) }));
-              }}
+              onSaved={
+                onSaved ??
+                (() => {
+                  // The saved entity's project is in the configuration that the save changed.
+                  void client
+                    .fetchQuery({ ...configurationQuery(), staleTime: 0 })
+                    .then((saved) => navigate({ to: entityHref(entityKey(kind, editing), saved) }));
+                })
+              }
             />
           )}
         </>

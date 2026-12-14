@@ -1,11 +1,5 @@
 import type { AccessDenied } from "@usine/core/access";
 import {
-  PostedWithSession,
-  PostedWithToken,
-  type PostingCredential,
-  TurnMember,
-} from "@usine/core/conversation";
-import {
   type InvalidAttachment,
   type ConversationRequest,
   Conversations,
@@ -53,7 +47,7 @@ import { apiError } from "@usine/api/messages";
 import { OperatorApi } from "@usine/api/operator";
 import { Effect, Option } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
-import { RequestMember, RequestToken } from "../auth/request.ts";
+import { postingActor, RequestAccess, RequestMember } from "../auth/request.ts";
 import { CurrentOperation } from "../operator/failure.ts";
 
 type ConversationFailure =
@@ -137,7 +131,8 @@ const permissions = Effect.flatMap(Effect.serviceOption(Permissions), (found) =>
 );
 
 /** The member who sends the request; a credential without a member is refused. */
-const requireMember = Effect.flatMap(RequestMember, (current) =>
+export const conversationReader = Effect.map(RequestAccess, Option.flatMap(postingActor));
+const actor = Effect.flatMap(conversationReader, (current) =>
   Option.match(current, {
     onNone: () =>
       Effect.logWarning("Conversation request refused for a credential without a member").pipe(
@@ -155,39 +150,6 @@ const requireMember = Effect.flatMap(RequestMember, (current) =>
         ),
       ),
     onSome: Effect.succeed,
-  }),
-);
-
-/** The credential of the request as a member acts with it: a device token, or a browser session. */
-const requestCredential = Effect.map(RequestToken, (token): PostingCredential =>
-  Option.match(
-    Option.filter(token, ({ kind }) => kind === "device"),
-    {
-      onNone: () => PostedWithSession.make({}),
-      onSome: ({ id }) => PostedWithToken.make({ tokenId: id }),
-    },
-  ),
-);
-
-/**
- * The member who sends the request, with the device token or browser session they send it with;
- * another credential can't post to the supervisor or answer its requests.
- */
-const actor = Effect.flatMap(requireMember, ({ id, login }) =>
-  Effect.map(requestCredential, (credential) => ({
-    member: TurnMember.make({ id, login }),
-    credential,
-  })),
-);
-
-/** The member who reads, to say what they can answer or revoke; `None` for other credentials. */
-export const conversationReader = Effect.flatMap(RequestMember, (member) =>
-  Option.match(member, {
-    onNone: () => Effect.succeedNone,
-    onSome: ({ id, login }) =>
-      Effect.map(requestCredential, (credential) =>
-        Option.some({ member: TurnMember.make({ id, login }), credential }),
-      ),
   }),
 );
 
@@ -283,7 +245,7 @@ export const conversationHandlers = HttpApiBuilder.group(OperatorApi, "conversat
     .handle("uploadAttachment", ({ params, payload }) =>
       Effect.gen(function* () {
         const conversation = yield* conversations;
-        yield* requireMember;
+        yield* actor;
         return yield* conversation.upload(params.conversation, payload).pipe(Effect.catch(failure));
       }),
     )
@@ -312,7 +274,7 @@ export const conversationHandlers = HttpApiBuilder.group(OperatorApi, "conversat
     .handle("markRead", ({ params, payload }) =>
       Effect.gen(function* () {
         const conversation = yield* conversations;
-        const member = yield* requireMember;
+        const { member } = yield* actor;
         const marker = yield* conversation
           .markRead(params.conversation, payload.through, member.id)
           .pipe(Effect.catch(failure));

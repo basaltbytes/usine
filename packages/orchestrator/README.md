@@ -563,3 +563,7 @@ Task statistics include `memoryKills`, `memoryKillAttempts`, and `repeatedMemory
 SSH worker configuration resolves boxd API and tailnet credentials from named variables. Operator machine views expose boxd region, captured size, snapshot, isolation, and egress allowlist settings with credential variable names only.
 
 `WebUiUrl` in `@usine/orchestrator/run-checks` supplies the public web address for GitHub check runs. The Details link opens the task’s walkthrough tab. A server without a UI omits the link.
+
+## Supervisor event rules
+
+Supervisor rules subscribe through the trigger intake. The event journal deduplicates matching observations and charges the daily and item budgets in the same transaction that queues the turn. The conversation worker runs the turn as the rule's saver with the same permission checks as a member message.

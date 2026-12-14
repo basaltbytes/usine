@@ -127,6 +127,7 @@ export const validateConfiguration = (
             }),
           ),
           bindings: values("binding"),
+          rules: values("rule"),
           plugins: Object.fromEntries(
             entities
               .filter(({ key }) => key.kind === "plugin")
@@ -144,15 +145,17 @@ export const validateConfiguration = (
           const kind =
             group === "plugins"
               ? "plugin"
-              : group === "bindings"
-                ? "binding"
-                : group === "projects"
-                  ? "project"
-                  : group === "workers"
-                    ? "worker"
-                    : group === "repos"
-                      ? "repository"
-                      : "settings";
+              : group === "rules"
+                ? "rule"
+                : group === "bindings"
+                  ? "binding"
+                  : group === "projects"
+                    ? "project"
+                    : group === "workers"
+                      ? "worker"
+                      : group === "repos"
+                        ? "repository"
+                        : "settings";
           const found =
             kind === "settings"
               ? settings
@@ -304,7 +307,7 @@ export const commit = (
   current: Configuration,
   expected: ConfigurationRevisionNumber,
   changes: ReadonlyArray<ConfigurationChange>,
-  metadata: Pick<ConfigurationRevision, "actor" | "time" | "message">,
+  metadata: Pick<ConfigurationRevision, "actor" | "time" | "message" | "saver">,
 ) =>
   apply(parser, current, expected, changes, metadata).pipe(
     Effect.flatMap((result) => {
@@ -314,6 +317,19 @@ export const commit = (
           const errors = config.workers
             .filter(({ kind }) => kind === "exe.dev")
             .map(({ name }) => problem(`worker:${name}`, exeDevWorkerRefusal(name)));
+          for (const { key, before } of result.revision.changes) {
+            if (
+              key.kind === "rule" &&
+              Option.isNone(before) &&
+              config.rules.some((rule) => rule.name === key.identifier && !rule.paused)
+            )
+              errors.push(
+                problem(
+                  key.key,
+                  "Save a new supervisor rule paused, then resume it in a separate revision.",
+                ),
+              );
+          }
           for (const loop of loops) {
             if (loop.trigger.on !== "schedule" || Option.isNone(loop.repository)) continue;
             const count = config.repos.filter((repo) => matchesLoop(config, loop, repo)).length;
@@ -360,7 +376,7 @@ export const replay = (
   current: Configuration,
   expected: ConfigurationRevisionNumber,
   stored: ReadonlyArray<ConfigurationChange>,
-  metadata: Pick<ConfigurationRevision, "actor" | "time" | "message">,
+  metadata: Pick<ConfigurationRevision, "actor" | "time" | "message" | "saver">,
 ) =>
   apply(
     parser,
@@ -378,7 +394,7 @@ const apply = (
   current: Configuration,
   expected: ConfigurationRevisionNumber,
   changes: ReadonlyArray<ConfigurationChange>,
-  metadata: Pick<ConfigurationRevision, "actor" | "time" | "message">,
+  metadata: Pick<ConfigurationRevision, "actor" | "time" | "message" | "saver">,
 ): Effect.Effect<
   {
     readonly configuration: Configuration;

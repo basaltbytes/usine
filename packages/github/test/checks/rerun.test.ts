@@ -18,7 +18,7 @@ const run = {
   event: "push",
   repository: { id: 1, full_name: repository },
   head_repository: { id: 1 },
-  pull_requests: [{ base: { repo: { id: 1 } } }],
+  pull_requests: [{ number: 7, base: { repo: { id: 1 } } }],
 };
 const url = `https://api.github.com/repos/${repository}/actions/runs/42`;
 const repo = { id: 1, default_branch: "main" };
@@ -30,11 +30,15 @@ it.effect("reruns a pull request run or failed jobs on the default branch", () =
     const all = yield* checks.prepareRerun(request);
     assert.equal(all.run.head, head);
     assert.equal(all.run.scope, "pull_request");
+    const linked = yield* all.pullRequests;
+    assert.deepStrictEqual<ReadonlyArray<number>>(linked, [7]);
     yield* all.submit;
     const failed = yield* checks.prepareRerun(WorkflowRerun.make({ ...request, failedOnly: true }));
     assert.equal(failed.run.head, head);
     assert.equal(failed.run.attempt, 2);
     assert.equal(failed.run.scope, "default_branch");
+    const unlinked = yield* failed.pullRequests;
+    assert.isEmpty(unlinked);
     yield* failed.submit;
     assert.deepStrictEqual(posts, [`${url}/rerun`, `${url}/rerun-failed-jobs`]);
   }).pipe(
@@ -76,7 +80,9 @@ it.effect("reports the returned run identity and status for the eligibility chec
 );
 
 for (const [reason, fields] of Object.entries({
-  "a pull request linked to another repository": { pull_requests: [{ base: { repo: { id: 2 } } }] },
+  "a pull request linked to another repository": {
+    pull_requests: [{ number: 7, base: { repo: { id: 2 } } }],
+  },
   "a repository ID different from the default branch lookup": {
     pull_requests: [],
     head_branch: "main",
@@ -106,9 +112,13 @@ it.effect.each(["pull_request", "pull_request_target"])(
     Effect.gen(function* () {
       const prepared = yield* (yield* GitHubChecks).prepareRerun(request);
       assert.equal(prepared.run.scope, "pull_request");
+      const linked = yield* prepared.pullRequests;
+      assert.deepStrictEqual<ReadonlyArray<number>>(linked, [7]);
     }).pipe(
       Effect.provide(
         withClient((path) => {
+          if (path === `https://api.github.com/repos/${repository}/commits/${head}/pulls`)
+            return json([...run.pull_requests, { number: 8, base: { repo: { id: 2 } } }]);
           assert.equal(path, url);
           return json({ ...run, event, head_repository: { id: 2 }, pull_requests: [] });
         }),

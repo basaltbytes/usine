@@ -1,4 +1,6 @@
 import { catalog } from "@usine/agents/harness";
+import { SupervisorRule } from "./rule.ts";
+export { SupervisorRule } from "./rule.ts";
 import { RoleBinding } from "@usine/core/access";
 import { UpgradeChannel, UpgradeMode } from "@usine/core/upgrade";
 import { AgentPersona } from "@usine/core/agent";
@@ -730,6 +732,9 @@ export class Settings extends Schema.Class<Settings, Brand.Brand<"@usine/config/
   supervisor: Schema.OptionFromOptionalKey(BrainSpec).pipe(
     Schema.withConstructorDefault(Effect.succeedNone),
   ),
+  supervisorEventTurnsPerDay: Schema.OptionFromOptionalKey(PositiveInt).pipe(
+    Schema.withConstructorDefault(Effect.succeedNone),
+  ),
   /** Trusted Markdown instructions for every supervisor turn in this instance. */
   supervisorPersona: Schema.OptionFromOptionalKey(AgentPersona).pipe(
     Schema.withConstructorDefault(Effect.succeedNone),
@@ -819,6 +824,7 @@ const SettingsFromYaml = Settings.pipe(
     maxBackgroundWaitMinutes: "max_background_wait_minutes",
     allowUsageCredits: "allow_usage_credits",
     supervisorPersona: "supervisor_persona",
+    supervisorEventTurnsPerDay: "supervisor_event_turns_per_day",
     supervisorLimits: "supervisor_limits",
     supervisorImagePullTimeoutMinutes: "supervisor_image_pull_timeout_minutes",
     outputRetentionDays: "output_retention_days",
@@ -868,6 +874,10 @@ export class UsineConfig extends Schema.Class<
      * The configuration format: 1 for repository lanes, or 2 for projects and qualified loops.
      */
     version: Schema.Literals([1, 2]),
+    rules: Schema.Array(SupervisorRule).pipe(
+      Schema.withDecodingDefaultKey(Effect.succeed([])),
+      Schema.withConstructorDefault(Effect.succeed([])),
+    ),
     bindings: Schema.Array(RoleBinding).pipe(
       Schema.withDecodingDefaultKey(Effect.succeed([])),
       Schema.withConstructorDefault(Effect.succeed([])),
@@ -929,6 +939,15 @@ export class UsineConfig extends Schema.Class<
       Tracing.pipe(Schema.encodeKeys({ otlpUrl: "otlp_url", serviceName: "service_name" })),
     ),
   }).check(
+    Schema.makeFilter(
+      ({ rules, projects }) =>
+        new Set(rules.map(({ name }) => name)).size === rules.length &&
+        rules.every(
+          ({ scope }) =>
+            scope._tag === "Instance" || projects.some(({ id }) => id === scope.project),
+        ),
+      { message: "Supervisor rules require unique names and existing projects" },
+    ),
     Schema.makeFilter(
       ({ bindings, projects }) =>
         new Set(bindings.map(({ name }) => name)).size === bindings.length &&

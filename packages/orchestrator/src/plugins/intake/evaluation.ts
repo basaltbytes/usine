@@ -34,7 +34,7 @@ export type TriggerVerdict = TriggerLabelMatch | "condition-false";
  * none, where the parser refuses both lists.
  */
 const labelMatch = <E>(
-  loop: LoopFile,
+  loop: Pick<LoopFile, "trigger">,
   payload: Schema.JsonObject,
   labels: LabelsReader<E>,
 ): Effect.Effect<TriggerLabelMatch, E> => {
@@ -51,7 +51,7 @@ const labelMatch = <E>(
  * Otherwise returns the check that rejected the Item. `if:` is evaluated only when the labels hold.
  */
 export const evaluateTrigger = <E>(
-  loop: LoopFile,
+  loop: Pick<LoopFile, "trigger">,
   repository: Pick<ManagedRepo, "name"> | undefined,
   payload: Schema.JsonObject,
   labels: LabelsReader<E>,
@@ -82,7 +82,7 @@ export const evaluateTrigger = <E>(
  * each with its own label or evaluation failure; a check failure fails the whole call.
  */
 export const evaluateTriggerOnEach = (
-  loop: LoopFile,
+  loop: Pick<LoopFile, "trigger">,
   repository: Pick<ManagedRepo, "name">,
   payloads: ReadonlyArray<Schema.JsonObject>,
   labels: LabelsReader = payloadLabels,

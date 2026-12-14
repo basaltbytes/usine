@@ -6,25 +6,28 @@ import { createRoot } from "react-dom/client";
 import { expect, it } from "vitest";
 import { page } from "vitest/browser";
 import type { Schema } from "effect";
+import { configurationQuery } from "~/lib/configuration/queries";
+import { RuleFields } from "./rule";
 import { SettingsFields } from "~/features/configuration/components/forms/settings";
 import { capabilitiesQuery } from "~/lib/configuration/capabilities";
-import { capabilitiesFixture } from "~/lib/configuration/fixture";
+import { capabilitiesFixture, configurationFixture } from "~/lib/configuration/fixture";
 import "~/index.css";
 
-/**
- * Renders the settings form on `{ settings: { ci_poll_interval: 60 } }` and returns each value
- * that it emits, with the cleanup that unmounts it.
- */
-const renderSettings = () => {
+const renderSettings = (rule?: Schema.JsonObject) => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
   client.setQueryData(capabilitiesQuery().queryKey, capabilitiesFixture());
+  if (rule !== undefined)
+    client.setQueryData(configurationQuery().queryKey, configurationFixture());
+  const Fields = rule === undefined ? SettingsFields : RuleFields;
   const changes: Array<Schema.JsonObject> = [];
   const Form = () => {
-    const [value, setValue] = useState<Schema.JsonObject>({ settings: { ci_poll_interval: 60 } });
+    const [value, setValue] = useState<Schema.JsonObject>(
+      rule ?? { settings: { ci_poll_interval: 60 } },
+    );
     return (
-      <SettingsFields
+      <Fields
         value={value}
         onChange={(next) => {
           changes.push(next);
@@ -147,6 +150,46 @@ it("writes settings.allow_usage_credits when checked and removes it when uncheck
     await credits.click();
     await expect.element(credits).not.toBeChecked();
     expect(changes.at(-1)).toStrictEqual({ settings: { ci_poll_interval: 60 } });
+  } finally {
+    unmount();
+  }
+});
+
+it("removes the daily event turn limit when the admin clears the field", async () => {
+  const { changes, unmount } = renderSettings();
+  try {
+    const limit = page.getByRole("spinbutton", { name: "Supervisor event turns per day" });
+    await limit.fill("7");
+    expect(changes.at(-1)).toEqual({
+      settings: { ci_poll_interval: 60, supervisor_event_turns_per_day: 7 },
+    });
+    await limit.fill("");
+    expect(changes.at(-1)).toEqual({ settings: { ci_poll_interval: 60 } });
+  } finally {
+    unmount();
+  }
+});
+
+it("resumes a rule and removes its selector when the last repository is cleared", async () => {
+  const rule = {
+    name: "ready",
+    paused: true,
+    scope: { _tag: "Instance" },
+    trigger: { on: "github.pr", if: "item.number > 0" },
+    instruction: "Review this change.",
+  };
+  const { changes, unmount } = renderSettings(rule);
+  try {
+    await page.getByRole("checkbox", { name: "Paused" }).click();
+    const repos = page.getByRole("textbox", { name: /Repository names/ });
+    await repos.fill("acme/demo");
+    expect(changes.at(-1)).toStrictEqual({
+      ...rule,
+      paused: false,
+      selector: { repos: ["acme/demo"] },
+    });
+    await repos.fill("");
+    expect(changes.at(-1)).toStrictEqual({ ...rule, paused: false });
   } finally {
     unmount();
   }

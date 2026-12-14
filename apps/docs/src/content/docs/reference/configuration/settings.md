@@ -19,6 +19,7 @@ Fields in this table belong to `settings`.
 | `max_background_wait_minutes` | integer ≥ 1 | unlimited | Maximum minutes an answered child waits for background work before returning its last answer. See [Background work](#background-work). |
 | `allow_usage_credits` | boolean | `false` | Whether Claude Code children continue on usage credits after the Claude subscription plan hits its limit. Ignored by other harnesses. See [Usage credits](#usage-credits). |
 | `supervisor` | object | unset | Brain spec (`harness`, `model`, `effort`) for the supervisor. See [Supervisor](#supervisor). |
+| `supervisor_event_turns_per_day` | integer ≥ 1 | unlimited | Maximum [event turns](/guides/ask-the-supervisor/#start-turns-from-events) the instance queues per UTC day. Instance Settings shows today’s count. |
 | `supervisor_persona` | nonblank string | unset | Markdown instructions for every supervisor turn. See [Standing instructions](#standing-instructions). |
 | `supervisor_image_pull_timeout_minutes` | integer ≥ 1 | unlimited | Timeout in minutes for each supervisor sandbox image pull (requires restart). |
 | `supervisor_limits` | object | defaults below | Resource limits for supervisor sandbox containers (requires restart). See [Host limits](#host-limits). |

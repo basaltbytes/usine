@@ -1,3 +1,5 @@
+import { posting, type QueuedMessage } from "./posting.ts";
+import { dispatchEvents } from "./events/dispatch.ts";
 import type { Harnesses } from "@usine/agents/harness/registry";
 import {
   SeatRequest,
@@ -6,13 +8,7 @@ import {
   type SupervisorUnavailable,
   supervisorUnavailable,
 } from "@usine/agents/supervisor";
-import {
-  type AccessScope,
-  AccessDenied,
-  type Permission,
-  permits,
-  RequestPermissions,
-} from "@usine/core/access";
+import { type AccessScope, permits, RequestPermissions } from "@usine/core/access";
 import {
   AgentSessionId,
   type AgentSessionEvent,
@@ -20,17 +16,10 @@ import {
 } from "@usine/core/agent/session";
 import { ChangeBus } from "@usine/core/changes";
 import {
-  anchorOf,
-  AttachmentId,
-  type AttachmentUpload,
   bodyText,
-  isAttachedMessage,
-  makeAttachedMessage,
-  type StoredAttachment,
   cancelTurn,
   Conversation,
   ConversationId,
-  ConversationTitle,
   type EndedTurn,
   type EventSequence,
   failTurn,
@@ -38,7 +27,6 @@ import {
   isOpen,
   isQueued,
   isRunning,
-  MemberPost,
   MessageBody,
   MessageSequence,
   type QueuedTurn,
@@ -73,26 +61,21 @@ import {
   Stream,
   SynchronizedRef,
 } from "effect";
-import { Digest, SecureRandom } from "effect/crypto";
 import { CurrentInstance } from "../current-instance/current-instance.ts";
 import { visibleRepository } from "../operator/access.ts";
-import { storedAttachment } from "./attachments.ts";
 import { TurnAccess } from "./access.ts";
 import { type TurnInput, turnPrompt } from "./context.ts";
 import { Conversations, SupervisorSourceTrees } from "./service.ts";
 import { Permissions } from "./permissions/permissions.ts";
-import { ConversationNotFound, ConversationStore, type ConversationStoreError } from "./store.ts";
+import { ConversationStore } from "./store.ts";
 import {
   type ConversationRecord,
-  InvalidAttachment,
   lastActivity,
   ReadMarker,
-  SupervisorNotReady,
   SupervisorReady,
   SupervisorSetupRequired,
   type SupervisorStatus,
   TurnNotFound,
-  UnknownProject,
 } from "./model.ts";
 
 export {
@@ -158,15 +141,6 @@ const causeFields = <E>(cause: Cause.Cause<E>) => {
   };
 };
 
-/** The first non-blank line of `text`, at most 80 characters. */
-const titleOf = (text: string) => {
-  const line = text
-    .split("\n")
-    .map((candidate) => candidate.trim())
-    .find((candidate) => candidate !== "");
-  return ConversationTitle.make(line === undefined ? "Conversation" : line.slice(0, 80));
-};
-
 const isUsage = (event: AgentSessionEvent): event is SessionTokensUpdated =>
   event._tag === "SessionTokensUpdated";
 
@@ -206,8 +180,6 @@ export const conversationsLayer = Layer.effect(
     const sources = yield* SupervisorSourceTrees;
     const instances = yield* CurrentInstance;
     const bus = yield* ChangeBus;
-    const random = yield* SecureRandom.SecureRandom;
-    const digest = yield* Digest.Digest;
     const harnesses = yield* Effect.context<Harnesses>();
     const scope = yield* Effect.scope;
     const workers = yield* SynchronizedRef.make(new Map<ConversationId, Worker>());
@@ -216,69 +188,6 @@ export const conversationsLayer = Layer.effect(
       bus.publish([
         { audience: conversation.scope, target: { kind: "conversation", id: conversation.id } },
       ]);
-    const newId = random.uuidV4();
-    const makeFile = Effect.fn("Conversations.makeFile")(function* (
-      conversation: ConversationId,
-      upload: AttachmentUpload,
-    ) {
-      const id = yield* newId;
-      const file = storedAttachment(AttachmentId.make(id), upload);
-      const attachment = file.reference.id;
-      yield* Effect.annotateCurrentSpan({ conversation, attachment });
-      if (file.reference.mediaType !== upload.mediaType)
-        yield* Effect.logInfo("Attachment signature mismatch, sending file by path", {
-          conversation,
-          attachment,
-        });
-      return file;
-    });
-    const invalidFile = InvalidAttachment.make({
-      message: "The attachment is missing or invalid for this conversation. Upload the file again.",
-    });
-    const loadFile = Effect.fn("Conversations.loadFile")(function* (
-      id: ConversationId,
-      attachment: AttachmentId,
-    ) {
-      yield* Effect.annotateCurrentSpan({ conversation: id, attachment });
-      const found = yield* store.attachment(id, attachment).pipe(
-        Effect.tapError(({ operation, cause }) =>
-          Effect.logError("Could not load conversation attachment", {
-            conversation: id,
-            attachment,
-            operation,
-            cause: Schema.isSchemaError(cause) ? cause._tag : Cause.pretty(Cause.fail(cause)),
-          }),
-        ),
-      );
-      if (Option.isNone(found)) {
-        yield* Effect.logWarning("Attachment not found in conversation", {
-          conversation: id,
-          attachment,
-        });
-        return yield* invalidFile;
-      }
-      return found.value;
-    });
-    const filesFor = (
-      id: ConversationId,
-      body: MessageBody,
-    ): Effect.Effect<ReadonlyArray<StoredAttachment>, ConversationStoreError | InvalidAttachment> =>
-      isAttachedMessage(body)
-        ? Effect.forEach(body.attachments, (ref) =>
-            Effect.gen(function* () {
-              const file = yield* loadFile(id, ref.id);
-              const { name, mediaType, size } = file.reference;
-              if (ref.name !== name || ref.mediaType !== mediaType || ref.size !== size) {
-                yield* Effect.logInfo("Attachment metadata differs from the stored file", {
-                  conversation: id,
-                  attachment: ref.id,
-                });
-                return yield* invalidFile;
-              }
-              return file;
-            }),
-          )
-        : Effect.succeed([]);
     const now = Effect.map(Clock.currentTimeMillis, (millis) => DateTime.makeUnsafe(millis));
     const settings = Effect.map(instances.get, ({ config }) => config.settings);
 
@@ -305,45 +214,8 @@ export const conversationsLayer = Layer.effect(
         reason: current._tag === "SupervisorReady" ? null : current.reason,
       });
     }).pipe(Effect.withSpan("Conversations.publishCheckedStatus"), Effect.forkScoped);
-    const requireReady = Effect.gen(function* () {
-      const current = yield* status;
-      if (current._tag === "SupervisorReady") return;
-      yield* Effect.logInfo("Supervisor message refused: setup required", {
-        reason: current.reason,
-      });
-      return yield* SupervisorNotReady.make({ message: current.reason });
-    });
-    /** Refuses a member whom the supervisor's placement doesn't admit, before anything is stored. */
-    const requireAdmitted = Effect.gen(function* () {
-      const grants = yield* RequestPermissions;
-      const refusal = placement.refusal(grants);
-      if (Option.isNone(refusal)) return;
-      yield* Effect.logInfo("Supervisor message refused: the placement doesn't admit the member", {
-        placement: placement.kind,
-        reason: refusal.value.message,
-      });
-      return yield* SupervisorNotReady.make({ message: refusal.value.message });
-    });
-    const requireOn = Effect.fn("Conversations.requireOn")(function* (
-      permission: Permission,
-      conversation: Conversation,
-    ) {
-      const grants = yield* RequestPermissions;
-      if (permits(grants, permission, conversation.scope)) return;
-      yield* Effect.logWarning("Conversation permission refused", {
-        conversation: conversation.id,
-        permission,
-      });
-      return yield* AccessDenied.make({ permission });
-    });
-    /** The record of `id`, or not found when it is absent or the member can't read it. */
-    const readable = Effect.fn("Conversations.readable")(function* (id: ConversationId) {
-      const record = yield* store.get(id);
-      const grants = yield* RequestPermissions;
-      if (Option.isSome(record) && permits(grants, "read", record.value.conversation.scope))
-        return record.value;
-      return yield* ConversationNotFound.make({ conversation: id });
-    });
+    const { readable, requireOn, start, post, postEvent, upload, attachment, filesFor } =
+      yield* posting(store, instances, status);
     /** The repositories in `scope` that `grants` can read, whose source the turn mounts. */
     const repositoriesFor = (scope: AccessScope, grants: Parameters<typeof permits>[0]) =>
       Effect.map(instances.get, (instance): ReadonlyArray<RepositoryName> => {
@@ -740,6 +612,26 @@ export const conversationsLayer = Layer.effect(
       Effect.withSpan("Conversations.recover"),
     );
     yield* recover;
+    const announce = Effect.fn("Conversations.announce")(function* ({
+      conversation,
+      turn,
+      member,
+      queuedBehind,
+      rules,
+    }: QueuedMessage) {
+      yield* Effect.annotateCurrentSpan({ conversation: conversation.id, turn });
+      yield* notify(conversation);
+      yield* Effect.logInfo("Queued supervisor message", {
+        conversation: conversation.id,
+        turn,
+        member,
+        queuedBehind,
+        ...(rules.length === 0 ? { source: "member" } : { source: "rule", rule: rules[0], rules }),
+        anchored: Option.isSome(conversation.anchor),
+      });
+      yield* wake(conversation.id);
+    });
+    yield* dispatchEvents(instances, status, postEvent, announce);
 
     const cancelRunning = Effect.fn("Conversations.cancelRunning")(function* (
       id: ConversationId,
@@ -800,110 +692,13 @@ export const conversationsLayer = Layer.effect(
           }),
         );
       }),
-      start: Effect.fn("Conversations.start")(function* (request, { member, credential }) {
-        yield* Effect.annotateCurrentSpan({ member: member.login });
-        const grants = yield* RequestPermissions;
-        if (!permits(grants, "operate", request.scope)) {
-          yield* Effect.logWarning("Conversation start refused", { member: member.login });
-          return yield* AccessDenied.make({ permission: "operate" });
-        }
-        if (request.scope._tag === "Project") {
-          const project = request.scope.project;
-          const { config } = yield* instances.get;
-          if (!config.projects.some(({ id }) => id === project))
-            return yield* UnknownProject.make({ message: `Project ${project} doesn't exist.` });
-        }
-        yield* requireReady;
-        yield* requireAdmitted;
-        const anchor = yield* Effect.transposeOption(
-          Option.map(request.anchor, ({ kind, reference }) => anchorOf(kind, reference)),
-        ).pipe(Effect.provideService(Digest.Digest, digest));
-        const at = yield* now;
-        const newConversation = yield* newId;
-        const conversationId = ConversationId.make(newConversation);
-        yield* Effect.annotateCurrentSpan({ conversation: conversationId });
-        if (isAttachedMessage(request.message.body)) {
-          yield* Effect.logInfo(
-            "Conversation start refused because the message references existing files",
-            {
-              conversation: conversationId,
-              attachments: request.message.body.attachments.map(({ id }) => id),
-            },
-          );
-          return yield* invalidFile;
-        }
-        const text = yield* bodyText(request.message.body);
-        const attachments = yield* Effect.forEach(request.uploads, (upload) =>
-          makeFile(conversationId, upload),
-        );
-        const references = attachments.map(({ reference }) => reference);
-        const body =
-          references.length === 0
-            ? request.message.body
-            : yield* makeAttachedMessage(text, references).pipe(
-                Effect.tapError(() =>
-                  Effect.logInfo("Conversation start refused because the uploads are invalid", {
-                    conversation: conversationId,
-                    attachments: references.map(({ id }) => id),
-                  }),
-                ),
-                Effect.mapBoth({
-                  onFailure: () => invalidFile,
-                  onSuccess: (message) => MessageBody.make(message),
-                }),
-              );
-        const firstTurn = yield* newId;
-        const turnId = TurnId.make(firstTurn);
-        const conversation = Conversation.make({
-          id: conversationId,
-          title: Option.getOrElse(request.title, () => titleOf(text)),
-          scope: request.scope,
-          anchor,
-          createdBy: member.login,
-          createdAt: at,
-        });
-        const record = yield* store.create(
-          conversation,
-          MemberPost.make({
-            conversation: conversationId,
-            turn: turnId,
-            member,
-            credential,
-            ...request.message,
-            body,
-            at,
-          }),
-          attachments,
-        );
-        yield* notify(conversation);
-        yield* Effect.logInfo("Conversation started", {
-          conversation: conversationId,
-          member: member.login,
-          anchored: Option.isSome(anchor),
-        });
-        yield* wake(conversationId);
-        return record;
-      }),
-      upload: Effect.fn("Conversations.upload")(function* (id, upload) {
-        yield* Effect.annotateCurrentSpan({ conversation: id });
-        const record = yield* readable(id);
-        yield* requireOn("operate", record.conversation);
-        yield* requireReady;
-        yield* requireAdmitted;
-        const file = yield* makeFile(id, upload);
-        yield* store.upload(id, file);
-        yield* Effect.logInfo("Stored conversation attachment", {
-          conversation: id,
-          attachment: file.reference.id,
-          size: file.reference.size,
-        });
-        return file.reference;
-      }),
-      attachment: Effect.fn("Conversations.attachment")(function* (id, attachment) {
-        yield* Effect.annotateCurrentSpan({ conversation: id, attachment });
-        yield* readable(id);
-        return yield* loadFile(id, attachment);
-      }),
+      upload,
+      attachment,
+      start: (request, poster) =>
+        start(request, poster).pipe(
+          Effect.tap(announce),
+          Effect.map(({ value }) => value),
+        ),
       read: Effect.fn("Conversations.read")(function* (id) {
         yield* Effect.annotateCurrentSpan({ conversation: id });
         return yield* readable(id);
@@ -913,35 +708,11 @@ export const conversationsLayer = Layer.effect(
         yield* readable(id);
         return yield* store.events(id, after, limit);
       }),
-      post: Effect.fn("Conversations.post")(function* (id, message, { member, credential }) {
-        yield* Effect.annotateCurrentSpan({ conversation: id, member: member.login });
-        const record = yield* readable(id);
-        yield* requireOn("operate", record.conversation);
-        yield* requireReady;
-        yield* requireAdmitted;
-        yield* filesFor(id, message.body);
-        const newTurn = yield* newId;
-        const turnId = TurnId.make(newTurn);
-        const at = yield* now;
-        const posted = yield* store.post(
-          MemberPost.make({
-            conversation: id,
-            turn: turnId,
-            member,
-            credential,
-            ...message,
-            at,
-          }),
-        );
-        yield* notify(record.conversation);
-        yield* Effect.logInfo("Member message posted", {
-          conversation: id,
-          turn: turnId,
-          queuedBehind: record.turns.filter(isOpen).length,
-        });
-        yield* wake(id);
-        return posted;
-      }),
+      post: (id, message, poster) =>
+        post(id, message, poster).pipe(
+          Effect.tap(announce),
+          Effect.map(({ value }) => value),
+        ),
       cancel: Effect.fn("Conversations.cancel")(function* (id, turnId, by) {
         yield* Effect.annotateCurrentSpan({ conversation: id, turn: turnId });
         const record = yield* readable(id);

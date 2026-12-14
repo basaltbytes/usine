@@ -27,7 +27,7 @@ import {
   ConfigurationStoreError,
   isInstanceLabel,
 } from "../model.ts";
-import { ConfigurationStore, type ConfigurationCommit } from "../store.ts";
+import { RuleSaver, ConfigurationStore, type ConfigurationCommit } from "../store.ts";
 import { watchRevisions } from "../watch.ts";
 import { migrations } from "./migrations.ts";
 import { configurationEntitiesTable, configurationRevisionsTable } from "./schema.ts";
@@ -399,6 +399,9 @@ export const sqliteConfigurationLayer = Layer.effect(
 
             const committed = yield* commit(parser, current, request.expected, request.changes, {
               actor: request.actor,
+              saver: request.changes.some(({ key }) => key.kind === "rule")
+                ? yield* RuleSaver
+                : undefined,
               message: request.message,
               time: yield* DateTime.now,
             });

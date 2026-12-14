@@ -69,6 +69,7 @@ export const operationCall = Effect.fn("Supervisor.operationCall")(function* (
     summary: tool.descriptor.title ?? operation,
     arguments: { ...args, ...callParameters(resolved.request) },
     target: resolved.target,
+    effects: resolved.effects,
     scope: resolved.scope,
     permission: resolved.permission,
   });
@@ -145,6 +146,7 @@ export const pluginOperationCall = Effect.fn("Supervisor.pluginOperationCall")(f
       parameters,
       repository: Option.getOrNull(resolved.repository),
     },
+    effects: [{ kind: "source", id: resolved.operation.plugin }],
     target: pluginCallTarget(label, parameters, resolved.repository),
     scope: resolved.scope,
     permission: descriptor.permission,

@@ -1,3 +1,5 @@
+import { aliceMember, alpha, approve, at, waitingRequest } from "./waiting.ts";
+import { gitHubItemKey } from "@usine/github/item";
 import { CreateIssue, CreatedIssue } from "@usine/api/board";
 import { PullRequestNumber } from "@usine/core/item";
 import { WorkflowRerun } from "@usine/core/ci";
@@ -13,17 +15,11 @@ import {
   type PermissionGrant as Grant,
 } from "@usine/core/access";
 import {
-  Conversation,
   ConversationId,
-  ConversationTitle,
-  defaultFormat,
-  MemberPost,
-  MessageBody,
   type PostingCredential,
   PostedWithSession,
   PostedWithToken,
   TurnId,
-  TurnMember,
 } from "@usine/core/conversation";
 import { ActingMember } from "@usine/core/operator";
 import {
@@ -39,8 +35,11 @@ import {
   PermissionRequestId,
   requested,
 } from "@usine/core/permission-request";
+import { PluginName } from "@usine/core/plugin";
 import { ProjectId } from "@usine/core/project";
-import type { RunId } from "@usine/core/run";
+import { EventId } from "@usine/core/event";
+import { Claimed } from "@usine/engine/engine";
+import { RunId } from "@usine/core/run";
 import { Conversations } from "@usine/orchestrator/conversation";
 import { memoryConversationStoreLayer } from "@usine/orchestrator/conversation/memory";
 import { Permissions, permissionsLayer } from "@usine/orchestrator/conversation/permissions";
@@ -57,18 +56,7 @@ import { PluginOperations } from "@usine/orchestrator/plugins/operations";
 import type { OperationCall as PluginOperationCall } from "@usine/plugin/operation";
 import { AttentionView, ReadyOverview } from "@usine/api/overview";
 import { OperatorApi } from "@usine/api/operator";
-import {
-  Context,
-  DateTime,
-  Effect,
-  Layer,
-  Option,
-  Redacted,
-  Ref,
-  Result,
-  Schema,
-  Stream,
-} from "effect";
+import { Context, Effect, Layer, Option, Redacted, Ref, Result, Schema, Stream } from "effect";
 import { HttpRouter } from "effect/http";
 import { AuthApi } from "@usine/api/auth";
 import { Authentication } from "../../src/auth/authentication.ts";
@@ -99,21 +87,9 @@ import {
 } from "../support/tool-plugin.ts";
 import { agentText, harness, loopText } from "../configuration-http/support.ts";
 
-const alpha = ProjectScope.make({ project: ProjectId.make("alpha") });
 const beta = ProjectScope.make({ project: ProjectId.make("beta") });
 const grant = (permission: "read" | "operate", scope: AccessScope = alpha) =>
   PermissionGrant.make({ permission, scope });
-const aliceMember = TurnMember.make({ id: alice.id, login: alice.login });
-const at = DateTime.makeUnsafe(Date.UTC(2026, 10, 19, 9));
-const approve = OperationCall.make({
-  operation: OperationName.make("approve"),
-  summary: "Approve a waiting run",
-  arguments: { runId: "run-1" },
-  target: CallTarget.make("run run-1"),
-  scope: alpha,
-  permission: "operate",
-});
-
 interface MemberGrants {
   current: ReadonlyArray<Grant>;
 }
@@ -180,6 +156,10 @@ const fixture = (
         Effect.sync(() => {
           reruns.push(input);
         }),
+      runAgain: () =>
+        Effect.succeed(
+          Claimed.make({ eventId: EventId.make("opened"), runId: RunId.make("new-run") }),
+        ),
       approve: (runId) =>
         Effect.map(ActingMember, (actor) => {
           approvals.push({ runId, actor });
@@ -200,7 +180,10 @@ const fixture = (
         )
           return found(`${repository} workflow run ${request.input.workflowRunId} (all jobs)`);
         if (request.operation === "approve" && request.input === "run-1")
-          return found(approve.target);
+          return Effect.map(found(approve.target), (resolution) => ({
+            ...resolution,
+            effects: [{ kind: "run" as const, id: RunId.make("run-1") }],
+          }));
         if (request.operation === "pause" && request.input === "deploy")
           return decodeWriteRequest(request.operation, {
             params: { loop: "alpha/deploy" },
@@ -363,53 +346,6 @@ const fixture = (
     };
   });
 
-/**
- * Stores a conversation in `scope` with a turn, whose message was posted with `credential`, and a
- * waiting request of `call`.
- */
-const waitingRequest = (
-  stores: Context.Context<ConversationStore | PermissionStore>,
-  call: OperationCall = approve,
-  scope: AccessScope = alpha,
-  credential: PostingCredential = PostedWithSession.make({}),
-) =>
-  Effect.gen(function* () {
-    const conversations = Context.get(stores, ConversationStore);
-    const conversation = Conversation.make({
-      id: ConversationId.make("c-1"),
-      title: ConversationTitle.make("Approve run 1"),
-      scope,
-      anchor: Option.none(),
-      createdBy: alice.login,
-      createdAt: at,
-    });
-    yield* conversations.create(
-      conversation,
-      MemberPost.make({
-        conversation: conversation.id,
-        turn: TurnId.make("t-1"),
-        member: aliceMember,
-        credential,
-        format: defaultFormat,
-        body: MessageBody.make("Approve run 1"),
-        reply: defaultFormat,
-        at,
-      }),
-      [],
-    );
-    const request = requested({
-      id: PermissionRequestId.make("r-1"),
-      conversation: conversation.id,
-      audience: scope,
-      turn: TurnId.make("t-1"),
-      toolCall: Option.some("call-1"),
-      call,
-      requestedAt: at,
-    });
-    yield* Context.get(stores, PermissionStore).create(request, Option.none());
-    return request;
-  });
-
 describe("a supervisor turn's calls that need more than read", () => {
   it.effect("reads a follow-up's stored result by request ID without running the call again", () =>
     Effect.gen(function* () {
@@ -456,6 +392,7 @@ describe("a supervisor turn's calls that need more than read", () => {
       assert.include(names, "approve");
       const stored = yield* handle("approve", { runId: "run-1" });
       assert.include(stored, "stored permission request r-1");
+      assert.deepStrictEqual(calls[0]?.effects, [{ kind: "run", id: RunId.make("run-1") }]);
       yield* handle("pause", { loop: "deploy" });
       yield* handle("pauseProjectLoop", { project: "alpha", loop: "review" });
       yield* handle("checkLoop", { body: { name: "alpha/review", value: {} } });
@@ -518,6 +455,12 @@ describe("a supervisor turn's calls that need more than read", () => {
       assert.strictEqual(allowed.status, 200, allowed.text);
       assert.include(allowed.text, '"_tag":"Ran"');
       assert.include(allowed.text, `https://github.com/${repository}/issues/42`);
+      const settled = yield* Context.get(stores, PermissionStore).get(waiting.id);
+      assert(Option.isSome(settled) && settled.value.state._tag === "Ran");
+      assert.deepStrictEqual(settled.value.state.created, {
+        kind: "item",
+        id: gitHubItemKey(repository, 42),
+      });
       assert.deepStrictEqual<ReadonlyArray<unknown>>(
         issues.map((input) => ({ ...input })),
         [{ project: args.project, ...args.body }],
@@ -737,6 +680,26 @@ describe("a supervisor turn's calls that need more than read", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect("keeps the run opened by runAgain as the call’s effect", () =>
+    Effect.gen(function* () {
+      const { answer, stores } = yield* fixture({ current: administratorPermissions });
+      const call = OperationCall.make({
+        ...approve,
+        operation: OperationName.make("runAgain"),
+        arguments: { runId: "run-1", body: { agent: "developer", task: "Try again" } },
+      });
+      const waiting = yield* waitingRequest(stores, call);
+      const response = yield* answer(waiting, "once");
+      assert.strictEqual(response.status, 200);
+      const settled = yield* Context.get(stores, PermissionStore).get(waiting.id);
+      assert(Option.isSome(settled) && settled.value.state._tag === "Ran");
+      assert.deepStrictEqual(settled.value.state.created, {
+        kind: "run",
+        id: RunId.make("new-run"),
+      });
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("change configuration with the permission that the entity's kind needs", () =>
     Effect.gen(function* () {
       const { editor } = yield* harness();
@@ -762,6 +725,13 @@ describe("a supervisor turn's calls that need more than read", () => {
         body: Option.none(),
       });
       assert.include(read.text, "Implement carefully.");
+      const rule = yield* handle("replaceConfigurationEntity", {
+        kind: "rule",
+        identifier: "failures",
+        body: { expected: 2, value: {} },
+      });
+      assert.include(rule, "Only a member can change a supervisor rule");
+      assert.lengthOf(calls, 1, "a supervisor rule write makes no request");
       const binding = yield* handle("replaceConfigurationEntity", {
         kind: "binding",
         identifier: "escalate",
@@ -848,6 +818,7 @@ describe("a supervisor turn's calls that need more than read", () => {
           const [call] = calls;
           if (call === undefined) return assert.fail("The call stored no request");
           assert.lengthOf(calls, 1, "an unknown operation or invalid parameters make no request");
+          assert.deepStrictEqual(call.effects, [{ kind: "source", id: PluginName.make("tool") }]);
           // The member sees the operation's label, its parameters, and its repository; the
           // permission and the scope come from the operation's descriptor.
           assert.deepStrictEqual(

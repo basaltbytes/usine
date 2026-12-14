@@ -1,3 +1,6 @@
+import { GitHubUserId } from "@usine/core/access";
+import { PostedWithSession, TurnMember } from "@usine/core/conversation";
+import { OperatorLogin } from "@usine/core/operator";
 import { Harness } from "@usine/core/agent/brain";
 import { sqliteTempDirectory } from "../../../../tooling/test/sqlite.mts";
 import { NodeServices } from "@effect/platform-node";
@@ -19,6 +22,7 @@ import {
   ConfigurationEntityKey,
   ConfigurationStore,
   revertConfiguration,
+  RuleSaver,
 } from "../../src/configuration/store.ts";
 import {
   ConfigurationFolder,
@@ -107,6 +111,64 @@ for (const [name, layer] of adapters)
           ),
         ),
       ),
+    );
+
+    it.effect("keeps the authenticated saver only on revisions that change a supervisor rule", () =>
+      Effect.gen(function* () {
+        const store = yield* ConfigurationStore;
+        const saver = {
+          member: TurnMember.make({ id: GitHubUserId.make(1), login: OperatorLogin.make("ada") }),
+          credential: PostedWithSession.make({}),
+        };
+        const initial = yield* initialize.pipe(Effect.provideService(RuleSaver, saver));
+        expect(initial.saver).toBeUndefined();
+        const key = ConfigurationEntityKey.make({
+          kind: "rule",
+          identifier: ConfigurationEntityId.make("review"),
+        });
+        const rule = {
+          name: key.identifier,
+          scope: { _tag: "Instance" },
+          trigger: { on: "pr", if: "item.number > 0" },
+          instruction: "Review this PR.",
+        };
+        const imported = yield* store.commit({
+          expected: initial.number,
+          changes: [
+            ConfigurationChange.make({ key, before: Option.none(), after: Option.some(rule) }),
+          ],
+          ...metadata,
+        });
+        expect(imported.saver).toBeUndefined();
+        const [created] = imported.changes;
+        assert(created !== undefined);
+        const resumed = yield* store
+          .commit({
+            expected: imported.number,
+            changes: [
+              ConfigurationChange.make({
+                key,
+                before: created.after,
+                after: Option.some({ ...rule, paused: false }),
+              }),
+              ConfigurationChange.make({
+                key: ConfigurationEntityKey.make({
+                  kind: "worker",
+                  identifier: ConfigurationEntityId.make("extra"),
+                }),
+                before: Option.none(),
+                after: Option.some({ name: "extra", kind: "local" }),
+              }),
+            ],
+            ...metadata,
+          })
+          .pipe(Effect.provideService(RuleSaver, saver));
+        const history = yield* store.list(Option.some(key));
+        expect(history.map(({ number, saver }) => [number, saver])).toEqual([
+          [imported.number, undefined],
+          [resumed.number, saver],
+        ]);
+      }).pipe(Effect.provide(layer)),
     );
 
     it.effect("records and reverts a multiline supervisor persona in settings history", () =>

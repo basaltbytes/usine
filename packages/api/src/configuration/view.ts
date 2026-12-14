@@ -2,7 +2,7 @@ import { Source } from "@usine/core/expression";
 import { WebPages, ConfigFileError, InstancePath } from "@usine/core/configuration";
 import { LaneItemState, LaneName, Project } from "@usine/core/project";
 import { CheckRunName } from "@usine/core/check-run";
-import { RoleBinding } from "@usine/core/access";
+import { AccessScope, RoleBinding } from "@usine/core/access";
 import { AgentPersona, AgentName, SupervisorPlacementKind } from "@usine/core/agent";
 import { Effort, Harness, ModelId } from "@usine/core/agent/brain";
 import { GatewaySlot } from "@usine/core/agent/provider";
@@ -553,6 +553,22 @@ export class ConfigurationView extends Schema.Class<
   projects: Schema.Array(Project).pipe(
     Schema.withDecodingDefaultKey(Effect.succeed([])),
     Schema.withConstructorDefault(Effect.succeed([])),
+  ),
+  rules: Schema.Array(
+    Schema.Struct({
+      name: Schema.String,
+      scope: AccessScope,
+      stream: StreamName,
+      paused: Schema.Boolean,
+      active: Schema.Boolean,
+    }),
+  ).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed([])),
+    Schema.withConstructorDefault(Effect.succeed([])),
+  ),
+  supervisorEventTurnsToday: Schema.Int.pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(0)),
+    Schema.withConstructorDefault(Effect.succeed(0)),
   ),
   bindings: Schema.Array(RoleBinding).pipe(
     Schema.withDecodingDefaultKey(Effect.succeed([])),

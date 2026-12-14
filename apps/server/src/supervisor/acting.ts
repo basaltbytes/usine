@@ -1,3 +1,4 @@
+import { createdEffectDecoder } from "@usine/orchestrator/operator";
 import { permits } from "@usine/core/access";
 import { callCeiling, type CallOutcome, type OperationCall } from "@usine/core/permission-request";
 import { OperationName as PluginOperationName } from "@usine/core/plugin";
@@ -98,9 +99,25 @@ export const actingCallsLayer = Layer.effect(
           pluginOperation: Option.getOrNull(pluginOperation),
           status: response.status,
         });
-        return result.isError === true
-          ? ({ _tag: "Refused", error: text } satisfies CallOutcome)
-          : ({ _tag: "Succeeded", result: text } satisfies CallOutcome);
+        if (result.isError === true) return { _tag: "Refused", error: text } satisfies CallOutcome;
+        const decode = createdEffectDecoder(call.operation);
+        if (decode !== undefined) {
+          const created = yield* Effect.result(decode(response.text));
+          if (Result.isSuccess(created))
+            return {
+              _tag: "Succeeded",
+              result: text,
+              created: created.success,
+            } satisfies CallOutcome;
+          yield* Effect.logError(
+            "Could not identify the target created by a successful supervisor call",
+            {
+              operation: call.operation,
+              error: created.failure._tag,
+            },
+          );
+        }
+        return { _tag: "Succeeded", result: text } satisfies CallOutcome;
       }),
     });
   }),

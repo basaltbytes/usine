@@ -3,7 +3,7 @@ import { DeclaredLabel } from "@usine/core/label";
 import { RepositoryName } from "@usine/core/repository";
 import { Project } from "../project/project.ts";
 import { Effect, Option, Record, Schema } from "effect";
-import { ManagedRepoFromYaml, UsineConfig, WorkerFromYaml } from "../factory.ts";
+import { ManagedRepoFromYaml, SupervisorRule, UsineConfig, WorkerFromYaml } from "../factory.ts";
 import { ConfigFileError, InstancePath } from "../file.ts";
 import { AUTHORED_LOOP_KEYS, parseAgentFile, parseLoopDraft } from "../parser.ts";
 import { parseYamlDocument } from "../yaml/document.ts";
@@ -13,6 +13,7 @@ import { AgentJson, LoopJson } from "./entities.ts";
 
 const {
   bindings: _bindings,
+  rules: _rules,
   workers: _workers,
   repos: _repos,
   projects: _projects,
@@ -29,6 +30,7 @@ const ProjectDraft = Schema.Struct({
 }).pipe(Schema.encodeKeys(projectKeys));
 const formSchemas = {
   binding: RoleBinding,
+  rule: SupervisorRule,
   project: ProjectEntity,
   agent: AgentJson,
   loop: LoopJson,

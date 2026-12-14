@@ -492,6 +492,23 @@ export const conversationStoreContract = (adapter: StoreAdapter) =>
       ),
     );
 
+    it.effect("keeps an automatic message unread for the member who saved the rule", () =>
+      withStore((store) =>
+        Effect.gen(function* () {
+          const conversation = conversationOf("automatic", 1);
+          yield* store.create(
+            conversation,
+            MemberPost.make({ ...postTo(conversation, "event", 1, "Explain"), automatic: true }),
+            [],
+          );
+          const unread = yield* store.unreadCount(member.id, () => true);
+          assert.strictEqual(unread, 1);
+          const [summary] = yield* store.list(Option.none(), Option.some(member.id));
+          assert.deepStrictEqual(summary?.unread, Option.some(true));
+        }),
+      ),
+    );
+
     it.effect("counts each unread conversation once within the selected scopes", () =>
       withStore((store) =>
         Effect.gen(function* () {

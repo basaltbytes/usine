@@ -64,23 +64,39 @@ const usage = (tokens: number) =>
       totalTokens: TokenCount.make(tokens),
     }),
   );
+const post = (turn: string, sequence: number) =>
+  MemberPost.make({
+    conversation: ConversationId.make("conversation"),
+    turn: TurnId.make(turn),
+    member: TurnMember.make({ id: GitHubUserId.make(1), login: OperatorLogin.make("ada") }),
+    credential: PostedWithSession.make({}),
+    format: defaultFormat,
+    body: MessageBody.make("hello"),
+    reply: defaultFormat,
+    at: at(sequence),
+  });
 const running = (turn: string, sequence: number) =>
-  startTurn(
-    posted(
-      MemberPost.make({
-        conversation: ConversationId.make("conversation"),
-        turn: TurnId.make(turn),
-        member: TurnMember.make({ id: GitHubUserId.make(1), login: OperatorLogin.make("ada") }),
-        credential: PostedWithSession.make({}),
-        format: defaultFormat,
-        body: MessageBody.make("hello"),
-        reply: defaultFormat,
-        at: at(sequence),
-      }),
-      MessageSequence.make(sequence),
-    ).turn,
-    at(sequence),
-  );
+  startTurn(posted(post(turn, sequence), MessageSequence.make(sequence)).turn, at(sequence));
+
+it.effect(
+  "distinguishes an event message from a manual post by the same member after storage",
+  () =>
+    Effect.gen(function* () {
+      const manual = post("manual", 1);
+      const event = MemberPost.make({ ...post("event", 2), automatic: true });
+      const codec = Schema.toCodecJson(Message);
+      for (const [input, sequence] of [
+        [manual, 1],
+        [event, 2],
+      ] as const) {
+        const { message } = posted(input, MessageSequence.make(sequence));
+        const stored = yield* Schema.encodeEffect(codec)(message);
+        const restored = yield* Schema.decodeEffect(codec)(stored);
+        assert(restored.role === "member");
+        assert.strictEqual(restored.automatic, input.automatic);
+      }
+    }),
+);
 
 const screenshot = {
   id: AttachmentId.make("c5661e11-1014-44cb-ae71-f4d550e16fd7"),

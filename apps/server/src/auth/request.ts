@@ -1,3 +1,4 @@
+import { PostedWithSession, PostedWithToken, TurnMember } from "@usine/core/conversation";
 import type { OperationName } from "@usine/core/plugin";
 import { Context, Effect, Option } from "effect";
 import type { Access } from "./authentication.ts";
@@ -46,3 +47,16 @@ export const RequestCsrf = Effect.map(
   RequestAccess,
   Option.map(({ csrf }) => csrf),
 );
+
+export const postingActor = ({ credential, member, token }: Access) => {
+  if (credential !== "member" || Option.isNone(member) || Option.isNone(token))
+    return Option.none();
+  const { id, login } = member.value;
+  return Option.some({
+    member: TurnMember.make({ id, login }),
+    credential:
+      token.value.kind === "device"
+        ? PostedWithToken.make({ tokenId: token.value.id })
+        : PostedWithSession.make({}),
+  });
+};

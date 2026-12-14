@@ -28,6 +28,7 @@ const fieldKinds: ReadonlyArray<readonly [ConfigurationEntityKind, Icon]> = [
   ["repository", BookBookmarkIcon],
   ["label", TagIcon],
   ["binding", UsersIcon],
+  ["rule", RobotIcon],
   ["settings", GearSixIcon],
   ["plugin", PuzzlePieceIcon],
 ];
@@ -51,6 +52,8 @@ const identifiers = (
       return configuration.projects.flatMap(({ id, labels }) =>
         labels.map(({ name }) => `${id}/${name}`),
       );
+    case "rule":
+      return configuration.rules.map(({ name }) => name);
     case "binding":
       return configuration.bindings.map(({ name }) => name);
     case "settings":
@@ -65,6 +68,7 @@ const identifiers = (
 const projectKinds: ReadonlyArray<ConfigurationEntityKind> = [
   "loop",
   "label",
+  "rule",
   "project",
   "repository",
   "binding",

@@ -1,3 +1,10 @@
+import { CommitSha } from "./repository.ts";
+import { AttentionKey } from "./attention.ts";
+import { CycleBudgetAskId } from "./cycle-budget.ts";
+import { ItemKey } from "./item.ts";
+import { PluginName } from "./plugin.ts";
+import { RunId } from "./run/id.ts";
+import { WorkerName } from "./worker.ts";
 import { type Brand, type DateTime, Option, Schema } from "effect";
 import { AccessScope, InstanceScope, PermissionGrant, ProjectScope } from "./access.ts";
 import { ConversationId, PostingCredential, TurnId, TurnMember } from "./conversation.ts";
@@ -28,6 +35,18 @@ export const CallTarget = Schema.NonEmptyString.check(Schema.isMaxLength(300)).p
 );
 export type CallTarget = typeof CallTarget.Type;
 
+/** An entity changed by a call, for excluding the change from supervisor triggers. */
+export const CallEffect = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("need"), key: AttentionKey }),
+  Schema.Struct({ kind: Schema.Literal("run"), id: RunId }),
+  Schema.Struct({ kind: Schema.Literal("item"), id: ItemKey }),
+  Schema.Struct({ kind: Schema.Literal("checks"), id: ItemKey, head: CommitSha }),
+  Schema.Struct({ kind: Schema.Literal("ask"), id: CycleBudgetAskId }),
+  Schema.Struct({ kind: Schema.Literal("worker"), id: WorkerName }),
+  Schema.Struct({ kind: Schema.Literal("source"), id: PluginName }),
+]);
+export type CallEffect = typeof CallEffect.Type;
+
 /** A turn's call of an operator operation that needs more than `read`. */
 export class OperationCall extends Schema.Class<
   OperationCall,
@@ -39,6 +58,7 @@ export class OperationCall extends Schema.Class<
   /** The tool arguments: path and query parameters by name, and `body`. */
   arguments: Schema.Record(Schema.String, Schema.Json),
   target: CallTarget,
+  effects: CallEffect.pipe(Schema.Array, Schema.optional),
   /**
    * Where the operation's permission is checked: the project of the target, or the instance for
    * operations outside a project, such as upgrades, worker operations, and writes of agents.
@@ -136,6 +156,7 @@ export class RequestRan extends Schema.TaggedClass<
   endedAt: Schema.DateTimeUtc,
   /** The operation's response, as the supervisor reads it. */
   result: Schema.String,
+  created: Schema.optional(CallEffect),
 }) {}
 
 /** The call ran and the operation refused or failed. */
@@ -256,13 +277,21 @@ export const allow = (request: WaitingRequest, allowance: AllowedOnce | AllowedA
 
 /** What running an allowed call returned. */
 export type CallOutcome =
-  | { readonly _tag: "Succeeded"; readonly result: string }
+  | { readonly _tag: "Succeeded"; readonly result: string; readonly created?: CallEffect }
   | { readonly _tag: "Refused"; readonly error: string };
 
 export const settle = (request: AllowedRequest, at: DateTime.Utc, outcome: CallOutcome) => {
   const { allowance } = request.state;
   return outcome._tag === "Succeeded"
-    ? withState(request, RequestRan.make({ allowance, endedAt: at, result: outcome.result }))
+    ? withState(
+        request,
+        RequestRan.make({
+          allowance,
+          endedAt: at,
+          result: outcome.result,
+          created: outcome.created,
+        }),
+      )
     : withState(
         request,
         RequestFailed.make({

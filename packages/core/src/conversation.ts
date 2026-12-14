@@ -234,6 +234,7 @@ export class MemberMessage extends Schema.Class<
   ...messageFields,
   role: Schema.Literal("member"),
   author: OperatorLogin,
+  automatic: Schema.optional(Schema.Literal(true)),
 }) {}
 
 /** A repository whose source a turn read, at the commit it read. */
@@ -447,6 +448,7 @@ export class MemberPost extends Schema.Class<
   turn: TurnId,
   member: TurnMember,
   credential: PostingCredential,
+  automatic: Schema.optional(Schema.Literal(true)),
   format: MessageFormat,
   body: MessageBody,
   reply: MessageFormat,
@@ -464,6 +466,7 @@ export const posted = (post: MemberPost, sequence: MessageSequence) => ({
     createdAt: post.at,
     role: "member",
     author: post.member.login,
+    automatic: post.automatic,
   }),
   turn: withState(
     {
