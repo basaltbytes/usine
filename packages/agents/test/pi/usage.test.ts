@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { TokenBreakdown, TokenCount, UsdAmount } from "@usine/core/agent/session";
+import { ContextUsage, TokenBreakdown, TokenCount, UsdAmount } from "@usine/core/agent/session";
 import { Option } from "effect";
 import {
   addUsage,
@@ -16,6 +16,41 @@ import {
 const sessionUsage = (reading: Option.Option<SessionReading>) => Option.getOrThrow(reading).usage;
 
 describe("Claude query tokens", () => {
+  it("pairs the latest main request including cached input with its own model's full window", () => {
+    const meter = claudeSessionMeter();
+    const assistant = (id: string, input: number, parent: string | null) => ({
+      type: "assistant",
+      parent_tool_use_id: parent,
+      message: {
+        id,
+        model: parent === null ? "main" : "child",
+        usage: {
+          input_tokens: input,
+          cache_read_input_tokens: 500000,
+          cache_creation_input_tokens: 3000,
+          output_tokens: 50,
+        },
+      },
+    });
+    const usage = { inputTokens: 11000, outputTokens: 200, cacheCreationInputTokens: 9000 };
+    const result = {
+      type: "result",
+      modelUsage: {
+        child: { ...usage, contextWindow: 200000 },
+        main: { ...usage, contextWindow: 1000000 },
+      },
+    };
+    meter.read(assistant("one", 2000, null));
+    meter.read(assistant("two", 4000, null));
+    meter.read(assistant("three", 5000, "tool"));
+    assert.deepStrictEqual(
+      sessionUsage(meter.read(result)).context,
+      Option.some(ContextUsage.make({ used: 507000, window: 1000000 })),
+    );
+    meter.read(assistant("four", 100, "tool"));
+    sessionUsage(meter.read(result)).context.pipe(Option.isNone, assert);
+  });
+
   it("restores a retained process's usage separately from earlier processes", () => {
     const result = (input: number, cost: number) => ({
       type: "result",
@@ -319,6 +354,15 @@ describe("Codex token meter", () => {
   const small = counts(100_000, 90_000, 1_000);
   const large = counts(300_000, 280_000, 2_000);
   const both = counts(400_000, 370_000, 3_000);
+
+  it("omits a missing or unusable window without dropping the thread's usage", () => {
+    const meter = codexTokenMeter();
+    for (const modelContextWindow of [null, 0, -1, 0.5]) {
+      const { usage } = meter.read({ total: both, last: large, modelContextWindow });
+      assert(Option.isNone(usage.context));
+      assert.strictEqual(usage.totalTokens, 33000);
+    }
+  });
 
   it("tallies the requests above 272K input tokens once each", () => {
     const meter = codexTokenMeter();

@@ -15,7 +15,7 @@ import {
   ToolStarted,
 } from "@usine/core/agent/session";
 import { Cause, Deferred, Effect, MutableRef, Option, Queue, Ref, Result, Schema } from "effect";
-import { addUsage, piMessageUsage, type SessionUsage } from "./usage.ts";
+import { addUsage, piContext, piMessageUsage, type SessionUsage } from "./usage.ts";
 import {
   type AgentSessionError,
   ChildSessionLifecycle,
@@ -368,7 +368,13 @@ export const subscribePiSession = (
         const usage = piMessageUsage(event.message);
         if (Option.isSome(usage)) {
           total = addUsage(total, usage.value);
-          offer(SessionTokensUpdated.make({ session, ...total }));
+          offer(
+            SessionTokensUpdated.make({
+              session,
+              ...total,
+              context: piContext(event.message, piSession),
+            }),
+          );
         }
         const message = event.message;
         if (

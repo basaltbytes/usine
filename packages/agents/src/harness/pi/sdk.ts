@@ -47,6 +47,8 @@ export type PiMessage = Awaited<
 export interface PiSession {
   /** The session transcript used to read the final assistant answer and token usage. */
   readonly messages: ReadonlyArray<PiMessage>;
+  /** Pi's context estimate and the window of the active model, when available. */
+  readonly getContextUsage?: () => { readonly contextWindow: number } | undefined;
   /** Registers an SDK event listener and returns the function that removes it. */
   readonly subscribe: (listener: (event: PiSessionEvent) => void) => () => void;
   /** Sends the task text and waits for the turn to settle; SDK failures reject the promise. */

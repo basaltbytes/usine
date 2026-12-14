@@ -430,7 +430,12 @@ describe("the supervisor role", () => {
             first.usage.value.totalTokens,
             "the second turn's usage includes the first turn's",
           );
+          const context = Option.getOrThrow(second.usage.value.context);
+          assert.strictEqual(context.used, { claude: 3808, codex: 9897, pi: 1650 }[provider]);
+          assert.isAbove(context.window, context.used);
+          if (provider === "codex") assert.strictEqual(context.window, 258400);
           if (provider === "claude") {
+            assert.strictEqual(context.window, 200000);
             // Claude restores the first process's 8175 tokens on resume; the session counts them once.
             assert.deepStrictEqual(
               [first.usage.value.totalTokens, second.usage.value.totalTokens],

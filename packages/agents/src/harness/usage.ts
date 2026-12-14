@@ -1,4 +1,5 @@
 import {
+  ContextUsage,
   type SessionTokensUpdated,
   TokenBreakdown,
   TokenCount,
@@ -7,9 +8,16 @@ import {
 import { Effect, flow, Option, Schema } from "effect";
 import type { CodexTokenUsage } from "../protocol/codex/codex.ts";
 import { UsageCount } from "../protocol/count.ts";
+import type { PiMessage, PiSession } from "./pi/sdk.ts";
+import { isModelAnswer } from "./claude/codec.ts";
 import { LONG_CONTEXT_INPUT_TOKENS } from "./codex/descriptor.ts";
 
 const Dollars = Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0));
+const requestContext = (used: number, window: number | null | undefined) =>
+  window === undefined || window === null
+    ? Option.none<ContextUsage>()
+    : ContextUsage.makeOption({ used, window });
+
 const PiUsage = Schema.Struct({
   role: Schema.Literal("assistant"),
   usage: Schema.Struct({
@@ -38,6 +46,15 @@ export const piMessageUsage = flow(
   })),
 );
 
+/** Pi persists the message after notifying subscribers, so its estimate still covers the
+ * previous request. Pair the new message's input counts with Pi's model window.
+ */
+export const piContext = (message: PiMessage, session: PiSession) => {
+  if (message.role !== "assistant") return Option.none<ContextUsage>();
+  const { input, cacheRead, cacheWrite } = message.usage;
+  return requestContext(input + cacheRead + cacheWrite, session.getContextUsage?.()?.contextWindow);
+};
+
 /** Adds a message's usage to a session total; the cost is `Some` once any message has a cost. */
 export const addUsage = (total: SessionUsage, message: SessionUsage): SessionUsage => ({
   totalTokens: TokenCount.make(total.totalTokens + message.totalTokens),
@@ -51,9 +68,11 @@ const ClaudeAssistantUsage = Schema.Struct({
   parent_tool_use_id: Schema.String.pipe(Schema.NullOr, Schema.optionalKey),
   message: Schema.Struct({
     id: Schema.NonEmptyString,
+    model: Schema.optionalKey(Schema.String),
     usage: Schema.Struct({
       input_tokens: UsageCount,
       output_tokens: UsageCount,
+      cache_read_input_tokens: UsageCount.pipe(Schema.NullOr, Schema.optionalKey),
       cache_creation_input_tokens: UsageCount.pipe(Schema.NullOr, Schema.optionalKey),
     }),
   }),
@@ -63,6 +82,7 @@ const ClaudeModelUsage = Schema.Struct({
   outputTokens: UsageCount,
   cacheCreationInputTokens: UsageCount,
   costUSD: Schema.optionalKey(Dollars),
+  contextWindow: Schema.Finite.pipe(Schema.NullOr, Schema.optionalKey),
 });
 const ClaudeModelUsages = Schema.Record(Schema.String, ClaudeModelUsage);
 const ClaudeResultUsage = Schema.Struct({
@@ -73,6 +93,22 @@ const ClaudeResultUsage = Schema.Struct({
 });
 const decodeAssistant = Schema.decodeUnknownOption(ClaudeAssistantUsage);
 const decodeResult = Schema.decodeUnknownOption(ClaudeResultUsage);
+
+/** Claude can omit the assistant model's date suffix in the result's usage keys. */
+const claudeContext = (
+  request: (typeof ClaudeAssistantUsage.Type)["message"],
+  models: typeof ClaudeModelUsages.Type,
+) => {
+  const { model, usage } = request;
+  if (model === undefined) return Option.none<ContextUsage>();
+  const window = (models[model] ?? models[model.replace(/-\d{8}$/u, "")])?.contextWindow;
+  return requestContext(
+    usage.input_tokens +
+      (usage.cache_read_input_tokens ?? 0) +
+      (usage.cache_creation_input_tokens ?? 0),
+    window,
+  );
+};
 
 /** The usage that a Claude result's `modelUsage` counts, as `claudeTokenMeter` counts it. */
 const modelsUsage = (models: typeof ClaudeModelUsages.Type): SessionUsage => {
@@ -108,6 +144,7 @@ export type ProcessUsage = Option.Option.Value<SessionTokensUpdated["processUsag
 export const claudeTokenMeter = (seed: ProcessUsage = NO_USAGE) => {
   let total: number = seed.totalTokens;
   let cost = seed.costUsd;
+  let request = Option.none<(typeof ClaudeAssistantUsage.Type)["message"]>();
   const messages = new Map<string, TokenCount>(Object.entries(seed.messages ?? {}));
   // The IDs whose counts are saved, because their messages can recur or remain uncheckpointed.
   const replayable = new Set(messages.keys());
@@ -127,11 +164,13 @@ export const claudeTokenMeter = (seed: ProcessUsage = NO_USAGE) => {
     };
   };
   return {
-    read: (message: Schema.Json): Option.Option<ProcessUsage> => {
+    read: (message: Schema.Json) => {
       const assistant = decodeAssistant(message);
       if (Option.isSome(assistant)) {
         const { id, usage: tokens } = assistant.value.message;
         const parent = assistant.value.parent_tool_use_id ?? null;
+        if (parent === null && isModelAnswer(message))
+          request = Option.some(assistant.value.message);
         const previousId = active.get(parent);
         if (previousId !== undefined && previousId !== id) superseded.add(previousId);
         active.set(parent, id);
@@ -141,7 +180,7 @@ export const claudeTokenMeter = (seed: ProcessUsage = NO_USAGE) => {
         total += Math.max(0, consumed - previous);
         messages.set(id, TokenCount.make(Math.max(previous, consumed)));
         replayable.add(id);
-        return Option.some(usage());
+        return Option.some({ ...usage(), context: Option.none<ContextUsage>() });
       }
       const result = decodeResult(message);
       if (Option.isNone(result)) return Option.none();
@@ -150,7 +189,11 @@ export const claudeTokenMeter = (seed: ProcessUsage = NO_USAGE) => {
       const counted = modelsUsage(result.value.modelUsage);
       total = Math.max(total, counted.totalTokens);
       if (Option.isSome(counted.costUsd)) cost = counted.costUsd;
-      return Option.some(usage());
+      const context = Option.flatMap(request, (latest) =>
+        claudeContext(latest, result.value.modelUsage),
+      );
+      request = Option.none();
+      return Option.some({ ...usage(), context });
     },
     covered: () => {
       for (const id of superseded) replayable.delete(id);
@@ -175,7 +218,10 @@ export interface RestoredUsage {
 
 /** A session meter's reading: the session's usage and, at a process's first result, `restored`. */
 export interface SessionReading {
-  readonly usage: SessionUsage & { readonly processUsage: Option.Option<ProcessUsage> };
+  readonly usage: SessionUsage & {
+    readonly processUsage: Option.Option<ProcessUsage>;
+    readonly context: Option.Option<ContextUsage>;
+  };
   readonly restored: Option.Option<RestoredUsage>;
 }
 
@@ -237,10 +283,14 @@ export const claudeSessionMeter = (
   return {
     read: (message: Schema.Json): Option.Option<SessionReading> => {
       const restored = settle(message);
-      return Option.map(meter.read(message), (usage) => {
+      return Option.map(meter.read(message), ({ context, ...usage }) => {
         current = usage;
         return {
-          usage: { ...addUsage(earlier, usage), processUsage: Option.some(checkpoint(usage)) },
+          usage: {
+            ...addUsage(earlier, usage),
+            context,
+            processUsage: Option.some(checkpoint(usage)),
+          },
           restored,
         };
       });
@@ -293,6 +343,7 @@ const addBreakdown = (left: TokenBreakdown, right: TokenBreakdown) =>
 
 /** A Codex thread's usage, as `SessionTokensUpdated` reports it. */
 interface CodexUsage {
+  readonly context: Option.Option<ContextUsage>;
   readonly totalTokens: TokenCount;
   readonly breakdown: Option.Option<TokenBreakdown>;
   readonly longContext: Option.Option<TokenBreakdown>;
@@ -329,7 +380,11 @@ export const codexTokenMeter = (
   let previous = seed.breakdown ?? Option.none();
   let longContext = seed.longContext ?? Option.none();
   return {
-    read: ({ total, last }: CodexTokenUsage["tokenUsage"]): CodexTokenReading => {
+    read: ({
+      total,
+      last,
+      modelContextWindow,
+    }: CodexTokenUsage["tokenUsage"]): CodexTokenReading => {
       const breakdown = codexTokenBreakdown(total);
       const repeated = Option.exists(previous, (seen) => sameBreakdown(seen, breakdown));
       previous = Option.some(breakdown);
@@ -346,6 +401,7 @@ export const codexTokenMeter = (
       return {
         usage: {
           totalTokens: codexThreadTokens(total),
+          context: requestContext(last.inputTokens, modelContextWindow),
           breakdown: Option.some(breakdown),
           longContext,
         },
