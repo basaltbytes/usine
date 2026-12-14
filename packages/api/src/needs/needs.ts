@@ -1,3 +1,5 @@
+import { ConversationId } from "@usine/core/conversation";
+import { CallTarget, PermissionRequestId } from "@usine/core/permission-request";
 import { WorkflowRunId } from "@usine/core/ci";
 import { EffectFailureState, EffectMoment, EffectName } from "@usine/core/effect";
 import { ConfigFileError } from "@usine/core/configuration";
@@ -536,6 +538,20 @@ export class CheckRunsWithheldNeed extends Schema.TaggedClass<
   ...completion,
 }) {}
 
+/** A supervisor call waiting for an answer from a member who can make it. */
+export class PermissionRequestNeed extends Schema.TaggedClass<
+  PermissionRequestNeed,
+  Brand.Brand<"@usine/api/needs/PermissionRequestNeed">
+>()("PermissionRequestNeed", {
+  id: Schema.String,
+  conversation: ConversationId,
+  request: PermissionRequestId,
+  summary: Schema.NonEmptyString,
+  target: CallTarget,
+  since: Schema.DateTimeUtcFromString,
+  ...completion,
+}) {}
+
 /** An upgrade has deferred runs for at least ten minutes. */
 export class UpgradeDrainNeed extends Schema.TaggedClass<
   UpgradeDrainNeed,
@@ -578,6 +594,7 @@ export const KnownNeedView = Schema.Union([
   GitHubAccessNeed,
   GitHubAccessCheckFailedNeed,
   GitHubTokenNeed,
+  PermissionRequestNeed,
   UpgradeDrainNeed,
   ProviderCapacityNeed,
   CheckRunsWithheldNeed,

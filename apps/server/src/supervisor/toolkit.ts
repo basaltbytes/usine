@@ -1,4 +1,9 @@
-import type { PermissionRequest } from "@usine/core/permission-request";
+import { READ_PERMISSION_RESULT } from "@usine/orchestrator/conversation/access";
+import {
+  type PermissionRequest,
+  PermissionRequestId,
+  outcomeData,
+} from "@usine/core/permission-request";
 import { needsMoreThanRead } from "@usine/orchestrator/operator/http";
 import { Effect, Option, Redacted, Result, Schema } from "effect";
 import { Tool, Toolkit } from "effect/ai";
@@ -91,6 +96,33 @@ const argumentsOf = (tool: OperatorTool, params: Tool.Parameters<OperatorToolDef
     Effect.mapError(() => "Pass the arguments as a JSON object."),
   );
 
+const ResultRequest = Schema.Struct({ request: PermissionRequestId });
+const resultTool = Tool.dynamic(READ_PERMISSION_RESULT, {
+  description:
+    "Read the stored result or error of one permission request in this follow-up. Pass its request ID.",
+  parameters: ResultRequest,
+  success: Schema.String,
+  failure: Schema.String,
+});
+
+/** Reads only outcomes already supplied to this turn, before the prompt's size limit. */
+const readResult = (outcomes: ReadonlyArray<PermissionRequest>) =>
+  Effect.fn("Supervisor.readPermissionResult")(function* (
+    params: Tool.Parameters<OperatorToolDefinition>,
+  ) {
+    const { request } = yield* Schema.decodeUnknownEffect(ResultRequest)(params).pipe(
+      Effect.mapError(() => "Pass the request ID as request."),
+    );
+    yield* Effect.annotateCurrentSpan({ request });
+    const found = outcomes.find(({ id }) => id === request);
+    const detail = found === undefined ? Option.none() : outcomeData(found).detail;
+    if (Option.isNone(detail)) {
+      yield* Effect.logInfo("No stored result in this follow-up", { request });
+      return yield* Effect.fail("This follow-up has no result or error for that request.");
+    }
+    return detail.value.text;
+  });
+
 /**
  * Returns the supervisor's operator toolkit over `tools`, with handlers that answer each call
  * through `call`, and over `gated`, whose calls go to `gate`. A refused or failed operation
@@ -101,13 +133,16 @@ export const operatorToolkit = (
   call: OperatorCall,
   gated: ReadonlyArray<OperatorTool> = [],
   gate: GatedCall = () => Effect.fail("This tool needs a member's permission."),
+  outcomes: ReadonlyArray<PermissionRequest> = [],
 ) => {
   const toolkit = Toolkit.make(
+    ...(outcomes.length === 0 ? [] : [resultTool]),
     ...tools.map((tool) => definition(tool)),
     ...gated.map((tool) => definition(tool, Option.some(GATED))),
   );
   const handlers = toolkit.toLayer(
     Object.fromEntries([
+      ...(outcomes.length === 0 ? [] : [[READ_PERMISSION_RESULT, readResult(outcomes)]]),
       ...tools.map((tool) => [
         tool.name,
         (params: Tool.Parameters<OperatorToolDefinition>) =>
@@ -175,6 +210,7 @@ export const memberOperatorToolkit = Effect.fn("Supervisor.memberToolkit")(funct
   tools: ReadonlyArray<OperatorTool>,
   router: HttpRouter.HttpRouter,
   authentication: Authentication["Service"],
+  outcomes: ReadonlyArray<PermissionRequest>,
   gated: ReadonlyArray<OperatorTool> = [],
   gate?: GatedCall,
 ) {
@@ -192,5 +228,6 @@ export const memberOperatorToolkit = Effect.fn("Supervisor.memberToolkit")(funct
     routedOperatorCall(router, { authorization: `Bearer ${Redacted.value(secret)}` }),
     gated,
     gate,
+    outcomes,
   );
 });

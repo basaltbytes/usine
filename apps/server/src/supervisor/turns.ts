@@ -28,12 +28,11 @@ import { ceilingAdmits, listsPluginOperation, type OperationId } from "../auth/m
 import { routedOperatorCall } from "../mcp/http.ts";
 import {
   CALL_OPERATION,
-  loadOperatorTools,
+  OperatorToolCatalog,
   operationTool,
   type OperatorTool,
-  PublishedApi,
+  type PublishedApi,
 } from "../mcp/tools.ts";
-import { operatorOpenApi } from "@usine/api/openapi";
 import { pluginOperationViews } from "../operator/operations.ts";
 import { operationCall, pluginOperationCall } from "./calls.ts";
 import { type GatedCall, gatedResult, gatedTools, memberOperatorToolkit } from "./toolkit.ts";
@@ -167,6 +166,7 @@ export const turnToolkit = Effect.fn("Supervisor.turnToolkit")(function* (
     services.tools,
     services.router,
     authentication,
+    requests.outcomes,
     [...gatedTools(services.tools, ceiling), ...Option.toArray(callOperation)],
     gate,
   );
@@ -185,10 +185,7 @@ export const turnAccessLayer = Layer.effect(
     const authentication = yield* Authentication;
     const operator = yield* Operator;
     const editor = yield* ConfigurationEditor;
-    const document = yield* Schema.decodeUnknownEffect(PublishedApi)(operatorOpenApi()).pipe(
-      Effect.orDie,
-    );
-    const tools = yield* loadOperatorTools(document);
+    const { document, tools } = yield* OperatorToolCatalog;
     const plugins = yield* Effect.serviceOption(PluginOperations);
     const services: TurnServices = {
       tools,

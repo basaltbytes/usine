@@ -27,6 +27,7 @@ import { conversationsLayer, type Conversations } from "@usine/orchestrator/conv
 import { type Permissions, permissionsLayer } from "@usine/orchestrator/conversation/permissions";
 import { sqlitePermissionStoreLayer } from "@usine/orchestrator/conversation/permissions/sqlite";
 import { sqliteConversationStoreLayer } from "@usine/orchestrator/conversation/sqlite";
+import type { OperatorToolCatalog } from "./mcp/tools.ts";
 import { actingCallsLayer } from "./supervisor/acting.ts";
 import { turnAccessLayer } from "./supervisor/turns.ts";
 import type { SqlClient } from "effect/sql";
@@ -114,7 +115,11 @@ const serve = Effect.fnUntraced(function* (options: {
     GitHubIdentity | GitHubPolling | GitHubFiles | GitHubBlobs | PluginOperations | PluginRegistry
   >;
   readonly webhooks?: Layer.Layer<never, never, HttpRouter.HttpRouter>;
-  readonly conversations?: Layer.Layer<Conversations | Permissions, never, HttpRouter.HttpRouter>;
+  readonly conversations?: Layer.Layer<
+    Conversations | Permissions,
+    never,
+    HttpRouter.HttpRouter | OperatorToolCatalog
+  >;
   readonly listener: StartupListener;
 }) {
   yield* Layer.build(

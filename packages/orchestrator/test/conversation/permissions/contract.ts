@@ -163,6 +163,8 @@ export const permissionStoreContract = (adapter: StoreAdapter) =>
           assert.isEmpty(none);
           const denied = deny(answered, ada, at(4));
           yield* store.transition(answered, denied, Option.none());
+          const pending = yield* store.waiting;
+          assert.deepStrictEqual(pending, [unanswered]);
           const due = yield* store.unreported;
           assert.deepStrictEqual(due, [TurnId.make("t1")]);
           yield* store.report(TurnId.make("t1"), TurnId.make("t1:outcomes"));

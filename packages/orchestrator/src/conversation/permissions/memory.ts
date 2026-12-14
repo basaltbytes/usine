@@ -3,6 +3,7 @@ import {
   answeredAt,
   answeredByMember,
   isAllowed,
+  isWaiting,
   type PermissionRequest,
   type PermissionRequestId,
   reportIn,
@@ -67,6 +68,7 @@ export const memoryPermissionStoreLayer = Layer.effect(
         ),
       ofTurn: (turn) =>
         Effect.map(all, (stored) => stored.filter((request) => request.turn === turn)),
+      waiting: Effect.map(all, (stored) => stored.filter(isWaiting)),
       running: Effect.map(all, (stored) => stored.filter(isAllowed)),
       unreported: Effect.map(all, (stored) => [
         ...new Set<TurnId>(

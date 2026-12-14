@@ -237,6 +237,8 @@ Each posted message queues one sequential turn whose read-only token mirrors the
 
 ### Permission requests
 
+`GET /api/views/attention` includes a `PermissionRequestNeed` for each waiting request the caller can answer in a conversation they can read. Use its `conversation` and `request` IDs to read the conversation and answer the request. Answering clears the entry for everyone.
+
 A supervisor turn has tools for operator actions within the posting token's ceiling (excluding member, token, provider login, setup, auth, and conversation endpoints). Project conversations can only request actions in that project; role binding edits and configuration reverts direct the member to **Settings > Access** or **Settings > History** instead.
 
 `GET /api/conversations/:conversation` returns pending and completed `requests`. `POST /api/conversations/:conversation/requests/:request/answer` accepts `{"answer": "once" | "always" | "deny"}`:
@@ -247,7 +249,11 @@ A supervisor turn has tools for operator actions within the posting token's ceil
 
 A turn's toolkit also offers `callOperation` with every operation of the loaded plugins that needs more than `read` (within a posting token's ceiling, it needs `operations.callOperation` and offers only the operations that the token lists). A call becomes a permission request whose `summary` is the operation's label, whose `target` shows the label, the repository, and the parameters, and whose permission and scope come from the operation's descriptor: the repository's project, or the instance. Answer it `once` or `deny`: no standing grant covers a plugin's operation, so `always` returns `400` with `conversation.not_grantable`. A call answered `once` runs as the member who answered, with that member's rights.
 
-Once every request in a turn has an answer, usine posts the outcomes as a `usine` message and queues a follow-up supervisor turn. Manage standing grants with `GET /api/supervisor/grants`, `DELETE /api/supervisor/grants/:grant`, and `GET /api/supervisor/actions`.
+A project replacement that changes only lanes requires `maintain` on that project. Creating or deleting a project or changing other project settings requires `admin`.
+
+Once every request in a turn has an answer and every allowed call ends, usine posts the outcomes as a `usine` message and queues a follow-up supervisor turn. An unexpected error in an allowed call records a `Failed` outcome. The follow-up can call `readPermissionResult` with `{ "request": "<request ID>" }` to read one stored result or error that the prompt shortened.
+
+Manage standing grants with `GET /api/supervisor/grants`, `DELETE /api/supervisor/grants/:grant`, and `GET /api/supervisor/actions`.
 
 ## Operations
 

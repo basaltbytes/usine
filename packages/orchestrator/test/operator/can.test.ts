@@ -35,7 +35,7 @@ import {
 } from "../../src/operator/can.ts";
 import { partitionNeeds } from "../../src/operator/attention.ts";
 import { dismissalCan, RunFailureFact } from "../../src/operator/needs/fact.ts";
-import { assertCatalogReason } from "../support/can.ts";
+import { assertCatalogReason, permissionRequestFact } from "../support/can.ts";
 
 const name = WorkerName.make("local");
 
@@ -82,7 +82,9 @@ describe("the reasons of refused entries", () => {
     failure: AgentFailureView.make({ message: "The agent stopped." }),
   });
   const entries = [
-    ...partitionNeeds([failure], [], []).needsYou.flatMap((need) => Object.values(need.can)),
+    ...partitionNeeds([failure, permissionRequestFact], [], []).needsYou.flatMap((need) =>
+      Object.values(need.can),
+    ),
     refused(accessDenied("operate", alpha, "operator.cancel")),
     refused(accessDenied("admin", InstanceScope.make(), "operator.replaceConfigurationEntity")),
     refused(operationNotGranted("operator.approve", "operate")),

@@ -6,6 +6,7 @@ import type {
   PermissionRequestId,
   StandingGrant,
   StandingGrantId,
+  WaitingRequest,
 } from "@usine/core/permission-request";
 import type { ProjectId } from "@usine/core/project";
 import { type Brand, Context, type Effect, type Option, Schema } from "effect";
@@ -68,6 +69,8 @@ export class PermissionStore extends Context.Service<
     readonly ofTurn: (
       turn: TurnId,
     ) => Effect.Effect<ReadonlyArray<PermissionRequest>, PermissionStoreError>;
+    /** Requests awaiting a member's answer, oldest first. */
+    readonly waiting: Effect.Effect<ReadonlyArray<WaitingRequest>, PermissionStoreError>;
     /** The requests whose call was allowed and has no stored outcome. */
     readonly running: Effect.Effect<ReadonlyArray<AllowedRequest>, PermissionStoreError>;
     /** The turns with a request that a member answered and no turn reported yet. */

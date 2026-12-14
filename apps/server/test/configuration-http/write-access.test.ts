@@ -26,7 +26,7 @@ import {
   type RawWriteRequest,
 } from "@usine/orchestrator/operator/http";
 import { ConfigurationEntityRequest, ConfigurationWrite } from "@usine/api/configuration";
-import { Effect, Exit, Option, Result } from "effect";
+import { Effect, Exit, Option, Result, Schema } from "effect";
 import { agentText, harness, loopText } from "./support.ts";
 
 const project = ProjectScope.make({ project: ProjectId.make("acme-project") });
@@ -130,7 +130,6 @@ const samples: Samples = {
         params: { kind: "project", identifier: "acme-project" },
         body: { expected: 1, value: { id: "acme-project", name: "Renamed" } },
       },
-      // A maintainer changes only lanes, which a request can't compare with the stored value.
       stated: {
         target: "project acme-project",
         scope: project,
@@ -310,6 +309,52 @@ describe("configuration write access", () => {
         () => verify(operation, sample),
       );
 
+  it.effect("lets a project maintainer allow only lane edits in form JSON and YAML", () =>
+    Effect.gen(function* () {
+      const { editor } = yield* harness();
+      const key = entity("project", "acme-project");
+      const stored = yield* editor.entity(key);
+      const value = yield* Schema.decodeUnknownEffect(Schema.JsonObject)(stored.value);
+      const lanes = [{ name: "Ready", sources: [{ label: "ready" }] }];
+      const changed = { ...value, lanes };
+      const resolve = (body: Schema.JsonObject) =>
+        decodeCallRequest("replaceConfigurationEntity", {
+          params: { kind: key.kind, identifier: key.identifier },
+          body: { expected: stored.number, ...body },
+        }).pipe(
+          Effect.flatMap((request) => editor.resolveWrite(request)),
+          Effect.provideService(RequestPermissions, member("maintainer", project)),
+        );
+      const form = yield* resolve({ value: changed });
+      const yaml = yield* editor.draft(key, { value: changed });
+      const text = yield* resolve({ text: yaml.text });
+      const rename = yield* resolve({ value: { ...changed, name: "Renamed" } });
+      assert.deepStrictEqual(
+        [form.permission, text.permission, rename.permission],
+        ["maintain", "maintain", "admin"],
+      );
+      const create = yield* decodeCallRequest("replaceConfigurationEntity", {
+        params: { kind: "project", identifier: "acme-new" },
+        body: { expected: stored.number, value: { ...changed, id: "acme-new" } },
+      }).pipe(
+        Effect.flatMap((request) => editor.resolveWrite(request)),
+        Effect.provideService(RequestPermissions, [grant("admin", instance)]),
+      );
+      assert.strictEqual(create.permission, "admin", "creating a project requires admin");
+      const saved = yield* editor.replace(key, { expected: stored.number, value: changed }).pipe(
+        Effect.provideService(
+          RequestPermissions,
+          callCeiling({
+            operation: OperationName.make("replaceConfigurationEntity"),
+            permission: form.permission,
+            scope: form.scope,
+          }),
+        ),
+      );
+      assert.strictEqual(saved.number, stored.number + 1);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("allows a revert of a loop change only for a maintainer of its project", () =>
     Effect.gen(function* () {
       const { editor } = yield* harness();
@@ -354,7 +399,13 @@ describe("configuration write access", () => {
           "implement",
           { operation: "deleteConfigurationEntity", input: entity("loop", "implement") },
         ],
-        ["review", { operation: "replaceConfigurationEntity", input: entity("loop", "review") }],
+        [
+          "review",
+          yield* decodeCallRequest("replaceConfigurationEntity", {
+            params: { kind: "loop", identifier: "review" },
+            body: { expected: 1, text: loopText },
+          }),
+        ],
         ["implement", { operation: "checkLoop", input: LoopName.make("implement") }],
       ];
       for (const [name, call] of requests) {

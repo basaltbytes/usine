@@ -43,7 +43,7 @@ import { ConfigurationEditor, Operator } from "@usine/orchestrator/operator";
 import { apiRoutes } from "../../src/http.ts";
 import { apiCatalogs } from "../streams.ts";
 import { routedOperatorCall } from "../../src/mcp/http.ts";
-import { loadOperatorTools, PublishedApi } from "../../src/mcp/tools.ts";
+import { loadOperatorTools, OperatorToolCatalog, PublishedApi } from "../../src/mcp/tools.ts";
 import { operatorOpenApi } from "@usine/api/openapi";
 import { memberOperatorToolkit } from "../../src/supervisor/toolkit.ts";
 import { turnAccessLayer } from "../../src/supervisor/turns.ts";
@@ -170,6 +170,7 @@ const fixture = (grants: MemberGrants = { current: administratorPermissions }) =
     // Built on demand: loading the operator tools again is slow.
     const turnAccess = Layer.build(
       turnAccessLayer.pipe(
+        Layer.provide(OperatorToolCatalog.layer),
         Layer.provide(Layer.succeed(HttpRouter.HttpRouter, router)),
         Layer.provide(Layer.succeed(Authentication, services.authentication)),
         Layer.provide(Layer.mock(Operator)({ viewer: testViewer() })),
@@ -299,7 +300,13 @@ describe("a supervisor turn's credential", () => {
         alpha,
         PostedWithToken.make({ tokenId: poster.id }),
       );
-      const toolkit = yield* memberOperatorToolkit(secret, tools, router, services.authentication);
+      const toolkit = yield* memberOperatorToolkit(
+        secret,
+        tools,
+        router,
+        services.authentication,
+        [],
+      );
       assert.sameMembers(Object.keys(toolkit.toolkit.tools), ["overview"]);
       const approve = yield* request(secret)({
         method: "POST",
@@ -328,6 +335,7 @@ describe("a supervisor turn's credential", () => {
           tools,
           router,
           services.authentication,
+          [],
         );
         const listed = tools.filter(({ name }) => name in toolkit.toolkit.tools);
         assert.isNotEmpty(listed);
@@ -461,6 +469,7 @@ describe("a supervisor turn's credential", () => {
       yield* services.store.revoke(alice.id, poster.id);
       const revoked = yield* turnAccess
         .open(aliceMember, PostedWithToken.make({ tokenId: poster.id }), alpha, {
+          outcomes: [],
           call: () => Effect.die("The turn makes no call"),
         })
         .pipe(Effect.scoped, Effect.flip);

@@ -1,3 +1,4 @@
+import { READ_PERMISSION_RESULT } from "./access.ts";
 import type { PermissionGrant } from "@usine/core/access";
 import type { AgentPersona } from "@usine/core/agent";
 import type { Conversation, MessageFormat, TurnMember } from "@usine/core/conversation";
@@ -79,7 +80,7 @@ const outcomeLines = Effect.fn("Conversations.outcomeLines")(function* (
               : {
                   ...kept,
                   [field]: text.slice(0, cap),
-                  cut: `usine cut this ${field} at ${cap} of ${text.length} characters to fit the context. No tool reads the stored ${field}; read the target again with your tools.`,
+                  cut: `usine cut this ${field} at ${cap} of ${text.length} characters to fit the context. Call ${READ_PERMISSION_RESULT} with this request ID to read the stored ${field}.`,
                 },
         }),
       ).pipe(Effect.map(fenced));
