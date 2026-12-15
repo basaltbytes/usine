@@ -345,6 +345,7 @@ test("generate-manifest.mjs produces valid schema-1 manifests and rejects unexpe
   const nextManifest = generateManifest({
     channel: "next",
     version: nextVersion,
+    apiContract: "455bdcdcb7df3ca8",
     tag: `desktop-v${nextVersion}`,
     artifactsDir: multiDir,
     publishedAt: "2026-12-13T12:30:00Z",
@@ -354,6 +355,7 @@ test("generate-manifest.mjs produces valid schema-1 manifests and rejects unexpe
     allTargets.map(([key]) => key).sort(),
   );
   assert.deepEqual(nextManifest.release.distributions, [{ kind: "direct" }]);
+  assert.equal(nextManifest.release.api_contract, "455bdcdcb7df3ca8");
 
   // Fails closed on --brew-published for next, empty dirs, or unrecognized files.
   assert.throws(
@@ -669,9 +671,26 @@ test("release.yml preserves npm OIDC trusted publishing and wires desktop stable
     "${{ steps.publish.outputs.server_version }}",
   );
 
-  // Check dry run bypasses changes, release, and next without touching npm.
-  assert.match(release.jobs.changes.if, /inputs\.channel == 'check'/u);
-  assert.match(release.jobs.next.if, /inputs\.channel != 'check'/u);
+  // Only a main push runs Changesets. Next needs an affirmative, read-only plan.
+  assert.equal(release.jobs.changes.if, "github.event_name == 'push'");
+  const ci = parse(readFileSync(join(rootDir, ".github/workflows/ci.yml"), "utf8"));
+  assert.deepEqual(release.on.workflow_run, {
+    workflows: [ci.name],
+    types: ["completed"],
+    branches: ["main"],
+  });
+  const plan = release.jobs["plan-next"];
+  assert.deepEqual(plan.permissions ?? release.permissions, { contents: "read" });
+  assert.match(plan.if, /github\.event\.workflow_run\.conclusion == 'success'/u);
+  assert.match(plan.if, /github\.event\.workflow_run\.head_sha == github\.sha/u);
+  assert.match(plan.if, /inputs\.channel == 'next'/u);
+  assert.equal(release.jobs.next.needs, "plan-next");
+  assert.equal(release.jobs.next.if, "needs.plan-next.outputs.publish == 'true'");
+  assert.equal(release.jobs["desktop-next"].needs, "next");
+  assert.equal(release.jobs["desktop-next"].if, "needs.next.outputs.server_version != ''");
+  assert.equal(release.concurrency["cancel-in-progress"], false);
+  assert.equal(release.concurrency.queue, "max");
+  assert.match(release.concurrency.group, /desktop-next/u);
 
   // Reusable desktop workflow callers must grant every permission requested by
   // any job inside desktop-release.yml (GitHub validates caller permissions statically).
@@ -683,6 +702,9 @@ test("release.yml preserves npm OIDC trusted publishing and wires desktop stable
   )
     ? "write"
     : "read";
+  const publish = desktop.jobs.publish.steps.find((step) => step.id === "publish");
+  assert.equal(publish.env.USINE_API_CONTRACT, "${{ needs.plan.outputs.contract }}");
+  assert.match(publish.run, /--api-contract "\$USINE_API_CONTRACT"/u);
   for (const [jobName, expectedChannel] of [
     ["desktop-stable", "stable"],
     ["desktop-next", "next"],

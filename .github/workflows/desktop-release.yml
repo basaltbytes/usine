@@ -489,6 +489,7 @@ jobs:
           USINE_CHANNEL: ${{ needs.plan.outputs.channel }}
           USINE_VERSION: ${{ needs.plan.outputs.version }}
           USINE_COMMIT_SHA: ${{ needs.plan.outputs.commit_sha }}
+          USINE_API_CONTRACT: ${{ needs.plan.outputs.contract }}
           USINE_RELEASE_TAG: ${{ needs.plan.outputs.release_tag }}
           USINE_CHANNEL_TAG: ${{ needs.plan.outputs.channel_tag }}
           HOMEBREW_CASK_ENABLED: ${{ vars.HOMEBREW_CASK_ENABLED }}
@@ -499,9 +500,14 @@ jobs:
           set -euo pipefail
           .github/release/verify-artifacts.sh "$RUNNER_TEMP/signed"
 
+          if [ "$USINE_CHANNEL" = "next" ]; then
+            node .github/release/next-channel.mjs "$USINE_VERSION"
+          fi
+
           manifest_file="$RUNNER_TEMP/${USINE_CHANNEL}.json"
           manifest_args=(
             --channel "$USINE_CHANNEL"
+            --api-contract "$USINE_API_CONTRACT"
             --version "$USINE_VERSION"
             --repo "$GITHUB_REPOSITORY"
             --tag "$USINE_RELEASE_TAG"

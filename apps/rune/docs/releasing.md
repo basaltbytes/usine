@@ -11,7 +11,7 @@ Desktop releases are paired 1:1 with `@usine/server` npm releases from `.github/
 | Channel | Trigger | Version format | npm `@usine/server` | GitHub releases | Homebrew cask |
 | --- | --- | --- | --- | --- | --- |
 | `stable` | Changesets version PR merges to `main` and publishes `@usine/server` | `X.Y.Z` (rejects `-next.` / `-check.`) | `latest` | `desktop-v<version>` (`--latest`) + `desktop-stable` (`stable.json`) | Updates `Casks/usine.rb` in `basaltbytes/homebrew-tap` |
-| `next` | `gh workflow run release.yml` (default `channel=next`) | `X.Y.Z-next.<run>.g<sha7>.<attempt>.<try>` via `scripts/release/next.mjs` | `next` | `desktop-v<version>` (`--prerelease`) + `desktop-next` (`next.json`) | Not updated |
+| `next` | Successful push CI on `main` with desktop or API changes, or a manual Next dispatch | `X.Y.Z-next.<run>.g<sha7>.<attempt>.<try>` via `scripts/release/next.mjs` | `next` | `desktop-v<version>` (`--prerelease`) + `desktop-next` (`next.json`) | Not updated |
 | `check` | `gh workflow run release.yml -f channel=check` (or `desktop-release.yml`) | `<server_version>-check.<run>` (overridable) | Skipped | Skipped | Skipped |
 
 Compile-time build metadata is stamped by `apps/rune/crates/core/build.rs`:
@@ -20,6 +20,16 @@ Compile-time build metadata is stamped by `apps/rune/crates/core/build.rs`:
 - `USINE_API_CONTRACT_HASH` sets the 0.x API fingerprint. The plan job builds `@usine/api` at `commit_sha` and sends the value from `packages/api/dist/contract.txt` to both Mac builds. Changing the release suffix leaves this fingerprint intact.
 - `USINE_BUILD_CHANNEL` sets `USINE_BUILD_CHANNEL` (`stable` on `stable`; `next` on `next` and `check`; `dev` locally).
 - `USINE_SIGNING_TEAM` embeds `APPLE_TEAM_ID` so the desktop updater verifies macOS update bundles against the expected Apple Team ID.
+
+## Automatic Next releases
+
+The Release workflow accepts successful push CI for the exact commit at the tip of `main` in `basaltbytes/usine`. Pull request runs, manual CI runs, and failed or canceled checks cannot start an automatic release. Automatic and manual Next runs share a queue through signing and publication. A queued run checks the current branch tip before publishing.
+
+The read-only `plan-next` job verifies the checksum of `next.json` and resolves the versioned tag named by the manifest. The moving `desktop-next` tag can advance during an upload. Comparing against the versioned tag preserves unpublished changes across failures and ignores changes that a later commit reverts.
+
+The job compares desktop source files, Cargo inputs, and Mac bundle and installer files. It excludes dedicated test files, docs, and packaging for other platforms. A production source file that also contains tests counts as a desktop input. The job compares the generated API fingerprint with `release.api_contract` in the manifest, so changing only the server release string doesn't require a new app. For older manifests without this field, changes to workspace package sources or dependencies can trigger the first build that records it.
+
+Before publishing to npm, the workflow rejects an older run if a newer one already owns `@usine/server@next`. Before updating the desktop channel, it checks that the npm version still matches the app. If a partial upload leaves an invalid manifest or checksum, inspect the release and start a fresh manual Next run on `main` to replace it.
 
 ## CI security boundary
 
@@ -92,6 +102,7 @@ Override the manifest base URL during testing with `USINE_UPDATE_BASE_URL` (HTTP
   "channel": "stable",
   "release": {
     "version": "0.1.0",
+    "api_contract": "455bdcdcb7df3ca8",
     "published_at": "2026-12-13T12:00:00Z",
     "notes_url": "https://github.com/basaltbytes/usine/releases/tag/desktop-v0.1.0",
     "rollout_percent": 100,
@@ -186,7 +197,7 @@ gh workflow run release.yml -f channel=check
 Trigger a paired `next` prerelease (npm `@usine/*@next` + `desktop-next`):
 
 ```sh
-gh workflow run release.yml -f channel=next
+gh workflow run release.yml --ref main -f channel=next
 ```
 
 ## Linux and Windows follow-up scaffolding
