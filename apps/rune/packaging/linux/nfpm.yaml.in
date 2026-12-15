@@ -19,9 +19,14 @@ description: |
 
 contents:
   - src: "@BINARY_PATH@"
-    dst: "/usr/bin/usine-rune"
+    dst: "/usr/lib/usine/usine-rune"
     file_info:
       mode: 0755
+  - src: "/usr/lib/usine/usine-rune"
+    dst: "/usr/bin/usine-rune"
+    type: symlink
+  - src: "@RESOURCES_DIR@/"
+    dst: "/usr/lib/usine/resources"
   - src: "@SVG_ICON_PATH@"
     dst: "/usr/share/icons/hicolor/scalable/apps/usine.svg"
     file_info:

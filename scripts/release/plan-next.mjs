@@ -5,17 +5,31 @@ import { join } from "node:path";
 import { validateManifest } from "../../.github/release/generate-manifest.mjs";
 import { nextSnapshot } from "../../.github/release/next-channel.mjs";
 
-const macPackaging = new Set([
+const desktopPackaging = new Set([
+  "apps/rune/packaging/node-runtime.json",
   "apps/rune/scripts/bundle-macos.sh",
+  "apps/rune/scripts/package-linux.sh",
+  "apps/rune/scripts/stage-node.mjs",
+  "apps/rune/scripts/stage-server.mjs",
+  ".github/release/Node.entitlements",
   ".github/release/Usine.entitlements",
   ".github/release/build-macos-dmg.sh",
+  ".github/release/check-glibc-floor.sh",
   ".github/release/dmg-background.tiff",
+  ".github/release/install-linux.sh",
+  ".github/release/sign-linux.sh",
   ".github/release/sign-macos.sh",
   ".github/release/write-dmg-dsstore.py",
 ]);
 
 function desktopInput(path) {
-  if (macPackaging.has(path) || path.startsWith("apps/rune/packaging/macos/")) return true;
+  if (
+    desktopPackaging.has(path) ||
+    path.startsWith("apps/rune/packaging/macos/") ||
+    path.startsWith("apps/rune/packaging/linux/")
+  ) {
+    return true;
+  }
   if (!path.startsWith("apps/rune/")) return false;
   if (/\/(?:tests?|benches|examples|docs)\/|\/(?:\w+_)?tests?(?:_\w+)?\.rs$|\.md$/u.test(path))
     return false;
@@ -97,7 +111,11 @@ export function planNext({ cwd, sha, main, run, published, contract, eventName, 
 function readChannel(directory) {
   const bytes = readFileSync(join(directory, "next.json"));
   const checksum = createHash("sha256").update(bytes).digest("hex");
-  if (readFileSync(join(directory, "SHA256SUMS"), "utf8").trimEnd() !== `${checksum}  next.json`) {
+  const sumLines = readFileSync(join(directory, "SHA256SUMS"), "utf8")
+    .split(/\r?\n/u)
+    .filter((line) => line.length > 0);
+  const nextEntries = sumLines.filter((line) => line.endsWith("  next.json"));
+  if (nextEntries.length !== 1 || nextEntries[0] !== `${checksum}  next.json`) {
     throw new Error("Next channel manifest checksum mismatch");
   }
   const manifest = validateManifest(JSON.parse(bytes.toString("utf8")));

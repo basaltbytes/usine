@@ -16,6 +16,12 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
 import { generateManifest } from "../../.github/release/generate-manifest.mjs";
+import { loadNodeManifest, stageNodeRuntime } from "../../apps/rune/scripts/stage-node.mjs";
+import {
+  detectNativeBinaryKind,
+  pruneStagedServer,
+  verifyStagedServer,
+} from "../../apps/rune/scripts/stage-server.mjs";
 
 const rootDir = fileURLToPath(new URL("../../", import.meta.url));
 const releaseDir = join(rootDir, ".github", "release");
@@ -26,8 +32,16 @@ const signMacosScript = join(releaseDir, "sign-macos.sh");
 const buildMacosDmgScript = join(releaseDir, "build-macos-dmg.sh");
 const writeDmgDsStoreScript = join(releaseDir, "write-dmg-dsstore.py");
 const dmgBackgroundTiff = join(releaseDir, "dmg-background.tiff");
-const renderHomebrewCaskScript = join(rootDir, "apps", "rune", "scripts", "render-homebrew-cask.sh");
+const renderHomebrewCaskScript = join(
+  rootDir,
+  "apps",
+  "rune",
+  "scripts",
+  "render-homebrew-cask.sh",
+);
 const pushHomebrewScript = join(releaseDir, "push-homebrew.sh");
+const packageLinuxScript = join(rootDir, "apps", "rune", "scripts", "package-linux.sh");
+const installLinuxScript = join(releaseDir, "install-linux.sh");
 const signLinuxScript = join(releaseDir, "sign-linux.sh");
 const checkGlibcScript = join(releaseDir, "check-glibc-floor.sh");
 const generateManifestScript = join(releaseDir, "generate-manifest.mjs");
@@ -470,6 +484,9 @@ test("sign-linux.sh produces verifiable Ed25519 signatures and check-glibc-floor
 test("sign-macos.sh and build-macos-dmg.sh build styled APFS ULFO disk images and preserve resource forks", (t) => {
   const signScript = readFileSync(signMacosScript, "utf8");
   assert.match(signScript, /build-macos-dmg\.sh/u);
+  assert.match(signScript, /Node\.entitlements/u);
+  assert.match(signScript, /Contents\/Resources\/node\/bin\/node/u);
+  assert.match(signScript, /dev\.usine\.desktop\.node/u);
   assert.doesNotMatch(signScript, /-format UDZO/u);
   const dittoZipCalls = signScript.match(/\/usr\/bin\/ditto -c -k[^\n]*/gu) ?? [];
   assert.equal(dittoZipCalls.length, 2);
@@ -528,6 +545,180 @@ test("Usine.entitlements stays minimal, non-sandboxed, and mirrors packaging/mac
   if (existsSync(packagingEntitlementsPath)) {
     assert.equal(releaseEntitlements, readFileSync(packagingEntitlementsPath, "utf8"));
   }
+
+  const releaseNodeEntitlements = readFileSync(join(releaseDir, "Node.entitlements"), "utf8");
+  assert.match(releaseNodeEntitlements, /<key>com\.apple\.security\.cs\.allow-jit<\/key>/u);
+  assert.match(
+    releaseNodeEntitlements,
+    /<key>com\.apple\.security\.cs\.allow-unsigned-executable-memory<\/key>/u,
+  );
+  assert.match(
+    releaseNodeEntitlements,
+    /<key>com\.apple\.security\.cs\.disable-library-validation<\/key>/u,
+  );
+  assert.doesNotMatch(releaseNodeEntitlements, /<key>com\.apple\.security\.get-task-allow<\/key>/u);
+  assert.doesNotMatch(releaseNodeEntitlements, /<key>com\.apple\.security\.app-sandbox<\/key>/u);
+
+  const packagingNodeEntitlementsPath = join(
+    rootDir,
+    "apps",
+    "rune",
+    "packaging",
+    "macos",
+    "Node.entitlements",
+  );
+  assert.equal(releaseNodeEntitlements, readFileSync(packagingNodeEntitlementsPath, "utf8"));
+});
+
+test("node-runtime.json, stage-node.mjs, and stage-server.mjs enforce pinned SHA-256 and zero native/symlink payloads", async (t) => {
+  const manifest = loadNodeManifest();
+  assert.match(manifest.version, /^24\.\d+\.\d+$/u);
+  for (const target of [
+    "macos-arm64",
+    "macos-x64",
+    "linux-x64",
+    "linux-arm64",
+    "windows-x64",
+    "windows-arm64",
+  ]) {
+    assert.ok(manifest.targets[target], `missing node-runtime target ${target}`);
+    assert.match(manifest.targets[target].sha256, /^[0-9a-f]{64}$/u);
+  }
+
+  // Test stageNodeRuntime offline with a synthetic archive and manifest.
+  const scratch = makeScratch(t, "usine-stage-node-test-");
+  const fakeRoot = join(scratch, "node-v24.99.0-darwin-arm64");
+  mkdirSync(join(fakeRoot, "bin"), { recursive: true });
+  mkdirSync(join(fakeRoot, "include"), { recursive: true });
+  writeFileSync(join(fakeRoot, "bin", "node"), "#!/bin/sh\necho node\n");
+  symlinkSync("../lib/npm", join(fakeRoot, "bin", "npm"));
+  writeFileSync(join(fakeRoot, "include", "node.h"), "// header\n");
+  writeFileSync(join(fakeRoot, "LICENSE"), "MIT\n");
+
+  const archivePath = join(scratch, "node-v24.99.0-darwin-arm64.tar.gz");
+  assert.equal(
+    spawnSync("tar", ["-czf", archivePath, "-C", scratch, "node-v24.99.0-darwin-arm64"]).status,
+    0,
+  );
+  const archiveSha = createHash("sha256").update(readFileSync(archivePath)).digest("hex");
+  const customManifest = join(scratch, "node-runtime.json");
+  writeFileSync(
+    customManifest,
+    JSON.stringify({
+      version: "24.99.0",
+      targets: {
+        "macos-arm64": { filename: "node-v24.99.0-darwin-arm64.tar.gz", sha256: archiveSha },
+      },
+    }),
+  );
+
+  const outNode = join(scratch, "staged-node");
+  const staged = await stageNodeRuntime({
+    target: "macos-arm64",
+    outDir: outNode,
+    archivePath,
+    manifestPath: customManifest,
+  });
+  assert.equal(staged.version, "24.99.0");
+  assert.ok(existsSync(join(outNode, "bin", "node")));
+  assert.ok(existsSync(join(outNode, "LICENSE")));
+  assert.ok(!existsSync(join(outNode, "bin", "npm")), "npm symlink must not be copied");
+  assert.ok(!existsSync(join(outNode, "include")), "headers must not be copied");
+
+  // Reject SHA-256 mismatch.
+  writeFileSync(
+    customManifest,
+    JSON.stringify({
+      version: "24.99.0",
+      targets: {
+        "macos-arm64": { filename: "node-v24.99.0-darwin-arm64.tar.gz", sha256: "0".repeat(64) },
+      },
+    }),
+  );
+  await assert.rejects(
+    stageNodeRuntime({
+      target: "macos-arm64",
+      outDir: outNode,
+      archivePath,
+      manifestPath: customManifest,
+    }),
+    /SHA-256 mismatch/u,
+  );
+
+  // Test pruneStagedServer & verifyStagedServer against native binaries, symlinks, and WASM .so files.
+  const serverDir = join(scratch, "staged-server");
+  mkdirSync(join(serverDir, "node_modules", "@usine", "server", "dist"), { recursive: true });
+  mkdirSync(join(serverDir, "node_modules", "@usine", "web", "dist"), { recursive: true });
+  mkdirSync(join(serverDir, "node_modules", "@usine", "api", "dist"), { recursive: true });
+  mkdirSync(join(serverDir, "node_modules", "@usine", "engine", "drizzle"), { recursive: true });
+  mkdirSync(join(serverDir, "node_modules", "@anthropic-ai", "claude-agent-sdk-darwin-arm64"), {
+    recursive: true,
+  });
+  mkdirSync(join(serverDir, "node_modules", "@earendil-works", "pi-tui", "native"), {
+    recursive: true,
+  });
+  mkdirSync(join(serverDir, "node_modules", "quickjs-wasi", "extensions", "crypto"), {
+    recursive: true,
+  });
+  mkdirSync(join(serverDir, "node_modules", ".bin"), { recursive: true });
+
+  writeFileSync(join(serverDir, "node_modules", "@usine", "server", "dist", "main.js"), "// main");
+  writeFileSync(join(serverDir, "node_modules", "@usine", "server", "dist", "main.js.map"), "{}");
+  writeFileSync(
+    join(serverDir, "node_modules", "@usine", "server", "package.json"),
+    JSON.stringify({ name: "@usine/server", version: "0.10.0" }),
+  );
+  writeFileSync(join(serverDir, "node_modules", "@usine", "web", "dist", "index.html"), "<html/>");
+  writeFileSync(
+    join(serverDir, "node_modules", "@usine", "api", "dist", "contract.txt"),
+    "0".repeat(16),
+  );
+  mkdirSync(join(serverDir, "node_modules", "@usine", "engine", "drizzle", "meta"), {
+    recursive: true,
+  });
+  writeFileSync(
+    join(serverDir, "node_modules", "@usine", "engine", "drizzle", "meta", "_journal.json"),
+    "{}",
+  );
+  // Simulated 366 MB claude binary & pi-tui .node binary (Mach-O magic bytes) that must be stripped.
+  writeFileSync(
+    join(serverDir, "node_modules", "@anthropic-ai", "claude-agent-sdk-darwin-arm64", "claude"),
+    Buffer.from([0xcf, 0xfa, 0xed, 0xfe, 0, 0, 0, 0]),
+  );
+  writeFileSync(
+    join(serverDir, "node_modules", "@earendil-works", "pi-tui", "native", "darwin.node"),
+    Buffer.from([0xcf, 0xfa, 0xed, 0xfe, 0, 0, 0, 0]),
+  );
+  // WASM module disguised with .so extension (quickjs-wasi) must be kept and allowed.
+  const wasmSo = join(
+    serverDir,
+    "node_modules",
+    "quickjs-wasi",
+    "extensions",
+    "crypto",
+    "crypto.so",
+  );
+  writeFileSync(wasmSo, Buffer.from([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]));
+  symlinkSync("../@usine/server/dist/main.js", join(serverDir, "node_modules", ".bin", "usine"));
+
+  assert.equal(detectNativeBinaryKind(wasmSo), null);
+  pruneStagedServer(serverDir);
+  assert.ok(
+    !existsSync(join(serverDir, "node_modules", "@anthropic-ai", "claude-agent-sdk-darwin-arm64")),
+  );
+  assert.ok(!existsSync(join(serverDir, "node_modules", "@earendil-works", "pi-tui", "native")));
+  assert.ok(!existsSync(join(serverDir, "node_modules", ".bin")));
+  assert.ok(
+    !existsSync(join(serverDir, "node_modules", "@usine", "server", "dist", "main.js.map")),
+  );
+  assert.ok(existsSync(wasmSo), "WASM .so files must remain intact");
+  assert.ok(verifyStagedServer(serverDir).fileCount >= 5);
+
+  // An unexpected stray ELF binary must fail verification.
+  const strayElf = join(serverDir, "node_modules", "stray.node");
+  writeFileSync(strayElf, Buffer.from([0x7f, 0x45, 0x4c, 0x46, 0x02, 0x01, 0x01, 0x00]));
+  assert.equal(detectNativeBinaryKind(strayElf), "ELF");
+  assert.throws(() => verifyStagedServer(serverDir), /unexpected native binaries/u);
 });
 
 test("desktop-release.yml enforces strict build/sign/publish trust boundaries and SHA-pinned actions", () => {
@@ -544,12 +735,16 @@ test("desktop-release.yml enforces strict build/sign/publish trust boundaries an
 
   const unprivilegedJobs = [
     "plan",
+    "stage-server",
     "build-macos-arm64",
     "build-macos-x64",
     "verify-macos",
+    "build-linux-x64",
+    "build-linux-arm64",
+    "verify-linux",
     "homebrew-stage",
   ];
-  const privilegedJobs = ["sign-macos", "publish", "homebrew"];
+  const privilegedJobs = ["sign-macos", "sign-linux", "publish", "homebrew"];
 
   assert.deepEqual(
     Object.keys(desktop.jobs).sort(),
@@ -605,6 +800,21 @@ test("desktop-release.yml enforces strict build/sign/publish trust boundaries an
     );
   }
 
+  // Each Linux build job emits its own independent digest and enforces the glibc 2.36 ceiling.
+  for (const jobName of ["build-linux-x64", "build-linux-arm64"]) {
+    const job = desktop.jobs[jobName];
+    assert.equal(job.strategy?.matrix, undefined, `${jobName} must not use a matrix with outputs`);
+    assert.equal(job.outputs?.digest, "${{ steps.checksums.outputs.digest }}");
+    const buildStep = job.steps.find(({ run }) => run?.includes("build.Dockerfile"));
+    assert.ok(buildStep, `${jobName} builds inside Debian 12 build.Dockerfile`);
+    assert.equal(buildStep.env.USINE_RELEASE, "${{ needs.plan.outputs.version }}");
+    assert.equal(buildStep.env.USINE_API_CONTRACT_HASH, "${{ needs.plan.outputs.contract }}");
+    assert.equal(buildStep.env.USINE_BUILD_CHANNEL, "${{ needs.plan.outputs.build_channel }}");
+    assert.equal(buildStep.env.USINE_LINUX_SIGNING_KEY, "${{ vars.USINE_LINUX_SIGNING_KEY }}");
+    assert.match(buildStep.run, /check-glibc-floor\.sh/u);
+    assert.match(buildStep.run, /package-linux\.sh/u);
+  }
+
   for (const jobName of privilegedJobs) {
     const job = desktop.jobs[jobName];
     assert.equal(job.environment, "release", `${jobName} must run in environment: release`);
@@ -642,9 +852,19 @@ test("desktop-release.yml enforces strict build/sign/publish trust boundaries an
   assert.match(signStepsWithSecrets[0].run, /USINE_CHANNEL.*stable/u);
   assert.match(signStepsWithSecrets[0].run, /signed=false/u);
 
+  // Only the single signing step in sign-linux receives the Ed25519 private key secret.
+  const signLinuxStepsWithSecrets = desktop.jobs["sign-linux"].steps.filter((step) =>
+    /\bsecrets\./u.test(JSON.stringify(step)),
+  );
+  assert.equal(signLinuxStepsWithSecrets.length, 1);
+  assert.equal(signLinuxStepsWithSecrets[0].id, "sign");
+  assert.match(signLinuxStepsWithSecrets[0].run, /USINE_CHANNEL.*stable/u);
+  assert.match(signLinuxStepsWithSecrets[0].run, /signed=false/u);
+
   // publish is the only job with contents: write.
   assert.deepEqual(desktop.jobs.publish.permissions, { contents: "write" });
   assert.deepEqual(desktop.jobs["sign-macos"].permissions, { contents: "read" });
+  assert.deepEqual(desktop.jobs["sign-linux"].permissions, { contents: "read" });
   assert.deepEqual(desktop.jobs.homebrew.permissions, { contents: "read" });
   assert.match(desktop.jobs.publish.if, /needs\.plan\.outputs\.channel != 'check'/u);
 
@@ -695,7 +915,10 @@ test("render-homebrew-cask.sh and push-homebrew.sh render valid casks and push i
   const rendered = readFileSync(caskPath, "utf8");
   assert.match(rendered, /arch arm: "arm64", intel: "x64"/u);
   assert.match(rendered, /version "0\.10\.0"/u);
-  assert.match(rendered, /url "https:\/\/github\.com\/basaltbytes\/usine\/releases\/download\/desktop-v#\{version\}\/usine-#\{version\}-macos-#\{arch\}\.dmg"/u);
+  assert.match(
+    rendered,
+    /url "https:\/\/github\.com\/basaltbytes\/usine\/releases\/download\/desktop-v#\{version\}\/usine-#\{version\}-macos-#\{arch\}\.dmg"/u,
+  );
   assert.match(rendered, /homepage "https:\/\/usine\.dev\/"/u);
   assert.match(rendered, /depends_on macos: :sonoma/u);
   assert.doesNotMatch(rendered, /@[A-Z0-9_]+@/u);
@@ -760,6 +983,164 @@ test("render-homebrew-cask.sh and push-homebrew.sh render valid casks and push i
   });
   assert.equal(pushSecond.status, 0, pushSecond.stderr);
   assert.match(pushSecond.stdout, /already up to date/u);
+});
+
+test("package-linux.sh and install-linux.sh bundle resources, verify Ed25519 signatures, and reject unsafe versions", (t) => {
+  const scratch = makeScratch(t, "usine-linux-install-test-");
+  const arch = process.arch === "arm64" ? "arm64" : "x64";
+  const target = `linux-${arch}`;
+
+  // Stage fake Linux binary, bundled node, and bundled server payload.
+  const fakeBin = join(scratch, "usine-rune");
+  writeFileSync(fakeBin, "#!/bin/sh\necho usine-linux\n", { mode: 0o755 });
+
+  const nodeDir = join(scratch, "node");
+  mkdirSync(join(nodeDir, "bin"), { recursive: true });
+  writeFileSync(join(nodeDir, "bin", "node"), "#!/bin/sh\necho node\n", { mode: 0o755 });
+  writeFileSync(join(nodeDir, "LICENSE"), "MIT\n");
+
+  const serverDir = join(scratch, "server");
+  mkdirSync(join(serverDir, "node_modules", "@usine", "server", "dist"), { recursive: true });
+  writeFileSync(join(serverDir, "node_modules", "@usine", "server", "dist", "main.js"), "// main");
+
+  const pkgOut = join(scratch, "pkg-out");
+  const pkgRun = spawnSync(
+    "bash",
+    [
+      packageLinuxScript,
+      "--binary",
+      fakeBin,
+      "--version",
+      "0.10.0",
+      "--arch",
+      arch,
+      "--node-dir",
+      nodeDir,
+      "--server-dir",
+      serverDir,
+      "--out-dir",
+      pkgOut,
+      "--skip-nfpm",
+    ],
+    { encoding: "utf8" },
+  );
+  assert.equal(pkgRun.status, 0, pkgRun.stderr);
+
+  const tarball = join(pkgOut, `usine-0.10.0-${target}.tar.gz`);
+  assert.ok(existsSync(tarball));
+
+  // Sign tarball with an ephemeral Ed25519 keypair.
+  const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+  const privPemPath = join(scratch, "ed25519-priv.pem");
+  writeFileSync(privPemPath, privateKey.export({ type: "pkcs8", format: "pem" }), { mode: 0o600 });
+  const pubDer = publicKey.export({ type: "spki", format: "der" });
+  const pubHex = pubDer.subarray(pubDer.length - 32).toString("hex");
+  const sigPath = `${tarball}.sig`;
+  const signRun = spawnSync(
+    "bash",
+    [join(releaseDir, "sign-linux.sh"), tarball, privPemPath, sigPath],
+    {
+      encoding: "utf8",
+    },
+  );
+  assert.equal(signRun.status, 0, signRun.stderr);
+
+  // Build local file:// manifest pointing to tarball + signature.
+  const tarBytes = readFileSync(tarball);
+  const tarSha = createHash("sha256").update(tarBytes).digest("hex");
+  const manifestPath = join(scratch, "stable.json");
+  const writeManifest = (version) =>
+    writeFileSync(
+      manifestPath,
+      JSON.stringify({
+        schema: 1,
+        app: "usine",
+        artifact: "desktop",
+        channel: "stable",
+        release: {
+          version,
+          published_at: "2026-12-15T00:00:00Z",
+          notes_url: "https://github.com/basaltbytes/usine/releases/tag/desktop-v0.10.0",
+          rollout_percent: 100,
+          required: false,
+          targets: {
+            [target]: {
+              url: `file://${tarball}`,
+              size: tarBytes.length,
+              sha256: tarSha,
+            },
+            [`${target}-sig`]: {
+              url: `file://${sigPath}`,
+              size: readFileSync(sigPath).length,
+              sha256: createHash("sha256").update(readFileSync(sigPath)).digest("hex"),
+            },
+          },
+          distributions: [{ kind: "direct" }],
+        },
+      }),
+    );
+
+  writeManifest("0.10.0");
+
+  const installRoot = join(scratch, "install-root");
+  const binDir = join(scratch, "bin");
+  const appsDir = join(scratch, "apps");
+  const iconsDir = join(scratch, "icons");
+
+  const installRun = spawnSync("sh", [installLinuxScript, "--channel", "stable"], {
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      USINE_MANIFEST_URL: `file://${manifestPath}`,
+      USINE_LINUX_PUBLIC_KEY_HEX: pubHex,
+      USINE_INSTALL_ROOT: installRoot,
+      USINE_BIN_DIR: binDir,
+      USINE_APPLICATIONS_DIR: appsDir,
+      USINE_ICONS_DIR: iconsDir,
+    },
+  });
+  assert.equal(installRun.status, 0, installRun.stderr);
+  assert.ok(existsSync(join(installRoot, "current", "usine-rune")));
+  assert.ok(existsSync(join(installRoot, "current", "resources", "node", "bin", "node")));
+  assert.ok(
+    existsSync(
+      join(
+        installRoot,
+        "current",
+        "resources",
+        "server",
+        "node_modules",
+        "@usine",
+        "server",
+        "dist",
+        "main.js",
+      ),
+    ),
+  );
+  assert.ok(existsSync(join(iconsDir, "scalable", "apps", "usine.svg")));
+  assert.ok(existsSync(join(iconsDir, "512x512", "apps", "usine.png")));
+  assert.ok(existsSync(join(appsDir, "dev.usine.desktop.desktop")));
+
+  const receipt = JSON.parse(readFileSync(join(installRoot, "install.json"), "utf8"));
+  assert.equal(receipt.version, "0.10.0");
+  assert.equal(receipt.sha256, tarSha);
+
+  // Reject path-traversal version string in manifest before touching filesystem.
+  writeManifest("../../evil");
+  const badVerRun = spawnSync("sh", [installLinuxScript, "--channel", "stable"], {
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      USINE_MANIFEST_URL: `file://${manifestPath}`,
+      USINE_LINUX_PUBLIC_KEY_HEX: pubHex,
+      USINE_INSTALL_ROOT: installRoot,
+      USINE_BIN_DIR: binDir,
+      USINE_APPLICATIONS_DIR: appsDir,
+      USINE_ICONS_DIR: iconsDir,
+    },
+  });
+  assert.notEqual(badVerRun.status, 0);
+  assert.match(badVerRun.stderr, /unsafe version/u);
 });
 
 test("release.yml preserves npm OIDC trusted publishing and wires desktop stable, next, and check", () => {

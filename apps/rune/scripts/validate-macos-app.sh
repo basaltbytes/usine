@@ -12,6 +12,7 @@ Usage: validate-macos-app.sh \
   --arch <arm64|x64> \
   [--mode signed|ad-hoc] \
   [--team-id <TEAM_ID>] \
+  [--require-bundled] \
   [--skip-spctl]
 
 Options:
@@ -21,6 +22,7 @@ Options:
   --arch <arch>       Expected binary architecture (arm64 or x64).
   --mode <mode>       Signature mode to verify: signed (default) or ad-hoc.
   --team-id <id>      Apple Developer Team ID (required when --mode signed).
+  --require-bundled   Require bundled Node.js and @usine/server payloads inside Resources.
   --skip-spctl        Skip spctl Gatekeeper assessment in signed mode.
   -h, --help          Show this help message.
 EOF
@@ -32,6 +34,7 @@ CHANNEL=""
 ARCH=""
 MODE="signed"
 TEAM_ID=""
+REQUIRE_BUNDLED=false
 SKIP_SPCTL=false
 
 while [[ $# -gt 0 ]]; do
@@ -65,6 +68,10 @@ while [[ $# -gt 0 ]]; do
       [[ $# -ge 2 ]] || { echo "error: --team-id requires a value" >&2; exit 64; }
       TEAM_ID="$2"
       shift 2
+      ;;
+    --require-bundled)
+      REQUIRE_BUNDLED=true
+      shift
       ;;
     --skip-spctl)
       SKIP_SPCTL=true
@@ -215,6 +222,32 @@ if [[ "$ACTUAL_ARCHS" != "$EXPECTED_MACHO_ARCH" ]]; then
   exit 1
 fi
 
+BUNDLE_SYMLINKS=$(find "$BUNDLE" -type l)
+if [[ -n "$BUNDLE_SYMLINKS" ]]; then
+  echo "error: unexpected symlink inside Usine.app: $BUNDLE_SYMLINKS" >&2
+  exit 1
+fi
+
+NODE_BIN="$BUNDLE/Contents/Resources/node/bin/node"
+SERVER_DIR="$BUNDLE/Contents/Resources/server"
+HAS_BUNDLED=false
+if [[ -e "$BUNDLE/Contents/Resources/node" || -e "$SERVER_DIR" || "$REQUIRE_BUNDLED" == "true" ]]; then
+  HAS_BUNDLED=true
+  if [[ ! -f "$NODE_BIN" || ! -x "$NODE_BIN" ]]; then
+    echo "error: missing or non-executable bundled node binary: $NODE_BIN" >&2
+    exit 1
+  fi
+  NODE_ARCHS=$(lipo -archs "$NODE_BIN")
+  if [[ "$NODE_ARCHS" != "$EXPECTED_MACHO_ARCH" ]]; then
+    echo "error: bundled node architecture mismatch: expected '$EXPECTED_MACHO_ARCH', got '$NODE_ARCHS'" >&2
+    exit 1
+  fi
+  if [[ ! -f "$SERVER_DIR/node_modules/@usine/server/dist/main.js" && ! -f "$SERVER_DIR/dist/main.js" ]]; then
+    echo "error: bundled @usine/server entry point missing in $SERVER_DIR" >&2
+    exit 1
+  fi
+fi
+
 codesign --verify --deep --strict --verbose=2 "$BUNDLE"
 
 ENTITLEMENTS_XML=$(codesign --display --entitlements - --xml "$BUNDLE" 2>/dev/null || true)
@@ -295,4 +328,51 @@ else
   fi
 fi
 
-echo "Validated $BUNDLE (version=$VERSION, build=$BUNDLE_VERSION, channel=$CHANNEL, arch=$ARCH, mode=$MODE)"
+if [[ "$HAS_BUNDLED" == "true" ]]; then
+  codesign --verify --strict --verbose=2 "$NODE_BIN"
+  NODE_ENTITLEMENTS=$(codesign --display --entitlements - --xml "$NODE_BIN" 2>/dev/null || true)
+  if ! grep -q "com.apple.security.cs.allow-jit" <<< "$NODE_ENTITLEMENTS"; then
+    echo "error: bundled node binary is missing com.apple.security.cs.allow-jit entitlement" >&2
+    exit 1
+  fi
+  if grep -q "com.apple.security.get-task-allow" <<< "$NODE_ENTITLEMENTS"; then
+    echo "error: bundled node binary must not carry com.apple.security.get-task-allow" >&2
+    exit 1
+  fi
+  if grep -q "com.apple.security.app-sandbox" <<< "$NODE_ENTITLEMENTS"; then
+    echo "error: bundled node binary must not carry com.apple.security.app-sandbox" >&2
+    exit 1
+  fi
+
+  NODE_CODESIGN_INFO=$(codesign --display --verbose=2 "$NODE_BIN" 2>&1)
+  if ! grep -qx "Identifier=dev.usine.desktop.node" <<< "$NODE_CODESIGN_INFO"; then
+    echo "error: bundled node codesign Identifier is not dev.usine.desktop.node" >&2
+    echo "$NODE_CODESIGN_INFO" >&2
+    exit 1
+  fi
+  if [[ "$MODE" == "ad-hoc" ]]; then
+    if ! grep -qx "Signature=adhoc" <<< "$NODE_CODESIGN_INFO"; then
+      echo "error: expected ad-hoc signature on bundled node in --mode ad-hoc" >&2
+      echo "$NODE_CODESIGN_INFO" >&2
+      exit 1
+    fi
+  else
+    if ! grep -q "^Authority=Developer ID Application:" <<< "$NODE_CODESIGN_INFO"; then
+      echo "error: bundled node missing Developer ID Application signing authority" >&2
+      echo "$NODE_CODESIGN_INFO" >&2
+      exit 1
+    fi
+    if ! grep -qx "TeamIdentifier=${TEAM_ID}" <<< "$NODE_CODESIGN_INFO"; then
+      echo "error: bundled node TeamIdentifier does not match expected '$TEAM_ID'" >&2
+      echo "$NODE_CODESIGN_INFO" >&2
+      exit 1
+    fi
+    if ! grep -qE "flags=.*\(.*runtime.*\)" <<< "$NODE_CODESIGN_INFO"; then
+      echo "error: bundled node missing Hardened Runtime flag (runtime)" >&2
+      echo "$NODE_CODESIGN_INFO" >&2
+      exit 1
+    fi
+  fi
+fi
+
+echo "Validated $BUNDLE (version=$VERSION, build=$BUNDLE_VERSION, channel=$CHANNEL, arch=$ARCH, mode=$MODE, bundled=$HAS_BUNDLED)"

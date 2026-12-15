@@ -11,6 +11,7 @@ Usage: bundle-macos.sh \
   --channel <stable|next|dev> \
   --arch <arm64|x64> \
   --out-dir <dir> \
+  [--node-dir <dir> --server-dir <dir>] \
   [--build-number <n>] \
   [--ad-hoc]
 
@@ -20,8 +21,10 @@ Options:
   --channel <channel>   Release channel: stable, next, or dev.
   --arch <arch>         Target architecture: arm64 or x64.
   --out-dir <dir>       Output directory for Usine.app and unsigned zip archive.
+  --node-dir <dir>      Staged Node.js runtime directory (containing bin/node).
+  --server-dir <dir>    Staged @usine/server payload directory.
   --build-number <n>    Explicit numeric CFBundleVersion (1-3 dot-separated integers).
-  --ad-hoc              Ad-hoc sign Usine.app with identifier dev.usine.desktop.
+  --ad-hoc              Ad-hoc sign Usine.app (and bundled node) with identifier dev.usine.desktop.
   -h, --help            Show this help message.
 EOF
 }
@@ -31,6 +34,8 @@ VERSION=""
 CHANNEL=""
 ARCH=""
 OUT_DIR=""
+NODE_DIR=""
+SERVER_DIR=""
 BUILD_NUMBER=""
 AD_HOC=false
 
@@ -59,6 +64,16 @@ while [[ $# -gt 0 ]]; do
     --out-dir)
       [[ $# -ge 2 ]] || { echo "error: --out-dir requires a value" >&2; exit 64; }
       OUT_DIR="$2"
+      shift 2
+      ;;
+    --node-dir)
+      [[ $# -ge 2 ]] || { echo "error: --node-dir requires a value" >&2; exit 64; }
+      NODE_DIR="$2"
+      shift 2
+      ;;
+    --server-dir)
+      [[ $# -ge 2 ]] || { echo "error: --server-dir requires a value" >&2; exit 64; }
+      SERVER_DIR="$2"
       shift 2
       ;;
     --build-number)
@@ -183,10 +198,16 @@ if [[ ! "$BUILD_NUMBER" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]]; then
   exit 64
 fi
 
+if [[ -n "$NODE_DIR" && -z "$SERVER_DIR" ]] || [[ -z "$NODE_DIR" && -n "$SERVER_DIR" ]]; then
+  echo "error: --node-dir and --server-dir must be supplied together" >&2
+  exit 64
+fi
+
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 RUNE_DIR=$(cd "$SCRIPT_DIR/.." && pwd)
 PLIST_TEMPLATE="$RUNE_DIR/packaging/macos/Info.plist.in"
 ICON_ICNS="$RUNE_DIR/packaging/macos/AppIcon.icns"
+NODE_ENTITLEMENTS="$RUNE_DIR/packaging/macos/Node.entitlements"
 
 if [[ ! -f "$PLIST_TEMPLATE" ]]; then
   echo "error: Info.plist template not found: $PLIST_TEMPLATE" >&2
@@ -226,6 +247,38 @@ mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
 install -m 0755 "$BINARY" "$APP_DIR/Contents/MacOS/usine-rune"
 install -m 0644 "$ICON_ICNS" "$APP_DIR/Contents/Resources/AppIcon.icns"
 
+BUNDLED_RUNTIME=false
+if [[ -n "$NODE_DIR" ]]; then
+  BUNDLED_RUNTIME=true
+  NODE_SRC="$NODE_DIR/bin/node"
+  if [[ ! -f "$NODE_SRC" || ! -r "$NODE_SRC" ]]; then
+    echo "error: bundled node binary not found: $NODE_SRC" >&2
+    exit 1
+  fi
+  NODE_ARCHS=$(lipo -archs "$NODE_SRC")
+  if [[ "$NODE_ARCHS" != "$EXPECTED_MACHO_ARCH" ]]; then
+    echo "error: bundled node architecture mismatch: expected '$EXPECTED_MACHO_ARCH' for --arch $ARCH, got '$NODE_ARCHS'" >&2
+    exit 1
+  fi
+  if [[ ! -f "$SERVER_DIR/node_modules/@usine/server/dist/main.js" && ! -f "$SERVER_DIR/dist/main.js" ]]; then
+    echo "error: bundled server entry not found inside $SERVER_DIR" >&2
+    exit 1
+  fi
+
+  mkdir -p "$APP_DIR/Contents/Resources/node/bin"
+  install -m 0755 "$NODE_SRC" "$APP_DIR/Contents/Resources/node/bin/node"
+  if [[ -f "$NODE_DIR/LICENSE" ]]; then
+    install -m 0644 "$NODE_DIR/LICENSE" "$APP_DIR/Contents/Resources/node/LICENSE"
+  fi
+  cp -R "$SERVER_DIR" "$APP_DIR/Contents/Resources/server"
+fi
+
+BUNDLE_SYMLINKS=$(find "$APP_DIR" -type l)
+if [[ -n "$BUNDLE_SYMLINKS" ]]; then
+  echo "error: unexpected symlink inside assembled Usine.app: $BUNDLE_SYMLINKS" >&2
+  exit 1
+fi
+
 PLIST_OUT="$APP_DIR/Contents/Info.plist"
 TPL_VERSION="$VERSION" TPL_BUILD_NUMBER="$BUILD_NUMBER" TPL_CHANNEL="$CHANNEL" \
   awk '
@@ -264,6 +317,16 @@ if [[ "$AD_HOC" == "true" ]]; then
     echo "error: codesign is required when --ad-hoc is set" >&2
     exit 1
   fi
+  if [[ -f "$APP_DIR/Contents/Resources/node/bin/node" ]]; then
+    if [[ ! -f "$NODE_ENTITLEMENTS" ]]; then
+      echo "error: Node entitlements plist not found: $NODE_ENTITLEMENTS" >&2
+      exit 1
+    fi
+    codesign --force --sign - \
+      --identifier dev.usine.desktop.node \
+      --entitlements "$NODE_ENTITLEMENTS" \
+      "$APP_DIR/Contents/Resources/node/bin/node"
+  fi
   codesign --force --sign - --identifier dev.usine.desktop "$APP_DIR"
 fi
 
@@ -274,5 +337,6 @@ echo "  Bundle:       $APP_DIR"
 echo "  Version:      $VERSION (CFBundleVersion=$BUILD_NUMBER)"
 echo "  Channel:      $CHANNEL"
 echo "  Arch:         $ARCH ($EXPECTED_MACHO_ARCH)"
+echo "  Bundled srv:  $BUNDLED_RUNTIME"
 echo "  Ad-hoc sign:  $AD_HOC"
 echo "  Archive:      $ZIP_PATH"

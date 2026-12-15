@@ -95,7 +95,6 @@ test("only changes to shipped desktop inputs start a Mac build", (t) => {
     "apps/rune/scripts/validate-macos-app.sh": "test",
     "apps/rune/packaging/homebrew/usine.rb.in": "stable",
     ".github/workflows/release.yml": "pipeline",
-    ".github/release/sign-linux.sh": "Linux",
     "pnpm-lock.yaml": "dependency",
   });
   assert.equal(decide(ignored).publish, false);
@@ -107,11 +106,21 @@ test("only changes to shipped desktop inputs start a Mac build", (t) => {
     "apps/rune/crates/core/Cargo.toml",
     "apps/rune/src/ui/board.rs",
     "apps/rune/packaging/macos/AppIcon.icns",
+    "apps/rune/packaging/linux/build.Dockerfile",
+    "apps/rune/packaging/linux/nfpm.yaml.in",
+    "apps/rune/packaging/node-runtime.json",
     "apps/rune/scripts/bundle-macos.sh",
+    "apps/rune/scripts/package-linux.sh",
+    "apps/rune/scripts/stage-node.mjs",
+    "apps/rune/scripts/stage-server.mjs",
     ".github/release/dmg-background.tiff",
     ".github/release/build-macos-dmg.sh",
+    ".github/release/check-glibc-floor.sh",
+    ".github/release/install-linux.sh",
     ".github/release/write-dmg-dsstore.py",
+    ".github/release/sign-linux.sh",
     ".github/release/sign-macos.sh",
+    ".github/release/Node.entitlements",
     ".github/release/Usine.entitlements",
   ]) {
     const head = commit({ ...(previous && { [previous]: null }), [path]: "input" });
@@ -202,7 +211,7 @@ test("the workflow reads the verified channel manifest and refuses a partial upl
   writeFileSync(join(channel, "next.json"), manifest);
   writeFileSync(
     join(channel, "SHA256SUMS"),
-    createHash("sha256").update(manifest).digest("hex") + "  next.json\n",
+    `${"a".repeat(64)}  install-linux.sh\n${createHash("sha256").update(manifest).digest("hex")}  next.json\n`,
   );
   writeFileSync(join(cwd, "ci.json"), JSON.stringify(ci(base)));
   mkdirSync(join(cwd, "packages/api/dist"), { recursive: true });

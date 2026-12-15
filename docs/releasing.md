@@ -74,7 +74,7 @@ Retries use fresh versions because a staged version is occupied but absent from 
 
 ## Prereleases
 
-After push CI passes on the tip of `main`, the Release workflow checks for changes since the [published Next app](https://github.com/basaltbytes/usine/releases/tag/desktop-next). Changes to desktop sources, Cargo dependencies, Mac packaging, or the generated API fingerprint trigger a release. The workflow publishes npm snapshots under the `next` dist-tag, then builds and signs the Mac app from the same commit at the server's version.
+After push CI passes on the tip of `main`, the Release workflow checks for changes since the [published Next app](https://github.com/basaltbytes/usine/releases/tag/desktop-next). Changes to desktop sources, Cargo dependencies, desktop runtime bundling or macOS/Linux packaging, or the generated API fingerprint trigger a release. The workflow publishes npm snapshots under the `next` dist-tag, then builds and signs the macOS and Linux desktop apps from the same commit at the server's version.
 
 The `plan-next` job summarizes why the workflow publishes or skips a build. A failed release leaves unpublished changes eligible for the next successful push. A queued run skips a commit that a newer merge has replaced. See [desktop release planning](../apps/rune/docs/releasing.md#automatic-next-releases) for the comparison and retry rules.
 

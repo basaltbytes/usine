@@ -34,12 +34,12 @@ trap cleanup EXIT
 
 mkdir -p "$mount_dir" "$(dirname "$out_dmg")"
 
-# Compute generous read-write APFS image size (app size + 64 MB headroom) to
-# avoid APFS allocation failures on large Mach-O bundles.
+# Compute generous read-write APFS image size (app size + 33% + 128 MB headroom)
+# to absorb APFS metadata/inode overhead when bundling Node.js and @usine/server.
 app_mb=$(du -sm "$app_bundle" | awk '{print $1}')
-image_mb=$((app_mb + 64))
-if [ "$image_mb" -lt 96 ]; then
-  image_mb=96
+image_mb=$((app_mb + app_mb / 3 + 128))
+if [ "$image_mb" -lt 128 ]; then
+  image_mb=128
 fi
 
 created_rw=0

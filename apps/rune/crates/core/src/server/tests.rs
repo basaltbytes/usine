@@ -169,3 +169,23 @@ server.listen(port, '127.0.0.1', () => {
         "clean-sigterm"
     );
 }
+
+#[test]
+fn append_node_dir_to_path_appends_without_shadowing_or_duplicating() {
+    let mut env = HashMap::from([("PATH".to_owned(), "/usr/bin:/bin".to_owned())]);
+    append_node_dir_to_path(&mut env, Path::new("/opt/usine/resources/node/bin/node"));
+    let dirs: Vec<PathBuf> = std::env::split_paths(env.get("PATH").expect("PATH")).collect();
+    assert_eq!(
+        dirs,
+        vec![
+            PathBuf::from("/usr/bin"),
+            PathBuf::from("/bin"),
+            PathBuf::from("/opt/usine/resources/node/bin"),
+        ]
+    );
+
+    // Second call must not duplicate an already-present directory.
+    append_node_dir_to_path(&mut env, Path::new("/opt/usine/resources/node/bin/node"));
+    let dirs_again: Vec<PathBuf> = std::env::split_paths(env.get("PATH").expect("PATH")).collect();
+    assert_eq!(dirs_again, dirs);
+}

@@ -366,12 +366,17 @@ pub fn handoff_apply(staged: &StagedUpdate, relaunch: bool) -> Result<(), Platfo
     }
 }
 
-/// Checks CLI arguments for the detached `--apply-update` helper mode and executes it if present.
+/// Checks CLI arguments for detached update-apply helper modes and executes them if present.
 ///
-/// Returns `None` when `--apply-update` was not passed, allowing normal application startup.
+/// Returns `None` when no helper flag was passed, allowing normal application startup.
 pub fn run_apply_update_cli(args: &[String]) -> Option<Result<(), String>> {
     match macos::ApplyUpdateArgs::parse(args) {
-        Ok(Some(parsed)) => Some(macos::run_apply_update(&parsed)),
+        Ok(Some(parsed)) => return Some(macos::run_apply_update(&parsed)),
+        Ok(None) => {}
+        Err(err) => return Some(Err(err)),
+    }
+    match linux::LinuxApplyUpdateArgs::parse(args) {
+        Ok(Some(parsed)) => Some(linux::run_apply_linux_update(&parsed)),
         Ok(None) => None,
         Err(err) => Some(Err(err)),
     }

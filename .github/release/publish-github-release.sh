@@ -57,6 +57,11 @@ while IFS= read -r file_path; do
   cp "$file_path" "$stage_versioned/$base"
 done < <(find "$USINE_ARTIFACTS_DIR" -type f | LC_ALL=C sort)
 
+# Stage optional Linux user-local installer script alongside release assets.
+if [ -f "$script_dir/install-linux.sh" ]; then
+  cp "$script_dir/install-linux.sh" "$stage_versioned/install-linux.sh"
+fi
+
 "$script_dir/write-checksums.sh" "$stage_versioned" >/dev/null
 
 versioned_files=()
@@ -65,10 +70,18 @@ while IFS= read -r staged_file; do
 done < <(find "$stage_versioned" -maxdepth 1 -type f | LC_ALL=C sort)
 [ "${#versioned_files[@]}" -ge 2 ] || die "expected at least one release asset plus SHA256SUMS"
 
-# Stage channel manifest + SHA256SUMS.
+# Stage channel manifest, Linux installer script, and SHA256SUMS.
 manifest_name="${USINE_CHANNEL}.json"
 cp "$USINE_MANIFEST_FILE" "$stage_channel/$manifest_name"
+if [ -f "$script_dir/install-linux.sh" ]; then
+  cp "$script_dir/install-linux.sh" "$stage_channel/install-linux.sh"
+fi
 "$script_dir/write-checksums.sh" "$stage_channel" >/dev/null
+
+channel_files=()
+while IFS= read -r staged_file; do
+  [ -n "$staged_file" ] && channel_files+=("$staged_file")
+done < <(find "$stage_channel" -maxdepth 1 -type f | LC_ALL=C sort)
 
 verify_downloaded_dir() {
   local tag="$1"
@@ -150,8 +163,7 @@ if gh release view "$USINE_CHANNEL_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2
   gh release upload "$USINE_CHANNEL_TAG" \
     --repo "$GITHUB_REPOSITORY" \
     --clobber \
-    "$stage_channel/$manifest_name" \
-    "$stage_channel/SHA256SUMS"
+    "${channel_files[@]}"
   gh release edit "$USINE_CHANNEL_TAG" \
     --repo "$GITHUB_REPOSITORY" \
     --notes "$channel_notes" \
@@ -163,8 +175,7 @@ else
     --title "Usine Desktop (${USINE_CHANNEL} channel)" \
     --notes "$channel_notes" \
     "${channel_flags[@]}" \
-    "$stage_channel/$manifest_name" \
-    "$stage_channel/SHA256SUMS"
+    "${channel_files[@]}"
 fi
 
 verify_downloaded_dir "$USINE_CHANNEL_TAG" "$stage_channel" "$verify_channel"

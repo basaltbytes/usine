@@ -12,6 +12,7 @@ Usage: package-linux.sh \
   --version <version> \
   --arch <x64|arm64> \
   --out-dir <dir> \
+  [--node-dir <dir> --server-dir <dir>] \
   [--skip-nfpm]
 
 Options:
@@ -19,6 +20,8 @@ Options:
   --version <version>  SemVer release version (e.g. 0.1.0 or 0.1.1-next.42.gabcdef0.1.1).
   --arch <arch>        Target architecture: x64 or arm64.
   --out-dir <dir>      Output directory for release artifacts.
+  --node-dir <dir>     Staged Linux Node.js runtime directory (containing bin/node).
+  --server-dir <dir>   Staged @usine/server payload directory.
   --skip-nfpm          Only create the .tar.gz tarball (skip .deb and .rpm).
   -h, --help           Show this help message.
 EOF
@@ -28,6 +31,8 @@ BINARY=""
 VERSION=""
 ARCH=""
 OUT_DIR=""
+NODE_DIR=""
+SERVER_DIR=""
 SKIP_NFPM=false
 
 while [[ $# -gt 0 ]]; do
@@ -52,6 +57,16 @@ while [[ $# -gt 0 ]]; do
       OUT_DIR="$2"
       shift 2
       ;;
+    --node-dir)
+      [[ $# -ge 2 ]] || { echo "error: --node-dir requires a value" >&2; exit 64; }
+      NODE_DIR="$2"
+      shift 2
+      ;;
+    --server-dir)
+      [[ $# -ge 2 ]] || { echo "error: --server-dir requires a value" >&2; exit 64; }
+      SERVER_DIR="$2"
+      shift 2
+      ;;
     --skip-nfpm)
       SKIP_NFPM=true
       shift
@@ -71,6 +86,11 @@ done
 if [[ -z "$BINARY" || -z "$VERSION" || -z "$ARCH" || -z "$OUT_DIR" ]]; then
   echo "error: --binary, --version, --arch, and --out-dir are required" >&2
   usage >&2
+  exit 64
+fi
+
+if [[ -n "$NODE_DIR" && -z "$SERVER_DIR" ]] || [[ -z "$NODE_DIR" && -n "$SERVER_DIR" ]]; then
+  echo "error: --node-dir and --server-dir must be supplied together" >&2
   exit 64
 fi
 
@@ -144,14 +164,41 @@ trap cleanup EXIT
 
 TMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/usine-linux-pkg-XXXXXX")
 
-# 1. Raw executable tarball for direct installs and in-app updates.
+# 1. Stage executable and resources for direct installs and in-app updates.
 STAGE_DIR="$TMP_DIR/tarball"
-mkdir -p "$STAGE_DIR"
+RESOURCES_STAGE="$STAGE_DIR/resources"
+mkdir -p "$RESOURCES_STAGE/icons"
 install -m 0755 "$BINARY_ABS" "$STAGE_DIR/usine-rune"
+install -m 0644 "$SVG_ICON" "$RESOURCES_STAGE/icons/usine.svg"
+install -m 0644 "$PNG_ICON" "$RESOURCES_STAGE/icons/usine-512.png"
+
+if [[ -n "$NODE_DIR" ]]; then
+  NODE_SRC="$NODE_DIR/bin/node"
+  if [[ ! -f "$NODE_SRC" || ! -r "$NODE_SRC" ]]; then
+    echo "error: bundled Linux node binary not found: $NODE_SRC" >&2
+    exit 1
+  fi
+  if [[ ! -f "$SERVER_DIR/node_modules/@usine/server/dist/main.js" && ! -f "$SERVER_DIR/dist/main.js" ]]; then
+    echo "error: bundled @usine/server entry point not found inside $SERVER_DIR" >&2
+    exit 1
+  fi
+  mkdir -p "$RESOURCES_STAGE/node/bin"
+  install -m 0755 "$NODE_SRC" "$RESOURCES_STAGE/node/bin/node"
+  if [[ -f "$NODE_DIR/LICENSE" ]]; then
+    install -m 0644 "$NODE_DIR/LICENSE" "$RESOURCES_STAGE/node/LICENSE"
+  fi
+  cp -R "$SERVER_DIR" "$RESOURCES_STAGE/server"
+fi
+
+STAGE_SYMLINKS=$(find "$STAGE_DIR" -type l)
+if [[ -n "$STAGE_SYMLINKS" ]]; then
+  echo "error: unexpected symlink inside staged Linux archive: $STAGE_SYMLINKS" >&2
+  exit 1
+fi
 
 TARBALL_PATH="$OUT_DIR_ABS/usine-${VERSION}-linux-${ARCH}.tar.gz"
 rm -f "$TARBALL_PATH"
-COPYFILE_DISABLE=1 tar -czf "$TARBALL_PATH" -C "$STAGE_DIR" usine-rune
+COPYFILE_DISABLE=1 tar -czf "$TARBALL_PATH" -C "$STAGE_DIR" usine-rune resources
 echo "Created $TARBALL_PATH"
 
 if [[ "$SKIP_NFPM" == "true" ]]; then
@@ -168,6 +215,7 @@ NFPM_CONFIG="$TMP_DIR/nfpm.yaml"
 TPL_ARCH="$NFPM_ARCH" \
 TPL_PACKAGE_VERSION="$PACKAGE_VERSION" \
 TPL_BINARY_PATH="$BINARY_ABS" \
+TPL_RESOURCES_DIR="$RESOURCES_STAGE" \
 TPL_SVG_ICON_PATH="$SVG_ICON" \
 TPL_PNG_ICON_PATH="$PNG_ICON" \
 TPL_DESKTOP_ENTRY_PATH="$DESKTOP_ENTRY" \
@@ -186,6 +234,7 @@ TPL_DESKTOP_ENTRY_PATH="$DESKTOP_ENTRY" \
       line = replace_all(line, "@ARCH@", ENVIRON["TPL_ARCH"])
       line = replace_all(line, "@PACKAGE_VERSION@", ENVIRON["TPL_PACKAGE_VERSION"])
       line = replace_all(line, "@BINARY_PATH@", ENVIRON["TPL_BINARY_PATH"])
+      line = replace_all(line, "@RESOURCES_DIR@", ENVIRON["TPL_RESOURCES_DIR"])
       line = replace_all(line, "@SVG_ICON_PATH@", ENVIRON["TPL_SVG_ICON_PATH"])
       line = replace_all(line, "@PNG_ICON_PATH@", ENVIRON["TPL_PNG_ICON_PATH"])
       line = replace_all(line, "@DESKTOP_ENTRY_PATH@", ENVIRON["TPL_DESKTOP_ENTRY_PATH"])
