@@ -6,7 +6,8 @@ import type { InstanceDirectory } from "@usine/core/instance";
 import { plainText } from "@usine/core/message";
 import { type Brand, Clock, Config, Console, Effect, Option, Redacted, Schema } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
-import { packageVersion, type SignInCommand } from "../cli.ts";
+import { installedApiContract } from "../api-package.ts";
+import type { SignInCommand } from "../cli.ts";
 import { ApiVersionHeader } from "@usine/api/versions";
 import { readAdminToken } from "./local.ts";
 
@@ -53,7 +54,7 @@ export const signIn = Effect.fn("Cli.signIn")(function* (
     onSome: ({ launch }) => localUrl(launch),
   });
   const client = yield* HttpClient.HttpClient;
-  const release = yield* packageVersion();
+  const contract = yield* installedApiContract();
   const refused = (path: string, response: HttpClientResponse.HttpClientResponse) =>
     path === AuthApi.endpoints.pollDevice.path && response.status === 429
       ? Effect.fail(
@@ -84,7 +85,7 @@ export const signIn = Effect.fn("Cli.signIn")(function* (
   ) => {
     const outgoing = HttpClientRequest.post(`${origin}${path}`).pipe(
       HttpClientRequest.bodyJsonUnsafe(payload),
-      HttpClientRequest.setHeader(ApiVersionHeader, release),
+      HttpClientRequest.setHeader(ApiVersionHeader, contract),
     );
     return client
       .execute(

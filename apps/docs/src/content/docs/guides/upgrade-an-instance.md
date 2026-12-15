@@ -49,7 +49,11 @@ During a managed upgrade, the helper downloads the target package into the npm c
 
 ## Clients after an upgrade
 
-Before v1 of the API, a client must have the release of its instance. A browser tab that stays open while the instance is upgraded shows a **Version mismatch** screen on its next request, which names both versions; select **Reload** to load the web UI of the new release. `usine status`, `usine stop`, `usine restart`, and `usine upgrade` send no version, so the running instance answers them after you install another release, and they read only the fields that they need. They read the runs and the gateway variables from the views under `/api/views`, which an instance older than the CLI's release doesn't have. Against such an instance, `usine restart` and `usine upgrade` stop it without checking its running attempts and gateway variables, `usine stop` doesn't name the runs that its drain waits for, and `usine status` shows the runs as unknown. Each prints a line that starts with `The running usine is older than this CLI's release`. `usine sign-in` and `usine provider` send their own release, so an instance of another release refuses them with `This app (<cli>) and this instance (usine <instance>) must have the same version.` until it runs the release that you installed. See [Paths and versions](/reference/operator-api/#paths-and-versions).
+The desktop app, `usine sign-in`, and `usine provider` can use different releases from the instance if their API fingerprints match. If the API changes, update the older side. Older instances without a fingerprint require clients from the same release. See [Paths and versions](/reference/operator-api/#paths-and-versions).
+
+If a browser tab shows **Version mismatch** after an upgrade, select **Reload** to load the new web UI.
+
+`usine status`, `usine stop`, `usine restart`, and `usine upgrade` send no version header, so you can still manage the instance across an upgrade. They read the runs and the gateway variables from the views under `/api/views`, which an instance older than the CLI's release doesn't have. Against such an instance, `usine restart` and `usine upgrade` stop it without checking its running attempts and gateway variables, `usine stop` doesn't name the runs that its drain waits for, and `usine status` shows the runs as unknown. Each prints a line that starts with `The running usine is older than this CLI's release`.
 
 ## Upgrade an instance that declares plugins
 

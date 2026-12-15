@@ -54,32 +54,36 @@ All operator routes start with `/api/...`. `GET /api/version` returns the runnin
 {
   "release": "0.14.0",
   "api": "0.7.2",
+  "contract": "372895082bd3a23d",
   "major": null,
   "revision": null,
   "minimumClientRevision": null
 }
 ```
 
-- `release` is the version of `@usine/server` that runs, and `api` the version of the `@usine/api` contract that it runs with. `@usine/api` is released on its own version, which changes only when the contract does.
-- `major`, `revision`, and `minimumClientRevision` are `null` until the API declares v1. Before v1, the API makes no promise across versions: a client must have the release of its server. The web UI, the `usine` CLI, and the desktop app are released with the server, under its version number.
+- `release` identifies the running `@usine/server` build. `api` identifies the installed `@usine/api` package.
+- `contract` identifies the 0.x API contract. Builds with the same fingerprint can connect even when their release numbers or `next` build IDs differ. An older instance that omits this field requires an exact release match.
+- `major`, `revision`, and `minimumClientRevision` are `null` until the API declares v1.
 
-A client names its own version in the `X-Usine-Api-Version` request header; before v1, that is its usine release. Every response names the server's release in the same header, startup responses included. When a request's header names another version, the server answers HTTP 426 before any route or authentication runs, with the same three-field body on every route:
+Send your client's fingerprint in the `X-Usine-Api-Version` request header. The desktop app uses it for HTTP requests and event streams. The instance returns its fingerprint in the same header. For requests that name a release or omit the header, and during startup, the instance returns its release instead.
+
+The instance accepts its own fingerprint or its exact release. For any other value, it returns HTTP 426 before routing or authentication. The error identifies the instance release and the value the client sent.
 
 ```json
 {
   "code": "api.version_mismatch",
   "data": { "server": "0.14.0", "client": "0.13.2" },
-  "message": "This app (0.13.2) and this instance (usine 0.14.0) must have the same version."
+  "message": "This instance (usine 0.14.0) doesn't support the requested API version (0.13.2)."
 }
 ```
 
-A request without the header is served, so `curl` is never refused. `GET /api/version`, `GET /api/versions`, `/api/mcp`, and `/webhooks/*` answer whatever version the header names: MCP clients follow the MCP protocol's version and build their tools from the instance's own OpenAPI document, and webhook senders aren't usine clients. The CORS preflight doesn't allow the header yet, so a browser page on another origin can't send it.
+A request without the header is served, so `curl` is never refused. `GET /api/version`, `GET /api/versions`, `/api/mcp`, and `/webhooks/*` answer whatever version the header names: MCP clients follow the MCP protocol's version and build their tools from the instance's own OpenAPI document, and webhook senders aren't usine clients. Allowed browser origins can send the header.
 
 The web UI reads `GET /api/versions` when it loads. When the instance's `release` isn't its own, it shows a **Version mismatch** screen that names both versions and sends the instance no other request; **Reload** loads the page that the instance serves now. A page that stays open while the instance is upgraded gets HTTP 426 on its next request and shows the same screen.
 
 ## Contract artifacts
 
-The contract of the API is published with each version of the npm package `@usine/api`, whose version is the API's version. Its tarball holds two files that a client in any language reads without running usine code:
+The contract of the API is published with each version of the npm package `@usine/api`, whose version is the API's version. The tarball includes `dist/contract.txt`, the first 16 lowercase hexadecimal digits of the SHA-256 digest of the normalized OpenAPI document and English message catalog. The fingerprint ignores the package version, documentation annotations, and JSON object key order. It includes the schemas, permissions, and message patterns.
 
 - `openapi.json`: the OpenAPI 3.1 document of the API, whose `info.version` is the version of `@usine/api`. Each operation names its permission in `x-usine-permission`, and each GET operation the change notices that make its answer stale in `x-usine-stale-on`.
 - `messages/en.json`: the core's message catalog in English. Each code of a [message](#errors) has its `message`, an ICU MessageFormat pattern, its `title` when a notice uses the code, and `data`, the JSON Schema of the values that the patterns take:
@@ -101,7 +105,7 @@ The contract of the API is published with each version of the npm package `@usin
   }
   ```
 
-Download both with `npm pack @usine/api@<version>`, or read them from `node_modules/@usine/api/` in a project that installs it. A running instance serves the same pair:
+Download the artifacts with `npm pack @usine/api@<version>`, or read them from `node_modules/@usine/api/` in a project that installs it. A running instance serves the same pair:
 
 - `GET /api/openapi.json` is public and returns the document of the `@usine/api` that the instance runs with, the `api` version of [`GET /api/versions`](#paths-and-versions). It contains no configuration or credentials.
 - `GET /api/catalog/messages` (permission `read`) returns the catalog in the same format, with the codes of the core and those that every loaded plugin declares in its manifest, such as `github.*`; in setup mode, the core's alone. The plugins load when the server starts, so the answer changes only across a restart. A client lists a plugin's codes from it, and translates or rephrases a message whose code it holds. A translation is a file of the same shape with another `locale`, the same codes, and its own `message` and `title` patterns, and no `data`. A client that doesn't hold a code, or whose pattern can't render the message's `data`, shows the message's own sentence.

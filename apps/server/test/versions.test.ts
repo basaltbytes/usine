@@ -64,28 +64,54 @@ const get = (path: string, version?: string) =>
     ),
   );
 
+it.live("advertises the contract to unauthenticated clients of other releases", () =>
+  served(
+    Effect.gen(function* () {
+      const release = yield* manifestVersion("../package.json");
+      const api = yield* manifestVersion("../../../packages/api/package.json");
+      const response = yield* get("/api/versions");
+      assert.strictEqual(response.status, 200);
+      assert.strictEqual(response.headers["x-usine-api-version"], release);
+      const body = yield* response.json;
+      const fs = yield* FileSystem.FileSystem;
+      const fingerprint = yield* fs.readFileString(
+        new URL("../../../packages/api/dist/contract.txt", import.meta.url).pathname,
+      );
+      assert.deepStrictEqual(body, {
+        release,
+        api,
+        contract: fingerprint.trim(),
+        major: null,
+        revision: null,
+        minimumClientRevision: null,
+      });
+      // A client of another version reads the versions too.
+      assert.strictEqual((yield* get("/api/versions", "0.0.1-other")).status, 200);
+      // Without the upgrade service, this test's server answers 503 there, but not 426.
+      assert.notStrictEqual((yield* get("/api/version", "0.0.1-other")).status, 426);
+    }),
+  ),
+);
+
 it.live(
-  "answers GET /api/versions without credentials, with the release, the installed @usine/api, and three nulls",
+  "accepts a matching contract and refuses an incompatible contract before authentication",
   () =>
     served(
       Effect.gen(function* () {
-        const release = yield* manifestVersion("../package.json");
-        const api = yield* manifestVersion("../../../packages/api/package.json");
         const response = yield* get("/api/versions");
-        assert.strictEqual(response.status, 200);
-        assert.strictEqual(response.headers["x-usine-api-version"], release);
-        const body = yield* response.json;
-        assert.deepStrictEqual(body, {
-          release,
-          api,
-          major: null,
-          revision: null,
-          minimumClientRevision: null,
-        });
-        // A client of another version reads the versions too.
-        assert.strictEqual((yield* get("/api/versions", "0.0.1-other")).status, 200);
-        // Without the upgrade service, this test's server answers 503 there, but not 426.
-        assert.notStrictEqual((yield* get("/api/version", "0.0.1-other")).status, 426);
+        const versions = yield* response.json;
+        const { contract } = yield* Schema.decodeUnknownEffect(
+          Schema.Struct({ contract: Schema.String }),
+        )(versions);
+        const allowed = yield* get("/api/overview", contract);
+        assert.strictEqual(allowed.status, 401);
+        assert.strictEqual(allowed.headers["x-usine-api-version"], contract);
+        const other = (contract.startsWith("0") ? "1" : "0") + contract.slice(1);
+        const refused = yield* get("/api/overview", other);
+        assert.strictEqual(refused.status, 426);
+        assert.strictEqual(refused.headers["x-usine-api-version"], contract);
+        const error = yield* refused.json;
+        assert.propertyVal(error, "code", "api.version_mismatch");
       }),
     ),
 );
@@ -113,7 +139,7 @@ it.live(
             {
               code: "api.version_mismatch",
               data: { server: release, client: "0.0.1-other" },
-              message: `This app (0.0.1-other) and this instance (usine ${release}) must have the same version.`,
+              message: `This instance (usine ${release}) doesn't support the requested API version (0.0.1-other).`,
             },
             path,
           );

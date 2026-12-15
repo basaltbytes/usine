@@ -26,7 +26,8 @@ import {
 import { operatorPermissions, viewsPermissions } from "@usine/api/permissions";
 import { DocumentationApi } from "@usine/api";
 import { VersionsApi } from "@usine/api/versions";
-import { installedApiVersion, versionRoutes } from "../src/versions.ts";
+import { installedApiVersion } from "../src/api-package.ts";
+import { versionRoutes } from "../src/versions.ts";
 import { ProviderApi } from "@usine/api/providers";
 import { SetupApi } from "@usine/api/setup";
 import { Setup } from "../src/setup/control.ts";

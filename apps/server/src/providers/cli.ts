@@ -8,7 +8,8 @@ import { Prompt } from "effect/cli";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { instanceFiles, readRecord } from "../instance/record.ts";
 import { readAdminToken } from "../auth/local.ts";
-import { packageVersion, type ProviderCommand } from "../cli.ts";
+import { installedApiContract } from "../api-package.ts";
+import type { ProviderCommand } from "../cli.ts";
 import { ApiVersionHeader } from "@usine/api/versions";
 import { listedSelectors } from "./selectors.ts";
 
@@ -71,7 +72,7 @@ export const providerCommand = Effect.fn("Cli.providerLogin")(function* (
     return yield* failed("not_running", "Start usine up before connecting a provider.");
   const origin = localUrl(record.value.launch);
   const token = yield* readAdminToken(directory);
-  const release = yield* packageVersion();
+  const contract = yield* installedApiContract();
   const client = yield* HttpClient.HttpClient;
   /** Fails with the instance's refusal of a request, as the plain text of its sentence and its code. */
   const refused = (response: HttpClientResponse.HttpClientResponse) =>
@@ -92,7 +93,7 @@ export const providerCommand = Effect.fn("Cli.providerLogin")(function* (
   ) => {
     const outgoing = HttpClientRequest.make(method)(`${origin}${path}`).pipe(
       HttpClientRequest.bearerToken(token),
-      HttpClientRequest.setHeader(ApiVersionHeader, release),
+      HttpClientRequest.setHeader(ApiVersionHeader, contract),
     );
     return client
       .execute(body === undefined ? outgoing : HttpClientRequest.bodyJsonUnsafe(outgoing, body))
