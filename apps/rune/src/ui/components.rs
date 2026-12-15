@@ -44,6 +44,25 @@ pub fn usine_mark_el(size: f32) -> El {
     icon(&icons::USINE_MARK, size).a11y_hidden()
 }
 
+/// Renders the framed Usine mark container with optical padding matching the application icon
+/// (`mark_size = size * 0.72` so the inner 7-tile grid fills ~63% of the squircle).
+pub fn usine_mark_badge(size: f32, running: bool, theme: &UsineTheme) -> El {
+    let mark_size = (size * 0.72).round();
+    let radius = (size * 0.25).round();
+    row()
+        .size(size, size)
+        .radius(radius)
+        .center()
+        .shrink_by(0.0)
+        .fill(theme.colors.base)
+        .border(1.0, theme.colors.border_strong)
+        .child(if running {
+            usine_mark_running_el(mark_size, theme)
+        } else {
+            usine_mark_el(mark_size)
+        })
+}
+
 /// Renders the animated 7-tile running Usine mark on a `64×64` coordinate space scaled to `size`
 /// logical points, driven natively by Rune's renderer-owned [`Cycle`].
 pub fn usine_mark_running_el(size: f32, theme: &UsineTheme) -> El {

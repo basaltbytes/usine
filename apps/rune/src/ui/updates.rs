@@ -34,7 +34,7 @@ pub fn sidebar_updates_row(state: &AppState, theme: &UsineTheme) -> El {
             .icon(&icons::REFRESH)
             .title_style(k.ty.ui_medium)
             .trailing(
-                Badge::new(format_version_tag(version))
+                Badge::new(compact_version_tag(version))
                     .variant(BadgeVariant::Accent)
                     .mono()
                     .build(k),
@@ -43,7 +43,7 @@ pub fn sidebar_updates_row(state: &AppState, theme: &UsineTheme) -> El {
         | UpdaterStatus::DownloadRequired { version, .. } => SidebarRow::new("Update available")
             .icon(&icons::ARROW_DOWN)
             .trailing(
-                Badge::new(format_version_tag(version))
+                Badge::new(compact_version_tag(version))
                     .variant(BadgeVariant::Accent)
                     .mono()
                     .build(k),
@@ -61,14 +61,14 @@ pub fn sidebar_updates_row(state: &AppState, theme: &UsineTheme) -> El {
         } => SidebarRow::new("Update available")
             .icon(&icons::ARROW_DOWN)
             .trailing(
-                Badge::new(format_version_tag(version))
+                Badge::new(compact_version_tag(version))
                     .variant(BadgeVariant::Subtle)
                     .mono()
                     .build(k),
             ),
         _ => SidebarRow::new("Updates…")
             .icon(&icons::REFRESH)
-            .detail(format_version_tag(&state.updater.current_version)),
+            .detail(compact_version_tag(&state.updater.current_version)),
     };
 
     row_b = row_b
@@ -94,8 +94,7 @@ pub fn mount_updates_modal(state: &AppState, theme: &UsineTheme, overlays: &mut 
 
     Dialog::new("updates-modal", "Desktop updates")
         .open(true)
-        .description("Manage desktop app versions and release channels.")
-        .width(540.0)
+        .width(520.0)
         .fit()
         .body_padded(true)
         .body_scrollable(true)
@@ -113,15 +112,19 @@ fn version_and_source_card(state: &AppState, theme: &UsineTheme) -> El {
         UpdateChannel::Next => BadgeVariant::Warning,
     };
 
-    let version_pill = Badge::new(format!("usine {}", state.updater.current_version))
-        .standard()
-        .mono()
-        .build(&theme.kit)
-        .key("updates-current-version");
+    let version_label = text(format!("usine {}", state.updater.current_version))
+        .key("updates-current-version")
+        .font(theme.mono_sm())
+        .color(theme.colors.text)
+        .grow(1.0)
+        .shrink()
+        .min_w(0.0)
+        .truncate();
     let channel_badge = Badge::new(channel.label())
         .variant(channel_variant)
         .standard()
         .build(&theme.kit)
+        .shrink_by(0.0)
         .key("updates-active-channel");
 
     let top_row = row()
@@ -133,8 +136,11 @@ fn version_and_source_card(state: &AppState, theme: &UsineTheme) -> El {
             row()
                 .gap(8.0)
                 .center_y()
+                .grow(1.0)
+                .shrink()
+                .min_w(0.0)
                 .child(usine_mark_el(20.0))
-                .child(version_pill),
+                .child(version_label),
         )
         .child(channel_badge);
 
@@ -195,9 +201,7 @@ fn status_section(state: &AppState, theme: &UsineTheme) -> El {
             let mut callout = Callout::success()
                 .role("status")
                 .title(title)
-                .description(
-                    "The verified desktop release is staged. Restart usine to apply it and reopen automatically.",
-                )
+                .description("Restart to apply the verified update.")
                 .action(restart_btn);
             if let Some(url) = notes_url.as_deref() {
                 callout = callout.action(release_notes_button(url, theme));
@@ -540,7 +544,7 @@ fn channel_section(state: &AppState, theme: &UsineTheme) -> El {
                                 .color(theme.colors.text),
                         )
                         .child(
-                            text("Stable checks every 4 hours. Next tracks pre-releases every 15 minutes.")
+                            text("Stable for releases, Next for pre-releases.")
                                 .font(k.ty.small)
                                 .color(theme.colors.subtext0)
                                 .wrap()
@@ -635,13 +639,17 @@ fn release_notes_button(url: &str, theme: &UsineTheme) -> El {
         .key("updates-release-notes-btn")
 }
 
-fn format_version_tag(version: &str) -> String {
+/// Formats a version compactly for narrow sidebar badges (`0.10.1-next.901.gcfdb0ee.1.1` -> `v0.10.1-next.901`).
+fn compact_version_tag(version: &str) -> String {
     let trimmed = version.trim();
-    if trimmed.starts_with(['v', 'V']) {
-        trimmed.to_owned()
+    let stripped = trimmed.strip_prefix(['v', 'V']).unwrap_or(trimmed);
+    let compact = if let Some((base, pre)) = stripped.split_once("-next.") {
+        let build = pre.split('.').next().unwrap_or(pre);
+        format!("{base}-next.{build}")
     } else {
-        format!("v{trimmed}")
-    }
+        stripped.to_owned()
+    };
+    format!("v{compact}")
 }
 
 fn format_bytes_mb(bytes: u64) -> String {
@@ -1031,6 +1039,10 @@ mod tests {
         rt.frame(1.0 / 60.0);
 
         assert!(rt.find("boot-error-callout").is_some());
+        assert!(
+            rt.find("boot-log-empty").is_none(),
+            "boot error screen must not mount an empty Server logs box when 0 lines exist"
+        );
         let texts = collect_text(&rt);
         assert!(
             texts.iter().any(|t| t.contains(expected_cmd)),
@@ -1038,5 +1050,37 @@ mod tests {
         );
         assert_eq!(rt.paint_keep_mismatches(), 0);
         assert_a11y_clean(&rt, "boot-missing-server-error");
+    }
+
+    #[test]
+    fn compact_version_tag_and_updates_summary_card_handle_long_next_versions_without_overflow() {
+        assert_eq!(
+            super::compact_version_tag("0.10.1-next.901.gcfdb0ee.1.1"),
+            "v0.10.1-next.901"
+        );
+        assert_eq!(super::compact_version_tag("0.10.0"), "v0.10.0");
+
+        let (mut rt, _rx) = overview_runtime();
+        let mut snap = sample_snapshot(InstallSource::DirectAutoUpdate, UpdaterStatus::UpToDate);
+        snap.current_version = "0.10.1-next.901.gcfdb0ee.1.1".to_owned();
+        snap.active_channel = UpdateChannel::Next;
+        rt.state.updater = snap;
+        rt.state.updates_modal_open = true;
+        rt.invalidate();
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        let card_rect = rt.presented("updates-summary-card").expect("summary card").0;
+        let card_right = card_rect[0] + card_rect[2];
+        for key in ["updates-current-version", "updates-active-channel"] {
+            let rect = rt.presented(key).expect(key).0;
+            assert!(
+                rect[0] + rect[2] <= card_right + 0.5,
+                "`{key}` overflowed updates-summary-card ({} > {card_right})",
+                rect[0] + rect[2]
+            );
+        }
+        assert_eq!(rt.paint_keep_mismatches(), 0);
+        assert_a11y_clean(&rt, "updates-long-next-version");
     }
 }

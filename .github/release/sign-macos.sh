@@ -139,32 +139,10 @@ out_zip="$out_dir/usine-${USINE_VERSION}-macos-${arch}.zip"
 rm -f "$out_zip"
 /usr/bin/ditto -c -k --sequesterRsrc --keepParent "$app" "$out_zip"
 
-# Produce, sign, notarize, staple, and validate the distributable DMG.
-dmg_stage="$workdir/dmg-stage"
-mkdir -p "$dmg_stage"
-/usr/bin/ditto "$app" "$dmg_stage/Usine.app"
-ln -s /Applications "$dmg_stage/Applications"
-
+# Produce, sign, notarize, staple, and validate the styled distributable DMG.
 out_dmg="$out_dir/usine-${USINE_VERSION}-macos-${arch}.dmg"
 rm -f "$out_dmg"
-dmg_created=0
-for attempt in 1 2 3 4 5; do
-  if hdiutil create \
-    -fs APFS \
-    -format ULFO \
-    -volname "Usine" \
-    -srcfolder "$dmg_stage" \
-    -ov \
-    "$out_dmg"; then
-    dmg_created=1
-    break
-  fi
-  rm -f "$out_dmg"
-  if [ "$attempt" -lt 5 ]; then
-    sleep $((attempt * 5))
-  fi
-done
-[ "$dmg_created" -eq 1 ] || die "hdiutil create failed after 5 attempts"
+"$script_dir/build-macos-dmg.sh" "$app" "$out_dmg" "Usine"
 
 codesign \
   --force \

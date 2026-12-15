@@ -10,7 +10,7 @@ use usine_rune_core::commands::{AppCommand, LogStream, ServerPhase};
 
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{status_badge, usine_mark_el, usine_mark_running_el};
+use crate::ui::components::usine_mark_badge;
 use crate::ui::connections;
 
 /// Dedicated screen shown after the operator signs out so no stale private data or connecting
@@ -20,7 +20,7 @@ pub fn signed_out_view(state: &AppState, theme: &UsineTheme) -> El {
         col()
             .key("signed-out-card")
             .w_full()
-            .max_w(640.0)
+            .max_w(520.0)
             .padding(24.0)
             .gap(16.0)
             .radius(theme.kit.radius.lg)
@@ -31,7 +31,7 @@ pub fn signed_out_view(state: &AppState, theme: &UsineTheme) -> El {
         let sign_in_btn = Button::new("Sign in")
             .icon(&icons::KEY)
             .variant(ButtonVariant::Contrast)
-            .control_size(ControlSize::Large)
+            .control_size(ControlSize::Regular)
             .on_press(|s: &mut AppState| {
                 s.signed_out = false;
                 if s.server.phase == ServerPhase::Ready {
@@ -46,7 +46,7 @@ pub fn signed_out_view(state: &AppState, theme: &UsineTheme) -> El {
         let connections_btn = Button::new("Connections…")
             .icon(&icons::SERVER)
             .variant(ButtonVariant::Neutral)
-            .control_size(ControlSize::Large)
+            .control_size(ControlSize::Regular)
             .on_press(|s: &mut AppState| {
                 s.updates_modal_open = false;
                 s.add_remote_error = None;
@@ -59,7 +59,7 @@ pub fn signed_out_view(state: &AppState, theme: &UsineTheme) -> El {
         let switch_folder_btn = Button::new("Switch folder…")
             .icon(&icons::FOLDER)
             .variant(ButtonVariant::GhostMuted)
-            .control_size(ControlSize::Large)
+            .control_size(ControlSize::Regular)
             .on_press_tx(|state: &mut AppState, tx: &mut Tx| {
                 let opts = FileDialogOptions {
                     title: "Choose usine instance folder".to_owned(),
@@ -75,41 +75,29 @@ pub fn signed_out_view(state: &AppState, theme: &UsineTheme) -> El {
             .build(&theme.kit)
             .key("signed-out-switch-folder");
 
-        let header = col()
+        let header = row()
             .w_full()
-            .gap(10.0)
-            .items_center()
+            .gap(14.0)
+            .center_y()
+            .child(usine_mark_badge(48.0, false, theme))
             .child(
-                row()
-                    .size(56.0, 56.0)
-                    .radius(14.0)
-                    .center()
-                    .fill(theme.colors.base)
-                    .border(1.0, theme.colors.border_strong)
-                    .child(usine_mark_el(32.0)),
-            )
-            .child(status_badge("paused", Some("Signed out"), theme))
-            .child(
-                text("Signed out")
-                    .font(theme.heading_xl())
-                    .color(theme.colors.text),
-            )
-            .child(
-                text("You signed out of the current session. Sign back in to resume working on this local instance, or switch to another connection.")
-                    .font(theme.kit.ty.ui)
-                    .color(theme.colors.subtext0)
-                    .wrap()
-                    .max_w(520.0),
-            )
-            .child(
-                row()
-                    .pt(4.0)
-                    .gap(8.0)
-                    .center_y()
-                    .flex_wrap()
-                    .child(sign_in_btn)
-                    .child(connections_btn)
-                    .child(switch_folder_btn),
+                col()
+                    .gap(3.0)
+                    .grow(1.0)
+                    .shrink()
+                    .min_w(0.0)
+                    .child(
+                        text("Signed out")
+                            .font(theme.heading_xl())
+                            .color(theme.colors.text),
+                    )
+                    .child(
+                        text("Sign in to resume this local instance, or switch connections.")
+                            .font(theme.kit.ty.ui)
+                            .color(theme.colors.subtext0)
+                            .wrap()
+                            .w_full(),
+                    ),
             );
 
         let target_row = row()
@@ -141,10 +129,19 @@ pub fn signed_out_view(state: &AppState, theme: &UsineTheme) -> El {
                     ),
             );
 
+        let actions = row()
+            .w_full()
+            .gap(8.0)
+            .center_y()
+            .flex_wrap()
+            .child(sign_in_btn)
+            .child(connections_btn)
+            .child(switch_folder_btn);
+
         col()
             .key("signed-out-card")
             .w_full()
-            .max_w(640.0)
+            .max_w(520.0)
             .padding(24.0)
             .gap(16.0)
             .radius(theme.kit.radius.lg)
@@ -152,6 +149,7 @@ pub fn signed_out_view(state: &AppState, theme: &UsineTheme) -> El {
             .border(1.0, theme.colors.border_subtle)
             .child(header)
             .child(target_row)
+            .child(actions)
     };
 
     col()
@@ -176,73 +174,68 @@ pub fn signed_out_view(state: &AppState, theme: &UsineTheme) -> El {
 pub fn view(state: &AppState, theme: &UsineTheme) -> El {
     let phase = state.server.phase;
     let is_error = phase == ServerPhase::Error;
-    let state_key = match phase {
-        ServerPhase::Ready => "live",
-        ServerPhase::Error => "Failed",
-        ServerPhase::Idle | ServerPhase::Stopping => "paused",
-        ServerPhase::Bootstrapping | ServerPhase::Starting | ServerPhase::Restarting => "Running",
-    };
-
+    let is_running = matches!(
+        phase,
+        ServerPhase::Bootstrapping
+            | ServerPhase::Starting
+            | ServerPhase::Restarting
+            | ServerPhase::Ready
+    );
     let is_remote = state.server.remote_origin.is_some();
+
     let heading = match (is_remote, phase) {
-        (true, ServerPhase::Error) => "Could not connect to usine server",
-        (true, _) => "Connecting to remote usine",
-        (false, ServerPhase::Idle) => "Ready to start usine",
+        (true, ServerPhase::Error) => "Could not connect to instance",
+        (true, _) => "Connecting to remote instance",
+        (false, ServerPhase::Idle) => "Local server stopped",
         (false, ServerPhase::Bootstrapping) => "Preparing workspace",
-        (false, ServerPhase::Starting) => "Starting local usine server",
+        (false, ServerPhase::Starting) => "Starting local server",
         (false, ServerPhase::Restarting) => "Restarting local server",
         (false, ServerPhase::Error) => "Local server failed to start",
         (false, ServerPhase::Stopping) => "Stopping local server",
         (false, ServerPhase::Ready) => "Connecting to factory",
     };
 
-    let subtitle = match (is_remote, phase) {
-        (true, ServerPhase::Error) => {
-            "Check the instance origin URL, retry the connection, or open Connections to switch instances."
-        }
-        (true, _) => "Verifying your device token and opening the live change stream.",
-        (false, ServerPhase::Error) => {
-            "Inspect the startup logs below, retry the server, or switch to another instance folder."
-        }
-        (false, ServerPhase::Bootstrapping) => {
-            "Checking runtime files and preparing the local instance workspace."
-        }
-        (false, _) => "Launching the local orchestrator and waiting for the health check to pass.",
+    let subtitle = if state.server.error.is_some() {
+        None
+    } else {
+        Some(match (is_remote, phase) {
+            (true, ServerPhase::Error) => "Check the instance URL or switch connections.",
+            (true, _) => "Opening the live change stream…",
+            (false, ServerPhase::Error) => "Retry the local server or switch connections.",
+            (false, ServerPhase::Bootstrapping) => "Preparing the local instance workspace…",
+            (false, _) => "Waiting for the local orchestrator health check…",
+        })
     };
 
-    let mut header = col()
-        .w_full()
-        .gap(10.0)
-        .items_center()
-        .child(
-            row()
-                .size(56.0, 56.0)
-                .radius(14.0)
-                .center()
-                .fill(theme.colors.base)
-                .border(1.0, theme.colors.border_strong)
-                .child(if is_error {
-                    usine_mark_el(32.0)
-                } else {
-                    usine_mark_running_el(32.0, theme)
-                }),
-        )
-        .child(status_badge(state_key, Some(phase.label()), theme))
+    let mut title_col = col()
+        .gap(3.0)
+        .grow(1.0)
+        .shrink()
+        .min_w(0.0)
         .child(
             text(heading.to_owned())
                 .font(theme.heading_xl())
                 .color(theme.colors.text),
-        )
-        .child(
-            text(subtitle.to_owned())
+        );
+    if let Some(sub) = subtitle {
+        title_col = title_col.child(
+            text(sub.to_owned())
                 .font(theme.kit.ty.ui)
                 .color(theme.colors.subtext0)
                 .wrap()
-                .max_w(520.0),
+                .w_full(),
         );
+    }
+
+    let header = row()
+        .w_full()
+        .gap(14.0)
+        .center_y()
+        .child(usine_mark_badge(48.0, is_running, theme))
+        .child(title_col);
 
     let target_heading = if is_remote {
-        "Remote origin"
+        "Remote instance"
     } else {
         "Instance folder"
     };
@@ -262,135 +255,105 @@ pub fn view(state: &AppState, theme: &UsineTheme) -> El {
         .py(10.0)
         .gap(10.0)
         .center_y()
-        .justify_between()
         .radius(theme.kit.radius.md)
         .fill(theme.colors.base)
         .border(1.0, theme.colors.border_subtle)
         .child(
-            row()
-                .gap(8.0)
-                .center_y()
+            icon(
+                if is_remote {
+                    &icons::SERVER
+                } else {
+                    &icons::FOLDER
+                },
+                15.0,
+            )
+            .color(theme.colors.mauve)
+            .a11y_hidden(),
+        )
+        .child(
+            col()
+                .gap(2.0)
                 .grow(1.0)
                 .shrink()
                 .min_w(0.0)
                 .child(
-                    icon(
-                        if is_remote {
-                            &icons::EXTERNAL
-                        } else {
-                            &icons::FOLDER
-                        },
-                        15.0,
-                    )
-                    .color(theme.colors.mauve),
+                    text(target_heading)
+                        .font(theme.kit.ty.small_medium)
+                        .color(theme.colors.subtext0),
                 )
                 .child(
-                    col()
-                        .gap(2.0)
-                        .grow(1.0)
-                        .shrink()
-                        .min_w(0.0)
-                        .child(
-                            text(target_heading)
-                                .font(theme.kit.ty.small_medium)
-                                .color(theme.colors.subtext0),
-                        )
-                        .child(
-                            text(target_value)
-                                .font(theme.kit.ty.mono)
-                                .color(theme.colors.text)
-                                .truncate(),
-                        ),
-                ),
-        )
-        .child(
-            row()
-                .gap(6.0)
-                .center_y()
-                .shrink_by(0.0)
-                .child(
-                    Button::new("Connections…")
-                        .icon(&icons::SERVER)
-                        .variant(ButtonVariant::Neutral)
-                        .control_size(ControlSize::Regular)
-                        .on_press(|s: &mut AppState| {
-                            s.updates_modal_open = false;
-                            s.add_remote_error = None;
-                            s.renaming_connection_id = None;
-                            s.connections_modal_open = true;
-                        })
-                        .build(&theme.kit)
-                        .key("boot-connections-btn"),
-                )
-                .child(
-                    Button::new("Switch folder…")
-                        .icon(&icons::FOLDER)
-                        .variant(ButtonVariant::Neutral)
-                        .control_size(ControlSize::Regular)
-                        .on_press_tx(|state: &mut AppState, tx: &mut Tx| {
-                            let opts = FileDialogOptions {
-                                title: "Choose usine instance folder".to_owned(),
-                                directory: Some(state.server.instance_dir.clone()),
-                                ..Default::default()
-                            };
-                            tx.open_folder(opts, |s: &mut AppState, res, _| {
-                                if let Ok(Some(path)) = res {
-                                    s.switch_instance(path);
-                                }
-                            });
-                        })
-                        .build(&theme.kit)
-                        .key("boot-switch-folder"),
+                    text(target_value)
+                        .font(theme.kit.ty.mono)
+                        .color(theme.colors.text)
+                        .truncate(),
                 ),
         );
 
-    let mut actions = row().gap(8.0).center_y().flex_wrap();
+    let has_logs = !state.logs.is_empty();
+    let mut actions = row().w_full().gap(8.0).center_y().flex_wrap();
     if is_error || phase == ServerPhase::Idle {
         actions = actions.child(
             Button::new(if is_error { "Retry server" } else { "Start server" })
                 .icon(&icons::REFRESH)
                 .variant(ButtonVariant::Contrast)
-                .control_size(ControlSize::Large)
+                .control_size(ControlSize::Regular)
                 .on_press(|s: &mut AppState| s.send(AppCommand::RetryServer))
                 .build(&theme.kit)
                 .key("boot-retry"),
         );
     }
-    if let Some(log_file) = state.server.log_file.clone() {
+    actions = actions.child(
+        Button::new("Connections…")
+            .icon(&icons::SERVER)
+            .variant(ButtonVariant::Neutral)
+            .control_size(ControlSize::Regular)
+            .on_press(|s: &mut AppState| {
+                s.updates_modal_open = false;
+                s.add_remote_error = None;
+                s.renaming_connection_id = None;
+                s.connections_modal_open = true;
+            })
+            .build(&theme.kit)
+            .key("boot-connections-btn"),
+    );
+    if !is_remote {
         actions = actions.child(
-            Button::new("Reveal log file")
-                .icon(&icons::EXTERNAL)
-                .variant(ButtonVariant::Neutral)
-                .control_size(ControlSize::Large)
-                .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
-                    if let Err(err) = tx.reveal_path(&log_file) {
-                        s.push_toast(format!("Could not reveal log file: {err}"), true);
-                    }
+            Button::new("Switch folder…")
+                .icon(&icons::FOLDER)
+                .variant(ButtonVariant::GhostMuted)
+                .control_size(ControlSize::Regular)
+                .on_press_tx(|state: &mut AppState, tx: &mut Tx| {
+                    let opts = FileDialogOptions {
+                        title: "Choose usine instance folder".to_owned(),
+                        directory: Some(state.server.instance_dir.clone()),
+                        ..Default::default()
+                    };
+                    tx.open_folder(opts, |s: &mut AppState, res, _| {
+                        if let Ok(Some(path)) = res {
+                            s.switch_instance(path);
+                        }
+                    });
                 })
                 .build(&theme.kit)
-                .key("boot-reveal-log"),
+                .key("boot-switch-folder"),
         );
     }
-    actions = actions.child(
-        Button::new(if state.show_logs_in_boot {
-            "Hide logs"
-        } else {
-            "Show logs"
-        })
-        .icon(&icons::TERMINAL)
-        .variant(ButtonVariant::Ghost)
-        .control_size(ControlSize::Large)
-        .on_press(|s: &mut AppState| s.show_logs_in_boot = !s.show_logs_in_boot)
-        .build(&theme.kit)
-        .key("boot-toggle-logs"),
-    );
-
-    header = header.child(row().pt(4.0).child(actions));
+    if has_logs && !state.show_logs_in_boot {
+        actions = actions.child(
+            Button::new("Show logs")
+                .icon(&icons::TERMINAL)
+                .variant(ButtonVariant::GhostMuted)
+                .control_size(ControlSize::Regular)
+                .on_press(|s: &mut AppState| s.show_logs_in_boot = true)
+                .build(&theme.kit)
+                .key("boot-toggle-logs"),
+        );
+    }
 
     let mut card = col()
         .key("boot-card")
         .w_full()
-        .max_w(680.0)
+        .max_w(560.0)
         .padding(24.0)
         .gap(16.0)
         .radius(theme.kit.radius.lg)
@@ -403,16 +366,17 @@ pub fn view(state: &AppState, theme: &UsineTheme) -> El {
         card = card.child(
             Callout::danger()
                 .role("alert")
-                .title("Startup diagnostic")
                 .description(err.clone())
                 .build(&theme.kit)
                 .key("boot-error-callout"),
         );
     }
 
-    if state.show_logs_in_boot {
+    if state.show_logs_in_boot && has_logs {
         card = card.child(log_panel(state, theme));
     }
+
+    card = card.child(actions);
 
     col()
         .key("boot-screen")
@@ -512,6 +476,38 @@ fn log_panel(state: &AppState, theme: &UsineTheme) -> El {
         .child(lines_col)
         .scroll_bar(&theme.kit);
 
+    let mut log_header_actions = row()
+        .gap(6.0)
+        .center_y()
+        .child(
+            text(format!("{} lines", state.logs.len()))
+                .font(theme.tabular_sm())
+                .color(theme.colors.overlay0),
+        );
+    if let Some(log_file) = state.server.log_file.clone() {
+        log_header_actions = log_header_actions.child(
+            Button::new("Reveal log")
+                .icon(&icons::EXTERNAL)
+                .variant(ButtonVariant::GhostMuted)
+                .control_size(ControlSize::Small)
+                .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                    if let Err(err) = tx.reveal_path(&log_file) {
+                        s.push_toast(format!("Could not reveal log file: {err}"), true);
+                    }
+                })
+                .build(&theme.kit)
+                .key("boot-reveal-log"),
+        );
+    }
+    log_header_actions = log_header_actions.child(
+        Button::new("Hide")
+            .variant(ButtonVariant::GhostMuted)
+            .control_size(ControlSize::Small)
+            .on_press(|s: &mut AppState| s.show_logs_in_boot = false)
+            .build(&theme.kit)
+            .key("boot-toggle-logs"),
+    );
+
     col()
         .w_full()
         .gap(6.0)
@@ -524,18 +520,14 @@ fn log_panel(state: &AppState, theme: &UsineTheme) -> El {
                     row()
                         .gap(6.0)
                         .center_y()
-                        .child(icon(&icons::TERMINAL, 14.0).color(theme.colors.subtext0))
+                        .child(icon(&icons::TERMINAL, 14.0).color(theme.colors.subtext0).a11y_hidden())
                         .child(
                             text("Server logs")
                                 .font(theme.kit.ty.small_medium)
                                 .color(theme.colors.subtext0),
                         ),
                 )
-                .child(
-                    text(format!("{} lines", state.logs.len()))
-                        .font(theme.tabular_sm())
-                        .color(theme.colors.overlay0),
-                ),
+                .child(log_header_actions),
         )
         .child(scroll_box)
 }
