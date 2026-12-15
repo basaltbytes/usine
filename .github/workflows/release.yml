@@ -7,11 +7,9 @@ name: Release
 # publisher on a package that already exists. Provenance attestations are
 # generated once the repository is public.
 #
-# The release job runs when a changeset lands or the version PR merges, which
-# changes package manifests and changelogs. The next job publishes main as a
-# prerelease under the `next` dist-tag, only when the workflow is started by hand
-# (`gh workflow run release.yml`), so prereleases collect several changes. Both
-# jobs are in this file because npm accepts one trusted publisher per package.
+# Pushes drive Changesets. A successful CI run on main can publish a paired
+# Next release. A manual Next dispatch also publishes server-only changes.
+# Both npm jobs stay in the workflow registered as the trusted publisher.
 #
 # When @usine/server publishes a stable or next release, desktop-release.yml
 # builds, signs, verifies, and publishes Usine Desktop at the exact same version.
@@ -20,6 +18,10 @@ name: Release
 on:
   push:
     branches: [main]
+  workflow_run:
+    workflows: [CI]
+    branches: [main]
+    types: [completed]
   workflow_dispatch:
     inputs:
       channel:
@@ -33,9 +35,16 @@ on:
 permissions:
   contents: read
 
+# Hold the channel through signing and publication. A queued run rechecks main
+# and the published manifest after it acquires the channel.
+concurrency:
+  group: ${{ (github.event_name == 'workflow_run' || inputs.channel == 'next') && 'desktop-next' || format('release-run-{0}', github.run_id) }}
+  cancel-in-progress: false
+  queue: max
+
 jobs:
   changes:
-    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.channel == 'check') }}
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     outputs:
       release: ${{ steps.paths.outputs.release }}
@@ -46,9 +55,8 @@ jobs:
       - id: paths
         env:
           BEFORE: ${{ github.event.before }}
-          EVENT: ${{ github.event_name }}
         run: |
-          if [ "$EVENT" != push ] || ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+          if ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
             echo "release=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -60,7 +68,9 @@ jobs:
     needs: changes
     if: needs.changes.outputs.release == 'true'
     runs-on: ubuntu-latest
-    concurrency: release-${{ github.ref }}
+    concurrency: &npm-publisher
+      group: release-${{ github.ref }}
+      queue: max
     permissions:
       contents: write
       pull-requests: write
@@ -122,14 +132,56 @@ jobs:
       commit_sha: ${{ github.sha }}
     secrets: inherit
 
-  # Waits for the release job, so a release and a prerelease of the same commit never publish at once.
-  next:
-    needs: [changes, release]
-    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.channel != 'check' && needs.release.result != 'failure' }}
+  plan-next:
+    if: >-
+      github.repository == 'basaltbytes/usine' && github.ref == 'refs/heads/main' &&
+      ((github.event_name == 'workflow_dispatch' && inputs.channel == 'next') ||
+       (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.path == '.github/workflows/ci.yml' &&
+        github.event.workflow_run.head_repository.full_name == github.repository &&
+        github.event.workflow_run.head_sha == github.sha))
     runs-on: ubuntu-latest
-    concurrency:
-      group: next-${{ github.ref }}
-      cancel-in-progress: true
+    timeout-minutes: 10
+    outputs:
+      publish: ${{ steps.plan.outputs.publish }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Build the candidate API contract
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm exec turbo run build --filter=@usine/api
+      - name: Compare with the published Next app
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          main=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          channel=--bootstrap
+          tag=$(git tag --list desktop-next)
+          # A fresh manual dispatch can also repair an incomplete channel upload.
+          if [[ -n "$tag" && "$GITHUB_EVENT_NAME" != workflow_dispatch ]]; then
+            channel="$RUNNER_TEMP/desktop-next"
+            gh release download desktop-next --repo "$GITHUB_REPOSITORY" \
+              --pattern next.json --pattern SHA256SUMS --dir "$channel"
+          fi
+          MAIN_SHA="$main" node scripts/release/plan-next.mjs "$channel"
+
+  next:
+    needs: plan-next
+    if: needs.plan-next.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    concurrency: *npm-publisher
     permissions:
       contents: read
       id-token: write # OIDC exchange with the npm registry
@@ -151,9 +203,11 @@ jobs:
             turbo-${{ runner.os }}-release-
             turbo-${{ runner.os }}-
       - run: pnpm install --frozen-lockfile
+      - name: Refuse a stale npm retry
+        run: node .github/release/next-channel.mjs
       - name: Publish snapshots with retries
         id: publish
-        run: pnpm prerelease:publish ${{ github.run_number }} ${{ github.sha }} ${{ github.run_attempt }}
+        run: pnpm prerelease:publish "$GITHUB_RUN_NUMBER" "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT"
 
   desktop-next:
     needs: next

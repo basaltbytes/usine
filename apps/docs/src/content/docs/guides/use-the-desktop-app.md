@@ -136,7 +136,7 @@ Before staging an update, the app verifies the download's exact byte size and SH
 The desktop app publishes two release channels, each paired 1:1 with the matching `@usine/server` npm dist-tag:
 
 - **Stable** tracks stable `@usine/server` releases (`latest`).
-- **Next** tracks prerelease `@usine/server` snapshots (`next`).
+- **Next** tracks prerelease `@usine/server` snapshots (`next`). After CI passes on `main`, changes to the desktop app, Mac installer, or API contract trigger a new Next build. Maintainers can also publish a Next build manually.
 
 To switch channels, open **Updates…** in the sidebar footer, select **Stable** or **Next**, and confirm the switch. Your channel preference is saved in `usine-rune/config.json`.
 

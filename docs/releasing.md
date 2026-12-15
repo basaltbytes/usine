@@ -60,7 +60,7 @@ gh run rerun <run-id> --job <release-job-id>
 gh run watch <run-id> --exit-status
 ```
 
-The rerun skips versions that npm already exposes. The tag step checks every publishable workspace version against the public npm registry before running `changeset git-tag`; Changesets then pushes the tags and creates GitHub releases. A pending approval skips all tags and releases, and a registry error fails the job. Rerunning the original job preserves the source commit. GitHub also reruns dependent jobs; `next` publishes a fresh snapshot for each job rerun. Do not run `changeset git-tag` directly or dispatch a new release at a newer commit to finalize an older release.
+The rerun skips versions that npm already exposes. The tag step checks every publishable workspace version against the public npm registry before running `changeset git-tag`. Changesets then pushes the tags and creates GitHub releases. A pending approval skips all tags and releases, and a registry error fails the job. Rerunning the original job preserves the source commit. Stable retries run independently of `next`. Do not run `changeset git-tag` directly or dispatch a new release at a newer commit to finalize an older release.
 
 If a release fails after staging some packages, inspect its stage IDs and approve the valid artifacts before retrying that job. Use `pnpm stage reject <stage-id> --otp <code>` for artifacts that need replacement. The retry stages any versions that are still absent from the public registry; repeat approval and rerun until all versions are public and the GitHub releases exist.
 
@@ -74,13 +74,17 @@ Retries use fresh versions because a staged version is occupied but absent from 
 
 ## Prereleases
 
-The `next` job of the release workflow publishes `main` under the `next` dist-tag. It runs only when someone starts the workflow, so a prerelease collects several merged changes:
+After push CI passes on the tip of `main`, the Release workflow checks for changes since the [published Next app](https://github.com/basaltbytes/usine/releases/tag/desktop-next). Changes to desktop sources, Cargo dependencies, Mac packaging, or the generated API fingerprint trigger a release. The workflow publishes npm snapshots under the `next` dist-tag, then builds and signs the Mac app from the same commit at the server's version.
+
+The `plan-next` job summarizes why the workflow publishes or skips a build. A failed release leaves unpublished changes eligible for the next successful push. A queued run skips a commit that a newer merge has replaced. See [desktop release planning](../apps/rune/docs/releasing.md#automatic-next-releases) for the comparison and retry rules.
+
+To publish changes that only affect the server or web UI, start a paired Next release manually from `main`.
 
 ```sh
 gh workflow run release.yml --ref main
 ```
 
-The dogfood instance upgrades from `next`. Start the workflow before an instance upgrade, not after each merge.
+The dogfood instance upgrades from `next`. Wait for the paired desktop release to finish before upgrading the instance.
 
 ## Preview packages
 

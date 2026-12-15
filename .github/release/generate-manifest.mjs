@@ -77,6 +77,9 @@ export function validateManifest(manifest) {
     throw new Error(`Invalid channel: ${manifest.channel}`);
   }
   const { release } = manifest;
+  if (release.api_contract !== undefined && !/^[0-9a-f]{16}$/u.test(release.api_contract)) {
+    throw new Error("Invalid API contract fingerprint");
+  }
   if (!VERSION_PATTERN.test(release.version)) {
     throw new Error(`Invalid release.version: ${release.version}`);
   }
@@ -123,6 +126,7 @@ export function validateManifest(manifest) {
 export function generateManifest({
   channel,
   version,
+  apiContract,
   repo = "basaltbytes/usine",
   tag,
   artifactsDir,
@@ -221,6 +225,7 @@ export function generateManifest({
     channel,
     release: {
       version,
+      ...(apiContract !== undefined && { api_contract: apiContract }),
       published_at: publishedAt,
       notes_url: `https://github.com/${repo}/releases/tag/${tag}`,
       rollout_percent: rolloutPercent,
@@ -235,6 +240,7 @@ if (import.meta.main) {
   const { values } = parseArgs({
     options: {
       channel: { type: "string" },
+      "api-contract": { type: "string" },
       version: { type: "string" },
       repo: { type: "string", default: "basaltbytes/usine" },
       tag: { type: "string" },
@@ -257,7 +263,7 @@ if (import.meta.main) {
     !values.out
   ) {
     console.error(
-      "Usage: node .github/release/generate-manifest.mjs --channel <stable|next> --version <ver> --tag <desktop-v...> --artifacts-dir <dir> --out <file> [--repo owner/name] [--published-at <iso>] [--brew-published] [--rollout-percent <0-100>] [--required]",
+      "Usage: node .github/release/generate-manifest.mjs --channel <stable|next> --version <ver> --tag <desktop-v...> --artifacts-dir <dir> --out <file> [--api-contract <fingerprint>] [--repo owner/name] [--published-at <iso>] [--brew-published] [--rollout-percent <0-100>] [--required]",
     );
     process.exit(64);
   }
@@ -268,6 +274,7 @@ if (import.meta.main) {
 
   const manifest = generateManifest({
     channel: values.channel,
+    apiContract: values["api-contract"],
     version: values.version,
     repo: values.repo,
     tag: values.tag,
