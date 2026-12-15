@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { parse } from "yaml";
+import { contractFingerprint } from "../../packages/api/scripts/contract.mjs";
 import {
   classifyCatalog,
   documentDifferences,
@@ -288,7 +289,10 @@ const tarball = (directory, files) => {
   rmSync(root, { recursive: true, force: true });
   for (const [path, value] of Object.entries(files)) {
     mkdirSync(join(root, "package", path, ".."), { recursive: true });
-    writeFileSync(join(root, "package", path), JSON.stringify(value));
+    writeFileSync(
+      join(root, "package", path),
+      path === "dist/contract.txt" ? value : JSON.stringify(value),
+    );
   }
   const file = join(directory, "package.tgz");
   execFileSync("tar", ["-czf", file, "-C", root, "package"]);
@@ -308,6 +312,25 @@ test("a tarball's document and catalog are read, and a missing one is null", (t)
   assert.deepEqual(readTarball(full), files);
   const bare = tarball(scratch, { "package.json": { version: "0.1.0" } });
   assert.deepEqual(readTarball(bare), { version: "0.1.0", document: null, catalog: null });
+});
+
+test("the API tarball must ship the fingerprint of its own document and catalog", (t) => {
+  const scratch = mkdtempSync(join(tmpdir(), "api-compatibility-test-"));
+  t.after(() => rmSync(scratch, { recursive: true, force: true }));
+  const files = generated();
+  const packed = (contract) =>
+    readTarball(
+      tarball(scratch, {
+        "openapi.json": files.document,
+        "messages/en.json": files.catalog,
+        "dist/contract.txt": contract,
+      }),
+      { verifyContract: true },
+    );
+  const fingerprint = contractFingerprint(files);
+  packed(fingerprint);
+  renameResponseField(files);
+  assert.throws(() => packed(fingerprint), /dist\/contract\.txt doesn't match/u);
 });
 
 /** Serves `replies` by path, and HTTP 404 for any other path, until the test ends. */
@@ -441,4 +464,43 @@ test("CI runs the check after the build, on pull requests", () => {
   assert.ok(build >= 0 && check > build);
   assert.equal(steps[check].if, undefined);
   assert.ok("pull_request" in workflow.on);
+});
+
+test("the contract follows the wire format across next builds, key order and documentation edits", () => {
+  const first = generated(({ document }) => {
+    document.info.version = "0.1.1-next.901.gcfdb0ee.1.1";
+  });
+  const next = generated(({ document, catalog }) => {
+    document.info.version = "0.1.1-next.903.g7376d45.1.1";
+    const run = document.components.schemas.RunView;
+    run.properties = {
+      state: { type: "string", description: "Current state" },
+      id: { type: "string" },
+    };
+    document.paths["/api/runs/{runId}"].get.summary = "Read a run";
+    catalog.messages["run.not_found"].data.properties.runId = { minLength: 1, type: "string" };
+  });
+  assert.match(contractFingerprint(first), /^[0-9a-f]{16}$/u);
+  assert.equal(contractFingerprint(first), contractFingerprint(next));
+});
+
+test("changing a field, permission or catalog entry changes the contract before a package bump", () => {
+  const original = contractFingerprint(generated());
+  for (const change of [
+    renameResponseField,
+    removeCode,
+    ({ document }) => {
+      document.components.schemas.RunView.properties.title = { type: "string" };
+    },
+    ({ document }) => {
+      document.paths["/api/runs/{runId}"].get["x-usine-permission"] = "operate";
+    },
+    ({ catalog }) => {
+      catalog.messages["run.not_found"].data.$defs.RunId.minLength = 5;
+    },
+    ({ catalog }) => {
+      catalog.messages["run.not_found"].message = "Unknown run {runId}.";
+    },
+  ])
+    assert.notEqual(contractFingerprint(generated(change)), original);
 });

@@ -16,6 +16,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Schema } from "effect";
 import { parse } from "yaml";
+import { contractFingerprint, normalizeSchema } from "../../packages/api/scripts/contract.mjs";
 
 export const PACKAGE = "@usine/api";
 const DOCUMENT = "openapi.json";
@@ -30,51 +31,12 @@ const highest = (levels) =>
 /** A change of the catalog, by the bump that it needs from 1.0.0. */
 const CHANGE_BUMP = { breaking: "major", additive: "minor", patch: "patch" };
 
-// Annotations that a JSON Schema carries for a reader: changing them doesn't change a type.
-const ANNOTATIONS = new Set(["title", "description", "examples", "$comment"]);
-// Keywords whose value maps names to schemas, and keywords whose value is data, not a schema.
-const SCHEMA_MAPS = new Set(["properties", "patternProperties", "dependentSchemas"]);
-const LITERALS = new Set(["enum", "const", "default", "required"]);
-
 const isObject = (value) => value instanceof Object && !Array.isArray(value);
-const byKey = ([left], [right]) => (left < right ? -1 : left > right ? 1 : 0);
-
-/**
- * `schema` with every `#/$defs/<name>` reference replaced by its definition, without annotations,
- * and with its keys in order, so that two schemas of the same type compare equal.
- */
-const resolved = (schema, definitions, seen = new Set()) => {
-  if (!isObject(schema)) return schema;
-  const reference = /^#\/\$defs\/(.+)$/u.exec(String(schema.$ref ?? ""));
-  if (reference !== null && !seen.has(reference[1]) && reference[1] in definitions) {
-    return resolved(definitions[reference[1]], definitions, new Set([...seen, reference[1]]));
-  }
-  const inner = (value) => resolved(value, definitions, seen);
-  return Object.fromEntries(
-    Object.entries(schema)
-      .filter(([key]) => !ANNOTATIONS.has(key) && key !== "$defs")
-      .map(([key, value]) => {
-        if (LITERALS.has(key)) return [key, value];
-        if (SCHEMA_MAPS.has(key) && isObject(value))
-          return [
-            key,
-            Object.fromEntries(
-              Object.entries(value)
-                .sort(byKey)
-                .map(([name, item]) => [name, inner(item)]),
-            ),
-          ];
-        if (Array.isArray(value)) return [key, value.map(inner)];
-        return [key, inner(value)];
-      })
-      .sort(byKey),
-  );
-};
 
 /** The arguments of an entry's data: each top-level key with its resolved schema, and the required ones. */
 const argumentsOf = (data) => {
   const definitions = isObject(data?.$defs) ? data.$defs : {};
-  const root = resolved(data ?? {}, definitions);
+  const root = normalizeSchema(data ?? {}, definitions);
   const { properties = {}, required = [], ...rest } = root;
   return { properties, required: new Set(required), rest };
 };
@@ -203,7 +165,7 @@ export const readChangesets = (directory) =>
  * Reads the version, the document, and the catalog of an npm tarball of the package. A file that
  * the tarball doesn't hold is `null`.
  */
-export const readTarball = (tarball) => {
+export const readTarball = (tarball, { verifyContract = false } = {}) => {
   const scratch = mkdtempSync(join(tmpdir(), "api-compatibility-"));
   try {
     execFileSync("tar", ["-xzf", tarball, "-C", scratch, "--no-same-owner"]);
@@ -215,11 +177,22 @@ export const readTarball = (tarball) => {
         throw error;
       }
     };
-    return {
+    const files = {
       version: read("package.json")?.version,
       document: read(DOCUMENT),
       catalog: read(CATALOG),
     };
+    if (verifyContract && files.document && files.catalog) {
+      const fingerprint = readFileSync(
+        join(scratch, "package", "dist/contract.txt"),
+        "utf8",
+      ).trim();
+      if (fingerprint !== contractFingerprint(files))
+        throw new Error(
+          "The packed dist/contract.txt doesn't match openapi.json and messages/en.json.",
+        );
+    }
+    return files;
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
@@ -235,7 +208,7 @@ export const packed = (directory) => {
     });
     const [tarball] = readdirSync(destination).filter((file) => file.endsWith(".tgz"));
     if (tarball === undefined) throw new Error(`pnpm pack wrote no tarball for ${directory}`);
-    return readTarball(join(destination, tarball));
+    return readTarball(join(destination, tarball), { verifyContract: true });
   } finally {
     rmSync(destination, { recursive: true, force: true });
   }

@@ -171,7 +171,7 @@ export const errorEntries = {
   ),
   "api.version_mismatch": error(
     VersionMismatch,
-    "This app ({client}) and this instance (usine {server}) must have the same version.",
+    "This instance (usine {server}) doesn't support the requested API version ({client}).",
   ),
   "usine.unavailable": error(
     Unavailable,
