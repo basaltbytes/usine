@@ -5,7 +5,7 @@ use std::net::{Ipv4Addr, Ipv6Addr};
 use std::time::Duration;
 
 use base64::Engine;
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use ring::digest::{SHA256, digest};
 use ring::rand::{SecureRandom, SystemRandom};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -34,12 +34,149 @@ const MAX_LOOPBACK_HEADER_BYTES: usize = 8192;
 const LOOPBACK_READ_TIMEOUT: Duration = Duration::from_secs(5);
 const DEFAULT_SETUP_ERROR: &str = "GitHub App creation failed.";
 
-const LOOPBACK_SUCCESS_HTML: &str = concat!(
-    "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">",
-    "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">",
-    "<title>usine</title></head>",
-    "<body><p>Return to usine — you can close this tab.</p></body></html>"
+const LOOPBACK_LOGO_SVG: &str = concat!(
+    "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\">",
+    "<rect width=\"64\" height=\"64\" rx=\"14\" fill=\"#1e1e2e\"/>",
+    "<g transform=\"translate(4 4) scale(0.875)\">",
+    "<rect x=\"4\" y=\"4\" width=\"16\" height=\"16\" rx=\"4\" fill=\"#585b70\"/>",
+    "<rect x=\"4\" y=\"24\" width=\"16\" height=\"16\" rx=\"4\" fill=\"#6c7086\"/>",
+    "<rect x=\"4\" y=\"44\" width=\"16\" height=\"16\" rx=\"4\" fill=\"#7f849c\"/>",
+    "<rect x=\"24\" y=\"44\" width=\"16\" height=\"16\" rx=\"4\" fill=\"#9399b2\"/>",
+    "<rect x=\"44\" y=\"44\" width=\"16\" height=\"16\" rx=\"4\" fill=\"#a6adc8\"/>",
+    "<rect x=\"44\" y=\"24\" width=\"16\" height=\"16\" rx=\"4\" fill=\"#bac2de\"/>",
+    "<rect x=\"44\" y=\"4\" width=\"16\" height=\"16\" rx=\"4\" fill=\"#cdd6f4\"/>",
+    "<circle cx=\"32\" cy=\"32\" r=\"6\" fill=\"#cba6f7\"/>",
+    "</g></svg>"
 );
+
+// Mirrors @usine/web/auth-page tokens (Catppuccin Latte light, Catppuccin Mocha dark) and
+// layout rules from apps/web/src/index.css and apps/web/src/auth-page.css.
+const LOOPBACK_STYLESHEET: &str = concat!(
+    ":root{",
+    "--background:#eff1f5;",
+    "--foreground:#4c4f69;",
+    "--muted-foreground:#6c6f85;",
+    "--border:rgb(76 79 105 / 12%);",
+    "--radius-md:6px;",
+    "--text-sm:0.8125rem;",
+    "--text-sm--line-height:1.25rem;",
+    "--text-lg:1rem;",
+    "--text-xl:1.25rem;",
+    "--text-xl--line-height:1.75rem;",
+    "--text-xl--letter-spacing:-0.01em;",
+    "}",
+    "@media (prefers-color-scheme: dark){:root{",
+    "--background:#1e1e2e;",
+    "--foreground:#cdd6f4;",
+    "--muted-foreground:#a6adc8;",
+    "--border:rgb(255 255 255 / 7%);",
+    "}}",
+    "*{box-sizing:border-box}",
+    "body{",
+    "margin:0;display:grid;grid-template-columns:minmax(0,1fr);place-items:center;",
+    "min-height:100svh;padding:1.5rem;color-scheme:light dark;",
+    "color:var(--foreground);background:var(--background);",
+    "font:var(--text-sm)/var(--text-sm--line-height) system-ui,sans-serif;",
+    "overflow-wrap:anywhere;",
+    "}",
+    "main{display:grid;gap:1.5rem;width:100%;max-width:24rem;min-width:0}",
+    "header{display:flex;align-items:center;gap:0.5rem;font-size:var(--text-lg);font-weight:600}",
+    "svg{display:block;width:2rem;height:2rem}",
+    ".copy{display:grid;gap:0.5rem}",
+    "h1{",
+    "margin:0;font-size:var(--text-xl);line-height:var(--text-xl--line-height);",
+    "letter-spacing:var(--text-xl--letter-spacing);font-weight:600;",
+    "}",
+    "p{margin:0;color:var(--muted-foreground)}"
+);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum LoopbackReturnOutcome {
+    SignInApproved,
+    SignInDenied,
+    SetupCreated,
+    SetupFailed,
+}
+
+impl LoopbackReturnOutcome {
+    fn copy(self) -> (&'static str, &'static str) {
+        match self {
+            Self::SignInApproved => (
+                "Sign-in approved",
+                "Return to usine. You can close this tab.",
+            ),
+            Self::SignInDenied => ("Sign-in denied", "Return to usine. You can close this tab."),
+            Self::SetupCreated => (
+                "GitHub App created",
+                "Return to usine. You can close this tab.",
+            ),
+            Self::SetupFailed => (
+                "GitHub App creation failed",
+                "Return to usine for details. You can close this tab.",
+            ),
+        }
+    }
+}
+
+fn classify_loopback_callback(full_url: &str) -> Option<LoopbackReturnOutcome> {
+    if let Some(cb) = parse_auth_callback(full_url) {
+        return Some(match cb {
+            AuthCallback::Approved { .. } => LoopbackReturnOutcome::SignInApproved,
+            AuthCallback::Denied { .. } => LoopbackReturnOutcome::SignInDenied,
+        });
+    }
+    if let Some(cb) = parse_setup_callback(full_url) {
+        return Some(match cb {
+            SetupCallback::Created => LoopbackReturnOutcome::SetupCreated,
+            SetupCallback::Failed { .. } => LoopbackReturnOutcome::SetupFailed,
+        });
+    }
+    None
+}
+
+fn render_loopback_return_page(outcome: LoopbackReturnOutcome) -> (String, String) {
+    let (heading, detail) = outcome.copy();
+    let rng = SystemRandom::new();
+    let mut nonce_bytes = [0u8; 32];
+    let (style_tag, style_src) = if rng.fill(&mut nonce_bytes).is_ok() {
+        let nonce = URL_SAFE_NO_PAD.encode(nonce_bytes);
+        (
+            format!("<style nonce=\"{nonce}\">{LOOPBACK_STYLESHEET}</style>"),
+            format!("'nonce-{nonce}'"),
+        )
+    } else {
+        // Fallback keeps strict CSP without requiring unsafe-inline if OS entropy fails.
+        let hash = STANDARD.encode(digest(&SHA256, LOOPBACK_STYLESHEET.as_bytes()).as_ref());
+        (
+            format!("<style>{LOOPBACK_STYLESHEET}</style>"),
+            format!("'sha256-{hash}'"),
+        )
+    };
+    let csp = format!(
+        "default-src 'none'; style-src {style_src}; form-action 'none'; base-uri 'none'; frame-ancestors 'none'"
+    );
+    let html = format!(
+        "<!doctype html>\n\
+         <html lang=\"en\">\n\
+         <head>\n\
+         <meta charset=\"utf-8\">\n\
+         <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
+         <title>usine</title>\n\
+         {style_tag}\n\
+         </head>\n\
+         <body>\n\
+         <main>\n\
+         <header><span aria-hidden=\"true\">{LOOPBACK_LOGO_SVG}</span>usine</header>\n\
+         <div class=\"copy\">\n\
+         <h1>{heading}</h1>\n\
+         <p>{detail}</p>\n\
+         </div>\n\
+         </main>\n\
+         </body>\n\
+         </html>"
+    );
+    (html, csp)
+}
 
 /// Ephemeral PKCE S256 verifier and base64url-unpadded SHA-256 challenge.
 ///
@@ -359,8 +496,14 @@ async fn run_loopback_listener(
         handled += 1;
 
         let Some((method, target)) = read_request_line(&mut stream).await else {
-            if let Err(err) =
-                write_http_response(&mut stream, "400 Bad Request", "text/plain", "").await
+            if let Err(err) = write_http_response(
+                &mut stream,
+                "400 Bad Request",
+                "text/plain; charset=utf-8",
+                PLAIN_CSP,
+                "",
+            )
+            .await
             {
                 debug!(port, error = %err, "Failed to write 400 loopback response");
             }
@@ -375,8 +518,14 @@ async fn run_loopback_listener(
                 path = %request_path,
                 "Ignoring non-callback request on loopback listener"
             );
-            if let Err(err) =
-                write_http_response(&mut stream, "404 Not Found", "text/plain", "").await
+            if let Err(err) = write_http_response(
+                &mut stream,
+                "404 Not Found",
+                "text/plain; charset=utf-8",
+                PLAIN_CSP,
+                "",
+            )
+            .await
             {
                 debug!(port, error = %err, "Failed to write 404 loopback response");
             }
@@ -384,11 +533,33 @@ async fn run_loopback_listener(
         }
 
         let full_url = format!("http://127.0.0.1:{port}{target}");
+        let Some(outcome) = classify_loopback_callback(&full_url) else {
+            debug!(
+                port,
+                path = %request_path,
+                "Rejecting loopback callback with unrecognized query parameters"
+            );
+            if let Err(err) = write_http_response(
+                &mut stream,
+                "400 Bad Request",
+                "text/plain; charset=utf-8",
+                PLAIN_CSP,
+                "",
+            )
+            .await
+            {
+                debug!(port, error = %err, "Failed to write 400 loopback callback response");
+            }
+            continue;
+        };
+
+        let (body, csp) = render_loopback_return_page(outcome);
         if let Err(err) = write_http_response(
             &mut stream,
             "200 OK",
             "text/html; charset=utf-8",
-            LOOPBACK_SUCCESS_HTML,
+            &csp,
+            &body,
         )
         .await
         {
@@ -444,10 +615,13 @@ async fn read_request_line(stream: &mut TcpStream) -> Option<(String, String)> {
     Some((method, target))
 }
 
+const PLAIN_CSP: &str = "default-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'";
+
 async fn write_http_response(
     stream: &mut TcpStream,
     status: &str,
     content_type: &str,
+    csp: &str,
     body: &str,
 ) -> std::io::Result<()> {
     let response = format!(
@@ -455,7 +629,10 @@ async fn write_http_response(
          Content-Type: {content_type}\r\n\
          Content-Length: {}\r\n\
          Cache-Control: no-store\r\n\
-         Content-Security-Policy: default-src 'none'\r\n\
+         Content-Security-Policy: {csp}\r\n\
+         Referrer-Policy: no-referrer\r\n\
+         X-Content-Type-Options: nosniff\r\n\
+         X-Frame-Options: DENY\r\n\
          Connection: close\r\n\r\n\
          {body}",
         body.len()
@@ -638,8 +815,83 @@ mod tests {
         );
     }
 
+    fn split_http_response(raw: &str) -> (&str, &str) {
+        raw.split_once("\r\n\r\n")
+            .expect("HTTP response should contain header/body separator")
+    }
+
+    fn header_value<'a>(headers: &'a str, name: &str) -> &'a str {
+        let prefix = format!("{}: ", name.to_ascii_lowercase());
+        headers
+            .lines()
+            .find_map(|line| {
+                let lower = line.to_ascii_lowercase();
+                if lower.starts_with(&prefix) {
+                    Some(line[prefix.len()..].trim())
+                } else {
+                    None
+                }
+            })
+            .unwrap_or_else(|| panic!("missing header {name} in:\n{headers}"))
+    }
+
+    fn assert_strict_html_response(raw: &str, expected_heading: &str) -> String {
+        let (headers, body) = split_http_response(raw);
+        assert!(headers.starts_with("HTTP/1.1 200 OK\r\n"));
+        assert_eq!(header_value(headers, "Content-Type"), "text/html; charset=utf-8");
+        assert_eq!(header_value(headers, "Cache-Control"), "no-store");
+        assert_eq!(header_value(headers, "Referrer-Policy"), "no-referrer");
+        assert_eq!(header_value(headers, "X-Content-Type-Options"), "nosniff");
+        assert_eq!(header_value(headers, "X-Frame-Options"), "DENY");
+        assert_eq!(
+            header_value(headers, "Content-Length"),
+            body.len().to_string()
+        );
+
+        let csp = header_value(headers, "Content-Security-Policy");
+        assert!(csp.starts_with("default-src 'none'; style-src 'nonce-"));
+        assert!(csp.contains("form-action 'none'"));
+        assert!(csp.contains("base-uri 'none'"));
+        assert!(csp.contains("frame-ancestors 'none'"));
+        assert!(!csp.contains("unsafe-inline"));
+        assert!(!csp.contains("script-src"));
+
+        let nonce = csp
+            .strip_prefix("default-src 'none'; style-src 'nonce-")
+            .and_then(|rest| rest.split_once('\''))
+            .map(|(n, _)| n.to_owned())
+            .expect("extract CSP nonce");
+        assert_eq!(nonce.len(), 43);
+        assert!(body.contains(&format!("<style nonce=\"{nonce}\">")));
+
+        assert!(body.starts_with("<!doctype html>"));
+        assert!(body.contains("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\">"));
+        assert!(body.contains("--background:#eff1f5;"));
+        assert!(body.contains("@media (prefers-color-scheme: dark){:root{--background:#1e1e2e;"));
+        assert!(body.contains(&format!("<h1>{expected_heading}</h1>")));
+        assert!(body.contains("Return to usine"));
+        assert!(!body.contains("<script"));
+        assert!(!body.contains("<link"));
+        assert!(!body.contains("<img"));
+        assert!(!body.contains("url("));
+        nonce
+    }
+
+    async fn send_loopback_get(port: u16, target: &str) -> String {
+        let mut conn = TcpStream::connect(("127.0.0.1", port))
+            .await
+            .expect("connect loopback");
+        let req = format!("GET {target} HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
+        conn.write_all(req.as_bytes()).await.expect("write request");
+        let mut resp = String::new();
+        conn.read_to_string(&mut resp)
+            .await
+            .expect("read response");
+        resp
+    }
+
     #[tokio::test]
-    async fn loopback_callback_server_ignores_favicon_and_delivers_matching_callback() {
+    async fn loopback_callback_server_ignores_favicon_and_malformed_queries_then_delivers_styled_approved_page() {
         let server = LoopbackCallbackServer::bind("/return")
             .await
             .expect("bind loopback server");
@@ -651,40 +903,22 @@ mod tests {
 
         let wait_handle = tokio::spawn(server.wait());
 
-        // 1. Unrelated browser request (/favicon.ico) returns 404 and does not stop waiting.
-        let mut favicon_conn = TcpStream::connect(("127.0.0.1", port))
-            .await
-            .expect("connect favicon");
-        favicon_conn
-            .write_all(b"GET /favicon.ico HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
-            .await
-            .expect("write favicon");
-        let mut fav_resp = String::new();
-        favicon_conn
-            .read_to_string(&mut fav_resp)
-            .await
-            .expect("read favicon resp");
-        assert!(fav_resp.starts_with("HTTP/1.1 404 Not Found"));
+        // 1. Unrelated browser request (/favicon.ico) returns 404 and keeps waiting.
+        let fav_resp = send_loopback_get(port, "/favicon.ico").await;
+        let (fav_headers, _) = split_http_response(&fav_resp);
+        assert!(fav_headers.starts_with("HTTP/1.1 404 Not Found\r\n"));
+        assert_eq!(header_value(fav_headers, "X-Frame-Options"), "DENY");
+        assert_eq!(header_value(fav_headers, "Referrer-Policy"), "no-referrer");
 
-        // 2. Real callback on /return responds with 200 HTML and resolves the full URL.
-        let mut cb_conn = TcpStream::connect(("127.0.0.1", port))
-            .await
-            .expect("connect callback");
-        cb_conn
-            .write_all(
-                b"GET /return?request=req-9&code=code-77 HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n",
-            )
-            .await
-            .expect("write callback");
-        let mut cb_resp = String::new();
-        cb_conn
-            .read_to_string(&mut cb_resp)
-            .await
-            .expect("read callback resp");
-        assert!(cb_resp.starts_with("HTTP/1.1 200 OK"));
-        assert!(cb_resp.contains("text/html; charset=utf-8"));
-        assert!(cb_resp.contains("Return to usine"));
-        assert!(!cb_resp.contains("<script"));
+        // 2. Stray request on the callback path without valid params returns 400 and keeps waiting.
+        let bad_resp = send_loopback_get(port, "/return?foo=bar").await;
+        let (bad_headers, _) = split_http_response(&bad_resp);
+        assert!(bad_headers.starts_with("HTTP/1.1 400 Bad Request\r\n"));
+        assert_eq!(header_value(bad_headers, "X-Content-Type-Options"), "nosniff");
+
+        // 3. Real approved callback renders styled HTML with fresh CSP nonce and delivers the URL.
+        let cb_resp = send_loopback_get(port, "/return?request=req-9&code=code-77").await;
+        let nonce_a = assert_strict_html_response(&cb_resp, "Sign-in approved");
 
         let delivered = tokio::time::timeout(Duration::from_secs(5), wait_handle)
             .await
@@ -696,6 +930,84 @@ mod tests {
             Some(AuthCallback::Approved {
                 request: "req-9".to_owned(),
                 code: "code-77".to_owned(),
+            })
+        );
+
+        // Nonces are freshly generated per response.
+        let (_, csp_b) = render_loopback_return_page(LoopbackReturnOutcome::SignInApproved);
+        assert!(!csp_b.contains(&nonce_a));
+    }
+
+    #[tokio::test]
+    async fn loopback_callback_server_distinguishes_denied_sign_in_and_setup_outcomes_without_reflecting_errors() {
+        // Denied sign-in.
+        let denied_server = LoopbackCallbackServer::bind("/return")
+            .await
+            .expect("bind denied server");
+        let denied_port = Url::parse(denied_server.return_url())
+            .expect("parse url")
+            .port()
+            .expect("port");
+        let denied_wait = tokio::spawn(denied_server.wait());
+        let denied_resp = send_loopback_get(denied_port, "/return?request=req-2&error=denied").await;
+        assert_strict_html_response(&denied_resp, "Sign-in denied");
+        let delivered = tokio::time::timeout(Duration::from_secs(5), denied_wait)
+            .await
+            .expect("wait timeout")
+            .expect("join")
+            .expect("url");
+        assert_eq!(
+            parse_auth_callback(&delivered),
+            Some(AuthCallback::Denied {
+                request: "req-2".to_owned(),
+                error: "denied".to_owned(),
+            })
+        );
+
+        // Setup created.
+        let created_server = LoopbackCallbackServer::bind("/setup-return")
+            .await
+            .expect("bind setup created server");
+        let created_port = Url::parse(created_server.return_url())
+            .expect("parse url")
+            .port()
+            .expect("port");
+        let created_wait = tokio::spawn(created_server.wait());
+        let created_resp = send_loopback_get(created_port, "/setup-return?result=created").await;
+        assert_strict_html_response(&created_resp, "GitHub App created");
+        let delivered = tokio::time::timeout(Duration::from_secs(5), created_wait)
+            .await
+            .expect("wait timeout")
+            .expect("join")
+            .expect("url");
+        assert_eq!(parse_setup_callback(&delivered), Some(SetupCallback::Created));
+
+        // Setup failed: untrusted error query parameter must not be reflected into the HTML.
+        let failed_server = LoopbackCallbackServer::bind("/setup-return")
+            .await
+            .expect("bind setup failed server");
+        let failed_port = Url::parse(failed_server.return_url())
+            .expect("parse url")
+            .port()
+            .expect("port");
+        let failed_wait = tokio::spawn(failed_server.wait());
+        let failed_resp = send_loopback_get(
+            failed_port,
+            "/setup-return?result=failed&error=%3Cscript%3Ealert(1)%3C%2Fscript%3ESPOOFED",
+        )
+        .await;
+        assert_strict_html_response(&failed_resp, "GitHub App creation failed");
+        assert!(!failed_resp.contains("SPOOFED"));
+        assert!(!failed_resp.contains("alert(1)"));
+        let delivered = tokio::time::timeout(Duration::from_secs(5), failed_wait)
+            .await
+            .expect("wait timeout")
+            .expect("join")
+            .expect("url");
+        assert_eq!(
+            parse_setup_callback(&delivered),
+            Some(SetupCallback::Failed {
+                error: "<script>alert(1)</script>SPOOFED".to_owned(),
             })
         );
     }
