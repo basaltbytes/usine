@@ -1,31 +1,25 @@
 cask "usine" do
+  arch arm: "arm64", intel: "x64"
+
   version "@VERSION@"
+  sha256 arm:   "@ARM64_SHA256@",
+         intel: "@X64_SHA256@"
 
-  on_arm do
-    sha256 "@ARM64_SHA256@"
-    url "@ARM64_URL@",
-        verified: "github.com/basaltbytes/usine/"
-  end
-
-  on_intel do
-    sha256 "@X64_SHA256@"
-    url "@X64_URL@",
-        verified: "github.com/basaltbytes/usine/"
-  end
-
+  url "https://github.com/@REPO@/releases/download/desktop-v#{version}/usine-#{version}-macos-#{arch}.dmg",
+      verified: "github.com/@REPO@/"
   name "Usine"
   desc "Native desktop client for usine"
-  homepage "https://usine.dev"
+  homepage "https://usine.dev/"
 
   livecheck do
-    url "https://github.com/basaltbytes/usine/releases/download/desktop-stable/stable.json"
+    url "https://github.com/@REPO@/releases/download/desktop-stable/stable.json"
     strategy :json do |json|
       json.dig("release", "version")
     end
   end
 
   auto_updates true
-  depends_on macos: ">= :sonoma"
+  depends_on macos: :sonoma
 
   app "Usine.app"
   binary "#{appdir}/Usine.app/Contents/MacOS/usine-rune"

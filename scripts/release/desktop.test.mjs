@@ -26,6 +26,8 @@ const signMacosScript = join(releaseDir, "sign-macos.sh");
 const buildMacosDmgScript = join(releaseDir, "build-macos-dmg.sh");
 const writeDmgDsStoreScript = join(releaseDir, "write-dmg-dsstore.py");
 const dmgBackgroundTiff = join(releaseDir, "dmg-background.tiff");
+const renderHomebrewCaskScript = join(rootDir, "apps", "rune", "scripts", "render-homebrew-cask.sh");
+const pushHomebrewScript = join(releaseDir, "push-homebrew.sh");
 const signLinuxScript = join(releaseDir, "sign-linux.sh");
 const checkGlibcScript = join(releaseDir, "check-glibc-floor.sh");
 const generateManifestScript = join(releaseDir, "generate-manifest.mjs");
@@ -645,6 +647,119 @@ test("desktop-release.yml enforces strict build/sign/publish trust boundaries an
   assert.deepEqual(desktop.jobs["sign-macos"].permissions, { contents: "read" });
   assert.deepEqual(desktop.jobs.homebrew.permissions, { contents: "read" });
   assert.match(desktop.jobs.publish.if, /needs\.plan\.outputs\.channel != 'check'/u);
+
+  // homebrew-stage must lint a Casks/usine.rb path without --cask (brew style --cask rejects paths).
+  const homebrewStageRun = desktop.jobs["homebrew-stage"].steps
+    .map(({ run }) => run ?? "")
+    .join("\n");
+  assert.match(homebrewStageRun, /\/Casks"/u);
+  assert.match(homebrewStageRun, /brew style "\$lint_dir\/usine\.rb"/u);
+  assert.doesNotMatch(homebrewStageRun, /brew style --cask/u);
+
+  // homebrew fails closed if HOMEBREW_CASK_ENABLED is true and deploy key is missing.
+  const homebrewPushStep = desktop.jobs.homebrew.steps.find(({ run }) =>
+    run?.includes("push-homebrew.sh"),
+  );
+  assert.ok(homebrewPushStep, "homebrew runs push-homebrew.sh");
+  assert.equal(homebrewPushStep.env.HOMEBREW_CASK_ENABLED, "${{ vars.HOMEBREW_CASK_ENABLED }}");
+  assert.match(homebrewPushStep.run, /HOMEBREW_CASK_ENABLED.*true/u);
+});
+
+test("render-homebrew-cask.sh and push-homebrew.sh render valid casks and push idempotently", (t) => {
+  const scratch = makeScratch(t, "usine-homebrew-test-");
+  const caskPath = join(scratch, "Casks", "usine.rb");
+  const armSha = "a".repeat(64);
+  const x64Sha = "b".repeat(64);
+
+  const renderOk = spawnSync(
+    "bash",
+    [
+      renderHomebrewCaskScript,
+      "--version",
+      "0.10.0",
+      "--arm64-url",
+      "https://github.com/basaltbytes/usine/releases/download/desktop-v0.10.0/usine-0.10.0-macos-arm64.dmg",
+      "--arm64-sha256",
+      armSha,
+      "--x64-url",
+      "https://github.com/basaltbytes/usine/releases/download/desktop-v0.10.0/usine-0.10.0-macos-x64.dmg",
+      "--x64-sha256",
+      x64Sha,
+      "--out",
+      caskPath,
+    ],
+    { encoding: "utf8" },
+  );
+  assert.equal(renderOk.status, 0, renderOk.stderr);
+
+  const rendered = readFileSync(caskPath, "utf8");
+  assert.match(rendered, /arch arm: "arm64", intel: "x64"/u);
+  assert.match(rendered, /version "0\.10\.0"/u);
+  assert.match(rendered, /url "https:\/\/github\.com\/basaltbytes\/usine\/releases\/download\/desktop-v#\{version\}\/usine-#\{version\}-macos-#\{arch\}\.dmg"/u);
+  assert.match(rendered, /homepage "https:\/\/usine\.dev\/"/u);
+  assert.match(rendered, /depends_on macos: :sonoma/u);
+  assert.doesNotMatch(rendered, /@[A-Z0-9_]+@/u);
+
+  // Reject mismatched DMG URL version or arch.
+  const badUrl = spawnSync(
+    "bash",
+    [
+      renderHomebrewCaskScript,
+      "--version",
+      "0.10.0",
+      "--arm64-url",
+      "https://github.com/basaltbytes/usine/releases/download/desktop-v0.9.0/usine-0.9.0-macos-arm64.dmg",
+      "--arm64-sha256",
+      armSha,
+      "--x64-sha256",
+      x64Sha,
+      "--out",
+      join(scratch, "bad.rb"),
+    ],
+    { encoding: "utf8" },
+  );
+  assert.notEqual(badUrl.status, 0);
+
+  // Push rendered cask to a local bare tap repository and verify idempotency.
+  const bareTap = join(scratch, "homebrew-tap.git");
+  const seedDir = join(scratch, "seed");
+  assert.equal(spawnSync("git", ["init", "--bare", "--initial-branch=main", bareTap]).status, 0);
+  assert.equal(spawnSync("git", ["clone", bareTap, seedDir]).status, 0);
+  assert.equal(spawnSync("git", ["-C", seedDir, "config", "user.name", "Test"]).status, 0);
+  assert.equal(
+    spawnSync("git", ["-C", seedDir, "config", "user.email", "test@example.com"]).status,
+    0,
+  );
+  writeFileSync(join(seedDir, "README.md"), "# homebrew-tap\n");
+  assert.equal(spawnSync("git", ["-C", seedDir, "add", "README.md"]).status, 0);
+  assert.equal(spawnSync("git", ["-C", seedDir, "commit", "-m", "init"]).status, 0);
+  assert.equal(spawnSync("git", ["-C", seedDir, "push", "origin", "main"]).status, 0);
+
+  const pushEnv = {
+    ...process.env,
+    HOMEBREW_TAP_DEPLOY_KEY: "dummy-key-unused-for-local-path",
+    HOMEBREW_TAP_REPO: bareTap,
+    HOMEBREW_TAP_BRANCH: "main",
+  };
+  const pushFirst = spawnSync("bash", [pushHomebrewScript, caskPath, "0.10.0"], {
+    encoding: "utf8",
+    env: pushEnv,
+  });
+  assert.equal(pushFirst.status, 0, pushFirst.stderr);
+  assert.match(pushFirst.stdout, /Pushed Casks\/usine\.rb \(0\.10\.0\)/u);
+
+  const tapContent = spawnSync("git", ["--git-dir", bareTap, "show", "main:Casks/usine.rb"], {
+    encoding: "utf8",
+  });
+  assert.equal(tapContent.status, 0, tapContent.stderr);
+  assert.equal(tapContent.stdout, rendered);
+
+  const pushSecond = spawnSync("bash", [pushHomebrewScript, caskPath, "0.10.0"], {
+    encoding: "utf8",
+    env: pushEnv,
+  });
+  assert.equal(pushSecond.status, 0, pushSecond.stderr);
+  assert.match(pushSecond.stdout, /already up to date/u);
 });
 
 test("release.yml preserves npm OIDC trusted publishing and wires desktop stable, next, and check", () => {
