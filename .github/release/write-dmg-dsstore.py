@@ -29,8 +29,8 @@ ICON_SIZE = 112.0
 APP_POS = (175, 178)
 APPLICATIONS_POS = (425, 178)
 
-# Catppuccin Mocha Mantle (#181825) fallback behind the Retina background image.
-BG_RGB = (0x18 / 255.0, 0x18 / 255.0, 0x25 / 255.0)
+# Match the label background in dmg-background.svg when Finder can't load the image.
+BG_RGB = (0x70 / 255.0, 0x74 / 255.0, 0x8D / 255.0)
 
 
 def _mac_timestamp(unix_ts: float) -> int:

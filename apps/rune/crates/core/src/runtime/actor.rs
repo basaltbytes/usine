@@ -21,7 +21,7 @@ use crate::config::{
 use crate::keychain::SecretStore;
 use crate::runtime::ActorStartConfig;
 use crate::runtime::browser_auth::PendingBrowserAuth;
-use crate::runtime::connections::{ActiveTarget, resolve_initial_target};
+use crate::runtime::connections::{ActiveTarget, VerifiedVersion, resolve_initial_target};
 use crate::runtime::setup_flow::PendingSetupManifest;
 use crate::runtime::fetch::{
     ActiveView, FetchCtx, InternalEvent, RevisionsFilter, build_avatar_http_client,
@@ -34,7 +34,6 @@ use crate::runtime::updates::UpdaterHandle;
 #[cfg(test)]
 use crate::runtime::updates::UpdaterTestOverride;
 use crate::server::{CrashWindow, ManagedServer};
-use crate::version_gate::VersionGateState;
 use crate::walkthrough::WalkthroughReviewState;
 
 const SSE_COALESCE_WINDOW: std::time::Duration = std::time::Duration::from_millis(250);
@@ -167,6 +166,7 @@ pub(super) struct RuntimeActor {
     pub(super) persisted: PersistedConfig,
     pub(super) secret_store: Arc<dyn SecretStore>,
     pub(super) client_version: String,
+    pub(super) client_contract: Option<&'static str>,
     pub(super) supported_api_major: Option<u64>,
     pub(super) active_target: ActiveTarget,
     pub(super) instance_dir: PathBuf,
@@ -187,7 +187,7 @@ pub(super) struct RuntimeActor {
     pub(super) bootstrap_member_absent: bool,
     pub(super) provider_login_polling: bool,
     pub(super) url_scheme_registered: bool,
-    pub(super) version_gate: Option<VersionGateState>,
+    pub(super) verified_version: Option<VerifiedVersion>,
     pub(super) browser_auth_seq: u64,
     pub(super) pending_browser_auth: Option<PendingBrowserAuth>,
     pub(super) setup_manifest_seq: u64,
@@ -259,6 +259,7 @@ pub(crate) async fn run_actor(
         persisted,
         secret_store: config.secret_store,
         client_version: config.client_version,
+        client_contract: config.client_contract,
         supported_api_major: config.supported_api_major,
         active_target,
         instance_dir: instance_dir.clone(),
@@ -279,7 +280,7 @@ pub(crate) async fn run_actor(
         bootstrap_member_absent: false,
         provider_login_polling: false,
         url_scheme_registered: false,
-        version_gate: None,
+        verified_version: None,
         browser_auth_seq: 0,
         pending_browser_auth: None,
         setup_manifest_seq: 0,
@@ -2629,6 +2630,7 @@ mod tests {
             persisted: PersistedConfig::default(),
             secret_store: Arc::new(MemorySecretStore::persistent()),
             client_version: CLIENT_VERSION.to_owned(),
+            client_contract: None,
             supported_api_major: None,
             active_target: ActiveTarget::Local {
                 connection_id: None,
@@ -2652,7 +2654,7 @@ mod tests {
             bootstrap_member_absent: false,
             provider_login_polling: false,
             url_scheme_registered: false,
-            version_gate: None,
+            verified_version: None,
             browser_auth_seq: 0,
             pending_browser_auth: None,
             setup_manifest_seq: 0,
@@ -2839,6 +2841,7 @@ mod tests {
             persisted: PersistedConfig::default(),
             secret_store: Arc::new(MemorySecretStore::persistent()),
             client_version: CLIENT_VERSION.to_owned(),
+            client_contract: None,
             supported_api_major: None,
             active_target: ActiveTarget::Local {
                 connection_id: None,
@@ -2862,7 +2865,7 @@ mod tests {
             bootstrap_member_absent: false,
             provider_login_polling: false,
             url_scheme_registered: false,
-            version_gate: None,
+            verified_version: None,
             browser_auth_seq: 0,
             pending_browser_auth: None,
             setup_manifest_seq: 0,
@@ -3047,6 +3050,7 @@ mod tests {
             persisted: PersistedConfig::default(),
             secret_store: Arc::new(MemorySecretStore::persistent()),
             client_version: CLIENT_VERSION.to_owned(),
+            client_contract: None,
             supported_api_major: None,
             active_target: ActiveTarget::Local {
                 connection_id: None,
@@ -3070,7 +3074,7 @@ mod tests {
             bootstrap_member_absent: false,
             provider_login_polling: false,
             url_scheme_registered: false,
-            version_gate: None,
+            verified_version: None,
             browser_auth_seq: 0,
             pending_browser_auth: None,
             setup_manifest_seq: 0,
@@ -3303,6 +3307,7 @@ mod tests {
             persisted: PersistedConfig::default(),
             secret_store: Arc::new(MemorySecretStore::persistent()),
             client_version: CLIENT_VERSION.to_owned(),
+            client_contract: None,
             supported_api_major: None,
             active_target: ActiveTarget::Remote {
                 connection_id: None,
@@ -3340,7 +3345,7 @@ mod tests {
             bootstrap_member_absent: false,
             provider_login_polling: false,
             url_scheme_registered: false,
-            version_gate: None,
+            verified_version: None,
             browser_auth_seq: 0,
             pending_browser_auth: None,
             setup_manifest_seq: 0,

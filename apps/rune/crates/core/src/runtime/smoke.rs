@@ -15,7 +15,7 @@ use crate::config::{
 };
 use crate::server::{ManagedServer, ServerLaunchSpec};
 use crate::shell_env::load_runtime_env;
-use crate::version_gate::CLIENT_VERSION;
+use crate::version_gate::{API_CONTRACT, CLIENT_VERSION, evaluate_versions, version_header};
 
 const SSE_INITIAL_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -65,7 +65,7 @@ async fn run_smoke_test_async(options: LaunchOptions) -> Result<SmokeTestSummary
             .ok_or_else(|| {
                 "USINE_TOKEN (or --token-file) is required with --origin".to_owned()
             })?;
-        let client_version = (!options.allow_version_mismatch).then(|| CLIENT_VERSION.to_owned());
+        let client_version = smoke_version(&origin, options.allow_version_mismatch).await?;
         let client = UsineClient::new_remote(&origin, token)
             .map_err(|err| format!("failed to build remote client: {err}"))?
             .with_client_version(client_version);
@@ -143,8 +143,7 @@ async fn run_smoke_test_async(options: LaunchOptions) -> Result<SmokeTestSummary
     let base_url = server.base_url().to_owned();
     let admin_token = server.admin_token().to_owned();
 
-    let client_version = (!options.allow_version_mismatch).then(|| CLIENT_VERSION.to_owned());
-    let probe_result = verify_live_endpoints(&base_url, &admin_token, client_version).await;
+    let probe_result = verify_live_endpoints(&base_url, &admin_token, options.allow_version_mismatch).await;
 
     // Always terminate the managed server cleanly before returning.
     let exit_status = server.stop_with_status().await;
@@ -187,11 +186,28 @@ struct VerifiedLiveState {
     sse_reset: bool,
 }
 
+async fn smoke_version(origin: &str, allow_mismatch: bool) -> Result<Option<String>, String> {
+    if allow_mismatch {
+        return Ok(None);
+    }
+    let versions = UsineClient::new_public(origin)
+        .map_err(|err| err.to_string())?
+        .versions()
+        .await
+        .map_err(|err| format!("GET /api/versions failed: {err}"))?;
+    let gate = evaluate_versions(&versions, CLIENT_VERSION, API_CONTRACT, None, None, false);
+    if let Some(message) = gate.detail_message() {
+        return Err(message);
+    }
+    Ok(Some(version_header(&versions, CLIENT_VERSION, API_CONTRACT).to_owned()))
+}
+
 async fn verify_live_endpoints(
     base_url: &str,
     admin_token: &str,
-    client_version: Option<String>,
+    allow_mismatch: bool,
 ) -> Result<VerifiedLiveState, String> {
+    let client_version = smoke_version(base_url, allow_mismatch).await?;
     let client = UsineClient::new(base_url, admin_token)
         .map_err(|err| format!("failed to build loopback client: {err}"))?
         .with_client_version(client_version);

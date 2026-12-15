@@ -3,7 +3,7 @@ import { assert, it } from "@effect/vitest";
 import { InstanceDirectory } from "@usine/core/instance";
 import { DateTime, Effect, FileSystem, Option } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
-import { packageVersion, Port, ProviderCommand, SignInCommand } from "../src/cli.ts";
+import { Port, ProviderCommand, SignInCommand } from "../src/cli.ts";
 import { ServerOrigin } from "../src/deployment.ts";
 import {
   InstanceLaunch,
@@ -15,6 +15,10 @@ import {
 import { signIn } from "../src/auth/cli.ts";
 import { providerCommand } from "../src/providers/cli.ts";
 import { localSecret } from "./auth/fixture.ts";
+
+const fingerprint = Effect.flatMap(FileSystem.FileSystem, (fs) =>
+  fs.readFileString(new URL("../../../packages/api/dist/contract.txt", import.meta.url).pathname),
+).pipe(Effect.map((value) => value.trim()));
 
 /** An instance of another release: it records each request's version header and answers 426. */
 const otherRelease = (sent: Array<string | undefined>) =>
@@ -35,25 +39,30 @@ const otherRelease = (sent: Array<string | undefined>) =>
     );
   });
 
-it.live("signs in with the release in the version header, and reports a version mismatch", () =>
-  Effect.gen(function* () {
-    const sent: Array<string | undefined> = [];
-    const release = yield* packageVersion();
-    const refused = yield* signIn(
-      InstanceDirectory.make("/nonexistent"),
-      SignInCommand.make({ action: "device", origin: ServerOrigin.make("https://usine.example") }),
-    ).pipe(Effect.provideService(HttpClient.HttpClient, otherRelease(sent)), Effect.flip);
-    assert.deepStrictEqual(sent, [release]);
-    assert.strictEqual(refused._tag, "SignInError");
-    assert.deepStrictEqual(
-      refused._tag === "SignInError" ? refused.code : Option.none(),
-      Option.some("api.version_mismatch"),
-    );
-  }).pipe(Effect.provide(NodeServices.layer)),
+it.live(
+  "signs in with the API contract in the version header, and reports a version mismatch",
+  () =>
+    Effect.gen(function* () {
+      const sent: Array<string | undefined> = [];
+      const contract = yield* fingerprint;
+      const refused = yield* signIn(
+        InstanceDirectory.make("/nonexistent"),
+        SignInCommand.make({
+          action: "device",
+          origin: ServerOrigin.make("https://usine.example"),
+        }),
+      ).pipe(Effect.provideService(HttpClient.HttpClient, otherRelease(sent)), Effect.flip);
+      assert.deepStrictEqual(sent, [contract]);
+      assert.strictEqual(refused._tag, "SignInError");
+      assert.deepStrictEqual(
+        refused._tag === "SignInError" ? refused.code : Option.none(),
+        Option.some("api.version_mismatch"),
+      );
+    }).pipe(Effect.provide(NodeServices.layer)),
 );
 
 it.live(
-  "connects a provider with the release in the version header, and reports a version mismatch",
+  "connects a provider with the API contract in the version header, and reports a version mismatch",
   () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -79,7 +88,7 @@ it.live(
         }),
       );
       const sent: Array<string | undefined> = [];
-      const release = yield* packageVersion();
+      const contract = yield* fingerprint;
       const refused = yield* providerCommand(
         directory,
         ProviderCommand.make({
@@ -89,7 +98,7 @@ it.live(
           target: Option.none(),
         }),
       ).pipe(Effect.provideService(HttpClient.HttpClient, otherRelease(sent)), Effect.flip);
-      assert.deepStrictEqual(sent, [release]);
+      assert.deepStrictEqual(sent, [contract]);
       assert.strictEqual(refused._tag, "ProviderCommandError");
       assert.include(refused.message, "(api.version_mismatch)");
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

@@ -26,7 +26,7 @@ use crate::commands::{AppCommand, EventSink};
 use crate::config::{DesktopPaths, LaunchOptions};
 use crate::keychain::{OsKeychainStore, SecretStore};
 use crate::server::terminate_pid_sync;
-use crate::version_gate::CLIENT_VERSION;
+use crate::version_gate::{API_CONTRACT, CLIENT_VERSION};
 
 pub use fetch::is_valid_github_owner;
 pub use smoke::{SmokeTestSummary, run_smoke_test};
@@ -39,6 +39,7 @@ pub(crate) struct ActorStartConfig {
     pub secret_store: Arc<dyn SecretStore>,
     pub paths_override: Option<DesktopPaths>,
     pub client_version: String,
+    pub client_contract: Option<&'static str>,
     pub supported_api_major: Option<u64>,
     pub setup_poll_interval: Duration,
     pub headless: bool,
@@ -60,6 +61,7 @@ impl ActorStartConfig {
             secret_store,
             paths_override: None,
             client_version: CLIENT_VERSION.to_owned(),
+            client_contract: API_CONTRACT,
             supported_api_major: None,
             setup_poll_interval: DEFAULT_SETUP_POLL_INTERVAL,
             headless: false,

@@ -2,19 +2,26 @@ import { Schema } from "effect";
 import { HttpApiEndpoint, HttpApiGroup, OpenApi } from "effect/http-api";
 import { StaleOn } from "./changes.ts";
 
-/**
- * The header in which a client names the version that it must match, and in which every response
- * names the server's. Before v1, both are a usine release, such as `0.14.0`. A request without it
- * is served.
- */
+/** The request and response header for the API fingerprint or an exact release. */
 export const ApiVersionHeader = "x-usine-api-version";
+
+/** The first 64 bits of the API contract's SHA-256 digest, as lowercase hex. */
+export const ApiContract = Schema.String.check(Schema.isPattern(/^[0-9a-f]{16}$/u)).pipe(
+  Schema.brand("ApiContract"),
+);
+export type ApiContract = typeof ApiContract.Type;
 
 /** The versions of a usine server, which a client reads before any other request. */
 export const ApiVersions = Schema.Struct({
   release: Schema.String.annotate({
-    description:
-      "The server's usine release, the version of `@usine/server`. Before v1, a client must have this version.",
+    description: "The server's usine release, the version of `@usine/server`.",
   }),
+  contract: Schema.optionalKey(
+    ApiContract.annotate({
+      description:
+        "The 0.x API contract fingerprint. Older servers omit it and require an exact release match.",
+    }),
+  ),
   api: Schema.String.annotate({
     description: "The version of the `@usine/api` contract that the server was built with.",
   }),
@@ -40,6 +47,6 @@ export const VersionsApi = HttpApiGroup.make("versions").add(
     .annotate(OpenApi.Summary, "Read the server's versions")
     .annotate(
       OpenApi.Description,
-      "Public. Returns the server's release and the version of its API contract. A client reads it before any other request, and stops when its own version doesn't match.",
+      "Public. Returns the server's release, API version, and contract fingerprint. A client checks compatibility before sending authenticated requests.",
     ),
 );

@@ -21,7 +21,7 @@ type HttpHandler = Effect.Effect<
 >;
 
 // Startup responses close the connection, so a client that keeps polling can't hold the server
-// open after a failed startup. Like every response, they name the server's release.
+// open after a failed startup. These responses name the server's release.
 const startupHeaders = (version: string) => ({
   connection: "close",
   [ApiVersionHeader]: version,

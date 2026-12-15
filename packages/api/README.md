@@ -14,7 +14,7 @@ The HTTP contract of a [usine](https://github.com/basaltbytes/usine) server: the
 
 The package depends only on `@usine/core` and `effect`, and imports no Node or platform module, so a browser bundle can import it. Supply the peer dependency `effect` at the pinned version.
 
-`@usine/api` has its own version number, which is the API's version, and is released apart from `@usine/server`, so that its number changes only when the contract does. Its 0.x versions carry no compatibility promise: before v1, a client must have the release of its server. A client reads `GET /api/versions` (`VersionsApi`) before any other request, and sends its release in the `X-Usine-Api-Version` header; the server names its release in the same header of every response, and answers a request whose header names another release with HTTP 426 `api.version_mismatch`.
+The public `GET /api/versions` endpoint returns the server release, API package version, and 0.x contract fingerprint. A standalone client sends its own fingerprint in `X-Usine-Api-Version` and can connect across releases with the same contract. The bundled web UI and older clients send their release and require an exact match. The server rejects incompatible requests with HTTP 426 `api.version_mismatch`.
 
 `POST /api/github/actions/rerun` accepts a `WorkflowRerun` with `repository`, `workflowRunId`, and `failedOnly`. The `operator.rerunWorkflow` endpoint requires project `operate` access. A `RunFailureNeed` with `incompleteWorkflowRunIds` offers a `usine.rerun_workflow` action for each ID.
 
@@ -42,19 +42,20 @@ Use `RunView.item` for the source label and optional link. Treat its key as opaq
 
 ## Published artifacts
 
-The package build writes two files next to `dist/`, and the npm tarball ships them, so that a client in any language reads the contract without running usine code:
+The npm tarball includes three files that describe the API.
 
+- `dist/contract.txt` contains the first 16 lowercase hex digits of the SHA-256 digest of the normalized document and catalog. The build ignores the package version, documentation annotations, and object key order.
 - `openapi.json` (`@usine/api/openapi.json`): the OpenAPI 3.1 document of the whole instance API, whose `info.version` is the package's version. An instance of the same release serves the same document at `GET /api/openapi.json`.
 - `messages/en.json` (`@usine/api/messages/en.json`): the core's message catalog in English, `{ locale, messages }`, where each code has its ICU MessageFormat `message`, its `title` when a notice uses it, and `data`, the JSON Schema of its data. An instance serves the same shape, with the codes of its loaded plugins added, at `GET /api/catalog/messages`.
 
-npm keeps one immutable pair per version. A pull request that changes either file needs a changeset that bumps `@usine/api`: see [API compatibility](../../docs/releasing.md#api-compatibility).
+If you change the document or catalog, add a changeset for `@usine/api`. See [API compatibility](../../docs/releasing.md#api-compatibility).
 
 ## Subpaths
 
 | Subpath | Exports |
 | --- | --- |
 | `@usine/api` | `UsineApi`, the whole instance API, from which a client builds its client and the server its OpenAPI document; `AccountApi`, the sign-in, setup, and provider groups that the server serves apart from the operator groups; `DocumentationApi`, the group of the OpenAPI document; `VersionsApi`, the group of the versions route |
-| `@usine/api/versions` | `VersionsApi`, the public `GET /api/versions`, outside any versioned path, which answers `ApiVersions`: the server's `release`, the `api` version of `@usine/api` that it runs with, and `major`, `revision`, and `minimumClientRevision`, which are `null` before v1; `ApiVersionHeader`, the name of the `X-Usine-Api-Version` header |
+| `@usine/api/versions` | `VersionsApi`, the public `GET /api/versions`, outside any versioned path, which answers `ApiVersions`: the server's `release`, the optional `contract` fingerprint (`ApiContract`), the `api` version of `@usine/api` that it runs with, and `major`, `revision`, and `minimumClientRevision`, which are `null` before v1; `ApiVersionHeader`, the name of the `X-Usine-Api-Version` header |
 | `@usine/api/openapi` | `operatorOpenApi(version)`, the OpenAPI 3.1 document of `UsineApi` that the package ships as `openapi.json` and that an instance serves at `/api/openapi.json`, with `info.version` set to `version`; `PERMISSION_EXTENSION` (`x-usine-permission`), which names each operation's permission, and `STALE_ON_EXTENSION` (`x-usine-stale-on`), which carries each GET operation's `StaleOn`; `operationPermission(operation)`, which reads the first; `unmarkedOperations(document)`, the operations without a permission |
 | `@usine/api/permissions` | The permission that each operation needs: `OperationPermission`; one table per group (`operatorPermissions`, `conversationPermissions`, `walkthroughPermissions`, `viewsPermissions`, `operationsPermissions`, `catalogPermissions`, `authPermissions`, `setupPermissions`); `operationPermissions`, every operation's by OpenAPI operation ID, which the server's route policy checks; the public paths (`publicOperatorPaths`, `publicAuthPaths`) and `versionReadPaths`, the two routes that answer a client of any version |
 | `@usine/api/auth` | `AuthApi`, the sign-in and member group: `Member`, `GitHubUser`, `TokenName`, `OperationId`, the request bodies, `AuthenticationHttpPolicy`, the middleware that declares the shared errors, and `SqliteReaderState` of the health check |

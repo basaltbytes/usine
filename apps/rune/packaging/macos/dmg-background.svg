@@ -21,6 +21,11 @@
       stroke-linejoin="round"
     />
   </g>
+  <!-- Finder draws the filenames. Keep both black and white labels legible at the icon positions. -->
+  <g fill="#70748d">
+    <rect x="111" y="237" width="128" height="32" rx="8"/>
+    <rect x="361" y="237" width="128" height="32" rx="8"/>
+  </g>
   <text
     x="300"
     y="338"
@@ -29,6 +34,6 @@
     font-size="12"
     font-weight="400"
     letter-spacing="0.3"
-    fill="#585b70"
+    fill="#9399b2"
   >usine.dev</text>
 </svg>

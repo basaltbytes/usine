@@ -592,6 +592,7 @@ test("desktop-release.yml enforces strict build/sign/publish trust boundaries an
     const cargoStep = buildSteps.find(({ run }) => run?.includes("cargo build"));
     assert.ok(cargoStep, `${jobName} runs cargo build`);
     assert.equal(cargoStep.env.USINE_RELEASE, "${{ needs.plan.outputs.version }}");
+    assert.equal(cargoStep.env.USINE_API_CONTRACT_HASH, "${{ needs.plan.outputs.contract }}");
     assert.equal(cargoStep.env.USINE_BUILD_CHANNEL, "${{ needs.plan.outputs.build_channel }}");
     assert.equal(cargoStep.env.USINE_SIGNING_TEAM, "${{ vars.APPLE_TEAM_ID }}");
     assert.ok(

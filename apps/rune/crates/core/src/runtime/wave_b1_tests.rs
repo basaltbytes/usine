@@ -317,7 +317,7 @@ fn handle_remote_request(state: &Arc<Mutex<RemoteServerState>>, req: &RecordedRe
                     426,
                     json!({
                         "code": "api.version_mismatch",
-                        "data": { "server": "0.99.0", "client": "0.14.0" },
+                        "data": { "server": "0.99.0", "client": req.headers.get("x-usine-api-version") },
                         "message": "Server upgraded mid-session"
                     }),
                 );
@@ -680,9 +680,10 @@ async fn keychain_persistence_reconnects_after_restart_and_unavailable_falls_bac
 #[tokio::test]
 async fn remote_browser_signin_handles_pkce_guards_loopback_noweb_sse_signout_and_401() {
     let token = "usine_tok_pkce_42";
-    let state = default_remote_state("0.14.0", token);
+    let state = default_remote_state("0.14.1", token);
     {
         let mut st = state.lock().expect("lock");
+        st.versions["contract"] = json!("0123456789abcdef");
         // Simulate `--no-web` personal-identity server (`github: false, uiUrl: null`) + SSE change.
         st.auth_info = json!({ "github": false, "uiUrl": null });
         st.sse_frames = concat!(
@@ -709,6 +710,7 @@ async fn remote_browser_signin_handles_pkce_guards_loopback_noweb_sse_signout_an
     );
     cfg.paths_override = Some(paths);
     cfg.client_version = "0.14.0".to_owned();
+    cfg.client_contract = Some("0123456789abcdef");
     let handle = start_runtime_with_config(cfg);
 
     // Wait for AuthInfoLoaded from `--no-web` server + remote connection ID.
@@ -856,8 +858,21 @@ async fn remote_browser_signin_handles_pkce_guards_loopback_noweb_sse_signout_an
         matches!(ev, BackendEvent::AttentionLoaded { .. }).then_some(())
     })
     .await;
+    sink.wait_for(before_cb, |ev| {
+        matches!(ev, BackendEvent::SseConnectionChanged(true)).then_some(())
+    })
+    .await;
     let keychain_key = format!("connection:{remote_id}");
     assert_eq!(store.get(&keychain_key).expect("get").as_deref(), Some(token));
+    for path in ["/api/auth/app/requests", "/api/auth/app/token", "/api/changes"] {
+        let reqs = recorded.lock().expect("lock");
+        let request = reqs.iter().find(|r| r.target == path).expect("recorded request");
+        assert_eq!(
+            request.headers.get("x-usine-api-version").map(String::as_str),
+            Some("0123456789abcdef"),
+            "{path} must use the negotiated API fingerprint"
+        );
+    }
 
     // 3. SignOut revokes remotely and deletes keychain token.
     let before_signout = sink.len();
@@ -953,8 +968,9 @@ async fn local_setup_manifest_polling_personal_cutover_and_first_member_enrolmen
             ("GET", "/api/versions") => MockReply::json(
                 200,
                 json!({
-                    "release": "0.14.0",
+                    "release": "0.14.1",
                     "api": "0.14.0",
+                    "contract": "0123456789abcdef",
                     "major": null,
                     "revision": null,
                     "minimumClientRevision": null
@@ -1069,6 +1085,7 @@ async fn local_setup_manifest_polling_personal_cutover_and_first_member_enrolmen
         );
         cfg.paths_override = Some(paths);
         cfg.client_version = "0.14.0".to_owned();
+        cfg.client_contract = Some("0123456789abcdef");
         cfg.setup_poll_interval = Duration::from_millis(50);
         cfg.preconnected_local = Some((base_url.clone(), admin_token.clone()));
         let handle = start_runtime_with_config(cfg);
@@ -1236,6 +1253,7 @@ async fn local_setup_manifest_polling_personal_cutover_and_first_member_enrolmen
         );
         cfg.paths_override = Some(paths);
         cfg.client_version = "0.14.0".to_owned();
+        cfg.client_contract = Some("0123456789abcdef");
         cfg.preconnected_local = Some((base_url, admin_token.clone()));
         let handle = start_runtime_with_config(cfg);
 
@@ -1296,6 +1314,13 @@ async fn local_setup_manifest_polling_personal_cutover_and_first_member_enrolmen
         })
         .await;
         let enrol_reqs: Vec<RecordedReq> = recorded.lock().expect("lock")[before_enrol_cb..].to_vec();
+        for request in &enrol_reqs {
+            assert_eq!(
+                request.headers.get("x-usine-api-version").map(String::as_str),
+                Some("0123456789abcdef"),
+                "{} must retain the local API fingerprint after enrolment", request.target
+            );
+        }
         assert!(
             enrol_reqs.iter().any(|r| {
                 r.target == "/api/setup"
@@ -1355,6 +1380,7 @@ async fn version_gate_blocks_incompatible_before_any_followup_and_allows_compati
         );
         cfg.paths_override = Some(paths);
         cfg.client_version = client_version.to_owned();
+        cfg.client_contract = Some("0123456789abcdef");
         cfg.supported_api_major = supported_api_major;
         let handle = start_runtime_with_config(cfg);
 
@@ -1395,6 +1421,48 @@ async fn version_gate_blocks_incompatible_before_any_followup_and_allows_compati
         (sink.snapshot(), reqs)
     }
 
+    // Independent next releases with the same contract can authenticate and read the instance.
+    let (events, reqs) = run_case(
+        json!({
+            "release": "0.10.1-next.901.gcfdb0ee.1.1",
+            "api": "0.14.0-next.901.gcfdb0ee.1.1",
+            "contract": "0123456789abcdef",
+            "major": null
+        }),
+        "0.10.1-next.903.g7376d45.1.1",
+        None,
+    )
+    .await;
+    assert!(events.iter().any(|ev| matches!(
+        ev,
+        BackendEvent::ServerStatusChanged(snap) if snap.phase == ServerPhase::Ready
+    )));
+    assert!(reqs.iter().any(|r| r.target == "/api/auth/session"));
+    for request in reqs.iter().filter(|r| r.target != "/api/versions") {
+        assert_eq!(
+            request.headers.get("x-usine-api-version").map(String::as_str),
+            Some("0123456789abcdef"),
+            "{} must use the negotiated API fingerprint", request.target
+        );
+    }
+
+    // A new wire schema can precede a release bump.
+    let (events, reqs) = run_case(
+        json!({
+            "release": "0.14.0", "api": "0.14.0", "major": null,
+            "contract": "fedcba9876543210"
+        }),
+        "0.14.0",
+        None,
+    )
+    .await;
+    assert!(events.iter().any(|ev| matches!(
+        ev,
+        BackendEvent::VersionGateChanged(VersionGateState::Mismatched { .. })
+    )));
+    assert_eq!(reqs.len(), 1);
+    assert_eq!(reqs[0].target, "/api/versions");
+
     // 1. Pre-v1 mismatched release -> blocks immediately after GET /api/versions with ZERO follow-up!
     let (events, reqs) = run_case(
         json!({ "release": "0.15.0", "api": "0.15.0", "major": null }),
@@ -1433,7 +1501,8 @@ async fn version_gate_blocks_incompatible_before_any_followup_and_allows_compati
         ev,
         BackendEvent::ServerStatusChanged(snap) if snap.phase == ServerPhase::Ready
     )));
-    assert!(reqs.iter().any(|r| r.target == "/api/auth/session"));
+    let session = reqs.iter().find(|r| r.target == "/api/auth/session").expect("session");
+    assert_eq!(session.headers.get("x-usine-api-version").map(String::as_str), Some("0.14.0"));
 
     // 3. Post-v1 server one major behind -> emits OneMajorBehind and connects!
     let (events, _reqs) = run_case(
@@ -1481,7 +1550,8 @@ async fn version_gate_blocks_incompatible_before_any_followup_and_allows_compati
 
     // 5. Mid-session HTTP 426 api.version_mismatch stops SSE, clears client, emits Mismatched!
     let token = "tok_mid_426";
-    let state = default_remote_state("0.14.0", token);
+    let state = default_remote_state("0.14.1", token);
+    state.lock().expect("lock").versions["contract"] = json!("0123456789abcdef");
     let state_clone = Arc::clone(&state);
     let (origin, _reqs) =
         spawn_mock_server(move |req| handle_remote_request(&state_clone, req)).await;
@@ -1500,6 +1570,7 @@ async fn version_gate_blocks_incompatible_before_any_followup_and_allows_compati
     );
     cfg.paths_override = Some(temp_paths(&tmp));
     cfg.client_version = "0.14.0".to_owned();
+    cfg.client_contract = Some("0123456789abcdef");
     let handle = start_runtime_with_config(cfg);
 
     sink.wait_for(0, |ev| {
