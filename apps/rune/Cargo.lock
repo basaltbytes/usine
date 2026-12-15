@@ -4974,6 +4974,7 @@ dependencies = [
  "keyring",
  "reqwest",
  "ring",
+ "semver",
  "serde",
  "serde_json",
  "tempfile",

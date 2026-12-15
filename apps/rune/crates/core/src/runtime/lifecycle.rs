@@ -102,7 +102,7 @@ impl RuntimeActor {
         self.had_sse_disconnect = false;
         self.bootstrap_member_absent = false;
         self.provider_login_polling = false;
-        self.version_gate = None;
+        self.verified_version = None;
 
         self.snapshot = ServerSnapshot {
             phase: ServerPhase::Bootstrapping,
@@ -304,7 +304,7 @@ impl RuntimeActor {
         self.had_sse_disconnect = false;
         self.bootstrap_member_absent = true;
         self.provider_login_polling = false;
-        self.version_gate = None;
+        self.verified_version = None;
 
         let host_label = display_origin_host(&origin);
         self.snapshot = ServerSnapshot {
@@ -612,13 +612,9 @@ impl RuntimeActor {
         self.stop_sse_nowait();
         let (tx, rx) = watch::channel(false);
         let internal_tx = self.internal_tx.clone();
-        let config = SseConfig {
-            client_version: self.effective_client_version(),
-        };
-
         let task = tokio::spawn(run_change_stream_with_events(
             client,
-            config,
+            SseConfig::default(),
             rx,
             move |event| {
                 let mapped = match event {

@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use tracing::{debug, info, warn};
 
 use crate::api::client::{ApiError, UsineClient, validate_remote_base_url};
-use crate::api::types::InstanceTokenView;
+use crate::api::types::{ApiVersions, InstanceTokenView};
 use crate::commands::{BackendEvent, BrowserAuthState, ServerPhase, ServerSnapshot};
 use crate::config::{
     DesktopPaths, LaunchOptions, PersistedConfig, SavedConnection, normalize_origin,
@@ -14,7 +14,7 @@ use crate::config::{
 use crate::keychain::SecretStoreError;
 use crate::runtime::actor::{BootOutcome, RuntimeActor};
 use crate::runtime::fetch::ActiveView;
-use crate::version_gate::VersionGateState;
+use crate::version_gate::{VersionGateState, version_header};
 
 /// Active local or remote connection target currently driven by [`RuntimeActor`].
 #[derive(Clone, PartialEq, Eq)]
@@ -229,13 +229,37 @@ pub(super) fn match_current_device_token(
     }
 }
 
+/// The request header negotiated with one instance, including while it waits for sign-in.
+pub(super) struct VerifiedVersion {
+    origin: String,
+    header: String,
+}
+
 impl RuntimeActor {
-    pub(super) fn effective_client_version(&self) -> Option<String> {
-        (!self.options.allow_version_mismatch).then(|| self.client_version.clone())
+    pub(super) fn remember_version(&mut self, origin: &str, versions: &ApiVersions) {
+        let header = version_header(versions, &self.client_version, self.client_contract);
+        self.verified_version = Some(VerifiedVersion {
+            origin: normalize_origin(origin),
+            header: header.to_owned(),
+        });
+    }
+
+    pub(super) fn verified_version_for(&self, origin: &str) -> Option<&str> {
+        let verified = self.verified_version.as_ref()?;
+        (verified.origin == normalize_origin(origin)).then_some(&verified.header)
+    }
+
+    pub(super) fn effective_client_version(&self, origin: &str) -> Option<String> {
+        (!self.options.allow_version_mismatch).then(|| {
+            self.verified_version_for(origin)
+                .unwrap_or(&self.client_version)
+                .to_owned()
+        })
     }
 
     pub(super) fn build_public_client(&self, origin: &str) -> Result<UsineClient, ApiError> {
-        Ok(UsineClient::new_public(origin)?.with_client_version(self.effective_client_version()))
+        Ok(UsineClient::new_public(origin)?
+            .with_client_version(self.effective_client_version(origin)))
     }
 
     pub(super) fn build_remote_client(
@@ -244,7 +268,7 @@ impl RuntimeActor {
         token: String,
     ) -> Result<UsineClient, ApiError> {
         Ok(UsineClient::new_remote(origin, token)?
-            .with_client_version(self.effective_client_version()))
+            .with_client_version(self.effective_client_version(origin)))
     }
 
     pub(super) fn build_local_client(
@@ -253,7 +277,7 @@ impl RuntimeActor {
         admin_token: &str,
     ) -> Result<UsineClient, ApiError> {
         Ok(UsineClient::new(base_url, admin_token)?
-            .with_client_version(self.effective_client_version()))
+            .with_client_version(self.effective_client_version(base_url)))
     }
 
     pub(super) fn emit_connections_updated(&self) {
@@ -344,7 +368,7 @@ impl RuntimeActor {
         self.deferred_commands.clear();
         self.options.origin = None;
         self.options.token_file = None;
-        self.version_gate = None;
+        self.verified_version = None;
         self.setup_needs_installation = false;
         self.last_setup_tag = None;
         self.provider_login_polling = false;
@@ -598,13 +622,11 @@ impl RuntimeActor {
         self.stop_sse_nowait();
         self.client = None;
         self.cancel_pending_browser_auth_silent();
-        let gate = VersionGateState::Mismatched { server, client };
-        self.version_gate = Some(gate.clone());
         self.snapshot.phase = ServerPhase::Idle;
         self.snapshot.error = None;
         self.emit_snapshot();
         self.sink.emit(BackendEvent::SseConnectionChanged(false));
-        self.sink.emit(BackendEvent::VersionGateChanged(gate));
+        self.set_version_gate(VersionGateState::Mismatched { server, client });
     }
 
     /// Fetches `GET /api/tokens` for an active remote session and emits

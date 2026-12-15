@@ -43,11 +43,10 @@ pub fn device_token_metadata_row(tok: &TokenView, state: &AppState, theme: &Usin
 
 /// Full-screen blocking view shown whenever [`VersionGateState::blocks_connection`] is true.
 ///
-/// Desktop builds intentionally provide no Reload button here (`#1634` Step 6): users either
-/// install the matching release / upgrade the instance, or switch to another connection.
+/// Users can update an older app or switch to another connection.
 pub fn version_gate_view(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El>) -> El {
     let headline = state.version_gate.headline().unwrap_or("Version mismatch");
-    let summary = version_gate_summary(&state.version_gate);
+    let summary = state.version_gate.summary();
     let (client_ver, server_ver) = version_gate_values(&state.version_gate);
 
     let is_remote = is_remote_connection(state);
@@ -55,10 +54,7 @@ pub fn version_gate_view(state: &AppState, theme: &UsineTheme, overlays: &mut Ve
     let channel_hint = state
         .version_gate
         .channel_mismatch_hint(state.updater.active_channel);
-    let can_check_updates = matches!(
-        state.version_gate,
-        VersionGateState::Mismatched { .. } | VersionGateState::ClientTooOld { .. }
-    );
+    let can_check_updates = !state.version_gate.requires_instance_upgrade();
 
     let header = row()
         .w_full()
@@ -745,17 +741,6 @@ fn active_target_label(state: &AppState) -> String {
         .map_or_else(|| state.server.instance_dir.display().to_string(), |d| d.display().to_string())
 }
 
-fn version_gate_summary(gate: &VersionGateState) -> &'static str {
-    match gate {
-        VersionGateState::Mismatched { .. } => {
-            "This app and instance must run the same version."
-        }
-        VersionGateState::ClientTooOld { .. } => "Update this app to connect to this instance.",
-        VersionGateState::ServerTooOld { .. } => "Upgrade this instance to connect from this app.",
-        _ => "This app cannot connect to this instance.",
-    }
-}
-
 fn version_gate_values(gate: &VersionGateState) -> (String, String) {
     let tag = |v: &str| {
         let t = v.trim();
@@ -881,6 +866,8 @@ mod tests {
         assert!(rt.find("version-gate-switch-connection").is_some());
         let texts = collect_text(&rt);
         assert!(texts.iter().any(|t| t == "Version mismatch"));
+        assert!(texts.iter().any(|t| t.contains("Update this app")));
+        assert!(rt.find("version-gate-check-updates-btn").is_some());
         assert!(texts.iter().any(|t| t == "v0.14.0"));
         assert!(texts.iter().any(|t| t == "v0.15.0"));
         assert!(
@@ -892,11 +879,14 @@ mod tests {
         // Long prerelease strings must never overflow the version-gate card container.
         rt.state.version_gate = VersionGateState::Mismatched {
             server: "0.10.1-next.901.gcfdb0ee.1.1".to_owned(),
-            client: "0.10.1-next.898.g36a60bf.1.1".to_owned(),
+            client: "0.10.1-next.903.g7376d45.1.1".to_owned(),
         };
         rt.invalidate();
         rt.settle_all();
         rt.frame(1.0 / 60.0);
+        assert!(collect_text(&rt).iter().any(|t| t.contains("Upgrade this instance")));
+        assert!(rt.find("version-gate-check-updates-btn").is_none());
+        assert!(rt.find("version-gate-switch-channel-btn").is_none());
         let card_rect = rt.presented("version-gate-screen").expect("card rect").0;
         let card_right = card_rect[0] + card_rect[2];
         for key in ["version-gate-client-pill", "version-gate-server-pill", "version-gate-target-row"] {

@@ -342,6 +342,7 @@ fn contract_backend_events_update_versions_plugins_operations_and_reset_clears_t
         BackendEvent::VersionsLoaded(ApiVersions {
             release: "0.10.0".to_owned(),
             api: "2".to_owned(),
+            contract: None,
             major: Some(2),
             revision: Some(5),
             minimum_client_revision: Some(4),

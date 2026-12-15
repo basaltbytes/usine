@@ -32,6 +32,8 @@ The Cargo workspace contains two crates with `#![forbid(unsafe_code)]`:
 
 2. Ensure Rust (`cargo` / `rustc`) is installed.
 
+The server build generates `packages/api/dist/contract.txt`. Cargo embeds the fingerprint so that one app can connect to different 0.x releases that share the same API. For remote instances, `pnpm exec turbo run build --filter=@usine/api` also generates this file. Without a fingerprint, the app requires an exact release match.
+
 ## Run
 
 Launch against a specific instance directory (such as `../usine-sandbox`):

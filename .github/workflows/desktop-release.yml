@@ -66,6 +66,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
+      contract: ${{ steps.contract.outputs.fingerprint }}
       version: ${{ steps.plan.outputs.version }}
       channel: ${{ steps.plan.outputs.channel }}
       build_channel: ${{ steps.plan.outputs.build_channel }}
@@ -78,10 +79,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.commit_sha || github.sha }}
-          sparse-checkout: |
-            .github/release
-            apps/server/package.json
-          sparse-checkout-cone-mode: false
           persist-credentials: false
       - name: Validate desktop release plan
         id: plan
@@ -103,6 +100,20 @@ jobs:
           else
             echo "build_channel=next" >> "$GITHUB_OUTPUT"
           fi
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Build the API contract for both desktop binaries
+        id: contract
+        run: |
+          set -euo pipefail
+          pnpm install --frozen-lockfile
+          pnpm exec turbo run build --filter=@usine/api
+          fingerprint=$(cat packages/api/dist/contract.txt)
+          [[ "$fingerprint" =~ ^[0-9a-f]{16}$ ]]
+          echo "fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
 
   build-macos-arm64:
     name: Build macOS (arm64)
@@ -128,6 +139,7 @@ jobs:
           CARGO_INCREMENTAL: "0"
           CARGO_TERM_COLOR: always
           USINE_RELEASE: ${{ needs.plan.outputs.version }}
+          USINE_API_CONTRACT_HASH: ${{ needs.plan.outputs.contract }}
           USINE_BUILD_CHANNEL: ${{ needs.plan.outputs.build_channel }}
           USINE_SIGNING_TEAM: ${{ vars.APPLE_TEAM_ID }}
         run: cargo build --manifest-path apps/rune/Cargo.toml --release --locked
@@ -196,6 +208,7 @@ jobs:
           CARGO_INCREMENTAL: "0"
           CARGO_TERM_COLOR: always
           USINE_RELEASE: ${{ needs.plan.outputs.version }}
+          USINE_API_CONTRACT_HASH: ${{ needs.plan.outputs.contract }}
           USINE_BUILD_CHANNEL: ${{ needs.plan.outputs.build_channel }}
           USINE_SIGNING_TEAM: ${{ vars.APPLE_TEAM_ID }}
         run: cargo build --manifest-path apps/rune/Cargo.toml --release --locked

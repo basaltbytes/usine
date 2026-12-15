@@ -635,6 +635,8 @@ pub struct ApiVersions {
     pub release: String,
     pub api: String,
     #[serde(default)]
+    pub contract: Option<String>,
+    #[serde(default)]
     pub major: Option<u64>,
     #[serde(default)]
     pub revision: Option<u64>,

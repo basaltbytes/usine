@@ -21,7 +21,7 @@ use crate::runtime::actor::RuntimeActor;
 use crate::runtime::connections::ActiveTarget;
 use crate::runtime::fetch::InternalEvent;
 use crate::runtime::refresh::{RefreshSlot, SlotOptions};
-use crate::version_gate::{VersionGateState, evaluate_versions};
+use crate::version_gate::{VersionGateState, evaluate_versions, version_header};
 
 /// Secret bearer token wrapper whose `Debug` implementation never prints secret bytes.
 pub(crate) struct RedactedToken(Zeroizing<String>);
@@ -156,7 +156,7 @@ impl RuntimeActor {
             return;
         };
 
-        let public_client = match self.build_public_client(&origin) {
+        let mut public_client = match self.build_public_client(&origin) {
             Ok(client) => client,
             Err(err) => {
                 self.sink
@@ -172,12 +172,10 @@ impl RuntimeActor {
         let seq = self.browser_auth_seq;
         let my_gen = self.current_gen();
         let already_verified = self.active_target.origin() == Some(origin.as_str())
-            && self
-                .version_gate
-                .as_ref()
-                .is_some_and(VersionGateState::is_compatible);
+            && self.verified_version_for(&origin).is_some();
         let url_scheme_registered = self.url_scheme_registered;
         let client_version = self.client_version.clone();
+        let client_contract = self.client_contract;
         let supported_api_major = self.supported_api_major;
         let allow_mismatch = self.options.allow_version_mismatch;
         let internal_tx = self.internal_tx.clone();
@@ -202,10 +200,14 @@ impl RuntimeActor {
                         let gate = evaluate_versions(
                             &versions,
                             &client_version,
+                            client_contract,
                             supported_api_major,
                             None,
                             allow_mismatch,
                         );
+                        let header = (!allow_mismatch).then(|| {
+                            version_header(&versions, &client_version, client_contract).to_owned()
+                        });
                         preflight_versions = Some(versions);
                         preflight_gate = Some(gate.clone());
                         if gate.blocks_connection() {
@@ -225,6 +227,7 @@ impl RuntimeActor {
                             );
                             return;
                         }
+                        public_client = public_client.with_client_version(header);
                         if let Ok(info) = public_client.auth_info().await {
                             preflight_auth_info = Some(info);
                         }
@@ -350,6 +353,7 @@ impl RuntimeActor {
             return;
         }
         if let Some(versions) = prepared.preflight_versions {
+            self.remember_version(&prepared.origin, &versions);
             self.sink.emit(BackendEvent::VersionsLoaded(versions));
         }
         if let Some(gate) = prepared.preflight_gate {
@@ -366,9 +370,6 @@ impl RuntimeActor {
                     .emit(BackendEvent::BrowserAuthStateChanged(BrowserAuthState::Idle));
             }
             BrowserAuthPreparedOutcome::Failed(message) => {
-                if matches!(self.version_gate, Some(VersionGateState::Checking)) {
-                    self.version_gate = None;
-                }
                 self.sink
                     .emit(BackendEvent::BrowserAuthStateChanged(BrowserAuthState::Failed {
                         connection_id: prepared.connection_id,

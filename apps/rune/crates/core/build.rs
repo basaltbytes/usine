@@ -1,12 +1,12 @@
-//! Resolves compile-time build metadata (`USINE_CLIENT_VERSION`, `USINE_BUILD_CHANNEL`, and
-//! optional platform signing identifiers) for `usine-rune-core`.
+//! Resolves the release, API fingerprint, channel, and signing identifiers for `usine-rune-core`.
 
 use std::env;
 use std::fs;
 use std::path::PathBuf;
 
-fn main() {
+fn main() -> Result<(), String> {
     println!("cargo:rerun-if-env-changed=USINE_RELEASE");
+    println!("cargo:rerun-if-env-changed=USINE_API_CONTRACT_HASH");
     println!("cargo:rerun-if-env-changed=USINE_BUILD_CHANNEL");
     println!("cargo:rerun-if-env-changed=USINE_SIGNING_TEAM");
     println!("cargo:rerun-if-env-changed=USINE_LINUX_SIGNING_KEY");
@@ -14,6 +14,10 @@ fn main() {
 
     let client_version = resolve_client_version();
     println!("cargo:rustc-env=USINE_CLIENT_VERSION={client_version}");
+
+    if let Some(contract) = resolve_contract()? {
+        println!("cargo:rustc-env=USINE_API_CONTRACT_HASH={contract}");
+    }
 
     let build_channel = resolve_build_channel();
     println!("cargo:rustc-env=USINE_BUILD_CHANNEL={build_channel}");
@@ -26,6 +30,30 @@ fn main() {
 
     let windows_publisher = trimmed_env("USINE_WINDOWS_PUBLISHER");
     println!("cargo:rustc-env=USINE_WINDOWS_PUBLISHER={windows_publisher}");
+    Ok(())
+}
+
+fn resolve_contract() -> Result<Option<String>, String> {
+    let raw = match env::var("USINE_API_CONTRACT_HASH") {
+        Ok(value) => value,
+        Err(env::VarError::NotPresent) => {
+            let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("../../../../packages/api/dist/contract.txt");
+            println!("cargo:rerun-if-changed={}", path.display());
+            match fs::read_to_string(&path) {
+                Ok(value) => value,
+                // Cargo-only checkouts have no generated API artifacts.
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+                Err(err) => return Err(format!("Could not read {}: {err}", path.display())),
+            }
+        }
+        Err(err) => return Err(format!("Could not read USINE_API_CONTRACT_HASH: {err}")),
+    };
+    let contract = raw.trim();
+    if contract.len() != 16 || !contract.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+        return Err("The API fingerprint must contain 16 lowercase hex digits.".to_owned());
+    }
+    Ok(Some(contract.to_owned()))
 }
 
 fn resolve_client_version() -> String {

@@ -17,6 +17,7 @@ Desktop releases are paired 1:1 with `@usine/server` npm releases from `.github/
 Compile-time build metadata is stamped by `apps/rune/crates/core/build.rs`:
 
 - `USINE_RELEASE` sets `USINE_CLIENT_VERSION` (defaults to `apps/server/package.json`).
+- `USINE_API_CONTRACT_HASH` sets the 0.x API fingerprint. The plan job builds `@usine/api` at `commit_sha` and sends the value from `packages/api/dist/contract.txt` to both Mac builds. Changing the release suffix leaves this fingerprint intact.
 - `USINE_BUILD_CHANNEL` sets `USINE_BUILD_CHANNEL` (`stable` on `stable`; `next` on `next` and `check`; `dev` locally).
 - `USINE_SIGNING_TEAM` embeds `APPLE_TEAM_ID` so the desktop updater verifies macOS update bundles against the expected Apple Team ID.
 

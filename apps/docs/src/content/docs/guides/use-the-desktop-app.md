@@ -25,7 +25,7 @@ Install the signed and notarized app with either a disk image or Homebrew:
   brew install --cask basaltbytes/tap/usine
   ```
 
-Connecting to a remote usine instance requires no local Node.js or CLI installation. To open a local instance folder, install Node.js 22.22 or later and the matching `@usine/server` release on your login shell `PATH` (or pass `--server-entry <path>`):
+Connecting to a remote usine instance requires no local Node.js or CLI installation. To open a local instance folder, install Node.js 22.22 or later and a [compatible](#version-compatibility) `@usine/server` release on your login shell `PATH` (or pass `--server-entry <path>`):
 
 ```sh
 npm install -g @usine/server@<version>
@@ -43,6 +43,8 @@ Build and [run the desktop app from source](#run-from-source) with Cargo. Native
    pnpm install
    pnpm exec turbo run build --filter=@usine/server
    ```
+
+   For remote connections only, you can build just the API with `pnpm install` and `pnpm exec turbo run build --filter=@usine/api`. This generates the fingerprint that Cargo embeds in the app. A Cargo build without the fingerprint requires an exact release match.
 
 2. Build and launch the desktop app:
 
@@ -162,9 +164,12 @@ Disable update checks with an environment variable or a macOS preference:
 
 ## Version compatibility
 
-Before sending authenticated requests, the desktop app reads `GET /api/versions` from the instance and sends `X-Usine-Api-Version` on every HTTP and SSE request (see [Paths and versions](/reference/operator-api/#paths-and-versions)):
+One app can connect to local and remote instances on different releases, including different **Next** builds. Before sending authenticated requests, the app checks each instance’s [API versions](/reference/operator-api/#paths-and-versions).
 
-- **Before v1**: The app and instance must run the same release version. If they differ, the app displays a **Version mismatch** screen naming both versions, with **Switch connection…** and **Updates…** buttons so you can install the matching app release or switch connections. When a `stable` desktop app connects to a `-next.` server (or a `next` app connects to a `stable` server), the screen also displays a channel mismatch hint recommending the matching [update channel](#updates-and-release-channels).
-- **From v1 onward**: A matching API major version connects normally unless the instance requires a newer minimum client revision. An instance one API major version behind connects with a compatibility warning banner at the top of the workspace. A wider version gap blocks the connection with **App update required** (with an **Updates…** button) or **Instance upgrade required**.
+For API 0.x, the app and instance compare fingerprints of the API and message catalog. An older instance without a fingerprint requires the exact same release of the app. Update both the app and the instance to use fingerprint matching.
+
+If you see **Version mismatch**, compare the two releases on the screen. If the app is older, select **Check for updates…**. If the instance is older, [upgrade the instance](/guides/upgrade-an-instance/). For example, on an instance that tracks **Next**, run `usine upgrade --channel next` in the instance folder. You can also select **Switch connection…** to use another instance.
+
+From API v1 onward, a matching API major version connects normally unless the instance requires a newer minimum client revision. An instance one API major version behind connects with a compatibility warning banner at the top of the workspace. A wider version gap blocks the connection with **App update required** (with an **Updates…** button) or **Instance upgrade required**.
 
 To connect to a server on a different version during local development, launch with `--allow-version-mismatch`.

@@ -65,7 +65,7 @@ impl RuntimeActor {
             }
         };
 
-        let versions = match self.apply_versions_result(versions_res) {
+        let versions = match self.apply_versions_result(origin, versions_res) {
             VersionEvalOutcome::Passed { versions } => versions,
             VersionEvalOutcome::Blocked { versions } => {
                 return PreflightOutcome::Blocked { versions };
@@ -73,6 +73,7 @@ impl RuntimeActor {
             VersionEvalOutcome::Error(msg) => return PreflightOutcome::Error(msg),
         };
 
+        let public_client = public_client.with_client_version(self.effective_client_version(origin));
         let auth_info_res = {
             let mut fut = std::pin::pin!(public_client.auth_info());
             loop {
@@ -107,7 +108,7 @@ impl RuntimeActor {
 
         self.set_version_gate(VersionGateState::Checking);
         let versions_res = public_client.versions().await;
-        let versions = match self.apply_versions_result(versions_res) {
+        let versions = match self.apply_versions_result(base_url, versions_res) {
             VersionEvalOutcome::Passed { versions } => versions,
             VersionEvalOutcome::Blocked { versions } => {
                 return PreflightOutcome::Blocked { versions };
@@ -115,6 +116,7 @@ impl RuntimeActor {
             VersionEvalOutcome::Error(msg) => return PreflightOutcome::Error(msg),
         };
 
+        let public_client = public_client.with_client_version(self.effective_client_version(base_url));
         match public_client.auth_info().await {
             Ok(info) => self.sink.emit(BackendEvent::AuthInfoLoaded(info)),
             Err(err) => debug!(base_url = %base_url, error = %err, "Failed to fetch local /api/auth/info"),
@@ -123,17 +125,28 @@ impl RuntimeActor {
         PreflightOutcome::Passed { versions }
     }
 
-    pub(super) fn set_version_gate(&mut self, gate: VersionGateState) {
-        self.version_gate = Some(gate.clone());
+    pub(super) fn set_version_gate(&mut self, mut gate: VersionGateState) {
+        if !gate.is_compatible() {
+            self.verified_version = None;
+        }
+        // HTTP 426 echoes the request header, which may be a fingerprint.
+        if let VersionGateState::Mismatched { client, .. } = &mut gate {
+            client.clone_from(&self.client_version);
+        }
         self.sink.emit(BackendEvent::VersionGateChanged(gate));
     }
 
-    fn apply_versions_result(&mut self, res: Result<ApiVersions, ApiError>) -> VersionEvalOutcome {
+    fn apply_versions_result(
+        &mut self,
+        origin: &str,
+        res: Result<ApiVersions, ApiError>,
+    ) -> VersionEvalOutcome {
         match res {
             Ok(versions) => {
                 let gate = evaluate_versions(
                     &versions,
                     &self.client_version,
+                    self.client_contract,
                     self.supported_api_major,
                     None,
                     self.options.allow_version_mismatch,
@@ -141,6 +154,8 @@ impl RuntimeActor {
                 info!(
                     server_release = %versions.release,
                     api = %versions.api,
+                    server_contract = ?versions.contract,
+                    client_contract = ?self.client_contract,
                     client = %self.client_version,
                     gate = ?gate,
                     "Evaluated server /api/versions pre-flight gate"
@@ -152,6 +167,7 @@ impl RuntimeActor {
                         versions: Some(versions),
                     }
                 } else {
+                    self.remember_version(origin, &versions);
                     VersionEvalOutcome::Passed {
                         versions: Some(versions),
                     }

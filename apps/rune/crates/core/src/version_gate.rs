@@ -1,13 +1,18 @@
 //! Pre-flight API version handshake evaluation and release channel metadata (#1633 / #1634 / #1712).
 
+use std::cmp::Ordering;
 use std::fmt;
 
+use semver::Version;
 use serde::{Deserialize, Serialize};
 
 use crate::api::types::ApiVersions;
 
 /// Compile-time usine release version resolved by `build.rs`.
 pub const CLIENT_VERSION: &str = env!("USINE_CLIENT_VERSION");
+
+/// Cargo-only development builds can run before the API artifacts are generated.
+pub const API_CONTRACT: Option<&str> = option_env!("USINE_API_CONTRACT_HASH");
 
 /// Compile-time desktop build channel resolved by `build.rs` (`"stable"`, `"next"`, or `"dev"`).
 pub const BUILD_CHANNEL: &str = env!("USINE_BUILD_CHANNEL");
@@ -114,7 +119,7 @@ impl ChannelMismatchHint {
     pub fn message(&self) -> String {
         format!(
             "This instance runs a {} build while this app is on {}. \
-             Switch to the {} update channel to install the matching desktop release.",
+             Switch to the {} update channel to check for a compatible app.",
             self.suggested_channel.label(),
             self.current_channel.label(),
             self.suggested_channel.label(),
@@ -191,13 +196,36 @@ impl VersionGateState {
         }
     }
 
-    /// Returns the blocking screen explanation matching `@usine/web`'s desktop copy.
+    fn upgrade_direction(&self) -> Option<Ordering> {
+        match self {
+            Self::Mismatched { server, client } => {
+                let parse = |v: &str| Version::parse(v.trim_start_matches(['v', 'V'])).ok();
+                Some(parse(client)?.cmp_precedence(&parse(server)?))
+            }
+            Self::ClientTooOld { .. } => Some(Ordering::Less),
+            Self::ServerTooOld { .. } => Some(Ordering::Greater),
+            _ => None,
+        }
+    }
+
+    pub fn requires_instance_upgrade(&self) -> bool {
+        self.upgrade_direction() == Some(Ordering::Greater)
+    }
+
+    pub fn summary(&self) -> &'static str {
+        match self.upgrade_direction() {
+            Some(Ordering::Greater) => "Upgrade this instance to connect from this app.",
+            Some(Ordering::Less) => "Update this app to connect to this instance.",
+            _ => "This app and instance use incompatible APIs. Install compatible builds.",
+        }
+    }
+
+    /// Returns the blocking explanation with the app and instance releases.
     pub fn detail_message(&self) -> Option<String> {
         match self {
             Self::Mismatched { server, client } => Some(format!(
-                "This app is usine {client}, and this instance runs usine {server}. \
-                 They must have the same version. \
-                 Install the usine app {server} to connect to this instance."
+                "This app is usine {client}, and this instance runs usine {server}. {}",
+                self.summary()
             )),
             Self::ClientTooOld {
                 server,
@@ -231,6 +259,9 @@ impl VersionGateState {
         let Self::Mismatched { server, .. } = self else {
             return None;
         };
+        if self.requires_instance_upgrade() {
+            return None;
+        }
         let server_is_next = is_next_version(server);
         match (server_is_next, active_channel) {
             (true, UpdateChannel::Stable) => Some(ChannelMismatchHint {
@@ -246,14 +277,28 @@ impl VersionGateState {
     }
 }
 
+/// The request header after checking this specific instance. Older instances and Cargo-only
+/// development builds without a fingerprint use exact release matching.
+pub(crate) fn version_header<'a>(
+    versions: &ApiVersions,
+    client_version: &'a str,
+    client_contract: Option<&'a str>,
+) -> &'a str {
+    if versions.major.is_none() && versions.contract.is_some() {
+        client_contract.unwrap_or(client_version)
+    } else {
+        client_version
+    }
+}
+
 /// Evaluates a server's `GET /api/versions` payload against the client's release and API contract.
 ///
-/// Before v1 (`versions.major == None`), the server release must match `client_version` unless
-/// `allow_mismatch` is set. From v1 onward (`versions.major == Some(_)`), the client supports
+/// Before v1, compare fingerprints when both builds provide one. From v1, the client supports
 /// `supported_major` (respecting `minimum_client_revision`) and warns on `supported_major - 1`.
 pub fn evaluate_versions(
     versions: &ApiVersions,
     client_version: &str,
+    client_contract: Option<&str>,
     supported_major: Option<u64>,
     client_revision: Option<u64>,
     allow_mismatch: bool,
@@ -264,7 +309,11 @@ pub fn evaluate_versions(
 
     match versions.major {
         None => {
-            if versions.release == client_version {
+            let matches = match (versions.contract.as_deref(), client_contract) {
+                (Some(server), Some(client)) => server == client,
+                _ => versions.release == client_version,
+            };
+            if matches {
                 VersionGateState::Compatible
             } else {
                 VersionGateState::Mismatched {
@@ -322,6 +371,7 @@ mod tests {
         ApiVersions {
             release: release.to_owned(),
             api: release.to_owned(),
+            contract: None,
             major: None,
             revision: None,
             minimum_client_revision: None,
@@ -332,6 +382,7 @@ mod tests {
         ApiVersions {
             release: release.to_owned(),
             api: format!("{major}.{revision}"),
+            contract: None,
             major: Some(major),
             revision: Some(revision),
             minimum_client_revision: min_client,
@@ -340,7 +391,7 @@ mod tests {
 
     #[test]
     fn evaluates_pre_v1_match_mismatch_and_override() {
-        let matching = evaluate_versions(&pre_v1("0.14.0"), "0.14.0", None, None, false);
+        let matching = evaluate_versions(&pre_v1("0.14.0"), "0.14.0", None, None, None, false);
         assert_eq!(matching, VersionGateState::Compatible);
         assert!(matching.is_compatible());
         assert!(!matching.blocks_connection());
@@ -348,7 +399,7 @@ mod tests {
         assert_eq!(matching.headline(), None);
         assert_eq!(matching.detail_message(), None);
 
-        let mismatched = evaluate_versions(&pre_v1("0.15.0"), "0.14.0", None, None, false);
+        let mismatched = evaluate_versions(&pre_v1("0.15.0"), "0.14.0", None, None, None, false);
         assert_eq!(
             mismatched,
             VersionGateState::Mismatched {
@@ -363,20 +414,37 @@ mod tests {
             mismatched.detail_message().as_deref(),
             Some(
                 "This app is usine 0.14.0, and this instance runs usine 0.15.0. \
-                 They must have the same version. \
-                 Install the usine app 0.15.0 to connect to this instance."
+                 Update this app to connect to this instance."
             )
         );
 
-        let overridden = evaluate_versions(&pre_v1("0.15.0"), "0.14.0", None, None, true);
+        let overridden = evaluate_versions(&pre_v1("0.15.0"), "0.14.0", None, None, None, true);
         assert_eq!(overridden, VersionGateState::Compatible);
         assert!(overridden.is_compatible());
     }
 
     #[test]
+    fn cargo_only_builds_require_an_exact_release_when_the_server_has_a_fingerprint() {
+        let server = ApiVersions {
+            contract: Some("0123456789abcdef".to_owned()),
+            ..pre_v1("0.14.0")
+        };
+        assert!(evaluate_versions(&server, "0.14.0", None, None, None, false).is_compatible());
+        assert!(evaluate_versions(&server, "0.14.1", None, None, None, false).blocks_connection());
+    }
+
+    #[test]
+    fn upgrade_guidance_orders_next_build_numbers_numerically() {
+        let older = "0.10.1-next.999.g1234567.1.1";
+        let newer = "0.10.1-next.1000.g9876543.1.1";
+        let gate = evaluate_versions(&pre_v1(older), newer, None, None, None, false);
+        assert!(gate.detail_message().is_some_and(|m| m.contains("Upgrade this instance")));
+    }
+
+    #[test]
     fn evaluates_post_v1_major_and_minimum_revision_rules() {
         // 1. Matching major and sufficient client revision -> Compatible.
-        let ok = evaluate_versions(&post_v1("1.4.0", 1, 4, Some(2)), "1.3.0", Some(1), Some(3), false);
+        let ok = evaluate_versions(&post_v1("1.4.0", 1, 4, Some(2)), "1.3.0", None, Some(1), Some(3), false);
         assert_eq!(ok, VersionGateState::Compatible);
         assert!(ok.is_compatible());
         assert!(!ok.blocks_connection());
@@ -385,6 +453,7 @@ mod tests {
         let rev_old = evaluate_versions(
             &post_v1("1.5.0", 1, 5, Some(4)),
             "1.2.0",
+            None,
             Some(1),
             Some(2),
             false,
@@ -411,6 +480,7 @@ mod tests {
         let behind = evaluate_versions(
             &post_v1("1.9.0", 1, 9, Some(0)),
             "2.0.0",
+            None,
             Some(2),
             Some(0),
             false,
@@ -437,6 +507,7 @@ mod tests {
         let server_newer = evaluate_versions(
             &post_v1("2.0.0", 2, 0, Some(0)),
             "1.4.0",
+            None,
             Some(1),
             Some(4),
             false,
@@ -456,6 +527,7 @@ mod tests {
         let server_old = evaluate_versions(
             &post_v1("1.0.0", 1, 0, Some(0)),
             "3.0.0",
+            None,
             Some(3),
             Some(0),
             false,
@@ -559,6 +631,7 @@ mod tests {
             "0.14.0",
             None,
             None,
+            None,
             false,
         );
         let hint = stable_client_next_server.channel_mismatch_hint(UpdateChannel::Stable);
@@ -573,7 +646,7 @@ mod tests {
             hint.map(|h| h.message()).as_deref(),
             Some(
                 "This instance runs a Next build while this app is on Stable. \
-                 Switch to the Next update channel to install the matching desktop release."
+                 Switch to the Next update channel to check for a compatible app."
             )
         );
         assert_eq!(
@@ -586,30 +659,18 @@ mod tests {
             "0.15.0-next.2",
             None,
             None,
+            None,
             false,
         );
-        let hint = next_client_stable_server.channel_mismatch_hint(UpdateChannel::Next);
-        assert_eq!(
-            hint,
-            Some(ChannelMismatchHint {
-                current_channel: UpdateChannel::Next,
-                suggested_channel: UpdateChannel::Stable,
-            })
-        );
-        assert_eq!(
-            hint.map(|h| h.message()).as_deref(),
-            Some(
-                "This instance runs a Stable build while this app is on Next. \
-                 Switch to the Stable update channel to install the matching desktop release."
-            )
-        );
+        assert!(next_client_stable_server.requires_instance_upgrade());
+        assert_eq!(next_client_stable_server.channel_mismatch_hint(UpdateChannel::Next), None);
         assert_eq!(
             next_client_stable_server.channel_mismatch_hint(UpdateChannel::Stable),
             None
         );
 
         // Same-channel mismatches and non-Mismatched states produce no channel-switch hint.
-        let same_channel = evaluate_versions(&pre_v1("0.15.0"), "0.14.0", None, None, false);
+        let same_channel = evaluate_versions(&pre_v1("0.15.0"), "0.14.0", None, None, None, false);
         assert_eq!(
             same_channel.channel_mismatch_hint(UpdateChannel::Stable),
             None
@@ -625,6 +686,7 @@ mod tests {
         let post_v1_old = evaluate_versions(
             &post_v1("2.0.0-next.1", 2, 0, None),
             "1.0.0",
+            None,
             Some(1),
             Some(0),
             false,
