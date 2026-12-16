@@ -423,18 +423,18 @@ fn nothing_running_copy(workers: &[WorkerDeskView]) -> String {
     }
 }
 
-const RUNNING_COL_LOOP: f32 = 148.0;
-const RUNNING_COL_ELAPSED: f32 = 76.0;
-const RUNNING_COL_ACTIVITY: f32 = 96.0;
+const RUNNING_COL_LOOP: f32 = 136.0;
+const RUNNING_COL_ELAPSED: f32 = 72.0;
+const RUNNING_COL_ACTIVITY: f32 = 92.0;
 
-const STALLED_COL_ITEM: f32 = 280.0;
-const STALLED_COL_LOOP: f32 = 136.0;
-const STALLED_COL_ACTION: f32 = 176.0;
+const STALLED_COL_ITEM: f32 = 232.0;
+const STALLED_COL_LOOP: f32 = 124.0;
+const STALLED_COL_ACTION: f32 = 156.0;
 
-const RECENT_COL_LOOP: f32 = 136.0;
-const RECENT_COL_OUTCOME: f32 = 136.0;
-const RECENT_COL_DURATION: f32 = 76.0;
-const RECENT_COL_CLOSED: f32 = 88.0;
+const RECENT_COL_LOOP: f32 = 124.0;
+const RECENT_COL_OUTCOME: f32 = 128.0;
+const RECENT_COL_DURATION: f32 = 72.0;
+const RECENT_COL_CLOSED: f32 = 84.0;
 
 fn overview_table_header(key: &str, theme: &UsineTheme) -> El {
     row()
@@ -513,10 +513,15 @@ fn running_section(
                 .child(text("Last activity").font(head_style).color(muted)),
         );
 
-    let mut table = panel_card(theme).padding(0.0).gap(0.0).child(table_head);
+    let mut table_inner = col().w_full().min_w(600.0).child(table_head);
     for (idx, entry) in running.iter().enumerate() {
-        table = table.child(render_running_row(idx, entry, state, lookup, now, theme));
+        table_inner = table_inner.child(render_running_row(idx, entry, state, lookup, now, theme));
     }
+    let table = panel_card(theme)
+        .padding(0.0)
+        .gap(0.0)
+        .clip_soft(0.0)
+        .child(col().w_full().scroll_x().child(table_inner));
 
     section.child(table)
 }
@@ -781,7 +786,7 @@ fn stalled_section(
             text("Reason")
                 .grow(1.0)
                 .shrink()
-                .min_w(0.0)
+                .min_w(160.0)
                 .font(head_style)
                 .color(muted),
         )
@@ -796,7 +801,7 @@ fn stalled_section(
     let reason_style = TextStyle::new(12.0, 400.0).lh(20.0);
     let loop_style = TextStyle::new(12.0, 500.0).lh(20.0);
 
-    let mut table = panel_card(theme).padding(0.0).gap(0.0).child(table_head);
+    let mut table_inner = col().w_full().min_w(740.0).child(table_head);
     for (idx, item) in stalled.iter().enumerate() {
         let harness = item
             .stall_run()
@@ -871,7 +876,7 @@ fn stalled_section(
                     .wrap()
                     .grow(1.0)
                     .shrink()
-                    .min_w(0.0),
+                    .min_w(160.0),
             )
             .child(
                 row()
@@ -884,8 +889,14 @@ fn stalled_section(
         if idx > 0 {
             r = r.border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle);
         }
-        table = table.child(r);
+        table_inner = table_inner.child(r);
     }
+
+    let table = panel_card(theme)
+        .padding(0.0)
+        .gap(0.0)
+        .clip_soft(0.0)
+        .child(col().w_full().scroll_x().child(table_inner));
 
     section.child(table)
 }
@@ -946,7 +957,7 @@ fn recent_runs_section(
             text("Item")
                 .grow(1.0)
                 .shrink()
-                .min_w(0.0)
+                .min_w(200.0)
                 .font(head_style)
                 .color(muted),
         )
@@ -982,7 +993,7 @@ fn recent_runs_section(
     let loop_style = TextStyle::new(12.0, 500.0).lh(20.0);
     let closed_style = TextStyle::new(12.0, 400.0).lh(20.0).features("'tnum' 1");
 
-    let mut table = panel_card(theme).padding(0.0).gap(0.0).child(table_head);
+    let mut table_inner = col().w_full().min_w(680.0).child(table_head);
     for (idx, entry) in outcomes.iter().enumerate() {
         let run = &entry.run;
         let rid = run.id.clone();
@@ -1029,7 +1040,7 @@ fn recent_runs_section(
                 row()
                     .grow(1.0)
                     .shrink()
-                    .min_w(0.0)
+                    .min_w(200.0)
                     .pr(12.0)
                     .gap(8.0)
                     .center_y()
@@ -1093,8 +1104,14 @@ fn recent_runs_section(
         if idx > 0 {
             r = r.border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle);
         }
-        table = table.child(r);
+        table_inner = table_inner.child(r);
     }
+
+    let table = panel_card(theme)
+        .padding(0.0)
+        .gap(0.0)
+        .clip_soft(0.0)
+        .child(col().w_full().scroll_x().child(table_inner));
 
     section.child(table)
 }

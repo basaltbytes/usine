@@ -213,57 +213,62 @@ pub(super) fn worker_read_summary_card(worker: &WorkerConfigurationView, theme: 
             theme,
         ));
 
+    let mono_fact = |val: String, color: Color| {
+        let tip = val.clone();
+        text(val)
+            .font(theme.mono_sm())
+            .color(color)
+            .truncate()
+            .shrink()
+            .min_w(0.0)
+            .help(tip)
+    };
+
     if let Some(dest) = worker.destination.as_deref() {
         facts = facts.child(field_divider(theme)).child(fact_row(
             "Destination",
-            text(dest.to_owned())
-                .font(theme.mono_sm())
-                .color(theme.colors.text),
+            mono_fact(dest.to_owned(), theme.colors.text),
             theme,
         ));
     }
     if worker.kind == "ssh" && worker.provisioner.is_none() {
         facts = facts.child(field_divider(theme)).child(fact_row(
             "Port",
-            text(
+            mono_fact(
                 worker
                     .port
                     .map(|p| p.to_string())
                     .unwrap_or_else(|| "From SSH config".to_owned()),
-            )
-            .font(theme.mono_sm())
-            .color(if worker.port.is_some() {
-                theme.colors.text
-            } else {
-                theme.colors.overlay0
-            }),
+                if worker.port.is_some() {
+                    theme.colors.text
+                } else {
+                    theme.colors.overlay0
+                },
+            ),
             theme,
         ));
     }
     if let Some(root) = worker.root.as_deref() {
         facts = facts.child(field_divider(theme)).child(fact_row(
             "Root",
-            text(root.to_owned())
-                .font(theme.mono_sm())
-                .color(theme.colors.text),
+            mono_fact(root.to_owned(), theme.colors.text),
             theme,
         ));
     }
     if worker.kind == "ssh" {
         facts = facts.child(field_divider(theme)).child(fact_row(
             "Identity file",
-            text(
+            mono_fact(
                 worker
                     .identity_file
                     .clone()
                     .unwrap_or_else(|| "From SSH config".to_owned()),
-            )
-            .font(theme.mono_sm())
-            .color(if worker.identity_file.is_some() {
-                theme.colors.text
-            } else {
-                theme.colors.overlay0
-            }),
+                if worker.identity_file.is_some() {
+                    theme.colors.text
+                } else {
+                    theme.colors.overlay0
+                },
+            ),
             theme,
         ));
     }
@@ -413,18 +418,17 @@ pub(super) fn worker_read_summary_card(worker: &WorkerConfigurationView, theme: 
             format_container_limits_summary(container, worker.container_limits.as_ref());
         facts = facts.child(field_divider(theme)).child(fact_row(
             "Container image",
-            text(
+            mono_fact(
                 container
                     .image
                     .clone()
                     .unwrap_or_else(|| "Default for this release".to_owned()),
-            )
-            .font(theme.mono_sm())
-            .color(if container.image.is_some() {
-                theme.colors.text
-            } else {
-                theme.colors.overlay0
-            }),
+                if container.image.is_some() {
+                    theme.colors.text
+                } else {
+                    theme.colors.overlay0
+                },
+            ),
             theme,
         ));
         let mut limits_col = col().gap(2.0).items_end();
@@ -453,33 +457,28 @@ pub(super) fn worker_read_summary_card(worker: &WorkerConfigurationView, theme: 
             .child(field_divider(theme))
             .child(fact_row(
                 "Gateway domain",
-                text(gw.domain.clone())
-                    .font(theme.mono_sm())
-                    .color(theme.colors.text),
+                mono_fact(gw.domain.clone(), theme.colors.text),
                 theme,
             ))
             .child(field_divider(theme))
             .child(fact_row(
                 "Gateway destination",
-                text(format!("{} (admin port {})", gw.destination, gw.admin_port))
-                    .font(theme.mono_sm())
-                    .color(theme.colors.subtext1),
+                mono_fact(
+                    format!("{} (admin port {})", gw.destination, gw.admin_port),
+                    theme.colors.subtext1,
+                ),
                 theme,
             ))
             .child(field_divider(theme))
             .child(fact_row(
                 "Gateway admin token",
-                text(format!("Read from {}", gw.admin_token_env))
-                    .font(theme.mono_sm())
-                    .color(theme.colors.subtext1),
+                mono_fact(format!("Read from {}", gw.admin_token_env), theme.colors.subtext1),
                 theme,
             ));
         if !gw.llm_providers.is_empty() {
             facts = facts.child(field_divider(theme)).child(fact_row(
                 "Gateway LLM providers",
-                text(gw.llm_providers.join(", "))
-                    .font(theme.mono_sm())
-                    .color(theme.colors.subtext1),
+                mono_fact(gw.llm_providers.join(", "), theme.colors.subtext1),
                 theme,
             ));
         }

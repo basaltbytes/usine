@@ -8,7 +8,7 @@ use rune_kit::{
 };
 use usine_rune_core::commands::AppCommand;
 use usine_rune_core::updater::{InstallSource, UpdaterStatus};
-use usine_rune_core::version_gate::UpdateChannel;
+use usine_rune_core::version_gate::{ChannelMismatchHint, UpdateChannel};
 
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
@@ -26,28 +26,111 @@ pub fn open_updates_modal(state: &mut AppState) {
     state.updates_modal_open = true;
 }
 
+/// Renders the version-gate callout describing how to resolve a Stable/Next channel mismatch
+/// for the current installation source.
+pub(crate) fn version_gate_channel_callout(
+    state: &AppState,
+    hint: ChannelMismatchHint,
+    theme: &UsineTheme,
+) -> El {
+    Callout::warning()
+        .role("note")
+        .description(state.updater.channel_mismatch_description(hint))
+        .build(&theme.kit)
+        .key("version-gate-channel-hint")
+}
+
+/// Renders the primary update action for the blocking version-gate screen, if the current
+/// installation source and updater state support one.
+pub(crate) fn version_gate_update_action(
+    state: &AppState,
+    channel_hint: Option<ChannelMismatchHint>,
+    theme: &UsineTheme,
+) -> Option<El> {
+    if state.updater.has_active_update_flow() {
+        let (label, glyph) = match &state.updater.status {
+            UpdaterStatus::ReadyToRestart { .. } => ("Restart to update…", &icons::REFRESH),
+            UpdaterStatus::Error { .. } => ("Retry update…", &icons::REFRESH),
+            UpdaterStatus::Checking
+            | UpdaterStatus::Downloading { .. }
+            | UpdaterStatus::Verifying { .. }
+            | UpdaterStatus::Applying { .. } => ("View update progress…", &icons::ARROW_DOWN),
+            _ => ("Open updates…", &icons::REFRESH),
+        };
+        return Some(
+            Button::new(label)
+                .icon(glyph)
+                .variant(ButtonVariant::Contrast)
+                .control_size(ControlSize::Regular)
+                .on_press(open_updates_modal)
+                .build(&theme.kit)
+                .key("version-gate-open-updates-btn"),
+        );
+    }
+
+    if let Some(hint) = channel_hint
+        && state.updater.supports_channel_switch()
+    {
+        let target = hint.suggested_channel;
+        return Some(
+            Button::new(format!("Switch to {}…", target.label()))
+                .icon(&icons::REFRESH)
+                .variant(ButtonVariant::Contrast)
+                .control_size(ControlSize::Regular)
+                .on_press(move |s: &mut AppState| {
+                    open_updates_modal(s);
+                    s.updater.pending_channel_switch = Some(target);
+                    s.send(AppCommand::RequestUpdateChannelSwitch(target));
+                })
+                .build(&theme.kit)
+                .key("version-gate-switch-channel-btn"),
+        );
+    }
+
+    if !state.version_gate.requires_instance_upgrade()
+        && channel_hint.is_none()
+        && state.updater.supports_update_check()
+    {
+        return Some(
+            Button::new("Check for updates…")
+                .icon(&icons::ARROW_DOWN)
+                .variant(ButtonVariant::Contrast)
+                .control_size(ControlSize::Regular)
+                .on_press(|s: &mut AppState| {
+                    open_updates_modal(s);
+                    s.send(AppCommand::CheckForUpdates);
+                })
+                .build(&theme.kit)
+                .key("version-gate-check-updates-btn"),
+        );
+    }
+
+    None
+}
+
 /// Renders the sidebar footer row surfacing desktop update status and opening the Updates modal.
 pub fn sidebar_updates_row(state: &AppState, theme: &UsineTheme) -> El {
     let k = &theme.kit;
     let mut row_b = match &state.updater.status {
-        UpdaterStatus::ReadyToRestart { version, .. } => SidebarRow::new("Restart to update")
+        UpdaterStatus::ReadyToRestart { .. } => SidebarRow::new("Restart to update")
             .icon(&icons::REFRESH)
             .title_style(k.ty.ui_medium)
             .trailing(
-                Badge::new(compact_version_tag(version))
+                Badge::new("Ready")
                     .variant(BadgeVariant::Accent)
-                    .mono()
-                    .build(k),
+                    .build(k)
+                    .shrink_by(0.0),
             ),
-        UpdaterStatus::UpdateAvailable { version, .. }
-        | UpdaterStatus::DownloadRequired { version, .. } => SidebarRow::new("Update available")
-            .icon(&icons::ARROW_DOWN)
-            .trailing(
-                Badge::new(compact_version_tag(version))
-                    .variant(BadgeVariant::Accent)
-                    .mono()
-                    .build(k),
-            ),
+        UpdaterStatus::UpdateAvailable { .. } | UpdaterStatus::DownloadRequired { .. } => {
+            SidebarRow::new("Update available")
+                .icon(&icons::ARROW_DOWN)
+                .trailing(
+                    Badge::new("New")
+                        .variant(BadgeVariant::Accent)
+                        .build(k)
+                        .shrink_by(0.0),
+                )
+        }
         UpdaterStatus::Downloading { .. } => {
             SidebarRow::new("Downloading update…").icon(&icons::ARROW_DOWN)
         }
@@ -56,19 +139,28 @@ pub fn sidebar_updates_row(state: &AppState, theme: &UsineTheme) -> El {
         }
         UpdaterStatus::Applying { .. } => SidebarRow::new("Applying update…").icon(&icons::REFRESH),
         UpdaterStatus::PackageManaged {
-            available_version: Some(version),
+            available_version: Some(_),
             ..
         } => SidebarRow::new("Update available")
             .icon(&icons::ARROW_DOWN)
             .trailing(
-                Badge::new(compact_version_tag(version))
+                Badge::new("New")
                     .variant(BadgeVariant::Subtle)
-                    .mono()
-                    .build(k),
+                    .build(k)
+                    .shrink_by(0.0),
             ),
         _ => SidebarRow::new("Updates…")
             .icon(&icons::REFRESH)
-            .detail(compact_version_tag(&state.updater.current_version)),
+            .trailing(
+                text(sidebar_version_tag(&state.updater.current_version))
+                    .font(k.ty.small)
+                    .color(k.c.text_faint)
+                    .truncate()
+                    .shrink()
+                    .min_w(0.0)
+                    .max_w(72.0)
+                    .a11y_hidden(),
+            ),
     };
 
     row_b = row_b
@@ -144,6 +236,17 @@ fn version_and_source_card(state: &AppState, theme: &UsineTheme) -> El {
         )
         .child(channel_badge);
 
+    let source_label = match (&state.updater.install_source, &state.updater.status) {
+        (InstallSource::SourceCheckout, UpdaterStatus::SourceCheckout) => {
+            "Local source checkout".to_owned()
+        }
+        (
+            InstallSource::PackageManager { display_name, .. },
+            UpdaterStatus::PackageManaged { .. },
+        ) => format!("Managed by {display_name}"),
+        _ => state.updater.install_source.summary(),
+    };
+
     let mut card = col()
         .key("updates-summary-card")
         .w_full()
@@ -155,7 +258,7 @@ fn version_and_source_card(state: &AppState, theme: &UsineTheme) -> El {
         .border(1.0, theme.colors.border_subtle)
         .child(top_row)
         .child(
-            text(state.updater.install_source.summary())
+            text(source_label)
                 .key("updates-install-source")
                 .font(theme.kit.ty.small)
                 .color(theme.colors.subtext0)
@@ -257,7 +360,7 @@ fn status_section(state: &AppState, theme: &UsineTheme) -> El {
                 .then(|| (*downloaded_bytes as f32 / *total_bytes as f32).clamp(0.0, 1.0));
             let readout = format_download_progress(*downloaded_bytes, *total_bytes);
             let bar = Progress::new(fraction)
-                .label(format!("Downloading usine {version}…"))
+                .label(format!("Downloading {}…", compact_version_tag(version)))
                 .show_value()
                 .value_text(readout)
                 .build(k)
@@ -459,6 +562,7 @@ fn status_action_card(
         .control_size(ControlSize::Small)
         .on_press(|s: &mut AppState| s.send(AppCommand::CheckForUpdates))
         .build(&theme.kit)
+        .shrink_by(0.0)
         .key(button_key);
 
     row()
@@ -495,13 +599,7 @@ fn status_action_card(
 fn channel_section(state: &AppState, theme: &UsineTheme) -> El {
     let k = &theme.kit;
     let active = state.updater.active_channel;
-    let switch_disabled = matches!(
-        state.updater.install_source,
-        InstallSource::PackageManager { .. } | InstallSource::SourceCheckout
-    ) || matches!(
-        state.updater.status,
-        UpdaterStatus::Disabled { .. } | UpdaterStatus::Applying { .. }
-    );
+    let switch_disabled = !state.updater.supports_channel_switch();
 
     let stable_btn = channel_button(
         "updates-channel-stable",
@@ -639,7 +737,7 @@ fn release_notes_button(url: &str, theme: &UsineTheme) -> El {
         .key("updates-release-notes-btn")
 }
 
-/// Formats a version compactly for narrow sidebar badges (`0.10.1-next.901.gcfdb0ee.1.1` -> `v0.10.1-next.901`).
+/// Formats a version compactly for progress readouts (`0.10.1-next.901.gcfdb0ee.1.1` -> `v0.10.1-next.901`).
 fn compact_version_tag(version: &str) -> String {
     let trimmed = version.trim();
     let stripped = trimmed.strip_prefix(['v', 'V']).unwrap_or(trimmed);
@@ -650,6 +748,18 @@ fn compact_version_tag(version: &str) -> String {
         stripped.to_owned()
     };
     format!("v{compact}")
+}
+
+/// Formats an ultra-compact version label for the narrow 188px minimum sidebar footer.
+fn sidebar_version_tag(version: &str) -> String {
+    let trimmed = version.trim();
+    let stripped = trimmed.strip_prefix(['v', 'V']).unwrap_or(trimmed);
+    if let Some((_, pre)) = stripped.split_once("-next.") {
+        let build = pre.split('.').next().unwrap_or(pre);
+        format!("next.{build}")
+    } else {
+        format!("v{stripped}")
+    }
 }
 
 fn format_bytes_mb(bytes: u64) -> String {

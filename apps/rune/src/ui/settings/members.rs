@@ -167,9 +167,7 @@ fn add_member_card(state: &AppState, theme: &UsineTheme) -> El {
 
     settings_card(
         "Add member",
-        Some(
-            "Enroll a GitHub user so they can sign in and receive instance or project role bindings.",
-        ),
+        Some("Enroll a GitHub user so they can sign in."),
         None,
         form_body,
         theme,
@@ -199,12 +197,16 @@ fn binding_chip(binding: &RoleBindingView, theme: &UsineTheme) -> El {
         _ => theme.colors.subtext1,
     };
     let safe_name = sanitize_key_segment(&binding.name);
+    let label = format!("{} · {scope_text}", binding.role);
     row()
         .key(format!("member-binding-chip-{safe_name}"))
         .role("button")
         .h(24.0)
         .px(8.0)
         .gap(5.0)
+        .shrink()
+        .min_w(0.0)
+        .max_w(220.0)
         .center_y()
         .radius(999.0)
         .fill(tone.alpha(0.13))
@@ -212,12 +214,15 @@ fn binding_chip(binding: &RoleBindingView, theme: &UsineTheme) -> El {
         .hover_fill(tone.alpha(0.22))
         .cursor(Cursor::Pointer)
         .focusable(true)
+        .help(label.clone())
         .on_press(move |s: &mut AppState| s.request_navigate(target_route.clone()))
         .child(
-            text(format!("{} · {scope_text}", binding.role))
+            text(label)
                 .font(theme.kit.ty.small_medium)
                 .color(tone)
-                .single_line(),
+                .truncate()
+                .shrink()
+                .min_w(0.0),
         )
 }
 
@@ -315,13 +320,17 @@ fn member_row(
         theme,
     );
 
-    let actions_col = row()
+    let mut actions_col = row()
+        .w(248.0)
         .shrink_by(0.0)
         .gap(6.0)
         .center_y()
         .justify_end()
-        .child(add_binding_btn)
-        .child(remove_ctrl);
+        .flex_wrap();
+    if !confirming {
+        actions_col = actions_col.child(add_binding_btn);
+    }
+    actions_col = actions_col.child(remove_ctrl);
 
     let mut tr = row()
         .key(format!("member-row-{member_id}"))
@@ -412,12 +421,9 @@ fn members_table_card(state: &AppState, theme: &UsineTheme) -> El {
             .map_or(&[], |cfg| cfg.bindings.as_slice());
         let is_last_member = ui.members.len() <= 1;
 
-        let mut table = col()
-            .key("members-table")
+        let mut table_inner = col()
             .w_full()
-            .radius(theme.kit.radius.sm)
-            .border(1.0, theme.colors.border_subtle)
-            .clip_soft(0.0)
+            .min_w(640.0)
             .child(
                 row()
                     .w_full()
@@ -427,21 +433,21 @@ fn members_table_card(state: &AppState, theme: &UsineTheme) -> El {
                     .fill(theme.colors.surface0.alpha(0.32))
                     .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
                     .child(
-                        col().grow(1.7).shrink().min_w(0.0).child(
+                        col().grow(1.7).shrink().min_w(160.0).child(
                             text("Member")
                                 .font(theme.kit.ty.small_medium)
                                 .color(theme.colors.subtext0),
                         ),
                     )
                     .child(
-                        col().grow(1.5).shrink().min_w(0.0).child(
+                        col().grow(1.5).shrink().min_w(140.0).child(
                             text("Bindings")
                                 .font(theme.kit.ty.small_medium)
                                 .color(theme.colors.subtext0),
                         ),
                     )
                     .child(
-                        row().w(210.0).shrink_by(0.0).justify_end().child(
+                        row().w(248.0).shrink_by(0.0).justify_end().child(
                             text("Actions")
                                 .font(theme.kit.ty.small_medium)
                                 .color(theme.colors.subtext0),
@@ -454,7 +460,7 @@ fn members_table_card(state: &AppState, theme: &UsineTheme) -> El {
                 .iter()
                 .filter(|b| b.member == member.id)
                 .collect();
-            table = table.child(member_row(
+            table_inner = table_inner.child(member_row(
                 state,
                 member,
                 &member_bindings,
@@ -464,14 +470,20 @@ fn members_table_card(state: &AppState, theme: &UsineTheme) -> El {
             ));
         }
 
+        let table = col()
+            .key("members-table")
+            .w_full()
+            .radius(theme.kit.radius.sm)
+            .border(1.0, theme.colors.border_subtle)
+            .clip_soft(0.0)
+            .child(col().w_full().scroll_x().child(table_inner));
+
         body = body.child(table);
     }
 
     settings_card(
         "Enrolled members",
-        Some(
-            "Enrolled members can sign in with GitHub; their role bindings determine effective permissions.",
-        ),
+        None,
         Some(count_pill),
         body,
         theme,

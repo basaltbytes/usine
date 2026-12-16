@@ -72,7 +72,7 @@ fn cloudflare_llm_providers_editor(
                     .child(
                         IconButton::new(&icons::CLOSE)
                             .label(format!("Remove {prov_id}"))
-                            .variant(IconButtonVariant::Ghost)
+                            .variant(IconButtonVariant::GhostMuted)
                             .control_size(ControlSize::Small)
                             .disabled(busy)
                             .on_press(move |s: &mut AppState| {

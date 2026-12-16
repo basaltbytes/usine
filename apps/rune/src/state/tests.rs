@@ -457,6 +457,7 @@ fn desktop_auth_connection_and_setup_backend_events_update_state_and_open_urls_o
             BackendEvent::ConnectionsUpdated {
                 connections: vec![local_conn.clone()],
                 active_connection_id: Some(local_conn.id.clone()),
+                running_connection_id: Some(local_conn.id.clone()),
                 keychain_status: KeychainStatus::Available,
             },
             tx,
@@ -476,6 +477,7 @@ fn desktop_auth_connection_and_setup_backend_events_update_state_and_open_urls_o
             BackendEvent::ConnectionsUpdated {
                 connections: vec![local_conn.clone()],
                 active_connection_id: Some(local_conn.id.clone()),
+                running_connection_id: Some(local_conn.id.clone()),
                 keychain_status: KeychainStatus::Unavailable("locked".to_owned()),
             },
             tx,
@@ -496,6 +498,7 @@ fn desktop_auth_connection_and_setup_backend_events_update_state_and_open_urls_o
             BackendEvent::ConnectionsUpdated {
                 connections: vec![local_conn.clone(), remote_conn.clone()],
                 active_connection_id: Some(remote_conn.id.clone()),
+                running_connection_id: Some(remote_conn.id.clone()),
                 keychain_status: KeychainStatus::Available,
             },
             tx,
@@ -680,8 +683,9 @@ fn desktop_auth_connection_and_setup_backend_events_update_state_and_open_urls_o
     });
     assert_eq!(rt.state.setup_identity_refusal, None);
 
-    // 8. `reset_instance_state` clears transient instance fields WITHOUT wiping
-    //    connections, active_connection_id, keychain_status, or version_gate.
+    // 8. `reset_instance_state` clears transient instance fields (including any stale version
+    //    mismatch gate from the previous target) WITHOUT wiping connections, active/running IDs,
+    //    or keychain_status.
     rt.state.setup_identity_refusal = Some(refused);
     rt.state.reset_instance_state();
     assert_eq!(rt.state.auth_info, None);
@@ -694,8 +698,13 @@ fn desktop_auth_connection_and_setup_backend_events_update_state_and_open_urls_o
         rt.state.active_connection_id.as_deref(),
         Some(remote_conn.id.as_str())
     );
+    assert_eq!(
+        rt.state.running_connection_id.as_deref(),
+        Some(remote_conn.id.as_str())
+    );
     assert_eq!(rt.state.keychain_status, KeychainStatus::Available);
-    assert!(rt.state.version_gate.blocks_connection());
+    assert_eq!(rt.state.version_gate, VersionGateState::Compatible);
+    assert!(!rt.state.version_gate.blocks_connection());
 
     // 9. `handle_incoming_url` ignores blanks, buffers before `set_cmd_tx`, and dispatches once attached.
     let mut url_tx = Tx::at(2.0);

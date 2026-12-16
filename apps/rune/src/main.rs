@@ -19,7 +19,7 @@ use usine_rune_core::config::{
     DesktopPaths, LaunchOptions, PersistedConfig, display_origin_host, resolve_instance_dir,
 };
 use usine_rune_core::runtime::{RuntimeHandle, run_smoke_test, start_runtime_with_headless};
-use usine_rune_core::updater::{APPLY_UPDATE_FLAG, platform::run_apply_update_cli};
+use usine_rune_core::updater::platform::run_apply_update_cli;
 
 /// Holds the active background Tokio runtime so `App::on_quit_cleanup` (a plain `fn` pointer)
 /// and post-`run()` teardown both shut down `@usine/server` cleanly without orphaning it.
@@ -255,20 +255,19 @@ fn main() -> ExitCode {
         };
     }
 
-    // Handle detached `--apply-update` helper invocations before single-instance locking, GPU
-    // prewarm, or `LaunchOptions::parse_args`.
-    if raw_args.iter().any(|arg| arg == APPLY_UPDATE_FLAG) {
-        return match run_apply_update_cli(&raw_args) {
-            Some(Ok(())) => {
+    // Handle detached `--apply-update` / `--apply-linux-update` helper invocations before
+    // single-instance locking, GPU prewarm, or `LaunchOptions::parse_args`.
+    if let Some(result) = run_apply_update_cli(&raw_args) {
+        return match result {
+            Ok(()) => {
                 info!("Applied staged desktop update successfully");
                 ExitCode::SUCCESS
             }
-            Some(Err(err)) => {
+            Err(err) => {
                 error!(error = %err, "Failed to apply staged desktop update");
                 eprintln!("apply update failed: {err}");
                 ExitCode::FAILURE
             }
-            None => ExitCode::FAILURE,
         };
     }
 
@@ -331,8 +330,10 @@ fn main() -> ExitCode {
     let _shutdown_guard = RuntimeShutdownGuard;
 
     let initial_origin = options.origin.clone();
+    let explicit_cli_target = options.origin.is_some() || options.instance_dir.is_some();
     app.init(move || {
         let mut state = AppState::new(initial_instance, None);
+        state.explicit_cli_target = explicit_cli_target;
         if let Some(origin) = initial_origin {
             state.server.remote_origin = Some(display_origin_host(&origin));
             state.server.url = Some(origin);

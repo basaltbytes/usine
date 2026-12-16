@@ -14,7 +14,7 @@ use usine_rune_core::api::types::{
     PermissionRequestView, RepositoryLabelView, RunStatisticsView, StandingGrantView,
     StatisticsView, StatisticsWindow, UpgradeView, WorkersResponse,
 };
-use usine_rune_core::commands::ConfigurationWriteError;
+use usine_rune_core::commands::{AppCommand, ConfigurationWriteError, ServerSnapshot};
 
 use super::{AppState, Route};
 
@@ -122,11 +122,31 @@ impl StatisticsUiState {
     }
 }
 
-/// Pending navigation or instance switch deferred while `EntityEditorState` has unsaved changes.
+/// Pending connection or instance-folder switch deferred while an editor has unsaved changes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PendingConnectionSwitch {
+    SwitchInstance(PathBuf),
+    AddLocalConnection {
+        instance_dir: PathBuf,
+        name: Option<String>,
+    },
+    AddRemoteConnection {
+        origin: String,
+        name: Option<String>,
+    },
+    SelectConnection {
+        id: String,
+    },
+    RemoveConnection {
+        id: String,
+    },
+}
+
+/// Pending navigation or connection switch deferred while `EntityEditorState` has unsaved changes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PendingEditorLeave {
     Route(Route),
-    SwitchInstance(PathBuf),
+    ConnectionSwitch(PendingConnectionSwitch),
 }
 
 /// Active step in the create-entity wizard (`Name` probe -> `Form` edit).
@@ -408,5 +428,67 @@ impl AppState {
         self.statistics.cached_scatter_plot(view, fp, || {
             crate::ui::statistics::ScatterPlotData::from_statistics_with_state(view, self)
         })
+    }
+
+    /// Switches instance folder or connection, opening `LeaveGuard` when leaving `Route::Loops` or
+    /// a dirty configuration entity editor with unsaved edits.
+    pub fn request_connection_switch(&mut self, switch: PendingConnectionSwitch) {
+        if matches!(self.route, Route::Loops { .. }) && self.loops_ui.has_unsaved_changes() {
+            self.palette_open = false;
+            self.connections_modal_open = false;
+            self.add_remote_error = None;
+            self.renaming_connection_id = None;
+            self.notification_tray_open = false;
+            self.tray_confirm_cancel = None;
+            self.loops_ui.leave_guard =
+                Some(crate::ui::loops::PendingLeave::ConnectionSwitch(switch));
+            return;
+        }
+        if self.entity_editor.has_unsaved_changes() {
+            self.palette_open = false;
+            self.connections_modal_open = false;
+            self.add_remote_error = None;
+            self.renaming_connection_id = None;
+            self.notification_tray_open = false;
+            self.tray_confirm_cancel = None;
+            self.entity_editor.leave_guard = Some(PendingEditorLeave::ConnectionSwitch(switch));
+            return;
+        }
+        self.execute_connection_switch(switch);
+    }
+
+    /// Executes a deferred or unguarded connection switch immediately.
+    pub fn execute_connection_switch(&mut self, switch: PendingConnectionSwitch) {
+        match switch {
+            PendingConnectionSwitch::SwitchInstance(dir) => self.switch_instance(dir),
+            PendingConnectionSwitch::AddLocalConnection { instance_dir, name } => {
+                self.send(AppCommand::AddLocalConnection { instance_dir, name });
+            }
+            PendingConnectionSwitch::AddRemoteConnection { origin, name } => {
+                self.send(AppCommand::AddRemoteConnection { origin, name });
+            }
+            PendingConnectionSwitch::SelectConnection { id } => {
+                self.send(AppCommand::SelectConnection { id });
+            }
+            PendingConnectionSwitch::RemoveConnection { id } => {
+                if self.renaming_connection_id.as_deref() == Some(id.as_str()) {
+                    self.renaming_connection_id = None;
+                }
+                self.send(AppCommand::RemoveConnection { id });
+            }
+        }
+    }
+
+    /// Switches instance directory, opening `LeaveGuard` when leaving `Route::Loops` or a dirty
+    /// configuration entity editor with unsaved edits.
+    pub fn request_switch_instance(&mut self, dir: PathBuf) {
+        self.request_connection_switch(PendingConnectionSwitch::SwitchInstance(dir));
+    }
+
+    /// Resets instance state immediately and dispatches `AppCommand::SwitchInstance`.
+    pub fn switch_instance(&mut self, dir: PathBuf) {
+        self.reset_instance_state();
+        self.server = ServerSnapshot::idle(dir.clone());
+        self.send(AppCommand::SwitchInstance(dir));
     }
 }

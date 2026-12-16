@@ -26,6 +26,17 @@ fn main() -> Result<(), String> {
     println!("cargo:rustc-env=USINE_SIGNING_TEAM={signing_team}");
 
     let linux_signing_key = trimmed_env("USINE_LINUX_SIGNING_KEY");
+    if !linux_signing_key.is_empty()
+        && (linux_signing_key.len() != 64
+            || !linux_signing_key
+                .bytes()
+                .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
+    {
+        return Err(
+            "USINE_LINUX_SIGNING_KEY must be 64 lowercase hexadecimal digits (raw 32-byte Ed25519 public key)."
+                .to_owned(),
+        );
+    }
     println!("cargo:rustc-env=USINE_LINUX_SIGNING_KEY={linux_signing_key}");
 
     let windows_publisher = trimmed_env("USINE_WINDOWS_PUBLISHER");

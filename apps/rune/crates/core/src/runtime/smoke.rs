@@ -10,8 +10,8 @@ use crate::api::client::UsineClient;
 use crate::api::sse::wait_for_initial_change_notice;
 use crate::bootstrap::ensure_essential_instance;
 use crate::config::{
-    DesktopPaths, LaunchOptions, PersistedConfig, discover_server_entry_with_env,
-    pick_loopback_port, resolve_instance_dir,
+    DesktopPaths, LaunchOptions, PersistedConfig, ServerCompatibility,
+    discover_server_entry_for_instance, pick_loopback_port, resolve_instance_dir,
 };
 use crate::server::{ManagedServer, ServerLaunchSpec};
 use crate::shell_env::load_runtime_env;
@@ -19,12 +19,24 @@ use crate::version_gate::{API_CONTRACT, CLIENT_VERSION, evaluate_versions, versi
 
 const SSE_INITIAL_TIMEOUT: Duration = Duration::from_secs(5);
 
+/// Load outcome for one bundled or declared plugin reported by `GET /api/configuration/plugins`.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SmokePluginSummary {
+    pub name: String,
+    pub bundled: bool,
+    pub package: String,
+    pub load: String,
+    pub reason: Option<String>,
+}
+
 /// Structured JSON summary printed to stdout by [`run_smoke_test`].
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SmokeTestSummary {
     pub ok: bool,
     pub instance_dir: PathBuf,
+    pub server_entry: Option<PathBuf>,
     pub port: u16,
     pub pid: Option<u32>,
     pub version: Option<String>,
@@ -35,6 +47,7 @@ pub struct SmokeTestSummary {
     pub needs_you: usize,
     pub running_attempts: usize,
     pub workers: usize,
+    pub plugins: Vec<SmokePluginSummary>,
     pub sse_revision: u64,
     pub sse_reset: bool,
     pub server_exited: bool,
@@ -80,6 +93,7 @@ async fn run_smoke_test_async(options: LaunchOptions) -> Result<SmokeTestSummary
         return Ok(SmokeTestSummary {
             ok: true,
             instance_dir: PathBuf::from(&origin),
+            server_entry: None,
             port: 0,
             pid: None,
             version: None,
@@ -90,6 +104,7 @@ async fn run_smoke_test_async(options: LaunchOptions) -> Result<SmokeTestSummary
             needs_you: verified.needs_you,
             running_attempts: verified.running_attempts,
             workers: verified.workers,
+            plugins: verified.plugins,
             sse_revision: verified.sse_revision,
             sse_reset: verified.sse_reset,
             server_exited: true,
@@ -114,8 +129,20 @@ async fn run_smoke_test_async(options: LaunchOptions) -> Result<SmokeTestSummary
         .map_err(|err| format!("bootstrap failed: {err}"))?;
 
     let env = load_runtime_env(&paths.env_cache_file).await;
-    let server_entry = discover_server_entry_with_env(options.server_entry.as_deref(), &env)
-        .map_err(|err| format!("server discovery failed: {err}"))?;
+    let compat = ServerCompatibility {
+        client_version: CLIENT_VERSION,
+        client_contract: API_CONTRACT,
+        supported_api_major: None,
+        allow_version_mismatch: options.allow_version_mismatch,
+    };
+    let server_entry = discover_server_entry_for_instance(
+        options.server_entry.as_deref(),
+        Some(&instance_dir),
+        &env,
+        compat,
+    )
+    .map_err(|err| format!("server discovery failed: {err}"))?;
+    let server_entry_path = server_entry.path().to_path_buf();
     let port = pick_loopback_port(options.preferred_port)
         .map_err(|err| format!("port allocation failed: {err}"))?;
 
@@ -157,6 +184,7 @@ async fn run_smoke_test_async(options: LaunchOptions) -> Result<SmokeTestSummary
     Ok(SmokeTestSummary {
         ok: true,
         instance_dir,
+        server_entry: Some(server_entry_path),
         port,
         pid,
         version,
@@ -167,6 +195,7 @@ async fn run_smoke_test_async(options: LaunchOptions) -> Result<SmokeTestSummary
         needs_you: verified.needs_you,
         running_attempts: verified.running_attempts,
         workers: verified.workers,
+        plugins: verified.plugins,
         sse_revision: verified.sse_revision,
         sse_reset: verified.sse_reset,
         server_exited,
@@ -182,6 +211,7 @@ struct VerifiedLiveState {
     needs_you: usize,
     running_attempts: usize,
     workers: usize,
+    plugins: Vec<SmokePluginSummary>,
     sse_revision: u64,
     sse_reset: bool,
 }
@@ -249,6 +279,40 @@ async fn verify_live_client(
         .await
         .map_err(|err| format!("GET /api/desk failed: {err}"))?;
 
+    let plugins_view = client
+        .configuration_plugins()
+        .await
+        .map_err(|err| format!("GET /api/configuration/plugins failed: {err}"))?;
+    let plugins: Vec<SmokePluginSummary> = plugins_view
+        .plugins
+        .into_iter()
+        .map(|plugin| SmokePluginSummary {
+            name: plugin.name,
+            bundled: plugin.bundled,
+            package: plugin.package,
+            load: plugin.load,
+            reason: plugin.reason,
+        })
+        .collect();
+    if require_essential {
+        let failures: Vec<String> = plugins
+            .iter()
+            .filter(|plugin| plugin.load != "Loaded")
+            .map(|plugin| match plugin.reason.as_deref() {
+                Some(reason) => {
+                    format!("{} ({}): {} ({reason})", plugin.name, plugin.package, plugin.load)
+                }
+                None => format!("{} ({}): {}", plugin.name, plugin.package, plugin.load),
+            })
+            .collect();
+        if !failures.is_empty() {
+            return Err(format!(
+                "one or more plugins failed to load: {}",
+                failures.join("; ")
+            ));
+        }
+    }
+
     let notice = wait_for_initial_change_notice(client, SSE_INITIAL_TIMEOUT)
         .await
         .map_err(|err| format!("SSE /api/changes verification failed: {err}"))?;
@@ -261,6 +325,7 @@ async fn verify_live_client(
         needs_you: overview.needs_you().len(),
         running_attempts: desk.running.len(),
         workers: desk.workers.len(),
+        plugins,
         sse_revision: notice.revision,
         sse_reset: notice.reset,
     })

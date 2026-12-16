@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Minimal Hardened Runtime entitlements for the bundled Node.js runtime helper
+  (Contents/Resources/node/bin/node) only.
+
+  V8 JIT and WebAssembly require allow-jit and allow-unsigned-executable-memory,
+  and disable-library-validation allows instance-installed third-party usine
+  plugins that ship native addons to load under Hardened Runtime. Never add
+  com.apple.security.get-task-allow (rejected by Apple notarization) or
+  com.apple.security.app-sandbox here.
+-->
+<plist version="1.0">
+<dict>
+  <key>com.apple.security.cs.allow-jit</key>
+  <true/>
+  <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
+  <true/>
+  <key>com.apple.security.cs.disable-library-validation</key>
+  <true/>
+</dict>
+</plist>

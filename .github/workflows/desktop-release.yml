@@ -3,24 +3,22 @@ name: Desktop release
 # Builds, signs, notarizes, verifies, and publishes Usine Desktop (apps/rune)
 # with a strict build/sign/publish trust boundary:
 #
-# - Unprivileged build/verify/stage jobs (plan, build-macos, verify-macos,
-#   homebrew-stage) have no `environment`, no custom secrets, and no `id-token`.
-#   They produce artifacts alongside SHA256SUMS and emit the 64-hex SHA-256 of
-#   SHA256SUMS as a job output.
-# - Privileged jobs (sign-macos, publish, homebrew) run in `environment: release`,
-#   sparse-checkout ONLY `.github/release` at the planned commit SHA, verify
-#   every downloaded artifact against the upstream SHA256SUMS digests via
-#   `.github/release/verify-artifacts.sh`, and keep secrets scoped strictly to the
-#   single step that consumes them (never written to $GITHUB_ENV).
+# - Unprivileged build/verify/stage jobs (plan, stage-server, build-macos-*,
+#   verify-macos, build-linux-*, verify-linux, homebrew-stage) have no
+#   `environment`, no custom secrets, and no `id-token`. They produce artifacts
+#   alongside SHA256SUMS and emit the 64-hex SHA-256 of SHA256SUMS as a job
+#   output.
+# - Privileged jobs (sign-macos, sign-linux, publish-versioned, homebrew,
+#   publish-channel) run in `environment: release`, sparse-checkout ONLY
+#   `.github/release` at the planned commit SHA, verify every downloaded
+#   artifact against the upstream SHA256SUMS digests via
+#   `.github/release/verify-artifacts.sh`, and keep secrets scoped strictly to
+#   the single step that consumes them (never written to $GITHUB_ENV).
 #
 # Future platform legs slot directly into this boundary:
-# - Linux (`build-linux` in a Debian 12 container running
-#   `.github/release/check-glibc-floor.sh` + `apps/rune/scripts/package-linux.sh`,
-#   followed by privileged `sign-linux` using `.github/release/sign-linux.sh`
-#   Ed25519 signing) -> add signed Linux artifacts + digests to `publish`.
 # - Windows (`build-windows` producing zip + setup.exe, followed by privileged
 #   `sign-windows` Authenticode signing) -> add signed Windows artifacts +
-#   digests to `publish`.
+#   digests to `publish-versioned` and `publish-channel`.
 
 on:
   workflow_call:
@@ -115,9 +113,51 @@ jobs:
           [[ "$fingerprint" =~ ^[0-9a-f]{16}$ ]]
           echo "fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
 
+  stage-server:
+    name: Stage bundled @usine/server
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    outputs:
+      digest: ${{ steps.stage.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.commit_sha }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Stage self-contained @usine/server payload
+        id: stage
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          set -euo pipefail
+          pnpm install --frozen-lockfile
+          stage_dir="$RUNNER_TEMP/server-stage"
+          out_dir="$RUNNER_TEMP/staged-server"
+          rm -rf "$stage_dir" "$out_dir"
+          mkdir -p "$out_dir"
+          node apps/rune/scripts/stage-server.mjs \
+            --out-dir "$stage_dir" \
+            --version "$VERSION"
+          COPYFILE_DISABLE=1 tar -czf "$out_dir/usine-server-staged.tar.gz" -C "$stage_dir" .
+          digest=$(.github/release/write-checksums.sh "$out_dir")
+          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
+      - name: Upload staged @usine/server artifact
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: desktop-staged-server
+          path: ${{ runner.temp }}/staged-server
+          retention-days: 5
+          if-no-files-found: error
+
   build-macos-arm64:
     name: Build macOS (arm64)
-    needs: plan
+    needs: [plan, stage-server]
     runs-on: macos-15
     timeout-minutes: 45
     outputs:
@@ -127,6 +167,13 @@ jobs:
         with:
           ref: ${{ needs.plan.outputs.commit_sha }}
           persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/node-cache
+          key: desktop-node-macos-arm64-${{ hashFiles('apps/rune/packaging/node-runtime.json') }}
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: stable
@@ -134,6 +181,11 @@ jobs:
         with:
           workspaces: "apps/rune -> target"
           key: macos-arm64
+      - name: Download staged @usine/server
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: desktop-staged-server
+          path: ${{ runner.temp }}/staged-server/desktop-staged-server
       - name: Build release binary
         env:
           CARGO_INCREMENTAL: "0"
@@ -148,13 +200,24 @@ jobs:
           VERSION: ${{ needs.plan.outputs.version }}
           BUILD_CHANNEL: ${{ needs.plan.outputs.build_channel }}
           ARCH: arm64
+          USINE_DIGESTS: desktop-staged-server=${{ needs.stage-server.outputs.digest }}
         run: |
           set -euo pipefail
+          .github/release/verify-artifacts.sh "$RUNNER_TEMP/staged-server"
+          rm -rf "$RUNNER_TEMP/server" "$RUNNER_TEMP/node"
+          mkdir -p "$RUNNER_TEMP/server"
+          tar -xzf "$RUNNER_TEMP/staged-server/desktop-staged-server/usine-server-staged.tar.gz" -C "$RUNNER_TEMP/server"
+          node apps/rune/scripts/stage-node.mjs \
+            --target "macos-${ARCH}" \
+            --out-dir "$RUNNER_TEMP/node" \
+            --cache-dir "$RUNNER_TEMP/node-cache"
           apps/rune/scripts/bundle-macos.sh \
             --binary apps/rune/target/release/usine-rune \
             --version "$VERSION" \
             --channel "$BUILD_CHANNEL" \
             --arch "$ARCH" \
+            --node-dir "$RUNNER_TEMP/node" \
+            --server-dir "$RUNNER_TEMP/server" \
             --out-dir "$RUNNER_TEMP/bundle" \
             --ad-hoc
           apps/rune/scripts/validate-macos-app.sh \
@@ -162,7 +225,11 @@ jobs:
             --version "$VERSION" \
             --channel "$BUILD_CHANNEL" \
             --arch "$ARCH" \
-            --mode ad-hoc
+            --mode ad-hoc \
+            --require-bundled
+          apps/rune/scripts/smoke-packaged.sh \
+            --binary "$RUNNER_TEMP/bundle/Usine.app/Contents/MacOS/usine-rune" \
+            --bundled-server-dir "$RUNNER_TEMP/bundle/Usine.app/Contents/Resources/server"
       - name: Checksum unsigned macOS bundle archive
         id: checksums
         env:
@@ -186,7 +253,7 @@ jobs:
 
   build-macos-x64:
     name: Build macOS (x64)
-    needs: plan
+    needs: [plan, stage-server]
     runs-on: macos-15-intel
     timeout-minutes: 45
     outputs:
@@ -196,6 +263,13 @@ jobs:
         with:
           ref: ${{ needs.plan.outputs.commit_sha }}
           persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/node-cache
+          key: desktop-node-macos-x64-${{ hashFiles('apps/rune/packaging/node-runtime.json') }}
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: stable
@@ -203,6 +277,11 @@ jobs:
         with:
           workspaces: "apps/rune -> target"
           key: macos-x64
+      - name: Download staged @usine/server
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: desktop-staged-server
+          path: ${{ runner.temp }}/staged-server/desktop-staged-server
       - name: Build release binary
         env:
           CARGO_INCREMENTAL: "0"
@@ -217,13 +296,24 @@ jobs:
           VERSION: ${{ needs.plan.outputs.version }}
           BUILD_CHANNEL: ${{ needs.plan.outputs.build_channel }}
           ARCH: x64
+          USINE_DIGESTS: desktop-staged-server=${{ needs.stage-server.outputs.digest }}
         run: |
           set -euo pipefail
+          .github/release/verify-artifacts.sh "$RUNNER_TEMP/staged-server"
+          rm -rf "$RUNNER_TEMP/server" "$RUNNER_TEMP/node"
+          mkdir -p "$RUNNER_TEMP/server"
+          tar -xzf "$RUNNER_TEMP/staged-server/desktop-staged-server/usine-server-staged.tar.gz" -C "$RUNNER_TEMP/server"
+          node apps/rune/scripts/stage-node.mjs \
+            --target "macos-${ARCH}" \
+            --out-dir "$RUNNER_TEMP/node" \
+            --cache-dir "$RUNNER_TEMP/node-cache"
           apps/rune/scripts/bundle-macos.sh \
             --binary apps/rune/target/release/usine-rune \
             --version "$VERSION" \
             --channel "$BUILD_CHANNEL" \
             --arch "$ARCH" \
+            --node-dir "$RUNNER_TEMP/node" \
+            --server-dir "$RUNNER_TEMP/server" \
             --out-dir "$RUNNER_TEMP/bundle" \
             --ad-hoc
           apps/rune/scripts/validate-macos-app.sh \
@@ -231,7 +321,11 @@ jobs:
             --version "$VERSION" \
             --channel "$BUILD_CHANNEL" \
             --arch "$ARCH" \
-            --mode ad-hoc
+            --mode ad-hoc \
+            --require-bundled
+          apps/rune/scripts/smoke-packaged.sh \
+            --binary "$RUNNER_TEMP/bundle/Usine.app/Contents/MacOS/usine-rune" \
+            --bundled-server-dir "$RUNNER_TEMP/bundle/Usine.app/Contents/Resources/server"
       - name: Checksum unsigned macOS bundle archive
         id: checksums
         env:
@@ -418,15 +512,280 @@ jobs:
               --channel "$BUILD_CHANNEL" \
               --arch "$arch" \
               --mode signed \
-              --team-id "$TEAM_ID"
+              --team-id "$TEAM_ID" \
+              --require-bundled
+            if [ "$arch" = "arm64" ]; then
+              apps/rune/scripts/smoke-packaged.sh \
+                --binary "$unpack_dir/Usine.app/Contents/MacOS/usine-rune" \
+                --bundled-server-dir "$unpack_dir/Usine.app/Contents/Resources/server"
+            fi
           done
 
-  # Future legs (build-linux/sign-linux, build-windows/sign-windows) feed into
-  # `publish` alongside sign-macos/verify-macos via their SHA256SUMS digests.
-  publish:
-    name: Publish GitHub release and channel manifest
-    needs: [plan, sign-macos, verify-macos]
-    if: ${{ !cancelled() && needs.plan.outputs.channel != 'check' && needs.sign-macos.result == 'success' && (needs.verify-macos.result == 'success' || needs.verify-macos.result == 'skipped') }}
+  build-linux-x64:
+    name: Build Linux (x64)
+    needs: [plan, stage-server]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    outputs:
+      digest: ${{ steps.checksums.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.commit_sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/node-cache
+          key: desktop-node-linux-x64-${{ hashFiles('apps/rune/packaging/node-runtime.json') }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: "apps/rune -> target"
+          key: linux-x64-bookworm
+      - name: Download staged @usine/server
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: desktop-staged-server
+          path: ${{ runner.temp }}/staged-server/desktop-staged-server
+      - name: Build Debian 12 release binary and package Linux artifacts
+        env:
+          CARGO_INCREMENTAL: "0"
+          CARGO_TERM_COLOR: always
+          VERSION: ${{ needs.plan.outputs.version }}
+          USINE_RELEASE: ${{ needs.plan.outputs.version }}
+          USINE_API_CONTRACT_HASH: ${{ needs.plan.outputs.contract }}
+          USINE_BUILD_CHANNEL: ${{ needs.plan.outputs.build_channel }}
+          USINE_LINUX_SIGNING_KEY: ${{ vars.USINE_LINUX_SIGNING_KEY }}
+          USINE_DIGESTS: desktop-staged-server=${{ needs.stage-server.outputs.digest }}
+          ARCH: x64
+        run: apps/rune/scripts/build-linux-release.sh
+      - name: Checksum unsigned Linux artifacts
+        id: checksums
+        run: |
+          set -euo pipefail
+          digest=$(.github/release/write-checksums.sh "$RUNNER_TEMP/linux-out")
+          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
+      - name: Upload unsigned Linux x64 artifacts
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: desktop-unsigned-linux-x64
+          path: ${{ runner.temp }}/linux-out
+          retention-days: 5
+          if-no-files-found: error
+
+  build-linux-arm64:
+    name: Build Linux (arm64)
+    needs: [plan, stage-server]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    outputs:
+      digest: ${{ steps.checksums.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.commit_sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/node-cache
+          key: desktop-node-linux-arm64-${{ hashFiles('apps/rune/packaging/node-runtime.json') }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: "apps/rune -> target"
+          key: linux-arm64-bookworm
+      - name: Download staged @usine/server
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: desktop-staged-server
+          path: ${{ runner.temp }}/staged-server/desktop-staged-server
+      - name: Build Debian 12 release binary and package Linux artifacts
+        env:
+          CARGO_INCREMENTAL: "0"
+          CARGO_TERM_COLOR: always
+          VERSION: ${{ needs.plan.outputs.version }}
+          USINE_RELEASE: ${{ needs.plan.outputs.version }}
+          USINE_API_CONTRACT_HASH: ${{ needs.plan.outputs.contract }}
+          USINE_BUILD_CHANNEL: ${{ needs.plan.outputs.build_channel }}
+          USINE_LINUX_SIGNING_KEY: ${{ vars.USINE_LINUX_SIGNING_KEY }}
+          USINE_DIGESTS: desktop-staged-server=${{ needs.stage-server.outputs.digest }}
+          ARCH: arm64
+        run: apps/rune/scripts/build-linux-release.sh
+      - name: Checksum unsigned Linux artifacts
+        id: checksums
+        run: |
+          set -euo pipefail
+          digest=$(.github/release/write-checksums.sh "$RUNNER_TEMP/linux-out")
+          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
+      - name: Upload unsigned Linux arm64 artifacts
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: desktop-unsigned-linux-arm64
+          path: ${{ runner.temp }}/linux-out
+          retention-days: 5
+          if-no-files-found: error
+
+  sign-linux:
+    name: Sign Linux artifacts (Ed25519)
+    needs: [plan, build-linux-x64, build-linux-arm64]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: release
+    permissions:
+      contents: read
+    outputs:
+      signed: ${{ steps.sign.outputs.signed }}
+      digest_x64: ${{ steps.sign.outputs.digest_x64 }}
+      digest_arm64: ${{ steps.sign.outputs.digest_arm64 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.commit_sha }}
+          sparse-checkout: .github/release
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Download unsigned Linux x64 artifacts
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: desktop-unsigned-linux-x64
+          path: ${{ runner.temp }}/unsigned/desktop-unsigned-linux-x64
+      - name: Download unsigned Linux arm64 artifacts
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: desktop-unsigned-linux-arm64
+          path: ${{ runner.temp }}/unsigned/desktop-unsigned-linux-arm64
+      - name: Verify unsigned Linux artifacts and Ed25519 sign
+        id: sign
+        env:
+          USINE_CHANNEL: ${{ needs.plan.outputs.channel }}
+          USINE_VERSION: ${{ needs.plan.outputs.version }}
+          USINE_DIGESTS: >-
+            desktop-unsigned-linux-x64=${{ needs.build-linux-x64.outputs.digest }}
+            desktop-unsigned-linux-arm64=${{ needs.build-linux-arm64.outputs.digest }}
+          USINE_LINUX_SIGNING_KEY: ${{ vars.USINE_LINUX_SIGNING_KEY }}
+          LINUX_SIGNING_PRIVATE_KEY_PEM: ${{ secrets.LINUX_SIGNING_PRIVATE_KEY_PEM }}
+        run: |
+          set -euo pipefail
+          missing=()
+          for var in LINUX_SIGNING_PRIVATE_KEY_PEM USINE_LINUX_SIGNING_KEY; do
+            if [ -z "${!var:-}" ]; then
+              missing+=("$var")
+            fi
+          done
+
+          if [ "${#missing[@]}" -gt 0 ]; then
+            if [ "$USINE_CHANNEL" = "stable" ]; then
+              echo "::error::Missing required Linux Ed25519 signing credentials for stable release: ${missing[*]}" >&2
+              exit 1
+            fi
+            echo "::warning::Skipping Linux Ed25519 signing on channel '${USINE_CHANNEL}': missing credentials (${missing[*]})."
+            {
+              echo "### Linux signing skipped (${USINE_CHANNEL})"
+              echo ""
+              echo "The following Linux signing credentials are not configured yet:"
+              echo ""
+              for name in "${missing[@]}"; do
+                echo "- \`${name}\`"
+              done
+              echo ""
+              echo "Linux builds, glibc checks, packaging, and smoke tests succeeded; configure these credentials to publish signed Linux releases."
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          .github/release/verify-artifacts.sh "$RUNNER_TEMP/unsigned"
+
+          key_dir=$(mktemp -d "${RUNNER_TEMP:-/tmp}/usine-linux-key.XXXXXX")
+          chmod 700 "$key_dir"
+          trap 'rm -rf "$key_dir"' EXIT
+          key_file="$key_dir/signing-key.pem"
+          (
+            umask 077
+            printf '%s\n' "$LINUX_SIGNING_PRIVATE_KEY_PEM" > "$key_file"
+          )
+          chmod 600 "$key_file"
+
+          derived_pub_hex=$(openssl pkey -in "$key_file" -pubout -outform DER | tail -c 32 | od -An -tx1 | tr -d ' \n')
+          if [ "$derived_pub_hex" != "$USINE_LINUX_SIGNING_KEY" ]; then
+            echo "::error::Derived Ed25519 public key (${derived_pub_hex}) does not match USINE_LINUX_SIGNING_KEY." >&2
+            exit 1
+          fi
+
+          for arch in x64 arm64; do
+            src_dir="$RUNNER_TEMP/unsigned/desktop-unsigned-linux-${arch}"
+            out_dir="$RUNNER_TEMP/signed/desktop-signed-linux-${arch}"
+            rm -rf "$out_dir"
+            mkdir -p "$out_dir"
+            cp "$src_dir/usine-${USINE_VERSION}-linux-${arch}.tar.gz" "$out_dir/"
+            cp "$src_dir/usine-${USINE_VERSION}-linux-${arch}.deb" "$out_dir/"
+            cp "$src_dir/usine-${USINE_VERSION}-linux-${arch}.rpm" "$out_dir/"
+            .github/release/sign-linux.sh \
+              "$out_dir/usine-${USINE_VERSION}-linux-${arch}.tar.gz" \
+              "$key_file" \
+              "$out_dir/usine-${USINE_VERSION}-linux-${arch}.tar.gz.sig"
+            digest=$(.github/release/write-checksums.sh "$out_dir")
+            echo "digest_${arch}=${digest}" >> "$GITHUB_OUTPUT"
+          done
+
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+      - name: Upload signed Linux x64 artifacts
+        if: steps.sign.outputs.signed == 'true'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: desktop-signed-linux-x64
+          path: ${{ runner.temp }}/signed/desktop-signed-linux-x64
+          retention-days: 5
+          if-no-files-found: error
+      - name: Upload signed Linux arm64 artifacts
+        if: steps.sign.outputs.signed == 'true'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: desktop-signed-linux-arm64
+          path: ${{ runner.temp }}/signed/desktop-signed-linux-arm64
+          retention-days: 5
+          if-no-files-found: error
+
+  verify-linux:
+    name: Verify signed Linux artifacts
+    needs: [plan, sign-linux]
+    if: needs.sign-linux.outputs.signed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.commit_sha }}
+          persist-credentials: false
+      - name: Download signed Linux x64 artifacts
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: desktop-signed-linux-x64
+          path: ${{ runner.temp }}/signed/desktop-signed-linux-x64
+      - name: Download signed Linux arm64 artifacts
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: desktop-signed-linux-arm64
+          path: ${{ runner.temp }}/signed/desktop-signed-linux-arm64
+      - name: Verify checksums, Ed25519 signatures, and package layout
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+          USINE_LINUX_SIGNING_KEY: ${{ vars.USINE_LINUX_SIGNING_KEY }}
+          USINE_DIGESTS: >-
+            desktop-signed-linux-x64=${{ needs.sign-linux.outputs.digest_x64 }}
+            desktop-signed-linux-arm64=${{ needs.sign-linux.outputs.digest_arm64 }}
+        run: .github/release/verify-linux-artifacts.sh "$RUNNER_TEMP/signed"
+
+  # Future legs (build-windows/sign-windows) feed into `publish-versioned` and
+  # `publish-channel` alongside macOS and Linux via their SHA256SUMS digests.
+  publish-versioned:
+    name: Publish versioned GitHub release
+    needs: [plan, sign-macos, verify-macos, sign-linux, verify-linux]
+    if: ${{ !cancelled() && needs.plan.outputs.channel != 'check' && needs.sign-macos.result == 'success' && (needs.verify-macos.result == 'success' || needs.verify-macos.result == 'skipped') && needs.sign-linux.result == 'success' && (needs.verify-linux.result == 'success' || needs.verify-linux.result == 'skipped') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: release
@@ -434,6 +793,7 @@ jobs:
       contents: write
     outputs:
       published: ${{ steps.publish.outputs.published }}
+      include_linux: ${{ steps.guard.outputs.include_linux }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -450,22 +810,34 @@ jobs:
         env:
           USINE_CHANNEL: ${{ needs.plan.outputs.channel }}
           USINE_VERSION: ${{ needs.plan.outputs.version }}
-          SIGNED: ${{ needs.sign-macos.outputs.signed }}
+          SIGNED_MACOS: ${{ needs.sign-macos.outputs.signed }}
+          SIGNED_LINUX: ${{ needs.sign-linux.outputs.signed }}
         run: |
           set -euo pipefail
-          if [ "$SIGNED" != "true" ]; then
+          if [ "$SIGNED_MACOS" != "true" ]; then
             if [ "$USINE_CHANNEL" = "stable" ]; then
               echo "::error::Cannot publish stable desktop release without signed macOS artifacts." >&2
               exit 1
             fi
-            echo "::warning::Skipping GitHub desktop release publication on channel '${USINE_CHANNEL}' because signing was skipped."
+            echo "::warning::Skipping GitHub desktop release publication on channel '${USINE_CHANNEL}' because macOS signing was skipped."
             {
               echo "### Desktop release publication skipped (${USINE_CHANNEL})"
               echo ""
               echo "Signed macOS artifacts were not produced, so \`desktop-v${USINE_VERSION}\` and \`desktop-${USINE_CHANNEL}\` were not updated."
             } >> "$GITHUB_STEP_SUMMARY"
             echo "should_publish=false" >> "$GITHUB_OUTPUT"
+            echo "include_linux=false" >> "$GITHUB_OUTPUT"
             exit 0
+          fi
+          if [ "$SIGNED_LINUX" != "true" ]; then
+            if [ "$USINE_CHANNEL" = "stable" ]; then
+              echo "::error::Cannot publish stable desktop release without signed Linux artifacts." >&2
+              exit 1
+            fi
+            echo "::warning::Publishing ${USINE_CHANNEL} desktop release without Linux artifacts because Linux signing was skipped."
+            echo "include_linux=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "include_linux=true" >> "$GITHUB_OUTPUT"
           fi
           echo "should_publish=true" >> "$GITHUB_OUTPUT"
       - name: Download signed arm64 artifacts
@@ -480,7 +852,19 @@ jobs:
         with:
           name: desktop-signed-macos-x64
           path: ${{ runner.temp }}/signed/desktop-signed-macos-x64
-      - name: Verify signed artifacts, build manifest, and publish releases
+      - name: Download signed Linux x64 artifacts
+        if: steps.guard.outputs.should_publish == 'true' && steps.guard.outputs.include_linux == 'true'
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: desktop-signed-linux-x64
+          path: ${{ runner.temp }}/signed/desktop-signed-linux-x64
+      - name: Download signed Linux arm64 artifacts
+        if: steps.guard.outputs.should_publish == 'true' && steps.guard.outputs.include_linux == 'true'
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: desktop-signed-linux-arm64
+          path: ${{ runner.temp }}/signed/desktop-signed-linux-arm64
+      - name: Verify signed artifacts and publish versioned release
         id: publish
         if: steps.guard.outputs.should_publish == 'true'
         env:
@@ -489,39 +873,29 @@ jobs:
           USINE_CHANNEL: ${{ needs.plan.outputs.channel }}
           USINE_VERSION: ${{ needs.plan.outputs.version }}
           USINE_COMMIT_SHA: ${{ needs.plan.outputs.commit_sha }}
-          USINE_API_CONTRACT: ${{ needs.plan.outputs.contract }}
           USINE_RELEASE_TAG: ${{ needs.plan.outputs.release_tag }}
           USINE_CHANNEL_TAG: ${{ needs.plan.outputs.channel_tag }}
-          HOMEBREW_CASK_ENABLED: ${{ vars.HOMEBREW_CASK_ENABLED }}
-          USINE_DIGESTS: >-
-            desktop-signed-macos-arm64=${{ needs.sign-macos.outputs.digest_arm64 }}
-            desktop-signed-macos-x64=${{ needs.sign-macos.outputs.digest_x64 }}
+          USINE_INCLUDE_LINUX: ${{ steps.guard.outputs.include_linux }}
+          USINE_LINUX_SIGNING_KEY: ${{ vars.USINE_LINUX_SIGNING_KEY }}
+          DIGEST_MACOS_ARM64: ${{ needs.sign-macos.outputs.digest_arm64 }}
+          DIGEST_MACOS_X64: ${{ needs.sign-macos.outputs.digest_x64 }}
+          DIGEST_LINUX_X64: ${{ needs.sign-linux.outputs.digest_x64 }}
+          DIGEST_LINUX_ARM64: ${{ needs.sign-linux.outputs.digest_arm64 }}
         run: |
           set -euo pipefail
+          USINE_DIGESTS="desktop-signed-macos-arm64=${DIGEST_MACOS_ARM64} desktop-signed-macos-x64=${DIGEST_MACOS_X64}"
+          if [ "$USINE_INCLUDE_LINUX" = "true" ]; then
+            USINE_DIGESTS="${USINE_DIGESTS} desktop-signed-linux-x64=${DIGEST_LINUX_X64} desktop-signed-linux-arm64=${DIGEST_LINUX_ARM64}"
+          fi
+          export USINE_DIGESTS
           .github/release/verify-artifacts.sh "$RUNNER_TEMP/signed"
 
           if [ "$USINE_CHANNEL" = "next" ]; then
             node .github/release/next-channel.mjs "$USINE_VERSION"
           fi
 
-          manifest_file="$RUNNER_TEMP/${USINE_CHANNEL}.json"
-          manifest_args=(
-            --channel "$USINE_CHANNEL"
-            --api-contract "$USINE_API_CONTRACT"
-            --version "$USINE_VERSION"
-            --repo "$GITHUB_REPOSITORY"
-            --tag "$USINE_RELEASE_TAG"
-            --artifacts-dir "$RUNNER_TEMP/signed"
-            --out "$manifest_file"
-          )
-          if [ "$USINE_CHANNEL" = "stable" ] && [ "$HOMEBREW_CASK_ENABLED" = "true" ]; then
-            manifest_args+=(--brew-published)
-          fi
-          node .github/release/generate-manifest.mjs "${manifest_args[@]}"
-
           USINE_ARTIFACTS_DIR="$RUNNER_TEMP/signed" \
-          USINE_MANIFEST_FILE="$manifest_file" \
-            .github/release/publish-github-release.sh
+            .github/release/publish-github-release.sh --phase versioned
 
           echo "published=true" >> "$GITHUB_OUTPUT"
 
@@ -568,18 +942,21 @@ jobs:
           x64_sha=$(sha256 "$x64_dmg")
 
           out_dir="$RUNNER_TEMP/homebrew"
-          rm -rf "$out_dir"
-          mkdir -p "$out_dir"
+          lint_dir="$RUNNER_TEMP/homebrew-lint/Casks"
+          rm -rf "$out_dir" "$RUNNER_TEMP/homebrew-lint"
+          mkdir -p "$out_dir" "$lint_dir"
           apps/rune/scripts/render-homebrew-cask.sh \
             --version "$VERSION" \
+            --repo "$GITHUB_REPOSITORY" \
             --arm64-url "https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/usine-${VERSION}-macos-arm64.dmg" \
             --arm64-sha256 "$arm64_sha" \
             --x64-url "https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/usine-${VERSION}-macos-x64.dmg" \
             --x64-sha256 "$x64_sha" \
             --out "$out_dir/usine.rb"
 
-          ruby -c "$out_dir/usine.rb"
-          brew style --cask "$out_dir/usine.rb"
+          cp "$out_dir/usine.rb" "$lint_dir/usine.rb"
+          ruby -c "$lint_dir/usine.rb"
+          brew style "$lint_dir/usine.rb"
 
           digest=$(.github/release/write-checksums.sh "$out_dir")
           echo "digest=${digest}" >> "$GITHUB_OUTPUT"
@@ -593,13 +970,15 @@ jobs:
 
   homebrew:
     name: Push Homebrew cask to tap
-    needs: [plan, publish, homebrew-stage]
-    if: needs.plan.outputs.channel == 'stable' && needs.publish.outputs.published == 'true' && needs.homebrew-stage.result == 'success'
+    needs: [plan, publish-versioned, homebrew-stage]
+    if: needs.plan.outputs.channel == 'stable' && needs.publish-versioned.outputs.published == 'true' && needs.homebrew-stage.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: release
     permissions:
       contents: read
+    outputs:
+      pushed: ${{ steps.push.outputs.pushed }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -613,24 +992,123 @@ jobs:
           name: desktop-homebrew-cask
           path: ${{ runner.temp }}/homebrew/desktop-homebrew-cask
       - name: Verify staged cask and push to tap
+        id: push
         env:
           USINE_VERSION: ${{ needs.plan.outputs.version }}
           USINE_DIGESTS: desktop-homebrew-cask=${{ needs.homebrew-stage.outputs.digest }}
+          HOMEBREW_CASK_ENABLED: ${{ vars.HOMEBREW_CASK_ENABLED }}
           HOMEBREW_TAP_DEPLOY_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
         run: |
           set -euo pipefail
           .github/release/verify-artifacts.sh "$RUNNER_TEMP/homebrew"
 
           if [ -z "${HOMEBREW_TAP_DEPLOY_KEY:-}" ]; then
+            if [ "${HOMEBREW_CASK_ENABLED:-}" = "true" ]; then
+              echo "::error::HOMEBREW_CASK_ENABLED is true, but HOMEBREW_TAP_DEPLOY_KEY is missing in the 'release' environment. Refusing to publish stable.json without updating the tap." >&2
+              exit 1
+            fi
             echo "::notice::Skipping Homebrew tap push because HOMEBREW_TAP_DEPLOY_KEY is not configured in the 'release' environment."
             {
               echo "### Homebrew tap push skipped"
               echo ""
               echo "Configure \`HOMEBREW_TAP_DEPLOY_KEY\` in the \`release\` environment to publish \`Casks/usine.rb\` to \`basaltbytes/homebrew-tap\`."
             } >> "$GITHUB_STEP_SUMMARY"
+            echo "pushed=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
           .github/release/push-homebrew.sh \
             "$RUNNER_TEMP/homebrew/desktop-homebrew-cask/usine.rb" \
             "$USINE_VERSION"
+          echo "pushed=true" >> "$GITHUB_OUTPUT"
+
+  publish-channel:
+    name: Publish channel manifest
+    needs: [plan, sign-macos, sign-linux, publish-versioned, homebrew]
+    if: ${{ !cancelled() && needs.publish-versioned.outputs.published == 'true' && (needs.plan.outputs.channel != 'stable' || needs.homebrew.result == 'success') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.commit_sha }}
+          sparse-checkout: .github/release
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          check-latest: true
+      - name: Download signed arm64 artifacts
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: desktop-signed-macos-arm64
+          path: ${{ runner.temp }}/signed/desktop-signed-macos-arm64
+      - name: Download signed x64 artifacts
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: desktop-signed-macos-x64
+          path: ${{ runner.temp }}/signed/desktop-signed-macos-x64
+      - name: Download signed Linux x64 artifacts
+        if: needs.publish-versioned.outputs.include_linux == 'true'
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: desktop-signed-linux-x64
+          path: ${{ runner.temp }}/signed/desktop-signed-linux-x64
+      - name: Download signed Linux arm64 artifacts
+        if: needs.publish-versioned.outputs.include_linux == 'true'
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: desktop-signed-linux-arm64
+          path: ${{ runner.temp }}/signed/desktop-signed-linux-arm64
+      - name: Verify signed artifacts, build manifest, and update channel release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          USINE_CHANNEL: ${{ needs.plan.outputs.channel }}
+          USINE_VERSION: ${{ needs.plan.outputs.version }}
+          USINE_COMMIT_SHA: ${{ needs.plan.outputs.commit_sha }}
+          USINE_API_CONTRACT: ${{ needs.plan.outputs.contract }}
+          USINE_RELEASE_TAG: ${{ needs.plan.outputs.release_tag }}
+          USINE_CHANNEL_TAG: ${{ needs.plan.outputs.channel_tag }}
+          USINE_INCLUDE_LINUX: ${{ needs.publish-versioned.outputs.include_linux }}
+          USINE_LINUX_SIGNING_KEY: ${{ vars.USINE_LINUX_SIGNING_KEY }}
+          HOMEBREW_CASK_ENABLED: ${{ vars.HOMEBREW_CASK_ENABLED }}
+          HOMEBREW_PUSHED: ${{ needs.homebrew.outputs.pushed }}
+          DIGEST_MACOS_ARM64: ${{ needs.sign-macos.outputs.digest_arm64 }}
+          DIGEST_MACOS_X64: ${{ needs.sign-macos.outputs.digest_x64 }}
+          DIGEST_LINUX_X64: ${{ needs.sign-linux.outputs.digest_x64 }}
+          DIGEST_LINUX_ARM64: ${{ needs.sign-linux.outputs.digest_arm64 }}
+        run: |
+          set -euo pipefail
+          USINE_DIGESTS="desktop-signed-macos-arm64=${DIGEST_MACOS_ARM64} desktop-signed-macos-x64=${DIGEST_MACOS_X64}"
+          if [ "$USINE_INCLUDE_LINUX" = "true" ]; then
+            USINE_DIGESTS="${USINE_DIGESTS} desktop-signed-linux-x64=${DIGEST_LINUX_X64} desktop-signed-linux-arm64=${DIGEST_LINUX_ARM64}"
+          fi
+          export USINE_DIGESTS
+          .github/release/verify-artifacts.sh "$RUNNER_TEMP/signed"
+
+          if [ "$USINE_CHANNEL" = "next" ]; then
+            node .github/release/next-channel.mjs "$USINE_VERSION"
+          fi
+
+          manifest_file="$RUNNER_TEMP/${USINE_CHANNEL}.json"
+          manifest_args=(
+            --channel "$USINE_CHANNEL"
+            --api-contract "$USINE_API_CONTRACT"
+            --version "$USINE_VERSION"
+            --repo "$GITHUB_REPOSITORY"
+            --tag "$USINE_RELEASE_TAG"
+            --artifacts-dir "$RUNNER_TEMP/signed"
+            --out "$manifest_file"
+          )
+          if [ "$USINE_CHANNEL" = "stable" ] && [ "${HOMEBREW_CASK_ENABLED:-}" = "true" ] && [ "${HOMEBREW_PUSHED:-}" = "true" ]; then
+            manifest_args+=(--brew-published)
+          fi
+          node .github/release/generate-manifest.mjs "${manifest_args[@]}"
+
+          USINE_MANIFEST_FILE="$manifest_file" \
+            .github/release/publish-github-release.sh --phase channel

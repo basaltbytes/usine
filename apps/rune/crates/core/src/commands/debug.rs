@@ -1,0 +1,535 @@
+//! Secret-redacting `Debug` implementation for [`AppCommand`].
+
+use super::AppCommand;
+
+impl std::fmt::Debug for AppCommand {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::SaveProviderKey {
+                target, provider, ..
+            } => f
+                .debug_struct("SaveProviderKey")
+                .field("target", target)
+                .field("provider", provider)
+                .field("key", &"[REDACTED]")
+                .finish(),
+            Self::SubmitProviderCode { id, .. } => f
+                .debug_struct("SubmitProviderCode")
+                .field("id", id)
+                .field("code", &"[REDACTED]")
+                .finish(),
+            Self::SwitchInstance(dir) => f.debug_tuple("SwitchInstance").field(dir).finish(),
+            Self::RetryServer => f.write_str("RetryServer"),
+            Self::RestartServer => f.write_str("RestartServer"),
+            Self::EnterOverview => f.write_str("EnterOverview"),
+            Self::RefreshAll => f.write_str("RefreshAll"),
+            Self::SelectProject(p) => f.debug_tuple("SelectProject").field(p).finish(),
+            Self::SelectProjectFull(p) => f.debug_tuple("SelectProjectFull").field(p).finish(),
+            Self::LoadProject { project } => f
+                .debug_struct("LoadProject")
+                .field("project", project)
+                .finish(),
+            Self::LoadConfiguration => f.write_str("LoadConfiguration"),
+            Self::RefreshConversations => f.write_str("RefreshConversations"),
+            Self::LoadFoldedLane {
+                project,
+                lane,
+                offset,
+            } => f
+                .debug_struct("LoadFoldedLane")
+                .field("project", project)
+                .field("lane", lane)
+                .field("offset", offset)
+                .finish(),
+            Self::OpenTask { repository, number } => f
+                .debug_struct("OpenTask")
+                .field("repository", repository)
+                .field("number", number)
+                .finish(),
+            Self::CloseTask => f.write_str("CloseTask"),
+            Self::LoadMoreTaskRuns {
+                repository,
+                number,
+                offset,
+            } => f
+                .debug_struct("LoadMoreTaskRuns")
+                .field("repository", repository)
+                .field("number", number)
+                .field("offset", offset)
+                .finish(),
+            Self::LoadPullRequestFiles {
+                project,
+                repository,
+                pull_number,
+                scope,
+                base,
+                head,
+            } => f
+                .debug_struct("LoadPullRequestFiles")
+                .field("project", project)
+                .field("repository", repository)
+                .field("pull_number", pull_number)
+                .field("scope", scope)
+                .field("base", base)
+                .field("head", head)
+                .finish(),
+            Self::OpenRun { run_id } => f.debug_struct("OpenRun").field("run_id", run_id).finish(),
+            Self::CloseRun => f.write_str("CloseRun"),
+            Self::LoadEarlierTranscript {
+                run_id,
+                attempt_id,
+                before,
+            } => f
+                .debug_struct("LoadEarlierTranscript")
+                .field("run_id", run_id)
+                .field("attempt_id", attempt_id)
+                .field("before", before)
+                .finish(),
+            Self::LoadRunText { run_id, part } => f
+                .debug_struct("LoadRunText")
+                .field("run_id", run_id)
+                .field("part", part)
+                .finish(),
+            Self::LoadStepOutput { run_id, name } => f
+                .debug_struct("LoadStepOutput")
+                .field("run_id", run_id)
+                .field("name", name)
+                .finish(),
+            Self::LoadProjectBlob {
+                project,
+                repository,
+                sha,
+            } => f
+                .debug_struct("LoadProjectBlob")
+                .field("project", project)
+                .field("repository", repository)
+                .field("sha", sha)
+                .finish(),
+            Self::LoadWalkthroughReview { run_id, name } => f
+                .debug_struct("LoadWalkthroughReview")
+                .field("run_id", run_id)
+                .field("name", name)
+                .finish(),
+            Self::SaveWalkthroughReview {
+                run_id,
+                name,
+                seq,
+                state,
+            } => f
+                .debug_struct("SaveWalkthroughReview")
+                .field("run_id", run_id)
+                .field("name", name)
+                .field("seq", seq)
+                .field("stamp", &state.stamp)
+                .finish(),
+            Self::LoadTaskRunHistory { repository, number } => f
+                .debug_struct("LoadTaskRunHistory")
+                .field("repository", repository)
+                .field("number", number)
+                .finish(),
+            Self::SetLaneFolded {
+                project,
+                lane_id,
+                folded,
+            } => f
+                .debug_struct("SetLaneFolded")
+                .field("project", project)
+                .field("lane_id", lane_id)
+                .field("folded", folded)
+                .finish(),
+            Self::OpenLoops => f.write_str("OpenLoops"),
+            Self::FetchFlowProject { project } => f
+                .debug_struct("FetchFlowProject")
+                .field("project", project)
+                .finish(),
+            Self::ReloadFlowEntity {
+                project,
+                kind,
+                identifier,
+            } => f
+                .debug_struct("ReloadFlowEntity")
+                .field("project", project)
+                .field("kind", kind)
+                .field("identifier", identifier)
+                .finish(),
+            Self::CheckLoopDraft {
+                request_id, name, ..
+            } => f
+                .debug_struct("CheckLoopDraft")
+                .field("request_id", request_id)
+                .field("name", name)
+                .finish(),
+            Self::PreviewLoop { name, item_key, .. } => f
+                .debug_struct("PreviewLoop")
+                .field("name", name)
+                .field("item_key", item_key)
+                .finish(),
+            Self::SaveFlowBatch { project, saves } => f
+                .debug_struct("SaveFlowBatch")
+                .field("project", project)
+                .field("saves_len", &saves.len())
+                .finish(),
+            Self::CreateLoop {
+                project,
+                short_name,
+                ..
+            } => f
+                .debug_struct("CreateLoop")
+                .field("project", project)
+                .field("short_name", short_name)
+                .finish(),
+            Self::SaveLoopText {
+                project,
+                name,
+                expected,
+                ..
+            } => f
+                .debug_struct("SaveLoopText")
+                .field("project", project)
+                .field("name", name)
+                .field("expected", expected)
+                .finish(),
+            Self::DeleteLoop {
+                project,
+                name,
+                expected,
+                ..
+            } => f
+                .debug_struct("DeleteLoop")
+                .field("project", project)
+                .field("name", name)
+                .field("expected", expected)
+                .finish(),
+            Self::OpenConversations => f.write_str("OpenConversations"),
+            Self::SelectConversation(id) => f.debug_tuple("SelectConversation").field(id).finish(),
+            Self::OpenSetup => f.write_str("OpenSetup"),
+            Self::DismissNeed { id, .. } => f.debug_struct("DismissNeed").field("id", id).finish(),
+            Self::UndoDismissNeed { id, .. } => {
+                f.debug_struct("UndoDismissNeed").field("id", id).finish()
+            }
+            Self::ResetCycleBudget { ask_id } => f
+                .debug_struct("ResetCycleBudget")
+                .field("ask_id", ask_id)
+                .finish(),
+            Self::MoveItemLane {
+                project,
+                repository,
+                number,
+                item_key,
+                to_lane,
+            } => f
+                .debug_struct("MoveItemLane")
+                .field("project", project)
+                .field("repository", repository)
+                .field("number", number)
+                .field("item_key", item_key)
+                .field("to_lane", to_lane)
+                .finish(),
+            Self::CheckMerge {
+                repository,
+                pull_number,
+                head,
+            } => f
+                .debug_struct("CheckMerge")
+                .field("repository", repository)
+                .field("pull_number", pull_number)
+                .field("head", head)
+                .finish(),
+            Self::MergePull {
+                repository,
+                pull_number,
+                head,
+            } => f
+                .debug_struct("MergePull")
+                .field("repository", repository)
+                .field("pull_number", pull_number)
+                .field("head", head)
+                .finish(),
+            Self::RunAction { run_id, action } => f
+                .debug_struct("RunAction")
+                .field("run_id", run_id)
+                .field("action", action)
+                .finish(),
+            Self::RunAgainUnchanged {
+                item_key,
+                run_id,
+                open_on_claim,
+            } => f
+                .debug_struct("RunAgainUnchanged")
+                .field("item_key", item_key)
+                .field("run_id", run_id)
+                .field("open_on_claim", open_on_claim)
+                .finish(),
+            Self::Intervene {
+                run_id,
+                attempt_id,
+                target,
+                action,
+            } => f
+                .debug_struct("Intervene")
+                .field("run_id", run_id)
+                .field("attempt_id", attempt_id)
+                .field("target", target)
+                .field("action", action)
+                .finish(),
+            Self::ToggleLoopPause { loop_name, pause } => f
+                .debug_struct("ToggleLoopPause")
+                .field("loop_name", loop_name)
+                .field("pause", pause)
+                .finish(),
+            Self::CreateConversation {
+                project,
+                title,
+                anchor,
+                origin,
+                ..
+            } => f
+                .debug_struct("CreateConversation")
+                .field("project", project)
+                .field("title", title)
+                .field("anchor", anchor)
+                .field("origin", origin)
+                .finish(),
+            Self::SendConversationMessage {
+                conversation_id, ..
+            } => f
+                .debug_struct("SendConversationMessage")
+                .field("conversation_id", conversation_id)
+                .finish(),
+            Self::CancelConversationTurn {
+                conversation_id,
+                turn_id,
+            } => f
+                .debug_struct("CancelConversationTurn")
+                .field("conversation_id", conversation_id)
+                .field("turn_id", turn_id)
+                .finish(),
+            Self::AnswerPermissionRequest {
+                conversation_id,
+                request_id,
+                answer,
+            } => f
+                .debug_struct("AnswerPermissionRequest")
+                .field("conversation_id", conversation_id)
+                .field("request_id", request_id)
+                .field("answer", answer)
+                .finish(),
+            Self::MarkConversationRead {
+                conversation_id,
+                through,
+            } => f
+                .debug_struct("MarkConversationRead")
+                .field("conversation_id", conversation_id)
+                .field("through", through)
+                .finish(),
+            Self::LoadOwnerAvatar { owner } => f
+                .debug_struct("LoadOwnerAvatar")
+                .field("owner", owner)
+                .finish(),
+            Self::SaveSetupIdentity { identity } => f
+                .debug_struct("SaveSetupIdentity")
+                .field("identity", identity)
+                .finish(),
+            Self::ActivateSetup => f.write_str("ActivateSetup"),
+            Self::StartProviderLogin { target, provider } => f
+                .debug_struct("StartProviderLogin")
+                .field("target", target)
+                .field("provider", provider)
+                .finish(),
+            Self::CancelProviderLogin { id } => {
+                f.debug_struct("CancelProviderLogin").field("id", id).finish()
+            }
+            Self::DisconnectProvider { target, provider } => f
+                .debug_struct("DisconnectProvider")
+                .field("target", target)
+                .field("provider", provider)
+                .finish(),
+            Self::LoadSession => f.write_str("LoadSession"),
+            Self::LoadStatistics { window } => f
+                .debug_struct("LoadStatistics")
+                .field("window", window)
+                .finish(),
+            Self::LoadRunStatistics { window } => f
+                .debug_struct("LoadRunStatistics")
+                .field("window", window)
+                .finish(),
+            Self::EnterConfigSection { section } => f
+                .debug_struct("EnterConfigSection")
+                .field("section", section)
+                .finish(),
+            Self::LoadConfigurationEntity { kind, identifier } => f
+                .debug_struct("LoadConfigurationEntity")
+                .field("kind", kind)
+                .field("identifier", identifier)
+                .finish(),
+            Self::ProbeConfigurationEntity { kind, identifier } => f
+                .debug_struct("ProbeConfigurationEntity")
+                .field("kind", kind)
+                .field("identifier", identifier)
+                .finish(),
+            Self::SaveConfigurationEntity {
+                kind,
+                identifier,
+                replacement,
+            } => f
+                .debug_struct("SaveConfigurationEntity")
+                .field("kind", kind)
+                .field("identifier", identifier)
+                .field("expected", &replacement.expected)
+                .finish(),
+            Self::RegisterConfigurationRepository { repository } => f
+                .debug_struct("RegisterConfigurationRepository")
+                .field("repository", repository)
+                .finish(),
+            Self::DeleteConfigurationEntity {
+                kind,
+                identifier,
+                write,
+            } => f
+                .debug_struct("DeleteConfigurationEntity")
+                .field("kind", kind)
+                .field("identifier", identifier)
+                .field("expected", &write.expected)
+                .finish(),
+            Self::PollConfigurationWrites => f.write_str("PollConfigurationWrites"),
+            Self::LoadConfigurationRevisions {
+                project,
+                kind,
+                identifier,
+                before,
+            } => f
+                .debug_struct("LoadConfigurationRevisions")
+                .field("project", project)
+                .field("kind", kind)
+                .field("identifier", identifier)
+                .field("before", before)
+                .finish(),
+            Self::LoadConfigurationRevision { number } => f
+                .debug_struct("LoadConfigurationRevision")
+                .field("number", number)
+                .finish(),
+            Self::RevertConfigurationRevision { number, write } => f
+                .debug_struct("RevertConfigurationRevision")
+                .field("number", number)
+                .field("expected", &write.expected)
+                .finish(),
+            Self::LoadConfigurationRepositories => f.write_str("LoadConfigurationRepositories"),
+            Self::LoadRepositoryLabels { repository } => f
+                .debug_struct("LoadRepositoryLabels")
+                .field("repository", repository)
+                .finish(),
+            Self::LoadWorkers => f.write_str("LoadWorkers"),
+            Self::RunWorkerPreflight { worker } => f
+                .debug_struct("RunWorkerPreflight")
+                .field("worker", worker)
+                .finish(),
+            Self::DiscardWorkerLeftovers { worker } => f
+                .debug_struct("DiscardWorkerLeftovers")
+                .field("worker", worker)
+                .finish(),
+            Self::LoadMembers => f.write_str("LoadMembers"),
+            Self::AddMember { login } => f.debug_struct("AddMember").field("login", login).finish(),
+            Self::RemoveMember { id } => f.debug_struct("RemoveMember").field("id", id).finish(),
+            Self::LoadGitHubIdentity => f.write_str("LoadGitHubIdentity"),
+            Self::LoadProviders => f.write_str("LoadProviders"),
+            Self::LoadUpgrade => f.write_str("LoadUpgrade"),
+            Self::StartUpgrade { timing, version } => f
+                .debug_struct("StartUpgrade")
+                .field("timing", timing)
+                .field("version", version)
+                .finish(),
+            Self::CancelUpgrade => f.write_str("CancelUpgrade"),
+            Self::LoadSupervisorGrants => f.write_str("LoadSupervisorGrants"),
+            Self::RevokeStandingGrant { grant_id } => f
+                .debug_struct("RevokeStandingGrant")
+                .field("grant_id", grant_id)
+                .finish(),
+            Self::LoadSupervisorActions => f.write_str("LoadSupervisorActions"),
+            Self::LoadTokens => f.write_str("LoadTokens"),
+            Self::CreateToken(req) => f
+                .debug_struct("CreateToken")
+                .field("name", &req.name)
+                .field("scopes_len", &req.scopes.len())
+                .finish(),
+            Self::UpdateTokenScopes { id, request } => f
+                .debug_struct("UpdateTokenScopes")
+                .field("id", id)
+                .field("scopes_len", &request.scopes.len())
+                .finish(),
+            Self::RevokeToken { id } => f.debug_struct("RevokeToken").field("id", id).finish(),
+            Self::CallOperation {
+                operation,
+                repository,
+                label,
+                ..
+            } => f
+                .debug_struct("CallOperation")
+                .field("operation", operation)
+                .field("repository", repository)
+                .field("label", label)
+                .finish(),
+            Self::LoadPlugins => f.write_str("LoadPlugins"),
+            Self::RunPluginPreflight { name } => f
+                .debug_struct("RunPluginPreflight")
+                .field("name", name)
+                .finish(),
+            Self::LoadPluginOperations => f.write_str("LoadPluginOperations"),
+            Self::SignOut { revoke_remote } => f
+                .debug_struct("SignOut")
+                .field("revoke_remote", revoke_remote)
+                .finish(),
+            Self::SetUrlSchemeRegistered(registered) => f
+                .debug_tuple("SetUrlSchemeRegistered")
+                .field(registered)
+                .finish(),
+            Self::HandleIncomingUrl(_) => {
+                f.debug_tuple("HandleIncomingUrl").field(&"[REDACTED]").finish()
+            }
+            Self::AddLocalConnection { instance_dir, name } => f
+                .debug_struct("AddLocalConnection")
+                .field("instance_dir", instance_dir)
+                .field("name", name)
+                .finish(),
+            Self::AddRemoteConnection { origin, name } => f
+                .debug_struct("AddRemoteConnection")
+                .field("origin", origin)
+                .field("name", name)
+                .finish(),
+            Self::SelectConnection { id } => f
+                .debug_struct("SelectConnection")
+                .field("id", id)
+                .finish(),
+            Self::RenameConnection { id, name } => f
+                .debug_struct("RenameConnection")
+                .field("id", id)
+                .field("name", name)
+                .finish(),
+            Self::RemoveConnection { id } => f
+                .debug_struct("RemoveConnection")
+                .field("id", id)
+                .finish(),
+            Self::StartRemoteBrowserSignIn { connection_id } => f
+                .debug_struct("StartRemoteBrowserSignIn")
+                .field("connection_id", connection_id)
+                .finish(),
+            Self::StartSetupMemberSignIn => f.write_str("StartSetupMemberSignIn"),
+            Self::CancelBrowserSignIn => f.write_str("CancelBrowserSignIn"),
+            Self::StartSetupManifest { name, organization } => f
+                .debug_struct("StartSetupManifest")
+                .field("name", name)
+                .field("organization", organization)
+                .finish(),
+            Self::CancelSetupManifest => f.write_str("CancelSetupManifest"),
+            Self::CheckForUpdates => f.write_str("CheckForUpdates"),
+            Self::DownloadUpdate => f.write_str("DownloadUpdate"),
+            Self::RestartToUpdate => f.write_str("RestartToUpdate"),
+            Self::RequestUpdateChannelSwitch(channel) => f
+                .debug_tuple("RequestUpdateChannelSwitch")
+                .field(channel)
+                .finish(),
+            Self::CancelUpdateChannelSwitch => f.write_str("CancelUpdateChannelSwitch"),
+            Self::ConfirmUpdateChannelSwitch => f.write_str("ConfirmUpdateChannelSwitch"),
+            Self::Shutdown => f.write_str("Shutdown"),
+        }
+    }
+}

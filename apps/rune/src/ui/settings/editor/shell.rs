@@ -524,9 +524,7 @@ pub fn entity_editor_shell(
                             });
                         })
                         .build(&theme.kit)
-                        .key(format!("entity-delete-confirm-{safe_id}"))
-                        .fill(theme.colors.run_failed.alpha(0.18))
-                        .border(1.0, theme.colors.run_failed.alpha(0.45)),
+                        .key(format!("entity-delete-confirm-{safe_id}")),
                     ),
             );
         root = root.child(delete_card);

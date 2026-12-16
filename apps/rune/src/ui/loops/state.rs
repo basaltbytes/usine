@@ -3,7 +3,6 @@
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::path::PathBuf;
 use std::rc::Rc;
 
 use rune::{Live, LiveRev, LiveText, TextEdit};
@@ -61,7 +60,7 @@ pub enum ApprovalMode {
 pub enum PendingLeave {
     Route(Route),
     ViewMode(LoopsViewMode),
-    SwitchInstance(PathBuf),
+    ConnectionSwitch(crate::state::PendingConnectionSwitch),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

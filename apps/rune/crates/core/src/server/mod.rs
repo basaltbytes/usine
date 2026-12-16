@@ -157,12 +157,13 @@ impl ServerLaunchSpec {
         entry: ServerEntry,
         instance_dir: PathBuf,
         port: u16,
-        env: HashMap<String, String>,
+        mut env: HashMap<String, String>,
         log_file: PathBuf,
     ) -> Result<Self, EnvError> {
         match entry {
             ServerEntry::NodeScript(script) => {
                 let node_bin = resolve_node_binary(&env)?;
+                append_node_dir_to_path(&mut env, &node_bin);
                 Ok(Self::for_usine_server(
                     node_bin,
                     script,
@@ -188,6 +189,27 @@ impl ServerLaunchSpec {
             self.args.push("--allow-volatile-instance".to_owned());
         }
         self
+    }
+}
+
+/// Appends the resolved Node.js directory to the end of `PATH` when absent so child processes on
+/// machines without a system Node.js can still resolve `node` without shadowing a user's `PATH`.
+fn append_node_dir_to_path(env: &mut HashMap<String, String>, node_bin: &Path) {
+    let Some(node_dir) = node_bin.parent() else {
+        return;
+    };
+    let current = env.get("PATH").map(String::as_str).unwrap_or("");
+    let mut dirs: Vec<PathBuf> = std::env::split_paths(current)
+        .filter(|dir| !dir.as_os_str().is_empty())
+        .collect();
+    if dirs.iter().any(|dir| dir == node_dir) {
+        return;
+    }
+    dirs.push(node_dir.to_path_buf());
+    if let Ok(joined) = std::env::join_paths(dirs)
+        && let Ok(joined_str) = joined.into_string()
+    {
+        env.insert("PATH".to_owned(), joined_str);
     }
 }
 

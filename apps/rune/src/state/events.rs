@@ -4,7 +4,7 @@ use rune::Tx;
 use tokio::sync::mpsc::UnboundedSender;
 use usine_rune_core::api::types::{FactoryOverview, ProjectView, SetupIdentityOutcome};
 use usine_rune_core::commands::{
-    AppCommand, BackendEvent, BrowserAuthState, ServerPhase, SetupManifestState,
+    AppCommand, BackendEvent, BrowserAuthState, ServerPhase, ServerSnapshot, SetupManifestState,
 };
 use usine_rune_core::config::SavedConnection;
 
@@ -21,10 +21,7 @@ impl AppState {
         self.last_clock = tx.clock();
         match event {
             BackendEvent::ServerStatusChanged(snapshot) => {
-                if snapshot.instance_dir != self.server.instance_dir
-                    || (self.server.remote_origin.is_some()
-                        && snapshot.remote_origin != self.server.remote_origin)
-                {
+                if server_target_changed(&self.server, &snapshot) {
                     self.reset_instance_state();
                 }
                 let became_ready = self.server.phase != ServerPhase::Ready
@@ -610,12 +607,26 @@ impl AppState {
             BackendEvent::ConnectionsUpdated {
                 connections,
                 active_connection_id,
+                running_connection_id,
                 keychain_status,
             } => {
+                let was_loaded = self.connections_loaded;
+                let prev_effective_id = self.effective_connection_id().map(ToOwned::to_owned);
                 let grew = connections.len() > self.connections.len();
+                self.connections_loaded = true;
                 self.connections = connections;
                 self.active_connection_id = active_connection_id;
+                self.running_connection_id = running_connection_id;
                 self.keychain_status = keychain_status;
+                let next_effective_id = self.effective_connection_id();
+                let next_is_none = next_effective_id.is_none();
+                let target_changed = next_effective_id != prev_effective_id.as_deref();
+                if (was_loaded || prev_effective_id.is_some()) && target_changed {
+                    self.reset_instance_state();
+                    if self.connections.is_empty() && next_is_none {
+                        self.connections_modal_open = false;
+                    }
+                }
                 if grew && self.add_remote_error.is_some() {
                     self.add_remote_error = None;
                 }
@@ -732,7 +743,7 @@ impl AppState {
 
     /// Returns the currently active saved connection entry, if any.
     pub fn active_connection(&self) -> Option<&SavedConnection> {
-        let id = self.active_connection_id.as_deref()?;
+        let id = self.effective_connection_id()?;
         self.connections.iter().find(|conn| conn.id == id)
     }
 
@@ -752,32 +763,24 @@ impl AppState {
             self.push_toast_tx(format!("Could not open {label}: {err}"), true, tx);
         }
     }
+}
 
-    fn sync_route_after_overview(&mut self, was_needs_setup: bool, needs_setup: bool) {
-        if needs_setup && self.route == Route::Overview {
-            self.route = Route::Setup;
-            self.send(AppCommand::OpenSetup);
-        } else if was_needs_setup && !needs_setup && self.route == Route::Setup {
-            self.route = Route::Overview;
-            self.send(AppCommand::EnterOverview);
-            if self.shows_statistics() {
-                if self.statistics.data_for(self.statistics.window).is_none() {
-                    self.statistics.loading = true;
-                }
-                self.send(AppCommand::LoadStatistics {
-                    window: self.statistics.window,
-                });
+/// Returns `true` when `next` targets a different local instance folder or remote origin than `prev`.
+fn server_target_changed(prev: &ServerSnapshot, next: &ServerSnapshot) -> bool {
+    match (&prev.remote_origin, &next.remote_origin) {
+        (None, None) => prev.instance_dir != next.instance_dir,
+        (Some(prev_host), Some(next_host)) => {
+            if !prev_host.eq_ignore_ascii_case(next_host) {
+                return true;
             }
-        } else if !needs_setup
-            && self.route == Route::Overview
-            && self.shows_statistics()
-            && self.statistics.data_for(self.statistics.window).is_none()
-            && !self.statistics.loading
-        {
-            self.statistics.loading = true;
-            self.send(AppCommand::LoadStatistics {
-                window: self.statistics.window,
-            });
+            match (prev.url.as_deref(), next.url.as_deref()) {
+                (Some(a), Some(b)) => !a
+                    .trim()
+                    .trim_end_matches('/')
+                    .eq_ignore_ascii_case(b.trim().trim_end_matches('/')),
+                _ => false,
+            }
         }
+        (None, Some(_)) | (Some(_), None) => true,
     }
 }

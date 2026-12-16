@@ -29,7 +29,7 @@ use crate::server::terminate_pid_sync;
 use crate::version_gate::{API_CONTRACT, CLIENT_VERSION};
 
 pub use fetch::is_valid_github_owner;
-pub use smoke::{SmokeTestSummary, run_smoke_test};
+pub use smoke::{SmokePluginSummary, SmokeTestSummary, run_smoke_test};
 
 const DEFAULT_SETUP_POLL_INTERVAL: Duration = Duration::from_secs(2);
 

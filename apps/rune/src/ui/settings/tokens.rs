@@ -293,20 +293,32 @@ fn created_secret_banner(secret: &str, theme: &UsineTheme) -> El {
                 .gap(8.0)
                 .child(
                     row()
+                        .grow(1.0)
+                        .shrink()
+                        .min_w(200.0)
                         .gap(8.0)
                         .center_y()
-                        .child(icon(&icons::GREEN_CHECK, 16.0).color(theme.colors.run_succeeded))
+                        .child(
+                            icon(&icons::GREEN_CHECK, 16.0)
+                                .color(theme.colors.run_succeeded)
+                                .shrink_by(0.0),
+                        )
                         .child(
                             text("Copy this token now — you will not be able to read it again.")
                                 .font(theme.kit.ty.ui_medium)
                                 .color(theme.colors.run_succeeded)
-                                .wrap(),
+                                .wrap()
+                                .grow(1.0)
+                                .shrink()
+                                .min_w(0.0),
                         ),
                 )
                 .child(
                     row()
                         .gap(8.0)
                         .center_y()
+                        .shrink_by(0.0)
+                        .flex_wrap()
                         .child(
                             Button::new("Copy token")
                                 .icon(&icons::COPY)
@@ -954,9 +966,7 @@ fn create_token_card(state: &AppState, theme: &UsineTheme) -> El {
 
     settings_card(
         "Create token",
-        Some(
-            "Issue a personal device token with explicit permission scopes and optional operation ceiling.",
-        ),
+        Some("Issue a device token with explicit permission scopes."),
         None,
         form_body,
         theme,
@@ -1168,7 +1178,7 @@ fn token_row(state: &AppState, token: &InstanceTokenView, idx: usize, theme: &Us
         ));
     }
 
-    let mut actions = row().gap(6.0).center_y().shrink_by(0.0);
+    let mut actions = row().gap(6.0).center_y().shrink_by(0.0).flex_wrap();
     if is_device {
         let tid = token.id.clone();
         let initial_scopes = token.scopes.clone();

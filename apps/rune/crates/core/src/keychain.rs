@@ -9,12 +9,15 @@ use thiserror::Error;
 use tracing::{debug, warn};
 use zeroize::Zeroizing;
 
+#[cfg(target_os = "macos")]
+mod macos;
+
 /// OS keychain service identifier shared by desktop builds.
 pub const KEYCHAIN_SERVICE: &str = "dev.usine.desktop";
 
 /// User-facing notice shown when the OS keychain is unavailable.
 pub const KEYCHAIN_UNAVAILABLE_NOTICE: &str =
-    "No OS keychain is available on this system; remote sign-in is required at each launch.";
+    "Usine can’t access your keychain. You’ll need to sign in at each launch.";
 
 const PROBE_KEY: &str = "__usine_probe__";
 
@@ -110,8 +113,11 @@ impl KeychainBackend for SystemKeyringBackend {
     }
 
     fn set(&self, service: &str, key: &str, secret: &str) -> Result<(), keyring::Error> {
-        let entry = keyring::Entry::new(service, key)?;
-        entry.set_password(secret)
+        #[cfg(target_os = "macos")]
+        return macos::save_token(service, key, secret);
+
+        #[cfg(not(target_os = "macos"))]
+        keyring::Entry::new(service, key)?.set_password(secret)
     }
 
     fn delete(&self, service: &str, key: &str) -> Result<(), keyring::Error> {

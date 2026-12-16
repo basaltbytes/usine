@@ -168,7 +168,11 @@ fn workspace_header(
         .child(
             text(run.id.clone())
                 .font(theme.mono_sm())
-                .color(theme.colors.overlay0),
+                .color(theme.colors.overlay0)
+                .truncate()
+                .shrink()
+                .min_w(0.0)
+                .help(run.id.clone()),
         );
 
     let mut header = col()

@@ -3,9 +3,7 @@
     "$USINE_URL$path": "The skill calls the configured orchestrator API."
   },
   ".github/release/install-linux.sh": {
-    "$MANIFEST_URL": "The Linux installer fetches the active channel's release manifest over HTTPS.",
-    "$ARTIFACT_URL": "The Linux installer verifies exact byte size, SHA-256, and Ed25519 signature against the manifest before installing.",
-    "$SIG_URL": "The Linux installer fetches the detached Ed25519 signature for the manifest's Linux archive."
+    "$url": "The Linux installer fetches the active channel manifest, signed release archive, and detached Ed25519 signature over HTTPS and verifies exact byte size, SHA-256, and Ed25519 signature before installing."
   },
   "apps/server/src/upgrade/helper.sh": {
     "${api_url-http://127.0.0.1:$port}/api/version": "The upgrade checks the running server's version.",

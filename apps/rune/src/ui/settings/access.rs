@@ -588,12 +588,9 @@ fn standing_grants_card(state: &AppState, project: &str, theme: &UsineTheme) -> 
             theme,
         )
     } else {
-        let mut table = col()
-            .key("access-grants-table")
+        let mut table_inner = col()
             .w_full()
-            .radius(theme.kit.radius.sm)
-            .border(1.0, theme.colors.border_subtle)
-            .clip_soft(0.0)
+            .min_w(760.0)
             .child(
                 row()
                     .w_full()
@@ -603,14 +600,14 @@ fn standing_grants_card(state: &AppState, project: &str, theme: &UsineTheme) -> 
                     .fill(theme.colors.surface0.alpha(0.32))
                     .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
                     .child(
-                        col().grow(2.4).shrink().min_w(0.0).child(
+                        col().grow(2.2).shrink().min_w(180.0).child(
                             text("Operation")
                                 .font(theme.kit.ty.small_medium)
                                 .color(theme.colors.subtext0),
                         ),
                     )
                     .child(
-                        col().grow(1.0).shrink().min_w(0.0).child(
+                        col().grow(1.0).shrink().min_w(96.0).child(
                             text("Allowed by")
                                 .font(theme.kit.ty.small_medium)
                                 .color(theme.colors.subtext0),
@@ -630,7 +627,7 @@ fn standing_grants_card(state: &AppState, project: &str, theme: &UsineTheme) -> 
                                 .color(theme.colors.subtext0),
                         ),
                     )
-                    .child(row().w(180.0).shrink_by(0.0)),
+                    .child(row().w(220.0).shrink_by(0.0)),
             );
 
         for (idx, grant) in grants.iter().enumerate() {
@@ -639,9 +636,9 @@ fn standing_grants_card(state: &AppState, project: &str, theme: &UsineTheme) -> 
             let busy = ui.revoking_grants.contains(&grant.id);
 
             let mut op_col = col()
-                .grow(2.4)
+                .grow(2.2)
                 .shrink()
-                .min_w(0.0)
+                .min_w(180.0)
                 .gap(3.0)
                 .child(
                     row()
@@ -664,7 +661,9 @@ fn standing_grants_card(state: &AppState, project: &str, theme: &UsineTheme) -> 
                 .child(
                     text(grant.operation.clone())
                         .font(theme.mono_sm())
-                        .color(theme.colors.subtext0),
+                        .color(theme.colors.subtext0)
+                        .truncate()
+                        .help(grant.operation.clone()),
                 );
 
             if !grant.applies {
@@ -685,8 +684,8 @@ fn standing_grants_card(state: &AppState, project: &str, theme: &UsineTheme) -> 
                 two_step_danger_button(
                     &format!("grant-revoke-{safe_id}"),
                     "Revoke",
-                    "Confirm revocation",
-                    "Keep grant",
+                    "Confirm revoke",
+                    "Keep",
                     confirming,
                     busy,
                     move |s: &mut AppState| {
@@ -726,7 +725,7 @@ fn standing_grants_card(state: &AppState, project: &str, theme: &UsineTheme) -> 
                 .center_y()
                 .child(op_col)
                 .child(
-                    col().grow(1.0).shrink().min_w(0.0).child(
+                    col().grow(1.0).shrink().min_w(96.0).child(
                         text(grant.member.login.clone())
                             .font(theme.mono_sm())
                             .color(theme.colors.text)
@@ -744,7 +743,7 @@ fn standing_grants_card(state: &AppState, project: &str, theme: &UsineTheme) -> 
                 .child(row().w(105.0).shrink_by(0.0).child(last_used_el))
                 .child(
                     row()
-                        .w(180.0)
+                        .w(220.0)
                         .shrink_by(0.0)
                         .justify_end()
                         .child(action_slot),
@@ -753,16 +752,20 @@ fn standing_grants_card(state: &AppState, project: &str, theme: &UsineTheme) -> 
             if idx > 0 {
                 tr = tr.border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle);
             }
-            table = table.child(tr);
+            table_inner = table_inner.child(tr);
         }
-        table
+        col()
+            .key("access-grants-table")
+            .w_full()
+            .radius(theme.kit.radius.sm)
+            .border(1.0, theme.colors.border_subtle)
+            .clip_soft(0.0)
+            .child(col().w_full().scroll_x().child(table_inner))
     };
 
     settings_card(
         "Standing grants",
-        Some(
-            "Standing grants allow supervisor turns to run an operation in this project without asking, while the granting member still holds the required access.",
-        ),
+        Some("Operations supervisor turns can run in this project without asking."),
         Some(refresh_btn),
         body,
         theme,
@@ -851,12 +854,9 @@ fn allowed_calls_card(state: &AppState, theme: &UsineTheme) -> El {
             theme,
         )
     } else {
-        let mut table = col()
-            .key("access-calls-table")
+        let mut table_inner = col()
             .w_full()
-            .radius(theme.kit.radius.sm)
-            .border(1.0, theme.colors.border_subtle)
-            .clip_soft(0.0)
+            .min_w(660.0)
             .child(
                 row()
                     .w_full()
@@ -866,28 +866,28 @@ fn allowed_calls_card(state: &AppState, theme: &UsineTheme) -> El {
                     .fill(theme.colors.surface0.alpha(0.32))
                     .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
                     .child(
-                        col().grow(2.2).shrink().min_w(0.0).child(
+                        col().grow(2.2).shrink().min_w(180.0).child(
                             text("Call")
                                 .font(theme.kit.ty.small_medium)
                                 .color(theme.colors.subtext0),
                         ),
                     )
                     .child(
-                        col().grow(0.9).shrink().min_w(0.0).child(
+                        col().grow(0.9).shrink().min_w(84.0).child(
                             text("Project")
                                 .font(theme.kit.ty.small_medium)
                                 .color(theme.colors.subtext0),
                         ),
                     )
                     .child(
-                        col().grow(1.5).shrink().min_w(0.0).child(
+                        col().grow(1.5).shrink().min_w(130.0).child(
                             text("Allowed")
                                 .font(theme.kit.ty.small_medium)
                                 .color(theme.colors.subtext0),
                         ),
                     )
                     .child(
-                        col().grow(1.2).shrink().min_w(0.0).child(
+                        col().grow(1.2).shrink().min_w(108.0).child(
                             text("Outcome")
                                 .font(theme.kit.ty.small_medium)
                                 .color(theme.colors.subtext0),
@@ -910,7 +910,7 @@ fn allowed_calls_card(state: &AppState, theme: &UsineTheme) -> El {
                     call.project.as_deref().map(|_| project_label.as_str()),
                 );
                 let at = allowance_timestamp(allowance);
-                let mut c = col().grow(1.5).shrink().min_w(0.0).gap(2.0).child(
+                let mut c = col().grow(1.5).shrink().min_w(130.0).gap(2.0).child(
                     text(label)
                         .font(theme.kit.ty.small)
                         .color(theme.colors.text)
@@ -926,13 +926,13 @@ fn allowed_calls_card(state: &AppState, theme: &UsineTheme) -> El {
                 }
                 c
             } else {
-                col().grow(1.5).shrink().min_w(0.0)
+                col().grow(1.5).shrink().min_w(130.0)
             };
 
             let mut outcome_col = col()
                 .grow(1.2)
                 .shrink()
-                .min_w(0.0)
+                .min_w(108.0)
                 .gap(4.0)
                 .items_start()
                 .child(call_outcome_pill(parsed_state, theme));
@@ -972,7 +972,7 @@ fn allowed_calls_card(state: &AppState, theme: &UsineTheme) -> El {
                     col()
                         .grow(2.2)
                         .shrink()
-                        .min_w(0.0)
+                        .min_w(180.0)
                         .gap(2.0)
                         .child(
                             text(call.summary.clone())
@@ -988,7 +988,7 @@ fn allowed_calls_card(state: &AppState, theme: &UsineTheme) -> El {
                         ),
                 )
                 .child(
-                    col().grow(0.9).shrink().min_w(0.0).child(
+                    col().grow(0.9).shrink().min_w(84.0).child(
                         text(project_label)
                             .font(theme.kit.ty.small)
                             .color(if call.project.is_some() {
@@ -1006,16 +1006,20 @@ fn allowed_calls_card(state: &AppState, theme: &UsineTheme) -> El {
             if idx > 0 {
                 tr = tr.border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle);
             }
-            table = table.child(tr);
+            table_inner = table_inner.child(tr);
         }
-        table
+        col()
+            .key("access-calls-table")
+            .w_full()
+            .radius(theme.kit.radius.sm)
+            .border(1.0, theme.colors.border_subtle)
+            .clip_soft(0.0)
+            .child(col().w_full().scroll_x().child(table_inner))
     };
 
     settings_card(
         "Allowed calls",
-        Some(
-            "Calls that supervisor turns ran after a member allowed them or a standing grant covered them, latest first.",
-        ),
+        Some("Supervisor calls executed after approval or under a standing grant, latest first."),
         Some(refresh_btn),
         body,
         theme,

@@ -434,7 +434,7 @@ fn hetzner_labels_editor(state: &AppState, worker_name: &str, theme: &UsineTheme
                 .child(
                     IconButton::new(&icons::CLOSE)
                         .label(format!("Remove label {k}"))
-                        .variant(IconButtonVariant::Ghost)
+                        .variant(IconButtonVariant::GhostMuted)
                         .control_size(ControlSize::Small)
                         .disabled(busy)
                         .on_press(move |s: &mut AppState| {

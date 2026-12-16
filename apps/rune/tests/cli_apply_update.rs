@@ -1,0 +1,86 @@
+//! Executable-level CLI dispatch tests for detached desktop update helpers.
+
+#![allow(clippy::expect_used, clippy::unwrap_used)]
+
+use std::fs;
+use std::path::PathBuf;
+use std::process::Command;
+
+use tempfile::TempDir;
+use usine_rune_core::updater::platform::linux::{
+    APPLY_LINUX_UPDATE_FLAG, load_linux_install_receipt,
+};
+
+#[cfg(unix)]
+#[test]
+fn binary_dispatches_apply_linux_update_and_activates_staged_version() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+
+    let tmp = TempDir::new().expect("temp dir");
+    let data_dir = tmp.path().join("data");
+    let old_dir = data_dir.join("versions/0.10.0");
+    let new_dir = data_dir.join("versions/0.11.0");
+    fs::create_dir_all(&old_dir).expect("create old version dir");
+    fs::create_dir_all(&new_dir).expect("create new version dir");
+
+    let new_bin = new_dir.join("usine-rune");
+    fs::write(&new_bin, b"#!/bin/sh\nexit 0\n").expect("write staged binary");
+    fs::set_permissions(&new_bin, fs::Permissions::from_mode(0o755)).expect("chmod staged binary");
+    symlink("versions/0.10.0", data_dir.join("current")).expect("create initial current symlink");
+
+    // Spawn and reap a trivial child so we pass an already-exited PID to --pid.
+    let mut child = Command::new("/bin/sh")
+        .args(["-c", "exit 0"])
+        .spawn()
+        .expect("spawn short-lived process");
+    let dead_pid = child.id().to_string();
+    assert!(child.wait().expect("reap short-lived process").success());
+
+    let sha = "a".repeat(64);
+    let output = Command::new(env!("CARGO_BIN_EXE_usine-rune"))
+        .args([
+            APPLY_LINUX_UPDATE_FLAG,
+            "--pid",
+            &dead_pid,
+            "--version",
+            "0.11.0",
+            "--channel",
+            "stable",
+            "--sha256",
+            &sha,
+        ])
+        .arg("--data-dir")
+        .arg(&data_dir)
+        .output()
+        .expect("run usine-rune --apply-linux-update");
+
+    assert!(
+        output.status.success(),
+        "expected --apply-linux-update to succeed; status={:?}, stderr={}",
+        output.status,
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        fs::read_link(data_dir.join("current")).expect("read updated current symlink"),
+        PathBuf::from("versions/0.11.0")
+    );
+    let receipt = load_linux_install_receipt(&data_dir).expect("load updated install.json");
+    assert_eq!(receipt.version, "0.11.0");
+    assert_eq!(receipt.channel.as_deref(), Some("stable"));
+    assert_eq!(receipt.sha256.as_deref(), Some(sha.as_str()));
+}
+
+#[test]
+fn binary_rejects_incomplete_apply_linux_update_without_starting_gui() {
+    let output = Command::new(env!("CARGO_BIN_EXE_usine-rune"))
+        .arg(APPLY_LINUX_UPDATE_FLAG)
+        .output()
+        .expect("run usine-rune with incomplete --apply-linux-update");
+
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("requires --pid"),
+        "expected --apply-linux-update argument error, got stderr: {stderr}"
+    );
+}

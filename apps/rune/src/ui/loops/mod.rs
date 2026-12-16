@@ -54,13 +54,13 @@ pub fn view(
         LoopsViewMode::List => list::view(state, project_id, theme),
     };
 
-    // Mount overlays in priority order (popovers -> creation/preview -> leave guard).
+    // Mount overlays in priority order (popovers -> creation/preview). The leave guard dialog is
+    // mounted by `ui::shell` so it stays reachable even on blocking screens (e.g. version gate).
     if state.loops_ui.view_mode == LoopsViewMode::Flow {
         popovers::mount_popovers(state, &scene, theme, overlays);
     }
     create::mount_new_loop_dialog(state, project_id, theme, overlays);
     preview::mount_preview_dialog(state, theme, overlays);
-    mount_leave_guard_dialog(state, theme, overlays);
 
     let mut page = col()
         .key("loops-workspace")
@@ -126,10 +126,13 @@ fn header_bar(state: &AppState, project_id: &str, theme: &UsineTheme) -> El {
         Some(ts) => format!("Last updated {ts}"),
         None => summary_parts.join(", "),
     };
-    let left = row().gap(10.0).center_y().child(
+    let left = row().gap(10.0).center_y().shrink().min_w(0.0).child(
         text(left_text)
             .font(theme.tabular_xs())
-            .color(theme.colors.subtext0),
+            .color(theme.colors.subtext0)
+            .truncate()
+            .shrink()
+            .min_w(0.0),
     );
 
     let dirty = state.loops_ui.has_unsaved_changes();
@@ -141,6 +144,7 @@ fn header_bar(state: &AppState, project_id: &str, theme: &UsineTheme) -> El {
         .key("loops-header-actions")
         .gap(8.0)
         .center_y()
+        .flex_wrap()
         .motion(rune::Spring::NONE);
     if dirty {
         right = right
@@ -198,10 +202,12 @@ fn header_bar(state: &AppState, project_id: &str, theme: &UsineTheme) -> El {
     row()
         .key("loops-header")
         .w_full()
-        .h(46.0)
+        .min_h(46.0)
         .px(20.0)
+        .py(8.0)
         .center_y()
         .justify_between()
+        .flex_wrap()
         .gap(12.0)
         .fill(theme.colors.base)
         .child(left)
@@ -558,18 +564,22 @@ fn quarantined_strip(loops: &[&QuarantinedLoopView], theme: &UsineTheme) -> El {
                 .child(
                     row()
                         .w_full()
+                        .gap(8.0)
                         .center_y()
                         .justify_between()
                         .child(
                             text(short_name(&q.name).to_owned())
                                 .font(theme.mono_sm())
                                 .color(theme.colors.text)
-                                .truncate(),
+                                .truncate()
+                                .shrink()
+                                .min_w(0.0),
                         )
                         .child(
                             text("Not loaded")
                                 .font(theme.kit.ty.small_medium)
-                                .color(theme.colors.run_failed),
+                                .color(theme.colors.run_failed)
+                                .shrink_by(0.0),
                         ),
                 )
                 .child(
@@ -603,7 +613,9 @@ fn quarantined_strip(loops: &[&QuarantinedLoopView], theme: &UsineTheme) -> El {
         .child(cards)
 }
 
-fn mount_leave_guard_dialog(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El>) {
+/// Mounts the unsaved-changes leave-guard dialog for `Route::Loops` whenever `loops_ui.leave_guard`
+/// is pending (used by both the main shell and blocking overlays like the version gate).
+pub fn mount_leave_guard_dialog(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El>) {
     let Some(pending) = state.loops_ui.leave_guard.clone() else {
         return;
     };
@@ -631,7 +643,9 @@ fn mount_leave_guard_dialog(state: &AppState, theme: &UsineTheme, overlays: &mut
                             s.loops_ui.view_mode = mode;
                             s.loops_ui.live_hover.clear();
                         }
-                        PendingLeave::SwitchInstance(dir) => s.switch_instance(dir),
+                        PendingLeave::ConnectionSwitch(switch) => {
+                            s.execute_connection_switch(switch);
+                        }
                     }
                 })
                 .build(&theme.kit)

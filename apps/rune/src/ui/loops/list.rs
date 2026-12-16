@@ -127,6 +127,9 @@ fn loop_list_row(
             row()
                 .h(20.0)
                 .px(7.0)
+                .shrink()
+                .min_w(0.0)
+                .max_w(260.0)
                 .center_y()
                 .radius(999.0)
                 .fill(theme.colors.surface0)
@@ -134,7 +137,10 @@ fn loop_list_row(
                 .child(
                     text(format!("− {skip}"))
                         .font(theme.kit.ty.small)
-                        .color(theme.colors.overlay0),
+                        .color(theme.colors.overlay0)
+                        .truncate()
+                        .shrink()
+                        .min_w(0.0),
                 ),
         );
     }
@@ -143,15 +149,21 @@ fn loop_list_row(
             row()
                 .h(20.0)
                 .px(7.0)
+                .shrink()
+                .min_w(0.0)
+                .max_w(260.0)
                 .center_y()
                 .radius(4.0)
                 .fill(theme.colors.base)
                 .border(1.0, theme.colors.border_subtle)
+                .help(cond.clone())
                 .child(
                     text(cond.clone())
                         .font(theme.mono_sm())
                         .color(theme.colors.subtext1)
-                        .truncate(),
+                        .truncate()
+                        .shrink()
+                        .min_w(0.0),
                 ),
         );
     }
@@ -161,18 +173,24 @@ fn loop_list_row(
             row()
                 .h(20.0)
                 .px(7.0)
+                .shrink()
+                .min_w(0.0)
+                .max_w(260.0)
                 .center_y()
                 .radius(999.0)
                 .fill(theme.colors.surface0)
                 .child(
                     text(format!("{cron} ({tz})"))
                         .font(theme.mono_sm())
-                        .color(theme.colors.sapphire),
+                        .color(theme.colors.sapphire)
+                        .truncate()
+                        .shrink()
+                        .min_w(0.0),
                 ),
         );
     }
 
-    let mut actions = row().gap(6.0).center_y();
+    let mut actions = row().gap(6.0).center_y().shrink_by(0.0).flex_wrap();
     actions = actions.child(
         Button::new(if paused { "Resume" } else { "Pause" })
             .icon(if paused { &icons::PLAY } else { &icons::PAUSE })
@@ -273,6 +291,7 @@ fn loop_list_row(
                 .w_full()
                 .center_y()
                 .justify_between()
+                .flex_wrap()
                 .gap(12.0)
                 .child(
                     row()
@@ -280,14 +299,17 @@ fn loop_list_row(
                         .center_y()
                         .grow(1.0)
                         .shrink()
-                        .min_w(0.0)
+                        .min_w(140.0)
                         .child(
                             text(lp.short_name().to_owned())
                                 .font(theme.kit.ty.mono)
                                 .color(theme.colors.text)
-                                .truncate(),
+                                .truncate()
+                                .shrink()
+                                .min_w(0.0)
+                                .help(lp.name.clone()),
                         )
-                        .child(status_badge(state_key, None, theme)),
+                        .child(status_badge(state_key, None, theme).shrink_by(0.0)),
                 )
                 .child(actions),
         )
@@ -307,17 +329,23 @@ fn quarantined_card(q: &QuarantinedLoopView, theme: &UsineTheme) -> El {
         .child(
             row()
                 .w_full()
+                .gap(10.0)
                 .center_y()
                 .justify_between()
                 .child(
                     text(short_name(&q.name).to_owned())
                         .font(theme.kit.ty.mono)
-                        .color(theme.colors.text),
+                        .color(theme.colors.text)
+                        .truncate()
+                        .shrink()
+                        .min_w(0.0)
+                        .help(q.name.clone()),
                 )
                 .child(
                     row()
                         .h(20.0)
                         .px(7.0)
+                        .shrink_by(0.0)
                         .center()
                         .radius(999.0)
                         .fill(theme.colors.run_failed.alpha(0.14))

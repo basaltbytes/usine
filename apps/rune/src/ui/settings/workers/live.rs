@@ -99,13 +99,9 @@ fn machines_card(worker: &WorkerConfigurationView, theme: &UsineTheme) -> El {
                 .color(theme.colors.subtext0),
         );
     } else {
-        let mut table = col()
-            .key(format!("worker-machines-table-{safe_name}"))
+        let mut table_inner = col()
             .w_full()
-            .radius(theme.kit.radius.sm)
-            .fill(theme.colors.crust.alpha(0.45))
-            .border(1.0, theme.colors.border_subtle)
-            .clip_soft(0.0)
+            .min_w(620.0)
             .child(
                 row()
                     .w_full()
@@ -152,7 +148,7 @@ fn machines_card(worker: &WorkerConfigurationView, theme: &UsineTheme) -> El {
             );
 
         for (idx, machine) in worker.machines.iter().enumerate() {
-            table = table.child(machine_row(
+            table_inner = table_inner.child(machine_row(
                 &safe_name,
                 idx,
                 machine,
@@ -160,6 +156,14 @@ fn machines_card(worker: &WorkerConfigurationView, theme: &UsineTheme) -> El {
                 theme,
             ));
         }
+        let table = col()
+            .key(format!("worker-machines-table-{safe_name}"))
+            .w_full()
+            .radius(theme.kit.radius.sm)
+            .fill(theme.colors.crust.alpha(0.45))
+            .border(1.0, theme.colors.border_subtle)
+            .clip_soft(0.0)
+            .child(col().w_full().scroll_x().child(table_inner));
         body = body.child(table);
     }
 
@@ -322,13 +326,9 @@ fn preflight_and_findings_card(
                 .color(theme.colors.subtext0),
         );
     } else {
-        let mut table = col()
-            .key(format!("worker-preflight-table-{safe_name}"))
+        let mut table_inner = col()
             .w_full()
-            .radius(theme.kit.radius.sm)
-            .fill(theme.colors.crust.alpha(0.45))
-            .border(1.0, theme.colors.border_subtle)
-            .clip_soft(0.0)
+            .min_w(680.0)
             .child(
                 row()
                     .w_full()
@@ -433,7 +433,7 @@ fn preflight_and_findings_card(
             if rendered < total_rows {
                 r = r.border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle);
             }
-            table = table.child(r);
+            table_inner = table_inner.child(r);
         }
 
         for hp in &worker.harnesses {
@@ -443,14 +443,17 @@ fn preflight_and_findings_card(
                 .map(|h| h.label.as_str())
                 .filter(|l| !l.trim().is_empty())
                 .unwrap_or(hp.harness.as_str());
-            let mut subj = row().gap(6.0).center_y();
+            let mut subj = row().gap(6.0).center_y().shrink().min_w(0.0);
             if let Some(mark) = harness_pres.and_then(|h| h.mark.as_ref()) {
-                subj = subj.child(brand_mark_el(mark));
+                subj = subj.child(brand_mark_el(mark).shrink_by(0.0));
             }
             subj = subj.child(
                 text(h_label.to_owned())
                     .font(theme.kit.ty.ui_medium)
-                    .color(theme.colors.text),
+                    .color(theme.colors.text)
+                    .truncate()
+                    .shrink()
+                    .min_w(0.0),
             );
 
             let checked = check_checked_at(&hp.check)
@@ -504,8 +507,17 @@ fn preflight_and_findings_card(
             if rendered < total_rows {
                 r = r.border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle);
             }
-            table = table.child(r);
+            table_inner = table_inner.child(r);
         }
+
+        let table = col()
+            .key(format!("worker-preflight-table-{safe_name}"))
+            .w_full()
+            .radius(theme.kit.radius.sm)
+            .fill(theme.colors.crust.alpha(0.45))
+            .border(1.0, theme.colors.border_subtle)
+            .clip_soft(0.0)
+            .child(col().w_full().scroll_x().child(table_inner));
 
         body = body.child(table);
     }

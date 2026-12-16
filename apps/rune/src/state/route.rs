@@ -722,4 +722,32 @@ impl AppState {
             true
         }
     }
+
+    pub(super) fn sync_route_after_overview(&mut self, was_needs_setup: bool, needs_setup: bool) {
+        if needs_setup && self.route == Route::Overview {
+            self.route = Route::Setup;
+            self.send(AppCommand::OpenSetup);
+        } else if was_needs_setup && !needs_setup && self.route == Route::Setup {
+            self.route = Route::Overview;
+            self.send(AppCommand::EnterOverview);
+            if self.shows_statistics() {
+                if self.statistics.data_for(self.statistics.window).is_none() {
+                    self.statistics.loading = true;
+                }
+                self.send(AppCommand::LoadStatistics {
+                    window: self.statistics.window,
+                });
+            }
+        } else if !needs_setup
+            && self.route == Route::Overview
+            && self.shows_statistics()
+            && self.statistics.data_for(self.statistics.window).is_none()
+            && !self.statistics.loading
+        {
+            self.statistics.loading = true;
+            self.send(AppCommand::LoadStatistics {
+                window: self.statistics.window,
+            });
+        }
+    }
 }

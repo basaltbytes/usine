@@ -103,7 +103,11 @@ pub(super) fn server_upgrades_card(state: &AppState, theme: &UsineTheme) -> El {
                         "Running version",
                         text(view.running.clone())
                             .font(theme.mono_sm())
-                            .color(theme.colors.text),
+                            .color(theme.colors.text)
+                            .truncate()
+                            .shrink()
+                            .min_w(0.0)
+                            .help(view.running.clone()),
                         theme,
                     ))
                     .child(field_divider(theme))
@@ -183,7 +187,10 @@ pub(super) fn server_upgrades_card(state: &AppState, theme: &UsineTheme) -> El {
                 content = content.child(
                     text(format!("Requested version: {target}"))
                         .font(theme.mono_sm())
-                        .color(theme.colors.subtext1),
+                        .color(theme.colors.subtext1)
+                        .truncate()
+                        .w_full()
+                        .help(target.clone()),
                 );
             }
 

@@ -12,8 +12,9 @@ use crate::api::types::{
     ApiVersions, AppAuthRequestPayload, AppAuthTokenPayload, AuthInfoView, AuthSessionResponse,
 };
 use crate::auth_flow::{
-    AUTH_REQUEST_TTL_SECS, AuthCallback, DESKTOP_APP_RETURN, LoopbackCallbackServer, PkcePair,
-    authorize_url, default_device_token_name, parse_auth_callback, parse_setup_callback,
+    AUTH_REQUEST_TTL_SECS, AuthCallback, DESKTOP_APP_RETURN, LoopbackCallbackKind,
+    LoopbackCallbackServer, PkcePair, authorize_url, default_device_token_name,
+    parse_auth_callback, parse_setup_callback,
 };
 use crate::commands::{AppCommand, BackendEvent, BrowserAuthState};
 use crate::config::normalize_origin;
@@ -696,7 +697,7 @@ async fn prepare_pkce_request(
     let (return_to, loopback) = if url_scheme_registered {
         (DESKTOP_APP_RETURN.to_owned(), None)
     } else {
-        match LoopbackCallbackServer::bind("/return").await {
+        match LoopbackCallbackServer::bind("/return", LoopbackCallbackKind::Auth).await {
             Ok(server) => {
                 let url = server.return_url().to_owned();
                 (url, Some(server))

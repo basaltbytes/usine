@@ -326,26 +326,41 @@ fn repository_read_card(
 }
 
 fn label_status_pill(label: &LabelStateView, theme: &UsineTheme) -> El {
-    if let Some(failure) = &label.failure {
-        let msg = failure
+    let (msg, tone) = if let Some(failure) = &label.failure {
+        let m = failure
             .get("message")
             .and_then(Value::as_str)
             .filter(|s| !s.trim().is_empty())
             .unwrap_or("Sync failed");
-        return status_pill(msg, theme.colors.run_failed, theme);
-    }
-    match label.on_github {
-        Some(true) => status_pill("On GitHub", theme.colors.run_succeeded, theme),
-        Some(false) => {
-            let msg = if label.declared {
-                "Missing on GitHub (created at next poll)"
-            } else {
-                "Missing on GitHub"
-            };
-            status_pill(msg, theme.colors.warning, theme)
+        (m, theme.colors.run_failed)
+    } else {
+        match label.on_github {
+            Some(true) => ("On GitHub", theme.colors.run_succeeded),
+            Some(false) if label.declared => {
+                ("Missing on GitHub (created at next poll)", theme.colors.warning)
+            }
+            Some(false) => ("Missing on GitHub", theme.colors.warning),
+            None => ("Not polled yet", theme.colors.subtext0),
         }
-        None => status_pill("Not polled yet", theme.colors.subtext0, theme),
-    }
+    };
+    row()
+        .h(22.0)
+        .px(8.0)
+        .shrink()
+        .min_w(0.0)
+        .center_y()
+        .radius(999.0)
+        .fill(tone.alpha(0.14))
+        .border(1.0, tone.alpha(0.32))
+        .help(msg.to_owned())
+        .child(
+            text(msg.to_owned())
+                .font(theme.kit.ty.small_medium)
+                .color(tone)
+                .truncate()
+                .shrink()
+                .min_w(0.0),
+        )
 }
 
 fn hex_swatch_el(hex_opt: Option<&str>, theme: &UsineTheme) -> El {
@@ -431,7 +446,7 @@ fn facts_and_labels_section(
                         });
                     })
                     .child(
-                        text("Open board →")
+                        text("Open board")
                             .font(theme.kit.ty.small_medium)
                             .color(theme.colors.subtext1),
                     ),
@@ -520,13 +535,9 @@ fn facts_and_labels_section(
             .font(theme.kit.ty.small)
             .color(theme.colors.subtext0)
     } else {
-        let mut table = col()
-            .key(format!("repo-declared-labels-table-{safe_repo}"))
+        let mut table_inner = col()
             .w_full()
-            .radius(theme.kit.radius.sm)
-            .fill(theme.colors.crust.alpha(0.42))
-            .border(1.0, theme.colors.border_subtle)
-            .clip_soft(0.0)
+            .min_w(540.0)
             .child(
                 row()
                     .w_full()
@@ -550,7 +561,7 @@ fn facts_and_labels_section(
                         ),
                     )
                     .child(
-                        row().grow(1.0).min_w(120.0).justify_end().child(
+                        row().grow(1.0).min_w(160.0).justify_end().child(
                             text("Status")
                                 .font(theme.kit.ty.small_medium)
                                 .color(theme.colors.subtext0),
@@ -599,7 +610,8 @@ fn facts_and_labels_section(
                 .child(
                     row()
                         .grow(1.0)
-                        .min_w(120.0)
+                        .shrink()
+                        .min_w(160.0)
                         .justify_end()
                         .center_y()
                         .child(label_status_pill(lbl, theme)),
@@ -607,9 +619,16 @@ fn facts_and_labels_section(
             if idx + 1 < declared.len() {
                 r = r.border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle);
             }
-            table = table.child(r);
+            table_inner = table_inner.child(r);
         }
-        table
+        col()
+            .key(format!("repo-declared-labels-table-{safe_repo}"))
+            .w_full()
+            .radius(theme.kit.radius.sm)
+            .fill(theme.colors.crust.alpha(0.42))
+            .border(1.0, theme.colors.border_subtle)
+            .clip_soft(0.0)
+            .child(col().w_full().scroll_x().child(table_inner))
     };
 
     let labels_card = settings_card(

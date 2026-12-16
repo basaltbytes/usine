@@ -39,7 +39,14 @@ fn muted_small(msg: impl Into<String>, theme: &UsineTheme) -> El {
 }
 
 fn mono_sm(msg: impl Into<String>, color: Color, theme: &UsineTheme) -> El {
-    text(msg.into()).font(theme.mono_sm()).color(color)
+    let s = msg.into();
+    text(s.clone())
+        .font(theme.mono_sm())
+        .color(color)
+        .truncate()
+        .shrink()
+        .min_w(0.0)
+        .help(s)
 }
 
 fn plugin_status_badge(plugin: &PluginView, theme: &UsineTheme) -> El {
@@ -229,7 +236,13 @@ fn plugin_list_card(state: &AppState, plugin: &PluginView, theme: &UsineTheme) -
             .child(plugin_status_badge(plugin, theme)),
     );
     if !meta.is_empty() {
-        title_col = title_col.child(mono_sm(meta, theme.colors.subtext0, theme).wrap());
+        title_col = title_col.child(
+            text(meta)
+                .font(theme.mono_sm())
+                .color(theme.colors.subtext0)
+                .wrap()
+                .w_full(),
+        );
     }
 
     let header = row().w_full().px(16.0).py(12.0).gap(12.0).justify_between().center_y().flex_wrap()
@@ -408,7 +421,7 @@ fn plugin_summary_section(
     }
     stack.child(settings_card(
         "Preflight",
-        Some("Runs at startup, on demand, and when the plugin's entry changes."),
+        None,
         Some(run_preflight_button(state, plugin, format!("plugin-detail-preflight-{safe}"), theme)),
         pf_body,
         theme,

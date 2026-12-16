@@ -96,7 +96,7 @@ pub fn new_conversation_view(
     if in_panel {
         title_left = title_left.child(
             IconButton::new(&icons::ARROW_LEFT)
-                .variant(IconButtonVariant::Ghost)
+                .variant(IconButtonVariant::GhostMuted)
                 .control_size(ControlSize::Small)
                 .label("Back to conversations")
                 .help("Back to conversations")

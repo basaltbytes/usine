@@ -10,6 +10,21 @@ const uploadRetryDelayMs = 15_000;
 const visibilityBudgetMs = 600_000;
 
 const log = (event, fields) => console.log(JSON.stringify({ event, ...fields }));
+const isString = (value) => Object.prototype.toString.call(value) === "[object String]";
+
+/**
+ * Computes the next patch snapshot version for a base package version and prerelease suffix.
+ */
+export function nextSnapshotVersion(baseVersion, suffix) {
+  const core = isString(baseVersion) ? baseVersion.split("-")[0] : "";
+  if (!/^[0-9]+\.[0-9]+\.[0-9]+$/u.test(core) || !isString(suffix) || suffix.length === 0) {
+    throw new Error(
+      `Invalid snapshot version inputs: baseVersion=${JSON.stringify(baseVersion)}, suffix=${JSON.stringify(suffix)}`,
+    );
+  }
+  const [major, minor, patch] = core.split(".").map(Number);
+  return `${major}.${minor}.${patch + 1}-${suffix}`;
+}
 
 export function assertPackageRepository({ name, repository }, directory) {
   const url = "git+https://github.com/basaltbytes/usine.git";
@@ -42,8 +57,7 @@ export async function publishNext(
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     const suffix = `next.${run}.g${sha.slice(0, 7)}.${runAttempt}.${attempt}`;
     const versions = packages.map(({ file, manifest }) => {
-      const [major, minor, patch] = manifest.version.split("-")[0].split(".").map(Number);
-      const version = `${major}.${minor}.${patch + 1}-${suffix}`;
+      const version = nextSnapshotVersion(manifest.version, suffix);
       writeFileSync(file, `${JSON.stringify({ ...manifest, version }, null, 2)}\n`);
       return { name: manifest.name, version };
     });

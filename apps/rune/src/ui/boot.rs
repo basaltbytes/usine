@@ -125,7 +125,8 @@ pub fn signed_out_view(state: &AppState, theme: &UsineTheme) -> El {
                         text(state.server.instance_dir.display().to_string())
                             .font(theme.kit.ty.mono)
                             .color(theme.colors.text)
-                            .truncate(),
+                            .truncate()
+                            .help(state.server.instance_dir.display().to_string()),
                     ),
             );
 
@@ -178,6 +179,7 @@ pub fn view(state: &AppState, theme: &UsineTheme) -> El {
         phase,
         ServerPhase::Bootstrapping
             | ServerPhase::Starting
+            | ServerPhase::CheckingSavedSignIn
             | ServerPhase::Restarting
             | ServerPhase::Ready
     );
@@ -189,6 +191,7 @@ pub fn view(state: &AppState, theme: &UsineTheme) -> El {
         (false, ServerPhase::Idle) => "Local server stopped",
         (false, ServerPhase::Bootstrapping) => "Preparing workspace",
         (false, ServerPhase::Starting) => "Starting local server",
+        (false, ServerPhase::CheckingSavedSignIn) => phase.label(),
         (false, ServerPhase::Restarting) => "Restarting local server",
         (false, ServerPhase::Error) => "Local server failed to start",
         (false, ServerPhase::Stopping) => "Stopping local server",
@@ -200,7 +203,11 @@ pub fn view(state: &AppState, theme: &UsineTheme) -> El {
     } else {
         Some(match (is_remote, phase) {
             (true, ServerPhase::Error) => "Check the instance URL or switch connections.",
-            (true, _) => "Opening the live change stream…",
+            (true, ServerPhase::CheckingSavedSignIn) if cfg!(target_os = "macos") => {
+                "macOS may ask if Usine can read your sign-in token from Keychain."
+            }
+            (true, ServerPhase::CheckingSavedSignIn) => "Checking your saved sign-in…",
+            (true, _) => "Checking the connection…",
             (false, ServerPhase::Error) => "Retry the local server or switch connections.",
             (false, ServerPhase::Bootstrapping) => "Preparing the local instance workspace…",
             (false, _) => "Waiting for the local orchestrator health check…",
@@ -282,40 +289,64 @@ pub fn view(state: &AppState, theme: &UsineTheme) -> El {
                         .color(theme.colors.subtext0),
                 )
                 .child(
-                    text(target_value)
+                    text(target_value.clone())
                         .font(theme.kit.ty.mono)
                         .color(theme.colors.text)
-                        .truncate(),
+                        .truncate()
+                        .help(target_value),
                 ),
         );
 
+    let missing_local_server = !is_remote
+        && state.server.error.as_deref().is_some_and(|err| {
+            err.contains("@usine/server")
+                && (err.contains("not found") || err.contains("Unable to locate"))
+        });
+
     let has_logs = !state.logs.is_empty();
     let mut actions = row().w_full().gap(8.0).center_y().flex_wrap();
-    if is_error || phase == ServerPhase::Idle {
-        actions = actions.child(
-            Button::new(if is_error { "Retry server" } else { "Start server" })
-                .icon(&icons::REFRESH)
-                .variant(ButtonVariant::Contrast)
-                .control_size(ControlSize::Regular)
-                .on_press(|s: &mut AppState| s.send(AppCommand::RetryServer))
-                .build(&theme.kit)
-                .key("boot-retry"),
-        );
-    }
-    actions = actions.child(
-        Button::new("Connections…")
-            .icon(&icons::SERVER)
-            .variant(ButtonVariant::Neutral)
-            .control_size(ControlSize::Regular)
-            .on_press(|s: &mut AppState| {
-                s.updates_modal_open = false;
-                s.add_remote_error = None;
-                s.renaming_connection_id = None;
-                s.connections_modal_open = true;
+    let connections_btn = Button::new("Connections…")
+        .icon(&icons::SERVER)
+        .variant(if missing_local_server {
+            ButtonVariant::Contrast
+        } else {
+            ButtonVariant::Neutral
+        })
+        .control_size(ControlSize::Regular)
+        .on_press(|s: &mut AppState| {
+            s.updates_modal_open = false;
+            s.add_remote_error = None;
+            s.renaming_connection_id = None;
+            s.connections_modal_open = true;
+        })
+        .build(&theme.kit)
+        .key("boot-connections-btn");
+
+    let retry_btn = (is_error || phase == ServerPhase::Idle).then(|| {
+        let label = match (is_remote, is_error) {
+            (true, true) => "Retry connection",
+            (true, false) => "Connect",
+            (false, true) => "Retry server",
+            (false, false) => "Start server",
+        };
+        Button::new(label)
+            .icon(&icons::REFRESH)
+            .variant(if missing_local_server {
+                ButtonVariant::Neutral
+            } else {
+                ButtonVariant::Contrast
             })
+            .control_size(ControlSize::Regular)
+            .on_press(|s: &mut AppState| s.send(AppCommand::RetryServer))
             .build(&theme.kit)
-            .key("boot-connections-btn"),
-    );
+            .key("boot-retry")
+    });
+
+    if missing_local_server {
+        actions = actions.child(connections_btn).children(retry_btn);
+    } else {
+        actions = actions.children(retry_btn).child(connections_btn);
+    }
     if !is_remote {
         actions = actions.child(
             Button::new("Switch folder…")

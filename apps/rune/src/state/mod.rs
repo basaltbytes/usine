@@ -65,7 +65,8 @@ pub use run::{
 };
 pub use settings::{
     AccessUiState, ConfigCatalogState, CreateEntityStep, EntityEditorState, HistoryUiState,
-    MembersUiState, PendingEditorLeave, PendingOperationConfirm, StatisticsBreakdownTab,
+    MembersUiState, PendingConnectionSwitch, PendingEditorLeave, PendingOperationConfirm,
+    StatisticsBreakdownTab,
     StatisticsUiState, TokenOperationsEditMode, TokensUiState, UpgradeUiState, WorkersUiState,
 };
 pub use task::{
@@ -102,6 +103,9 @@ pub struct AppState {
     pub signed_out: bool,
     pub connections: Vec<SavedConnection>,
     pub active_connection_id: Option<String>,
+    pub running_connection_id: Option<String>,
+    pub connections_loaded: bool,
+    pub explicit_cli_target: bool,
     pub keychain_status: KeychainStatus,
     pub auth_info: Option<AuthInfoView>,
     pub version_gate: VersionGateState,
@@ -223,6 +227,9 @@ impl AppState {
             signed_out: false,
             connections: Vec::new(),
             active_connection_id: None,
+            running_connection_id: None,
+            connections_loaded: false,
+            explicit_cli_target: false,
             keychain_status: KeychainStatus::Available,
             auth_info: None,
             version_gate: VersionGateState::Compatible,
@@ -337,7 +344,8 @@ impl AppState {
         self.frame_remembered = true;
     }
 
-    /// Clears all instance-scoped UI state when switching to a different instance directory.
+    /// Clears all instance-scoped UI state when switching to a different instance directory or
+    /// connection target.
     pub fn reset_instance_state(&mut self) {
         self.logs.clear();
         self.log_base_seq = 0;
@@ -349,6 +357,7 @@ impl AppState {
         self.signing_out = false;
         self.signed_out = false;
         self.auth_info = None;
+        self.version_gate = VersionGateState::Compatible;
         self.current_device_token = None;
         self.setup_manifest = SetupManifestState::Idle;
         self.setup_identity_refusal = None;
@@ -420,29 +429,23 @@ impl AppState {
         self.live_clocks.clear();
     }
 
-    /// Switches instance directory, opening `LeaveGuard` when leaving `Route::Loops` or a dirty
-    /// configuration entity editor with unsaved edits.
-    pub fn request_switch_instance(&mut self, dir: PathBuf) {
-        if matches!(self.route, Route::Loops { .. }) && self.loops_ui.has_unsaved_changes() {
-            self.palette_open = false;
-            self.loops_ui.leave_guard = Some(crate::ui::loops::PendingLeave::SwitchInstance(dir));
-            return;
+    /// Returns the ID of the saved connection currently running, falling back to the persisted
+    /// default unless an explicit CLI target is running outside the saved connections list.
+    pub fn effective_connection_id(&self) -> Option<&str> {
+        if let Some(id) = self.running_connection_id.as_deref() {
+            return Some(id);
         }
-        if self.entity_editor.has_unsaved_changes() {
-            self.palette_open = false;
-            self.notification_tray_open = false;
-            self.tray_confirm_cancel = None;
-            self.entity_editor.leave_guard = Some(PendingEditorLeave::SwitchInstance(dir));
-            return;
+        if self.explicit_cli_target && self.connections_loaded {
+            return None;
         }
-        self.switch_instance(dir);
+        self.active_connection_id.as_deref()
     }
 
-    /// Resets instance state immediately and dispatches `AppCommand::SwitchInstance`.
-    pub fn switch_instance(&mut self, dir: PathBuf) {
-        self.reset_instance_state();
-        self.server = ServerSnapshot::idle(dir.clone());
-        self.send(AppCommand::SwitchInstance(dir));
+    /// Returns `true` when `id` matches either the running target or the persisted active
+    /// connection, either of which triggers a connection switch when removed.
+    pub fn is_active_or_running_connection(&self, id: &str) -> bool {
+        self.running_connection_id.as_deref() == Some(id)
+            || self.active_connection_id.as_deref() == Some(id)
     }
 
     /// Sends a typed command to the background Tokio actor if connected.
@@ -782,16 +785,9 @@ fn need_matches_project(need: &NeedView, project: &ProjectView) -> bool {
     let server_projects = need.projects();
     if !server_projects.is_empty() {
         let project_id = project.project_id();
-        return server_projects
-            .iter()
-            .any(|p| p.eq_ignore_ascii_case(project_id.as_ref()));
+        return server_projects.iter().any(|p| p.eq_ignore_ascii_case(project_id.as_ref()));
     }
-    let Some(repo) = need.repository() else {
-        return false;
-    };
+    let Some(repo) = need.repository() else { return false };
     project.repository.eq_ignore_ascii_case(&repo)
-        || project
-            .repositories
-            .iter()
-            .any(|r| r.eq_ignore_ascii_case(&repo))
+        || project.repositories.iter().any(|r| r.eq_ignore_ascii_case(&repo))
 }

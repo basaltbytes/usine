@@ -1,0 +1,373 @@
+//! Typed command & event channel shared between the Rune UI and the Tokio runtime actor.
+
+mod app_command;
+mod backend_event;
+mod debug;
+
+use std::fmt;
+use std::path::PathBuf;
+
+use crate::api::client::ApiError;
+use crate::api::types::{
+    ConfigurationEntityKey, ConfigurationEntityView, EntityConfigProblem, InstanceTokenView,
+    ReloadPreflightCause,
+};
+
+pub use app_command::AppCommand;
+pub use backend_event::{BackendEvent, EventSink};
+
+/// Alias for [`InstanceTokenView`] used by desktop connection token metadata events.
+pub type TokenView = InstanceTokenView;
+
+/// Progress state of an interactive browser PKCE sign-in flow (`#1645`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum BrowserAuthState {
+    #[default]
+    Idle,
+    Starting {
+        connection_id: String,
+        origin: String,
+    },
+    Waiting {
+        connection_id: String,
+        origin: String,
+        request_id: String,
+        authorize_url: String,
+        enrolling_first_member: bool,
+        expires_at_ms: i64,
+    },
+    Exchanging {
+        connection_id: String,
+        origin: String,
+    },
+    Failed {
+        connection_id: String,
+        origin: String,
+        message: String,
+    },
+}
+
+/// Progress state of cookie-free local GitHub App manifest creation (`POST /api/setup/manifest`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum SetupManifestState {
+    #[default]
+    Idle,
+    Submitting,
+    Waiting {
+        start_url: String,
+        expires_at_ms: i64,
+    },
+    Expired {
+        message: String,
+    },
+    Failed {
+        message: String,
+    },
+}
+
+/// Lifecycle of a local server or remote connection.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ServerPhase {
+    Idle,
+    Bootstrapping,
+    Starting,
+    CheckingSavedSignIn,
+    Ready,
+    Restarting,
+    Error,
+    Stopping,
+}
+
+impl ServerPhase {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Idle => "Idle",
+            Self::Bootstrapping => "Preparing workspace",
+            Self::Starting => "Starting local server",
+            Self::CheckingSavedSignIn => "Checking saved sign-in",
+            Self::Ready => "Running",
+            Self::Restarting => "Restarting server",
+            Self::Error => "Needs attention",
+            Self::Stopping => "Stopping",
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct ServerSnapshot {
+    pub phase: ServerPhase,
+    pub instance_dir: PathBuf,
+    pub remote_origin: Option<String>,
+    pub url: Option<String>,
+    pub port: Option<u16>,
+    pub version: Option<String>,
+    pub pid: Option<u32>,
+    pub log_file: Option<PathBuf>,
+    pub error: Option<String>,
+    pub restart_attempt: u32,
+    pub member_login: Option<String>,
+}
+
+impl ServerSnapshot {
+    pub fn idle(instance_dir: PathBuf) -> Self {
+        Self {
+            phase: ServerPhase::Idle,
+            instance_dir,
+            remote_origin: None,
+            url: None,
+            port: None,
+            version: None,
+            pid: None,
+            log_file: None,
+            error: None,
+            restart_attempt: 0,
+            member_login: None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LogStream {
+    Stdout,
+    Stderr,
+    System,
+}
+
+#[derive(Clone, Debug)]
+pub struct LogLine {
+    pub stream: LogStream,
+    pub text: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct TaskKey {
+    pub repository: String,
+    pub number: u64,
+}
+
+/// How an operator answers a supervisor turn's permission request.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PermissionAnswer {
+    Once,
+    Always,
+    Deny,
+}
+
+/// Backward-compatible alias retained while UI callers migrate to [`PermissionAnswer`].
+pub type EssentialPermissionAnswer = PermissionAnswer;
+
+/// Which UI surface initiated [`AppCommand::CreateConversation`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ConversationCreateOrigin {
+    /// Full-page `Route::Conversations` new-conversation composer.
+    Page,
+    /// Slide-over `ConversationPanel` new-conversation composer.
+    Panel,
+    /// Floating `RunDrawer` supervisor steer footer.
+    RunDrawer,
+}
+
+impl PermissionAnswer {
+    pub fn as_wire_str(self) -> &'static str {
+        match self {
+            Self::Once => "once",
+            Self::Always => "always",
+            Self::Deny => "deny",
+        }
+    }
+
+    pub fn as_wire(self) -> &'static str {
+        self.as_wire_str()
+    }
+}
+
+/// Active full-mode configuration or administration section tracked for SSE invalidation.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum ConfigSection {
+    /// Instance-level configuration pages (agents, repositories, bindings).
+    Configuration,
+    /// Instance Settings page (`usine.yaml`, providers, upgrades, repositories).
+    InstanceSettings,
+    /// Workers page (`GET /api/workers` and preflights).
+    Workers,
+    /// Upgrades page (`GET /api/upgrade`).
+    Upgrades,
+    /// Members and GitHub identity page (`GET /api/members`, `GET /api/github`).
+    Members,
+    /// Instance tokens page (`GET /api/tokens`).
+    Tokens,
+    /// Supervisor standing grants and allowed calls (`GET /api/supervisor/grants`, `/actions`).
+    SupervisorPermissions,
+    /// Configuration revision history (`GET /api/configuration/revisions`).
+    History {
+        project: Option<String>,
+        kind: Option<String>,
+        identifier: Option<String>,
+    },
+    /// Project-level configuration pages (access, history, settings, new project).
+    ProjectConfiguration { project: Option<String> },
+    /// Provider connections page outside initial setup.
+    Providers,
+}
+
+/// Result of probing whether a configuration entity already exists before creating a new one.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ConfigurationEntityProbe {
+    Exists(Box<ConfigurationEntityView>),
+    Available { head: u64 },
+}
+
+/// Structured failure returned by configuration entity save, delete, and revision revert writes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ConfigurationWriteError {
+    StaleRevision {
+        expected: u64,
+        current: u64,
+        message: String,
+    },
+    ConfigurationInvalid {
+        message: String,
+        problems: Vec<EntityConfigProblem>,
+    },
+    RestartRequired {
+        message: String,
+        blocks: Vec<String>,
+        fields: Vec<String>,
+    },
+    ReloadPreflight {
+        message: String,
+        agents: Vec<String>,
+        workers: Vec<String>,
+        cause: ReloadPreflightCause,
+    },
+    FactoryConfig {
+        message: String,
+        file: String,
+        stage: String,
+    },
+    ConfigurationRevertBlocked {
+        message: String,
+        entities: Vec<ConfigurationEntityKey>,
+    },
+    Other {
+        status: Option<u16>,
+        code: Option<String>,
+        message: String,
+    },
+}
+
+impl ConfigurationWriteError {
+    pub fn from_api_error(err: &ApiError) -> Self {
+        match err {
+            ApiError::StaleRevision {
+                expected,
+                current,
+                message,
+            } => Self::StaleRevision {
+                expected: *expected,
+                current: *current,
+                message: message.clone(),
+            },
+            ApiError::ConfigurationInvalid { message, problems } => Self::ConfigurationInvalid {
+                message: message.clone(),
+                problems: problems.clone(),
+            },
+            ApiError::RestartRequired {
+                message,
+                blocks,
+                fields,
+            } => Self::RestartRequired {
+                message: message.clone(),
+                blocks: blocks.clone(),
+                fields: fields.clone(),
+            },
+            ApiError::ReloadPreflight {
+                message,
+                agents,
+                workers,
+                cause,
+            } => Self::ReloadPreflight {
+                message: message.clone(),
+                agents: agents.clone(),
+                workers: workers.clone(),
+                cause: (**cause).clone(),
+            },
+            ApiError::FactoryConfig {
+                message,
+                file,
+                stage,
+            } => Self::FactoryConfig {
+                message: message.clone(),
+                file: file.clone(),
+                stage: stage.clone(),
+            },
+            ApiError::ConfigurationRevertBlocked { message, entities } => {
+                Self::ConfigurationRevertBlocked {
+                    message: message.clone(),
+                    entities: entities.clone(),
+                }
+            }
+            ApiError::Http {
+                status,
+                code,
+                message,
+            } => Self::Other {
+                status: Some(*status),
+                code: code.clone(),
+                message: message.clone(),
+            },
+            other => Self::Other {
+                status: None,
+                code: None,
+                message: other.to_string(),
+            },
+        }
+    }
+
+    pub fn offline(message: impl Into<String>) -> Self {
+        Self::Other {
+            status: None,
+            code: None,
+            message: message.into(),
+        }
+    }
+
+    pub fn message(&self) -> &str {
+        match self {
+            Self::StaleRevision { message, .. }
+            | Self::ConfigurationInvalid { message, .. }
+            | Self::RestartRequired { message, .. }
+            | Self::ReloadPreflight { message, .. }
+            | Self::FactoryConfig { message, .. }
+            | Self::ConfigurationRevertBlocked { message, .. }
+            | Self::Other { message, .. } => message,
+        }
+    }
+}
+
+impl fmt::Display for ConfigurationWriteError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.message())
+    }
+}
+
+#[derive(Clone, Debug)]
+pub enum RunActionKind {
+    Approve,
+    Cancel,
+    Retry,
+    RetryWithCurrentAgent,
+    ResolveFailure { attempt_id: String },
+    ApplyCiLabels { attempt_id: String },
+    PickOutcome { attempt_id: String, outcome: String },
+    EditAndRetry { task: String, agent: String },
+    RunAgain { task: String, agent: String },
+}
+
+#[derive(Clone, Debug)]
+pub enum InterveneKind {
+    Steer(String),
+    OperatorMessage(String),
+    Interrupt,
+    Release,
+}

@@ -7,6 +7,7 @@ use std::io::{self, Read};
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::time::Duration;
 
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
@@ -14,6 +15,7 @@ use tracing::{debug, info, warn};
 use uuid::Uuid;
 
 use crate::config::atomic_write;
+use crate::updater::platform::macos::wait_for_pid_exit;
 use crate::updater::platform::{
     PlatformError, StageRequest, StagedUpdate, clear_staged_receipt, is_cargo_target_exe,
     is_dir_writable, load_staged_receipt, save_staged_receipt,
@@ -21,6 +23,11 @@ use crate::updater::platform::{
 use crate::updater::policy::InstallSource;
 use crate::updater::protocol::is_version_name;
 use crate::updater::verify::verify_linux_ed25519;
+
+/// CLI flag invoking the detached Linux update-apply helper mode.
+pub const APPLY_LINUX_UPDATE_FLAG: &str = "--apply-linux-update";
+
+const DEFAULT_LINUX_PID_WAIT_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// Binary filename installed inside `<data_dir>/versions/<version>/`.
 pub const LINUX_BINARY_NAME: &str = "usine-rune";
@@ -132,14 +139,14 @@ fn probe_linux_package_manager(exe: &Path) -> Option<InstallSource> {
             return Some(InstallSource::PackageManager {
                 kind: "deb".to_owned(),
                 display_name: "APT / dpkg".to_owned(),
-                update_command: Some("sudo apt update && sudo apt upgrade usine".to_owned()),
+                update_command: Some("sudo apt install ./usine-*.deb".to_owned()),
             });
         }
         if command_succeeds("rpm", &["-qf"], exe) {
             return Some(InstallSource::PackageManager {
                 kind: "rpm".to_owned(),
                 display_name: "RPM / DNF".to_owned(),
-                update_command: Some("sudo dnf upgrade usine".to_owned()),
+                update_command: Some("sudo dnf upgrade ./usine-*.rpm".to_owned()),
             });
         }
         if command_succeeds("pacman", &["-Qo"], exe) {
@@ -323,6 +330,7 @@ fn is_gzip_file(path: &Path) -> bool {
 fn find_linux_binary(dir: &Path) -> Result<PathBuf, PlatformError> {
     let direct = dir.join(LINUX_BINARY_NAME);
     if direct.is_file() {
+        ensure_bundled_node_executable(dir);
         return Ok(direct);
     }
     let entries = fs::read_dir(dir).map_err(|source| PlatformError::Io {
@@ -331,15 +339,28 @@ fn find_linux_binary(dir: &Path) -> Result<PathBuf, PlatformError> {
     })?;
     for entry in entries.flatten() {
         let path = entry.path();
-        if path.is_dir() {
-            let nested = path.join(LINUX_BINARY_NAME);
-            if nested.is_file() {
-                let target = dir.join(LINUX_BINARY_NAME);
-                fs::rename(&nested, &target).map_err(|source| PlatformError::Io {
-                    path: target.clone(),
+        if path.is_dir() && path.join(LINUX_BINARY_NAME).is_file() {
+            // Unwrap the single top-level directory along with any sibling resources/.
+            let children = fs::read_dir(&path).map_err(|source| PlatformError::Io {
+                path: path.clone(),
+                source,
+            })?;
+            for child in children.flatten() {
+                let child_path = child.path();
+                let Some(name) = child_path.file_name() else {
+                    continue;
+                };
+                let target = dir.join(name);
+                fs::rename(&child_path, &target).map_err(|source| PlatformError::Io {
+                    path: target,
                     source,
                 })?;
-                return Ok(target);
+            }
+            remove_dir_best_effort(&path);
+            let direct = dir.join(LINUX_BINARY_NAME);
+            if direct.is_file() {
+                ensure_bundled_node_executable(dir);
+                return Ok(direct);
             }
         }
     }
@@ -347,6 +368,26 @@ fn find_linux_binary(dir: &Path) -> Result<PathBuf, PlatformError> {
         "extracted archive in {} did not contain `{LINUX_BINARY_NAME}`",
         dir.display()
     )))
+}
+
+fn ensure_bundled_node_executable(version_dir: &Path) {
+    #[cfg(unix)]
+    {
+        let node_bin = version_dir.join("resources/node/bin/node");
+        if node_bin.is_file()
+            && let Err(err) = fs::set_permissions(&node_bin, fs::Permissions::from_mode(0o755))
+        {
+            warn!(
+                path = %node_bin.display(),
+                error = %err,
+                "Failed to ensure executable mode on bundled Linux Node.js binary"
+            );
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = version_dir;
+    }
 }
 
 /// Atomically switches `<data_dir>/current` to `versions/<version>` and updates `install.json`.
@@ -457,30 +498,184 @@ pub fn finish_on_launch_linux(data_dir: &Path, current_version: &str, updates_di
     }
 }
 
-/// Activates the staged Linux version via atomic symlink switch and optionally spawns the new binary.
+/// Parsed arguments for the detached `--apply-linux-update` helper process.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LinuxApplyUpdateArgs {
+    pub parent_pid: u32,
+    pub data_dir: PathBuf,
+    pub version: String,
+    pub channel: String,
+    pub sha256: String,
+    pub relaunch: bool,
+}
+
+impl LinuxApplyUpdateArgs {
+    /// Parses `--apply-linux-update` arguments from `args`.
+    ///
+    /// Returns `Ok(None)` when [`APPLY_LINUX_UPDATE_FLAG`] is not present.
+    pub fn parse(args: &[String]) -> Result<Option<Self>, String> {
+        let Some(flag_idx) = args.iter().position(|arg| arg == APPLY_LINUX_UPDATE_FLAG) else {
+            return Ok(None);
+        };
+        let mut parent_pid: Option<u32> = None;
+        let mut data_dir: Option<PathBuf> = None;
+        let mut version: Option<String> = None;
+        let mut channel: Option<String> = None;
+        let mut sha256: Option<String> = None;
+        let mut relaunch = false;
+
+        let mut i = flag_idx + 1;
+        while i < args.len() {
+            match args[i].as_str() {
+                "--pid" => {
+                    let raw = args
+                        .get(i + 1)
+                        .ok_or_else(|| "--pid requires a value".to_owned())?;
+                    let pid = raw
+                        .trim()
+                        .parse::<u32>()
+                        .map_err(|_| format!("invalid --pid value `{raw}`"))?;
+                    if pid == 0 {
+                        return Err("--pid must be greater than zero".to_owned());
+                    }
+                    parent_pid = Some(pid);
+                    i += 2;
+                }
+                "--data-dir" => {
+                    let raw = args
+                        .get(i + 1)
+                        .ok_or_else(|| "--data-dir requires a value".to_owned())?;
+                    if raw.trim().is_empty() {
+                        return Err("--data-dir requires a non-empty path".to_owned());
+                    }
+                    data_dir = Some(PathBuf::from(raw));
+                    i += 2;
+                }
+                "--version" => {
+                    let raw = args
+                        .get(i + 1)
+                        .ok_or_else(|| "--version requires a value".to_owned())?;
+                    if !is_version_name(raw) {
+                        return Err(format!("invalid --version value `{raw}`"));
+                    }
+                    version = Some(raw.clone());
+                    i += 2;
+                }
+                "--channel" => {
+                    let raw = args
+                        .get(i + 1)
+                        .ok_or_else(|| "--channel requires a value".to_owned())?;
+                    if raw.trim().is_empty() {
+                        return Err("--channel requires a non-empty value".to_owned());
+                    }
+                    channel = Some(raw.clone());
+                    i += 2;
+                }
+                "--sha256" => {
+                    let raw = args
+                        .get(i + 1)
+                        .ok_or_else(|| "--sha256 requires a value".to_owned())?;
+                    if raw.len() != 64 || !raw.bytes().all(|b| b.is_ascii_hexdigit()) {
+                        return Err(format!("invalid --sha256 value `{raw}`"));
+                    }
+                    sha256 = Some(raw.to_ascii_lowercase());
+                    i += 2;
+                }
+                "--relaunch" => {
+                    relaunch = true;
+                    i += 1;
+                }
+                other => return Err(format!("unknown {APPLY_LINUX_UPDATE_FLAG} argument `{other}`")),
+            }
+        }
+
+        Ok(Some(Self {
+            parent_pid: parent_pid.ok_or_else(|| format!("{APPLY_LINUX_UPDATE_FLAG} requires --pid"))?,
+            data_dir: data_dir
+                .ok_or_else(|| format!("{APPLY_LINUX_UPDATE_FLAG} requires --data-dir"))?,
+            version: version
+                .ok_or_else(|| format!("{APPLY_LINUX_UPDATE_FLAG} requires --version"))?,
+            channel: channel
+                .ok_or_else(|| format!("{APPLY_LINUX_UPDATE_FLAG} requires --channel"))?,
+            sha256: sha256
+                .ok_or_else(|| format!("{APPLY_LINUX_UPDATE_FLAG} requires --sha256"))?,
+            relaunch,
+        }))
+    }
+}
+
+/// Waits for the old desktop process to release its single-instance lock, activates the staged
+/// Linux version atomically, and relaunches the activated binary when requested.
+pub fn run_apply_linux_update(args: &LinuxApplyUpdateArgs) -> Result<(), String> {
+    wait_for_pid_exit(args.parent_pid, DEFAULT_LINUX_PID_WAIT_TIMEOUT)?;
+    let active_bin = activate_linux_version(
+        &args.data_dir,
+        &args.version,
+        &args.channel,
+        &args.sha256,
+    )
+    .map_err(|err| err.to_string())?;
+    if args.relaunch {
+        Command::new(&active_bin)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|err| format!("failed to relaunch {}: {err}", active_bin.display()))?;
+    }
+    Ok(())
+}
+
+/// Activates the staged Linux version via atomic symlink switch.
+///
+/// When `relaunch` is `true`, spawns the staged binary in detached `--apply-linux-update` mode so
+/// it waits for this process to exit and release `rune::single_instance` before launching the new
+/// GUI process.
 pub fn handoff_apply_linux(
     data_dir: &Path,
     staged: &StagedUpdate,
     relaunch: bool,
 ) -> Result<(), PlatformError> {
-    let active_bin =
+    if !relaunch {
         activate_linux_version(data_dir, &staged.version, &staged.channel, &staged.sha256)?;
-    if relaunch {
-        let child = Command::new(&active_bin)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(|source| PlatformError::Io {
-                path: active_bin,
-                source,
-            })?;
-        info!(
-            child_pid = child.id(),
-            version = %staged.version,
-            "Spawned updated Linux desktop binary"
-        );
+        return Ok(());
     }
+
+    if !staged.staged_path.is_file() {
+        return Err(PlatformError::InvalidStagedUpdate(format!(
+            "staged Linux binary missing at {}",
+            staged.staged_path.display()
+        )));
+    }
+    let pid = std::process::id().to_string();
+    let child = Command::new(&staged.staged_path)
+        .args([
+            APPLY_LINUX_UPDATE_FLAG,
+            "--pid",
+            &pid,
+            "--version",
+            &staged.version,
+            "--channel",
+            &staged.channel,
+            "--sha256",
+            &staged.sha256,
+            "--relaunch",
+        ])
+        .arg("--data-dir")
+        .arg(data_dir)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|source| PlatformError::Io {
+            path: staged.staged_path.clone(),
+            source,
+        })?;
+    info!(
+        helper_pid = child.id(),
+        version = %staged.version,
+        "Spawned detached Linux --apply-linux-update helper"
+    );
     Ok(())
 }
 
@@ -658,5 +853,56 @@ mod tests {
         assert!(!data_dir.join("versions/0.9.0").exists());
         assert!(data_dir.join("versions/0.10.0").exists());
         assert!(load_staged_receipt(&updates_dir).is_none());
+    }
+
+    #[test]
+    fn find_linux_binary_unwraps_nested_dir_with_bundled_resources_and_parses_apply_args() {
+        let tmp = TempDir::new().expect("temp dir");
+        let nested = tmp.path().join("usine-0.10.0-linux-x64");
+        fs::create_dir_all(nested.join("resources/node/bin")).expect("node dir");
+        fs::create_dir_all(nested.join("resources/server/dist")).expect("server dir");
+        fs::write(nested.join(LINUX_BINARY_NAME), b"elf").expect("write bin");
+        fs::write(nested.join("resources/node/bin/node"), b"node").expect("write node");
+        fs::write(nested.join("resources/server/dist/main.js"), b"// main").expect("write main");
+
+        let unwrapped = find_linux_binary(tmp.path()).expect("unwrap nested linux bundle");
+        assert_eq!(unwrapped, tmp.path().join(LINUX_BINARY_NAME));
+        assert!(tmp.path().join("resources/node/bin/node").is_file());
+        assert!(tmp.path().join("resources/server/dist/main.js").is_file());
+        assert!(!nested.exists());
+
+        let sha = "a".repeat(64);
+        let args: Vec<String> = vec![
+            "usine-rune",
+            APPLY_LINUX_UPDATE_FLAG,
+            "--pid",
+            "4242",
+            "--data-dir",
+            "/tmp/usine-data",
+            "--version",
+            "0.10.0",
+            "--channel",
+            "stable",
+            "--sha256",
+            &sha,
+            "--relaunch",
+        ]
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+        let parsed = LinuxApplyUpdateArgs::parse(&args)
+            .expect("parse valid args")
+            .expect("flag present");
+        assert_eq!(parsed.parent_pid, 4242);
+        assert_eq!(parsed.data_dir, PathBuf::from("/tmp/usine-data"));
+        assert_eq!(parsed.version, "0.10.0");
+        assert_eq!(parsed.channel, "stable");
+        assert_eq!(parsed.sha256, sha);
+        assert!(parsed.relaunch);
+
+        // Reject unsafe version traversal.
+        let mut bad_args = args.clone();
+        bad_args[7] = "../evil".to_owned();
+        assert!(LinuxApplyUpdateArgs::parse(&bad_args).is_err());
     }
 }

@@ -4967,6 +4967,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "chrono",
+ "core-foundation 0.10.1",
  "dirs",
  "form_urlencoded",
  "futures-util",
@@ -4974,6 +4975,7 @@ dependencies = [
  "keyring",
  "reqwest",
  "ring",
+ "security-framework 3.7.0",
  "semver",
  "serde",
  "serde_json",

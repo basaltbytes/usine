@@ -117,13 +117,19 @@ pub struct ChannelMismatchHint {
 impl ChannelMismatchHint {
     /// Returns concise guidance explaining which update channel matches the connected instance.
     pub fn message(&self) -> String {
-        format!(
-            "This instance runs a {} build while this app is on {}. \
-             Switch to the {} update channel to check for a compatible app.",
-            self.suggested_channel.label(),
-            self.current_channel.label(),
-            self.suggested_channel.label(),
-        )
+        match (self.current_channel, self.suggested_channel) {
+            (UpdateChannel::Next, UpdateChannel::Stable) => {
+                "Switch to the Stable update channel to install a compatible app, or upgrade this instance."
+                    .to_owned()
+            }
+            _ => format!(
+                "This instance runs a {} build while this app is on {}. \
+                 Switch to the {} update channel to check for a compatible app.",
+                self.suggested_channel.label(),
+                self.current_channel.label(),
+                self.suggested_channel.label(),
+            ),
+        }
     }
 }
 
@@ -189,14 +195,19 @@ impl VersionGateState {
     /// Returns the blocking screen headline when connection is refused.
     pub fn headline(&self) -> Option<&'static str> {
         match self {
-            Self::Mismatched { .. } => Some("Version mismatch"),
+            Self::Mismatched { .. } => match self.upgrade_direction() {
+                Some(Ordering::Less) => Some("App update required"),
+                Some(Ordering::Greater) => Some("Instance upgrade required"),
+                _ => Some("Version mismatch"),
+            },
             Self::ClientTooOld { .. } => Some("App update required"),
             Self::ServerTooOld { .. } => Some("Instance upgrade required"),
             Self::Checking | Self::Compatible | Self::OneMajorBehind { .. } => None,
         }
     }
 
-    fn upgrade_direction(&self) -> Option<Ordering> {
+    /// Compares the client version against the server version when direction can be determined.
+    pub fn upgrade_direction(&self) -> Option<Ordering> {
         match self {
             Self::Mismatched { server, client } => {
                 let parse = |v: &str| Version::parse(v.trim_start_matches(['v', 'V'])).ok();
@@ -208,6 +219,12 @@ impl VersionGateState {
         }
     }
 
+    /// Returns `true` when the connected app build is older than the target instance.
+    pub fn requires_app_update(&self) -> bool {
+        self.upgrade_direction() == Some(Ordering::Less)
+    }
+
+    /// Returns `true` when the target instance is older than this desktop app.
     pub fn requires_instance_upgrade(&self) -> bool {
         self.upgrade_direction() == Some(Ordering::Greater)
     }
@@ -256,22 +273,24 @@ impl VersionGateState {
         &self,
         active_channel: UpdateChannel,
     ) -> Option<ChannelMismatchHint> {
-        let Self::Mismatched { server, .. } = self else {
+        let Self::Mismatched { server, client } = self else {
             return None;
         };
-        if self.requires_instance_upgrade() {
-            return None;
-        }
         let server_is_next = is_next_version(server);
+        let client_is_next = is_next_version(client);
         match (server_is_next, active_channel) {
-            (true, UpdateChannel::Stable) => Some(ChannelMismatchHint {
-                current_channel: UpdateChannel::Stable,
-                suggested_channel: UpdateChannel::Next,
-            }),
-            (false, UpdateChannel::Next) => Some(ChannelMismatchHint {
-                current_channel: UpdateChannel::Next,
-                suggested_channel: UpdateChannel::Stable,
-            }),
+            (true, UpdateChannel::Stable) if !self.requires_instance_upgrade() => {
+                Some(ChannelMismatchHint {
+                    current_channel: UpdateChannel::Stable,
+                    suggested_channel: UpdateChannel::Next,
+                })
+            }
+            (false, UpdateChannel::Next) if client_is_next || !self.requires_instance_upgrade() => {
+                Some(ChannelMismatchHint {
+                    current_channel: UpdateChannel::Next,
+                    suggested_channel: UpdateChannel::Stable,
+                })
+            }
             _ => None,
         }
     }
@@ -409,7 +428,9 @@ mod tests {
         );
         assert!(mismatched.blocks_connection());
         assert!(!mismatched.is_compatible());
-        assert_eq!(mismatched.headline(), Some("Version mismatch"));
+        assert!(mismatched.requires_app_update());
+        assert!(!mismatched.requires_instance_upgrade());
+        assert_eq!(mismatched.headline(), Some("App update required"));
         assert_eq!(
             mismatched.detail_message().as_deref(),
             Some(
@@ -417,6 +438,19 @@ mod tests {
                  Update this app to connect to this instance."
             )
         );
+
+        let server_older = evaluate_versions(&pre_v1("0.14.0"), "0.15.0", None, None, None, false);
+        assert!(server_older.requires_instance_upgrade());
+        assert!(!server_older.requires_app_update());
+        assert_eq!(server_older.headline(), Some("Instance upgrade required"));
+
+        let unknown_dir = VersionGateState::Mismatched {
+            server: "dev-abc".to_owned(),
+            client: "0.14.0".to_owned(),
+        };
+        assert_eq!(unknown_dir.headline(), Some("Version mismatch"));
+        assert!(!unknown_dir.requires_app_update());
+        assert!(!unknown_dir.requires_instance_upgrade());
 
         let overridden = evaluate_versions(&pre_v1("0.15.0"), "0.14.0", None, None, None, true);
         assert_eq!(overridden, VersionGateState::Compatible);
@@ -663,9 +697,41 @@ mod tests {
             false,
         );
         assert!(next_client_stable_server.requires_instance_upgrade());
-        assert_eq!(next_client_stable_server.channel_mismatch_hint(UpdateChannel::Next), None);
+        assert_eq!(
+            next_client_stable_server.headline(),
+            Some("Instance upgrade required")
+        );
+        let next_to_stable = next_client_stable_server.channel_mismatch_hint(UpdateChannel::Next);
+        assert_eq!(
+            next_to_stable,
+            Some(ChannelMismatchHint {
+                current_channel: UpdateChannel::Next,
+                suggested_channel: UpdateChannel::Stable,
+            })
+        );
+        assert_eq!(
+            next_to_stable.map(|h| h.message()).as_deref(),
+            Some(
+                "Switch to the Stable update channel to install a compatible app, or upgrade this instance."
+            )
+        );
         assert_eq!(
             next_client_stable_server.channel_mismatch_hint(UpdateChannel::Stable),
+            None
+        );
+
+        // A Stable client ahead of a Stable server does not offer a channel switch even if the
+        // active channel setting was switched to Next.
+        let stable_ahead_of_stable = evaluate_versions(
+            &pre_v1("0.14.0"),
+            "0.15.0",
+            None,
+            None,
+            None,
+            false,
+        );
+        assert_eq!(
+            stable_ahead_of_stable.channel_mismatch_hint(UpdateChannel::Next),
             None
         );
 

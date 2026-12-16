@@ -146,18 +146,25 @@ fn can_revert_revision(
 }
 
 fn entity_pill(key: &ConfigurationEntityKey, theme: &UsineTheme) -> El {
+    let label = format!("{}: {}", key.kind, key.identifier);
     row()
         .h(20.0)
         .px(7.0)
+        .shrink()
+        .min_w(0.0)
+        .max_w(340.0)
         .center_y()
         .radius(4.0)
         .fill(theme.colors.surface0)
         .border(1.0, theme.colors.border_subtle)
+        .help(label.clone())
         .child(
-            text(format!("{}: {}", key.kind, key.identifier))
+            text(label)
                 .font(theme.mono_sm())
                 .color(theme.colors.subtext1)
-                .single_line(),
+                .truncate()
+                .shrink()
+                .min_w(0.0),
         )
 }
 
@@ -354,9 +361,7 @@ fn render_revision_detail_body(
                             });
                         })
                         .build(&theme.kit)
-                        .key(format!("history-revert-confirm-{number}"))
-                        .fill(theme.colors.run_failed.alpha(0.18))
-                        .border(1.0, theme.colors.run_failed.alpha(0.45)),
+                        .key(format!("history-revert-confirm-{number}")),
                     ),
             );
 
