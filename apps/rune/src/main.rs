@@ -331,8 +331,10 @@ fn main() -> ExitCode {
     let _shutdown_guard = RuntimeShutdownGuard;
 
     let initial_origin = options.origin.clone();
+    let explicit_cli_target = options.origin.is_some() || options.instance_dir.is_some();
     app.init(move || {
         let mut state = AppState::new(initial_instance, None);
+        state.explicit_cli_target = explicit_cli_target;
         if let Some(origin) = initial_origin {
             state.server.remote_origin = Some(display_origin_host(&origin));
             state.server.url = Some(origin);

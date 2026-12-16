@@ -120,7 +120,10 @@ impl SavedConnection {
 impl PersistedConfig {
     /// Migrates legacy `instance_dir` and `recent_instances` entries into `connections` when
     /// `connections` is empty, and ensures `active_connection_id` points to a valid entry.
-    pub fn ensure_migrated(&mut self, default_instance_dir: &Path) {
+    ///
+    /// A brand-new config with no saved connections and no legacy folder paths stays empty so the
+    /// desktop app can show its first-launch welcome screen before creating a local workspace.
+    pub fn ensure_migrated(&mut self, _default_instance_dir: &Path) {
         if self.connections.is_empty() {
             let mut candidates = Vec::new();
             if let Some(dir) = self.instance_dir.clone() {
@@ -128,7 +131,8 @@ impl PersistedConfig {
             }
             candidates.extend(self.recent_instances.iter().cloned());
             if candidates.is_empty() {
-                candidates.push(default_instance_dir.to_path_buf());
+                self.active_connection_id = None;
+                return;
             }
 
             let mut seen_dirs = Vec::new();
@@ -404,19 +408,15 @@ mod tests {
     }
 
     #[test]
-    fn migrates_empty_config_to_default_instance_dir() {
+    fn leaves_brand_new_empty_config_without_connections_for_first_launch() {
         let tmp = TempDir::new().expect("temp dir");
         let default_dir = tmp.path().join("usine");
         let mut cfg = PersistedConfig::default();
 
         cfg.ensure_migrated(&default_dir);
-        assert_eq!(cfg.connections.len(), 1);
-        assert_eq!(cfg.connections[0].name, "usine");
-        assert_eq!(
-            cfg.active_connection()
-                .and_then(SavedConnection::instance_dir),
-            Some(normalize_local_dir(default_dir).as_path())
-        );
+        assert!(cfg.connections.is_empty());
+        assert_eq!(cfg.active_connection_id, None);
+        assert_eq!(cfg.active_connection(), None);
     }
 
     #[test]

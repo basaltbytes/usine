@@ -14,7 +14,6 @@ use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
     empty_state, open_external_url, page_scroll, panel_card, section_heading, status_badge,
-    surface_card,
 };
 use crate::ui::stall::render_notice_action_button;
 
@@ -23,22 +22,13 @@ const MAX_GITHUB_APP_NAME_CHARS: usize = 34;
 pub fn view(state: &AppState, theme: &UsineTheme) -> El {
     let setup = state.setup.as_ref();
     let can_activate = setup.is_some_and(SetupStateView::can_activate);
-    let badge = status_badge(
-        if can_activate { "live" } else { "Waiting" },
-        Some(if can_activate { "Ready to activate" } else { "Setup required" }),
-        theme,
-    );
-    let title_row = row()
-        .gap(10.0)
-        .center_y()
-        .child(text("Factory setup").font(theme.heading_xl()).color(theme.colors.text))
-        .child(badge);
     let subtitle = text(
         "Connect a GitHub identity and model credentials so loops can run on your repositories.",
     )
     .font(theme.kit.ty.ui)
     .color(theme.colors.subtext0)
-    .wrap();
+    .wrap()
+    .w_full();
     let activate_btn = Button::new("Activate factory")
         .icon(&icons::PLAY)
         .variant(ButtonVariant::Contrast)
@@ -46,12 +36,25 @@ pub fn view(state: &AppState, theme: &UsineTheme) -> El {
         .disabled(!can_activate)
         .on_press(|s: &mut AppState| s.send(AppCommand::ActivateSetup))
         .build(&theme.kit)
+        .shrink_by(0.0)
         .key("setup-activate-btn");
     let header = spread_row()
         .key("setup-header")
         .gap(12.0)
         .flex_wrap()
-        .child(col().gap(4.0).child(title_row).child(subtitle))
+        .child(
+            col()
+                .grow(1.0)
+                .shrink()
+                .min_w(220.0)
+                .gap(4.0)
+                .child(
+                    text("Factory setup")
+                        .font(theme.heading_xl())
+                        .color(theme.colors.text),
+                )
+                .child(subtitle),
+        )
         .child(activate_btn);
 
     let providers = match &state.providers {
@@ -129,6 +132,16 @@ fn cancel_btn(cmd: AppCommand, key: impl Into<String>, theme: &UsineTheme) -> El
         .key(key.into())
 }
 
+fn nested_card(theme: &UsineTheme) -> El {
+    col()
+        .w_full()
+        .padding(14.0)
+        .gap(10.0)
+        .radius(theme.kit.radius.md)
+        .fill(theme.colors.base)
+        .border(1.0, theme.colors.border_subtle)
+}
+
 fn inline_submit_row(
     input: El,
     btn_label: &str,
@@ -141,22 +154,15 @@ fn inline_submit_row(
         .control_size(ControlSize::Regular)
         .on_press(on_press)
         .build(&theme.kit)
+        .shrink_by(0.0)
         .key(btn_key);
     row().w_full().gap(8.0).center_y().child(col().grow(1.0).shrink().min_w(0.0).child(input)).child(btn)
 }
 
 fn github_identity_section(state: &AppState, setup: Option<&SetupStateView>, theme: &UsineTheme) -> El {
-    let badge = setup.map(|s| {
-        let tone = if s.can_use_personal() || s.can_activate() { "live" } else { "Waiting" };
-        let label = if s.can_activate() {
-            "Configured"
-        } else if s.can_use_personal() {
-            "Personal account detected"
-        } else {
-            "Action needed"
-        };
-        status_badge(tone, Some(label), theme)
-    });
+    let badge = setup
+        .filter(|s| s.can_activate())
+        .map(|_| status_badge("live", Some("Configured"), theme));
     let heading = row()
         .gap(8.0)
         .center_y()
@@ -164,7 +170,7 @@ fn github_identity_section(state: &AppState, setup: Option<&SetupStateView>, the
         .child(text("GitHub identity").font(theme.heading_lg()).color(theme.colors.text));
     let mut card = panel_card(theme)
         .key("setup-github-card")
-        .child(spread_row().child(heading).children(badge));
+        .child(spread_row().gap(8.0).flex_wrap().child(heading).children(badge));
 
     let Some(setup_view) = setup else {
         return card.child(text("Checking local GitHub credentials…").font(theme.kit.ty.ui).color(theme.colors.subtext0));
@@ -193,22 +199,16 @@ fn github_identity_section(state: &AppState, setup: Option<&SetupStateView>, the
             card.child(callout_box(Callout::danger().role("alert"), "GitHub App credentials missing", msg, "setup-missing-key", theme))
         }
         "Ready" => {
-            card = card.child(callout_box(
-                Callout::success(),
-                "GitHub identity ready",
-                "Click Activate factory above to start running loops.",
-                "setup-identity-ready",
-                theme,
-            ));
+            card = card.child(
+                muted_small("Click Activate factory above to start running loops.", theme)
+                    .key("setup-identity-ready"),
+            );
             append_problem_warning(card, setup_view, "GitHub App access", "setup-ready-problems", ControlSize::Small, theme)
         }
-        _ if setup_view.can_activate() => card.child(callout_box(
-            Callout::success(),
-            "GitHub identity ready",
-            "Click Activate factory above to start running loops.",
-            "setup-identity-ready",
-            theme,
-        )),
+        _ if setup_view.can_activate() => card.child(
+            muted_small("Click Activate factory above to start running loops.", theme)
+                .key("setup-identity-ready"),
+        ),
         _ => append_problem_warning(card, setup_view, "GitHub setup", "setup-unknown-problems", ControlSize::Small, theme),
     }
 }
@@ -238,7 +238,7 @@ fn labeled_input(label: &str, hint: Option<&str>, is_error: bool, input: El, the
 }
 
 fn create_app_card(state: &AppState, setup_view: &SetupStateView, theme: &UsineTheme) -> El {
-    let mut card = surface_card(theme)
+    let mut card = nested_card(theme)
         .key("setup-create-app-card")
         .child(title_text("Create GitHub App", theme))
         .child(muted_small(
@@ -303,7 +303,7 @@ fn create_app_card(state: &AppState, setup_view: &SetupStateView, theme: &UsineT
                 .padding(12.0)
                 .gap(8.0)
                 .radius(theme.kit.radius.md)
-                .fill(theme.colors.mantle)
+                .fill(theme.colors.surface0.alpha(0.35))
                 .border(1.0, theme.colors.mauve.alpha(0.35))
                 .child(title_text("Waiting for GitHub", theme))
                 .child(muted_small(
@@ -348,7 +348,7 @@ fn append_personal_identity(mut card: El, state: &AppState, setup_view: &SetupSt
             theme,
         );
         card = card.child(
-            surface_card(theme)
+            nested_card(theme)
                 .key("setup-personal-detected")
                 .child(spread_row().gap(12.0).flex_wrap().child(summary).child(use_btn)),
         );
@@ -424,7 +424,7 @@ fn append_repositories_state(mut card: El, state: &AppState, setup_view: &SetupS
 }
 
 fn first_member_card(state: &AppState, setup_view: &SetupStateView, theme: &UsineTheme) -> El {
-    let mut card = surface_card(theme)
+    let mut card = nested_card(theme)
         .key("setup-first-member-card")
         .child(title_text("Enroll first member", theme))
         .child(muted_small("Sign in with GitHub through this App to become the instance's first admin.", theme));
@@ -601,24 +601,32 @@ fn provider_entry_card(
         );
     }
 
-    let badge = status_badge(
-        if connected { "live" } else { "paused" },
-        Some(if connected { "Connected" } else { "Not connected" }),
-        theme,
-    );
+    let badge = connected.then(|| status_badge("live", Some("Connected"), theme));
     let header = spread_row()
         .gap(8.0)
         .flex_wrap()
-        .child(row().gap(8.0).center_y().child(title_text(entry.label.clone(), theme)).child(badge))
+        .child(
+            row()
+                .gap(8.0)
+                .center_y()
+                .child(title_text(entry.label.clone(), theme))
+                .children(badge),
+        )
         .child(header_actions);
 
-    let mut card = surface_card(theme).key(format!("provider-entry-{input_key}")).child(header);
+    let mut card = nested_card(theme).key(format!("provider-entry-{input_key}")).child(header);
     if let Some(cred) = &entry.credential {
         let detail = match &entry.expires_at {
             Some(exp) => format!("Credential: {cred} · expires {exp}"),
             None => format!("Credential: {cred}"),
         };
-        card = card.child(text(detail).font(theme.mono_sm()).color(theme.colors.subtext0));
+        card = card.child(
+            text(detail)
+                .font(theme.mono_sm())
+                .color(theme.colors.subtext0)
+                .wrap()
+                .w_full(),
+        );
     }
     if let Some(err) = &entry.error {
         card = card.child(text(err.clone()).font(theme.kit.ty.small).color(theme.colors.run_failed).wrap().w_full());
@@ -658,7 +666,7 @@ fn active_login_card(state: &AppState, login: &ProviderLoginView, theme: &UsineT
         other => ("Waiting", other),
     };
 
-    let mut card = surface_card(theme)
+    let mut card = panel_card(theme)
         .key(format!("provider-login-{}", login.id))
         .border(1.0, theme.colors.mauve.alpha(0.45))
         .child(

@@ -79,7 +79,7 @@ fn panel_window_controls(theme: &UsineTheme) -> El {
         .shrink_by(0.0)
         .child(
             IconButton::new(&icons::ARROW_UP_RIGHT)
-                .variant(IconButtonVariant::Ghost)
+                .variant(IconButtonVariant::GhostMuted)
                 .control_size(ControlSize::Small)
                 .label("Open conversations page")
                 .help("Open conversations page")
@@ -92,7 +92,7 @@ fn panel_window_controls(theme: &UsineTheme) -> El {
         )
         .child(
             IconButton::new(&icons::CLOSE)
-                .variant(IconButtonVariant::Ghost)
+                .variant(IconButtonVariant::GhostMuted)
                 .control_size(ControlSize::Small)
                 .label("Close")
                 .help("Close conversations panel")

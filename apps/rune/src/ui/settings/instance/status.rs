@@ -32,7 +32,16 @@ pub(super) fn readonly_settings_body(state: &AppState, theme: &UsineTheme) -> El
         n.map(|v| v.to_string())
             .unwrap_or_else(|| fallback.to_owned())
     };
-    let mono_val = |v: String| text(v).font(theme.mono_sm()).color(theme.colors.text);
+    let mono_val = |v: String| {
+        let tip = v.clone();
+        text(v)
+            .font(theme.mono_sm())
+            .color(theme.colors.text)
+            .truncate()
+            .shrink()
+            .min_w(0.0)
+            .help(tip)
+    };
 
     let ci_poll = settings
         .ci_poll_interval
@@ -118,35 +127,11 @@ fn supervisor_tools_fact(settings: Option<&InstanceSettingsView>, theme: &UsineT
     };
     let placement = s.supervisor_placement.as_deref();
     if placement == Some("host") {
-        row()
-            .gap(8.0)
-            .center_y()
-            .child(status_pill("all", theme.colors.warning, theme))
-            .child(
-                text("All harness tools (host)")
-                    .font(theme.kit.ty.small)
-                    .color(theme.colors.subtext1),
-            )
+        status_pill("All harness tools (host)", theme.colors.warning, theme)
     } else if sup.own_tools.is_some() {
-        row()
-            .gap(8.0)
-            .center_y()
-            .child(status_pill("all", theme.colors.warning, theme))
-            .child(
-                text("All harness own tools (container-limited)")
-                    .font(theme.kit.ty.small)
-                    .color(theme.colors.subtext1),
-            )
+        status_pill("All harness tools (container)", theme.colors.warning, theme)
     } else {
-        row()
-            .gap(8.0)
-            .center_y()
-            .child(status_pill("read", theme.colors.run_succeeded, theme))
-            .child(
-                text("Read and search only")
-                    .font(theme.kit.ty.small)
-                    .color(theme.colors.subtext1),
-            )
+        status_pill("Read and search only", theme.colors.run_succeeded, theme)
     }
 }
 
@@ -157,24 +142,8 @@ pub(super) fn runtime_status_card(state: &AppState, theme: &UsineTheme) -> El {
         .and_then(|c| c.settings.as_ref());
 
     let placement_el = match settings.and_then(|s| s.supervisor_placement.as_deref()) {
-        Some("host") => row()
-            .gap(8.0)
-            .center_y()
-            .child(status_pill("host", theme.colors.warning, theme))
-            .child(
-                text("Orchestrator host (admin-only)")
-                    .font(theme.kit.ty.small)
-                    .color(theme.colors.subtext1),
-            ),
-        Some("container") => row()
-            .gap(8.0)
-            .center_y()
-            .child(status_pill("container", theme.colors.run_succeeded, theme))
-            .child(
-                text("Read-only container")
-                    .font(theme.kit.ty.small)
-                    .color(theme.colors.subtext1),
-            ),
+        Some("host") => status_pill("Orchestrator host", theme.colors.warning, theme),
+        Some("container") => status_pill("Read-only container", theme.colors.run_succeeded, theme),
         Some(other) => status_pill(other, theme.colors.subtext1, theme),
         None => text("Not reported")
             .font(theme.kit.ty.small)
@@ -185,6 +154,8 @@ pub(super) fn runtime_status_card(state: &AppState, theme: &UsineTheme) -> El {
         Some(iso) => row()
             .gap(8.0)
             .center_y()
+            .flex_wrap()
+            .justify_end()
             .child(
                 text(full_time_label(iso))
                     .font(theme.mono_sm())
@@ -201,24 +172,42 @@ pub(super) fn runtime_status_card(state: &AppState, theme: &UsineTheme) -> El {
     };
 
     let github_el = match &state.members_ui.github_identity {
-        Some(GitHubIdentityView::App { login, app }) => row()
-            .gap(8.0)
-            .center_y()
-            .child(status_pill("App", theme.colors.run_succeeded, theme))
-            .child(
-                text(format!("@{login} ({app})"))
-                    .font(theme.mono_sm())
-                    .color(theme.colors.text),
-            ),
-        Some(GitHubIdentityView::Personal { login, source }) => row()
-            .gap(8.0)
-            .center_y()
-            .child(status_pill("Personal", theme.colors.warning, theme))
-            .child(
-                text(format!("@{login} ({source})"))
-                    .font(theme.mono_sm())
-                    .color(theme.colors.text),
-            ),
+        Some(GitHubIdentityView::App { login, app }) => {
+            let identity = format!("@{login} ({app})");
+            row()
+                .gap(8.0)
+                .center_y()
+                .shrink()
+                .min_w(0.0)
+                .child(status_pill("App", theme.colors.run_succeeded, theme))
+                .child(
+                    text(identity.clone())
+                        .font(theme.mono_sm())
+                        .color(theme.colors.text)
+                        .truncate()
+                        .shrink()
+                        .min_w(0.0)
+                        .help(identity),
+                )
+        }
+        Some(GitHubIdentityView::Personal { login, source }) => {
+            let identity = format!("@{login} ({source})");
+            row()
+                .gap(8.0)
+                .center_y()
+                .shrink()
+                .min_w(0.0)
+                .child(status_pill("Personal", theme.colors.warning, theme))
+                .child(
+                    text(identity.clone())
+                        .font(theme.mono_sm())
+                        .color(theme.colors.text)
+                        .truncate()
+                        .shrink()
+                        .min_w(0.0)
+                        .help(identity),
+                )
+        }
         None => {
             let fallback_kind = value_at(&state.entity_editor.form_value, &["github", "identity"])
                 .and_then(Value::as_str);

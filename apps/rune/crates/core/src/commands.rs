@@ -77,12 +77,13 @@ pub enum SetupManifestState {
     },
 }
 
-/// Explicit lifecycle state machine of the managed local `@usine/server` process.
+/// Lifecycle of a local server or remote connection.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ServerPhase {
     Idle,
     Bootstrapping,
     Starting,
+    CheckingSavedSignIn,
     Ready,
     Restarting,
     Error,
@@ -95,6 +96,7 @@ impl ServerPhase {
             Self::Idle => "Idle",
             Self::Bootstrapping => "Preparing workspace",
             Self::Starting => "Starting local server",
+            Self::CheckingSavedSignIn => "Checking saved sign-in",
             Self::Ready => "Running",
             Self::Restarting => "Restarting server",
             Self::Error => "Needs attention",

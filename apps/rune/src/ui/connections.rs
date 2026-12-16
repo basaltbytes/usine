@@ -55,6 +55,13 @@ pub fn version_gate_view(state: &AppState, theme: &UsineTheme, overlays: &mut Ve
         .version_gate
         .channel_mismatch_hint(state.updater.active_channel);
     let can_check_updates = !state.version_gate.requires_instance_upgrade();
+    let (client_color, server_color) = if state.version_gate.requires_app_update() {
+        (theme.colors.run_failed, theme.colors.text)
+    } else if state.version_gate.requires_instance_upgrade() {
+        (theme.colors.text, theme.colors.run_failed)
+    } else {
+        (theme.colors.text, theme.colors.text)
+    };
 
     let header = row()
         .w_full()
@@ -92,15 +99,9 @@ pub fn version_gate_view(state: &AppState, theme: &UsineTheme, overlays: &mut Ve
         .radius(theme.kit.radius.md)
         .fill(theme.colors.base)
         .border(1.0, theme.colors.border_subtle)
-        .child(detail_kv_row("version-gate-client-pill", "App", client_ver, theme.colors.text, theme))
+        .child(detail_kv_row("version-gate-client-pill", "App", client_ver, client_color, theme))
         .child(el().w_full().h(1.0).fill(theme.colors.border_subtle))
-        .child(detail_kv_row(
-            "version-gate-server-pill",
-            "Instance",
-            server_ver,
-            theme.colors.run_failed,
-            theme,
-        ))
+        .child(detail_kv_row("version-gate-server-pill", "Instance", server_ver, server_color, theme))
         .child(el().w_full().h(1.0).fill(theme.colors.border_subtle))
         .child(detail_kv_row(
             "version-gate-target-row",
@@ -110,7 +111,7 @@ pub fn version_gate_view(state: &AppState, theme: &UsineTheme, overlays: &mut Ve
             theme,
         ));
 
-    let primary_is_switch = channel_hint.is_none() && !can_check_updates;
+    let has_update_cta = channel_hint.is_some() || can_check_updates;
     let mut actions = row().w_full().gap(8.0).center_y().flex_wrap();
     if let Some(hint) = channel_hint {
         let target = hint.suggested_channel;
@@ -139,25 +140,23 @@ pub fn version_gate_view(state: &AppState, theme: &UsineTheme, overlays: &mut Ve
             .key("version-gate-check-updates-btn");
         actions = actions.child(check_updates_btn);
     }
+    let check_again_btn = Button::new("Check again")
+        .icon(&icons::REFRESH)
+        .variant(if has_update_cta { ButtonVariant::GhostMuted } else { ButtonVariant::Contrast })
+        .control_size(ControlSize::Regular)
+        .on_press(|s: &mut AppState| s.send(AppCommand::RetryServer))
+        .build(&theme.kit)
+        .key("version-gate-check-again-btn");
     let switch_btn = open_connections_button(
         "version-gate-switch-connection",
         "Switch connection…",
-        if primary_is_switch { ButtonVariant::Contrast } else { ButtonVariant::Neutral },
+        ButtonVariant::Neutral,
         theme,
     );
-    actions = actions.child(switch_btn);
-    if channel_hint.is_some() && can_check_updates {
-        let check_updates_btn = Button::new("Check for updates…")
-            .icon(&icons::ARROW_DOWN)
-            .variant(ButtonVariant::GhostMuted)
-            .control_size(ControlSize::Regular)
-            .on_press(|s: &mut AppState| {
-                crate::ui::updates::open_updates_modal(s);
-                s.send(AppCommand::CheckForUpdates);
-            })
-            .build(&theme.kit)
-            .key("version-gate-check-updates-btn");
-        actions = actions.child(check_updates_btn);
+    if has_update_cta {
+        actions = actions.child(switch_btn).child(check_again_btn);
+    } else {
+        actions = actions.child(check_again_btn).child(switch_btn);
     }
 
     let mut card = col()
@@ -199,8 +198,7 @@ pub fn version_compatibility_banner(state: &AppState, theme: &UsineTheme) -> Opt
     ))
 }
 
-/// Remote browser PKCE sign-in panel rendered inside `boot::signed_out_view` for remote
-/// connections (`#1645`). Strictly omits pasted-link inputs, code-entry inputs, and token hints.
+/// Remote sign-in uses the browser so you never need to paste a token into the app.
 pub fn remote_sign_in_panel(state: &AppState, theme: &UsineTheme) -> El {
     let (in_progress, title, subtitle) = match &state.browser_auth {
         BrowserAuthState::Idle => (
@@ -244,6 +242,22 @@ pub fn remote_sign_in_panel(state: &AppState, theme: &UsineTheme) -> El {
 
     if let Some(notice) = keychain_notice_callout("sign-in-no-keychain-notice", state, theme) {
         panel = panel.child(notice);
+    } else {
+        let explanation = if cfg!(target_os = "macos") {
+            "Usine saves a sign-in token in Keychain so you can reconnect. macOS may ask for permission to use it."
+        } else if cfg!(target_os = "windows") {
+            "Usine saves a sign-in token in Windows Credential Manager so you can reconnect."
+        } else {
+            "Usine saves a sign-in token in your system keychain so you can reconnect."
+        };
+        panel = panel.child(
+            text(explanation)
+                .key("sign-in-token-storage")
+                .font(theme.kit.ty.ui)
+                .color(theme.colors.subtext0)
+                .wrap()
+                .w_full(),
+        );
     }
 
     let ghost_connections = open_connections_button("signed-out-connections-btn", "Connections…", ButtonVariant::GhostMuted, theme);
@@ -251,12 +265,26 @@ pub fn remote_sign_in_panel(state: &AppState, theme: &UsineTheme) -> El {
         BrowserAuthState::Idle => remote_idle_actions(theme),
         BrowserAuthState::Starting { .. } | BrowserAuthState::Exchanging { .. } => {
             let status_copy = if matches!(state.browser_auth, BrowserAuthState::Starting { .. }) {
-                "Starting browser sign-in…"
+                "Preparing browser authorization…"
             } else {
-                "Completing sign-in…"
+                "Exchanging authorization token with the instance…"
             };
             status_box(theme.colors.border_subtle, theme)
-                .child(row().gap(10.0).center_y().child(usine_mark_running_el(16.0, theme)).child(text(status_copy).font(theme.kit.ty.ui_medium).color(theme.colors.text)))
+                .child(
+                    row()
+                        .gap(10.0)
+                        .center_y()
+                        .child(usine_mark_running_el(16.0, theme))
+                        .child(
+                            text(status_copy)
+                                .font(theme.kit.ty.ui_medium)
+                                .color(theme.colors.text)
+                                .wrap()
+                                .grow(1.0)
+                                .shrink()
+                                .min_w(0.0),
+                        ),
+                )
                 .child(row().w_full().gap(8.0).center_y().flex_wrap().child(browser_auth_cancel_button(theme)).child(ghost_connections))
         }
         BrowserAuthState::Waiting { authorize_url, .. } => {
@@ -531,7 +559,7 @@ fn add_remote_section(state: &AppState, theme: &UsineTheme) -> El {
         .build(&theme.kit).key("connections-remote-origin-input");
 
     let name_input = TextInput::new(&state.add_remote_name)
-        .placeholder("Optional name").label("Connection display name").width(None)
+        .placeholder("e.g. Production").label("Connection display name").width(None)
         .on_edit(|s: &mut AppState| &mut s.add_remote_name)
         .on_submit(|s: &mut AppState, _| submit_add_remote(s))
         .build(&theme.kit).key("connections-remote-name-input");
@@ -554,7 +582,7 @@ fn add_remote_section(state: &AppState, theme: &UsineTheme) -> El {
     form.child(row().w_full().justify_end().pt(2.0).child(submit_btn))
 }
 
-fn submit_add_remote(state: &mut AppState) {
+pub(crate) fn submit_add_remote(state: &mut AppState) {
     let raw_origin = state.add_remote_origin.text.trim().to_owned();
     if raw_origin.is_empty() {
         state.add_remote_error = Some(
@@ -588,18 +616,13 @@ fn remote_idle_actions(theme: &UsineTheme) -> El {
             s.send(AppCommand::StartRemoteBrowserSignIn { connection_id });
         })
         .build(&theme.kit).key("remote-browser-sign-in-btn");
-    let switch_folder_btn = Button::new("Switch folder…")
-        .icon(&icons::FOLDER).variant(ButtonVariant::GhostMuted).control_size(ControlSize::Regular)
-        .on_press_tx(|state: &mut AppState, tx: &mut Tx| pick_instance_folder(state, tx, AppState::switch_instance))
-        .build(&theme.kit).key("signed-out-switch-folder");
 
     row().w_full().gap(8.0).center_y().flex_wrap()
         .child(sign_in_btn)
         .child(open_connections_button("signed-out-connections-btn", "Connections…", ButtonVariant::Neutral, theme))
-        .child(switch_folder_btn)
 }
 
-fn pick_instance_folder(state: &AppState, tx: &mut Tx, on_pick: fn(&mut AppState, PathBuf)) {
+pub(crate) fn pick_instance_folder(state: &AppState, tx: &mut Tx, on_pick: fn(&mut AppState, PathBuf)) {
     let opts = FileDialogOptions { title: "Choose usine instance folder".to_owned(), directory: Some(state.server.instance_dir.clone()), ..Default::default() };
     tx.open_folder(opts, move |s: &mut AppState, res, _| {
         if let Ok(Some(path)) = res {
@@ -627,7 +650,7 @@ fn open_connections_button(key: &'static str, label: &'static str, variant: Butt
 
 fn keychain_notice_callout(key: &'static str, state: &AppState, theme: &UsineTheme) -> Option<El> {
     let notice = state.keychain_status.notice()?;
-    Some(Callout::warning().role("note").title("OS keychain unavailable").description(notice.to_owned()).build(&theme.kit).key(key))
+    Some(Callout::warning().role("note").title("Sign-in lasts until you quit").description(notice.to_owned()).build(&theme.kit).key(key))
 }
 
 fn base_row(theme: &UsineTheme) -> El {
@@ -639,6 +662,7 @@ fn status_box(border: Color, theme: &UsineTheme) -> El {
 }
 
 fn detail_kv_row(key: &'static str, label: &'static str, value: String, value_color: Color, theme: &UsineTheme) -> El {
+    let tip = value.clone();
     row()
         .key(key)
         .w_full()
@@ -660,7 +684,8 @@ fn detail_kv_row(key: &'static str, label: &'static str, value: String, value_co
                 .grow(1.0)
                 .shrink()
                 .min_w(0.0)
-                .truncate(),
+                .truncate()
+                .help(tip),
         )
 }
 
@@ -670,11 +695,12 @@ fn labeled_input(label: &str, input: El, theme: &UsineTheme) -> El {
 
 fn target_info_row(is_remote: bool, heading: &str, value: String, theme: &UsineTheme) -> El {
     let glyph: &'static Icon = if is_remote { &icons::SERVER } else { &icons::FOLDER };
+    let tip = value.clone();
     base_row(theme).px(14.0).py(10.0).gap(10.0)
         .child(icon(glyph, 15.0).color(theme.colors.mauve).a11y_hidden())
         .child(col().gap(2.0).grow(1.0).shrink().min_w(0.0)
             .child(text(heading.to_owned()).font(theme.kit.ty.small_medium).color(theme.colors.subtext0))
-            .child(text(value).font(theme.kit.ty.mono).color(theme.colors.text).truncate()))
+            .child(text(value).font(theme.kit.ty.mono).color(theme.colors.text).truncate().help(tip)))
 }
 
 fn active_saved_connection(state: &AppState) -> Option<&SavedConnection> {
@@ -845,7 +871,8 @@ mod tests {
 
     #[test]
     fn version_gate_blocks_with_both_versions_no_reload_and_opens_connections_modal() {
-        let (mut rt, _rx) = overview_runtime();
+        let (mut rt, mut rx) = overview_runtime();
+        while rx.try_recv().is_ok() {}
         let remote = SavedConnection::remote(
             "https://prod.usine.example.com".to_owned(),
             Some("Production".to_owned()),
@@ -864,8 +891,9 @@ mod tests {
 
         assert!(rt.find("version-gate-screen").is_some());
         assert!(rt.find("version-gate-switch-connection").is_some());
+        assert!(rt.find("version-gate-check-again-btn").is_some());
         let texts = collect_text(&rt);
-        assert!(texts.iter().any(|t| t == "Version mismatch"));
+        assert!(texts.iter().any(|t| t == "App update required"));
         assert!(texts.iter().any(|t| t.contains("Update this app")));
         assert!(rt.find("version-gate-check-updates-btn").is_some());
         assert!(texts.iter().any(|t| t == "v0.14.0"));
@@ -884,9 +912,12 @@ mod tests {
         rt.invalidate();
         rt.settle_all();
         rt.frame(1.0 / 60.0);
-        assert!(collect_text(&rt).iter().any(|t| t.contains("Upgrade this instance")));
+        let texts = collect_text(&rt);
+        assert!(texts.iter().any(|t| t == "Instance upgrade required"));
+        assert!(texts.iter().any(|t| t.contains("Upgrade this instance")));
         assert!(rt.find("version-gate-check-updates-btn").is_none());
         assert!(rt.find("version-gate-switch-channel-btn").is_none());
+        assert!(rt.find("version-gate-check-again-btn").is_some());
         let card_rect = rt.presented("version-gate-screen").expect("card rect").0;
         let card_right = card_rect[0] + card_rect[2];
         for key in ["version-gate-client-pill", "version-gate-server-pill", "version-gate-target-row"] {
@@ -897,6 +928,26 @@ mod tests {
                 rect[0] + rect[2]
             );
         }
+
+        // Next client on Stable instance shows channel switch button without duplicate check-updates button.
+        rt.state.updater.active_channel = usine_rune_core::version_gate::UpdateChannel::Next;
+        rt.state.version_gate = VersionGateState::Mismatched {
+            server: "0.14.0".to_owned(),
+            client: "0.15.0-next.12.gabcdef1.1.1".to_owned(),
+        };
+        rt.invalidate();
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(rt.find("version-gate-channel-hint").is_some());
+        assert!(rt.find("version-gate-switch-channel-btn").is_some());
+        assert!(rt.find("version-gate-check-updates-btn").is_none());
+        assert!(collect_text(&rt).iter().any(|t| t == "Switch to Stable…"));
+        assert_a11y_clean(&rt, "version-gate-next-on-stable");
+
+        // Clicking Check again dispatches RetryServer so upgraded instances can be re-probed.
+        rt.click("version-gate-check-again-btn");
+        rt.frame(1.0 / 60.0);
+        assert!(matches!(rx.try_recv(), Ok(AppCommand::RetryServer)));
 
         rt.click("version-gate-switch-connection");
         rt.settle_all();
@@ -941,19 +992,40 @@ mod tests {
         rt.state.active_connection_id = Some(remote_id.clone());
         rt.state.server.remote_origin = Some("usine.example.com".to_owned());
         rt.state.server.url = Some("https://usine.example.com".to_owned());
+        rt.state.overview = None;
+        rt.state.server.phase = ServerPhase::CheckingSavedSignIn;
+        rt.invalidate();
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        #[cfg(target_os = "macos")]
+        assert!(collect_text(&rt).iter().any(|t| t.contains("sign-in token") && t.contains("Keychain")));
+
         rt.state.server.phase = ServerPhase::Idle;
         rt.state.signed_out = true;
-        rt.state.keychain_status = KeychainStatus::Unavailable("locked".to_owned());
+        rt.state.keychain_status = KeychainStatus::Available;
         rt.state.browser_auth = BrowserAuthState::Idle;
         rt.invalidate();
         rt.settle_all();
         rt.frame(1.0 / 60.0);
 
         assert!(rt.find("signed-out-screen").is_some());
+        assert!(rt.find("sign-in-token-storage").is_some());
+        assert!(collect_text(&rt).iter().any(|t| t.contains("sign-in token")));
+        assert!(rt.find("sign-in-no-keychain-notice").is_none());
+        assert_a11y_clean(&rt, "remote-sign-in-with-keychain");
+
+        rt.state.keychain_status = KeychainStatus::Unavailable("locked".to_owned());
+        rt.invalidate();
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(rt.find("sign-in-token-storage").is_none());
         assert!(rt.find("sign-in-no-keychain-notice").is_some());
         assert!(rt.find("remote-browser-sign-in-btn").is_some());
         assert!(rt.find("signed-out-connections-btn").is_some());
-        assert!(rt.find("signed-out-switch-folder").is_some());
+        assert!(
+            rt.find("signed-out-switch-folder").is_none(),
+            "remote sign-in panel should not show a local Switch folder button"
+        );
         let idle_texts = collect_text(&rt);
         assert!(
             !idle_texts.iter().any(|t| t.contains("USINE_TOKEN")),

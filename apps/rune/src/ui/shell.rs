@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use rune::{
-    Cursor, Cx, Cycle, El, FileDialogOptions, Key, KeyEvent, MotionIntent, Span, Spring, TextStyle,
+    Cursor, Cx, Cycle, El, Key, KeyEvent, MotionIntent, Span, Spring, TextStyle,
     Tx, col, el, icon, row, text,
 };
 use rune_kit::shell::{
@@ -27,7 +27,7 @@ use crate::ui::{
         empty_state, keycap, open_external_url, repository_mark_with_pixels, toast_stack_overlay,
         usine_mark_el,
     },
-    conversations, connections, loops, notification_tray, overview, palette, run_detail, run_drawer,
+    conversations, connections, first_launch, loops, notification_tray, overview, palette, run_detail, run_drawer,
     run_parts, settings, setup, task_detail, tasks, updates,
 };
 
@@ -56,6 +56,8 @@ pub fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     if state.signed_out || (state.server.phase != ServerPhase::Ready && state.overview.is_none()) {
         let body = if state.signed_out {
             boot::signed_out_view(state, theme)
+        } else if first_launch::is_first_launch(state) {
+            first_launch::view(state, theme)
         } else {
             boot::view(state, theme)
         };
@@ -1260,6 +1262,7 @@ fn build_sidebar(state: &AppState, theme: &UsineTheme) -> El {
             row()
                 .gap(7.0)
                 .center_y()
+                .shrink_by(0.0)
                 .child(usine_mark_el(18.0))
                 .child(text("usine").font(brand_style).color(theme.colors.text)),
         )
@@ -1268,6 +1271,8 @@ fn build_sidebar(state: &AppState, theme: &UsineTheme) -> El {
                 .font(k.ty.small)
                 .color(theme.colors.overlay0)
                 .truncate()
+                .shrink()
+                .min_w(0.0)
         }));
 
     let overview_sel = state.route == Route::Overview;
@@ -1529,14 +1534,16 @@ fn build_sidebar(state: &AppState, theme: &UsineTheme) -> El {
         .child(
             text(if state.sse_live { "Live" } else { "Idle" })
                 .font(k.ty.small_medium)
-                .color(theme.colors.subtext0),
+                .color(theme.colors.subtext0)
+                .shrink_by(0.0),
         )
         .child(
             text(target_label)
                 .font(k.ty.mono)
                 .color(theme.colors.overlay0)
                 .truncate()
-                .shrink(),
+                .shrink()
+                .min_w(0.0),
         );
 
     if !state.in_setup() && state.shows_view(OperatorView::Tokens) {
@@ -1580,27 +1587,6 @@ fn build_sidebar(state: &AppState, theme: &UsineTheme) -> El {
         .key("sidebar-connections-btn");
     sb = sb.footer(connections_row);
     sb = sb.footer(updates::sidebar_updates_row(state, theme));
-
-    if state.server.remote_origin.is_none() {
-        let switch_row = SidebarRow::new("Switch folder…")
-            .icon(&icons::FOLDER)
-            .height(28.0)
-            .on_select(|state: &mut AppState, tx: &mut Tx| {
-                let opts = FileDialogOptions {
-                    title: "Choose usine instance folder".to_owned(),
-                    directory: Some(state.server.instance_dir.clone()),
-                    ..Default::default()
-                };
-                tx.open_folder(opts, |s: &mut AppState, res, _| {
-                    if let Ok(Some(path)) = res {
-                        s.request_switch_instance(path);
-                    }
-                });
-            })
-            .build(k)
-            .key("sidebar-switch-folder");
-        sb = sb.footer(switch_row);
-    }
 
     sb.build(k)
 }
@@ -1715,7 +1701,7 @@ fn page_not_shown_view(state: &AppState, view: OperatorView, theme: &UsineTheme)
     let description = if view == OperatorView::Conversations && !state.is_supervisor_ready() {
         "Conversations are not shown in essential mode until the supervisor is ready."
     } else {
-        "This instance is running in essential mode, so this page is hidden. Run `usine config edit settings instance` and set `web_pages: all` to show every view."
+        "This instance is running in essential mode, so this page is hidden. Edit instance settings and set web_pages to all to show every view."
     };
 
     col()
@@ -1835,18 +1821,60 @@ fn mount_operation_confirm_dialog(
     } else {
         pending.label.clone()
     };
-    let description = match &pending.repository {
-        Some(repo) => format!("Run operation `{}` on `{repo}`?", pending.operation),
-        None => format!("Run operation `{}`?", pending.operation),
-    };
     let confirm_label = if pending.label.trim().is_empty() {
         "Confirm".to_owned()
     } else {
-        pending.label.clone()
+        "Run operation".to_owned()
     };
+
+    let code_pill = |val: String| {
+        row()
+            .px(6.0)
+            .py(2.0)
+            .radius(theme.kit.radius.xs)
+            .fill(theme.colors.surface0)
+            .border(1.0, theme.colors.border_subtle)
+            .shrink()
+            .min_w(0.0)
+            .max_w(340.0)
+            .child(
+                text(val)
+                    .font(theme.mono_sm())
+                    .color(theme.colors.text)
+                    .truncate()
+                    .shrink()
+                    .min_w(0.0),
+            )
+    };
+    let mut prompt_line = row()
+        .w_full()
+        .gap(6.0)
+        .center_y()
+        .flex_wrap()
+        .child(
+            text("Run operation")
+                .font(theme.kit.ty.ui)
+                .color(theme.colors.subtext0),
+        )
+        .child(code_pill(pending.operation.clone()));
+    if let Some(repo) = &pending.repository {
+        prompt_line = prompt_line
+            .child(
+                text("on")
+                    .font(theme.kit.ty.ui)
+                    .color(theme.colors.subtext0),
+            )
+            .child(code_pill(repo.clone()));
+    }
+    prompt_line = prompt_line.child(
+        text("?")
+            .font(theme.kit.ty.ui)
+            .color(theme.colors.subtext0),
+    );
 
     let footer = row()
         .gap(8.0)
+        .flex_wrap()
         .child(
             Button::new("Cancel")
                 .variant(ButtonVariant::GhostMuted)
@@ -1878,12 +1906,7 @@ fn mount_operation_confirm_dialog(
         .fit()
         .body_padded(true)
         .on_close(|s: &mut AppState| s.pending_operation_confirm = None)
-        .child(
-            text(description)
-                .font(theme.kit.ty.ui)
-                .color(theme.colors.subtext0)
-                .wrap(),
-        )
+        .child(prompt_line)
         .footer(footer)
         .build(&theme.kit, overlays);
 }
@@ -1906,10 +1929,12 @@ fn mount_sign_out_dialog(state: &AppState, theme: &UsineTheme, overlays: &mut Ve
 
     let mut footer = row()
         .gap(8.0)
+        .flex_wrap()
+        .justify_end()
         .child(cancel_btn.build(&theme.kit).key("sign-out-cancel-btn"));
 
     if is_remote {
-        let mut disconnect_btn = Button::new("Disconnect locally")
+        let mut disconnect_btn = Button::new("Disconnect")
             .variant(ButtonVariant::Neutral)
             .control_size(ControlSize::Regular)
             .disabled(busy);
@@ -1925,7 +1950,7 @@ fn mount_sign_out_dialog(state: &AppState, theme: &UsineTheme, overlays: &mut Ve
     }
 
     let confirm_label = if is_remote {
-        "Sign out & revoke token"
+        "Sign out & revoke"
     } else {
         "Sign out"
     };
@@ -1957,7 +1982,7 @@ fn mount_sign_out_dialog(state: &AppState, theme: &UsineTheme, overlays: &mut Ve
 
     let mut dialog = Dialog::new("sign-out-confirm-dialog", title)
         .open(true)
-        .width(440.0)
+        .width(480.0)
         .fit()
         .body_padded(true)
         .on_close(|s: &mut AppState| {

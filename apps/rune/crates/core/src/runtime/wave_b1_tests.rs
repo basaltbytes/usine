@@ -547,6 +547,11 @@ async fn keychain_persistence_reconnects_after_restart_and_unavailable_falls_bac
         })
         .await;
 
+        assert!(sink.snapshot().iter().any(|ev| matches!(
+            ev,
+            BackendEvent::ServerStatusChanged(snap) if snap.phase == ServerPhase::CheckingSavedSignIn
+        )));
+
         // Removing the remote connection deletes its keychain entry.
         let remote_id = sink
             .wait_for(0, |ev| match ev {
@@ -631,6 +636,10 @@ async fn keychain_persistence_reconnects_after_restart_and_unavailable_falls_bac
             .then_some(())
         })
         .await;
+        assert!(!sink.snapshot().iter().any(|ev| matches!(
+            ev,
+            BackendEvent::ServerStatusChanged(snap) if snap.phase == ServerPhase::CheckingSavedSignIn
+        )));
         assert!(
             !dir_contains_text(tmp_unavail.path(), token),
             "unavailable keychain must write zero token files to disk"

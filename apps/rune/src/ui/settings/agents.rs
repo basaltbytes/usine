@@ -95,15 +95,18 @@ fn harness_badge_el(state: &AppState, harness_id: &str, theme: &UsineTheme) -> E
         .capabilities
         .harness(harness_id)
         .and_then(|h| h.mark.as_ref());
-    let mut r = row().gap(6.0).center_y().shrink_by(0.0);
+    let mut r = row().gap(6.0).center_y().shrink().min_w(0.0);
     if let Some(m) = mark {
-        r = r.child(brand_mark_el(m));
+        r = r.child(brand_mark_el(m).shrink_by(0.0));
     }
     r.child(
         text(label.to_owned())
             .font(theme.kit.ty.ui)
             .color(theme.colors.text)
-            .single_line(),
+            .truncate()
+            .shrink()
+            .min_w(0.0)
+            .help(label.to_owned()),
     )
 }
 
@@ -398,14 +401,7 @@ fn agents_table_card(state: &AppState, agents: &[AgentConfigSummary], theme: &Us
             ),
         );
 
-    let mut table = col()
-        .key("agents-list-table")
-        .w_full()
-        .radius(theme.kit.radius.md)
-        .fill(theme.colors.mantle)
-        .border(1.0, theme.colors.border_subtle)
-        .clip_soft(0.0)
-        .child(header);
+    let mut table_inner = col().w_full().min_w(760.0).child(header);
 
     for (idx, agent) in agents.iter().enumerate() {
         let safe_name = sanitize_key_segment(&agent.name);
@@ -443,7 +439,9 @@ fn agents_table_card(state: &AppState, agents: &[AgentConfigSummary], theme: &Us
                     text(agent.name.clone())
                         .font(theme.kit.ty.ui_medium)
                         .color(theme.colors.text)
-                        .truncate(),
+                        .truncate()
+                        .shrink()
+                        .min_w(0.0),
                 ),
             )
             .child(
@@ -458,7 +456,9 @@ fn agents_table_card(state: &AppState, agents: &[AgentConfigSummary], theme: &Us
                     text(agent.model.clone())
                         .font(theme.mono_sm())
                         .color(theme.colors.subtext1)
-                        .truncate(),
+                        .truncate()
+                        .shrink()
+                        .min_w(0.0),
                 ),
             )
             .child(
@@ -473,17 +473,26 @@ fn agents_table_card(state: &AppState, agents: &[AgentConfigSummary], theme: &Us
                     text(loops_text)
                         .font(theme.kit.ty.small)
                         .color(loops_color)
-                        .truncate(),
+                        .truncate()
+                        .shrink()
+                        .min_w(0.0),
                 ),
             );
 
         if idx + 1 < agents.len() {
             row_el = row_el.border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle);
         }
-        table = table.child(row_el);
+        table_inner = table_inner.child(row_el);
     }
 
-    table
+    col()
+        .key("agents-list-table")
+        .w_full()
+        .radius(theme.kit.radius.md)
+        .fill(theme.colors.mantle)
+        .border(1.0, theme.colors.border_subtle)
+        .clip_soft(0.0)
+        .child(col().w_full().scroll_x().child(table_inner))
 }
 
 // ---------------------------------------------------------------------------
@@ -728,7 +737,7 @@ fn agent_form_body(state: &AppState, agent_name: &str, theme: &UsineTheme) -> El
             .gap(14.0)
             .child(field_block(
                 "Harness",
-                Some("Harnesses are discovered dynamically from this instance's capabilities."),
+                Some("Coding-agent CLI used to run attempts."),
                 field_problem(state, "harness"),
                 harness_selector(state, agent_name, &current_harness, busy, theme),
                 theme,
@@ -900,7 +909,11 @@ fn agent_read_body(
                 "Model",
                 text(model.to_owned())
                     .font(theme.mono_sm())
-                    .color(theme.colors.text),
+                    .color(theme.colors.text)
+                    .truncate()
+                    .shrink()
+                    .min_w(0.0)
+                    .help(model.to_owned()),
                 theme,
             ))
             .child(field_divider(theme))

@@ -661,7 +661,7 @@ fn identity_and_repos_card(
                     .child(
                         IconButton::new(&icons::ARROW_UP)
                             .label(format!("Move {repo} up"))
-                            .variant(IconButtonVariant::Ghost)
+                            .variant(IconButtonVariant::GhostMuted)
                             .control_size(ControlSize::Small)
                             .disabled(identity_locked || idx == 0)
                             .on_press(move |s: &mut AppState| {
@@ -682,7 +682,7 @@ fn identity_and_repos_card(
                     .child(
                         IconButton::new(&icons::ARROW_DOWN)
                             .label(format!("Move {repo} down"))
-                            .variant(IconButtonVariant::Ghost)
+                            .variant(IconButtonVariant::GhostMuted)
                             .control_size(ControlSize::Small)
                             .disabled(identity_locked || idx + 1 >= count)
                             .on_press(move |s: &mut AppState| {
@@ -703,7 +703,7 @@ fn identity_and_repos_card(
                     .child(
                         IconButton::new(&icons::CLOSE)
                             .label(format!("Remove {repo}"))
-                            .variant(IconButtonVariant::Ghost)
+                            .variant(IconButtonVariant::GhostMuted)
                             .control_size(ControlSize::Small)
                             .disabled(identity_locked)
                             .on_press(move |s: &mut AppState| {
@@ -992,7 +992,7 @@ fn board_lanes_card(state: &AppState, project_id: &str, theme: &UsineTheme) -> E
                 .child(
                     IconButton::new(&icons::ARROW_UP)
                         .label(format!("Move lane {} up", idx + 1))
-                        .variant(IconButtonVariant::Ghost)
+                        .variant(IconButtonVariant::GhostMuted)
                         .control_size(ControlSize::Small)
                         .disabled(busy || idx == 0)
                         .on_press(move |s: &mut AppState| {
@@ -1011,7 +1011,7 @@ fn board_lanes_card(state: &AppState, project_id: &str, theme: &UsineTheme) -> E
                 .child(
                     IconButton::new(&icons::ARROW_DOWN)
                         .label(format!("Move lane {} down", idx + 1))
-                        .variant(IconButtonVariant::Ghost)
+                        .variant(IconButtonVariant::GhostMuted)
                         .control_size(ControlSize::Small)
                         .disabled(busy || idx + 1 >= count)
                         .on_press(move |s: &mut AppState| {
@@ -1030,7 +1030,7 @@ fn board_lanes_card(state: &AppState, project_id: &str, theme: &UsineTheme) -> E
                 .child(
                     IconButton::new(&icons::TRASH)
                         .label(format!("Remove lane {}", idx + 1))
-                        .variant(IconButtonVariant::Ghost)
+                        .variant(IconButtonVariant::GhostMuted)
                         .control_size(ControlSize::Small)
                         .disabled(busy)
                         .on_press(move |s: &mut AppState| {
@@ -1342,30 +1342,6 @@ fn board_lanes_card(state: &AppState, project_id: &str, theme: &UsineTheme) -> E
         }
     }
 
-    let id_add_bottom = project_id.to_owned();
-    let repos_bottom = selected_repos;
-    body = body.child(
-        row().child(
-            Button::new("+ Add lane")
-                .variant(ButtonVariant::Outline)
-                .control_size(ControlSize::Regular)
-                .disabled(busy)
-                .on_press(move |s: &mut AppState| {
-                    let mut next = form_project_lanes(&s.entity_editor.form_value);
-                    next.push(LaneDraft {
-                        name: String::new(),
-                        sources: Vec::new(),
-                    });
-                    let obj = ensure_project_object(s, &id_add_bottom);
-                    obj.insert("lanes".to_owned(), lane_drafts_to_value(&next));
-                    s.entity_editor.dirty = true;
-                    request_missing_repo_labels(s, &repos_bottom);
-                })
-                .build(&theme.kit)
-                .key(format!("project-add-lane-bottom-{safe_id}")),
-        ),
-    );
-
     settings_card(
         "Board lanes",
         Some("Lane labels apply to every repository in the project. Order determines column order on the Board."),
@@ -1582,11 +1558,8 @@ fn project_repositories_card(state: &AppState, project: &str, theme: &UsineTheme
                         .child(tags_row),
                 )
                 .child(
-                    Button::new(if state.is_admin() {
-                        "Configure →"
-                    } else {
-                        "View →"
-                    })
+                    Button::new(if state.is_admin() { "Configure" } else { "View" })
+                        .icon(&icons::CHEVRON_RIGHT)
                         .variant(ButtonVariant::Ghost)
                         .control_size(ControlSize::Small)
                         .on_press(move |s: &mut AppState| {

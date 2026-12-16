@@ -234,7 +234,15 @@ pub(crate) async fn run_actor(
         }),
     };
     let mut persisted = PersistedConfig::load_or_default(&paths.config_file);
-    let active_target = resolve_initial_target(&config.options, &mut persisted, &paths);
+    #[cfg_attr(not(test), allow(unused_mut))]
+    let mut active_target = resolve_initial_target(&config.options, &mut persisted, &paths);
+    #[cfg(test)]
+    if matches!(active_target, ActiveTarget::None) && config.preconnected_local.is_some() {
+        active_target = ActiveTarget::Local {
+            connection_id: None,
+            instance_dir: paths.default_instance_dir.clone(),
+        };
+    }
     let instance_dir = match &active_target {
         ActiveTarget::Local { instance_dir, .. } => instance_dir.clone(),
         _ => resolve_instance_dir(&config.options, &persisted, &paths),

@@ -60,7 +60,7 @@ fn build_scene_runtime(
 #[test]
 fn all_debug_scenes_layout_and_render_without_panicking() {
     let list = scenes();
-    assert_eq!(list.len(), 35, "expected exactly 35 headless scenes");
+    assert_eq!(list.len(), 38, "expected exactly 38 headless scenes");
 
     for (name, _) in list {
         let (rt, _rx) = build_scene_runtime(name);
@@ -1739,8 +1739,10 @@ fn sign_out_modal_warns_for_remote_token_revocation_and_dispatches_sign_out() {
     rt.frame(1.0 / 60.0);
     while rx.try_recv().is_ok() {}
 
-    // Local mode shows Switch folder and Sign out modal with Cancel + Sign out (no Disconnect locally).
-    assert!(rt.find("sidebar-switch-folder").is_some());
+    // Sidebar omits the redundant Switch folder footer row (folder switching lives in Connections…)
+    // and local Sign out modal offers Cancel + Sign out (no Disconnect).
+    assert!(rt.find("sidebar-switch-folder").is_none());
+    assert!(rt.find("sidebar-connections-btn").is_some());
     let Some((sx, sy)) = rt.find("nav-sign-out") else {
         panic!("Sign out row should be visible in full mode");
     };
@@ -1756,7 +1758,7 @@ fn sign_out_modal_warns_for_remote_token_revocation_and_dispatches_sign_out() {
     rt.frame(1.0 / 60.0);
     assert!(!rt.state.sign_out_confirm_open);
 
-    // Remote mode hides Switch folder, warns about token revocation, and offers both Disconnect locally & Revoke.
+    // Remote mode warns about token revocation and offers Disconnect + Sign out & revoke.
     rt.state.server.remote_origin = Some("https://usine.example.com".to_owned());
     rt.invalidate();
     rt.frame(1.0 / 60.0);

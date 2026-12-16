@@ -169,7 +169,7 @@ pub fn field_row(label: &str, hint: Option<&str>, control: El, theme: &UsineThem
     let mut left = col()
         .grow(1.0)
         .shrink()
-        .min_w(0.0)
+        .min_w(180.0)
         .gap(2.0)
         .child(
             text(label.to_owned())
@@ -193,6 +193,7 @@ pub fn field_row(label: &str, hint: Option<&str>, control: El, theme: &UsineThem
         .gap(16.0)
         .justify_between()
         .center_y()
+        .flex_wrap()
         .child(left)
         .child(row().shrink_by(0.0).center_y().child(control))
 }
@@ -216,9 +217,18 @@ pub fn fact_row(label: &str, value: El, theme: &UsineTheme) -> El {
         .child(
             text(label.to_owned())
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0),
+                .color(theme.colors.subtext0)
+                .shrink_by(0.0),
         )
-        .child(row().shrink().min_w(0.0).center_y().child(value))
+        .child(
+            row()
+                .grow(1.0)
+                .shrink()
+                .min_w(0.0)
+                .justify_end()
+                .center_y()
+                .child(value),
+        )
 }
 
 /// Renders an sRGB-alpha tinted status pill (`tone.alpha(0.14)` fill, `tone.alpha(0.32)` border).
@@ -269,6 +279,8 @@ pub fn two_step_danger_button(
         .key(format!("{safe_key}-confirm-group"))
         .gap(6.0)
         .center_y()
+        .flex_wrap()
+        .justify_end()
         .child(
             Button::new(cancel_label.to_owned())
                 .variant(ButtonVariant::Ghost)
@@ -285,9 +297,7 @@ pub fn two_step_danger_button(
                 .disabled(busy)
                 .on_press(on_confirm)
                 .build(&theme.kit)
-                .key(format!("{safe_key}-confirm"))
-                .fill(theme.colors.run_failed.alpha(0.18))
-                .border(1.0, theme.colors.run_failed.alpha(0.45)),
+                .key(format!("{safe_key}-confirm")),
         )
 }
 

@@ -413,7 +413,7 @@ pub(crate) fn short_anchor_reference(reference: &str) -> String {
 
 fn back_to_inbox_button(theme: &UsineTheme) -> El {
     IconButton::new(&icons::ARROW_LEFT)
-        .variant(IconButtonVariant::Ghost)
+        .variant(IconButtonVariant::GhostMuted)
         .control_size(ControlSize::Small)
         .label("Back to conversations")
         .help("Back to conversations")

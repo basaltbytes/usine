@@ -760,14 +760,16 @@ fn run_line(
                 .font(theme.kit.ty.small)
                 .color(theme.colors.text)
                 .truncate()
-                .shrink(),
+                .shrink()
+                .min_w(0.0),
         );
 
     if run.state != "AwaitingCi" {
         main = main.child(
             text(run.state.label_text())
                 .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0),
+                .color(theme.colors.subtext0)
+                .shrink_by(0.0),
         );
     }
 
@@ -776,6 +778,7 @@ fn run_line(
             text(elapsed_label(since))
                 .font(theme.mono_sm())
                 .color(theme.colors.subtext0)
+                .shrink_by(0.0)
                 .help(run_line_time_title(run.state.as_str(), since))
         } else {
             let handle = state.live_clocks.bind(
@@ -787,17 +790,20 @@ fn run_line(
             text(LiveClockKind::BoardElapsed.placeholder())
                 .font(theme.mono_sm())
                 .color(theme.colors.subtext0)
+                .shrink_by(0.0)
                 .help(run_line_time_title(run.state.as_str(), since))
                 .live_text(&handle)
         };
         main = main.child(elapsed_el);
     }
 
-    main = main.child(el().grow(1.0)).child(
+    main = main.child(el().grow(1.0).shrink().min_w(0.0)).child(
         text(run.agent.clone())
             .font(theme.kit.ty.small)
             .color(theme.colors.subtext0)
-            .truncate(),
+            .truncate()
+            .shrink()
+            .min_w(0.0),
     );
 
     let mut stack = col().w_full().gap(4.0).child(main);

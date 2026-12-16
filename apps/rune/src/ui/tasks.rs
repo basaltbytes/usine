@@ -38,12 +38,13 @@ const UNTIMED_NOTE: &str = "Some attempts have no recorded timing; the real figu
 const UNPRICED_NOTE: &str = "Some sessions have no price yet; the real figure is higher";
 const POOL_FOOTNOTE: &str = "Tokens are output and uncached input. Dollars reflect prices reported by each harness or estimated API pricing.";
 
-const COL_STATUS: f32 = 184.0;
-const COL_RUNS: f32 = 196.0;
-const COL_PR: f32 = 96.0;
-const COL_ELAPSED: f32 = 92.0;
-const COL_TOKENS: f32 = 84.0;
-const COL_COST: f32 = 108.0;
+const COL_STATUS: f32 = 172.0;
+const COL_RUNS: f32 = 176.0;
+const COL_PR: f32 = 88.0;
+const COL_ELAPSED: f32 = 86.0;
+const COL_TOKENS: f32 = 78.0;
+const COL_COST: f32 = 100.0;
+const TASKS_TABLE_MIN_W: f32 = 1060.0;
 
 /// The 9-variant priority status of a Task in the Tasks list, matching
 /// `apps/web/src/lib/tasks/model.ts`.
@@ -864,6 +865,23 @@ pub fn view(
         .child(table_body)
         .scroll_bar(&theme.kit);
 
+    let table_x_scroll = col()
+        .key("tasks-table-x-scroll")
+        .w_full()
+        .grow(1.0)
+        .shrink()
+        .min_h(0.0)
+        .scroll_x()
+        .child(
+            col()
+                .w_full()
+                .min_w(TASKS_TABLE_MIN_W)
+                .h_full()
+                .min_h(0.0)
+                .child(sticky_header)
+                .child(scroll),
+        );
+
     col()
         .key("tasks-page")
         .w_full()
@@ -871,8 +889,7 @@ pub fn view(
         .shrink()
         .min_h(0.0)
         .child(top_section)
-        .child(sticky_header)
-        .child(scroll)
+        .child(table_x_scroll)
 }
 
 fn repository_filter_strip(
@@ -1078,7 +1095,7 @@ fn table_header(theme: &UsineTheme) -> El {
             text("Task")
                 .grow(1.0)
                 .shrink()
-                .min_w(0.0)
+                .min_w(200.0)
                 .font(head_style)
                 .color(muted),
         )
@@ -1275,13 +1292,14 @@ fn render_task_row(
     let mut task_col = col()
         .grow(1.0)
         .shrink()
-        .min_w(0.0)
+        .min_w(200.0)
         .gap(4.0)
         .child(title_line);
 
     if show_repository {
         task_col = task_col.child(
             row()
+                .w_full()
                 .gap(6.0)
                 .center_y()
                 .child(repository_mark_with_pixels(
@@ -1295,7 +1313,8 @@ fn render_task_row(
                         .font(theme.kit.ty.small)
                         .color(theme.colors.subtext0)
                         .truncate()
-                        .shrink(),
+                        .shrink()
+                        .min_w(0.0),
                 ),
         );
     }

@@ -363,6 +363,10 @@ impl RuntimeActor {
         let (token, from_keychain) = if let Some(tok) = cli_token {
             (tok, false)
         } else if let Some(ref key) = keychain_key {
+            if self.secret_store.status().is_available() {
+                self.snapshot.phase = ServerPhase::CheckingSavedSignIn;
+                self.emit_snapshot();
+            }
             match self.read_remote_keychain_token(key) {
                 Ok(Some(tok)) if !tok.trim().is_empty() => (tok, true),
                 Ok(_) => {

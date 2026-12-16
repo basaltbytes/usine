@@ -30,24 +30,25 @@ pub fn open_updates_modal(state: &mut AppState) {
 pub fn sidebar_updates_row(state: &AppState, theme: &UsineTheme) -> El {
     let k = &theme.kit;
     let mut row_b = match &state.updater.status {
-        UpdaterStatus::ReadyToRestart { version, .. } => SidebarRow::new("Restart to update")
+        UpdaterStatus::ReadyToRestart { .. } => SidebarRow::new("Restart to update")
             .icon(&icons::REFRESH)
             .title_style(k.ty.ui_medium)
             .trailing(
-                Badge::new(compact_version_tag(version))
+                Badge::new("Ready")
                     .variant(BadgeVariant::Accent)
-                    .mono()
-                    .build(k),
+                    .build(k)
+                    .shrink_by(0.0),
             ),
-        UpdaterStatus::UpdateAvailable { version, .. }
-        | UpdaterStatus::DownloadRequired { version, .. } => SidebarRow::new("Update available")
-            .icon(&icons::ARROW_DOWN)
-            .trailing(
-                Badge::new(compact_version_tag(version))
-                    .variant(BadgeVariant::Accent)
-                    .mono()
-                    .build(k),
-            ),
+        UpdaterStatus::UpdateAvailable { .. } | UpdaterStatus::DownloadRequired { .. } => {
+            SidebarRow::new("Update available")
+                .icon(&icons::ARROW_DOWN)
+                .trailing(
+                    Badge::new("New")
+                        .variant(BadgeVariant::Accent)
+                        .build(k)
+                        .shrink_by(0.0),
+                )
+        }
         UpdaterStatus::Downloading { .. } => {
             SidebarRow::new("Downloading update…").icon(&icons::ARROW_DOWN)
         }
@@ -56,19 +57,28 @@ pub fn sidebar_updates_row(state: &AppState, theme: &UsineTheme) -> El {
         }
         UpdaterStatus::Applying { .. } => SidebarRow::new("Applying update…").icon(&icons::REFRESH),
         UpdaterStatus::PackageManaged {
-            available_version: Some(version),
+            available_version: Some(_),
             ..
         } => SidebarRow::new("Update available")
             .icon(&icons::ARROW_DOWN)
             .trailing(
-                Badge::new(compact_version_tag(version))
+                Badge::new("New")
                     .variant(BadgeVariant::Subtle)
-                    .mono()
-                    .build(k),
+                    .build(k)
+                    .shrink_by(0.0),
             ),
         _ => SidebarRow::new("Updates…")
             .icon(&icons::REFRESH)
-            .detail(compact_version_tag(&state.updater.current_version)),
+            .trailing(
+                text(sidebar_version_tag(&state.updater.current_version))
+                    .font(k.ty.small)
+                    .color(k.c.text_faint)
+                    .truncate()
+                    .shrink()
+                    .min_w(0.0)
+                    .max_w(72.0)
+                    .a11y_hidden(),
+            ),
     };
 
     row_b = row_b
@@ -144,6 +154,17 @@ fn version_and_source_card(state: &AppState, theme: &UsineTheme) -> El {
         )
         .child(channel_badge);
 
+    let source_label = match (&state.updater.install_source, &state.updater.status) {
+        (InstallSource::SourceCheckout, UpdaterStatus::SourceCheckout) => {
+            "Local source checkout".to_owned()
+        }
+        (
+            InstallSource::PackageManager { display_name, .. },
+            UpdaterStatus::PackageManaged { .. },
+        ) => format!("Managed by {display_name}"),
+        _ => state.updater.install_source.summary(),
+    };
+
     let mut card = col()
         .key("updates-summary-card")
         .w_full()
@@ -155,7 +176,7 @@ fn version_and_source_card(state: &AppState, theme: &UsineTheme) -> El {
         .border(1.0, theme.colors.border_subtle)
         .child(top_row)
         .child(
-            text(state.updater.install_source.summary())
+            text(source_label)
                 .key("updates-install-source")
                 .font(theme.kit.ty.small)
                 .color(theme.colors.subtext0)
@@ -257,7 +278,7 @@ fn status_section(state: &AppState, theme: &UsineTheme) -> El {
                 .then(|| (*downloaded_bytes as f32 / *total_bytes as f32).clamp(0.0, 1.0));
             let readout = format_download_progress(*downloaded_bytes, *total_bytes);
             let bar = Progress::new(fraction)
-                .label(format!("Downloading usine {version}…"))
+                .label(format!("Downloading {}…", compact_version_tag(version)))
                 .show_value()
                 .value_text(readout)
                 .build(k)
@@ -459,6 +480,7 @@ fn status_action_card(
         .control_size(ControlSize::Small)
         .on_press(|s: &mut AppState| s.send(AppCommand::CheckForUpdates))
         .build(&theme.kit)
+        .shrink_by(0.0)
         .key(button_key);
 
     row()
@@ -639,7 +661,7 @@ fn release_notes_button(url: &str, theme: &UsineTheme) -> El {
         .key("updates-release-notes-btn")
 }
 
-/// Formats a version compactly for narrow sidebar badges (`0.10.1-next.901.gcfdb0ee.1.1` -> `v0.10.1-next.901`).
+/// Formats a version compactly for progress readouts (`0.10.1-next.901.gcfdb0ee.1.1` -> `v0.10.1-next.901`).
 fn compact_version_tag(version: &str) -> String {
     let trimmed = version.trim();
     let stripped = trimmed.strip_prefix(['v', 'V']).unwrap_or(trimmed);
@@ -650,6 +672,18 @@ fn compact_version_tag(version: &str) -> String {
         stripped.to_owned()
     };
     format!("v{compact}")
+}
+
+/// Formats an ultra-compact version label for the narrow 188px minimum sidebar footer.
+fn sidebar_version_tag(version: &str) -> String {
+    let trimmed = version.trim();
+    let stripped = trimmed.strip_prefix(['v', 'V']).unwrap_or(trimmed);
+    if let Some((_, pre)) = stripped.split_once("-next.") {
+        let build = pre.split('.').next().unwrap_or(pre);
+        format!("next.{build}")
+    } else {
+        format!("v{stripped}")
+    }
 }
 
 fn format_bytes_mb(bytes: u64) -> String {

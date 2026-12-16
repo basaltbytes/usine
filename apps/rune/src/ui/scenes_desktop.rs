@@ -160,3 +160,61 @@ pub(crate) fn scene_version_mismatch_channel(state: &mut AppState) {
         pending_channel_switch: None,
     };
 }
+
+pub(crate) fn scene_version_mismatch_server_older(state: &mut AppState) {
+    state.mark_scene_fixture();
+    state.deterministic_now_ms = Some(SCENE_NOW_MS);
+    state.server =
+        remote_server_snapshot(ServerPhase::Idle, Some("0.10.1-next.901.gcfdb0ee.1.1"));
+    state.overview = None;
+    state.connections = demo_saved_connections();
+    state.active_connection_id = Some(REMOTE_CONN_ID.to_owned());
+    state.version_gate = VersionGateState::Mismatched {
+        server: "0.10.1-next.901.gcfdb0ee.1.1".to_owned(),
+        client: "0.10.1-next.903.g7376d45.1.1".to_owned(),
+    };
+    state.updater = UpdaterSnapshot {
+        current_version: "0.10.1-next.903.g7376d45.1.1".to_owned(),
+        build_channel: "next".to_owned(),
+        active_channel: UpdateChannel::Next,
+        install_source: InstallSource::DirectAutoUpdate,
+        status: UpdaterStatus::Idle,
+        last_checked_at: None,
+        pending_channel_switch: None,
+    };
+}
+
+pub(crate) fn scene_version_mismatch_next_on_stable(state: &mut AppState) {
+    state.mark_scene_fixture();
+    state.deterministic_now_ms = Some(SCENE_NOW_MS);
+    state.server = remote_server_snapshot(ServerPhase::Idle, Some("0.10.0"));
+    state.overview = None;
+    state.connections = demo_saved_connections();
+    state.active_connection_id = Some(REMOTE_CONN_ID.to_owned());
+    state.version_gate = VersionGateState::Mismatched {
+        server: "0.10.0".to_owned(),
+        client: "0.10.1-next.42.g1a2b3c4.1.1".to_owned(),
+    };
+    state.updater = UpdaterSnapshot {
+        current_version: "0.10.1-next.42.g1a2b3c4.1.1".to_owned(),
+        build_channel: "next".to_owned(),
+        active_channel: UpdateChannel::Next,
+        install_source: InstallSource::DirectAutoUpdate,
+        status: UpdaterStatus::Idle,
+        last_checked_at: None,
+        pending_channel_switch: None,
+    };
+}
+
+pub(crate) fn scene_first_launch(state: &mut AppState) {
+    state.mark_scene_fixture();
+    state.deterministic_now_ms = Some(SCENE_NOW_MS);
+    state.server = ServerSnapshot::idle(PathBuf::from("/Users/operator/usine"));
+    state.overview = None;
+    state.connections.clear();
+    state.active_connection_id = None;
+    state.connections_loaded = true;
+    state.explicit_cli_target = false;
+    state.signed_out = false;
+    state.version_gate = VersionGateState::Compatible;
+}

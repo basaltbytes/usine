@@ -36,14 +36,16 @@ fn worker_list_row(
         .shrink_by(0.0)
         .gap(6.0)
         .center_y()
-        .flex_wrap()
         .child(
             text(worker.name.clone())
                 .font(theme.kit.ty.ui_medium)
-                .color(theme.colors.text),
+                .color(theme.colors.text)
+                .truncate()
+                .shrink()
+                .min_w(0.0),
         );
     if worker.paused {
-        name_col = name_col.child(status_pill("Paused", theme.colors.warning, theme));
+        name_col = name_col.child(status_pill("Paused", theme.colors.warning, theme).shrink_by(0.0));
     }
 
     let slots_el = if let Some(slots) = worker.slots.as_ref() {
@@ -168,11 +170,9 @@ fn removed_workers_card(
         let disabled = rem.running > 0 || discarding;
         let worker_name = rem.name.clone();
         let status_label = if rem.running == 0 {
-            "0 running attempts — ready to discard leftovers".to_owned()
-        } else if rem.running == 1 {
-            "1 attempt still running".to_owned()
+            "Ready to discard leftovers".to_owned()
         } else {
-            format!("{} attempts still running", rem.running)
+            "Wait for active attempts to finish before discarding leftovers.".to_owned()
         };
 
         let mut left = col()
@@ -184,10 +184,14 @@ fn removed_workers_card(
                 row()
                     .gap(8.0)
                     .center_y()
+                    .flex_wrap()
                     .child(
                         text(rem.name.clone())
                             .font(theme.mono_md())
-                            .color(theme.colors.text),
+                            .color(theme.colors.text)
+                            .truncate()
+                            .shrink()
+                            .min_w(0.0),
                     )
                     .child(status_pill(
                         &format!("{} running", rem.running),
@@ -202,7 +206,8 @@ fn removed_workers_card(
             .child(
                 text(status_label)
                     .font(theme.kit.ty.small)
-                    .color(theme.colors.subtext0),
+                    .color(theme.colors.subtext0)
+                    .wrap(),
             );
 
         if let Some(err) = state.workers_ui.discard_errors.get(&rem.name) {
@@ -416,18 +421,18 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
                 ),
             );
 
-        let mut table = col()
+        let mut table_inner = col().w_full().min_w(836.0).child(header);
+        for (idx, w) in workers.iter().enumerate() {
+            table_inner = table_inner.child(worker_list_row(state, w, idx + 1 < workers.len(), theme));
+        }
+        let table = col()
             .key("workers-list-table")
             .w_full()
             .radius(theme.kit.radius.md)
             .fill(theme.colors.mantle)
             .border(1.0, theme.colors.border_subtle)
             .clip_soft(0.0)
-            .child(header);
-
-        for (idx, w) in workers.iter().enumerate() {
-            table = table.child(worker_list_row(state, w, idx + 1 < workers.len(), theme));
-        }
+            .child(col().w_full().scroll_x().child(table_inner));
         content = content.child(table);
     }
 

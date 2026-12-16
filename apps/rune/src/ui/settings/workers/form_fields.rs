@@ -137,7 +137,7 @@ pub(super) fn provisioner_api_keys_editor(
                 .child(
                     IconButton::new(&icons::CLOSE)
                         .label(format!("Remove {prov_id} API key"))
-                        .variant(IconButtonVariant::Ghost)
+                        .variant(IconButtonVariant::GhostMuted)
                         .control_size(ControlSize::Small)
                         .disabled(busy)
                         .on_press(move |s: &mut AppState| {

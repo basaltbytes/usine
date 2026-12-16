@@ -87,7 +87,7 @@ pub fn view(runs: &[&RunSummaryView], theme: &UsineTheme) -> El {
                 .color(theme.colors.subtext0)
                 .grow(1.0)
                 .shrink()
-                .min_w(0.0),
+                .min_w(140.0),
         )
         .child(
             text("State")
@@ -98,7 +98,7 @@ pub fn view(runs: &[&RunSummaryView], theme: &UsineTheme) -> El {
         )
         .child(el().w(28.0).shrink_by(0.0));
 
-    let mut rows_col = col().w_full().child(table_head);
+    let mut rows_col = col().w_full().min_w(680.0).child(table_head);
 
     for (idx, run) in runs.iter().enumerate() {
         let run_id_row = run.id.clone();
@@ -138,7 +138,7 @@ pub fn view(runs: &[&RunSummaryView], theme: &UsineTheme) -> El {
                     .color(theme.colors.subtext0)
                     .grow(1.0)
                     .shrink()
-                    .min_w(0.0)
+                    .min_w(140.0)
                     .truncate(),
             )
             .child(
@@ -181,6 +181,7 @@ pub fn view(runs: &[&RunSummaryView], theme: &UsineTheme) -> El {
         .radius(theme.kit.radius.md)
         .fill(theme.colors.mantle)
         .border(1.0, theme.colors.border_subtle)
+        .clip_soft(0.0)
         .child(header)
-        .child(rows_col)
+        .child(col().w_full().scroll_x().child(rows_col))
 }

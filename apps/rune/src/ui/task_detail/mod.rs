@@ -745,11 +745,7 @@ fn issue_tab_view(item: Option<&ItemView>, theme: &UsineTheme) -> El {
 
 fn entry_card(entry: &ItemEntryView, theme: &UsineTheme) -> El {
     let author = entry.author.as_deref().unwrap_or("GitHub");
-    let when = entry
-        .at
-        .as_deref()
-        .map(relative_time)
-        .unwrap_or_default();
+    let when = entry.at.as_deref().map(relative_time).unwrap_or_default();
 
     let mut header = row()
         .w_full()
@@ -758,25 +754,17 @@ fn entry_card(entry: &ItemEntryView, theme: &UsineTheme) -> El {
         .gap(8.0)
         .child(
             row()
+                .grow(1.0)
+                .shrink()
+                .min_w(0.0)
                 .gap(8.0)
                 .center_y()
-                .child(
-                    text(format!("@{author}"))
-                        .font(theme.kit.ty.ui_medium)
-                        .color(theme.colors.text),
-                )
-                .child(
-                    text(entry.kind.clone())
-                        .font(theme.kit.ty.small)
-                        .color(theme.colors.subtext0),
-                )
+                .flex_wrap()
+                .child(text(format!("@{author}")).font(theme.kit.ty.ui_medium).color(theme.colors.text))
+                .child(text(entry.kind.clone()).font(theme.kit.ty.small).color(theme.colors.subtext0))
                 .children(entry.state.as_ref().map(|st| status_badge(st, None, theme))),
         )
-        .child(
-            text(when)
-                .font(theme.tabular_sm())
-                .color(theme.colors.overlay0),
-        );
+        .child(text(when).font(theme.tabular_sm()).color(theme.colors.overlay0).shrink_by(0.0));
 
     if let Some(path) = &entry.path {
         header = col()
@@ -786,7 +774,10 @@ fn entry_card(entry: &ItemEntryView, theme: &UsineTheme) -> El {
             .child(
                 text(path.clone())
                     .font(theme.mono_sm())
-                    .color(theme.colors.mauve),
+                    .color(theme.colors.mauve)
+                    .truncate()
+                    .w_full()
+                    .help(path.clone()),
             );
     }
 

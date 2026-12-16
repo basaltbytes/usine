@@ -5,6 +5,7 @@ pub mod boot;
 pub mod components;
 pub mod connections;
 pub mod conversations;
+pub mod first_launch;
 pub mod live_clock;
 pub mod loops;
 pub mod markdown;
@@ -35,5 +36,7 @@ mod loops_tests;
 mod tests;
 #[cfg(test)]
 mod tests_invariants;
+#[cfg(test)]
+mod tests_layout;
 
 pub use shell::{on_key, on_key_up, view};

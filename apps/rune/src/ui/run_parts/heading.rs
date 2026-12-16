@@ -314,16 +314,24 @@ pub fn run_who_el(
     row()
         .gap(6.0)
         .center_y()
-        .children(mark_or_label)
+        .shrink()
+        .min_w(0.0)
+        .children(mark_or_label.map(|m| m.shrink_by(0.0)))
         .child(
             text(agent.to_owned())
                 .font(theme.kit.ty.small_medium)
-                .color(theme.colors.text),
+                .color(theme.colors.text)
+                .truncate()
+                .shrink()
+                .min_w(0.0),
         )
         .children(spec.map(|s| {
             text(s)
                 .font(theme.mono_sm())
                 .color(theme.colors.overlay0)
+                .truncate()
+                .shrink()
+                .min_w(0.0)
         }))
 }
 

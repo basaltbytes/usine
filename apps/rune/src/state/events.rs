@@ -612,10 +612,16 @@ impl AppState {
                 active_connection_id,
                 keychain_status,
             } => {
+                self.connections_loaded = true;
+                let had_active = self.active_connection_id.is_some();
                 let grew = connections.len() > self.connections.len();
                 self.connections = connections;
                 self.active_connection_id = active_connection_id;
                 self.keychain_status = keychain_status;
+                if had_active && self.connections.is_empty() && self.active_connection_id.is_none() {
+                    self.reset_instance_state();
+                    self.connections_modal_open = false;
+                }
                 if grew && self.add_remote_error.is_some() {
                     self.add_remote_error = None;
                 }
