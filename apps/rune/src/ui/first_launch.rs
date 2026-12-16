@@ -21,6 +21,7 @@ pub fn is_first_launch(state: &AppState) -> bool {
         && !state.explicit_cli_target
         && state.connections.is_empty()
         && state.active_connection_id.is_none()
+        && state.running_connection_id.is_none()
         && state.server.phase == ServerPhase::Idle
         && state.server.remote_origin.is_none()
         && state.server.error.is_none()

@@ -1687,7 +1687,7 @@ done
   assert.match(verifyRun.stdout, /Verified signed Linux artifacts/u);
 });
 
-test("publish-github-release.sh embeds the Ed25519 key, reconciles stale assets, and verifies exact inventory", (t) => {
+test("publish-github-release.sh embeds the Ed25519 key, reconciles managed assets, and preserves separate attachments", (t) => {
   const scratch = makeScratch(t, "usine-publish-phase-test-");
   const { publicKey } = generateKeyPairSync("ed25519");
   const pubDer = publicKey.export({ type: "spki", format: "der" });
@@ -1792,6 +1792,9 @@ if [ "$1" = "release" ] && [ "$2" = "delete-asset" ]; then
   tag="$3"
   asset="$4"
   shift 4
+  if [ -n "\${STUB_GH_DELETE_LOG:-}" ]; then
+    printf '%s %s\\n' "$tag" "$asset" >> "$STUB_GH_DELETE_LOG"
+  fi
   [ -d "$store/$tag" ] || exit 1
   yes=0
   while [ "$#" -gt 0 ]; do
@@ -2002,6 +2005,94 @@ exit 1
   });
   assert.notEqual(staleExtraAsset.status, 0);
   assert.match(staleExtraAsset.stderr, /asset inventory mismatch \(extra=\[install-linux\.sh\]/u);
+
+  // Retrying desktop-v0.10.0 with Linux omitted removes stale managed desktop assets (install-linux.sh
+  // and stale Linux archive) while leaving separately attached files (SBOM, provenance) untouched.
+  const versionedRestoreLinux = runScript(publishGithubReleaseScript, ["--phase", "versioned"], {
+    ...commonEnv,
+    USINE_INCLUDE_LINUX: "true",
+    USINE_LINUX_SIGNING_KEY: pubHex,
+    USINE_ARTIFACTS_DIR: artifactsDir,
+  });
+  assert.equal(versionedRestoreLinux.status, 0, versionedRestoreLinux.stderr);
+  assert.ok(existsSync(join(storeDir, "desktop-v0.10.0", "install-linux.sh")));
+
+  const sbomContent = '{"spdxVersion":"SPDX-2.3","name":"usine-desktop-0.10.0"}\n';
+  const provenanceContent = '{"_type":"https://in-toto.io/Statement/v1","subject":"usine"}\n';
+  const sbomPath = join(storeDir, "desktop-v0.10.0", "sbom.spdx.json");
+  const provenancePath = join(
+    storeDir,
+    "desktop-v0.10.0",
+    "usine-0.10.0-macos-arm64.zip.intoto.jsonl",
+  );
+  const staleLinuxArchivePath = join(storeDir, "desktop-v0.10.0", "usine-0.10.0-linux-x64.tar.gz");
+  writeFileSync(sbomPath, sbomContent);
+  writeFileSync(provenancePath, provenanceContent);
+  writeFileSync(staleLinuxArchivePath, "stale-linux-archive");
+
+  const versionedDeleteLog = join(scratch, "versioned-delete-log.txt");
+  writeFileSync(versionedDeleteLog, "");
+  const versionedRetryWithAttachments = runScript(
+    publishGithubReleaseScript,
+    ["--phase", "versioned"],
+    {
+      ...commonEnv,
+      USINE_INCLUDE_LINUX: "false",
+      USINE_LINUX_SIGNING_KEY: "",
+      USINE_ARTIFACTS_DIR: artifactsDir,
+      STUB_GH_DELETE_LOG: versionedDeleteLog,
+    },
+  );
+  assert.equal(versionedRetryWithAttachments.status, 0, versionedRetryWithAttachments.stderr);
+  assert.ok(!existsSync(join(storeDir, "desktop-v0.10.0", "install-linux.sh")));
+  assert.ok(!existsSync(staleLinuxArchivePath));
+  assert.equal(readFileSync(sbomPath, "utf8"), sbomContent);
+  assert.equal(readFileSync(provenancePath, "utf8"), provenanceContent);
+  assert.deepEqual(readFileSync(versionedDeleteLog, "utf8").trim().split("\n").filter(Boolean), [
+    "desktop-v0.10.0 install-linux.sh",
+    "desktop-v0.10.0 usine-0.10.0-linux-x64.tar.gz",
+  ]);
+  assert.match(
+    versionedRetryWithAttachments.stdout,
+    /Preserving unmanaged release asset on desktop-v0\.10\.0: sbom\.spdx\.json/u,
+  );
+  assert.match(
+    versionedRetryWithAttachments.stdout,
+    /Preserving unmanaged release asset on desktop-v0\.10\.0: usine-0\.10\.0-macos-arm64\.zip\.intoto\.jsonl/u,
+  );
+
+  // Verification still fails closed on desktop-v0.10.0 if a stale managed installer lingers alongside sbom.spdx.json.
+  writeFileSync(join(storeDir, "desktop-v0.10.0", "install-linux.sh"), "stale-installer");
+  const versionedStaleWithSbom = runScript(publishGithubReleaseScript, ["--phase", "versioned"], {
+    ...commonEnv,
+    USINE_INCLUDE_LINUX: "false",
+    USINE_LINUX_SIGNING_KEY: "",
+    USINE_ARTIFACTS_DIR: artifactsDir,
+    USINE_VERIFY_RETRY_SECONDS: "0",
+    STUB_GH_IGNORE_DELETE_ASSET: "1",
+  });
+  assert.notEqual(versionedStaleWithSbom.status, 0);
+  assert.match(
+    versionedStaleWithSbom.stderr,
+    /asset inventory mismatch \(extra=\[install-linux\.sh\] missing=\[none\]\)/u,
+  );
+  assert.equal(readFileSync(sbomPath, "utf8"), sbomContent);
+
+  // Retrying desktop-next with a separate attachment preserves it while deleting stale install-linux.sh.
+  const channelSbomPath = join(storeDir, "desktop-next", "sbom.spdx.json");
+  writeFileSync(channelSbomPath, sbomContent);
+  const channelDeleteLog = join(scratch, "channel-delete-log.txt");
+  writeFileSync(channelDeleteLog, "");
+  const channelRetryWithAttachment = runScript(publishGithubReleaseScript, ["--phase", "channel"], {
+    ...nextV2Env,
+    STUB_GH_DELETE_LOG: channelDeleteLog,
+  });
+  assert.equal(channelRetryWithAttachment.status, 0, channelRetryWithAttachment.stderr);
+  assert.ok(!existsSync(join(storeDir, "desktop-next", "install-linux.sh")));
+  assert.equal(readFileSync(channelSbomPath, "utf8"), sbomContent);
+  assert.deepEqual(readFileSync(channelDeleteLog, "utf8").trim().split("\n").filter(Boolean), [
+    "desktop-next install-linux.sh",
+  ]);
 });
 
 test("release.yml preserves npm OIDC trusted publishing and wires desktop stable, next, and check", () => {

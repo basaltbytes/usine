@@ -103,6 +103,7 @@ pub struct AppState {
     pub signed_out: bool,
     pub connections: Vec<SavedConnection>,
     pub active_connection_id: Option<String>,
+    pub running_connection_id: Option<String>,
     pub connections_loaded: bool,
     pub explicit_cli_target: bool,
     pub keychain_status: KeychainStatus,
@@ -226,6 +227,7 @@ impl AppState {
             signed_out: false,
             connections: Vec::new(),
             active_connection_id: None,
+            running_connection_id: None,
             connections_loaded: false,
             explicit_cli_target: false,
             keychain_status: KeychainStatus::Available,
@@ -342,7 +344,8 @@ impl AppState {
         self.frame_remembered = true;
     }
 
-    /// Clears all instance-scoped UI state when switching to a different instance directory.
+    /// Clears all instance-scoped UI state when switching to a different instance directory or
+    /// connection target.
     pub fn reset_instance_state(&mut self) {
         self.logs.clear();
         self.log_base_seq = 0;
@@ -354,6 +357,7 @@ impl AppState {
         self.signing_out = false;
         self.signed_out = false;
         self.auth_info = None;
+        self.version_gate = VersionGateState::Compatible;
         self.current_device_token = None;
         self.setup_manifest = SetupManifestState::Idle;
         self.setup_identity_refusal = None;
@@ -423,6 +427,25 @@ impl AppState {
         self.desk_loaded = false;
         self.dismissed_expanded = false;
         self.live_clocks.clear();
+    }
+
+    /// Returns the ID of the saved connection currently running, falling back to the persisted
+    /// default unless an explicit CLI target is running outside the saved connections list.
+    pub fn effective_connection_id(&self) -> Option<&str> {
+        if let Some(id) = self.running_connection_id.as_deref() {
+            return Some(id);
+        }
+        if self.explicit_cli_target && self.connections_loaded {
+            return None;
+        }
+        self.active_connection_id.as_deref()
+    }
+
+    /// Returns `true` when `id` matches either the running target or the persisted active
+    /// connection, either of which triggers a connection switch when removed.
+    pub fn is_active_or_running_connection(&self, id: &str) -> bool {
+        self.running_connection_id.as_deref() == Some(id)
+            || self.active_connection_id.as_deref() == Some(id)
     }
 
     /// Sends a typed command to the background Tokio actor if connected.

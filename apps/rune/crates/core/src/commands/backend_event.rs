@@ -1,0 +1,395 @@
+//! Asynchronous events emitted from the background Tokio actor into Rune UI state.
+
+use serde_json::Value;
+
+use crate::api::types::{
+    ApiVersions, AuthInfoView, AuthSessionResponse, ConfigProblem, ConfigurationCapabilitiesView,
+    ConfigurationEntityView, ConfigurationRevisionPage, ConfigurationRevisionView,
+    ConfigurationView, ConfigurationWriteProgress, ConversationEventEntry, ConversationListEntry,
+    ConversationStatusView, ConversationView, CreatedTokenResponse, DeskView, FactoryOverview,
+    FileChangesScope, FileChangesView, GitHubIdentityView, InstanceTokenView, ItemView,
+    LoopPreviewResponse, MemberView, Message, NeedView, PluginOperationView, PluginPreflightView,
+    PluginsView, ProjectView, ProviderStatusView, PullRequestMergeCheckView, RepositoryLabelView,
+    RunAgainResult, RunDetailView, RunGitHubChangesView, RunStatisticsView, RunSummaryView,
+    SetupIdentityOutcome, SetupStateView, StandingGrantView, StandingGrantsView, StatisticsView,
+    StatisticsWindow, SupervisorActionsView, TaskRunsPageView, TaskView, UpgradeView,
+    WorkerPreflightView, WorkersResponse,
+};
+use crate::config::SavedConnection;
+use crate::flow::EntitySaveResult;
+use crate::keychain::KeychainStatus;
+use crate::updater::UpdaterSnapshot;
+use crate::version_gate::VersionGateState;
+use crate::walkthrough::WalkthroughReviewState;
+
+use super::{
+    BrowserAuthState, ConfigurationEntityProbe, ConfigurationWriteError, ConversationCreateOrigin,
+    LogLine, ServerSnapshot, SetupManifestState, TaskKey, TokenView,
+};
+
+/// Asynchronous updates pushed from the Tokio actor into Rune UI state via `AppHandle::update`.
+#[derive(Clone, Debug)]
+#[allow(clippy::large_enum_variant)]
+pub enum BackendEvent {
+    ServerStatusChanged(ServerSnapshot),
+    ServerLogLine(LogLine),
+    OverviewLoaded(FactoryOverview),
+    OverviewShellLoaded(FactoryOverview),
+    AttentionLoaded {
+        needs_you: Vec<NeedView>,
+        dismissed_needs: Vec<NeedView>,
+    },
+    DeskLoaded(DeskView),
+    /// Lightweight `/api/views/projects/:project/board` view (omits folded history lane items).
+    ProjectLoaded(ProjectView),
+    /// Complete `/api/views/projects/:project` view (includes folded lanes, full runs, and labels).
+    ProjectFullLoaded(ProjectView),
+    FoldedLaneLoaded {
+        project: String,
+        lane: String,
+        offset: u64,
+        items: Vec<crate::api::types::BoardTaskView>,
+        next_offset: Option<u64>,
+    },
+    FoldedLaneLoadFailed {
+        project: String,
+        lane: String,
+        error: String,
+    },
+    BoardMoveFinished {
+        project: String,
+        item_key: String,
+        error: Option<String>,
+    },
+    TaskLoaded {
+        key: TaskKey,
+        task: TaskView,
+        item: Option<ItemView>,
+        merge: Option<PullRequestMergeCheckView>,
+    },
+    TaskItemLoaded {
+        key: TaskKey,
+        item: ItemView,
+    },
+    TaskLoadFailed {
+        key: TaskKey,
+        error: String,
+    },
+    TaskPrItemLoaded {
+        key: TaskKey,
+        pull_number: u64,
+        item: ItemView,
+    },
+    TaskRunsPageLoaded {
+        key: TaskKey,
+        offset: u64,
+        result: Result<TaskRunsPageView, String>,
+    },
+    TaskRunHistoryLoaded {
+        repository: String,
+        number: u64,
+        result: Result<Vec<RunSummaryView>, String>,
+    },
+    PullRequestFilesLoaded {
+        repository: String,
+        pull_number: u64,
+        scope: FileChangesScope,
+        base: String,
+        head: String,
+        result: Result<FileChangesView, String>,
+        stale_head: bool,
+    },
+    MergeCheckLoaded {
+        repository: String,
+        pull_number: u64,
+        merge: PullRequestMergeCheckView,
+    },
+    MergePullFinished {
+        repository: String,
+        pull_number: u64,
+        error: Option<String>,
+    },
+    RunLoaded {
+        detail: RunDetailView,
+        append_tail: bool,
+        prepend_earlier: bool,
+        earlier_attempt_id: Option<String>,
+    },
+    RunGitHubChangesLoaded {
+        run_id: String,
+        result: Result<RunGitHubChangesView, String>,
+    },
+    RunTextLoaded {
+        run_id: String,
+        part: String,
+        result: Result<String, String>,
+    },
+    StepOutputLoaded {
+        run_id: String,
+        name: String,
+        result: Result<Value, String>,
+        pruned: bool,
+    },
+    ProjectBlobLoaded {
+        sha: String,
+        result: Result<String, String>,
+    },
+    WalkthroughReviewLoaded {
+        run_id: String,
+        name: String,
+        result: Result<Option<WalkthroughReviewState>, String>,
+    },
+    WalkthroughReviewSaved {
+        run_id: String,
+        name: String,
+        seq: u64,
+        error: Option<String>,
+    },
+    InterveneFinished {
+        run_id: String,
+        attempt_id: String,
+        clear_draft: bool,
+        error: Option<String>,
+    },
+    RunActionFinished {
+        run_id: String,
+        label: String,
+        error: Option<String>,
+    },
+    RunAgainFinished {
+        item_key: Option<String>,
+        run_id: String,
+        result: Result<RunAgainResult, String>,
+        open_on_claim: bool,
+    },
+    ConfigurationLoaded(ConfigurationView),
+    CapabilitiesLoaded(ConfigurationCapabilitiesView),
+    AgentsLoaded(Vec<String>),
+    FlowProjectLoaded {
+        project: String,
+        head_number: u64,
+        project_entity: Option<ConfigurationEntityView>,
+        loop_entities: Vec<ConfigurationEntityView>,
+    },
+    FlowEntityReloaded {
+        project: String,
+        entity: ConfigurationEntityView,
+    },
+    LoopCheckLoaded {
+        request_id: u64,
+        name: String,
+        problems: Vec<ConfigProblem>,
+        error: Option<String>,
+    },
+    LoopPreviewLoaded {
+        name: String,
+        preview: Result<LoopPreviewResponse, String>,
+    },
+    FlowSaveFinished {
+        project: String,
+        results: Vec<EntitySaveResult>,
+        summary: String,
+    },
+    LoopCreated {
+        project: String,
+        name: String,
+        entity: ConfigurationEntityView,
+    },
+    LoopCreateFailed {
+        project: String,
+        message: String,
+    },
+    LoopTextSaved {
+        project: String,
+        entity: ConfigurationEntityView,
+    },
+    LoopDeleted {
+        project: String,
+        name: String,
+    },
+    ConversationStatusLoaded(ConversationStatusView),
+    ConversationsLoaded(Vec<ConversationListEntry>),
+    ConversationLoaded(ConversationView),
+    ConversationCreated {
+        conversation: ConversationView,
+        origin: ConversationCreateOrigin,
+    },
+    ConversationCreateFailed {
+        error: String,
+    },
+    ConversationStartFailed {
+        message: String,
+        not_ready: bool,
+    },
+    ConversationMessagePosted {
+        conversation_id: String,
+    },
+    ConversationPostFailed {
+        conversation_id: String,
+        message: String,
+    },
+    PermissionAnswerFailed {
+        conversation_id: String,
+        request_id: String,
+        message: String,
+    },
+    ConversationTurnCancelFailed {
+        conversation_id: String,
+        turn_id: String,
+        message: String,
+    },
+    OwnerAvatarLoaded {
+        owner: String,
+        bytes: Vec<u8>,
+    },
+    PreferencesLoaded {
+        folded_lanes: std::collections::BTreeMap<String, bool>,
+    },
+    ConversationEventsLoaded {
+        conversation_id: String,
+        events: Vec<ConversationEventEntry>,
+        next: u64,
+    },
+    SetupLoaded {
+        setup: SetupStateView,
+        providers: Option<ProviderStatusView>,
+    },
+    ProvidersLoaded(Result<ProviderStatusView, String>),
+    SseConnectionChanged(bool),
+    SessionLoaded(AuthSessionResponse),
+    StatisticsLoaded {
+        window: StatisticsWindow,
+        result: Result<StatisticsView, String>,
+    },
+    RunStatisticsLoaded {
+        window: StatisticsWindow,
+        result: Result<RunStatisticsView, String>,
+    },
+    ConfigurationEntityLoaded {
+        kind: String,
+        identifier: String,
+        result: Result<ConfigurationEntityView, String>,
+    },
+    ConfigurationEntityProbed {
+        kind: String,
+        identifier: String,
+        result: Result<ConfigurationEntityProbe, String>,
+    },
+    ConfigurationEntitySaved {
+        kind: String,
+        identifier: String,
+        result: Result<ConfigurationRevisionView, ConfigurationWriteError>,
+    },
+    ConfigurationEntityDeleted {
+        kind: String,
+        identifier: String,
+        result: Result<ConfigurationRevisionView, ConfigurationWriteError>,
+    },
+    ConfigurationWritesLoaded(Vec<ConfigurationWriteProgress>),
+    ConfigurationRevisionsLoaded {
+        project: Option<String>,
+        kind: Option<String>,
+        identifier: Option<String>,
+        before: Option<u64>,
+        result: Result<ConfigurationRevisionPage, String>,
+    },
+    ConfigurationRevisionLoaded {
+        number: u64,
+        result: Result<ConfigurationRevisionView, String>,
+    },
+    ConfigurationRevisionReverted {
+        number: u64,
+        result: Result<ConfigurationRevisionView, ConfigurationWriteError>,
+    },
+    ConfigurationRepositoriesLoaded(Result<Vec<String>, String>),
+    RepositoryLabelsLoaded {
+        repository: String,
+        result: Result<Vec<RepositoryLabelView>, String>,
+    },
+    WorkersLoaded(Result<WorkersResponse, String>),
+    WorkerPreflightFinished {
+        worker: String,
+        result: Result<WorkerPreflightView, String>,
+    },
+    WorkerLeftoversDiscarded {
+        worker: String,
+        error: Option<String>,
+    },
+    MembersLoaded(Result<Vec<MemberView>, String>),
+    MemberAdded {
+        login: String,
+        error: Option<String>,
+    },
+    MemberRemoved {
+        id: u64,
+        error: Option<String>,
+    },
+    GitHubIdentityLoaded(Result<GitHubIdentityView, String>),
+    UpgradeLoaded(Result<UpgradeView, String>),
+    UpgradeStarted {
+        error: Option<String>,
+    },
+    UpgradeCancelled {
+        error: Option<String>,
+    },
+    SupervisorGrantsLoaded(Result<StandingGrantsView, String>),
+    StandingGrantRevoked {
+        grant_id: String,
+        result: Result<StandingGrantView, String>,
+    },
+    SupervisorActionsLoaded(Result<SupervisorActionsView, String>),
+    TokensLoaded(Result<Vec<InstanceTokenView>, String>),
+    TokenCreated {
+        name: String,
+        result: Result<CreatedTokenResponse, String>,
+    },
+    TokenScopesUpdated {
+        id: String,
+        error: Option<String>,
+    },
+    TokenRevoked {
+        id: String,
+        error: Option<String>,
+    },
+    SignedOut {
+        error: Option<String>,
+        disconnected: bool,
+    },
+    ConnectionsUpdated {
+        connections: Vec<SavedConnection>,
+        active_connection_id: Option<String>,
+        running_connection_id: Option<String>,
+        keychain_status: KeychainStatus,
+    },
+    AuthInfoLoaded(AuthInfoView),
+    VersionGateChanged(VersionGateState),
+    BrowserAuthStateChanged(BrowserAuthState),
+    CurrentDeviceTokenLoaded(Option<TokenView>),
+    SetupManifestStateChanged(SetupManifestState),
+    SetupIdentityOutcomeLoaded(SetupIdentityOutcome),
+    VersionsLoaded(ApiVersions),
+    OperationResult {
+        operation: String,
+        label: String,
+        result: Result<Message, String>,
+    },
+    PluginsLoaded(Result<PluginsView, String>),
+    PluginPreflightLoaded {
+        name: String,
+        result: Result<Option<PluginPreflightView>, String>,
+    },
+    PluginOperationsLoaded(Vec<PluginOperationView>),
+    ActionFinished {
+        label: String,
+        error: Option<String>,
+    },
+    UpdaterChanged(UpdaterSnapshot),
+    UpdaterRestartRequested,
+    ErrorBanner(Option<String>),
+}
+
+/// Sink abstraction so the Tokio runtime actor pushes events to `rune::AppHandle` in production
+/// and to an in-memory channel in tests/smoke runs.
+pub trait EventSink: Send + Sync + 'static {
+    fn emit(&self, event: BackendEvent);
+}

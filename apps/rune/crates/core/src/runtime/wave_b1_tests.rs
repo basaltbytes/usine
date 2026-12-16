@@ -1775,3 +1775,214 @@ async fn lazy_keychain_transition_to_unavailable_reemits_connections_updated() {
     handle.shutdown_and_wait();
 }
 
+#[tokio::test]
+async fn cli_local_override_exposes_running_connection_id_and_updates_on_removal() {
+    let state = default_remote_state("0.14.0", "admin-local-tok");
+    let state_clone = Arc::clone(&state);
+    let (local_base_url, _reqs) =
+        spawn_mock_server(move |req| handle_remote_request(&state_clone, req)).await;
+
+    let tmp = TempDir::new().expect("temp dir");
+    let paths = temp_paths(&tmp);
+    let dir_a = tmp.path().join("folder-a");
+    let dir_b = tmp.path().join("folder-b");
+    let dir_c = tmp.path().join("folder-c");
+    std::fs::create_dir_all(&dir_a).expect("dir a");
+    std::fs::create_dir_all(&dir_b).expect("dir b");
+    std::fs::create_dir_all(&dir_c).expect("dir c");
+
+    // Save folders A, B, and C, leaving A as the persisted active default.
+    let mut persisted = crate::config::PersistedConfig::default();
+    let id_a = persisted.upsert_local_connection(dir_a.clone(), Some("Folder A".to_owned()));
+    let id_b = persisted.upsert_local_connection(dir_b.clone(), Some("Folder B".to_owned()));
+    let id_c = persisted.upsert_local_connection(dir_c.clone(), Some("Folder C".to_owned()));
+    assert!(persisted.set_active_connection(&id_a));
+    persisted.save(&paths.config_file).expect("save config");
+
+    // Launch overriding the active folder to saved folder B via CLI positional argument.
+    let sink = Arc::new(EventRecorder::new());
+    let mut cfg = ActorStartConfig::new(
+        LaunchOptions {
+            instance_dir: Some(dir_b.clone()),
+            ..LaunchOptions::default()
+        },
+        sink.clone(),
+        Arc::new(MemorySecretStore::persistent()),
+    );
+    cfg.paths_override = Some(paths);
+    cfg.client_version = "0.14.0".to_owned();
+    cfg.preconnected_local = Some((local_base_url, "admin-local-tok".to_owned()));
+    let handle = start_runtime_with_config(cfg);
+
+    let (active_id, running_id) = sink
+        .wait_for(0, |ev| match ev {
+            BackendEvent::ConnectionsUpdated {
+                active_connection_id,
+                running_connection_id,
+                ..
+            } => Some((active_connection_id.clone(), running_connection_id.clone())),
+            _ => None,
+        })
+        .await;
+    assert_eq!(active_id.as_deref(), Some(id_a.as_str()));
+    assert_eq!(
+        running_id.as_deref(),
+        Some(id_b.as_str()),
+        "CLI override targeting saved folder B must expose B as running_connection_id while keeping A as saved default"
+    );
+
+    sink.wait_for(0, |ev| {
+        matches!(
+            ev,
+            BackendEvent::ServerStatusChanged(snap) if snap.phase == ServerPhase::Ready
+        )
+        .then_some(())
+    })
+    .await;
+
+    // Removing inactive C preserves both A (saved active) and B (running).
+    let before_remove_c = sink.len();
+    handle.send(AppCommand::RemoveConnection { id: id_c.clone() });
+    let (active_after_c, running_after_c) = sink
+        .wait_for(before_remove_c, |ev| match ev {
+            BackendEvent::ConnectionsUpdated {
+                connections,
+                active_connection_id,
+                running_connection_id,
+                ..
+            } if !connections.iter().any(|c| c.id == id_c) => {
+                Some((active_connection_id.clone(), running_connection_id.clone()))
+            }
+            _ => None,
+        })
+        .await;
+    assert_eq!(active_after_c.as_deref(), Some(id_a.as_str()));
+    assert_eq!(running_after_c.as_deref(), Some(id_b.as_str()));
+
+    // Removing running B switches active_target back to saved default A and emits A as running.
+    let before_remove_b = sink.len();
+    handle.send(AppCommand::RemoveConnection { id: id_b.clone() });
+    let (active_after_b, running_after_b) = sink
+        .wait_for(before_remove_b, |ev| match ev {
+            BackendEvent::ConnectionsUpdated {
+                connections,
+                active_connection_id,
+                running_connection_id,
+                ..
+            } if !connections.iter().any(|c| c.id == id_b) => {
+                Some((active_connection_id.clone(), running_connection_id.clone()))
+            }
+            _ => None,
+        })
+        .await;
+    assert_eq!(active_after_b.as_deref(), Some(id_a.as_str()));
+    assert_eq!(
+        running_after_b.as_deref(),
+        Some(id_a.as_str()),
+        "removing running CLI-override folder B must update running_connection_id to fallback folder A"
+    );
+
+    handle.shutdown_and_wait();
+}
+
+#[tokio::test]
+async fn switching_from_mismatched_remote_to_failing_local_bootstrap_clears_version_gate() {
+    let state = default_remote_state("0.15.0", "tok_mismatch_switch");
+    let state_clone = Arc::clone(&state);
+    let (origin, _reqs) =
+        spawn_mock_server(move |req| handle_remote_request(&state_clone, req)).await;
+
+    let tmp = TempDir::new().expect("temp dir");
+    let paths = temp_paths(&tmp);
+    // Use a regular file as the saved local folder path so `ensure_essential_instance` fails
+    // before local server discovery or preflight on every platform (including root CI containers).
+    let failing_local_path = tmp.path().join("unwritable-instance-path");
+    std::fs::write(&failing_local_path, b"not a directory").expect("create blocking file");
+
+    let mut persisted = crate::config::PersistedConfig::default();
+    let local_id = persisted.upsert_local_connection(
+        failing_local_path.clone(),
+        Some("Broken Local".to_owned()),
+    );
+    let expected_local_dir = persisted
+        .connection_by_id(&local_id)
+        .and_then(|conn| conn.instance_dir())
+        .expect("saved local dir")
+        .to_path_buf();
+    let remote_id =
+        persisted.upsert_remote_connection(origin.clone(), Some("Mismatched Remote".to_owned()));
+    assert!(persisted.set_active_connection(&remote_id));
+    persisted.save(&paths.config_file).expect("save config");
+
+    let sink = Arc::new(EventRecorder::new());
+    let mut cfg = ActorStartConfig::new(
+        LaunchOptions::default(),
+        sink.clone(),
+        Arc::new(MemorySecretStore::persistent()),
+    );
+    cfg.paths_override = Some(paths);
+    cfg.client_version = "0.14.0".to_owned();
+    let handle = start_runtime_with_config(cfg);
+
+    // Confirm remote blocks with VersionGateState::Mismatched.
+    sink.wait_for(0, |ev| {
+        matches!(
+            ev,
+            BackendEvent::VersionGateChanged(VersionGateState::Mismatched { server, client })
+                if server == "0.15.0" && client == "0.14.0"
+        )
+        .then_some(())
+    })
+    .await;
+
+    // Switch to the failing local folder; bootstrap must fail and clear the blocking gate first.
+    let before_switch = sink.len();
+    handle.send(AppCommand::SelectConnection {
+        id: local_id.clone(),
+    });
+    let err_msg = sink
+        .wait_for(before_switch, |ev| match ev {
+            BackendEvent::ServerStatusChanged(snap)
+                if snap.phase == ServerPhase::Error
+                    && snap.remote_origin.is_none()
+                    && snap.instance_dir == expected_local_dir =>
+            {
+                snap.error.clone()
+            }
+            _ => None,
+        })
+        .await;
+    assert!(
+        err_msg.contains("failed to prepare instance directory"),
+        "expected bootstrap failure error, got: {err_msg}"
+    );
+
+    let post_switch = &sink.snapshot()[before_switch..];
+    let gate_clear_pos = post_switch.iter().position(|ev| {
+        matches!(
+            ev,
+            BackendEvent::VersionGateChanged(gate) if !gate.blocks_connection()
+        )
+    });
+    let error_pos = post_switch.iter().position(|ev| {
+        matches!(
+            ev,
+            BackendEvent::ServerStatusChanged(snap)
+                if snap.phase == ServerPhase::Error && snap.remote_origin.is_none()
+        )
+    });
+    assert!(
+        gate_clear_pos.is_some() && error_pos.is_some() && gate_clear_pos < error_pos,
+        "switching off a mismatched remote must emit a non-blocking VersionGateChanged before local bootstrap fails; events: {post_switch:?}"
+    );
+    assert!(
+        !post_switch.iter().any(|ev| matches!(
+            ev,
+            BackendEvent::VersionGateChanged(gate) if gate.blocks_connection()
+        )),
+        "no blocking version gate should remain after switching to the local folder"
+    );
+
+    handle.shutdown_and_wait();
+}
+

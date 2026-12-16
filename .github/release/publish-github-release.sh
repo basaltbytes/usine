@@ -130,6 +130,36 @@ for asset in data["assets"]:
   fi
 }
 
+# Returns 0 only for assets owned by the desktop release publisher so retries
+# reconcile stale desktop assets without deleting separate attachments such as
+# SBOMs or provenance bundles. Keep versioned artifact names in sync with
+# TARGET_SUFFIXES in generate-manifest.mjs.
+is_managed_desktop_asset() {
+  local name="$1"
+  case "$name" in
+    install-linux.sh | SHA256SUMS | stable.json | next.json)
+      return 0
+      ;;
+    "usine-${USINE_VERSION}-macos-arm64.zip" | "usine-${USINE_VERSION}-macos-arm64.dmg" | \
+      "usine-${USINE_VERSION}-macos-x64.zip" | "usine-${USINE_VERSION}-macos-x64.dmg")
+      return 0
+      ;;
+    "usine-${USINE_VERSION}-linux-x64.tar.gz" | "usine-${USINE_VERSION}-linux-x64.tar.gz.sig" | \
+      "usine-${USINE_VERSION}-linux-x64.deb" | "usine-${USINE_VERSION}-linux-x64.rpm" | \
+      "usine-${USINE_VERSION}-linux-arm64.tar.gz" | "usine-${USINE_VERSION}-linux-arm64.tar.gz.sig" | \
+      "usine-${USINE_VERSION}-linux-arm64.deb" | "usine-${USINE_VERSION}-linux-arm64.rpm")
+      return 0
+      ;;
+    "usine-${USINE_VERSION}-windows-x64.zip" | "usine-${USINE_VERSION}-windows-x64-setup.exe" | \
+      "usine-${USINE_VERSION}-windows-arm64.zip" | "usine-${USINE_VERSION}-windows-arm64-setup.exe")
+      return 0
+      ;;
+    *)
+      return 1
+      ;;
+  esac
+}
+
 reconcile_release_assets() {
   local tag="$1"
   local expected_dir="$2"
@@ -153,9 +183,13 @@ reconcile_release_assets() {
   while IFS= read -r asset_name; do
     [ -n "$asset_name" ] || continue
     if ! grep -Fxq -- "$asset_name" "$expected_list"; then
-      gh release delete-asset "$tag" "$asset_name" \
-        --repo "$GITHUB_REPOSITORY" \
-        --yes
+      if is_managed_desktop_asset "$asset_name"; then
+        gh release delete-asset "$tag" "$asset_name" \
+          --repo "$GITHUB_REPOSITORY" \
+          --yes
+      else
+        printf 'Preserving unmanaged release asset on %s: %s\n' "$tag" "$asset_name"
+      fi
     fi
   done <<< "$remote_names"
 }
@@ -183,13 +217,33 @@ verify_downloaded_dir() {
       ) > "$actual_list"
 
       local all_match=1
-      if ! cmp -s "$expected_list" "$actual_list"; then
-        local extra missing
-        extra=$(comm -13 "$expected_list" "$actual_list" | tr '\n' ',' | sed 's/,$//' || true)
-        missing=$(comm -23 "$expected_list" "$actual_list" | tr '\n' ',' | sed 's/,$//' || true)
-        last_error="asset inventory mismatch (extra=[${extra:-none}] missing=[${missing:-none}])"
+      local missing stale_managed actual_entry actual_path
+      missing=$(LC_ALL=C comm -23 "$expected_list" "$actual_list" | tr '\n' ',' | sed 's/,$//' || true)
+      stale_managed=""
+
+      while IFS= read -r actual_entry; do
+        [ -n "$actual_entry" ] || continue
+        actual_path="$download_dir/$actual_entry"
+        if [ ! -f "$actual_path" ] || [ -L "$actual_path" ]; then
+          last_error="non-regular or symlink asset $actual_entry"
+          all_match=0
+          break
+        fi
+        if ! grep -Fxq -- "$actual_entry" "$expected_list" && is_managed_desktop_asset "$actual_entry"; then
+          if [ -n "$stale_managed" ]; then
+            stale_managed="${stale_managed},${actual_entry}"
+          else
+            stale_managed="$actual_entry"
+          fi
+        fi
+      done < "$actual_list"
+
+      if [ "$all_match" -eq 1 ] && { [ -n "$stale_managed" ] || [ -n "$missing" ]; }; then
+        last_error="asset inventory mismatch (extra=[${stale_managed:-none}] missing=[${missing:-none}])"
         all_match=0
-      else
+      fi
+
+      if [ "$all_match" -eq 1 ]; then
         while IFS= read -r expected_file; do
           [ -n "$expected_file" ] || continue
           local base expected_size expected_sha actual_file actual_size actual_sha

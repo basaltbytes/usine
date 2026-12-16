@@ -368,8 +368,9 @@ fn saved_connections_section(state: &AppState, theme: &UsineTheme) -> El {
         ));
     } else {
         let can_remove = state.connections.len() > 1;
+        let running_id = state.effective_connection_id();
         for conn in &state.connections {
-            let is_active = state.active_connection_id.as_deref() == Some(conn.id.as_str());
+            let is_active = running_id == Some(conn.id.as_str());
             list = list.child(saved_connection_row(state, conn, is_active, can_remove, theme));
         }
     }
@@ -497,7 +498,7 @@ fn saved_connection_row(
         .disabled(!can_remove);
     if can_remove {
         remove_btn = remove_btn.on_press(move |s: &mut AppState| {
-            if is_active || s.active_connection_id.as_deref() == Some(remove_id.as_str()) {
+            if s.is_active_or_running_connection(&remove_id) {
                 s.request_connection_switch(PendingConnectionSwitch::RemoveConnection {
                     id: remove_id.clone(),
                 });
@@ -687,8 +688,7 @@ fn target_info_row(is_remote: bool, heading: &str, value: String, theme: &UsineT
 }
 
 fn active_saved_connection(state: &AppState) -> Option<&SavedConnection> {
-    let id = state.active_connection_id.as_deref()?;
-    state.connections.iter().find(|conn| conn.id == id)
+    state.active_connection()
 }
 
 fn browser_auth_target(auth: &BrowserAuthState) -> Option<(&str, &str)> {
@@ -718,8 +718,8 @@ fn resolve_remote_connection_id(state: &AppState) -> String {
         }
     }
     state
-        .active_connection_id
-        .clone()
+        .effective_connection_id()
+        .map(ToOwned::to_owned)
         .or_else(|| browser_auth_target(&state.browser_auth).filter(|(id, _)| !id.is_empty()).map(|(id, _)| id.to_owned()))
         .unwrap_or_default()
 }
@@ -1791,6 +1791,7 @@ mod tests {
                 BackendEvent::ConnectionsUpdated {
                     connections: vec![local.clone(), remote.clone()],
                     active_connection_id: Some(local_id.clone()),
+                    running_connection_id: Some(local_id.clone()),
                     keychain_status: KeychainStatus::Available,
                 },
                 tx,
@@ -1825,6 +1826,7 @@ mod tests {
                 BackendEvent::ConnectionsUpdated {
                     connections: vec![local.clone(), remote.clone()],
                     active_connection_id: Some(remote_id.clone()),
+                    running_connection_id: Some(remote_id.clone()),
                     keychain_status: KeychainStatus::Available,
                 },
                 tx,
@@ -1904,5 +1906,348 @@ mod tests {
         });
         assert!(rt2.state.entity_editor.dirty);
         assert_eq!(rt2.state.entity_editor.source_input.text, "remote-draft: stay");
+    }
+
+    #[test]
+    fn removing_cli_override_running_connection_guards_unsaved_edits() {
+        use usine_rune_core::commands::BackendEvent;
+
+        // 1. Saved folders A (persisted active), B (running via CLI override), and C (inactive).
+        let (mut rt, mut rx) = overview_runtime();
+        rt.set_paint_keep_strict(true);
+        while rx.try_recv().is_ok() {}
+        let local_a = SavedConnection::local(PathBuf::from("/tmp/cli-override-a"));
+        let local_b = SavedConnection::local(PathBuf::from("/tmp/cli-override-b"));
+        let local_c = SavedConnection::local(PathBuf::from("/tmp/cli-override-c"));
+        let local_a_id = local_a.id.clone();
+        let local_b_id = local_b.id.clone();
+        let local_c_id = local_c.id.clone();
+        rt.state.explicit_cli_target = true;
+        rt.state.server.instance_dir = PathBuf::from("/tmp/cli-override-b");
+        rt.update(|s, tx| {
+            s.apply_backend_event(
+                BackendEvent::ConnectionsUpdated {
+                    connections: vec![local_a.clone(), local_b.clone(), local_c.clone()],
+                    active_connection_id: Some(local_a_id.clone()),
+                    running_connection_id: Some(local_b_id.clone()),
+                    keychain_status: KeychainStatus::Available,
+                },
+                tx,
+            );
+        });
+        assert_eq!(rt.state.active_connection_id.as_deref(), Some(local_a_id.as_str()));
+        assert_eq!(rt.state.running_connection_id.as_deref(), Some(local_b_id.as_str()));
+        assert_eq!(rt.state.effective_connection_id(), Some(local_b_id.as_str()));
+
+        // Make an unsaved configuration edit while running folder B.
+        rt.state.entity_editor.editing = true;
+        rt.state.entity_editor.dirty = true;
+        rt.state.entity_editor.source_input.replace_text("cli-override-draft: true");
+        rt.state.connections_modal_open = true;
+        rt.invalidate();
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        // Removing running folder B must open the leave guard rather than dispatching immediately.
+        rt.click(&format!("connection-remove-{local_b_id}"));
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(!rt.state.connections_modal_open);
+        assert!(rt.find("entity-leave-guard-stay-btn").is_some());
+        assert!(rt.find("entity-leave-guard-discard-btn").is_some());
+        assert!(rx.try_recv().is_err(), "removing running CLI override B must wait for leave guard");
+        assert_a11y_clean(&rt, "remove-cli-override-running-b-guard");
+
+        // Clicking Stay preserves both the draft and saved connection B.
+        rt.click("entity-leave-guard-stay-btn");
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(rt.find("entity-leave-guard-stay-btn").is_none());
+        assert!(rt.state.entity_editor.dirty);
+        assert_eq!(rt.state.entity_editor.source_input.text, "cli-override-draft: true");
+        assert!(rt.state.connections.iter().any(|c| c.id == local_b_id));
+        assert!(rx.try_recv().is_err());
+
+        // Removing persisted-active A while running B also triggers a backend switch, so it is guarded.
+        rt.state.connections_modal_open = true;
+        rt.invalidate();
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        rt.click(&format!("connection-remove-{local_a_id}"));
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(rt.find("entity-leave-guard-stay-btn").is_some());
+        assert!(rx.try_recv().is_err());
+        rt.click("entity-leave-guard-stay-btn");
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(rt.state.entity_editor.dirty);
+        assert_eq!(rt.state.entity_editor.source_input.text, "cli-override-draft: true");
+
+        // Removing third inactive folder C proceeds immediately without opening the leave guard.
+        rt.state.connections_modal_open = true;
+        rt.invalidate();
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        rt.click(&format!("connection-remove-{local_c_id}"));
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(rt.state.entity_editor.leave_guard.is_none());
+        assert!(rt.find("entity-leave-guard-stay-btn").is_none());
+        assert!(rt.state.entity_editor.dirty);
+        assert_eq!(rt.state.entity_editor.source_input.text, "cli-override-draft: true");
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(AppCommand::RemoveConnection { id }) if id == local_c_id
+        ));
+
+        // Removing running B again and confirming Discard & leave dispatches RemoveConnection(B).
+        rt.click(&format!("connection-remove-{local_b_id}"));
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(rt.find("entity-leave-guard-discard-btn").is_some());
+        assert!(rx.try_recv().is_err());
+
+        rt.click("entity-leave-guard-discard-btn");
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(!rt.state.entity_editor.dirty);
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(AppCommand::RemoveConnection { id }) if id == local_b_id
+        ));
+        assert_eq!(rt.paint_keep_mismatches(), 0);
+        assert!(rt.live_only_warnings().is_empty());
+
+        // 2. Dirty Loops editor while running CLI override B also guards removing B.
+        let (tx2, mut rx2) = mpsc::unbounded_channel();
+        let mut loops_state = AppState::new(PathBuf::from("/tmp/cli-override-loops-b"), Some(tx2));
+        let (_, setup_loops) = scenes()
+            .iter()
+            .find(|(name, _)| *name == "loops-drawer")
+            .expect("loops-drawer scene");
+        setup_loops(&mut loops_state);
+        let loop_a = SavedConnection::local(PathBuf::from("/tmp/cli-override-loops-a"));
+        let loop_b = SavedConnection::local(PathBuf::from("/tmp/cli-override-loops-b"));
+        let loop_a_id = loop_a.id.clone();
+        let loop_b_id = loop_b.id.clone();
+        loops_state.explicit_cli_target = true;
+        loops_state.connections = vec![loop_a, loop_b];
+        loops_state.active_connection_id = Some(loop_a_id);
+        loops_state.running_connection_id = Some(loop_b_id.clone());
+        loops_state.connections_loaded = true;
+        let mut lrt = Runtime::new(loops_state, view, (1360.0, 860.0), Env::new(true, 1.0));
+        lrt.set_paint_keep_strict(true);
+        lrt.on_key = Some(on_key);
+        lrt.frame(0.0);
+        lrt.settle_all();
+        lrt.frame(1.0 / 60.0);
+        while rx2.try_recv().is_ok() {}
+
+        lrt.click("drawer-trig-without-rm-blocked");
+        lrt.settle_all();
+        lrt.frame(1.0 / 60.0);
+        assert!(lrt.state.loops_ui.has_unsaved_changes());
+        while rx2.try_recv().is_ok() {}
+
+        lrt.state.connections_modal_open = true;
+        lrt.invalidate();
+        lrt.settle_all();
+        lrt.frame(1.0 / 60.0);
+        lrt.click(&format!("connection-remove-{loop_b_id}"));
+        lrt.settle_all();
+        lrt.frame(1.0 / 60.0);
+        assert!(lrt.find("leave-guard-stay-btn").is_some());
+        assert!(lrt.find("leave-guard-discard-btn").is_some());
+        assert!(rx2.try_recv().is_err());
+
+        lrt.click("leave-guard-stay-btn");
+        lrt.settle_all();
+        lrt.frame(1.0 / 60.0);
+        assert!(lrt.state.loops_ui.has_unsaved_changes());
+        assert!(rx2.try_recv().is_err());
+
+        lrt.state.connections_modal_open = true;
+        lrt.invalidate();
+        lrt.settle_all();
+        lrt.frame(1.0 / 60.0);
+        lrt.click(&format!("connection-remove-{loop_b_id}"));
+        lrt.settle_all();
+        lrt.frame(1.0 / 60.0);
+        lrt.click("leave-guard-discard-btn");
+        lrt.settle_all();
+        lrt.frame(1.0 / 60.0);
+        assert!(!lrt.state.loops_ui.has_unsaved_changes());
+        assert!(matches!(
+            rx2.try_recv(),
+            Ok(AppCommand::RemoveConnection { id }) if id == loop_b_id
+        ));
+        assert_eq!(lrt.paint_keep_mismatches(), 0);
+        assert!(lrt.live_only_warnings().is_empty());
+    }
+
+    #[test]
+    fn switching_from_mismatched_remote_to_failing_local_folder_clears_version_gate() {
+        use usine_rune_core::commands::{BackendEvent, ServerSnapshot};
+
+        let (mut rt, mut rx) = overview_runtime();
+        rt.set_paint_keep_strict(true);
+        while rx.try_recv().is_ok() {}
+        let readonly_dir = PathBuf::from("/tmp/readonly-usine-folder");
+        let local_ro = SavedConnection::local(readonly_dir.clone());
+        let remote = SavedConnection::remote(
+            "https://prod.usine.example.com".to_owned(),
+            Some("Production".to_owned()),
+        );
+        let local_ro_id = local_ro.id.clone();
+        let remote_id = remote.id.clone();
+
+        // Start on a remote instance blocked by a pre-v1 version mismatch.
+        rt.update(|s, tx| {
+            s.apply_backend_event(
+                BackendEvent::ConnectionsUpdated {
+                    connections: vec![local_ro.clone(), remote.clone()],
+                    active_connection_id: Some(remote_id.clone()),
+                    running_connection_id: Some(remote_id.clone()),
+                    keychain_status: KeychainStatus::Available,
+                },
+                tx,
+            );
+            let mut remote_idle = ServerSnapshot::idle(PathBuf::from("/tmp/usine-conn-test"));
+            remote_idle.phase = ServerPhase::Idle;
+            remote_idle.remote_origin = Some("prod.usine.example.com".to_owned());
+            remote_idle.url = Some("https://prod.usine.example.com".to_owned());
+            s.apply_backend_event(BackendEvent::ServerStatusChanged(remote_idle), tx);
+            s.apply_backend_event(
+                BackendEvent::VersionGateChanged(VersionGateState::Mismatched {
+                    server: "0.15.0".to_owned(),
+                    client: "0.14.0".to_owned(),
+                }),
+                tx,
+            );
+        });
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(rt.state.version_gate.blocks_connection());
+        assert!(rt.find("version-gate-screen").is_some());
+        assert!(rt.find("boot-screen").is_none());
+
+        // Same-target ServerStatusChanged and ConnectionsUpdated refreshes must keep the mismatch.
+        rt.update(|s, tx| {
+            let mut remote_retry = s.server.clone();
+            remote_retry.phase = ServerPhase::Starting;
+            s.apply_backend_event(BackendEvent::ServerStatusChanged(remote_retry), tx);
+            let mut remote_idle = s.server.clone();
+            remote_idle.phase = ServerPhase::Idle;
+            s.apply_backend_event(BackendEvent::ServerStatusChanged(remote_idle), tx);
+
+            let mut renamed_remote = remote.clone();
+            renamed_remote.name = "Prod Primary".to_owned();
+            s.apply_backend_event(
+                BackendEvent::ConnectionsUpdated {
+                    connections: vec![local_ro.clone(), renamed_remote],
+                    active_connection_id: Some(remote_id.clone()),
+                    running_connection_id: Some(remote_id.clone()),
+                    keychain_status: KeychainStatus::Available,
+                },
+                tx,
+            );
+        });
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(rt.state.version_gate.blocks_connection());
+        assert!(rt.find("version-gate-screen").is_some());
+
+        // Choose Switch connection… and pick the read-only local folder.
+        rt.click("version-gate-switch-connection");
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(rt.state.connections_modal_open);
+        rt.click(&format!("connection-select-{local_ro_id}"));
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(AppCommand::SelectConnection { id }) if id == local_ro_id
+        ));
+
+        // Deliver the local switch and bootstrap permission failure WITHOUT any VersionGateChanged.
+        let perm_error = format!(
+            "failed to prepare instance directory at {}: Permission denied (os error 13)",
+            readonly_dir.display()
+        );
+        rt.update(|s, tx| {
+            s.apply_backend_event(
+                BackendEvent::ConnectionsUpdated {
+                    connections: vec![local_ro.clone(), remote.clone()],
+                    active_connection_id: Some(local_ro_id.clone()),
+                    running_connection_id: Some(local_ro_id.clone()),
+                    keychain_status: KeychainStatus::Available,
+                },
+                tx,
+            );
+            let mut bootstrapping = ServerSnapshot::idle(readonly_dir.clone());
+            bootstrapping.phase = ServerPhase::Bootstrapping;
+            s.apply_backend_event(BackendEvent::ServerStatusChanged(bootstrapping), tx);
+
+            let mut failed = ServerSnapshot::idle(readonly_dir.clone());
+            failed.phase = ServerPhase::Error;
+            failed.error = Some(perm_error.clone());
+            s.apply_backend_event(BackendEvent::ServerStatusChanged(failed), tx);
+        });
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        assert!(
+            !rt.state.version_gate.blocks_connection(),
+            "switching targets must clear the previous remote version mismatch"
+        );
+        assert!(
+            rt.find("version-gate-screen").is_none(),
+            "old remote version-gate screen must not mask the local folder bootstrap error"
+        );
+        assert!(rt.find("boot-screen").is_some());
+        assert!(rt.find("boot-error-callout").is_some());
+        assert!(rt.find("boot-retry").is_some());
+        let texts = collect_text(&rt);
+        assert!(texts.iter().any(|t| t == "Local server failed to start"));
+        assert!(texts.iter().any(|t| t.contains("Permission denied")));
+        assert!(!texts.iter().any(|t| t == "App update required"));
+        assert_a11y_clean(&rt, "mismatched-remote-to-readonly-local-error");
+        assert_eq!(rt.paint_keep_mismatches(), 0);
+        assert!(rt.live_only_warnings().is_empty());
+
+        // Direct ServerStatusChanged target switch (without ConnectionsUpdated or VersionGateChanged)
+        // must also clear the stale blocking version gate and reveal the folder error.
+        let (mut rt2, _rx2) = overview_runtime();
+        rt2.set_paint_keep_strict(true);
+        rt2.state.server.remote_origin = Some("prod.usine.example.com".to_owned());
+        rt2.state.server.url = Some("https://prod.usine.example.com".to_owned());
+        rt2.state.server.phase = ServerPhase::Idle;
+        rt2.state.overview = None;
+        rt2.state.version_gate = VersionGateState::Mismatched {
+            server: "0.15.0".to_owned(),
+            client: "0.14.0".to_owned(),
+        };
+        rt2.invalidate();
+        rt2.settle_all();
+        rt2.frame(1.0 / 60.0);
+        assert!(rt2.find("version-gate-screen").is_some());
+
+        rt2.update(|s, tx| {
+            let mut local_err = ServerSnapshot::idle(readonly_dir.clone());
+            local_err.phase = ServerPhase::Error;
+            local_err.error = Some(perm_error.clone());
+            s.apply_backend_event(BackendEvent::ServerStatusChanged(local_err), tx);
+        });
+        rt2.settle_all();
+        rt2.frame(1.0 / 60.0);
+        assert!(!rt2.state.version_gate.blocks_connection());
+        assert!(rt2.find("version-gate-screen").is_none());
+        assert!(rt2.find("boot-screen").is_some());
+        assert!(rt2.find("boot-error-callout").is_some());
+        assert!(collect_text(&rt2).iter().any(|t| t.contains("Permission denied")));
+        assert_eq!(rt2.paint_keep_mismatches(), 0);
+        assert!(rt2.live_only_warnings().is_empty());
     }
 }

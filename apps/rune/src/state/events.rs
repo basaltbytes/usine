@@ -607,17 +607,23 @@ impl AppState {
             BackendEvent::ConnectionsUpdated {
                 connections,
                 active_connection_id,
+                running_connection_id,
                 keychain_status,
             } => {
-                self.connections_loaded = true;
-                let prev_active_id = self.active_connection_id.clone();
+                let was_loaded = self.connections_loaded;
+                let prev_effective_id = self.effective_connection_id().map(ToOwned::to_owned);
                 let grew = connections.len() > self.connections.len();
+                self.connections_loaded = true;
                 self.connections = connections;
                 self.active_connection_id = active_connection_id;
+                self.running_connection_id = running_connection_id;
                 self.keychain_status = keychain_status;
-                if prev_active_id.is_some() && self.active_connection_id != prev_active_id {
+                let next_effective_id = self.effective_connection_id();
+                let next_is_none = next_effective_id.is_none();
+                let target_changed = next_effective_id != prev_effective_id.as_deref();
+                if (was_loaded || prev_effective_id.is_some()) && target_changed {
                     self.reset_instance_state();
-                    if self.connections.is_empty() && self.active_connection_id.is_none() {
+                    if self.connections.is_empty() && next_is_none {
                         self.connections_modal_open = false;
                     }
                 }
@@ -737,7 +743,7 @@ impl AppState {
 
     /// Returns the currently active saved connection entry, if any.
     pub fn active_connection(&self) -> Option<&SavedConnection> {
-        let id = self.active_connection_id.as_deref()?;
+        let id = self.effective_connection_id()?;
         self.connections.iter().find(|conn| conn.id == id)
     }
 

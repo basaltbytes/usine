@@ -10,6 +10,7 @@ use crate::api::types::{ApiVersions, InstanceTokenView};
 use crate::commands::{BackendEvent, BrowserAuthState, ServerPhase, ServerSnapshot};
 use crate::config::{
     DesktopPaths, LaunchOptions, PersistedConfig, SavedConnection, normalize_origin,
+    normalize_path,
 };
 use crate::keychain::SecretStoreError;
 use crate::runtime::actor::{BootOutcome, RuntimeActor};
@@ -184,14 +185,19 @@ pub(super) fn resolve_initial_target(
     }
 
     if let Some(dir) = &options.instance_dir {
+        let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+        let normalized = normalize_path(dir, &cwd);
         let existing_id = persisted
             .connections
             .iter()
-            .find(|conn| conn.instance_dir() == Some(dir.as_path()))
+            .find(|conn| {
+                conn.instance_dir()
+                    .is_some_and(|existing_dir| normalize_path(existing_dir, &cwd) == normalized)
+            })
             .map(|conn| conn.id.clone());
         return ActiveTarget::Local {
             connection_id: existing_id,
-            instance_dir: dir.clone(),
+            instance_dir: normalized,
         };
     }
 
@@ -284,6 +290,7 @@ impl RuntimeActor {
         self.sink.emit(BackendEvent::ConnectionsUpdated {
             connections: self.persisted.connections.clone(),
             active_connection_id: self.persisted.active_connection_id.clone(),
+            running_connection_id: self.active_target.connection_id().map(ToOwned::to_owned),
             keychain_status: self.secret_store.status(),
         });
     }
@@ -377,6 +384,7 @@ impl RuntimeActor {
         self.active_view = ActiveView::default();
         self.sink.emit(BackendEvent::CurrentDeviceTokenLoaded(None));
         self.sink.emit(BackendEvent::ErrorBanner(None));
+        self.set_version_gate(VersionGateState::Checking);
     }
 
     pub(super) fn apply_add_local_connection(
@@ -475,9 +483,9 @@ impl RuntimeActor {
 
         let _ = self.persisted.remove_connection(id);
         self.save_persisted_config();
-        self.emit_connections_updated();
 
         if !was_active {
+            self.emit_connections_updated();
             return false;
         }
 
@@ -487,6 +495,7 @@ impl RuntimeActor {
                 self.instance_dir = dir.to_path_buf();
             }
             self.active_target = ActiveTarget::from_saved(&next);
+            self.emit_connections_updated();
             info!(
                 removed_id = %id,
                 next_id = %next.id,
@@ -496,6 +505,8 @@ impl RuntimeActor {
         } else {
             self.stop_active_server().await;
             self.active_target = ActiveTarget::None;
+            self.set_version_gate(VersionGateState::Compatible);
+            self.emit_connections_updated();
             self.snapshot = ServerSnapshot::idle(self.instance_dir.clone());
             self.emit_snapshot();
             info!(removed_id = %id, "Removed last saved connection; runtime is idle");

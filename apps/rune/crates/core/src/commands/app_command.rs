@@ -1,0 +1,387 @@
+//! Commands dispatched from Rune UI interactions to the background Tokio actor.
+
+use std::path::PathBuf;
+
+use serde_json::{Map, Value};
+
+use crate::api::types::{
+    ConfigurationReplacement, ConfigurationWrite, ConversationAnchorPayload, CreateTokenRequest,
+    FileChangesScope, InterventionTarget, SetTokenScopesRequest, StatisticsWindow,
+};
+use crate::flow::EntitySave;
+use crate::version_gate::UpdateChannel;
+use crate::walkthrough::WalkthroughReviewState;
+
+use super::{
+    ConfigSection, ConversationCreateOrigin, InterveneKind, PermissionAnswer, RunActionKind,
+};
+
+/// Commands dispatched from UI interactions to the background Tokio actor.
+#[derive(Clone)]
+pub enum AppCommand {
+    SwitchInstance(PathBuf),
+    RetryServer,
+    RestartServer,
+    EnterOverview,
+    RefreshAll,
+    SelectProject(String),
+    SelectProjectFull(String),
+    /// Loads a project's full board, runs, and labels in the background (for inline reference chips)
+    /// without switching the backend actor's active route.
+    LoadProject {
+        project: String,
+    },
+    /// Loads factory configuration in the background (for inline loop reference chips) without
+    /// switching the backend actor's active route.
+    LoadConfiguration,
+    /// Refreshes conversation status and list in the background (e.g. when opening the slide-over
+    /// `ConversationPanel` over another route).
+    RefreshConversations,
+    LoadFoldedLane {
+        project: String,
+        lane: String,
+        offset: u64,
+    },
+    OpenTask {
+        repository: String,
+        number: u64,
+    },
+    CloseTask,
+    LoadMoreTaskRuns {
+        repository: String,
+        number: u64,
+        offset: u64,
+    },
+    LoadPullRequestFiles {
+        project: String,
+        repository: String,
+        pull_number: u64,
+        scope: FileChangesScope,
+        base: String,
+        head: String,
+    },
+    OpenRun {
+        run_id: String,
+    },
+    CloseRun,
+    LoadEarlierTranscript {
+        run_id: String,
+        attempt_id: String,
+        before: u64,
+    },
+    LoadRunText {
+        run_id: String,
+        part: String,
+    },
+    LoadStepOutput {
+        run_id: String,
+        name: String,
+    },
+    LoadProjectBlob {
+        project: String,
+        repository: String,
+        sha: String,
+    },
+    LoadWalkthroughReview {
+        run_id: String,
+        name: String,
+    },
+    SaveWalkthroughReview {
+        run_id: String,
+        name: String,
+        seq: u64,
+        state: WalkthroughReviewState,
+    },
+    LoadTaskRunHistory {
+        repository: String,
+        number: u64,
+    },
+    SetLaneFolded {
+        project: String,
+        lane_id: String,
+        folded: bool,
+    },
+    OpenLoops,
+    FetchFlowProject {
+        project: String,
+    },
+    ReloadFlowEntity {
+        project: String,
+        kind: String,
+        identifier: String,
+    },
+    CheckLoopDraft {
+        request_id: u64,
+        name: String,
+        value: Option<Value>,
+        text: Option<String>,
+    },
+    PreviewLoop {
+        name: String,
+        value: Option<Value>,
+        item_key: Option<String>,
+    },
+    SaveFlowBatch {
+        project: String,
+        saves: Vec<EntitySave>,
+    },
+    CreateLoop {
+        project: String,
+        short_name: String,
+        value: Value,
+        message: Option<String>,
+    },
+    SaveLoopText {
+        project: String,
+        name: String,
+        expected: u64,
+        original_text: String,
+        text: String,
+        message: Option<String>,
+    },
+    DeleteLoop {
+        project: String,
+        name: String,
+        expected: u64,
+        original_value: Option<Value>,
+        message: Option<String>,
+    },
+    OpenConversations,
+    SelectConversation(String),
+    OpenSetup,
+    DismissNeed {
+        id: String,
+        revision: String,
+    },
+    UndoDismissNeed {
+        id: String,
+        revision: String,
+    },
+    ResetCycleBudget {
+        ask_id: String,
+    },
+    MoveItemLane {
+        project: String,
+        repository: String,
+        number: u64,
+        item_key: String,
+        to_lane: String,
+    },
+    CheckMerge {
+        repository: String,
+        pull_number: u64,
+        head: Option<String>,
+    },
+    MergePull {
+        repository: String,
+        pull_number: u64,
+        head: String,
+    },
+    RunAction {
+        run_id: String,
+        action: RunActionKind,
+    },
+    RunAgainUnchanged {
+        item_key: Option<String>,
+        run_id: String,
+        open_on_claim: bool,
+    },
+    Intervene {
+        run_id: String,
+        attempt_id: String,
+        target: Option<InterventionTarget>,
+        action: InterveneKind,
+    },
+    ToggleLoopPause {
+        loop_name: String,
+        pause: bool,
+    },
+    CreateConversation {
+        project: Option<String>,
+        title: Option<String>,
+        anchor: Option<ConversationAnchorPayload>,
+        body: String,
+        origin: ConversationCreateOrigin,
+    },
+    SendConversationMessage {
+        conversation_id: String,
+        body: String,
+    },
+    CancelConversationTurn {
+        conversation_id: String,
+        turn_id: String,
+    },
+    AnswerPermissionRequest {
+        conversation_id: String,
+        request_id: String,
+        answer: PermissionAnswer,
+    },
+    MarkConversationRead {
+        conversation_id: String,
+        through: u64,
+    },
+    LoadOwnerAvatar {
+        owner: String,
+    },
+    SaveSetupIdentity {
+        identity: String,
+    },
+    ActivateSetup,
+    SaveProviderKey {
+        target: String,
+        provider: String,
+        key: String,
+    },
+    StartProviderLogin {
+        target: String,
+        provider: String,
+    },
+    SubmitProviderCode {
+        id: String,
+        code: String,
+    },
+    CancelProviderLogin {
+        id: String,
+    },
+    DisconnectProvider {
+        target: String,
+        provider: String,
+    },
+    LoadSession,
+    LoadStatistics {
+        window: StatisticsWindow,
+    },
+    LoadRunStatistics {
+        window: StatisticsWindow,
+    },
+    EnterConfigSection {
+        section: ConfigSection,
+    },
+    LoadConfigurationEntity {
+        kind: String,
+        identifier: String,
+    },
+    ProbeConfigurationEntity {
+        kind: String,
+        identifier: String,
+    },
+    SaveConfigurationEntity {
+        kind: String,
+        identifier: String,
+        replacement: ConfigurationReplacement,
+    },
+    /// Registers a repository entity against the authoritative current configuration head.
+    RegisterConfigurationRepository {
+        repository: String,
+    },
+    DeleteConfigurationEntity {
+        kind: String,
+        identifier: String,
+        write: ConfigurationWrite,
+    },
+    PollConfigurationWrites,
+    LoadConfigurationRevisions {
+        project: Option<String>,
+        kind: Option<String>,
+        identifier: Option<String>,
+        before: Option<u64>,
+    },
+    LoadConfigurationRevision {
+        number: u64,
+    },
+    RevertConfigurationRevision {
+        number: u64,
+        write: ConfigurationWrite,
+    },
+    LoadConfigurationRepositories,
+    LoadRepositoryLabels {
+        repository: String,
+    },
+    LoadWorkers,
+    RunWorkerPreflight {
+        worker: String,
+    },
+    DiscardWorkerLeftovers {
+        worker: String,
+    },
+    LoadMembers,
+    AddMember {
+        login: String,
+    },
+    RemoveMember {
+        id: u64,
+    },
+    LoadGitHubIdentity,
+    LoadProviders,
+    LoadUpgrade,
+    StartUpgrade {
+        timing: String,
+        version: Option<String>,
+    },
+    CancelUpgrade,
+    LoadSupervisorGrants,
+    RevokeStandingGrant {
+        grant_id: String,
+    },
+    LoadSupervisorActions,
+    LoadTokens,
+    CreateToken(CreateTokenRequest),
+    UpdateTokenScopes {
+        id: String,
+        request: SetTokenScopesRequest,
+    },
+    RevokeToken {
+        id: String,
+    },
+    CallOperation {
+        operation: String,
+        parameters: Map<String, Value>,
+        repository: Option<String>,
+        label: String,
+    },
+    LoadPlugins,
+    RunPluginPreflight {
+        name: String,
+    },
+    LoadPluginOperations,
+    SignOut {
+        revoke_remote: bool,
+    },
+    SetUrlSchemeRegistered(bool),
+    HandleIncomingUrl(String),
+    AddLocalConnection {
+        instance_dir: PathBuf,
+        name: Option<String>,
+    },
+    AddRemoteConnection {
+        origin: String,
+        name: Option<String>,
+    },
+    SelectConnection {
+        id: String,
+    },
+    RenameConnection {
+        id: String,
+        name: String,
+    },
+    RemoveConnection {
+        id: String,
+    },
+    StartRemoteBrowserSignIn {
+        connection_id: String,
+    },
+    StartSetupMemberSignIn,
+    CancelBrowserSignIn,
+    StartSetupManifest {
+        name: String,
+        organization: Option<String>,
+    },
+    CancelSetupManifest,
+    CheckForUpdates,
+    DownloadUpdate,
+    RestartToUpdate,
+    RequestUpdateChannelSwitch(UpdateChannel),
+    CancelUpdateChannelSwitch,
+    ConfirmUpdateChannelSwitch,
+    Shutdown,
+}
