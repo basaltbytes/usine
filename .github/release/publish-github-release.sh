@@ -64,6 +64,9 @@ case "$USINE_CHANNEL" in
     ;;
 esac
 
+verify_retry_seconds="${USINE_VERIFY_RETRY_SECONDS:-5}"
+[[ "$verify_retry_seconds" =~ ^[0-9]+$ ]] || die "invalid USINE_VERIFY_RETRY_SECONDS: $verify_retry_seconds"
+
 tmp_dir=$(mktemp -d "${RUNNER_TEMP:-/tmp}/usine-publish.XXXXXX")
 trap 'rm -rf "$tmp_dir"' EXIT
 
@@ -74,47 +77,154 @@ if [ "${USINE_INCLUDE_LINUX:-false}" = "true" ]; then
   "$script_dir/render-install-linux.sh" "$USINE_LINUX_SIGNING_KEY" "$rendered_installer"
 fi
 
+parse_release_asset_names() {
+  if command -v jq >/dev/null 2>&1; then
+    jq -sr '
+      if (length == 1) and ((.[0] | type) == "object") and ((.[0].assets | type) == "array") then
+        .[0].assets[]
+        | if (type == "object") and ((.name | type) == "string") and ((.name | length) > 0) and (.name | test("[\r\n]") | not) then
+            .name
+          else
+            error("invalid asset entry")
+          end
+      else
+        error("invalid release assets JSON")
+      end
+    '
+  elif command -v node >/dev/null 2>&1; then
+    node -e '
+      const fs = require("node:fs");
+      const data = JSON.parse(fs.readFileSync(0, "utf8"));
+      if (!data || typeof data !== "object" || !Array.isArray(data.assets)) {
+        throw new Error("invalid release assets JSON");
+      }
+      for (const asset of data.assets) {
+        if (
+          !asset ||
+          typeof asset !== "object" ||
+          typeof asset.name !== "string" ||
+          asset.name.length === 0 ||
+          /[\r\n]/.test(asset.name)
+        ) {
+          throw new Error("invalid asset entry");
+        }
+        process.stdout.write(asset.name + "\n");
+      }
+    '
+  elif command -v python3 >/dev/null 2>&1; then
+    python3 -c '
+import json, sys
+data = json.load(sys.stdin)
+if not isinstance(data, dict) or not isinstance(data.get("assets"), list):
+    raise SystemExit("invalid release assets JSON")
+for asset in data["assets"]:
+    if not isinstance(asset, dict):
+        raise SystemExit("invalid asset entry")
+    name = asset.get("name")
+    if not isinstance(name, str) or not name or "\n" in name or "\r" in name:
+        raise SystemExit("invalid asset entry")
+    print(name)
+'
+  else
+    die "one of jq, node, or python3 is required to inspect GitHub release assets"
+  fi
+}
+
+reconcile_release_assets() {
+  local tag="$1"
+  local expected_dir="$2"
+
+  local assets_json
+  assets_json=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets) \
+    || die "failed to inspect existing assets for GitHub release $tag"
+  [ -n "$assets_json" ] || die "empty response while inspecting assets for GitHub release $tag"
+
+  local expected_list="$tmp_dir/reconcile-expected-files"
+  (
+    cd "$expected_dir"
+    find . -mindepth 1 -maxdepth 1 -type f | sed 's|^\./||' | LC_ALL=C sort
+  ) > "$expected_list"
+
+  local remote_names
+  remote_names=$(printf '%s\n' "$assets_json" | parse_release_asset_names | LC_ALL=C sort -u) \
+    || die "failed to parse existing assets for GitHub release $tag"
+
+  local asset_name
+  while IFS= read -r asset_name; do
+    [ -n "$asset_name" ] || continue
+    if ! grep -Fxq -- "$asset_name" "$expected_list"; then
+      gh release delete-asset "$tag" "$asset_name" \
+        --repo "$GITHUB_REPOSITORY" \
+        --yes
+    fi
+  done <<< "$remote_names"
+}
+
 verify_downloaded_dir() {
   local tag="$1"
   local expected_dir="$2"
   local download_dir="$3"
 
-  local attempt ok=0
+  local expected_list="$tmp_dir/verify-expected-files"
+  local actual_list="$tmp_dir/verify-actual-files"
+  (
+    cd "$expected_dir"
+    find . -mindepth 1 -maxdepth 1 -type f | sed 's|^\./||' | LC_ALL=C sort
+  ) > "$expected_list"
+
+  local attempt ok=0 last_error=""
   for attempt in 1 2 3 4; do
     rm -rf "$download_dir"
     mkdir -p "$download_dir"
     if gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir "$download_dir" >/dev/null 2>&1; then
+      (
+        cd "$download_dir"
+        find . -mindepth 1 | sed 's|^\./||' | LC_ALL=C sort
+      ) > "$actual_list"
+
       local all_match=1
-      while IFS= read -r expected_file; do
-        [ -n "$expected_file" ] || continue
-        local base expected_size expected_sha actual_file actual_size actual_sha
-        base=$(basename "$expected_file")
-        actual_file="$download_dir/$base"
-        if [ ! -f "$actual_file" ]; then
-          all_match=0
-          break
-        fi
-        expected_size=$(file_size "$expected_file")
-        actual_size=$(file_size "$actual_file")
-        expected_sha=$(sha256 "$expected_file")
-        actual_sha=$(sha256 "$actual_file")
-        if [ "$expected_size" != "$actual_size" ] || [ "$expected_sha" != "$actual_sha" ]; then
-          all_match=0
-          break
-        fi
-      done < <(find "$expected_dir" -maxdepth 1 -type f | LC_ALL=C sort)
+      if ! cmp -s "$expected_list" "$actual_list"; then
+        local extra missing
+        extra=$(comm -13 "$expected_list" "$actual_list" | tr '\n' ',' | sed 's/,$//' || true)
+        missing=$(comm -23 "$expected_list" "$actual_list" | tr '\n' ',' | sed 's/,$//' || true)
+        last_error="asset inventory mismatch (extra=[${extra:-none}] missing=[${missing:-none}])"
+        all_match=0
+      else
+        while IFS= read -r expected_file; do
+          [ -n "$expected_file" ] || continue
+          local base expected_size expected_sha actual_file actual_size actual_sha
+          base=$(basename "$expected_file")
+          actual_file="$download_dir/$base"
+          if [ ! -f "$actual_file" ] || [ -L "$actual_file" ]; then
+            last_error="missing or non-regular asset $base"
+            all_match=0
+            break
+          fi
+          expected_size=$(file_size "$expected_file")
+          actual_size=$(file_size "$actual_file")
+          expected_sha=$(sha256 "$expected_file")
+          actual_sha=$(sha256 "$actual_file")
+          if [ "$expected_size" != "$actual_size" ] || [ "$expected_sha" != "$actual_sha" ]; then
+            last_error="size or checksum mismatch for $base"
+            all_match=0
+            break
+          fi
+        done < <(find "$expected_dir" -maxdepth 1 -type f | LC_ALL=C sort)
+      fi
 
       if [ "$all_match" -eq 1 ]; then
         ok=1
         break
       fi
+    else
+      last_error="gh release download failed"
     fi
-    if [ "$attempt" -lt 4 ]; then
-      sleep $((attempt * 5))
+    if [ "$attempt" -lt 4 ] && [ "$verify_retry_seconds" -gt 0 ]; then
+      sleep $((attempt * verify_retry_seconds))
     fi
   done
 
-  [ "$ok" -eq 1 ] || die "post-publish verification failed for GitHub release $tag"
+  [ "$ok" -eq 1 ] || die "post-publish verification failed for GitHub release $tag: ${last_error:-unknown error}"
 }
 
 if [ "$phase" = "all" ] || [ "$phase" = "versioned" ]; then
@@ -150,6 +260,7 @@ if [ "$phase" = "all" ] || [ "$phase" = "versioned" ]; then
       --repo "$GITHUB_REPOSITORY" \
       --clobber \
       "${versioned_files[@]}"
+    reconcile_release_assets "$USINE_RELEASE_TAG" "$stage_versioned"
     gh release edit "$USINE_RELEASE_TAG" \
       --repo "$GITHUB_REPOSITORY" \
       "${versioned_flags[@]}"
@@ -201,6 +312,7 @@ if [ "$phase" = "all" ] || [ "$phase" = "channel" ]; then
       --repo "$GITHUB_REPOSITORY" \
       --clobber \
       "${channel_files[@]}"
+    reconcile_release_assets "$USINE_CHANNEL_TAG" "$stage_channel"
     gh release edit "$USINE_CHANNEL_TAG" \
       --repo "$GITHUB_REPOSITORY" \
       --notes "$channel_notes" \

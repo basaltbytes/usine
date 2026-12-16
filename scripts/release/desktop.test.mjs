@@ -11,16 +11,24 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, parse as parsePath } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
 import { generateManifest } from "../../.github/release/generate-manifest.mjs";
-import { loadNodeManifest, stageNodeRuntime } from "../../apps/rune/scripts/stage-node.mjs";
 import {
+  assertSafeNodeOutputDir,
+  loadNodeManifest,
+  stageNodeRuntime,
+} from "../../apps/rune/scripts/stage-node.mjs";
+import {
+  assertSafeServerOutputDir,
   detectNativeBinaryKind,
   pruneStagedServer,
+  resolveStagedClosureVersions,
   verifyStagedServer,
+  verifyStagedVersions,
+  withStagedManifestVersions,
 } from "../../apps/rune/scripts/stage-server.mjs";
 
 const rootDir = fileURLToPath(new URL("../../", import.meta.url));
@@ -49,6 +57,8 @@ const buildLinuxReleaseScript = join(rootDir, "apps", "rune", "scripts", "build-
 const signLinuxScript = join(releaseDir, "sign-linux.sh");
 const checkGlibcScript = join(releaseDir, "check-glibc-floor.sh");
 const generateManifestScript = join(releaseDir, "generate-manifest.mjs");
+const stageNodeScript = join(rootDir, "apps", "rune", "scripts", "stage-node.mjs");
+const stageServerScript = join(rootDir, "apps", "rune", "scripts", "stage-server.mjs");
 
 const sha256Hex = (data) => createHash("sha256").update(data).digest("hex");
 
@@ -626,6 +636,11 @@ test("node-runtime.json, stage-node.mjs, and stage-server.mjs enforce pinned SHA
   assert.equal(staged.version, "24.99.0");
   assert.ok(existsSync(join(outNode, "bin", "node")));
   assert.ok(existsSync(join(outNode, "LICENSE")));
+  assert.deepEqual(JSON.parse(readFileSync(join(outNode, ".usine-node-stage.json"), "utf8")), {
+    stagedBy: "apps/rune/scripts/stage-node.mjs",
+    version: "24.99.0",
+    target: "macos-arm64",
+  });
   assert.ok(!existsSync(join(outNode, "bin", "npm")), "npm symlink must not be copied");
   assert.ok(!existsSync(join(outNode, "include")), "headers must not be copied");
 
@@ -723,6 +738,358 @@ test("node-runtime.json, stage-node.mjs, and stage-server.mjs enforce pinned SHA
   writeFileSync(strayElf, Buffer.from([0x7f, 0x45, 0x4c, 0x46, 0x02, 0x01, 0x01, 0x00]));
   assert.equal(detectNativeBinaryKind(strayElf), "ELF");
   assert.throws(() => verifyStagedServer(serverDir), /unexpected native binaries/u);
+});
+
+test("stage-node.mjs protects unrelated files and rejects unsafe output directories", async (t) => {
+  assert.throws(() => assertSafeNodeOutputDir(rootDir), /missing ownership marker/u);
+  assert.throws(() => assertSafeNodeOutputDir(parsePath(rootDir).root), /filesystem root/u);
+
+  const scratch = makeScratch(t, "usine-stage-node-safe-");
+  const fakeRoot = join(scratch, "node-v24.99.0-darwin-arm64");
+  mkdirSync(join(fakeRoot, "bin"), { recursive: true });
+  writeFileSync(join(fakeRoot, "bin", "node"), "#!/bin/sh\necho node\n");
+  writeFileSync(join(fakeRoot, "LICENSE"), "MIT\n");
+
+  const archivePath = join(scratch, "node-v24.99.0-darwin-arm64.tar.gz");
+  assert.equal(
+    spawnSync("tar", ["-czf", archivePath, "-C", scratch, "node-v24.99.0-darwin-arm64"]).status,
+    0,
+  );
+  const archiveSha = sha256Hex(readFileSync(archivePath));
+  const customManifest = join(scratch, "node-runtime.json");
+  writeFileSync(
+    customManifest,
+    JSON.stringify({
+      version: "24.99.0",
+      targets: {
+        "macos-arm64": { filename: "node-v24.99.0-darwin-arm64.tar.gz", sha256: archiveSha },
+      },
+    }),
+  );
+
+  // Reject a pre-existing directory with an unrelated file via both API and CLI without deleting it.
+  const unrelatedDir = join(scratch, "unrelated");
+  mkdirSync(unrelatedDir, { recursive: true });
+  const keepFile = join(unrelatedDir, "keep.txt");
+  writeFileSync(keepFile, "do-not-delete\n");
+
+  await assert.rejects(
+    stageNodeRuntime({
+      target: "macos-arm64",
+      outDir: unrelatedDir,
+      archivePath,
+      manifestPath: customManifest,
+    }),
+    /missing ownership marker/u,
+  );
+  assert.equal(readFileSync(keepFile, "utf8"), "do-not-delete\n");
+
+  const cliUnrelated = spawnSync(
+    process.execPath,
+    [
+      stageNodeScript,
+      "--target",
+      "macos-arm64",
+      "--out-dir",
+      unrelatedDir,
+      "--archive",
+      archivePath,
+      "--manifest",
+      customManifest,
+    ],
+    { encoding: "utf8" },
+  );
+  assert.notEqual(cliUnrelated.status, 0);
+  assert.match(cliUnrelated.stderr, /missing ownership marker/u);
+  assert.equal(readFileSync(keepFile, "utf8"), "do-not-delete\n");
+
+  // Stage into a fresh directory, then verify re-staging into the same directory succeeds.
+  const outNode = join(scratch, "staged-node");
+  await stageNodeRuntime({
+    target: "macos-arm64",
+    outDir: outNode,
+    archivePath,
+    manifestPath: customManifest,
+  });
+  await stageNodeRuntime({
+    target: "macos-arm64",
+    outDir: outNode,
+    archivePath,
+    manifestPath: customManifest,
+  });
+  assert.ok(existsSync(join(outNode, "bin", "node")));
+  assert.ok(existsSync(join(outNode, ".usine-node-stage.json")));
+
+  // Reject the previously staged directory once an unrelated file is added, preserving the file.
+  const addedFile = join(outNode, "extra.txt");
+  writeFileSync(addedFile, "keep-me\n");
+  await assert.rejects(
+    stageNodeRuntime({
+      target: "macos-arm64",
+      outDir: outNode,
+      archivePath,
+      manifestPath: customManifest,
+    }),
+    /unexpected entry 'extra\.txt'/u,
+  );
+  assert.equal(readFileSync(addedFile, "utf8"), "keep-me\n");
+  rmSync(addedFile);
+
+  // Reject unexpected entries inside bin/ as well, preserving them.
+  const extraBin = join(outNode, "bin", "other-tool");
+  writeFileSync(extraBin, "keep-bin\n");
+  await assert.rejects(
+    stageNodeRuntime({
+      target: "macos-arm64",
+      outDir: outNode,
+      archivePath,
+      manifestPath: customManifest,
+    }),
+    /unexpected entry 'bin\/other-tool'/u,
+  );
+  assert.equal(readFileSync(extraBin, "utf8"), "keep-bin\n");
+
+  // Reject a symlink output path without modifying its target.
+  const symlinkOut = join(scratch, "node-link");
+  symlinkSync(unrelatedDir, symlinkOut);
+  assert.throws(() => assertSafeNodeOutputDir(symlinkOut), /non-directory or symlink/u);
+  assert.equal(readFileSync(keepFile, "utf8"), "do-not-delete\n");
+});
+
+test("stage-server.mjs protects unrelated files and rejects unsafe output directories", (t) => {
+  assert.throws(() => assertSafeServerOutputDir(rootDir), /non-owned directory/u);
+  assert.throws(() => assertSafeServerOutputDir(parsePath(rootDir).root), /filesystem root/u);
+
+  const scratch = makeScratch(t, "usine-stage-server-safe-");
+  const missingDir = join(scratch, "does-not-exist");
+  assert.doesNotThrow(() => assertSafeServerOutputDir(missingDir));
+
+  const emptyDir = join(scratch, "empty");
+  mkdirSync(emptyDir, { recursive: true });
+  assert.doesNotThrow(() => assertSafeServerOutputDir(emptyDir));
+
+  // Reject a pre-existing directory with an unrelated file via both helper and CLI.
+  const unrelatedDir = join(scratch, "unrelated");
+  mkdirSync(unrelatedDir, { recursive: true });
+  const keepFile = join(unrelatedDir, "keep.txt");
+  writeFileSync(keepFile, "precious-data\n");
+
+  assert.throws(() => assertSafeServerOutputDir(unrelatedDir), /missing package\.json/u);
+  assert.equal(readFileSync(keepFile, "utf8"), "precious-data\n");
+
+  const cliUnrelated = spawnSync(process.execPath, [stageServerScript, "--out-dir", unrelatedDir], {
+    encoding: "utf8",
+  });
+  assert.notEqual(cliUnrelated.status, 0);
+  assert.match(cliUnrelated.stderr, /missing package\.json/u);
+  assert.equal(readFileSync(keepFile, "utf8"), "precious-data\n");
+
+  // Accept an owned usine-bundled-server directory, then reject it once an unrelated file appears.
+  const ownedDir = join(scratch, "owned-server");
+  mkdirSync(join(ownedDir, "node_modules"), { recursive: true });
+  writeFileSync(
+    join(ownedDir, "package.json"),
+    `${JSON.stringify({ name: "usine-bundled-server", private: true, type: "module" }, null, 2)}\n`,
+  );
+  writeFileSync(join(ownedDir, "package-lock.json"), "{}\n");
+  assert.doesNotThrow(() => assertSafeServerOutputDir(ownedDir));
+
+  const addedFile = join(ownedDir, "notes.txt");
+  writeFileSync(addedFile, "stay-intact\n");
+  assert.throws(() => assertSafeServerOutputDir(ownedDir), /unexpected entry 'notes\.txt'/u);
+  assert.equal(readFileSync(addedFile, "utf8"), "stay-intact\n");
+
+  const cliContaminated = spawnSync(process.execPath, [stageServerScript, "--out-dir", ownedDir], {
+    encoding: "utf8",
+  });
+  assert.notEqual(cliContaminated.status, 0);
+  assert.match(cliContaminated.stderr, /unexpected entry 'notes\.txt'/u);
+  assert.equal(readFileSync(addedFile, "utf8"), "stay-intact\n");
+
+  // Reject a symlink output path without modifying its target.
+  const symlinkOut = join(scratch, "server-link");
+  symlinkSync(unrelatedDir, symlinkOut);
+  assert.throws(() => assertSafeServerOutputDir(symlinkOut), /non-directory or symlink/u);
+  assert.equal(readFileSync(keepFile, "utf8"), "precious-data\n");
+});
+
+test("stage-server.mjs resolves Next and prerelease closure versions, restores manifests, and verifies pins", (t) => {
+  const scratch = makeScratch(t, "usine-stage-server-versions-");
+  const closure = [
+    { name: "@usine/server", version: "0.10.0", path: join(scratch, "server") },
+    { name: "@usine/gateway", version: "0.4.2", path: join(scratch, "gateway") },
+    { name: "@usine/web", version: "0.10.0", path: join(scratch, "web") },
+    { name: "@usine/api", version: "0.3.1", path: join(scratch, "api") },
+    { name: "@usine/plugin", version: "0.2.0", path: join(scratch, "plugin") },
+  ];
+
+  // Stable (omitted or matching workspace version) keeps each package's workspace version.
+  const stableDefault = resolveStagedClosureVersions(closure, undefined);
+  assert.deepEqual(
+    stableDefault.map(({ name, baseVersion, version }) => ({ name, baseVersion, version })),
+    closure.map(({ name, version }) => ({ name, baseVersion: version, version })),
+  );
+  const stableExplicit = resolveStagedClosureVersions(closure, "0.10.0");
+  assert.deepEqual(
+    stableExplicit.map(({ name, version }) => ({ name, version })),
+    closure.map(({ name, version }) => ({ name, version })),
+  );
+
+  // Next snapshot bumps every package's patch version with the shared Next prerelease suffix.
+  const nextServerVersion = "0.10.1-next.42.gabcdef0.1.1";
+  const nextGatewayVersion = "0.4.3-next.42.gabcdef0.1.1";
+  const nextResolved = resolveStagedClosureVersions(closure, nextServerVersion);
+  assert.deepEqual(
+    nextResolved.map(({ name, baseVersion, version }) => ({ name, baseVersion, version })),
+    [
+      { name: "@usine/server", baseVersion: "0.10.0", version: nextServerVersion },
+      { name: "@usine/gateway", baseVersion: "0.4.2", version: nextGatewayVersion },
+      { name: "@usine/web", baseVersion: "0.10.0", version: nextServerVersion },
+      { name: "@usine/api", baseVersion: "0.3.1", version: "0.3.2-next.42.gabcdef0.1.1" },
+      { name: "@usine/plugin", baseVersion: "0.2.0", version: "0.2.1-next.42.gabcdef0.1.1" },
+    ],
+  );
+
+  // Check and dev prereleases keep each package's core version and append the prerelease suffix.
+  const checkResolved = resolveStagedClosureVersions(closure, "0.10.0-check.42");
+  assert.deepEqual(
+    checkResolved.map(({ name, version }) => ({ name, version })),
+    [
+      { name: "@usine/server", version: "0.10.0-check.42" },
+      { name: "@usine/gateway", version: "0.4.2-check.42" },
+      { name: "@usine/web", version: "0.10.0-check.42" },
+      { name: "@usine/api", version: "0.3.1-check.42" },
+      { name: "@usine/plugin", version: "0.2.0-check.42" },
+    ],
+  );
+
+  // Reject mismatched or invalid versions and missing @usine/server.
+  assert.throws(
+    () => resolveStagedClosureVersions(closure, "0.10.0-next.42.gabcdef0.1.1"),
+    /Requested Next version/u,
+  );
+  assert.throws(() => resolveStagedClosureVersions(closure, "0.1.0"), /does not match/u);
+  assert.throws(() => resolveStagedClosureVersions(closure, "0.11.0-check.42"), /does not match/u);
+  assert.throws(() => resolveStagedClosureVersions(closure, "not-semver"), /valid SemVer/u);
+  assert.throws(
+    () => resolveStagedClosureVersions(closure.slice(1), nextServerVersion),
+    /missing @usine\/server/u,
+  );
+
+  // withStagedManifestVersions updates package.json during callback and restores byte-for-byte.
+  const originals = new Map();
+  for (const member of closure) {
+    mkdirSync(member.path, { recursive: true });
+    // Deliberately include non-standard formatting so byte-for-byte restoration is tested.
+    const raw = Buffer.from(
+      `{\n    "name": "${member.name}",\n    "version": "${member.version}"\n}\n`,
+      "utf8",
+    );
+    writeFileSync(join(member.path, "package.json"), raw);
+    originals.set(member.name, raw);
+  }
+
+  let observedDuringCallback;
+  const returned = withStagedManifestVersions(nextResolved, () => {
+    observedDuringCallback = Object.fromEntries(
+      nextResolved.map((member) => [
+        member.name,
+        JSON.parse(readFileSync(join(member.path, "package.json"), "utf8")).version,
+      ]),
+    );
+    return "packed-ok";
+  });
+  assert.equal(returned, "packed-ok");
+  assert.deepEqual(observedDuringCallback, {
+    "@usine/server": nextServerVersion,
+    "@usine/gateway": nextGatewayVersion,
+    "@usine/web": nextServerVersion,
+    "@usine/api": "0.3.2-next.42.gabcdef0.1.1",
+    "@usine/plugin": "0.2.1-next.42.gabcdef0.1.1",
+  });
+  for (const member of closure) {
+    assert.ok(
+      readFileSync(join(member.path, "package.json")).equals(originals.get(member.name)),
+      `${member.name} package.json must be restored byte-for-byte after success`,
+    );
+  }
+
+  assert.throws(() => {
+    withStagedManifestVersions(nextResolved, () => {
+      assert.equal(
+        JSON.parse(readFileSync(join(closure[1].path, "package.json"), "utf8")).version,
+        nextGatewayVersion,
+      );
+      throw new Error("simulated pack failure");
+    });
+  }, /simulated pack failure/u);
+  for (const member of closure) {
+    assert.ok(
+      readFileSync(join(member.path, "package.json")).equals(originals.get(member.name)),
+      `${member.name} package.json must be restored byte-for-byte after failure`,
+    );
+  }
+
+  // verifyStagedVersions accepts synchronized Next snapshot packages, pins, and web build metadata.
+  const stageDir = join(scratch, "staged-next");
+  for (const member of nextResolved) {
+    const pkgDir = join(stageDir, "node_modules", ...member.name.split("/"));
+    mkdirSync(pkgDir, { recursive: true });
+    const manifest =
+      member.name === "@usine/server"
+        ? {
+            name: member.name,
+            version: member.version,
+            dependencies: {
+              "@usine/gateway": nextGatewayVersion,
+              "@usine/web": nextServerVersion,
+              "@usine/api": "0.3.2-next.42.gabcdef0.1.1",
+              "@usine/plugin": "0.2.1-next.42.gabcdef0.1.1",
+            },
+          }
+        : { name: member.name, version: member.version };
+    writeFileSync(join(pkgDir, "package.json"), `${JSON.stringify(manifest, null, 2)}\n`);
+  }
+  const webBuildDir = join(stageDir, "node_modules", "@usine", "web", "dist");
+  mkdirSync(webBuildDir, { recursive: true });
+  writeFileSync(join(webBuildDir, "build.json"), JSON.stringify({ version: nextServerVersion }));
+
+  assert.deepEqual(verifyStagedVersions(stageDir, nextResolved), {
+    version: nextServerVersion,
+    gatewayVersion: nextGatewayVersion,
+  });
+
+  // Fail when @usine/gateway pin stays at the base workspace version instead of the Next snapshot.
+  const serverPkgPath = join(stageDir, "node_modules", "@usine", "server", "package.json");
+  const validServerPkg = JSON.parse(readFileSync(serverPkgPath, "utf8"));
+  writeFileSync(
+    serverPkgPath,
+    `${JSON.stringify({ ...validServerPkg, dependencies: { ...validServerPkg.dependencies, "@usine/gateway": "0.4.2" } }, null, 2)}\n`,
+  );
+  assert.throws(
+    () => verifyStagedVersions(stageDir, nextResolved),
+    /@usine\/gateway '0\.4\.2', expected '0\.4\.3-next\.42\.gabcdef0\.1\.1'/u,
+  );
+  writeFileSync(serverPkgPath, `${JSON.stringify(validServerPkg, null, 2)}\n`);
+
+  // Fail when @usine/web dist/build.json retains a stale version.
+  writeFileSync(join(webBuildDir, "build.json"), JSON.stringify({ version: "0.10.0" }));
+  assert.throws(
+    () => verifyStagedVersions(stageDir, nextResolved),
+    /@usine\/web dist\/build\.json version mismatch/u,
+  );
+  writeFileSync(join(webBuildDir, "build.json"), JSON.stringify({ version: nextServerVersion }));
+
+  // Fail when installed @usine/gateway package.json has a mismatched version.
+  const gatewayPkgPath = join(stageDir, "node_modules", "@usine", "gateway", "package.json");
+  writeFileSync(
+    gatewayPkgPath,
+    `${JSON.stringify({ name: "@usine/gateway", version: "0.4.2" }, null, 2)}\n`,
+  );
+  assert.throws(
+    () => verifyStagedVersions(stageDir, nextResolved),
+    /Staged @usine\/gateway version mismatch/u,
+  );
 });
 
 test("desktop-release.yml enforces strict build/sign/publish trust boundaries and SHA-pinned actions", () => {
@@ -1320,7 +1687,7 @@ done
   assert.match(verifyRun.stdout, /Verified signed Linux artifacts/u);
 });
 
-test("publish-github-release.sh embeds the Ed25519 key in staged install-linux.sh across phases", (t) => {
+test("publish-github-release.sh embeds the Ed25519 key, reconciles stale assets, and verifies exact inventory", (t) => {
   const scratch = makeScratch(t, "usine-publish-phase-test-");
   const { publicKey } = generateKeyPairSync("ed25519");
   const pubDer = publicKey.export({ type: "spki", format: "der" });
@@ -1333,7 +1700,7 @@ test("publish-github-release.sh embeds the Ed25519 key in staged install-linux.s
   const manifestFile = join(scratch, "stable.json");
   writeFileSync(manifestFile, '{"schema":1}\n');
 
-  // Stub `gh` storing uploaded files by release tag so post-publish download verification succeeds.
+  // Stub `gh` storing uploaded files by release tag so upload, view, delete-asset, edit, and download work locally.
   const storeDir = join(scratch, "gh-store");
   mkdirSync(storeDir, { recursive: true });
   const stubBin = join(scratch, "stub-bin");
@@ -1347,8 +1714,36 @@ if [ "$1" = "api" ]; then
   exit 0
 fi
 if [ "$1" = "release" ] && [ "$2" = "view" ]; then
-  [ -d "$store/$3" ]
-  exit $?
+  tag="$3"
+  shift 3
+  [ -d "$store/$tag" ] || exit 1
+  json_field=""
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --json) json_field="$2"; shift 2 ;;
+      --repo) shift 2 ;;
+      *) shift ;;
+    esac
+  done
+  if [ "$json_field" = "assets" ]; then
+    if [ "\${STUB_GH_FAIL_VIEW_ASSETS:-0}" = "1" ]; then
+      echo "simulated view --json assets failure" >&2
+      exit 1
+    fi
+    printf '{"assets":['
+    first=1
+    while IFS= read -r file_path; do
+      [ -n "$file_path" ] || continue
+      name=$(basename "$file_path")
+      if [ "$first" -eq 0 ]; then
+        printf ','
+      fi
+      printf '{"name":"%s"}' "$name"
+      first=0
+    done < <(find "$store/$tag" -mindepth 1 -maxdepth 1 -type f | LC_ALL=C sort)
+    printf ']}\\n'
+  fi
+  exit 0
 fi
 if [ "$1" = "release" ] && [ "$2" = "create" ]; then
   tag="$3"
@@ -1361,6 +1756,61 @@ if [ "$1" = "release" ] && [ "$2" = "create" ]; then
       *) cp "$1" "$store/$tag/$(basename "$1")"; shift ;;
     esac
   done
+  exit 0
+fi
+if [ "$1" = "release" ] && [ "$2" = "upload" ]; then
+  tag="$3"
+  shift 3
+  [ -d "$store/$tag" ] || exit 1
+  clobber=0
+  files=()
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --repo) shift 2 ;;
+      --clobber) clobber=1; shift ;;
+      *) files+=("$1"); shift ;;
+    esac
+  done
+  [ "\${#files[@]}" -gt 0 ] || { echo "no files passed to upload" >&2; exit 1; }
+  for file in "\${files[@]}"; do
+    dest="$store/$tag/$(basename "$file")"
+    if [ "$clobber" -eq 0 ] && [ -e "$dest" ]; then
+      echo "asset already exists: $(basename "$file")" >&2
+      exit 1
+    fi
+    cp "$file" "$dest"
+  done
+  exit 0
+fi
+if [ "$1" = "release" ] && [ "$2" = "edit" ]; then
+  tag="$3"
+  shift 3
+  [ -d "$store/$tag" ] || exit 1
+  exit 0
+fi
+if [ "$1" = "release" ] && [ "$2" = "delete-asset" ]; then
+  tag="$3"
+  asset="$4"
+  shift 4
+  [ -d "$store/$tag" ] || exit 1
+  yes=0
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --repo) shift 2 ;;
+      --yes|-y) yes=1; shift ;;
+      *) shift ;;
+    esac
+  done
+  [ "$yes" -eq 1 ] || { echo "missing --yes flag" >&2; exit 1; }
+  if [ "\${STUB_GH_FAIL_DELETE_ASSET:-0}" = "1" ]; then
+    echo "simulated delete-asset failure" >&2
+    exit 1
+  fi
+  if [ "\${STUB_GH_IGNORE_DELETE_ASSET:-0}" = "1" ]; then
+    exit 0
+  fi
+  [ -f "$store/$tag/$asset" ] || { echo "asset not found: $asset" >&2; exit 1; }
+  rm -f "$store/$tag/$asset"
   exit 0
 fi
 if [ "$1" = "release" ] && [ "$2" = "download" ]; then
@@ -1377,7 +1827,8 @@ if [ "$1" = "release" ] && [ "$2" = "download" ]; then
   cp "$store/$tag"/* "$dir/"
   exit 0
 fi
-exit 0
+echo "unexpected gh invocation: $*" >&2
+exit 1
 `,
     { mode: 0o755 },
   );
@@ -1426,8 +1877,8 @@ exit 0
   assert.match(versionedInstaller, /BEGIN PUBLIC KEY/u);
   assert.doesNotMatch(versionedInstaller, /^DEFAULT_PUBLIC_KEY_PEM=""$/mu);
 
-  // When Linux artifacts are omitted (e.g. next without Linux keys), install-linux.sh is not published.
-  const nextEnv = {
+  // Fresh versioned Next release without Linux omits install-linux.sh from both assets and SHA256SUMS.
+  const nextV1Env = {
     ...commonEnv,
     USINE_CHANNEL: "next",
     USINE_VERSION: "0.10.1-next.1.gabcdef1.1.1",
@@ -1437,11 +1888,120 @@ exit 0
     USINE_LINUX_SIGNING_KEY: "",
   };
   const nextVersioned = runScript(publishGithubReleaseScript, ["--phase", "versioned"], {
-    ...nextEnv,
+    ...nextV1Env,
     USINE_ARTIFACTS_DIR: artifactsDir,
   });
   assert.equal(nextVersioned.status, 0, nextVersioned.stderr);
   assert.ok(!existsSync(join(storeDir, "desktop-v0.10.1-next.1.gabcdef1.1.1", "install-linux.sh")));
+  assert.doesNotMatch(
+    readFileSync(join(storeDir, "desktop-v0.10.1-next.1.gabcdef1.1.1", "SHA256SUMS"), "utf8"),
+    /install-linux\.sh/u,
+  );
+
+  // Re-publishing an existing versioned release with Linux omitted removes stale install-linux.sh.
+  const versionedNoLinux = runScript(publishGithubReleaseScript, ["--phase", "versioned"], {
+    ...commonEnv,
+    USINE_INCLUDE_LINUX: "false",
+    USINE_LINUX_SIGNING_KEY: "",
+    USINE_ARTIFACTS_DIR: artifactsDir,
+  });
+  assert.equal(versionedNoLinux.status, 0, versionedNoLinux.stderr);
+  assert.ok(!existsSync(join(storeDir, "desktop-v0.10.0", "install-linux.sh")));
+  assert.doesNotMatch(
+    readFileSync(join(storeDir, "desktop-v0.10.0", "SHA256SUMS"), "utf8"),
+    /install-linux\.sh/u,
+  );
+
+  // Existing desktop-next published first with Linux enabled, then republished at a newer Next version
+  // with USINE_INCLUDE_LINUX=false must update next.json + SHA256SUMS and remove stale install-linux.sh.
+  const nextManifestV1File = join(scratch, "next-v1.json");
+  const nextManifestV1Text =
+    '{"schema":1,"channel":"next","release":{"version":"0.10.1-next.1.gabcdef1.1.1","targets":{"linux-x64":{}}}}\n';
+  writeFileSync(nextManifestV1File, nextManifestV1Text);
+
+  const nextChannelWithLinux = runScript(publishGithubReleaseScript, ["--phase", "channel"], {
+    ...nextV1Env,
+    USINE_INCLUDE_LINUX: "true",
+    USINE_LINUX_SIGNING_KEY: pubHex,
+    USINE_MANIFEST_FILE: nextManifestV1File,
+  });
+  assert.equal(nextChannelWithLinux.status, 0, nextChannelWithLinux.stderr);
+  assert.ok(existsSync(join(storeDir, "desktop-next", "next.json")));
+  assert.ok(existsSync(join(storeDir, "desktop-next", "install-linux.sh")));
+  assert.match(
+    readFileSync(join(storeDir, "desktop-next", "SHA256SUMS"), "utf8"),
+    /install-linux\.sh/u,
+  );
+
+  const nextManifestV2File = join(scratch, "next-v2.json");
+  const nextManifestV2Text =
+    '{"schema":1,"channel":"next","release":{"version":"0.10.1-next.2.g1234567.1.1","targets":{"macos-arm64":{}}}}\n';
+  writeFileSync(nextManifestV2File, nextManifestV2Text);
+
+  const nextV2Env = {
+    ...nextV1Env,
+    USINE_VERSION: "0.10.1-next.2.g1234567.1.1",
+    USINE_COMMIT_SHA: "b".repeat(40),
+    USINE_RELEASE_TAG: "desktop-v0.10.1-next.2.g1234567.1.1",
+    USINE_INCLUDE_LINUX: "false",
+    USINE_LINUX_SIGNING_KEY: "",
+    USINE_MANIFEST_FILE: nextManifestV2File,
+  };
+  const nextChannelWithoutLinux = runScript(
+    publishGithubReleaseScript,
+    ["--phase", "channel"],
+    nextV2Env,
+  );
+  assert.equal(nextChannelWithoutLinux.status, 0, nextChannelWithoutLinux.stderr);
+  assert.equal(
+    readFileSync(join(storeDir, "desktop-next", "next.json"), "utf8"),
+    nextManifestV2Text,
+  );
+  assert.ok(
+    !existsSync(join(storeDir, "desktop-next", "install-linux.sh")),
+    "stale install-linux.sh must be removed from existing desktop-next release when Linux is omitted",
+  );
+  assert.equal(
+    readFileSync(join(storeDir, "desktop-next", "SHA256SUMS"), "utf8"),
+    `${sha256Hex(nextManifestV2Text)}  next.json\n`,
+  );
+
+  // Re-add install-linux.sh on desktop-next so we can verify fail-closed error handling and inventory checks.
+  const nextChannelRestoreLinux = runScript(publishGithubReleaseScript, ["--phase", "channel"], {
+    ...nextV1Env,
+    USINE_INCLUDE_LINUX: "true",
+    USINE_LINUX_SIGNING_KEY: pubHex,
+    USINE_MANIFEST_FILE: nextManifestV1File,
+  });
+  assert.equal(nextChannelRestoreLinux.status, 0, nextChannelRestoreLinux.stderr);
+  assert.ok(existsSync(join(storeDir, "desktop-next", "install-linux.sh")));
+
+  // Inspecting existing assets fails closed on gh API errors instead of skipping cleanup.
+  const viewAssetsFail = runScript(publishGithubReleaseScript, ["--phase", "channel"], {
+    ...nextV2Env,
+    USINE_VERIFY_RETRY_SECONDS: "0",
+    STUB_GH_FAIL_VIEW_ASSETS: "1",
+  });
+  assert.notEqual(viewAssetsFail.status, 0);
+  assert.match(viewAssetsFail.stderr, /failed to inspect existing assets/u);
+
+  // Deleting a stale asset fails closed on gh API errors instead of continuing.
+  const deleteAssetFail = runScript(publishGithubReleaseScript, ["--phase", "channel"], {
+    ...nextV2Env,
+    USINE_VERIFY_RETRY_SECONDS: "0",
+    STUB_GH_FAIL_DELETE_ASSET: "1",
+  });
+  assert.notEqual(deleteAssetFail.status, 0);
+  assert.match(deleteAssetFail.stderr, /simulated delete-asset failure/u);
+
+  // Post-publish verification fails closed if a stale extra asset lingers on the release.
+  const staleExtraAsset = runScript(publishGithubReleaseScript, ["--phase", "channel"], {
+    ...nextV2Env,
+    USINE_VERIFY_RETRY_SECONDS: "0",
+    STUB_GH_IGNORE_DELETE_ASSET: "1",
+  });
+  assert.notEqual(staleExtraAsset.status, 0);
+  assert.match(staleExtraAsset.stderr, /asset inventory mismatch \(extra=\[install-linux\.sh\]/u);
 });
 
 test("release.yml preserves npm OIDC trusted publishing and wires desktop stable, next, and check", () => {

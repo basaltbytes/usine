@@ -497,10 +497,18 @@ fn saved_connection_row(
         .disabled(!can_remove);
     if can_remove {
         remove_btn = remove_btn.on_press(move |s: &mut AppState| {
-            if s.renaming_connection_id.as_deref() == Some(remove_id.as_str()) {
-                s.renaming_connection_id = None;
+            if is_active || s.active_connection_id.as_deref() == Some(remove_id.as_str()) {
+                s.request_connection_switch(PendingConnectionSwitch::RemoveConnection {
+                    id: remove_id.clone(),
+                });
+            } else {
+                if s.renaming_connection_id.as_deref() == Some(remove_id.as_str()) {
+                    s.renaming_connection_id = None;
+                }
+                s.send(AppCommand::RemoveConnection {
+                    id: remove_id.clone(),
+                });
             }
-            s.send(AppCommand::RemoveConnection { id: remove_id.clone() });
         });
     }
 
@@ -1420,5 +1428,481 @@ mod tests {
             "expected package manager recovery guidance, got: {texts:?}"
         );
         assert_a11y_clean(&rt, "version-gate-package-managed-next-on-stable");
+    }
+
+    #[test]
+    fn removing_active_connection_guards_unsaved_edits_while_inactive_removal_proceeds() {
+        // 1. Dirty configuration entity editor in active folder A blocks removing A,
+        //    preserves both draft and saved connection on Stay, allows immediate removal
+        //    of inactive folder B, and dispatches RemoveConnection(A) on Discard.
+        let (mut rt, mut rx) = overview_runtime();
+        while rx.try_recv().is_ok() {}
+        let local_a = SavedConnection::local(PathBuf::from("/tmp/local-remove-a"));
+        let local_b = SavedConnection::local(PathBuf::from("/tmp/local-remove-b"));
+        let local_a_id = local_a.id.clone();
+        let local_b_id = local_b.id.clone();
+        rt.state.connections = vec![local_a, local_b];
+        rt.state.active_connection_id = Some(local_a_id.clone());
+        rt.state.entity_editor.editing = true;
+        rt.state.entity_editor.dirty = true;
+        rt.state.entity_editor.source_input.replace_text("unsaved-remove-draft: true");
+        rt.state.connections_modal_open = true;
+        rt.invalidate();
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        rt.click(&format!("connection-remove-{local_a_id}"));
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(!rt.state.connections_modal_open);
+        assert!(rt.find("entity-leave-guard-stay-btn").is_some());
+        assert!(rt.find("entity-leave-guard-discard-btn").is_some());
+        assert!(rx.try_recv().is_err(), "removing active connection must wait for leave confirmation");
+        assert_a11y_clean(&rt, "remove-active-entity-leave-guard");
+
+        rt.click("entity-leave-guard-stay-btn");
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(rt.find("entity-leave-guard-stay-btn").is_none());
+        assert!(rt.state.entity_editor.dirty);
+        assert_eq!(rt.state.entity_editor.source_input.text, "unsaved-remove-draft: true");
+        assert_eq!(rt.state.connections.len(), 2);
+        assert_eq!(rt.state.active_connection_id.as_deref(), Some(local_a_id.as_str()));
+        assert!(rx.try_recv().is_err());
+
+        // Removing inactive B proceeds immediately without opening the leave guard.
+        rt.state.connections_modal_open = true;
+        rt.invalidate();
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        rt.click(&format!("connection-remove-{local_b_id}"));
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(rt.state.entity_editor.leave_guard.is_none());
+        assert!(rt.find("entity-leave-guard-stay-btn").is_none());
+        assert!(rt.state.entity_editor.dirty);
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(AppCommand::RemoveConnection { id }) if id == local_b_id
+        ));
+
+        // Removing active A again and confirming Discard dispatches RemoveConnection(A).
+        rt.click(&format!("connection-remove-{local_a_id}"));
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(rt.find("entity-leave-guard-discard-btn").is_some());
+        assert!(rx.try_recv().is_err());
+
+        rt.click("entity-leave-guard-discard-btn");
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(!rt.state.entity_editor.dirty);
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(AppCommand::RemoveConnection { id }) if id == local_a_id
+        ));
+
+        // 2. Dirty Loops editor on Route::Loops also guards removing active A while allowing inactive B.
+        let (tx2, mut rx2) = mpsc::unbounded_channel();
+        let mut loops_state = AppState::new(PathBuf::from("/tmp/usine-loops-remove-test"), Some(tx2));
+        let (_, setup_loops) = scenes()
+            .iter()
+            .find(|(name, _)| *name == "loops-drawer")
+            .expect("loops-drawer scene");
+        setup_loops(&mut loops_state);
+        let loop_a = SavedConnection::local(PathBuf::from("/tmp/local-loops-a"));
+        let loop_b = SavedConnection::local(PathBuf::from("/tmp/local-loops-b"));
+        let loop_a_id = loop_a.id.clone();
+        let loop_b_id = loop_b.id.clone();
+        loops_state.active_connection_id = Some(loop_a_id.clone());
+        loops_state.connections = vec![loop_a, loop_b];
+        let mut lrt = Runtime::new(loops_state, view, (1360.0, 860.0), Env::new(true, 1.0));
+        lrt.on_key = Some(on_key);
+        lrt.frame(0.0);
+        lrt.settle_all();
+        lrt.frame(1.0 / 60.0);
+        while rx2.try_recv().is_ok() {}
+
+        lrt.click("drawer-trig-without-rm-blocked");
+        lrt.settle_all();
+        lrt.frame(1.0 / 60.0);
+        assert!(lrt.state.loops_ui.has_unsaved_changes());
+        while rx2.try_recv().is_ok() {}
+
+        lrt.state.connections_modal_open = true;
+        lrt.invalidate();
+        lrt.settle_all();
+        lrt.frame(1.0 / 60.0);
+
+        lrt.click(&format!("connection-remove-{loop_a_id}"));
+        lrt.settle_all();
+        lrt.frame(1.0 / 60.0);
+        assert!(!lrt.state.connections_modal_open);
+        assert!(lrt.find("leave-guard-stay-btn").is_some());
+        assert!(lrt.find("leave-guard-discard-btn").is_some());
+        assert!(rx2.try_recv().is_err());
+
+        lrt.click("leave-guard-stay-btn");
+        lrt.settle_all();
+        lrt.frame(1.0 / 60.0);
+        assert!(lrt.state.loops_ui.has_unsaved_changes());
+        assert_eq!(lrt.state.active_connection_id.as_deref(), Some(loop_a_id.as_str()));
+        assert!(rx2.try_recv().is_err());
+
+        // Inactive B removes immediately without leave guard.
+        lrt.state.connections_modal_open = true;
+        lrt.invalidate();
+        lrt.settle_all();
+        lrt.frame(1.0 / 60.0);
+        lrt.click(&format!("connection-remove-{loop_b_id}"));
+        lrt.settle_all();
+        lrt.frame(1.0 / 60.0);
+        assert!(lrt.state.loops_ui.leave_guard.is_none());
+        assert!(lrt.state.loops_ui.has_unsaved_changes());
+        assert!(matches!(
+            rx2.try_recv(),
+            Ok(AppCommand::RemoveConnection { id }) if id == loop_b_id
+        ));
+
+        // Active A prompts and dispatches on Discard.
+        lrt.click(&format!("connection-remove-{loop_a_id}"));
+        lrt.settle_all();
+        lrt.frame(1.0 / 60.0);
+        lrt.click("leave-guard-discard-btn");
+        lrt.settle_all();
+        lrt.frame(1.0 / 60.0);
+        assert!(!lrt.state.loops_ui.has_unsaved_changes());
+        assert!(matches!(
+            rx2.try_recv(),
+            Ok(AppCommand::RemoveConnection { id }) if id == loop_a_id
+        ));
+    }
+
+    #[test]
+    fn version_gate_mounts_leave_guard_dialogs_on_mid_session_mismatch() {
+        use usine_rune_core::commands::BackendEvent;
+
+        // 1. Mid-session HTTP 426 with dirty configuration entity editor.
+        let (mut rt, mut rx) = overview_runtime();
+        while rx.try_recv().is_ok() {}
+        let remote = SavedConnection::remote(
+            "https://prod.usine.example.com".to_owned(),
+            Some("Production".to_owned()),
+        );
+        let local = SavedConnection::local(PathBuf::from("/tmp/local-fallback"));
+        let local_id = local.id.clone();
+        rt.state.active_connection_id = Some(remote.id.clone());
+        rt.state.connections = vec![remote, local];
+        rt.state.server.remote_origin = Some("prod.usine.example.com".to_owned());
+        rt.state.server.url = Some("https://prod.usine.example.com".to_owned());
+        rt.state.entity_editor.editing = true;
+        rt.state.entity_editor.dirty = true;
+        rt.state.entity_editor.source_input.replace_text("mid-session-draft: true");
+
+        // Deliver mid-session 426 (same-target Idle snapshot + Mismatched version gate).
+        rt.update(|s, tx| {
+            let mut idle_snap = s.server.clone();
+            idle_snap.phase = ServerPhase::Idle;
+            idle_snap.error = None;
+            s.apply_backend_event(BackendEvent::ServerStatusChanged(idle_snap), tx);
+            s.apply_backend_event(
+                BackendEvent::VersionGateChanged(VersionGateState::Mismatched {
+                    server: "0.15.0".to_owned(),
+                    client: "0.14.0".to_owned(),
+                }),
+                tx,
+            );
+        });
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        assert!(rt.find("version-gate-screen").is_some());
+        assert!(rt.state.entity_editor.dirty);
+        assert_eq!(rt.state.entity_editor.source_input.text, "mid-session-draft: true");
+
+        rt.click("version-gate-switch-connection");
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(rt.state.connections_modal_open);
+
+        rt.click(&format!("connection-select-{local_id}"));
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(!rt.state.connections_modal_open);
+        assert!(
+            rt.find("entity-leave-guard-stay-btn").is_some(),
+            "Stay button must be visible on version-gate blocking screen"
+        );
+        assert!(
+            rt.find("entity-leave-guard-discard-btn").is_some(),
+            "Discard & leave button must be visible on version-gate blocking screen"
+        );
+        assert!(rx.try_recv().is_err());
+        assert_a11y_clean(&rt, "version-gate-entity-leave-guard");
+
+        // Stay preserves draft, stays on version gate, emits no switch command.
+        rt.click("entity-leave-guard-stay-btn");
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(rt.find("entity-leave-guard-stay-btn").is_none());
+        assert!(rt.find("version-gate-screen").is_some());
+        assert!(rt.state.entity_editor.dirty);
+        assert_eq!(rt.state.entity_editor.source_input.text, "mid-session-draft: true");
+        assert!(rx.try_recv().is_err());
+
+        // Switch again and confirm Discard & leave -> clears dirty and dispatches SelectConnection.
+        rt.click("version-gate-switch-connection");
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        rt.click(&format!("connection-select-{local_id}"));
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        rt.click("entity-leave-guard-discard-btn");
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(!rt.state.entity_editor.dirty);
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(AppCommand::SelectConnection { id }) if id == local_id
+        ));
+
+        // 2. Mid-session HTTP 426 with dirty Loops editor on Route::Loops.
+        let (tx2, mut rx2) = mpsc::unbounded_channel();
+        let mut loops_state = AppState::new(PathBuf::from("/tmp/usine-loops-426-test"), Some(tx2));
+        let (_, setup_loops) = scenes()
+            .iter()
+            .find(|(name, _)| *name == "loops-drawer")
+            .expect("loops-drawer scene");
+        setup_loops(&mut loops_state);
+        let remote2 = SavedConnection::remote(
+            "https://prod.usine.example.com".to_owned(),
+            Some("Production".to_owned()),
+        );
+        let local2 = SavedConnection::local(PathBuf::from("/tmp/local-loops-fallback"));
+        let local2_id = local2.id.clone();
+        loops_state.active_connection_id = Some(remote2.id.clone());
+        loops_state.connections = vec![remote2, local2];
+        loops_state.server.remote_origin = Some("prod.usine.example.com".to_owned());
+        loops_state.server.url = Some("https://prod.usine.example.com".to_owned());
+        let mut lrt = Runtime::new(loops_state, view, (1360.0, 860.0), Env::new(true, 1.0));
+        lrt.on_key = Some(on_key);
+        lrt.frame(0.0);
+        lrt.settle_all();
+        lrt.frame(1.0 / 60.0);
+        while rx2.try_recv().is_ok() {}
+
+        lrt.click("drawer-trig-without-rm-blocked");
+        lrt.settle_all();
+        lrt.frame(1.0 / 60.0);
+        assert!(lrt.state.loops_ui.has_unsaved_changes());
+        while rx2.try_recv().is_ok() {}
+
+        lrt.update(|s, tx| {
+            let mut idle_snap = s.server.clone();
+            idle_snap.phase = ServerPhase::Idle;
+            idle_snap.error = None;
+            s.apply_backend_event(BackendEvent::ServerStatusChanged(idle_snap), tx);
+            s.apply_backend_event(
+                BackendEvent::VersionGateChanged(VersionGateState::Mismatched {
+                    server: "0.15.0".to_owned(),
+                    client: "0.14.0".to_owned(),
+                }),
+                tx,
+            );
+        });
+        lrt.settle_all();
+        lrt.frame(1.0 / 60.0);
+        assert!(lrt.find("version-gate-screen").is_some());
+        assert!(lrt.state.loops_ui.has_unsaved_changes());
+
+        lrt.click("version-gate-switch-connection");
+        lrt.settle_all();
+        lrt.frame(1.0 / 60.0);
+        lrt.click(&format!("connection-select-{local2_id}"));
+        lrt.settle_all();
+        lrt.frame(1.0 / 60.0);
+        assert!(
+            lrt.find("leave-guard-stay-btn").is_some(),
+            "Loops Keep editing button must be visible on version-gate blocking screen"
+        );
+        assert!(
+            lrt.find("leave-guard-discard-btn").is_some(),
+            "Loops Discard button must be visible on version-gate blocking screen"
+        );
+        assert!(rx2.try_recv().is_err());
+        assert_a11y_clean(&lrt, "version-gate-loops-leave-guard");
+
+        // Stay keeps draft and version gate open without switching.
+        lrt.click("leave-guard-stay-btn");
+        lrt.settle_all();
+        lrt.frame(1.0 / 60.0);
+        assert!(lrt.find("leave-guard-stay-btn").is_none());
+        assert!(lrt.find("version-gate-screen").is_some());
+        assert!(lrt.state.loops_ui.has_unsaved_changes());
+        assert!(rx2.try_recv().is_err());
+
+        // Switch again and confirm Discard -> clears loops draft and dispatches SelectConnection.
+        lrt.click("version-gate-switch-connection");
+        lrt.settle_all();
+        lrt.frame(1.0 / 60.0);
+        lrt.click(&format!("connection-select-{local2_id}"));
+        lrt.settle_all();
+        lrt.frame(1.0 / 60.0);
+        lrt.click("leave-guard-discard-btn");
+        lrt.settle_all();
+        lrt.frame(1.0 / 60.0);
+        assert!(!lrt.state.loops_ui.has_unsaved_changes());
+        assert!(matches!(
+            rx2.try_recv(),
+            Ok(AppCommand::SelectConnection { id }) if id == local2_id
+        ));
+    }
+
+    #[test]
+    fn switching_local_to_remote_clears_stale_workspace_on_error_while_same_target_preserves_draft()
+    {
+        use usine_rune_core::commands::{BackendEvent, ServerSnapshot};
+
+        let (mut rt, mut rx) = overview_runtime();
+        while rx.try_recv().is_ok() {}
+        let local_dir = rt.state.server.instance_dir.clone();
+        let local = SavedConnection::local(local_dir.clone());
+        let remote = SavedConnection::remote(
+            "https://prod.usine.example.com".to_owned(),
+            Some("Production".to_owned()),
+        );
+        let local_id = local.id.clone();
+        let remote_id = remote.id.clone();
+        rt.state.connections = vec![local.clone(), remote.clone()];
+        rt.state.active_connection_id = Some(local_id.clone());
+        rt.state.entity_editor.editing = true;
+        rt.state.entity_editor.dirty = true;
+        rt.state.entity_editor.source_input.replace_text("local-draft: keep-me");
+
+        // 1. Same-target ServerStatusChanged and ConnectionsUpdated preserve overview and draft.
+        rt.update(|s, tx| {
+            let mut restarting = s.server.clone();
+            restarting.phase = ServerPhase::Restarting;
+            s.apply_backend_event(BackendEvent::ServerStatusChanged(restarting), tx);
+            let mut ready = s.server.clone();
+            ready.phase = ServerPhase::Ready;
+            s.apply_backend_event(BackendEvent::ServerStatusChanged(ready), tx);
+            s.apply_backend_event(
+                BackendEvent::ConnectionsUpdated {
+                    connections: vec![local.clone(), remote.clone()],
+                    active_connection_id: Some(local_id.clone()),
+                    keychain_status: KeychainStatus::Available,
+                },
+                tx,
+            );
+        });
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(rt.state.overview.is_some());
+        assert!(rt.state.entity_editor.dirty);
+        assert_eq!(rt.state.entity_editor.source_input.text, "local-draft: keep-me");
+
+        // 2. Switch from loaded local folder to saved remote via Connections -> Discard & leave.
+        rt.state.connections_modal_open = true;
+        rt.invalidate();
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        rt.click(&format!("connection-select-{remote_id}"));
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        rt.click("entity-leave-guard-discard-btn");
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(AppCommand::SelectConnection { id }) if id == remote_id
+        ));
+
+        // Deliver remote switch events where `connect_remote` reuses the local `instance_dir`
+        // and then fails to `ServerPhase::Error`.
+        rt.update(|s, tx| {
+            s.apply_backend_event(
+                BackendEvent::ConnectionsUpdated {
+                    connections: vec![local.clone(), remote.clone()],
+                    active_connection_id: Some(remote_id.clone()),
+                    keychain_status: KeychainStatus::Available,
+                },
+                tx,
+            );
+            let mut starting = ServerSnapshot::idle(local_dir.clone());
+            starting.phase = ServerPhase::Starting;
+            starting.remote_origin = Some("prod.usine.example.com".to_owned());
+            starting.url = Some("https://prod.usine.example.com".to_owned());
+            s.apply_backend_event(BackendEvent::ServerStatusChanged(starting), tx);
+
+            let mut failed = ServerSnapshot::idle(local_dir.clone());
+            failed.phase = ServerPhase::Error;
+            failed.remote_origin = Some("prod.usine.example.com".to_owned());
+            failed.url = Some("https://prod.usine.example.com".to_owned());
+            failed.error = Some(
+                "Could not connect to https://prod.usine.example.com: connection refused"
+                    .to_owned(),
+            );
+            s.apply_backend_event(BackendEvent::ServerStatusChanged(failed), tx);
+        });
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        assert!(
+            rt.state.overview.is_none(),
+            "switching from local to remote must clear stale local overview"
+        );
+        assert!(rt.state.projects.is_empty());
+        assert!(
+            rt.state.entity_editor.source_input.text.is_empty(),
+            "switching from local to remote must clear discarded editor text"
+        );
+        assert!(!rt.state.entity_editor.editing);
+        assert!(
+            rt.find("boot-screen").is_some(),
+            "remote failure must render the boot/retry screen instead of stale local overview"
+        );
+        assert!(rt.find("boot-retry").is_some());
+        assert!(rt.find("boot-error-callout").is_some());
+        assert!(rt.find("nav-overview").is_none(), "stale local sidebar must not remain visible");
+        let texts = collect_text(&rt);
+        assert!(texts.iter().any(|t| t == "Could not connect to instance"));
+        assert!(texts.iter().any(|t| t == "Retry connection"));
+        assert_a11y_clean(&rt, "local-to-remote-error-screen");
+
+        // 3. Direct ServerStatusChanged local -> remote (without ConnectionsUpdated) also resets
+        //    stale state, and same-remote refresh preserves an in-progress remote draft.
+        let (mut rt2, _rx2) = overview_runtime();
+        let local_dir2 = rt2.state.server.instance_dir.clone();
+        rt2.state.entity_editor.editing = true;
+        rt2.state.entity_editor.source_input.replace_text("stale-local-editor");
+        rt2.update(|s, tx| {
+            let mut remote_err = ServerSnapshot::idle(local_dir2.clone());
+            remote_err.phase = ServerPhase::Error;
+            remote_err.remote_origin = Some("staging.usine.example.com".to_owned());
+            remote_err.url = Some("https://staging.usine.example.com".to_owned());
+            remote_err.error = Some("TLS handshake failed".to_owned());
+            s.apply_backend_event(BackendEvent::ServerStatusChanged(remote_err), tx);
+        });
+        rt2.settle_all();
+        rt2.frame(1.0 / 60.0);
+        assert!(rt2.state.overview.is_none());
+        assert!(rt2.state.entity_editor.source_input.text.is_empty());
+        assert!(rt2.find("boot-screen").is_some());
+        assert!(rt2.find("boot-retry").is_some());
+
+        // Same-remote refresh preserves a remote draft.
+        rt2.state.entity_editor.editing = true;
+        rt2.state.entity_editor.dirty = true;
+        rt2.state.entity_editor.source_input.replace_text("remote-draft: stay");
+        rt2.update(|s, tx| {
+            let mut remote_ready = ServerSnapshot::idle(local_dir2);
+            remote_ready.phase = ServerPhase::Ready;
+            remote_ready.remote_origin = Some("staging.usine.example.com".to_owned());
+            remote_ready.url = Some("https://staging.usine.example.com/".to_owned());
+            s.apply_backend_event(BackendEvent::ServerStatusChanged(remote_ready), tx);
+        });
+        assert!(rt2.state.entity_editor.dirty);
+        assert_eq!(rt2.state.entity_editor.source_input.text, "remote-draft: stay");
     }
 }

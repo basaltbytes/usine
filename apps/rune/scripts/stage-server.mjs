@@ -16,7 +16,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, relative, resolve } from "node:path";
+import { join, parse, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   dependencyClosure,
@@ -24,8 +24,200 @@ import {
   publishedPackages,
   run,
 } from "../../../scripts/packed-workspace.mjs";
+import { nextSnapshotVersion } from "../../../scripts/release/next.mjs";
 
-const SEMVER_RE = /^[0-9]+\.[0-9]+\.[0-9]+([+-][0-9A-Za-z.-]+)?$/u;
+const SEMVER_PARTS_RE =
+  /^(?<core>[0-9]+\.[0-9]+\.[0-9]+)(?:-(?<prerelease>[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+(?<build>[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/u;
+const MANAGED_SERVER_ENTRIES = ["node_modules", "package.json", "package-lock.json"];
+const ALLOWED_SERVER_ENTRIES = new Set(MANAGED_SERVER_ENTRIES);
+
+const isRecord = (value) =>
+  value !== null && Object.prototype.toString.call(value) === "[object Object]";
+const isString = (value) => Object.prototype.toString.call(value) === "[object String]";
+
+/**
+ * Validates that `resolvedOut` is safe to clean and stage a bundled `@usine/server` payload into.
+ * Rejects filesystem roots, symlinks, non-directories, and non-empty directories that do not carry
+ * a private `usine-bundled-server` manifest or contain unexpected top-level entries.
+ */
+export function assertSafeServerOutputDir(resolvedOut) {
+  const target = resolve(resolvedOut);
+  if (target === parse(target).root) {
+    throw new Error(`Refusing to stage server into filesystem root: ${target}`);
+  }
+
+  let st;
+  try {
+    st = lstatSync(target);
+  } catch (error) {
+    if (error?.code === "ENOENT") return;
+    throw error;
+  }
+
+  if (st.isSymbolicLink() || !st.isDirectory()) {
+    throw new Error(`Refusing to stage server into non-directory or symlink path: ${target}`);
+  }
+
+  const entries = readdirSync(target);
+  if (entries.length === 0) return;
+
+  const pkgPath = join(target, "package.json");
+  let pkgStat;
+  try {
+    pkgStat = lstatSync(pkgPath);
+  } catch (error) {
+    if (error?.code === "ENOENT") {
+      throw new Error(
+        `Refusing to stage server into non-empty directory ${target}: missing package.json ownership marker (found: ${entries.slice(0, 5).join(", ")})`,
+      );
+    }
+    throw error;
+  }
+
+  if (pkgStat.isSymbolicLink() || !pkgStat.isFile()) {
+    throw new Error(`Refusing to stage server into ${target}: package.json must be a regular file`);
+  }
+
+  let pkg;
+  try {
+    pkg = JSON.parse(readFileSync(pkgPath, "utf8"));
+  } catch (error) {
+    throw new Error(
+      `Refusing to stage server into ${target}: invalid JSON in package.json: ${error?.message ?? String(error)}`,
+      { cause: error },
+    );
+  }
+
+  if (!isRecord(pkg) || pkg.name !== "usine-bundled-server" || pkg.private !== true) {
+    throw new Error(
+      `Refusing to stage server into non-owned directory ${target}: package.json must declare name "usine-bundled-server" and private: true`,
+    );
+  }
+
+  for (const entry of entries) {
+    if (!ALLOWED_SERVER_ENTRIES.has(entry)) {
+      throw new Error(`Refusing to stage server into ${target}: unexpected entry '${entry}'`);
+    }
+  }
+
+  if (entries.includes("node_modules")) {
+    const nmStat = lstatSync(join(target, "node_modules"));
+    if (nmStat.isSymbolicLink() || !nmStat.isDirectory()) {
+      throw new Error(
+        `Refusing to stage server into ${target}: 'node_modules' must be a real directory`,
+      );
+    }
+  }
+
+  if (entries.includes("package-lock.json")) {
+    const lockStat = lstatSync(join(target, "package-lock.json"));
+    if (lockStat.isSymbolicLink() || !lockStat.isFile()) {
+      throw new Error(
+        `Refusing to stage server into ${target}: 'package-lock.json' must be a regular file`,
+      );
+    }
+  }
+}
+
+/**
+ * Resolves the target version for every package in `closure` given an optional requested
+ * `@usine/server` version (stable, Next snapshot, or same-core prerelease).
+ */
+export function resolveStagedClosureVersions(closure, requestedVersion) {
+  const serverMember = closure.find((member) => member.name === "@usine/server");
+  if (!serverMember) {
+    throw new Error("Workspace dependency closure is missing @usine/server");
+  }
+
+  if (!requestedVersion || requestedVersion === serverMember.version) {
+    return closure.map((member) => ({
+      ...member,
+      baseVersion: member.version,
+      version: member.version,
+    }));
+  }
+
+  if (!isString(requestedVersion)) {
+    throw new Error(`--version must be a valid SemVer string (got '${String(requestedVersion)}')`);
+  }
+
+  const match = SEMVER_PARTS_RE.exec(requestedVersion);
+  if (!match?.groups) {
+    throw new Error(`--version must be a valid SemVer string (got '${requestedVersion}')`);
+  }
+
+  const { core, prerelease, build } = match.groups;
+  if (prerelease && !build) {
+    if (prerelease.startsWith("next.")) {
+      const expectedServerVersion = nextSnapshotVersion(serverMember.version, prerelease);
+      if (expectedServerVersion !== requestedVersion) {
+        throw new Error(
+          `Requested Next version '${requestedVersion}' does not match @usine/server workspace version '${serverMember.version}' (expected '${expectedServerVersion}')`,
+        );
+      }
+      return closure.map((member) => ({
+        ...member,
+        baseVersion: member.version,
+        version: nextSnapshotVersion(member.version, prerelease),
+      }));
+    }
+
+    const serverCore = serverMember.version.split("-")[0];
+    if (core === serverCore) {
+      return closure.map((member) => ({
+        ...member,
+        baseVersion: member.version,
+        version: `${member.version.split("-")[0]}-${prerelease}`,
+      }));
+    }
+  }
+
+  throw new Error(
+    `Requested version '${requestedVersion}' does not match @usine/server workspace version '${serverMember.version}'`,
+  );
+}
+
+/**
+ * Temporarily applies staged versions to each modified package manifest while running `fn`,
+ * then restores every modified `package.json` byte-for-byte on return, error, or process exit.
+ */
+export function withStagedManifestVersions(stagedClosure, fn) {
+  const pending = stagedClosure.filter((member) => member.version !== member.baseVersion);
+  if (pending.length === 0) {
+    return fn();
+  }
+
+  const originals = [];
+  let restored = false;
+  const restore = () => {
+    if (restored) return;
+    restored = true;
+    let restoreError;
+    for (let i = originals.length - 1; i >= 0; i--) {
+      try {
+        writeFileSync(originals[i].file, originals[i].raw);
+      } catch (error) {
+        if (!restoreError) restoreError = error;
+      }
+    }
+    if (restoreError) throw restoreError;
+  };
+
+  process.once("exit", restore);
+  try {
+    for (const member of pending) {
+      const file = join(member.path, "package.json");
+      const raw = readFileSync(file);
+      const manifest = JSON.parse(raw.toString("utf8"));
+      originals.push({ file, raw });
+      writeFileSync(file, `${JSON.stringify({ ...manifest, version: member.version }, null, 2)}\n`);
+    }
+    return fn();
+  } finally {
+    process.off("exit", restore);
+    restore();
+  }
+}
 
 // Unused third-party native packages stripped before shipping:
 // - @anthropic-ai/claude-agent-sdk-*: 366 MB Bun executable; Claude runs from worker PATH.
@@ -229,12 +421,81 @@ export function verifyStagedServer(stageDir) {
   return { fileCount };
 }
 
+/**
+ * Verifies that every staged workspace package, every `@usine/server` dependency pin (including
+ * `@usine/gateway`), and `@usine/web`'s build metadata match `stagedClosure`.
+ */
+export function verifyStagedVersions(stageDir, stagedClosure) {
+  const serverMember = stagedClosure.find((member) => member.name === "@usine/server");
+  if (!serverMember) {
+    throw new Error("Workspace dependency closure is missing @usine/server");
+  }
+  const gatewayMember = stagedClosure.find((member) => member.name === "@usine/gateway");
+  if (!gatewayMember) {
+    throw new Error("Workspace dependency closure is missing @usine/gateway");
+  }
+
+  const expectedServerVersion = serverMember.version;
+  const expectedGatewayVersion = gatewayMember.version;
+
+  const serverPkgPath = join(stageDir, "node_modules", "@usine", "server", "package.json");
+  const serverPkg = JSON.parse(readFileSync(serverPkgPath, "utf8"));
+  if (!isRecord(serverPkg) || serverPkg.version !== expectedServerVersion) {
+    throw new Error(
+      `Staged @usine/server version mismatch: expected '${expectedServerVersion}', got '${String(serverPkg?.version)}'`,
+    );
+  }
+
+  const serverDeps = isRecord(serverPkg.dependencies) ? serverPkg.dependencies : {};
+  if (serverDeps["@usine/gateway"] !== expectedGatewayVersion) {
+    throw new Error(
+      `Staged @usine/server pins @usine/gateway '${String(serverDeps["@usine/gateway"])}', expected '${expectedGatewayVersion}'`,
+    );
+  }
+
+  for (const member of stagedClosure) {
+    const memberPkgPath = join(stageDir, "node_modules", ...member.name.split("/"), "package.json");
+    if (!existsSync(memberPkgPath)) {
+      throw new Error(`Staged package manifest missing for ${member.name}: ${memberPkgPath}`);
+    }
+    const memberPkg = JSON.parse(readFileSync(memberPkgPath, "utf8"));
+    if (!isRecord(memberPkg) || memberPkg.version !== member.version) {
+      throw new Error(
+        `Staged ${member.name} version mismatch: expected '${member.version}', got '${String(memberPkg?.version)}'`,
+      );
+    }
+    if (Object.hasOwn(serverDeps, member.name) && serverDeps[member.name] !== member.version) {
+      throw new Error(
+        `Staged @usine/server pins ${member.name} '${String(serverDeps[member.name])}', expected '${member.version}'`,
+      );
+    }
+  }
+
+  const webBuildJsonPath = join(stageDir, "node_modules", "@usine", "web", "dist", "build.json");
+  if (existsSync(webBuildJsonPath)) {
+    const buildMeta = JSON.parse(readFileSync(webBuildJsonPath, "utf8"));
+    if (!isRecord(buildMeta) || buildMeta.version !== expectedServerVersion) {
+      throw new Error(
+        `Staged @usine/web dist/build.json version mismatch: expected '${expectedServerVersion}', got '${String(buildMeta?.version)}'`,
+      );
+    }
+  }
+
+  return { version: expectedServerVersion, gatewayVersion: expectedGatewayVersion };
+}
+
 export function stageServerBundle({ outDir, version, nodeBin = process.execPath, smoke = true }) {
-  if (version && !SEMVER_RE.test(version)) {
+  if (version && !SEMVER_PARTS_RE.test(version)) {
     throw new Error(`--version must be a valid SemVer string (got '${version}')`);
   }
 
   const resolvedOut = resolve(outDir);
+  assertSafeServerOutputDir(resolvedOut);
+
+  const published = publishedPackages();
+  const closure = dependencyClosure(published, ["@usine/server"]);
+  const stagedClosure = resolveStagedClosureVersions(closure, version);
+
   const workDir = mkdtempSync(join(tmpdir(), "usine-stage-server-"));
   const tarballsDir = join(workDir, "tarballs");
   mkdirSync(tarballsDir, { recursive: true });
@@ -245,13 +506,16 @@ export function stageServerBundle({ outDir, version, nodeBin = process.execPath,
   };
 
   try {
-    const published = publishedPackages();
-    const closure = dependencyClosure(published, ["@usine/server"]);
-    const packed = packPackages(closure, tarballsDir);
-    const tarballs = closure.map(({ name }) => packed.get(name));
+    const packed = withStagedManifestVersions(stagedClosure, () =>
+      packPackages(stagedClosure, tarballsDir),
+    );
+    const tarballs = stagedClosure.map(({ name }) => packed.get(name));
 
-    rmSync(resolvedOut, { recursive: true, force: true });
+    assertSafeServerOutputDir(resolvedOut);
     mkdirSync(resolvedOut, { recursive: true });
+    for (const entry of MANAGED_SERVER_ENTRIES) {
+      rmSync(join(resolvedOut, entry), { recursive: true, force: true });
+    }
     writeFileSync(
       join(resolvedOut, "package.json"),
       JSON.stringify({ name: "usine-bundled-server", private: true, type: "module" }),
@@ -272,16 +536,9 @@ export function stageServerBundle({ outDir, version, nodeBin = process.execPath,
       npmEnvironment,
     );
 
-    const serverPkgPath = join(resolvedOut, "node_modules", "@usine", "server", "package.json");
-    const serverPkg = JSON.parse(readFileSync(serverPkgPath, "utf8"));
-    const stampedVersion = version || serverPkg.version;
-    if (version && serverPkg.version !== version) {
-      serverPkg.version = version;
-      writeFileSync(serverPkgPath, `${JSON.stringify(serverPkg, null, 2)}\n`);
-    }
-
     const pruned = pruneStagedServer(resolvedOut);
     const verified = verifyStagedServer(resolvedOut);
+    const versions = verifyStagedVersions(resolvedOut, stagedClosure);
 
     if (smoke) {
       const entry = join(resolvedOut, "node_modules", "@usine", "server", "dist", "main.js");
@@ -295,17 +552,26 @@ export function stageServerBundle({ outDir, version, nodeBin = process.execPath,
         );
       }
       const reported = check.stdout.trim();
-      if (reported !== stampedVersion) {
+      if (reported !== versions.version) {
         throw new Error(
-          `Staged server reported version '${reported}', expected '${stampedVersion}'`,
+          `Staged server reported version '${reported}', expected '${versions.version}'`,
+        );
+      }
+      const serverPkg = JSON.parse(
+        readFileSync(join(resolvedOut, "node_modules", "@usine", "server", "package.json"), "utf8"),
+      );
+      if (serverPkg.dependencies?.["@usine/gateway"] !== versions.gatewayVersion) {
+        throw new Error(
+          `Staged server smoke check @usine/gateway pin mismatch: got '${String(serverPkg.dependencies?.["@usine/gateway"])}', expected '${versions.gatewayVersion}'`,
         );
       }
     }
 
     return {
       outDir: resolvedOut,
-      version: stampedVersion,
-      packageCount: closure.length,
+      version: versions.version,
+      gatewayVersion: versions.gatewayVersion,
+      packageCount: stagedClosure.length,
       fileCount: verified.fileCount,
       removedFiles: pruned.removedFiles,
       removedDirs: pruned.removedDirs,
@@ -351,6 +617,6 @@ function parseArgs(argv) {
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const result = stageServerBundle(parseArgs(process.argv.slice(2)));
   console.log(
-    `Staged @usine/server ${result.version} (${result.packageCount} workspace packages, ${result.fileCount} files; pruned ${result.removedFiles} files and ${result.removedDirs} dirs) into ${result.outDir}`,
+    `Staged @usine/server ${result.version} (@usine/gateway ${result.gatewayVersion}, ${result.packageCount} workspace packages, ${result.fileCount} files; pruned ${result.removedFiles} files and ${result.removedDirs} dirs) into ${result.outDir}`,
   );
 }

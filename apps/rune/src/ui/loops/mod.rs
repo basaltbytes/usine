@@ -54,13 +54,13 @@ pub fn view(
         LoopsViewMode::List => list::view(state, project_id, theme),
     };
 
-    // Mount overlays in priority order (popovers -> creation/preview -> leave guard).
+    // Mount overlays in priority order (popovers -> creation/preview). The leave guard dialog is
+    // mounted by `ui::shell` so it stays reachable even on blocking screens (e.g. version gate).
     if state.loops_ui.view_mode == LoopsViewMode::Flow {
         popovers::mount_popovers(state, &scene, theme, overlays);
     }
     create::mount_new_loop_dialog(state, project_id, theme, overlays);
     preview::mount_preview_dialog(state, theme, overlays);
-    mount_leave_guard_dialog(state, theme, overlays);
 
     let mut page = col()
         .key("loops-workspace")
@@ -613,7 +613,9 @@ fn quarantined_strip(loops: &[&QuarantinedLoopView], theme: &UsineTheme) -> El {
         .child(cards)
 }
 
-fn mount_leave_guard_dialog(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El>) {
+/// Mounts the unsaved-changes leave-guard dialog for `Route::Loops` whenever `loops_ui.leave_guard`
+/// is pending (used by both the main shell and blocking overlays like the version gate).
+pub fn mount_leave_guard_dialog(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El>) {
     let Some(pending) = state.loops_ui.leave_guard.clone() else {
         return;
     };

@@ -15,7 +15,8 @@ use crate::commands::{
     AppCommand, BackendEvent, BrowserAuthState, ServerPhase, ServerSnapshot,
 };
 use crate::config::{
-    discover_server_entry_with_env, display_origin_host, normalize_path, pick_loopback_port,
+    ServerCompatibility, discover_server_entry_for_instance, display_origin_host, normalize_path,
+    pick_loopback_port,
 };
 use crate::runtime::actor::{BootOutcome, RuntimeActor};
 use crate::runtime::connections::ActiveTarget;
@@ -139,14 +140,24 @@ impl RuntimeActor {
             }
         };
 
-        let server_entry =
-            match discover_server_entry_with_env(self.options.server_entry.as_deref(), &env) {
-                Ok(entry) => entry,
-                Err(err) => {
-                    self.enter_terminal_error(err.to_string(), restart_attempt);
-                    return BootOutcome::Failed;
-                }
-            };
+        let compat = ServerCompatibility {
+            client_version: &self.client_version,
+            client_contract: self.client_contract,
+            supported_api_major: self.supported_api_major,
+            allow_version_mismatch: self.options.allow_version_mismatch,
+        };
+        let server_entry = match discover_server_entry_for_instance(
+            self.options.server_entry.as_deref(),
+            Some(&self.instance_dir),
+            &env,
+            compat,
+        ) {
+            Ok(entry) => entry,
+            Err(err) => {
+                self.enter_terminal_error(err.to_string(), restart_attempt);
+                return BootOutcome::Failed;
+            }
+        };
 
         let port = match pick_loopback_port(self.options.preferred_port) {
             Ok(port) => port,

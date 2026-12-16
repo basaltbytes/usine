@@ -5,7 +5,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { publishNext, writeGitHubOutput } from "./next.mjs";
+import { nextSnapshotVersion, publishNext, writeGitHubOutput } from "./next.mjs";
 
 const repositoryUrl = "git+https://github.com/basaltbytes/usine.git";
 const tlogConflict = {
@@ -379,4 +379,21 @@ test("writes server_version to GITHUB_OUTPUT without overwriting existing lines"
     () => writeGitHubOutput(outputFile, "0.10.1-next.1\ninjected=1"),
     /Invalid snapshot version/,
   );
+});
+
+test("computes next snapshot versions by bumping the patch of each base version", () => {
+  assert.equal(
+    nextSnapshotVersion("0.10.0", "next.312.g1a2b3c4.1.1"),
+    "0.10.1-next.312.g1a2b3c4.1.1",
+  );
+  assert.equal(
+    nextSnapshotVersion("0.4.2", "next.312.g1a2b3c4.1.1"),
+    "0.4.3-next.312.g1a2b3c4.1.1",
+  );
+  assert.equal(
+    nextSnapshotVersion("1.2.3-rc.1", "next.312.g1a2b3c4.1.1"),
+    "1.2.4-next.312.g1a2b3c4.1.1",
+  );
+  assert.throws(() => nextSnapshotVersion("not-semver", "next.1"), /Invalid snapshot version/);
+  assert.throws(() => nextSnapshotVersion("0.10.0", ""), /Invalid snapshot version/);
 });

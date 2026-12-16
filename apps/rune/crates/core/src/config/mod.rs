@@ -1,6 +1,6 @@
 //! CLI options, desktop storage paths, atomic config persistence, and server discovery.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::fs::{self, File};
 use std::io::{self, Write};
@@ -12,12 +12,19 @@ use thiserror::Error;
 use tracing::{debug, info, warn};
 use uuid::Uuid;
 
-use crate::shell_env::is_executable_file;
 use crate::version_gate::{CLIENT_VERSION, UpdateChannel, default_update_channel};
 
 mod connections;
+mod server_discovery;
 
 pub use connections::{ConnectionKind, SavedConnection, normalize_origin};
+pub use server_discovery::{
+    ServerCompatibility, ServerEntry, bundled_resources_dir, discover_server_entry,
+    discover_server_entry_for_instance, discover_server_entry_with_env,
+};
+pub(crate) use server_discovery::bundled_resource_dir_candidates;
+#[cfg(test)]
+use server_discovery::discover_server_entry_in;
 
 const DEEP_LINK_SCHEME_PREFIX: &str = "usine-desktop://";
 
@@ -543,210 +550,12 @@ fn lexical_normalize(path: &Path) -> PathBuf {
     out
 }
 
-/// Discovered local `@usine/server` launch target.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum ServerEntry {
-    /// JavaScript entry script (e.g. `dist/main.js`) to run via `node <script> up --port <port>`.
-    NodeScript(PathBuf),
-    /// Standalone `usine` CLI executable or wrapper script to spawn directly as `<bin> up --port <port>`.
-    Executable(PathBuf),
-}
-
-impl ServerEntry {
-    /// Returns the underlying path for this discovered server entry.
-    pub fn path(&self) -> &Path {
-        match self {
-            Self::NodeScript(path) | Self::Executable(path) => path.as_path(),
-        }
-    }
-
-    /// Consumes this entry and returns the underlying path.
-    pub fn into_path(self) -> PathBuf {
-        match self {
-            Self::NodeScript(path) | Self::Executable(path) => path,
-        }
-    }
-}
-
-/// Locates the packaged application resources directory relative to `exe_path`, if present.
-///
-/// Checks macOS `.app` bundles (`Contents/MacOS/<exe>` -> `Contents/Resources`) before the
-/// cross-platform sibling layout (`<exe_dir>/resources`).
-pub fn bundled_resources_dir(exe_path: &Path) -> Option<PathBuf> {
-    bundled_resource_dir_candidates(exe_path)
-        .into_iter()
-        .find(|dir| dir.is_dir())
-}
-
-pub(crate) fn bundled_resource_dir_candidates(exe_path: &Path) -> Vec<PathBuf> {
-    let Some(exe_dir) = exe_path.parent() else {
-        return Vec::new();
-    };
-    let mut dirs = Vec::new();
-    if exe_dir.file_name() == Some(OsStr::new("MacOS"))
-        && let Some(contents_dir) = exe_dir.parent()
-        && contents_dir.file_name() == Some(OsStr::new("Contents"))
-    {
-        dirs.push(contents_dir.join("Resources"));
-    }
-    dirs.push(exe_dir.join("resources"));
-    dirs
-}
-
 fn format_server_entry_not_found(_searched: &[PathBuf]) -> String {
     format!(
         "Local @usine/server not found. Run `npm install -g @usine/server@{ver}`, \
          pass `--server-entry <path>`, or connect to a remote instance.",
         ver = CLIENT_VERSION,
     )
-}
-
-/// Locates `@usine/server` without searching `PATH`.
-pub fn discover_server_entry(override_path: Option<&Path>) -> Result<PathBuf, ConfigError> {
-    discover_server_entry_with_env(override_path, &HashMap::new()).map(ServerEntry::into_path)
-}
-
-/// Locates a local `@usine/server` target: `--server-entry`, `USINE_SERVER_ENTRY`, bundled
-/// resources, ancestor workspace/`node_modules`, then external `usine` CLI on `env["PATH"]`.
-pub fn discover_server_entry_with_env(
-    override_path: Option<&Path>,
-    env: &HashMap<String, String>,
-) -> Result<ServerEntry, ConfigError> {
-    let env_override = env
-        .get(SERVER_ENTRY_ENV)
-        .filter(|v| !v.trim().is_empty())
-        .map(PathBuf::from)
-        .or_else(|| {
-            std::env::var_os(SERVER_ENTRY_ENV)
-                .filter(|v| !v.is_empty())
-                .map(PathBuf::from)
-        });
-    let exe_path = std::env::current_exe()
-        .ok()
-        .map(|exe| fs::canonicalize(&exe).unwrap_or(exe));
-    let mut roots = Vec::new();
-    if let Some(parent) = exe_path.as_deref().and_then(Path::parent) {
-        roots.push(parent.to_path_buf());
-    }
-    if let Ok(cwd) = std::env::current_dir() {
-        roots.push(cwd);
-    }
-    discover_server_entry_in(
-        override_path,
-        env_override.as_deref(),
-        exe_path.as_deref(),
-        &roots,
-        env.get("PATH").map(String::as_str),
-    )
-}
-
-fn discover_server_entry_in(
-    override_path: Option<&Path>,
-    env_override: Option<&Path>,
-    exe_path: Option<&Path>,
-    search_roots: &[PathBuf],
-    path_var: Option<&str>,
-) -> Result<ServerEntry, ConfigError> {
-    if let Some(explicit) = override_path.or(env_override) {
-        if explicit.is_file() {
-            let resolved = fs::canonicalize(explicit).unwrap_or_else(|_| explicit.to_path_buf());
-            info!(entry = %resolved.display(), "Using explicit @usine/server entry script");
-            return Ok(ServerEntry::NodeScript(resolved));
-        }
-        return Err(ConfigError::ExplicitServerEntryMissing {
-            path: explicit.to_path_buf(),
-        });
-    }
-
-    let mut searched = Vec::new();
-    let mut check_script = |candidate: PathBuf, source: &'static str| {
-        if candidate.is_file() {
-            let resolved = fs::canonicalize(&candidate).unwrap_or(candidate);
-            info!(entry = %resolved.display(), source, "Discovered @usine/server entry script");
-            return Some(ServerEntry::NodeScript(resolved));
-        }
-        searched.push(candidate);
-        None
-    };
-
-    if let Some(exe) = exe_path {
-        for dir in bundled_resource_dir_candidates(exe) {
-            for rel in [
-                "server/dist/main.js",
-                "server/node_modules/@usine/server/dist/main.js",
-            ] {
-                if let Some(found) = check_script(dir.join(rel), "bundled_resources") {
-                    return Ok(found);
-                }
-            }
-        }
-    }
-
-    for rel in [
-        "apps/server/dist/main.js",
-        "node_modules/@usine/server/dist/main.js",
-    ] {
-        for root in search_roots {
-            for ancestor in root.ancestors() {
-                if let Some(found) = check_script(ancestor.join(rel), "workspace_ancestors") {
-                    return Ok(found);
-                }
-            }
-        }
-    }
-
-    if let Some(found) = discover_usine_cli_on_path(path_var, exe_path, &mut searched) {
-        return Ok(found);
-    }
-
-    warn!(
-        searched_count = searched.len(),
-        has_path = path_var.is_some_and(|p| !p.is_empty()),
-        "Unable to locate local @usine/server installation"
-    );
-    Err(ConfigError::ServerEntryNotFound { searched })
-}
-
-fn discover_usine_cli_on_path(
-    path_var: Option<&str>,
-    exe_path: Option<&Path>,
-    searched: &mut Vec<PathBuf>,
-) -> Option<ServerEntry> {
-    let path_str = path_var.filter(|p| !p.is_empty())?;
-    let canonical_exe =
-        exe_path.map(|exe| fs::canonicalize(exe).unwrap_or_else(|_| exe.to_path_buf()));
-    let cli_names: &[&str] = if cfg!(windows) {
-        &["usine.cmd", "usine.exe", "usine"]
-    } else {
-        &["usine"]
-    };
-
-    for dir in std::env::split_paths(path_str).filter(|d| !d.as_os_str().is_empty()) {
-        for name in cli_names {
-            let candidate = dir.join(name);
-            if !is_executable_file(&candidate) {
-                searched.push(candidate);
-                continue;
-            }
-            let resolved = fs::canonicalize(&candidate).unwrap_or_else(|_| candidate.clone());
-            if canonical_exe.as_deref() == Some(resolved.as_path()) {
-                debug!(candidate = %candidate.display(), "Skipping PATH entry pointing to current desktop binary");
-                continue;
-            }
-            let is_js = resolved.extension().and_then(OsStr::to_str).is_some_and(|e| {
-                e.eq_ignore_ascii_case("js")
-                    || e.eq_ignore_ascii_case("mjs")
-                    || e.eq_ignore_ascii_case("cjs")
-            });
-            if is_js {
-                info!(candidate = %candidate.display(), entry = %resolved.display(), source = "path_cli_script", "Discovered @usine/server script via usine CLI on PATH");
-                return Some(ServerEntry::NodeScript(resolved));
-            }
-            info!(executable = %candidate.display(), source = "path_cli_executable", "Discovered external usine CLI executable on PATH");
-            return Some(ServerEntry::Executable(candidate));
-        }
-    }
-    None
 }
 
 /// Allocates a free IPv4 loopback port, preferring `preferred` before falling back to an

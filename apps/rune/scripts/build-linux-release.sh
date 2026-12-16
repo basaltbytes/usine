@@ -63,9 +63,11 @@ docker run --rm \
   '
 
 smoke_unpack="$RUNNER_TEMP/smoke-linux-unpack"
-smoke_dir="$RUNNER_TEMP/smoke-linux-instance"
-rm -rf "$smoke_unpack" "$smoke_dir"
-mkdir -p "$smoke_unpack" "$smoke_dir"
+rm -rf "$smoke_unpack"
+mkdir -p "$smoke_unpack"
 tar -xzf "$RUNNER_TEMP/linux-out/usine-${VERSION}-linux-${ARCH}.tar.gz" -C "$smoke_unpack"
-PATH=/usr/bin:/bin "$smoke_unpack/usine-rune" --smoke-test "$smoke_dir"
-rm -rf "$smoke_unpack" "$smoke_dir"
+# Runs --smoke-test for both zero-setup bundled startup and an instance-installed plugin.
+apps/rune/scripts/smoke-packaged.sh \
+  --binary "$smoke_unpack/usine-rune" \
+  --bundled-server-dir "$smoke_unpack/resources/server"
+rm -rf "$smoke_unpack"

@@ -159,21 +159,23 @@ apps/rune/scripts/generate-icons.sh
 Stage the pinned Node.js runtime and self-contained `@usine/server` payload, then build and assemble an ad-hoc macOS `.app` bundle and unsigned update `.zip` (replace `arm64` with `x64` on Intel Macs):
 
 ```sh
+VERSION=$(jq -r .version apps/server/package.json)
+
 node apps/rune/scripts/stage-node.mjs \
   --target macos-arm64 \
   --out-dir /tmp/usine-node
 
 node apps/rune/scripts/stage-server.mjs \
   --out-dir /tmp/usine-server \
-  --version 0.1.0 \
+  --version "$VERSION" \
   --node-bin /tmp/usine-node/bin/node
 
-USINE_RELEASE=0.1.0 USINE_BUILD_CHANNEL=dev \
+USINE_RELEASE="$VERSION" USINE_BUILD_CHANNEL=dev \
   cargo build --manifest-path apps/rune/Cargo.toml --release --locked
 
 apps/rune/scripts/bundle-macos.sh \
   --binary apps/rune/target/release/usine-rune \
-  --version 0.1.0 \
+  --version "$VERSION" \
   --channel dev \
   --arch arm64 \
   --node-dir /tmp/usine-node \
@@ -187,7 +189,7 @@ Validate the assembled bundle against the Info.plist, architecture, bundled runt
 ```sh
 apps/rune/scripts/validate-macos-app.sh \
   --bundle /tmp/usine-bundle/Usine.app \
-  --version 0.1.0 \
+  --version "$VERSION" \
   --channel dev \
   --arch arm64 \
   --mode ad-hoc \

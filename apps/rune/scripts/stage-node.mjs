@@ -18,19 +18,124 @@ import {
   renameSync,
   rmSync,
   statSync,
+  writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join, parse, resolve } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
 
 const DEFAULT_MANIFEST = resolve(import.meta.dirname, "../packaging/node-runtime.json");
 const SEMVER_RE = /^[0-9]+\.[0-9]+\.[0-9]+$/u;
 const SHA256_RE = /^[0-9a-f]{64}$/u;
+const NODE_STAGE_MARKER = ".usine-node-stage.json";
+const NODE_STAGE_OWNER = "apps/rune/scripts/stage-node.mjs";
+const MANAGED_NODE_ENTRIES = ["bin", "node.exe", "LICENSE", NODE_STAGE_MARKER];
+const ALLOWED_NODE_ENTRIES = new Set(MANAGED_NODE_ENTRIES);
+const ALLOWED_NODE_BIN_ENTRIES = new Set(["node"]);
 
 const isRecord = (value) =>
   value !== null && Object.prototype.toString.call(value) === "[object Object]";
 const isString = (value) => Object.prototype.toString.call(value) === "[object String]";
+
+/**
+ * Validates that `resolvedOut` is safe to clean and stage a Node.js runtime into.
+ * Rejects filesystem roots, symlinks, non-directories, and non-empty directories that
+ * lack this script's ownership marker or contain unexpected entries.
+ */
+export function assertSafeNodeOutputDir(resolvedOut) {
+  const target = resolve(resolvedOut);
+  if (target === parse(target).root) {
+    throw new Error(`Refusing to stage Node.js into filesystem root: ${target}`);
+  }
+
+  let st;
+  try {
+    st = lstatSync(target);
+  } catch (error) {
+    if (error?.code === "ENOENT") return;
+    throw error;
+  }
+
+  if (st.isSymbolicLink() || !st.isDirectory()) {
+    throw new Error(`Refusing to stage Node.js into non-directory or symlink path: ${target}`);
+  }
+
+  const entries = readdirSync(target);
+  if (entries.length === 0) return;
+
+  const markerPath = join(target, NODE_STAGE_MARKER);
+  let markerStat;
+  try {
+    markerStat = lstatSync(markerPath);
+  } catch (error) {
+    if (error?.code === "ENOENT") {
+      throw new Error(
+        `Refusing to stage Node.js into non-empty directory ${target}: missing ownership marker ${NODE_STAGE_MARKER} (found: ${entries.slice(0, 5).join(", ")})`,
+      );
+    }
+    throw error;
+  }
+
+  if (markerStat.isSymbolicLink() || !markerStat.isFile()) {
+    throw new Error(
+      `Refusing to stage Node.js into ${target}: ${NODE_STAGE_MARKER} must be a regular file`,
+    );
+  }
+
+  let marker;
+  try {
+    marker = JSON.parse(readFileSync(markerPath, "utf8"));
+  } catch (error) {
+    throw new Error(
+      `Refusing to stage Node.js into ${target}: invalid JSON in ${NODE_STAGE_MARKER}: ${error?.message ?? String(error)}`,
+      { cause: error },
+    );
+  }
+
+  if (!isRecord(marker) || marker.stagedBy !== NODE_STAGE_OWNER) {
+    throw new Error(
+      `Refusing to stage Node.js into ${target}: ${NODE_STAGE_MARKER} does not identify ${NODE_STAGE_OWNER}`,
+    );
+  }
+
+  for (const entry of entries) {
+    if (!ALLOWED_NODE_ENTRIES.has(entry)) {
+      throw new Error(`Refusing to stage Node.js into ${target}: unexpected entry '${entry}'`);
+    }
+  }
+
+  if (entries.includes("bin")) {
+    const binPath = join(target, "bin");
+    const binStat = lstatSync(binPath);
+    if (binStat.isSymbolicLink() || !binStat.isDirectory()) {
+      throw new Error(`Refusing to stage Node.js into ${target}: 'bin' must be a real directory`);
+    }
+    for (const binEntry of readdirSync(binPath)) {
+      if (!ALLOWED_NODE_BIN_ENTRIES.has(binEntry)) {
+        throw new Error(
+          `Refusing to stage Node.js into ${target}: unexpected entry 'bin/${binEntry}'`,
+        );
+      }
+      const binEntryStat = lstatSync(join(binPath, binEntry));
+      if (binEntryStat.isSymbolicLink() || !binEntryStat.isFile()) {
+        throw new Error(
+          `Refusing to stage Node.js into ${target}: 'bin/${binEntry}' must be a regular file`,
+        );
+      }
+    }
+  }
+
+  for (const fileEntry of ["node.exe", "LICENSE"]) {
+    if (!entries.includes(fileEntry)) continue;
+    const fileStat = lstatSync(join(target, fileEntry));
+    if (fileStat.isSymbolicLink() || !fileStat.isFile()) {
+      throw new Error(
+        `Refusing to stage Node.js into ${target}: '${fileEntry}' must be a regular file`,
+      );
+    }
+  }
+}
 
 export function loadNodeManifest(manifestPath = DEFAULT_MANIFEST) {
   const raw = JSON.parse(readFileSync(manifestPath, "utf8"));
@@ -104,6 +209,9 @@ export async function stageNodeRuntime({
   archivePath,
   manifestPath = DEFAULT_MANIFEST,
 }) {
+  const resolvedOut = resolve(outDir);
+  assertSafeNodeOutputDir(resolvedOut);
+
   const manifest = loadNodeManifest(manifestPath);
   const spec = manifest.targets[target];
   if (!spec) {
@@ -113,7 +221,6 @@ export async function stageNodeRuntime({
   }
 
   const NODE_VERSION = manifest.version;
-  const resolvedOut = resolve(outDir);
   const workDir = mkdtempSync(join(tmpdir(), "usine-stage-node-"));
 
   try {
@@ -175,8 +282,11 @@ export async function stageNodeRuntime({
     const unpackedRoot = join(extractDir, topEntries[0].name);
     const isWindows = target.startsWith("windows-");
 
-    rmSync(resolvedOut, { recursive: true, force: true });
+    assertSafeNodeOutputDir(resolvedOut);
     mkdirSync(resolvedOut, { recursive: true });
+    for (const entry of MANAGED_NODE_ENTRIES) {
+      rmSync(join(resolvedOut, entry), { recursive: true, force: true });
+    }
 
     let binaryDest;
     if (isWindows) {
@@ -202,6 +312,14 @@ export async function stageNodeRuntime({
       copyFileSync(licenseSrc, join(resolvedOut, "LICENSE"));
       chmodSync(join(resolvedOut, "LICENSE"), 0o644);
     }
+
+    const markerPath = join(resolvedOut, NODE_STAGE_MARKER);
+    writeFileSync(
+      markerPath,
+      `${JSON.stringify({ stagedBy: NODE_STAGE_OWNER, version: manifest.version, target }, null, 2)}\n`,
+      { mode: 0o644 },
+    );
+    chmodSync(markerPath, 0o644);
 
     assertNoSymlinks(resolvedOut);
     const size = statSync(binaryDest).size;

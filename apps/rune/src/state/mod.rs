@@ -425,60 +425,6 @@ impl AppState {
         self.live_clocks.clear();
     }
 
-    /// Switches instance folder or connection, opening `LeaveGuard` when leaving `Route::Loops` or
-    /// a dirty configuration entity editor with unsaved edits.
-    pub fn request_connection_switch(&mut self, switch: PendingConnectionSwitch) {
-        if matches!(self.route, Route::Loops { .. }) && self.loops_ui.has_unsaved_changes() {
-            self.palette_open = false;
-            self.connections_modal_open = false;
-            self.add_remote_error = None;
-            self.renaming_connection_id = None;
-            self.loops_ui.leave_guard =
-                Some(crate::ui::loops::PendingLeave::ConnectionSwitch(switch));
-            return;
-        }
-        if self.entity_editor.has_unsaved_changes() {
-            self.palette_open = false;
-            self.connections_modal_open = false;
-            self.add_remote_error = None;
-            self.renaming_connection_id = None;
-            self.notification_tray_open = false;
-            self.tray_confirm_cancel = None;
-            self.entity_editor.leave_guard = Some(PendingEditorLeave::ConnectionSwitch(switch));
-            return;
-        }
-        self.execute_connection_switch(switch);
-    }
-
-    /// Executes a deferred or unguarded connection switch immediately.
-    pub fn execute_connection_switch(&mut self, switch: PendingConnectionSwitch) {
-        match switch {
-            PendingConnectionSwitch::SwitchInstance(dir) => self.switch_instance(dir),
-            PendingConnectionSwitch::AddLocalConnection { instance_dir, name } => {
-                self.send(AppCommand::AddLocalConnection { instance_dir, name });
-            }
-            PendingConnectionSwitch::AddRemoteConnection { origin, name } => {
-                self.send(AppCommand::AddRemoteConnection { origin, name });
-            }
-            PendingConnectionSwitch::SelectConnection { id } => {
-                self.send(AppCommand::SelectConnection { id });
-            }
-        }
-    }
-
-    /// Switches instance directory, opening `LeaveGuard` when leaving `Route::Loops` or a dirty
-    /// configuration entity editor with unsaved edits.
-    pub fn request_switch_instance(&mut self, dir: PathBuf) {
-        self.request_connection_switch(PendingConnectionSwitch::SwitchInstance(dir));
-    }
-
-    /// Resets instance state immediately and dispatches `AppCommand::SwitchInstance`.
-    pub fn switch_instance(&mut self, dir: PathBuf) {
-        self.reset_instance_state();
-        self.server = ServerSnapshot::idle(dir.clone());
-        self.send(AppCommand::SwitchInstance(dir));
-    }
-
     /// Sends a typed command to the background Tokio actor if connected.
     pub fn send(&self, cmd: AppCommand) {
         if let Some(tx) = &self.cmd_tx

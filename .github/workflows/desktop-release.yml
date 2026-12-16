@@ -227,11 +227,9 @@ jobs:
             --arch "$ARCH" \
             --mode ad-hoc \
             --require-bundled
-          smoke_dir="$RUNNER_TEMP/smoke-instance"
-          rm -rf "$smoke_dir"
-          mkdir -p "$smoke_dir"
-          PATH=/usr/bin:/bin "$RUNNER_TEMP/bundle/Usine.app/Contents/MacOS/usine-rune" --smoke-test "$smoke_dir"
-          rm -rf "$smoke_dir"
+          apps/rune/scripts/smoke-packaged.sh \
+            --binary "$RUNNER_TEMP/bundle/Usine.app/Contents/MacOS/usine-rune" \
+            --bundled-server-dir "$RUNNER_TEMP/bundle/Usine.app/Contents/Resources/server"
       - name: Checksum unsigned macOS bundle archive
         id: checksums
         env:
@@ -325,11 +323,9 @@ jobs:
             --arch "$ARCH" \
             --mode ad-hoc \
             --require-bundled
-          smoke_dir="$RUNNER_TEMP/smoke-instance"
-          rm -rf "$smoke_dir"
-          mkdir -p "$smoke_dir"
-          PATH=/usr/bin:/bin "$RUNNER_TEMP/bundle/Usine.app/Contents/MacOS/usine-rune" --smoke-test "$smoke_dir"
-          rm -rf "$smoke_dir"
+          apps/rune/scripts/smoke-packaged.sh \
+            --binary "$RUNNER_TEMP/bundle/Usine.app/Contents/MacOS/usine-rune" \
+            --bundled-server-dir "$RUNNER_TEMP/bundle/Usine.app/Contents/Resources/server"
       - name: Checksum unsigned macOS bundle archive
         id: checksums
         env:
@@ -519,11 +515,9 @@ jobs:
               --team-id "$TEAM_ID" \
               --require-bundled
             if [ "$arch" = "arm64" ]; then
-              smoke_dir="$RUNNER_TEMP/smoke-signed-${arch}"
-              rm -rf "$smoke_dir"
-              mkdir -p "$smoke_dir"
-              PATH=/usr/bin:/bin "$unpack_dir/Usine.app/Contents/MacOS/usine-rune" --smoke-test "$smoke_dir"
-              rm -rf "$smoke_dir"
+              apps/rune/scripts/smoke-packaged.sh \
+                --binary "$unpack_dir/Usine.app/Contents/MacOS/usine-rune" \
+                --bundled-server-dir "$unpack_dir/Usine.app/Contents/Resources/server"
             fi
           done
 

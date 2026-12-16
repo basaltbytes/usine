@@ -26,7 +26,7 @@ Install the signed and notarized app with either a disk image or Homebrew:
   brew install --cask basaltbytes/tap/usine
   ```
 
-Both installers include a bundled Node.js runtime and matching `@usine/server`, so you can open local instance folders or connect to remote instances immediately. To override the bundled server during development, pass `--server-entry <path>` or set `USINE_SERVER_ENTRY`.
+Both installers include a bundled Node.js runtime and matching `@usine/server`, so you can open local instance folders or connect to remote instances immediately. When you open a local instance folder that installs a compatible `@usine/server` in its own `node_modules` (for example, one created with `npm create usine` or declaring plugins), the desktop app runs that instance's server with its bundled Node.js runtime so plugins share dependencies with the server; otherwise, it runs the bundled `@usine/server`. To override server discovery during development, pass `--server-entry <path>` or set `USINE_SERVER_ENTRY`.
 
 ### Linux (`x64` and `arm64`)
 

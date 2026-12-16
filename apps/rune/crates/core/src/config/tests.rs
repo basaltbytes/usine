@@ -226,8 +226,10 @@ fn discover_server_entry_respects_precedence() {
         Some(&explicit_entry),
         Some(&nm_entry),
         None,
+        None,
         std::slice::from_ref(&deep),
         None,
+        ServerCompatibility::current(false),
     )
     .expect("explicit");
     assert_eq!(
@@ -240,8 +242,10 @@ fn discover_server_entry_respects_precedence() {
         None,
         Some(&nm_entry),
         None,
+        None,
         std::slice::from_ref(&deep),
         None,
+        ServerCompatibility::current(false),
     )
     .expect("env");
     assert_eq!(
@@ -250,8 +254,16 @@ fn discover_server_entry_respects_precedence() {
     );
 
     // 3. Monorepo walk beats node_modules walk.
-    let found = discover_server_entry_in(None, None, None, std::slice::from_ref(&deep), None)
-        .expect("monorepo");
+    let found = discover_server_entry_in(
+        None,
+        None,
+        None,
+        None,
+        std::slice::from_ref(&deep),
+        None,
+        ServerCompatibility::current(false),
+    )
+    .expect("monorepo");
     assert_eq!(
         found,
         ServerEntry::NodeScript(fs::canonicalize(&monorepo_entry).expect("canon"))
@@ -259,8 +271,16 @@ fn discover_server_entry_respects_precedence() {
 
     // 4. Falls back to node_modules if monorepo file is absent.
     fs::remove_file(&monorepo_entry).expect("rm");
-    let found = discover_server_entry_in(None, None, None, std::slice::from_ref(&deep), None)
-        .expect("node_modules");
+    let found = discover_server_entry_in(
+        None,
+        None,
+        None,
+        None,
+        std::slice::from_ref(&deep),
+        None,
+        ServerCompatibility::current(false),
+    )
+    .expect("node_modules");
     assert_eq!(
         found,
         ServerEntry::NodeScript(fs::canonicalize(&nm_entry).expect("canon"))
@@ -306,8 +326,16 @@ fn discover_server_entry_prioritizes_bundled_macos_and_sibling_resources() {
     let roots = vec![tmp.path().to_path_buf()];
 
     // 1. macOS Contents/Resources/server/dist/main.js beats workspace ancestors.
-    let found = discover_server_entry_in(None, None, Some(&mac_exe), &roots, None)
-        .expect("mac bundled");
+    let found = discover_server_entry_in(
+        None,
+        None,
+        None,
+        Some(&mac_exe),
+        &roots,
+        None,
+        ServerCompatibility::current(false),
+    )
+    .expect("mac bundled");
     assert_eq!(
         found,
         ServerEntry::NodeScript(fs::canonicalize(&mac_bundled).expect("canon"))
@@ -315,16 +343,32 @@ fn discover_server_entry_prioritizes_bundled_macos_and_sibling_resources() {
 
     // 2. Falls back to Contents/Resources/server/node_modules/@usine/server/dist/main.js.
     fs::remove_file(&mac_bundled).expect("rm mac bundled");
-    let found = discover_server_entry_in(None, None, Some(&mac_exe), &roots, None)
-        .expect("mac bundled nm");
+    let found = discover_server_entry_in(
+        None,
+        None,
+        None,
+        Some(&mac_exe),
+        &roots,
+        None,
+        ServerCompatibility::current(false),
+    )
+    .expect("mac bundled nm");
     assert_eq!(
         found,
         ServerEntry::NodeScript(fs::canonicalize(&mac_bundled_nm).expect("canon"))
     );
 
     // 3. Sibling resources/server/dist/main.js beats workspace ancestors on Linux/Windows layout.
-    let found = discover_server_entry_in(None, None, Some(&sibling_exe), &roots, None)
-        .expect("sibling bundled");
+    let found = discover_server_entry_in(
+        None,
+        None,
+        None,
+        Some(&sibling_exe),
+        &roots,
+        None,
+        ServerCompatibility::current(false),
+    )
+    .expect("sibling bundled");
     assert_eq!(
         found,
         ServerEntry::NodeScript(fs::canonicalize(&sibling_bundled).expect("canon"))
@@ -349,8 +393,10 @@ fn discover_server_entry_finds_external_usine_cli_on_path() {
         None,
         None,
         None,
+        None,
         std::slice::from_ref(&isolated_root),
         Some(wrapper_dir.to_string_lossy().as_ref()),
+        ServerCompatibility::current(false),
     )
     .expect("wrapper on PATH");
     assert_eq!(found, ServerEntry::Executable(wrapper.clone()));
@@ -372,8 +418,10 @@ fn discover_server_entry_finds_external_usine_cli_on_path() {
             None,
             None,
             None,
+            None,
             std::slice::from_ref(&isolated_root),
             Some(symlink_dir.to_string_lossy().as_ref()),
+            ServerCompatibility::current(false),
         )
         .expect("symlinked js on PATH");
         assert_eq!(
@@ -392,8 +440,10 @@ fn discover_server_entry_finds_external_usine_cli_on_path() {
             None,
             None,
             None,
+            None,
             std::slice::from_ref(&isolated_root),
             Some(mjs_dir.to_string_lossy().as_ref()),
+            ServerCompatibility::current(false),
         )
         .expect("symlinked mjs on PATH");
         assert_eq!(
@@ -409,14 +459,340 @@ fn discover_server_entry_finds_external_usine_cli_on_path() {
         None,
         None,
         None,
+        None,
         std::slice::from_ref(&isolated_root),
         Some(empty_bin.to_string_lossy().as_ref()),
+        ServerCompatibility::current(false),
     )
     .expect_err("missing server");
     let msg = err.to_string();
     assert!(msg.contains(&format!("npm install -g @usine/server@{CLIENT_VERSION}")));
     assert!(msg.contains("--server-entry"));
     assert!(msg.contains("remote"));
+}
+
+fn write_hoisted_instance_server(
+    instance_dir: &Path,
+    server_version: &str,
+    api_version: Option<&str>,
+    contract: Option<&str>,
+) -> PathBuf {
+    let server_dir = instance_dir.join("node_modules/@usine/server");
+    let main_js = server_dir.join("dist/main.js");
+    fs::create_dir_all(main_js.parent().expect("dist")).expect("mkdir server dist");
+    fs::write(&main_js, "// instance server").expect("write main");
+    fs::write(
+        server_dir.join("package.json"),
+        format!(r#"{{"name":"@usine/server","version":"{server_version}"}}"#),
+    )
+    .expect("write server package.json");
+
+    if let Some(api_ver) = api_version {
+        let api_dir = instance_dir.join("node_modules/@usine/api");
+        fs::create_dir_all(api_dir.join("dist")).expect("mkdir api dist");
+        fs::write(
+            api_dir.join("package.json"),
+            format!(r#"{{"name":"@usine/api","version":"{api_ver}"}}"#),
+        )
+        .expect("write api package.json");
+        if let Some(hash) = contract {
+            fs::write(api_dir.join("dist/contract.txt"), format!("{hash}\n"))
+                .expect("write contract.txt");
+        }
+    }
+    main_js
+}
+
+fn write_bundled_fixtures(root: &Path) -> (PathBuf, PathBuf, PathBuf, PathBuf) {
+    let mac_exe = root.join("Usine.app/Contents/MacOS/usine-rune");
+    let mac_bundled = root
+        .join("Usine.app/Contents/Resources/server/node_modules/@usine/server/dist/main.js");
+    let sibling_exe = root.join("pkg/usine-rune");
+    let sibling_bundled =
+        root.join("pkg/resources/server/node_modules/@usine/server/dist/main.js");
+    for file in [&mac_bundled, &sibling_bundled] {
+        fs::create_dir_all(file.parent().expect("parent")).expect("mkdir bundled");
+        fs::write(file, "// bundled").expect("write bundled");
+    }
+    fs::create_dir_all(mac_exe.parent().expect("mac parent")).expect("mkdir macos");
+    fs::create_dir_all(sibling_exe.parent().expect("pkg parent")).expect("mkdir pkg");
+    (mac_exe, mac_bundled, sibling_exe, sibling_bundled)
+}
+
+#[test]
+fn discover_server_entry_prefers_compatible_instance_local_over_bundled_in_npm_and_pnpm_layouts() {
+    let tmp = TempDir::new().expect("temp dir");
+    let (mac_exe, mac_bundled, sibling_exe, sibling_bundled) = write_bundled_fixtures(tmp.path());
+    let compat = ServerCompatibility {
+        client_version: "0.14.0",
+        client_contract: Some("0123456789abcdef"),
+        supported_api_major: None,
+        allow_version_mismatch: false,
+    };
+
+    // 1. Zero-setup instance folder (no node_modules/@usine/server) selects bundled server.
+    let empty_instance = tmp.path().join("empty-instance");
+    fs::create_dir_all(&empty_instance).expect("mkdir empty instance");
+    let found = discover_server_entry_in(
+        None,
+        None,
+        Some(&empty_instance),
+        Some(&mac_exe),
+        &[],
+        None,
+        compat,
+    )
+    .expect("zero-setup mac bundled");
+    assert_eq!(
+        found,
+        ServerEntry::NodeScript(fs::canonicalize(&mac_bundled).expect("canon mac bundled"))
+    );
+
+    // 2. Compatible npm-hoisted instance-local server beats both macOS and sibling bundled servers.
+    let hoisted_instance = tmp.path().join("hoisted-instance");
+    let hoisted_main = write_hoisted_instance_server(
+        &hoisted_instance,
+        "0.14.2",
+        Some("0.14.2"),
+        Some("0123456789abcdef"),
+    );
+    let expected_hoisted = ServerEntry::NodeScript(fs::canonicalize(&hoisted_main).expect("canon"));
+
+    let found_mac = discover_server_entry_in(
+        None,
+        None,
+        Some(&hoisted_instance),
+        Some(&mac_exe),
+        &[],
+        None,
+        compat,
+    )
+    .expect("hoisted beats mac bundled");
+    assert_eq!(found_mac, expected_hoisted);
+
+    let found_sibling = discover_server_entry_in(
+        None,
+        None,
+        Some(&hoisted_instance),
+        Some(&sibling_exe),
+        &[],
+        None,
+        compat,
+    )
+    .expect("hoisted beats sibling bundled");
+    assert_eq!(found_sibling, expected_hoisted);
+
+    // 3. Explicit --server-entry and USINE_SERVER_ENTRY still override compatible instance-local.
+    let explicit_entry = tmp.path().join("override/main.js");
+    fs::create_dir_all(explicit_entry.parent().expect("parent")).expect("mkdir override");
+    fs::write(&explicit_entry, "// override").expect("write override");
+    let expected_override =
+        ServerEntry::NodeScript(fs::canonicalize(&explicit_entry).expect("canon override"));
+
+    let found_flag = discover_server_entry_in(
+        Some(&explicit_entry),
+        None,
+        Some(&hoisted_instance),
+        Some(&mac_exe),
+        &[],
+        None,
+        compat,
+    )
+    .expect("flag overrides instance-local");
+    assert_eq!(found_flag, expected_override);
+
+    let found_env = discover_server_entry_in(
+        None,
+        Some(&explicit_entry),
+        Some(&hoisted_instance),
+        Some(&mac_exe),
+        &[],
+        None,
+        compat,
+    )
+    .expect("env overrides instance-local");
+    assert_eq!(found_env, expected_override);
+
+    // 4. Compatible pnpm symlinked virtual-store layout resolves @usine/api beside the canonical
+    //    server entry inside `.pnpm/@usine+server@.../node_modules/@usine/api`.
+    #[cfg(unix)]
+    {
+        let pnpm_instance = tmp.path().join("pnpm-instance");
+        let pnpm_server_pkg = pnpm_instance
+            .join("node_modules/.pnpm/@usine+server@0.14.0/node_modules/@usine/server");
+        let pnpm_server_main = pnpm_server_pkg.join("dist/main.js");
+        fs::create_dir_all(pnpm_server_main.parent().expect("dist")).expect("mkdir pnpm server");
+        fs::write(&pnpm_server_main, "// pnpm server").expect("write pnpm main");
+        fs::write(
+            pnpm_server_pkg.join("package.json"),
+            r#"{"name":"@usine/server","version":"0.14.0"}"#,
+        )
+        .expect("write pnpm server pkg");
+
+        let pnpm_api_pkg =
+            pnpm_instance.join("node_modules/.pnpm/@usine+api@0.14.0/node_modules/@usine/api");
+        fs::create_dir_all(pnpm_api_pkg.join("dist")).expect("mkdir pnpm api");
+        fs::write(
+            pnpm_api_pkg.join("package.json"),
+            r#"{"name":"@usine/api","version":"0.14.0"}"#,
+        )
+        .expect("write pnpm api pkg");
+        fs::write(pnpm_api_pkg.join("dist/contract.txt"), "0123456789abcdef\n")
+            .expect("write pnpm contract");
+
+        // Symlink `@usine/api` inside `@usine+server`'s virtual store node_modules, and symlink
+        // `@usine/server` into the instance's top-level `node_modules/@usine/server` (no top-level
+        // `@usine/api`, matching strict pnpm isolation).
+        std::os::unix::fs::symlink(
+            &pnpm_api_pkg,
+            pnpm_server_pkg.parent().expect("scope").join("api"),
+        )
+        .expect("symlink pnpm api");
+        fs::create_dir_all(pnpm_instance.join("node_modules/@usine")).expect("mkdir scope");
+        std::os::unix::fs::symlink(
+            &pnpm_server_pkg,
+            pnpm_instance.join("node_modules/@usine/server"),
+        )
+        .expect("symlink pnpm server");
+
+        let found_pnpm = discover_server_entry_in(
+            None,
+            None,
+            Some(&pnpm_instance),
+            Some(&sibling_exe),
+            &[],
+            None,
+            compat,
+        )
+        .expect("pnpm instance-local beats bundled");
+        assert_eq!(
+            found_pnpm,
+            ServerEntry::NodeScript(fs::canonicalize(&pnpm_server_main).expect("canon pnpm main"))
+        );
+    }
+
+    // 5. Ensure sibling bundled is selected for zero-setup too.
+    let found_empty_sibling = discover_server_entry_in(
+        None,
+        None,
+        Some(&empty_instance),
+        Some(&sibling_exe),
+        &[],
+        None,
+        compat,
+    )
+    .expect("zero-setup sibling bundled");
+    assert_eq!(
+        found_empty_sibling,
+        ServerEntry::NodeScript(fs::canonicalize(&sibling_bundled).expect("canon sibling bundled"))
+    );
+}
+
+#[test]
+fn discover_server_entry_skips_incompatible_instance_local_unless_mismatch_allowed() {
+    let tmp = TempDir::new().expect("temp dir");
+    let (mac_exe, mac_bundled, _, _) = write_bundled_fixtures(tmp.path());
+    let expected_bundled =
+        ServerEntry::NodeScript(fs::canonicalize(&mac_bundled).expect("canon bundled"));
+
+    let strict_with_contract = ServerCompatibility {
+        client_version: "0.14.0",
+        client_contract: Some("0123456789abcdef"),
+        supported_api_major: None,
+        allow_version_mismatch: false,
+    };
+
+    // 1. Mismatched 0.x contract falls back to bundled server.
+    let wrong_contract_dir = tmp.path().join("wrong-contract");
+    let wrong_contract_main = write_hoisted_instance_server(
+        &wrong_contract_dir,
+        "0.14.0",
+        Some("0.14.0"),
+        Some("fedcba9876543210"),
+    );
+    let found = discover_server_entry_in(
+        None,
+        None,
+        Some(&wrong_contract_dir),
+        Some(&mac_exe),
+        &[],
+        None,
+        strict_with_contract,
+    )
+    .expect("mismatched contract falls back");
+    assert_eq!(found, expected_bundled);
+
+    // 2. allow_version_mismatch: true selects instance-local even on contract mismatch.
+    let allow_mismatch = ServerCompatibility {
+        allow_version_mismatch: true,
+        ..strict_with_contract
+    };
+    let found_allowed = discover_server_entry_in(
+        None,
+        None,
+        Some(&wrong_contract_dir),
+        Some(&mac_exe),
+        &[],
+        None,
+        allow_mismatch,
+    )
+    .expect("allow_version_mismatch selects local");
+    assert_eq!(
+        found_allowed,
+        ServerEntry::NodeScript(fs::canonicalize(&wrong_contract_main).expect("canon local"))
+    );
+
+    // 3. Missing contract.txt when client has a contract (half-installed layout) falls back even
+    //    when release strings match.
+    let missing_contract_dir = tmp.path().join("missing-contract");
+    write_hoisted_instance_server(&missing_contract_dir, "0.14.0", Some("0.14.0"), None);
+    let found_missing_contract = discover_server_entry_in(
+        None,
+        None,
+        Some(&missing_contract_dir),
+        Some(&mac_exe),
+        &[],
+        None,
+        strict_with_contract,
+    )
+    .expect("missing contract falls back");
+    assert_eq!(found_missing_contract, expected_bundled);
+
+    // 4. Missing @usine/api entirely when client has a contract falls back even on same version.
+    let missing_api_dir = tmp.path().join("missing-api");
+    write_hoisted_instance_server(&missing_api_dir, "0.14.0", None, None);
+    let found_missing_api = discover_server_entry_in(
+        None,
+        None,
+        Some(&missing_api_dir),
+        Some(&mac_exe),
+        &[],
+        None,
+        strict_with_contract,
+    )
+    .expect("missing api falls back");
+    assert_eq!(found_missing_api, expected_bundled);
+
+    // 5. Mismatched release when client has no contract (Cargo-only build) falls back.
+    let no_contract_compat = ServerCompatibility {
+        client_version: "0.14.0",
+        client_contract: None,
+        supported_api_major: None,
+        allow_version_mismatch: false,
+    };
+    let older_release_dir = tmp.path().join("older-release");
+    write_hoisted_instance_server(&older_release_dir, "0.13.0", Some("0.13.0"), None);
+    let found_older = discover_server_entry_in(
+        None,
+        None,
+        Some(&older_release_dir),
+        Some(&mac_exe),
+        &[],
+        None,
+        no_contract_compat,
+    )
+    .expect("mismatched release without contract falls back");
+    assert_eq!(found_older, expected_bundled);
 }
 
 #[test]
