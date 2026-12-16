@@ -42,6 +42,10 @@ const renderHomebrewCaskScript = join(
 const pushHomebrewScript = join(releaseDir, "push-homebrew.sh");
 const packageLinuxScript = join(rootDir, "apps", "rune", "scripts", "package-linux.sh");
 const installLinuxScript = join(releaseDir, "install-linux.sh");
+const renderInstallLinuxScript = join(releaseDir, "render-install-linux.sh");
+const verifyLinuxArtifactsScript = join(releaseDir, "verify-linux-artifacts.sh");
+const publishGithubReleaseScript = join(releaseDir, "publish-github-release.sh");
+const buildLinuxReleaseScript = join(rootDir, "apps", "rune", "scripts", "build-linux-release.sh");
 const signLinuxScript = join(releaseDir, "sign-linux.sh");
 const checkGlibcScript = join(releaseDir, "check-glibc-floor.sh");
 const generateManifestScript = join(releaseDir, "generate-manifest.mjs");
@@ -744,7 +748,13 @@ test("desktop-release.yml enforces strict build/sign/publish trust boundaries an
     "verify-linux",
     "homebrew-stage",
   ];
-  const privilegedJobs = ["sign-macos", "sign-linux", "publish", "homebrew"];
+  const privilegedJobs = [
+    "sign-macos",
+    "sign-linux",
+    "publish-versioned",
+    "homebrew",
+    "publish-channel",
+  ];
 
   assert.deepEqual(
     Object.keys(desktop.jobs).sort(),
@@ -800,20 +810,34 @@ test("desktop-release.yml enforces strict build/sign/publish trust boundaries an
     );
   }
 
-  // Each Linux build job emits its own independent digest and enforces the glibc 2.36 ceiling.
+  // Each Linux build job emits its own independent digest and delegates to build-linux-release.sh.
+  const buildLinuxScriptText = readFileSync(buildLinuxReleaseScript, "utf8");
+  assert.match(buildLinuxScriptText, /build\.Dockerfile/u);
+  assert.match(buildLinuxScriptText, /check-glibc-floor\.sh/u);
+  assert.match(buildLinuxScriptText, /package-linux\.sh/u);
+  assert.match(buildLinuxScriptText, /--smoke-test/u);
   for (const jobName of ["build-linux-x64", "build-linux-arm64"]) {
     const job = desktop.jobs[jobName];
     assert.equal(job.strategy?.matrix, undefined, `${jobName} must not use a matrix with outputs`);
     assert.equal(job.outputs?.digest, "${{ steps.checksums.outputs.digest }}");
-    const buildStep = job.steps.find(({ run }) => run?.includes("build.Dockerfile"));
-    assert.ok(buildStep, `${jobName} builds inside Debian 12 build.Dockerfile`);
+    const buildStep = job.steps.find(({ run }) =>
+      run?.includes("apps/rune/scripts/build-linux-release.sh"),
+    );
+    assert.ok(buildStep, `${jobName} invokes apps/rune/scripts/build-linux-release.sh`);
     assert.equal(buildStep.env.USINE_RELEASE, "${{ needs.plan.outputs.version }}");
     assert.equal(buildStep.env.USINE_API_CONTRACT_HASH, "${{ needs.plan.outputs.contract }}");
     assert.equal(buildStep.env.USINE_BUILD_CHANNEL, "${{ needs.plan.outputs.build_channel }}");
     assert.equal(buildStep.env.USINE_LINUX_SIGNING_KEY, "${{ vars.USINE_LINUX_SIGNING_KEY }}");
-    assert.match(buildStep.run, /check-glibc-floor\.sh/u);
-    assert.match(buildStep.run, /package-linux\.sh/u);
   }
+
+  // verify-linux uses verify-linux-artifacts.sh (file-based grep, immune to pipefail SIGPIPE).
+  const verifyLinuxStep = desktop.jobs["verify-linux"].steps.find(({ run }) =>
+    run?.includes(".github/release/verify-linux-artifacts.sh"),
+  );
+  assert.ok(verifyLinuxStep, "verify-linux invokes verify-linux-artifacts.sh");
+  const verifyLinuxScriptText = readFileSync(verifyLinuxArtifactsScript, "utf8");
+  assert.doesNotMatch(verifyLinuxScriptText, /tar -tzf.*\|\s*grep/u);
+  assert.doesNotMatch(verifyLinuxScriptText, /dpkg-deb.*\|\s*grep/u);
 
   for (const jobName of privilegedJobs) {
     const job = desktop.jobs[jobName];
@@ -861,12 +885,46 @@ test("desktop-release.yml enforces strict build/sign/publish trust boundaries an
   assert.match(signLinuxStepsWithSecrets[0].run, /USINE_CHANNEL.*stable/u);
   assert.match(signLinuxStepsWithSecrets[0].run, /signed=false/u);
 
-  // publish is the only job with contents: write.
-  assert.deepEqual(desktop.jobs.publish.permissions, { contents: "write" });
+  // Only publish-versioned and publish-channel have contents: write.
+  assert.deepEqual(desktop.jobs["publish-versioned"].permissions, { contents: "write" });
+  assert.deepEqual(desktop.jobs["publish-channel"].permissions, { contents: "write" });
   assert.deepEqual(desktop.jobs["sign-macos"].permissions, { contents: "read" });
   assert.deepEqual(desktop.jobs["sign-linux"].permissions, { contents: "read" });
   assert.deepEqual(desktop.jobs.homebrew.permissions, { contents: "read" });
-  assert.match(desktop.jobs.publish.if, /needs\.plan\.outputs\.channel != 'check'/u);
+  assert.match(desktop.jobs["publish-versioned"].if, /needs\.plan\.outputs\.channel != 'check'/u);
+
+  // publish-versioned -> homebrew -> publish-channel ordering guarantees stable.json never
+  // advertises Homebrew unless the tap push actually succeeded.
+  assert.ok(desktop.jobs.homebrew.needs.includes("publish-versioned"));
+  assert.equal(desktop.jobs.homebrew.outputs?.pushed, "${{ steps.push.outputs.pushed }}");
+  assert.ok(desktop.jobs["publish-channel"].needs.includes("publish-versioned"));
+  assert.ok(desktop.jobs["publish-channel"].needs.includes("homebrew"));
+  assert.match(
+    desktop.jobs["publish-channel"].if,
+    /needs\.plan\.outputs\.channel != 'stable' \|\| needs\.homebrew\.result == 'success'/u,
+  );
+  const publishChannelStep = desktop.jobs["publish-channel"].steps.find(({ run }) =>
+    run?.includes("generate-manifest.mjs"),
+  );
+  assert.ok(publishChannelStep, "publish-channel generates channel manifest");
+  assert.equal(publishChannelStep.env.HOMEBREW_CASK_ENABLED, "${{ vars.HOMEBREW_CASK_ENABLED }}");
+  assert.equal(publishChannelStep.env.HOMEBREW_PUSHED, "${{ needs.homebrew.outputs.pushed }}");
+  assert.equal(
+    publishChannelStep.env.USINE_LINUX_SIGNING_KEY,
+    "${{ vars.USINE_LINUX_SIGNING_KEY }}",
+  );
+  assert.match(publishChannelStep.run, /HOMEBREW_CASK_ENABLED.*true.*HOMEBREW_PUSHED.*true/u);
+  assert.match(publishChannelStep.run, /publish-github-release\.sh --phase channel/u);
+
+  const publishVersionedStep = desktop.jobs["publish-versioned"].steps.find(({ run }) =>
+    run?.includes("publish-github-release.sh"),
+  );
+  assert.ok(publishVersionedStep, "publish-versioned runs publish-github-release.sh");
+  assert.equal(
+    publishVersionedStep.env.USINE_LINUX_SIGNING_KEY,
+    "${{ vars.USINE_LINUX_SIGNING_KEY }}",
+  );
+  assert.match(publishVersionedStep.run, /publish-github-release\.sh --phase versioned/u);
 
   // homebrew-stage must lint a Casks/usine.rb path without --cask (brew style --cask rejects paths).
   const homebrewStageRun = desktop.jobs["homebrew-stage"].steps
@@ -883,6 +941,8 @@ test("desktop-release.yml enforces strict build/sign/publish trust boundaries an
   assert.ok(homebrewPushStep, "homebrew runs push-homebrew.sh");
   assert.equal(homebrewPushStep.env.HOMEBREW_CASK_ENABLED, "${{ vars.HOMEBREW_CASK_ENABLED }}");
   assert.match(homebrewPushStep.run, /HOMEBREW_CASK_ENABLED.*true/u);
+  assert.match(homebrewPushStep.run, /pushed=false/u);
+  assert.match(homebrewPushStep.run, /pushed=true/u);
 });
 
 test("render-homebrew-cask.sh and push-homebrew.sh render valid casks and push idempotently", (t) => {
@@ -1125,6 +1185,35 @@ test("package-linux.sh and install-linux.sh bundle resources, verify Ed25519 sig
   assert.equal(receipt.version, "0.10.0");
   assert.equal(receipt.sha256, tarSha);
 
+  // Render install-linux.sh with the embedded public key (matching publish-github-release.sh)
+  // and execute it in a clean env with NO USINE_LINUX_PUBLIC_KEY_* environment variables.
+  const renderedInstaller = join(scratch, "rendered-install-linux.sh");
+  const renderInstallerRun = runScript(renderInstallLinuxScript, [pubHex, renderedInstaller]);
+  assert.equal(renderInstallerRun.status, 0, renderInstallerRun.stderr);
+
+  const cleanInstallRoot = join(scratch, "clean-install-root");
+  const cleanBinDir = join(scratch, "clean-bin");
+  const cleanAppsDir = join(scratch, "clean-apps");
+  const cleanIconsDir = join(scratch, "clean-icons");
+  const cleanEnvInstall = spawnSync("sh", [renderedInstaller, "--channel", "stable"], {
+    encoding: "utf8",
+    env: {
+      PATH: process.env.PATH,
+      HOME: scratch,
+      TMPDIR: scratch,
+      USINE_MANIFEST_URL: `file://${manifestPath}`,
+      USINE_INSTALL_ROOT: cleanInstallRoot,
+      USINE_BIN_DIR: cleanBinDir,
+      USINE_APPLICATIONS_DIR: cleanAppsDir,
+      USINE_ICONS_DIR: cleanIconsDir,
+    },
+  });
+  assert.equal(cleanEnvInstall.status, 0, cleanEnvInstall.stderr);
+  assert.ok(existsSync(join(cleanInstallRoot, "current", "usine-rune")));
+  const cleanReceipt = JSON.parse(readFileSync(join(cleanInstallRoot, "install.json"), "utf8"));
+  assert.equal(cleanReceipt.version, "0.10.0");
+  assert.equal(cleanReceipt.sha256, tarSha);
+
   // Reject path-traversal version string in manifest before touching filesystem.
   writeManifest("../../evil");
   const badVerRun = spawnSync("sh", [installLinuxScript, "--channel", "stable"], {
@@ -1141,6 +1230,218 @@ test("package-linux.sh and install-linux.sh bundle resources, verify Ed25519 sig
   });
   assert.notEqual(badVerRun.status, 0);
   assert.match(badVerRun.stderr, /unsafe version/u);
+});
+
+test("verify-linux-artifacts.sh verifies large 3500-file archives without pipefail SIGPIPE", (t) => {
+  const scratch = makeScratch(t, "usine-verify-linux-sigpipe-");
+  const version = "0.10.0";
+  const stageRoot = join(scratch, "tar-stage");
+  mkdirSync(join(stageRoot, "resources", "node", "bin"), { recursive: true });
+  mkdirSync(join(stageRoot, "resources", "server", "node_modules", "@usine", "server", "dist"), {
+    recursive: true,
+  });
+  mkdirSync(join(stageRoot, "resources", "server", "node_modules", "many-files"), {
+    recursive: true,
+  });
+  writeFileSync(join(stageRoot, "usine-rune"), "bin", { mode: 0o755 });
+  writeFileSync(join(stageRoot, "resources", "node", "bin", "node"), "node", { mode: 0o755 });
+  writeFileSync(
+    join(stageRoot, "resources", "server", "node_modules", "@usine", "server", "dist", "main.js"),
+    "// main\n",
+  );
+  // Create 3,500 files so `tar -tzf` output exceeds OS pipe buffer sizes (>200 KiB).
+  for (let i = 0; i < 3500; i += 1) {
+    writeFileSync(
+      join(
+        stageRoot,
+        "resources",
+        "server",
+        "node_modules",
+        "many-files",
+        `file-${String(i).padStart(4, "0")}.js`,
+      ),
+      "x",
+    );
+  }
+
+  const signedRoot = join(scratch, "signed");
+  const x64Dir = join(signedRoot, "desktop-signed-linux-x64");
+  mkdirSync(x64Dir, { recursive: true });
+  const tarball = join(x64Dir, `usine-${version}-linux-x64.tar.gz`);
+  const tarRun = spawnSync("tar", ["-czf", tarball, "-C", stageRoot, "usine-rune", "resources"], {
+    encoding: "utf8",
+  });
+  assert.equal(tarRun.status, 0, tarRun.stderr);
+
+  const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+  const privPem = join(scratch, "priv.pem");
+  writeFileSync(privPem, privateKey.export({ type: "pkcs8", format: "pem" }), { mode: 0o600 });
+  const pubDer = publicKey.export({ type: "spki", format: "der" });
+  const pubHex = pubDer.subarray(pubDer.length - 32).toString("hex");
+
+  const sigFile = `${tarball}.sig`;
+  const signRun = runScript(signLinuxScript, [tarball, privPem, sigFile]);
+  assert.equal(signRun.status, 0, signRun.stderr);
+
+  writeFileSync(join(x64Dir, `usine-${version}-linux-x64.deb`), "fake-deb");
+  writeFileSync(join(x64Dir, `usine-${version}-linux-x64.rpm`), "fake-rpm");
+
+  const sumRun = runScript(writeChecksumsScript, [x64Dir]);
+  assert.equal(sumRun.status, 0, sumRun.stderr);
+  const digest = sumRun.stdout.trim();
+
+  // Stub dpkg-deb emitting >3,500 lines (>250 KiB) so pipe-based grep -q would SIGPIPE.
+  const stubBin = join(scratch, "stub-bin");
+  mkdirSync(stubBin);
+  writeFileSync(
+    join(stubBin, "dpkg-deb"),
+    `#!/bin/sh
+echo "-rwxr-xr-x root/root 100 /usr/lib/usine/usine-rune"
+echo "lrwxrwxrwx root/root 0 /usr/bin/usine-rune -> /usr/lib/usine/usine-rune"
+echo "-rwxr-xr-x root/root 100 /usr/lib/usine/resources/node/bin/node"
+echo "-rw-r--r-- root/root 100 /usr/share/applications/dev.usine.desktop.desktop"
+i=0
+while [ "$i" -lt 3500 ]; do
+  echo "-rw-r--r-- root/root 10 /usr/lib/usine/resources/server/node_modules/pkg/entry-$i.js"
+  i=$((i + 1))
+done
+`,
+    { mode: 0o755 },
+  );
+
+  const verifyRun = runScript(verifyLinuxArtifactsScript, [signedRoot], {
+    PATH: `${stubBin}:${process.env.PATH}`,
+    VERSION: version,
+    USINE_LINUX_SIGNING_KEY: pubHex,
+    USINE_DIGESTS: `desktop-signed-linux-x64=${digest}`,
+    USINE_VERIFY_ARCHES: "x64",
+  });
+  assert.equal(verifyRun.status, 0, verifyRun.stderr);
+  assert.match(verifyRun.stdout, /Verified signed Linux artifacts/u);
+});
+
+test("publish-github-release.sh embeds the Ed25519 key in staged install-linux.sh across phases", (t) => {
+  const scratch = makeScratch(t, "usine-publish-phase-test-");
+  const { publicKey } = generateKeyPairSync("ed25519");
+  const pubDer = publicKey.export({ type: "spki", format: "der" });
+  const pubHex = pubDer.subarray(pubDer.length - 32).toString("hex");
+
+  const artifactsDir = join(scratch, "artifacts");
+  const legDir = join(artifactsDir, "desktop-signed-macos-arm64");
+  mkdirSync(legDir, { recursive: true });
+  writeFileSync(join(legDir, "usine-0.10.0-macos-arm64.zip"), "zip-bytes");
+  const manifestFile = join(scratch, "stable.json");
+  writeFileSync(manifestFile, '{"schema":1}\n');
+
+  // Stub `gh` storing uploaded files by release tag so post-publish download verification succeeds.
+  const storeDir = join(scratch, "gh-store");
+  mkdirSync(storeDir, { recursive: true });
+  const stubBin = join(scratch, "stub-bin");
+  mkdirSync(stubBin);
+  writeFileSync(
+    join(stubBin, "gh"),
+    `#!/usr/bin/env bash
+set -euo pipefail
+store="${storeDir}"
+if [ "$1" = "api" ]; then
+  exit 0
+fi
+if [ "$1" = "release" ] && [ "$2" = "view" ]; then
+  [ -d "$store/$3" ]
+  exit $?
+fi
+if [ "$1" = "release" ] && [ "$2" = "create" ]; then
+  tag="$3"
+  shift 3
+  mkdir -p "$store/$tag"
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --repo|--target|--title|--notes) shift 2 ;;
+      --generate-notes|--latest|--latest=false|--prerelease) shift ;;
+      *) cp "$1" "$store/$tag/$(basename "$1")"; shift ;;
+    esac
+  done
+  exit 0
+fi
+if [ "$1" = "release" ] && [ "$2" = "download" ]; then
+  tag="$3"
+  shift 3
+  dir=""
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --dir) dir="$2"; shift 2 ;;
+      --repo) shift 2 ;;
+      *) shift ;;
+    esac
+  done
+  cp "$store/$tag"/* "$dir/"
+  exit 0
+fi
+exit 0
+`,
+    { mode: 0o755 },
+  );
+
+  const commonEnv = {
+    PATH: `${stubBin}:${process.env.PATH}`,
+    GH_TOKEN: "test-token",
+    GITHUB_REPOSITORY: "basaltbytes/usine",
+    USINE_CHANNEL: "stable",
+    USINE_VERSION: "0.10.0",
+    USINE_COMMIT_SHA: "a".repeat(40),
+    USINE_RELEASE_TAG: "desktop-v0.10.0",
+    USINE_CHANNEL_TAG: "desktop-stable",
+    USINE_INCLUDE_LINUX: "true",
+    USINE_LINUX_SIGNING_KEY: pubHex,
+  };
+
+  const versionedRun = runScript(publishGithubReleaseScript, ["--phase", "versioned"], {
+    ...commonEnv,
+    USINE_ARTIFACTS_DIR: artifactsDir,
+  });
+  assert.equal(versionedRun.status, 0, versionedRun.stderr);
+  assert.ok(existsSync(join(storeDir, "desktop-v0.10.0", "install-linux.sh")));
+  assert.ok(
+    !existsSync(join(storeDir, "desktop-stable")),
+    "versioned phase must not publish channel release",
+  );
+
+  const channelRun = runScript(publishGithubReleaseScript, ["--phase", "channel"], {
+    ...commonEnv,
+    USINE_MANIFEST_FILE: manifestFile,
+  });
+  assert.equal(channelRun.status, 0, channelRun.stderr);
+  assert.ok(existsSync(join(storeDir, "desktop-stable", "stable.json")));
+  assert.ok(existsSync(join(storeDir, "desktop-stable", "install-linux.sh")));
+
+  const versionedInstaller = readFileSync(
+    join(storeDir, "desktop-v0.10.0", "install-linux.sh"),
+    "utf8",
+  );
+  const channelInstaller = readFileSync(
+    join(storeDir, "desktop-stable", "install-linux.sh"),
+    "utf8",
+  );
+  assert.equal(versionedInstaller, channelInstaller);
+  assert.match(versionedInstaller, /BEGIN PUBLIC KEY/u);
+  assert.doesNotMatch(versionedInstaller, /^DEFAULT_PUBLIC_KEY_PEM=""$/mu);
+
+  // When Linux artifacts are omitted (e.g. next without Linux keys), install-linux.sh is not published.
+  const nextEnv = {
+    ...commonEnv,
+    USINE_CHANNEL: "next",
+    USINE_VERSION: "0.10.1-next.1.gabcdef1.1.1",
+    USINE_RELEASE_TAG: "desktop-v0.10.1-next.1.gabcdef1.1.1",
+    USINE_CHANNEL_TAG: "desktop-next",
+    USINE_INCLUDE_LINUX: "false",
+    USINE_LINUX_SIGNING_KEY: "",
+  };
+  const nextVersioned = runScript(publishGithubReleaseScript, ["--phase", "versioned"], {
+    ...nextEnv,
+    USINE_ARTIFACTS_DIR: artifactsDir,
+  });
+  assert.equal(nextVersioned.status, 0, nextVersioned.stderr);
+  assert.ok(!existsSync(join(storeDir, "desktop-v0.10.1-next.1.gabcdef1.1.1", "install-linux.sh")));
 });
 
 test("release.yml preserves npm OIDC trusted publishing and wires desktop stable, next, and check", () => {
@@ -1198,9 +1499,11 @@ test("release.yml preserves npm OIDC trusted publishing and wires desktop stable
   )
     ? "write"
     : "read";
-  const publish = desktop.jobs.publish.steps.find((step) => step.id === "publish");
-  assert.equal(publish.env.USINE_API_CONTRACT, "${{ needs.plan.outputs.contract }}");
-  assert.match(publish.run, /--api-contract "\$USINE_API_CONTRACT"/u);
+  const publishChannel = desktop.jobs["publish-channel"].steps.find(({ run }) =>
+    run?.includes("generate-manifest.mjs"),
+  );
+  assert.equal(publishChannel.env.USINE_API_CONTRACT, "${{ needs.plan.outputs.contract }}");
+  assert.match(publishChannel.run, /--api-contract "\$USINE_API_CONTRACT"/u);
   for (const [jobName, expectedChannel] of [
     ["desktop-stable", "stable"],
     ["desktop-next", "next"],

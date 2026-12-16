@@ -14,7 +14,7 @@ use usine_rune_core::commands::{AppCommand, BrowserAuthState, TokenView};
 use usine_rune_core::config::{SavedConnection, normalize_origin};
 use usine_rune_core::version_gate::{CLIENT_VERSION, VersionGateState};
 
-use crate::state::AppState;
+use crate::state::{AppState, PendingConnectionSwitch};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{open_external_url, usine_mark_badge, usine_mark_running_el};
 
@@ -54,7 +54,6 @@ pub fn version_gate_view(state: &AppState, theme: &UsineTheme, overlays: &mut Ve
     let channel_hint = state
         .version_gate
         .channel_mismatch_hint(state.updater.active_channel);
-    let can_check_updates = !state.version_gate.requires_instance_upgrade();
     let (client_color, server_color) = if state.version_gate.requires_app_update() {
         (theme.colors.run_failed, theme.colors.text)
     } else if state.version_gate.requires_instance_upgrade() {
@@ -111,34 +110,11 @@ pub fn version_gate_view(state: &AppState, theme: &UsineTheme, overlays: &mut Ve
             theme,
         ));
 
-    let has_update_cta = channel_hint.is_some() || can_check_updates;
+    let update_action = crate::ui::updates::version_gate_update_action(state, channel_hint, theme);
+    let has_update_cta = update_action.is_some();
     let mut actions = row().w_full().gap(8.0).center_y().flex_wrap();
-    if let Some(hint) = channel_hint {
-        let target = hint.suggested_channel;
-        let switch_channel_btn = Button::new(format!("Switch to {}…", target.label()))
-            .icon(&icons::REFRESH)
-            .variant(ButtonVariant::Contrast)
-            .control_size(ControlSize::Regular)
-            .on_press(move |s: &mut AppState| {
-                crate::ui::updates::open_updates_modal(s);
-                s.updater.pending_channel_switch = Some(target);
-                s.send(AppCommand::RequestUpdateChannelSwitch(target));
-            })
-            .build(&theme.kit)
-            .key("version-gate-switch-channel-btn");
-        actions = actions.child(switch_channel_btn);
-    } else if can_check_updates {
-        let check_updates_btn = Button::new("Check for updates…")
-            .icon(&icons::ARROW_DOWN)
-            .variant(ButtonVariant::Contrast)
-            .control_size(ControlSize::Regular)
-            .on_press(|s: &mut AppState| {
-                crate::ui::updates::open_updates_modal(s);
-                s.send(AppCommand::CheckForUpdates);
-            })
-            .build(&theme.kit)
-            .key("version-gate-check-updates-btn");
-        actions = actions.child(check_updates_btn);
+    if let Some(btn) = update_action {
+        actions = actions.child(btn);
     }
     let check_again_btn = Button::new("Check again")
         .icon(&icons::REFRESH)
@@ -171,13 +147,7 @@ pub fn version_gate_view(state: &AppState, theme: &UsineTheme, overlays: &mut Ve
         .child(header)
         .child(details);
     if let Some(hint) = channel_hint {
-        card = card.child(
-            Callout::warning()
-                .role("note")
-                .description(hint.message())
-                .build(&theme.kit)
-                .key("version-gate-channel-hint"),
-        );
+        card = card.child(crate::ui::updates::version_gate_channel_callout(state, hint, theme));
     }
     let card = card.child(actions);
 
@@ -383,7 +353,10 @@ fn saved_connections_section(state: &AppState, theme: &UsineTheme) -> El {
                 s.connections_modal_open = false;
                 s.add_remote_error = None;
                 s.renaming_connection_id = None;
-                s.send(AppCommand::AddLocalConnection { instance_dir: path, name: None });
+                s.request_connection_switch(PendingConnectionSwitch::AddLocalConnection {
+                    instance_dir: path,
+                    name: None,
+                });
             });
         })
         .build(&theme.kit).key("connections-add-local-btn");
@@ -497,7 +470,9 @@ fn saved_connection_row(
                 s.connections_modal_open = false;
                 s.add_remote_error = None;
                 s.renaming_connection_id = None;
-                s.send(AppCommand::SelectConnection { id: id.clone() });
+                s.request_connection_switch(PendingConnectionSwitch::SelectConnection {
+                    id: id.clone(),
+                });
             });
     }
 
@@ -605,7 +580,7 @@ pub(crate) fn submit_add_remote(state: &mut AppState) {
     state.add_remote_name = TextEdit::default();
     state.renaming_connection_id = None;
     state.connections_modal_open = false;
-    state.send(AppCommand::AddRemoteConnection { origin, name });
+    state.request_connection_switch(PendingConnectionSwitch::AddRemoteConnection { origin, name });
 }
 
 fn remote_idle_actions(theme: &UsineTheme) -> El {
@@ -796,7 +771,7 @@ mod tests {
     use usine_rune_core::keychain::KeychainStatus;
     use usine_rune_core::version_gate::VersionGateState;
 
-    use crate::state::{AppState, scenes};
+    use crate::state::{AppState, PendingConnectionSwitch, scenes};
     use crate::ui::{on_key, view};
 
     const INTERACTIVE_ROLES: &[&str] = &[
@@ -881,6 +856,10 @@ mod tests {
         rt.state.connections = vec![SavedConnection::local(PathBuf::from("/tmp/local-usine")), remote];
         rt.state.server.remote_origin = Some("prod.usine.example.com".to_owned());
         rt.state.server.url = Some("https://prod.usine.example.com".to_owned());
+        rt.state.updater.install_source = usine_rune_core::updater::InstallSource::DirectAutoUpdate;
+        rt.state.updater.build_channel = "stable".to_owned();
+        rt.state.updater.current_version = "0.14.0".to_owned();
+        rt.state.updater.active_channel = usine_rune_core::version_gate::UpdateChannel::Stable;
         rt.state.version_gate = VersionGateState::Mismatched {
             server: "0.15.0".to_owned(),
             client: "0.14.0".to_owned(),
@@ -905,6 +884,9 @@ mod tests {
         assert_a11y_clean(&rt, "version-gate-mismatched");
 
         // Long prerelease strings must never overflow the version-gate card container.
+        rt.state.updater.build_channel = "next".to_owned();
+        rt.state.updater.current_version = "0.10.1-next.903.g7376d45.1.1".to_owned();
+        rt.state.updater.active_channel = usine_rune_core::version_gate::UpdateChannel::Next;
         rt.state.version_gate = VersionGateState::Mismatched {
             server: "0.10.1-next.901.gcfdb0ee.1.1".to_owned(),
             client: "0.10.1-next.903.g7376d45.1.1".to_owned(),
@@ -930,6 +912,8 @@ mod tests {
         }
 
         // Next client on Stable instance shows channel switch button without duplicate check-updates button.
+        rt.state.updater.build_channel = "next".to_owned();
+        rt.state.updater.current_version = "0.15.0-next.12.gabcdef1.1.1".to_owned();
         rt.state.updater.active_channel = usine_rune_core::version_gate::UpdateChannel::Next;
         rt.state.version_gate = VersionGateState::Mismatched {
             server: "0.14.0".to_owned(),
@@ -1228,5 +1212,213 @@ mod tests {
                 if id == remote_id && name == "Production EU"
         ));
         assert_a11y_clean(&rt, "connections-modal-after-rename");
+    }
+
+    #[test]
+    fn connections_switch_guards_unsaved_edits_preserves_draft_on_stay_and_switches_on_discard() {
+        let (mut rt, mut rx) = overview_runtime();
+        while rx.try_recv().is_ok() {}
+        let local_a = SavedConnection::local(PathBuf::from("/tmp/local-a"));
+        let local_b = SavedConnection::local(PathBuf::from("/tmp/local-b"));
+        let local_a_id = local_a.id.clone();
+        let local_b_id = local_b.id.clone();
+        rt.state.connections = vec![local_a, local_b];
+        rt.state.active_connection_id = Some(local_a_id);
+
+        // 1. Dirty configuration entity editor blocks switching via Connections modal.
+        rt.state.entity_editor.editing = true;
+        rt.state.entity_editor.dirty = true;
+        rt.state.entity_editor.source_input.replace_text("unsaved-draft: true");
+        rt.state.connections_modal_open = true;
+        rt.invalidate();
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        rt.click(&format!("connection-select-{local_b_id}"));
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        assert!(!rt.state.connections_modal_open);
+        assert!(rt.find("entity-leave-guard-stay-btn").is_some());
+        assert!(rt.find("entity-leave-guard-discard-btn").is_some());
+        assert!(rx.try_recv().is_err(), "switch must wait for leave confirmation");
+
+        // Clicking Stay preserves the dirty draft and emits no switch command.
+        rt.click("entity-leave-guard-stay-btn");
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(rt.find("entity-leave-guard-stay-btn").is_none());
+        assert!(rt.state.entity_editor.dirty);
+        assert_eq!(rt.state.entity_editor.source_input.text, "unsaved-draft: true");
+        assert!(rx.try_recv().is_err());
+
+        // Triggering AddLocalConnection through the same guard then confirming Discard dispatches it.
+        rt.state.request_connection_switch(PendingConnectionSwitch::AddLocalConnection {
+            instance_dir: PathBuf::from("/tmp/local-new"),
+            name: None,
+        });
+        rt.invalidate();
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(rt.find("entity-leave-guard-discard-btn").is_some());
+        assert!(rx.try_recv().is_err());
+
+        rt.click("entity-leave-guard-discard-btn");
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(!rt.state.entity_editor.dirty);
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(AppCommand::AddLocalConnection { instance_dir, name: None })
+                if instance_dir == std::path::Path::new("/tmp/local-new")
+        ));
+
+        // 2. Dirty Loops route editor also blocks connection switches until confirmed.
+        let (tx2, mut rx2) = mpsc::unbounded_channel();
+        let mut loops_state = AppState::new(PathBuf::from("/tmp/usine-loops-conn-test"), Some(tx2));
+        let (_, setup_loops) = scenes()
+            .iter()
+            .find(|(name, _)| *name == "loops-drawer")
+            .expect("loops-drawer scene");
+        setup_loops(&mut loops_state);
+        let loop_local_a = SavedConnection::local(PathBuf::from("/tmp/local-a"));
+        let loop_local_b = SavedConnection::local(PathBuf::from("/tmp/local-b"));
+        let loop_b_id = loop_local_b.id.clone();
+        loops_state.active_connection_id = Some(loop_local_a.id.clone());
+        loops_state.connections = vec![loop_local_a, loop_local_b];
+        let mut lrt = Runtime::new(loops_state, view, (1360.0, 860.0), Env::new(true, 1.0));
+        lrt.on_key = Some(on_key);
+        lrt.frame(0.0);
+        lrt.settle_all();
+        lrt.frame(1.0 / 60.0);
+        while rx2.try_recv().is_ok() {}
+
+        // Make loops draft dirty via a real drawer interaction, then drain any preview commands.
+        lrt.click("drawer-trig-without-rm-blocked");
+        lrt.settle_all();
+        lrt.frame(1.0 / 60.0);
+        assert!(lrt.state.loops_ui.has_unsaved_changes());
+        while rx2.try_recv().is_ok() {}
+
+        lrt.state.connections_modal_open = true;
+        lrt.invalidate();
+        lrt.settle_all();
+        lrt.frame(1.0 / 60.0);
+
+        lrt.click(&format!("connection-select-{loop_b_id}"));
+        lrt.settle_all();
+        lrt.frame(1.0 / 60.0);
+        assert!(lrt.find("leave-guard-stay-btn").is_some());
+        assert!(lrt.find("leave-guard-discard-btn").is_some());
+        assert!(rx2.try_recv().is_err());
+
+        lrt.click("leave-guard-stay-btn");
+        lrt.settle_all();
+        lrt.frame(1.0 / 60.0);
+        assert!(lrt.state.loops_ui.has_unsaved_changes());
+        assert!(rx2.try_recv().is_err());
+
+        lrt.state.connections_modal_open = true;
+        lrt.invalidate();
+        lrt.settle_all();
+        lrt.frame(1.0 / 60.0);
+        lrt.click(&format!("connection-select-{loop_b_id}"));
+        lrt.settle_all();
+        lrt.frame(1.0 / 60.0);
+        lrt.click("leave-guard-discard-btn");
+        lrt.settle_all();
+        lrt.frame(1.0 / 60.0);
+        assert!(matches!(
+            rx2.try_recv(),
+            Ok(AppCommand::SelectConnection { id }) if id == loop_b_id
+        ));
+    }
+
+    #[test]
+    fn version_gate_keeps_updates_reachable_after_channel_switch_and_gates_package_managers() {
+        use usine_rune_core::updater::{InstallSource, UpdaterStatus};
+        use usine_rune_core::version_gate::UpdateChannel;
+
+        let (mut rt, mut rx) = overview_runtime();
+        while rx.try_recv().is_ok() {}
+        rt.state.version_gate = VersionGateState::Mismatched {
+            server: "0.14.0".to_owned(),
+            client: "0.15.0-next.12.gabcdef1.1.1".to_owned(),
+        };
+        rt.state.updater.current_version = "0.15.0-next.12.gabcdef1.1.1".to_owned();
+        rt.state.updater.build_channel = "next".to_owned();
+        rt.state.updater.active_channel = UpdateChannel::Next;
+        rt.state.updater.install_source = InstallSource::DirectAutoUpdate;
+        rt.state.updater.status = UpdaterStatus::Idle;
+        rt.invalidate();
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        // Confirming Next -> Stable switches active_channel immediately; closing Updates during
+        // download, before restart, or after failure must keep an Updates button reachable.
+        rt.state.updater.active_channel = UpdateChannel::Stable;
+        rt.state.updater.pending_channel_switch = None;
+        rt.state.updater.status = UpdaterStatus::ReadyToRestart {
+            version: "0.14.0".to_owned(),
+            notes_url: None,
+            is_channel_switch: true,
+        };
+        rt.state.updates_modal_open = false;
+        rt.invalidate();
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        assert!(rt.find("version-gate-open-updates-btn").is_some());
+        assert!(collect_text(&rt).iter().any(|t| t == "Restart to update…"));
+        rt.click("version-gate-open-updates-btn");
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(rt.state.updates_modal_open);
+        assert!(rt.find("updates-restart-btn").is_some());
+
+        // Closing Updates after a download error must still allow reopening to retry.
+        rt.state.updates_modal_open = false;
+        rt.state.updater.status = UpdaterStatus::Error {
+            message: "Network interrupted".to_owned(),
+        };
+        rt.invalidate();
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(rt.find("version-gate-open-updates-btn").is_some());
+        assert!(collect_text(&rt).iter().any(|t| t == "Retry update…"));
+        rt.click("version-gate-open-updates-btn");
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(rt.state.updates_modal_open);
+        assert!(rt.find("updates-retry-btn").is_some());
+
+        // Package-managed Next build on Stable instance must not offer a dead channel-switch button.
+        rt.state.updates_modal_open = false;
+        rt.state.updater.active_channel = UpdateChannel::Next;
+        rt.state.updater.install_source = InstallSource::PackageManager {
+            kind: "apt".to_owned(),
+            display_name: "APT".to_owned(),
+            update_command: Some("sudo apt update && sudo apt install --only-upgrade usine".to_owned()),
+        };
+        rt.state.updater.status = UpdaterStatus::PackageManaged {
+            available_version: None,
+            manager: "APT".to_owned(),
+            command: Some("sudo apt update && sudo apt install --only-upgrade usine".to_owned()),
+            notes_url: None,
+        };
+        rt.invalidate();
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+
+        assert!(rt.find("version-gate-switch-channel-btn").is_none());
+        assert!(rt.find("version-gate-check-updates-btn").is_none());
+        assert!(rt.find("version-gate-open-updates-btn").is_none());
+        assert!(rt.find("version-gate-channel-hint").is_some());
+        let texts = collect_text(&rt);
+        assert!(
+            texts.iter().any(|t| t.contains("managed by APT") && t.contains("channel switching is disabled")),
+            "expected package manager recovery guidance, got: {texts:?}"
+        );
+        assert_a11y_clean(&rt, "version-gate-package-managed-next-on-stable");
     }
 }

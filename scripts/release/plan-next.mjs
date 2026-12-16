@@ -7,6 +7,7 @@ import { nextSnapshot } from "../../.github/release/next-channel.mjs";
 
 const desktopPackaging = new Set([
   "apps/rune/packaging/node-runtime.json",
+  "apps/rune/scripts/build-linux-release.sh",
   "apps/rune/scripts/bundle-macos.sh",
   "apps/rune/scripts/package-linux.sh",
   "apps/rune/scripts/stage-node.mjs",
@@ -17,6 +18,7 @@ const desktopPackaging = new Set([
   ".github/release/check-glibc-floor.sh",
   ".github/release/dmg-background.tiff",
   ".github/release/install-linux.sh",
+  ".github/release/render-install-linux.sh",
   ".github/release/sign-linux.sh",
   ".github/release/sign-macos.sh",
   ".github/release/write-dmg-dsstore.py",

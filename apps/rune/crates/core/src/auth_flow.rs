@@ -90,6 +90,15 @@ const LOOPBACK_STYLESHEET: &str = concat!(
     "p{margin:0;color:var(--muted-foreground)}"
 );
 
+/// Expected callback flow accepted by a [`LoopbackCallbackServer`] instance.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LoopbackCallbackKind {
+    /// Desktop PKCE sign-in (`request` plus `code` or `error`).
+    Auth,
+    /// GitHub App manifest setup (`result=created` or `result=failed`).
+    Setup,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum LoopbackReturnOutcome {
     SignInApproved,
@@ -118,20 +127,20 @@ impl LoopbackReturnOutcome {
     }
 }
 
-fn classify_loopback_callback(full_url: &str) -> Option<LoopbackReturnOutcome> {
-    if let Some(cb) = parse_auth_callback(full_url) {
-        return Some(match cb {
+fn classify_loopback_callback(
+    full_url: &str,
+    kind: LoopbackCallbackKind,
+) -> Option<LoopbackReturnOutcome> {
+    match kind {
+        LoopbackCallbackKind::Auth => parse_auth_callback(full_url).map(|cb| match cb {
             AuthCallback::Approved { .. } => LoopbackReturnOutcome::SignInApproved,
             AuthCallback::Denied { .. } => LoopbackReturnOutcome::SignInDenied,
-        });
-    }
-    if let Some(cb) = parse_setup_callback(full_url) {
-        return Some(match cb {
+        }),
+        LoopbackCallbackKind::Setup => parse_setup_callback(full_url).map(|cb| match cb {
             SetupCallback::Created => LoopbackReturnOutcome::SetupCreated,
             SetupCallback::Failed { .. } => LoopbackReturnOutcome::SetupFailed,
-        });
+        }),
     }
-    None
 }
 
 fn render_loopback_return_page(outcome: LoopbackReturnOutcome) -> (String, String) {
@@ -414,8 +423,8 @@ impl fmt::Debug for LoopbackCallbackServer {
 }
 
 impl LoopbackCallbackServer {
-    /// Binds an ephemeral listener on `127.0.0.1:0` expecting a `GET` callback on `path`.
-    pub async fn bind(path: &str) -> std::io::Result<Self> {
+    /// Binds an ephemeral listener on `127.0.0.1:0` expecting a `GET` callback on `path` for `kind`.
+    pub async fn bind(path: &str, kind: LoopbackCallbackKind) -> std::io::Result<Self> {
         let clean_path = path.trim().trim_start_matches('/');
         let expected_path = format!("/{clean_path}");
 
@@ -430,11 +439,12 @@ impl LoopbackCallbackServer {
             listener,
             port,
             expected_path,
+            kind,
             cancel_rx,
             url_tx,
         ));
 
-        debug!(return_url = %return_url, "Bound ephemeral loopback callback listener");
+        debug!(return_url = %return_url, ?kind, "Bound ephemeral loopback callback listener");
         Ok(Self {
             return_url,
             cancel: cancel_tx,
@@ -475,6 +485,7 @@ async fn run_loopback_listener(
     listener: TcpListener,
     port: u16,
     expected_path: String,
+    kind: LoopbackCallbackKind,
     mut cancel_rx: oneshot::Receiver<()>,
     url_tx: oneshot::Sender<String>,
 ) {
@@ -533,11 +544,12 @@ async fn run_loopback_listener(
         }
 
         let full_url = format!("http://127.0.0.1:{port}{target}");
-        let Some(outcome) = classify_loopback_callback(&full_url) else {
+        let Some(outcome) = classify_loopback_callback(&full_url, kind) else {
             debug!(
                 port,
                 path = %request_path,
-                "Rejecting loopback callback with unrecognized query parameters"
+                ?kind,
+                "Rejecting loopback callback that does not match expected flow"
             );
             if let Err(err) = write_http_response(
                 &mut stream,
@@ -892,7 +904,7 @@ mod tests {
 
     #[tokio::test]
     async fn loopback_callback_server_ignores_favicon_and_malformed_queries_then_delivers_styled_approved_page() {
-        let server = LoopbackCallbackServer::bind("/return")
+        let server = LoopbackCallbackServer::bind("/return", LoopbackCallbackKind::Auth)
             .await
             .expect("bind loopback server");
         let return_url = server.return_url().to_owned();
@@ -916,7 +928,12 @@ mod tests {
         assert!(bad_headers.starts_with("HTTP/1.1 400 Bad Request\r\n"));
         assert_eq!(header_value(bad_headers, "X-Content-Type-Options"), "nosniff");
 
-        // 3. Real approved callback renders styled HTML with fresh CSP nonce and delivers the URL.
+        // 3. Setup callback query sent to an auth listener returns 400 and keeps listening.
+        let wrong_flow_resp = send_loopback_get(port, "/return?result=created").await;
+        let (wrong_headers, _) = split_http_response(&wrong_flow_resp);
+        assert!(wrong_headers.starts_with("HTTP/1.1 400 Bad Request\r\n"));
+
+        // 4. Real approved callback renders styled HTML with fresh CSP nonce and delivers the URL.
         let cb_resp = send_loopback_get(port, "/return?request=req-9&code=code-77").await;
         let nonce_a = assert_strict_html_response(&cb_resp, "Sign-in approved");
 
@@ -941,7 +958,7 @@ mod tests {
     #[tokio::test]
     async fn loopback_callback_server_distinguishes_denied_sign_in_and_setup_outcomes_without_reflecting_errors() {
         // Denied sign-in.
-        let denied_server = LoopbackCallbackServer::bind("/return")
+        let denied_server = LoopbackCallbackServer::bind("/return", LoopbackCallbackKind::Auth)
             .await
             .expect("bind denied server");
         let denied_port = Url::parse(denied_server.return_url())
@@ -964,8 +981,8 @@ mod tests {
             })
         );
 
-        // Setup created.
-        let created_server = LoopbackCallbackServer::bind("/setup-return")
+        // Setup created (also verifies auth query on setup listener is rejected with 400 and listener stays alive).
+        let created_server = LoopbackCallbackServer::bind("/setup-return", LoopbackCallbackKind::Setup)
             .await
             .expect("bind setup created server");
         let created_port = Url::parse(created_server.return_url())
@@ -973,6 +990,10 @@ mod tests {
             .port()
             .expect("port");
         let created_wait = tokio::spawn(created_server.wait());
+        let wrong_auth_resp =
+            send_loopback_get(created_port, "/setup-return?request=req-9&code=code-77").await;
+        let (wrong_auth_headers, _) = split_http_response(&wrong_auth_resp);
+        assert!(wrong_auth_headers.starts_with("HTTP/1.1 400 Bad Request\r\n"));
         let created_resp = send_loopback_get(created_port, "/setup-return?result=created").await;
         assert_strict_html_response(&created_resp, "GitHub App created");
         let delivered = tokio::time::timeout(Duration::from_secs(5), created_wait)
@@ -983,7 +1004,7 @@ mod tests {
         assert_eq!(parse_setup_callback(&delivered), Some(SetupCallback::Created));
 
         // Setup failed: untrusted error query parameter must not be reflected into the HTML.
-        let failed_server = LoopbackCallbackServer::bind("/setup-return")
+        let failed_server = LoopbackCallbackServer::bind("/setup-return", LoopbackCallbackKind::Setup)
             .await
             .expect("bind setup failed server");
         let failed_port = Url::parse(failed_server.return_url())
@@ -1014,7 +1035,7 @@ mod tests {
 
     #[tokio::test]
     async fn loopback_callback_server_cancels_cleanly_on_drop() {
-        let server = LoopbackCallbackServer::bind("return")
+        let server = LoopbackCallbackServer::bind("return", LoopbackCallbackKind::Auth)
             .await
             .expect("bind loopback server");
         let (cancel_tx, url_rx) = server.into_receiver();

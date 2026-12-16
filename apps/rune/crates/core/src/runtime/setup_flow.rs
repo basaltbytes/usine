@@ -7,7 +7,8 @@ use tracing::{debug, info, warn};
 use crate::api::client::ApiError;
 use crate::api::types::{ApiVersions, SetupManifestRequest};
 use crate::auth_flow::{
-    DESKTOP_APP_SETUP_RETURN, LoopbackCallbackServer, SETUP_MANIFEST_TTL_SECS, SetupCallback,
+    DESKTOP_APP_SETUP_RETURN, LoopbackCallbackKind, LoopbackCallbackServer,
+    SETUP_MANIFEST_TTL_SECS, SetupCallback,
 };
 use crate::commands::{AppCommand, BackendEvent, SetupManifestState};
 use crate::runtime::actor::{BootOutcome, RuntimeActor};
@@ -226,7 +227,7 @@ impl RuntimeActor {
             let (return_to, loopback) = if url_scheme_registered {
                 (DESKTOP_APP_SETUP_RETURN.to_owned(), None)
             } else {
-                match LoopbackCallbackServer::bind("/setup-return").await {
+                match LoopbackCallbackServer::bind("/setup-return", LoopbackCallbackKind::Setup).await {
                     Ok(server) => {
                         let url = server.return_url().to_owned();
                         (url, Some(server))

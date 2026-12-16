@@ -8,7 +8,7 @@ use rune_kit::{
 };
 use usine_rune_core::commands::AppCommand;
 use usine_rune_core::updater::{InstallSource, UpdaterStatus};
-use usine_rune_core::version_gate::UpdateChannel;
+use usine_rune_core::version_gate::{ChannelMismatchHint, UpdateChannel};
 
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
@@ -24,6 +24,88 @@ pub fn open_updates_modal(state: &mut AppState) {
     state.tray_confirm_cancel = None;
     state.sign_out_confirm_open = false;
     state.updates_modal_open = true;
+}
+
+/// Renders the version-gate callout describing how to resolve a Stable/Next channel mismatch
+/// for the current installation source.
+pub(crate) fn version_gate_channel_callout(
+    state: &AppState,
+    hint: ChannelMismatchHint,
+    theme: &UsineTheme,
+) -> El {
+    Callout::warning()
+        .role("note")
+        .description(state.updater.channel_mismatch_description(hint))
+        .build(&theme.kit)
+        .key("version-gate-channel-hint")
+}
+
+/// Renders the primary update action for the blocking version-gate screen, if the current
+/// installation source and updater state support one.
+pub(crate) fn version_gate_update_action(
+    state: &AppState,
+    channel_hint: Option<ChannelMismatchHint>,
+    theme: &UsineTheme,
+) -> Option<El> {
+    if state.updater.has_active_update_flow() {
+        let (label, glyph) = match &state.updater.status {
+            UpdaterStatus::ReadyToRestart { .. } => ("Restart to update…", &icons::REFRESH),
+            UpdaterStatus::Error { .. } => ("Retry update…", &icons::REFRESH),
+            UpdaterStatus::Checking
+            | UpdaterStatus::Downloading { .. }
+            | UpdaterStatus::Verifying { .. }
+            | UpdaterStatus::Applying { .. } => ("View update progress…", &icons::ARROW_DOWN),
+            _ => ("Open updates…", &icons::REFRESH),
+        };
+        return Some(
+            Button::new(label)
+                .icon(glyph)
+                .variant(ButtonVariant::Contrast)
+                .control_size(ControlSize::Regular)
+                .on_press(open_updates_modal)
+                .build(&theme.kit)
+                .key("version-gate-open-updates-btn"),
+        );
+    }
+
+    if let Some(hint) = channel_hint
+        && state.updater.supports_channel_switch()
+    {
+        let target = hint.suggested_channel;
+        return Some(
+            Button::new(format!("Switch to {}…", target.label()))
+                .icon(&icons::REFRESH)
+                .variant(ButtonVariant::Contrast)
+                .control_size(ControlSize::Regular)
+                .on_press(move |s: &mut AppState| {
+                    open_updates_modal(s);
+                    s.updater.pending_channel_switch = Some(target);
+                    s.send(AppCommand::RequestUpdateChannelSwitch(target));
+                })
+                .build(&theme.kit)
+                .key("version-gate-switch-channel-btn"),
+        );
+    }
+
+    if !state.version_gate.requires_instance_upgrade()
+        && channel_hint.is_none()
+        && state.updater.supports_update_check()
+    {
+        return Some(
+            Button::new("Check for updates…")
+                .icon(&icons::ARROW_DOWN)
+                .variant(ButtonVariant::Contrast)
+                .control_size(ControlSize::Regular)
+                .on_press(|s: &mut AppState| {
+                    open_updates_modal(s);
+                    s.send(AppCommand::CheckForUpdates);
+                })
+                .build(&theme.kit)
+                .key("version-gate-check-updates-btn"),
+        );
+    }
+
+    None
 }
 
 /// Renders the sidebar footer row surfacing desktop update status and opening the Updates modal.
@@ -517,13 +599,7 @@ fn status_action_card(
 fn channel_section(state: &AppState, theme: &UsineTheme) -> El {
     let k = &theme.kit;
     let active = state.updater.active_channel;
-    let switch_disabled = matches!(
-        state.updater.install_source,
-        InstallSource::PackageManager { .. } | InstallSource::SourceCheckout
-    ) || matches!(
-        state.updater.status,
-        UpdaterStatus::Disabled { .. } | UpdaterStatus::Applying { .. }
-    );
+    let switch_disabled = !state.updater.supports_channel_switch();
 
     let stable_btn = channel_button(
         "updates-channel-stable",

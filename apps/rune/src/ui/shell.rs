@@ -1785,7 +1785,9 @@ fn mount_entity_leave_guard_dialog(
                     s.entity_editor.leave_guard = None;
                     match pending.clone() {
                         PendingEditorLeave::Route(route) => s.navigate(route),
-                        PendingEditorLeave::SwitchInstance(dir) => s.switch_instance(dir),
+                        PendingEditorLeave::ConnectionSwitch(switch) => {
+                            s.execute_connection_switch(switch);
+                        }
                     }
                 })
                 .build(&theme.kit)

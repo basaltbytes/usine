@@ -641,7 +641,9 @@ fn mount_leave_guard_dialog(state: &AppState, theme: &UsineTheme, overlays: &mut
                             s.loops_ui.view_mode = mode;
                             s.loops_ui.live_hover.clear();
                         }
-                        PendingLeave::SwitchInstance(dir) => s.switch_instance(dir),
+                        PendingLeave::ConnectionSwitch(switch) => {
+                            s.execute_connection_switch(switch);
+                        }
                     }
                 })
                 .build(&theme.kit)

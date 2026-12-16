@@ -122,11 +122,28 @@ impl StatisticsUiState {
     }
 }
 
-/// Pending navigation or instance switch deferred while `EntityEditorState` has unsaved changes.
+/// Pending connection or instance-folder switch deferred while an editor has unsaved changes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PendingConnectionSwitch {
+    SwitchInstance(PathBuf),
+    AddLocalConnection {
+        instance_dir: PathBuf,
+        name: Option<String>,
+    },
+    AddRemoteConnection {
+        origin: String,
+        name: Option<String>,
+    },
+    SelectConnection {
+        id: String,
+    },
+}
+
+/// Pending navigation or connection switch deferred while `EntityEditorState` has unsaved changes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PendingEditorLeave {
     Route(Route),
-    SwitchInstance(PathBuf),
+    ConnectionSwitch(PendingConnectionSwitch),
 }
 
 /// Active step in the create-entity wizard (`Name` probe -> `Form` edit).

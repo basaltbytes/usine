@@ -1739,9 +1739,7 @@ fn sign_out_modal_warns_for_remote_token_revocation_and_dispatches_sign_out() {
     rt.frame(1.0 / 60.0);
     while rx.try_recv().is_ok() {}
 
-    // Sidebar omits the redundant Switch folder footer row (folder switching lives in Connections…)
-    // and local Sign out modal offers Cancel + Sign out (no Disconnect).
-    assert!(rt.find("sidebar-switch-folder").is_none());
+    // Local Sign out modal offers Cancel + Sign out (no Disconnect).
     assert!(rt.find("sidebar-connections-btn").is_some());
     let Some((sx, sy)) = rt.find("nav-sign-out") else {
         panic!("Sign out row should be visible in full mode");
@@ -1762,7 +1760,6 @@ fn sign_out_modal_warns_for_remote_token_revocation_and_dispatches_sign_out() {
     rt.state.server.remote_origin = Some("https://usine.example.com".to_owned());
     rt.invalidate();
     rt.frame(1.0 / 60.0);
-    assert!(rt.find("sidebar-switch-folder").is_none());
 
     let Some((sx2, sy2)) = rt.find("nav-sign-out") else {
         panic!("Sign out row should be visible in remote mode");

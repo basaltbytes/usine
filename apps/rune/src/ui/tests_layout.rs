@@ -7,7 +7,7 @@
 
 use std::path::PathBuf;
 
-use rune::{ElementInfo, Env, Runtime};
+use rune::{Cx, El, ElementInfo, Env, Runtime, ScrollSpec, col, el, text};
 use serde_json::Value;
 use tokio::sync::mpsc;
 use usine_rune_core::api::types::{BoardLaneView, ItemEntryView};
@@ -89,14 +89,16 @@ fn collect_unlabeled_interactive(node: &Value, path: &mut Vec<String>, out: &mut
     path.pop();
 }
 
+fn is_freeform_pan_viewport(el: &ElementInfo) -> bool {
+    el.key
+        .as_deref()
+        .is_some_and(|k| k == "loops-canvas-viewport" || k.starts_with("flow-viewport-"))
+}
+
 fn has_horizontal_scroll_ancestor(elements: &[ElementInfo], mut idx: usize) -> bool {
     while let Some(parent_idx) = elements[idx].parent {
         let p = &elements[parent_idx];
-        if p.scroll_axes[0] {
-            return true;
-        }
-        // Flow canvas pans freely inside its clipped viewport (`loops-canvas-viewport`).
-        if p.key.as_deref() == Some("loops-canvas-viewport") {
+        if p.scroll_axes[0] || is_freeform_pan_viewport(p) {
             return true;
         }
         idx = parent_idx;
@@ -104,7 +106,18 @@ fn has_horizontal_scroll_ancestor(elements: &[ElementInfo], mut idx: usize) -> b
     false
 }
 
-fn owning_dialog_ancestor(elements: &[ElementInfo], mut idx: usize) -> Option<&ElementInfo> {
+fn has_vertical_scroll_ancestor(elements: &[ElementInfo], mut idx: usize) -> bool {
+    while let Some(parent_idx) = elements[idx].parent {
+        let p = &elements[parent_idx];
+        if p.scroll_axes[1] || is_freeform_pan_viewport(p) {
+            return true;
+        }
+        idx = parent_idx;
+    }
+    false
+}
+
+fn owning_dialog_ancestor_x(elements: &[ElementInfo], mut idx: usize) -> Option<&ElementInfo> {
     while let Some(parent_idx) = elements[idx].parent {
         let p = &elements[parent_idx];
         if p.scroll_axes[0] {
@@ -118,13 +131,41 @@ fn owning_dialog_ancestor(elements: &[ElementInfo], mut idx: usize) -> Option<&E
     None
 }
 
-fn owning_clipped_ancestor(elements: &[ElementInfo], mut idx: usize) -> Option<&ElementInfo> {
+fn owning_dialog_ancestor_y(elements: &[ElementInfo], mut idx: usize) -> Option<&ElementInfo> {
     while let Some(parent_idx) = elements[idx].parent {
         let p = &elements[parent_idx];
-        if p.scroll_axes[0] || p.key.as_deref() == Some("loops-canvas-viewport") {
+        if p.scroll_axes[1] {
+            return None;
+        }
+        if p.role == "dialog" {
+            return Some(p);
+        }
+        idx = parent_idx;
+    }
+    None
+}
+
+fn owning_clipped_ancestor_x(elements: &[ElementInfo], mut idx: usize) -> Option<&ElementInfo> {
+    while let Some(parent_idx) = elements[idx].parent {
+        let p = &elements[parent_idx];
+        if p.scroll_axes[0] || is_freeform_pan_viewport(p) {
             return None;
         }
         if p.clips && p.rect[2] > 1.0 && !p.scroll_axes[1] {
+            return Some(p);
+        }
+        idx = parent_idx;
+    }
+    None
+}
+
+fn owning_clipped_ancestor_y(elements: &[ElementInfo], mut idx: usize) -> Option<&ElementInfo> {
+    while let Some(parent_idx) = elements[idx].parent {
+        let p = &elements[parent_idx];
+        if p.scroll_axes[1] || is_freeform_pan_viewport(p) {
+            return None;
+        }
+        if p.clips && p.rect[3] > 1.0 && !p.scroll_axes[0] {
             return Some(p);
         }
         idx = parent_idx;
@@ -148,28 +189,7 @@ fn is_visible_element(el: &ElementInfo) -> bool {
         && el.rect[3] > 0.5
 }
 
-fn assert_layout_invariants(rt: &Runtime<AppState>, vw: f32, _vh: f32, context: &str) {
-    assert_eq!(
-        rt.paint_keep_mismatches(),
-        0,
-        "[{context}] strict PaintKeep mismatches detected"
-    );
-    assert!(
-        rt.live_only_warnings().is_empty(),
-        "[{context}] live_only warnings: {:?}",
-        rt.live_only_warnings()
-    );
-
-    let a11y = rt.accessibility_json();
-    let mut path = Vec::new();
-    let mut unlabeled = Vec::new();
-    collect_unlabeled_interactive(&a11y, &mut path, &mut unlabeled);
-    assert!(
-        unlabeled.is_empty(),
-        "[{context}] unlabeled interactive controls: {unlabeled:?}"
-    );
-
-    let elements = rt.elements();
+fn collect_layout_violations(elements: &[ElementInfo], vw: f32, vh: f32) -> Vec<String> {
     let mut violations: Vec<String> = Vec::new();
     let eps = 2.0_f32;
 
@@ -177,16 +197,28 @@ fn assert_layout_invariants(rt: &Runtime<AppState>, vw: f32, _vh: f32, context: 
         if !is_visible_element(el) {
             continue;
         }
-        // Skip elements positioned entirely outside vertical scroll viewports.
-        if el.visible[2] <= 0.0 || el.visible[3] <= 0.0 {
+
+        let in_h_scroll = has_horizontal_scroll_ancestor(elements, idx);
+        let in_v_scroll = has_vertical_scroll_ancestor(elements, idx);
+
+        // Skip elements scrolled completely outside a scroll viewport on its scrolling axis,
+        // without masking elements clipped by fixed non-scrollable containers.
+        if (el.visible[2] <= 0.0 && in_h_scroll) || (el.visible[3] <= 0.0 && in_v_scroll) {
             continue;
         }
 
-        let in_h_scroll = has_horizontal_scroll_ancestor(&elements, idx);
         let left = el.rect[0];
         let right = el.rect[0] + el.rect[2];
+        let top = el.rect[1];
+        let bottom = el.rect[1] + el.rect[3];
 
         if !in_h_scroll {
+            if el.visible[2] <= 0.0 {
+                violations.push(format!(
+                    "clipped-x without horizontal scroll ancestor: key={:?} role={} rect={:?} visible={:?} text={:?}",
+                    el.key, el.role, el.rect, el.visible, el.text
+                ));
+            }
             if left < -eps || right > vw + eps {
                 violations.push(format!(
                     "window-x overflow: key={:?} role={} rect={:?} text={:?} path={}",
@@ -194,7 +226,7 @@ fn assert_layout_invariants(rt: &Runtime<AppState>, vw: f32, _vh: f32, context: 
                 ));
             }
 
-            if let Some(dialog) = owning_dialog_ancestor(&elements, idx) {
+            if let Some(dialog) = owning_dialog_ancestor_x(elements, idx) {
                 let d_left = dialog.rect[0];
                 let d_right = dialog.rect[0] + dialog.rect[2];
                 if left < d_left - eps || right > d_right + eps {
@@ -215,7 +247,7 @@ fn assert_layout_invariants(rt: &Runtime<AppState>, vw: f32, _vh: f32, context: 
                 }
             }
 
-            if let Some(clip_parent) = owning_clipped_ancestor(&elements, idx) {
+            if let Some(clip_parent) = owning_clipped_ancestor_x(elements, idx) {
                 let c_right = clip_parent.rect[0] + clip_parent.rect[2];
                 if right > c_right + eps {
                     violations.push(format!(
@@ -236,12 +268,49 @@ fn assert_layout_invariants(rt: &Runtime<AppState>, vw: f32, _vh: f32, context: 
                 ));
             }
         }
+
+        if !in_v_scroll {
+            if el.visible[3] <= 0.0 {
+                violations.push(format!(
+                    "clipped-y without vertical scroll ancestor: key={:?} role={} rect={:?} visible={:?} text={:?}",
+                    el.key, el.role, el.rect, el.visible, el.text
+                ));
+            }
+            if top < -eps || bottom > vh + eps {
+                violations.push(format!(
+                    "window-y overflow: key={:?} role={} rect={:?} vh={} text={:?} path={}",
+                    el.key, el.role, el.rect, vh, el.text, el.path
+                ));
+            }
+
+            if let Some(dialog) = owning_dialog_ancestor_y(elements, idx) {
+                let d_top = dialog.rect[1];
+                let d_bottom = dialog.rect[1] + dialog.rect[3];
+                if top < d_top - eps || bottom > d_bottom + eps {
+                    violations.push(format!(
+                        "dialog-y overflow: key={:?} role={} rect={:?} dialog={:?} text={:?}",
+                        el.key, el.role, el.rect, dialog.rect, el.text
+                    ));
+                }
+            }
+
+            if let Some(clip_parent) = owning_clipped_ancestor_y(elements, idx) {
+                let c_top = clip_parent.rect[1];
+                let c_bottom = clip_parent.rect[1] + clip_parent.rect[3];
+                if top < c_top - eps || bottom > c_bottom + eps {
+                    violations.push(format!(
+                        "card-clip-y overflow: child key={:?} text={:?} rect={:?} > clip parent key={:?} rect={:?}",
+                        el.key, el.text, el.rect, clip_parent.key, clip_parent.rect
+                    ));
+                }
+            }
+        }
     }
 
     // Sibling text overlap check within table headers and data rows (catches crushed-column collisions).
     let mut by_parent: std::collections::HashMap<usize, Vec<&ElementInfo>> =
         std::collections::HashMap::new();
-    for el in &elements {
+    for el in elements {
         if !is_visible_element(el) || el.visible[2] <= 0.0 || el.visible[3] <= 0.0 {
             continue;
         }
@@ -289,15 +358,41 @@ fn assert_layout_invariants(rt: &Runtime<AppState>, vw: f32, _vh: f32, context: 
         }
     }
 
+    violations
+}
+
+fn assert_layout_invariants(rt: &Runtime<AppState>, vw: f32, vh: f32, context: &str) {
+    assert_eq!(
+        rt.paint_keep_mismatches(),
+        0,
+        "[{context}] strict PaintKeep mismatches detected"
+    );
+    assert!(
+        rt.live_only_warnings().is_empty(),
+        "[{context}] live_only warnings: {:?}",
+        rt.live_only_warnings()
+    );
+
+    let a11y = rt.accessibility_json();
+    let mut path = Vec::new();
+    let mut unlabeled = Vec::new();
+    collect_unlabeled_interactive(&a11y, &mut path, &mut unlabeled);
+    assert!(
+        unlabeled.is_empty(),
+        "[{context}] unlabeled interactive controls: {unlabeled:?}"
+    );
+
+    let elements = rt.elements();
+    let violations = collect_layout_violations(&elements, vw, vh);
     assert!(
         violations.is_empty(),
-        "[{context}] layout overflow violation(s) at viewport width {vw}:\n{}",
+        "[{context}] layout overflow violation(s) at viewport {vw}x{vh}:\n{}",
         violations.join("\n")
     );
 }
 
 #[test]
-fn all_debug_scenes_fit_without_horizontal_overflow_at_standard_and_narrow_viewports() {
+fn all_debug_scenes_fit_without_overflow_at_standard_and_narrow_viewports() {
     let list = scenes();
     assert_eq!(list.len(), 38, "expected all 38 registered debug scenes");
 
@@ -558,5 +653,80 @@ fn boot_remote_and_missing_local_server_use_accurate_primary_actions() {
     assert!(
         conn_rect[0] < retry_rect[0],
         "missing local server must promote Connections… ({conn_rect:?}) ahead of Retry server ({retry_rect:?})"
+    );
+}
+
+#[test]
+fn vertical_containment_catches_button_clipped_below_non_scrollable_dialog() {
+    fn clipped_dialog_view(_state: &(), _cx: &mut Cx<()>) -> El {
+        col().w_full().h_full().center().child(
+            col()
+                .key("fixed-dialog")
+                .role("dialog")
+                .w(400.0)
+                .h(100.0)
+                .clip_soft(0.0)
+                .child(el().w_full().h(120.0).shrink_by(0.0))
+                .child(
+                    col()
+                        .key("clipped-submit-btn")
+                        .role("button")
+                        .label("Submit")
+                        .w(120.0)
+                        .h(32.0)
+                        .shrink_by(0.0)
+                        .child(text("Submit")),
+                ),
+        )
+    }
+
+    fn scrollable_dialog_view(_state: &(), _cx: &mut Cx<()>) -> El {
+        col().w_full().h_full().center().child(
+            col()
+                .key("scrollable-dialog")
+                .role("dialog")
+                .w(400.0)
+                .h(100.0)
+                .clip_soft(0.0)
+                .child(
+                    col()
+                        .w_full()
+                        .h_full()
+                        .scroll(ScrollSpec { stick_bottom: false })
+                        .child(el().w_full().h(120.0).shrink_by(0.0))
+                        .child(
+                            col()
+                                .key("scrolled-submit-btn")
+                                .role("button")
+                                .label("Submit")
+                                .w(120.0)
+                                .h(32.0)
+                                .shrink_by(0.0)
+                                .child(text("Submit")),
+                        ),
+                ),
+        )
+    }
+
+    let mut clipped_rt = Runtime::new((), clipped_dialog_view, (900.0, 620.0), Env::new(true, 1.0));
+    clipped_rt.frame(0.0);
+    let violations = collect_layout_violations(&clipped_rt.elements(), 900.0, 620.0);
+    assert!(
+        violations.iter().any(|v| {
+            v.contains("clipped-submit-btn")
+                && (v.contains("dialog-y overflow")
+                    || v.contains("clipped-y without vertical scroll ancestor"))
+        }),
+        "expected vertical clipping violation for button below fixed non-scrollable dialog; got: {violations:?}"
+    );
+
+    // Same layout inside a vertically scrollable dialog body must NOT be flagged as clipped.
+    let mut scrollable_rt =
+        Runtime::new((), scrollable_dialog_view, (900.0, 620.0), Env::new(true, 1.0));
+    scrollable_rt.frame(0.0);
+    let scroll_violations = collect_layout_violations(&scrollable_rt.elements(), 900.0, 620.0);
+    assert!(
+        scroll_violations.is_empty(),
+        "legitimately scrollable dialog content must not trigger vertical clipping violations; got: {scroll_violations:?}"
     );
 }
