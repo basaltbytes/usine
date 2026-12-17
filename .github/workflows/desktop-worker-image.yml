@@ -1,0 +1,97 @@
+name: Desktop worker image
+
+# Builds infra/desktop-worker-image/Dockerfile, the attempt image for tasks that
+# build the desktop app, on top of the attempt image that
+# infra/worker-image/tag.txt names. A pull request only builds and checks it. On
+# main the image is pushed to the attempt image's package under a desktop- tag
+# that names the base, the Rune revision, and the Dockerfile's digest. linux/amd64
+# only: no provisioned worker runs on arm64.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "infra/desktop-worker-image/**"
+      - "infra/worker-image/tag.txt"
+      - "apps/rune/Cargo.toml"
+      - ".github/workflows/desktop-worker-image.yml"
+  pull_request:
+    paths:
+      - "infra/desktop-worker-image/**"
+      - "apps/rune/Cargo.toml"
+      - ".github/workflows/desktop-worker-image.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: desktop-worker-image-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  IMAGE: ghcr.io/basaltbytes/usine-worker
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Read the base image and the Rune revision
+        id: pins
+        run: |
+          base=$(cat infra/worker-image/tag.txt)
+          rev=$(sed -n 's/.*anomalyco\/rune", rev = "\([0-9a-f]\{40\}\)".*/\1/p' apps/rune/Cargo.toml | sort -u)
+          [[ "$rev" =~ ^[0-9a-f]{40}$ ]] || { echo "Expected one Rune revision in apps/rune/Cargo.toml, got: $rev" >&2; exit 1; }
+          content=$(sha256sum infra/desktop-worker-image/Dockerfile | cut -c1-12)
+          {
+            echo "base=$IMAGE:$base"
+            echo "rev=$rev"
+            echo "tag=desktop-$base-rune-${rev::12}-$content"
+          } >> "$GITHUB_OUTPUT"
+      # A push that changes the attempt image publishes it from another workflow.
+      - name: Wait for the base image
+        env:
+          BASE: ${{ steps.pins.outputs.base }}
+        run: |
+          for _ in $(seq 60); do
+            if docker manifest inspect "$BASE" > /dev/null 2>&1; then exit 0; fi
+            sleep 30
+          done
+          echo "$BASE isn't published" >&2
+          exit 1
+      - name: Build
+        env:
+          BASE: ${{ steps.pins.outputs.base }}
+          REV: ${{ steps.pins.outputs.rev }}
+          TAG: ${{ steps.pins.outputs.tag }}
+        run: |
+          docker build --build-arg "BASE_IMAGE=$BASE" --build-arg "RUNE_REV=$REV" \
+            --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
+            --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
+            --tag "$IMAGE:$TAG" infra/desktop-worker-image
+      # An attempt behind the gateway can't reach github.com, and the gateway's
+      # Git rule sends other repositories to a host that refuses them.
+      - name: Fetch the desktop app's dependencies without GitHub
+        env:
+          TAG: ${{ steps.pins.outputs.tag }}
+        run: |
+          docker run --rm --add-host github.com:127.0.0.1 \
+            --env GIT_CONFIG_COUNT=1 \
+            --env GIT_CONFIG_KEY_0=url.http://git.gw.internal/.insteadOf \
+            --env GIT_CONFIG_VALUE_0=https://github.com/ \
+            --volume "$PWD/apps/rune:/src:ro" "$IMAGE:$TAG" bash -euc '
+            cp -r /src ~/rune
+            cargo fetch --locked --manifest-path ~/rune/Cargo.toml
+            cargo metadata --offline --locked --format-version 1 --manifest-path ~/rune/Cargo.toml > /dev/null'
+      - name: Push
+        if: github.event_name != 'pull_request'
+        env:
+          TAG: ${{ steps.pins.outputs.tag }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE:$TAG"
+          echo "Published \`$IMAGE:$TAG\`" >> "$GITHUB_STEP_SUMMARY"
