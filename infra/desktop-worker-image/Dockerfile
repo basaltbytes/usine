@@ -1,0 +1,44 @@
+# The attempt image of a worker that builds the desktop app (apps/rune): the
+# published attempt image with Rust, the app's Linux libraries, a software
+# Vulkan driver for its headless UI tests, and a clone of the pinned Rune
+# repository. Select it with `container.image` on the worker.
+# README.md describes the build arguments.
+ARG BASE_IMAGE
+ARG RUST_VERSION=1.99.1
+FROM rust:${RUST_VERSION}-slim-trixie AS rust
+RUN rustup component add clippy rustfmt
+
+FROM ${BASE_IMAGE}
+USER root
+RUN set -eu; \
+    apt-get update; \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+      libvulkan1 libwayland-dev libxkbcommon-dev mesa-vulkan-drivers pkg-config python3; \
+    rm -rf /var/lib/apt/lists/*
+COPY --from=rust /usr/local/rustup /usr/local/rustup
+COPY --from=rust /usr/local/cargo/bin /usr/local/cargo/bin
+
+# Behind the gateway an attempt reaches only its own repository on GitHub, so
+# cargo reads Rune from this clone. Git applies the longest matching insteadOf,
+# so this rule wins over the gateway's rule for https://github.com/.
+ARG RUNE_REV
+RUN set -eu; \
+    mirror=/usr/local/share/usine/git/anomalyco/rune.git; \
+    git init --quiet --bare "$mirror"; \
+    git -C "$mirror" fetch --quiet --no-tags https://github.com/anomalyco/rune \
+      "${RUNE_REV}:refs/heads/pinned"; \
+    git -C "$mirror" config uploadpack.allowAnySHA1InWant true; \
+    git config --system --add safe.directory "$mirror"; \
+    git config --system "url.file://${mirror}.insteadOf" https://github.com/anomalyco/rune
+
+# Debug information and incremental state would fill a worker's disk.
+ENV RUSTUP_HOME=/usr/local/rustup \
+    CARGO_HOME=/home/usine/.cargo \
+    CARGO_NET_GIT_FETCH_WITH_CLI=true \
+    CARGO_INCREMENTAL=0 \
+    CARGO_PROFILE_DEV_DEBUG=0 \
+    CARGO_PROFILE_TEST_DEBUG=0 \
+    PATH=/usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+USER usine
+RUN cargo --version && cargo clippy --version && cargo fmt --version

@@ -18,6 +18,8 @@ cargo clippy --offline --workspace --all-targets -- -D warnings
 cargo test --offline --workspace
 ```
 
+On a machine with an empty Cargo cache, such as a fresh worker, run `cargo fetch --locked` first.
+
 Run Rune's static pitfall audit against the pinned Cargo checkout (`950ac58`):
 
 ```sh
