@@ -35,6 +35,10 @@ import * as RunState from "@usine/core/run/state";
 import { Step } from "@usine/core/step";
 import { PullRequest, StepResult } from "@usine/core/step/result";
 import { ItemProjectionReader } from "@usine/engine/item-projection";
+import {
+  RepositoryLabelProjection,
+  RepositoryLabelProjectionReader,
+} from "@usine/engine/repository-label-projection";
 import { noStepOutputs } from "./support/step-outputs.ts";
 import { ProjectionRevision, RunReader, RunSnapshot } from "@usine/engine/run-reader";
 import { UsineConfig } from "@usine/config/factory";
@@ -173,6 +177,33 @@ describe("Task view", () => {
       assert.strictEqual(lanes.get(RunId.make("run-plan")), "Ready");
       // An Event without labels, such as a schedule tick, has no lane.
       assert.strictEqual(lanes.get(RunId.make("run-fix")), null);
+    }),
+  );
+
+  it.effect("uses a repository label for a Run without a stored lane or authored lanes", () =>
+    Effect.gen(function* () {
+      const base = yield* instance;
+      const config = yield* Schema.decodeEffect(UsineConfig)({
+        version: 1,
+        repos: [{ name: repository }],
+      });
+      const catalog = yield* Schema.decodeEffect(RepositoryLabelProjection)({
+        repository,
+        labels: [{ name: "ready", color: null, description: null }],
+      });
+      const requested = yield* Ref.make<ReadonlyArray<string>>([]);
+      const layer = taskObservation.pipe(
+        Layer.updateService(RepositoryLabelProjectionReader, () => ({
+          get: () => Effect.succeedSome(catalog),
+        })),
+        Layer.provide(taskReads(requested)),
+        Layer.provide(noStepOutputs),
+        Layer.provide(fixedInstanceLayer(LoadedInstance.make({ ...base, config }))),
+      );
+      const task = yield* OperatorObservation.use((operator) =>
+        operator.task(repository, GitHubItemNumber.make(40)),
+      ).pipe(Effect.provide(layer));
+      assert.strictEqual(task.runLanes?.find(({ runId }) => runId === "run-plan")?.lane, "ready");
     }),
   );
 

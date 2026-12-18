@@ -309,8 +309,7 @@ const makeTaskReader = Effect.gen(function* () {
           b.runId.localeCompare(a.runId) ||
           a.name.localeCompare(b.name),
       );
-    const labelProjection =
-      managed.lanes.length === 0 ? yield* repositoryLabels.get(managed.name) : Option.none();
+    const labelProjection = yield* repositoryLabels.get(managed.name);
     const labelNames = Option.match(labelProjection, {
       onNone: () => [],
       onSome: ({ labels }) => labels.map(({ name }) => name),
