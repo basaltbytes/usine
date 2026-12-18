@@ -233,18 +233,20 @@ pub fn prune_old_windows_versions(data_dir: &Path, keep_versions: &[&str]) -> us
 /// Cleans up superseded Windows versions and applied staging receipts on startup.
 pub fn finish_on_launch_windows(data_dir: &Path, current_version: &str, updates_dir: &Path) {
     let mut keep = vec![current_version.to_owned()];
-    if let Some(receipt) = load_windows_install_receipt(data_dir)
-        && !keep.contains(&receipt.version)
+    let installed = load_windows_install_receipt(data_dir);
+    if let Some(receipt) = &installed
+        && receipt.version != current_version
     {
-        keep.push(receipt.version);
+        keep.push(receipt.version.clone());
     }
     if let Some(staged) = load_staged_receipt(updates_dir) {
         #[cfg(windows)]
         if staged.version == current_version
-            && load_windows_install_receipt(data_dir)
-                .is_some_and(|receipt| receipt.version == current_version)
+            && installed.is_some_and(|receipt| receipt.version == current_version)
+            && !refresh_windows_registration(data_dir, current_version)
         {
-            refresh_windows_registration(&staged);
+            // Keep the previous shortcut target and retry registration on the next launch.
+            return;
         }
         if staged.version == current_version || !staged.staged_path.is_file() {
             clear_staged_receipt(updates_dir);
@@ -261,7 +263,11 @@ pub fn finish_on_launch_windows(data_dir: &Path, current_version: &str, updates_
 
 // The previous executable disappears when its version directory is pruned.
 #[cfg(windows)]
-fn refresh_windows_registration(staged: &StagedUpdate) {
+fn refresh_windows_registration(data_dir: &Path, version: &str) -> bool {
+    let executable = data_dir
+        .join("versions")
+        .join(version)
+        .join(WINDOWS_BINARY_NAME);
     let script = r#"
         $ErrorActionPreference = 'Stop'
         $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{DA1DA465-0C9F-417D-8F05-773258ED0C1D}_is1'
@@ -278,8 +284,8 @@ fn refresh_windows_registration(staged: &StagedUpdate) {
     "#;
     let status = Command::new("powershell.exe")
         .args(["-NoProfile", "-NonInteractive", "-Command", script])
-        .env("USINE_VERSION", &staged.version)
-        .env("USINE_EXE", &staged.staged_path)
+        .env("USINE_VERSION", version)
+        .env("USINE_EXE", executable)
         .stdin(Stdio::null())
         .status();
     if !matches!(&status, Ok(exit) if exit.success()) {
@@ -287,7 +293,9 @@ fn refresh_windows_registration(staged: &StagedUpdate) {
             ?status,
             "Failed to refresh Windows installation registration"
         );
+        return false;
     }
+    true
 }
 
 /// Updates `install.json` to the staged Windows version and launches the staged executable when
@@ -462,6 +470,28 @@ mod tests {
             );
             assert!(load_staged_receipt(&req.updates_dir).is_none());
         }
+    }
+
+    #[test]
+    fn configured_publisher_rejects_unsigned_executable_before_replacing_a_version() {
+        let tmp = TempDir::new().unwrap();
+        let mut req = request(&tmp, &[WINDOWS_BINARY_NAME]);
+        req.windows_publisher = Some("Test publisher".to_owned());
+        let versions = tmp.path().join("versions");
+        let existing = versions.join(&req.version);
+        fs::create_dir_all(&existing).unwrap();
+        fs::write(existing.join(WINDOWS_BINARY_NAME), b"previous").unwrap();
+
+        assert!(matches!(
+            stage_windows_update_in(tmp.path(), &req),
+            Err(PlatformError::Verify(_))
+        ));
+        assert_eq!(
+            fs::read(existing.join(WINDOWS_BINARY_NAME)).unwrap(),
+            b"previous"
+        );
+        assert_eq!(fs::read_dir(versions).unwrap().count(), 1);
+        assert!(load_staged_receipt(&req.updates_dir).is_none());
     }
 
     #[test]
