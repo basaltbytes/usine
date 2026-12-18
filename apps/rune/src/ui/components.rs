@@ -1,6 +1,11 @@
 //! Shared Catppuccin Mocha UI primitives and reusable view helpers.
 
+mod labels;
 mod link_routing;
+
+pub use labels::{
+    described_label_chip, github_label_chip, github_label_chip_with_max_w, project_label_chip,
+};
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
@@ -15,7 +20,7 @@ use rune::{
 use rune_kit::toast_stack::VISIBLE as MAX_VISIBLE_TOASTS;
 use rune_kit::{ScrollBar, Skeleton, Toast, ToastRegion};
 use usine_rune_core::api::types::{BrandMark, MarkDrawing, MarkFill};
-use usine_rune_core::flow::{label_text_color_rgb, parse_hex_rgb};
+use usine_rune_core::flow::parse_hex_rgb;
 
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons, rgb};
@@ -531,58 +536,6 @@ pub fn status_badge(state: &str, label: Option<&str>, theme: &UsineTheme) -> El 
                 .font(theme.kit.ty.small_medium)
                 .color(tone),
         )
-}
-
-/// Renders a GitHub label chip matching `apps/web/src/components/label-badge.tsx`:
-/// sRGB-composited translucent fill (`#hex1f`), border (`#hex66`), and luminance-lifted ink.
-pub fn github_label_chip(name: &str, hex_color: Option<&str>, theme: &UsineTheme) -> El {
-    github_label_chip_with_max_w(name, hex_color, None, theme)
-}
-
-/// Renders a GitHub label chip with an optional horizontal text cap (for inline Markdown badges
-/// inside narrow containers and table cells).
-pub fn github_label_chip_with_max_w(
-    name: &str,
-    hex_color: Option<&str>,
-    max_text_w: Option<f32>,
-    theme: &UsineTheme,
-) -> El {
-    let build_label_text = |color: Color| {
-        let mut t = text(name.to_owned())
-            .font(theme.kit.ty.small_medium)
-            .color(color);
-        if let Some(cap) = max_text_w {
-            t = t.max_w(cap).truncate().shrink().min_w(0.0);
-        }
-        t
-    };
-
-    if let Some(raw_hex) = hex_color
-        && let Some((r, g, b)) = parse_hex_rgb(raw_hex)
-    {
-        let raw = rgb(r, g, b);
-        let (tr, tg, tb) = label_text_color_rgb(raw_hex);
-        let ink = rgb(tr, tg, tb);
-        return row()
-            .h(20.0)
-            .px(7.0)
-            .center_y()
-            .justify_center()
-            .radius(999.0)
-            .fill(raw.alpha(0.122))
-            .border(1.0, raw.alpha(0.40))
-            .child(build_label_text(ink));
-    }
-
-    row()
-        .h(20.0)
-        .px(7.0)
-        .center_y()
-        .justify_center()
-        .radius(999.0)
-        .fill(theme.colors.surface0)
-        .border(1.0, theme.colors.border_subtle)
-        .child(build_label_text(theme.colors.subtext1))
 }
 
 /// Section header with title, optional count badge, and optional trailing control.

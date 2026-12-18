@@ -18,7 +18,7 @@ use std::collections::{HashMap, HashSet};
 use rune::{El, ScrollSpec, col, el, icon, row, text};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant, ScrollBar};
 use usine_rune_core::api::types::{
-    BoardLaneView, BoardTaskView, FactoryOverview, LoopView, ProjectView, order_board_lanes,
+    BoardLaneView, BoardTaskView, FactoryOverview, LoopView, LabelView, ProjectView, order_board_lanes,
 };
 use usine_rune_core::commands::AppCommand;
 
@@ -67,12 +67,12 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &m
         .iter()
         .any(|mv| mv.phase == BoardMovePhase::Saving);
 
-    let label_colors: HashMap<&str, &str> = project
+    let project_labels: HashMap<&str, &LabelView> = project
         .labels
         .as_deref()
         .unwrap_or(&[])
         .iter()
-        .filter_map(|l| Some((l.name.as_str(), l.color.as_deref()?)))
+        .map(|l| (l.name.as_str(), l))
         .collect();
 
     let all_loops: &[LoopView] = state
@@ -160,7 +160,7 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &m
                 lane,
                 all_lanes: &lanes,
                 flow: flows.get(lane.id()),
-                label_colors: &label_colors,
+                project_labels: &project_labels,
                 active_moves,
                 pending: read_only || project_saving,
                 read_only,
@@ -244,12 +244,12 @@ pub fn mount_overlays(
     let project_saving = active_moves
         .iter()
         .any(|mv| mv.phase == BoardMovePhase::Saving);
-    let label_colors: HashMap<&str, &str> = project
+    let project_labels: HashMap<&str, &LabelView> = project
         .labels
         .as_deref()
         .unwrap_or(&[])
         .iter()
-        .filter_map(|l| Some((l.name.as_str(), l.color.as_deref()?)))
+        .map(|l| (l.name.as_str(), l))
         .collect();
 
     if let Some(open_key) = state.board_ui.open_menu_item.as_deref()
@@ -299,7 +299,7 @@ pub fn mount_overlays(
             project,
             lane,
             item,
-            &label_colors,
+            &project_labels,
             stall,
             drag,
             theme,

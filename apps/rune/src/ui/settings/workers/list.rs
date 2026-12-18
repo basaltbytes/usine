@@ -11,7 +11,7 @@ use super::helpers::{
     worker_kind_label, worker_location_summary, workers_snapshot,
 };
 use super::serialize::{
-    build_worker_json, seed_new_worker_value, validate_worker_numeric_fields,
+    build_worker_json, validate_worker_numeric_fields,
 };
 use crate::state::{AppState, Route, day_time_label};
 use crate::theme::{UsineTheme, icons};
@@ -38,6 +38,7 @@ fn worker_list_row(
         .center_y()
         .child(
             text(worker.name.clone())
+                .help(worker.name.clone())
                 .font(theme.kit.ty.ui_medium)
                 .color(theme.colors.text)
                 .truncate()
@@ -95,6 +96,7 @@ fn worker_list_row(
         .child(
             row().grow(1.2).shrink().min_w(140.0).child(
                 text(worker_location_summary(worker))
+                    .help(worker_location_summary(worker))
                     .font(theme.mono_sm())
                     .color(theme.colors.subtext0)
                     .truncate(),
@@ -187,6 +189,7 @@ fn removed_workers_card(
                     .flex_wrap()
                     .child(
                         text(rem.name.clone())
+                            .help(rem.name.clone())
                             .font(theme.mono_md())
                             .color(theme.colors.text)
                             .truncate()
@@ -315,7 +318,6 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
             .control_size(ControlSize::Regular)
             .on_press(|s: &mut AppState| {
                 s.entity_editor.start_create("worker", None, None);
-                s.entity_editor.form_value = seed_new_worker_value();
             })
             .build(&theme.kit)
             .key("workers-new-button")
@@ -364,7 +366,6 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
                 .control_size(ControlSize::Regular)
                 .on_press(|s: &mut AppState| {
                     s.entity_editor.start_create("worker", None, None);
-                    s.entity_editor.form_value = seed_new_worker_value();
                 })
                 .build(&theme.kit)
                 .key("workers-empty-new-button")

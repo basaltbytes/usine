@@ -314,7 +314,6 @@ impl FlowDrafts {
         let next_value = with_field(&current.value, path, value);
         let next_flow = read_flow_loop(&id, &next_value)
             .ok()
-            .filter(|lp| lp.stream.is_item_stream())
             .unwrap_or(current.flow);
         let next_entry = LoopDraftEntry {
             stored: current.stored,

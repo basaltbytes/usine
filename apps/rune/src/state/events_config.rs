@@ -33,6 +33,7 @@ impl AppState {
                         self.entity_editor.conflict_latest = Some(entity);
                         self.entity_editor.conflict_deleted = false;
                     } else {
+                        self.entity_editor.reset_check();
                         self.entity_editor.source_input = TextEdit::new(entity.text.clone());
                         self.entity_editor.form_value = entity.value.clone();
                         self.entity_editor.form_inputs.clear();
@@ -64,9 +65,22 @@ impl AppState {
         if self.entity_editor.creating && self.entity_editor.kind == kind {
             self.entity_editor.create_probing = false;
             match result {
-                Ok(ConfigurationEntityProbe::Available { head }) => {
-                    self.entity_editor.identifier = identifier;
-                    self.entity_editor.prepare_create_form();
+                Ok(ConfigurationEntityProbe::Available { head, template }) => {
+                    let ed = &mut self.entity_editor;
+                    ed.reset_check();
+                    if ed.dirty && ed.identifier != identifier && !ed.text_mode {
+                        for field in ["name", "id"] {
+                            if template.value[field] == identifier && ed.form_value[field] == ed.identifier {
+                                ed.form_value[field] = identifier.clone().into();
+                            }
+                        }
+                        ed.changed();
+                    }
+                    ed.identifier = identifier;
+                    ed.create_template = Some(template);
+                    if !ed.dirty {
+                        ed.restore_template();
+                    }
                     self.entity_editor.create_head = Some(head);
                     self.entity_editor.create_probe_error = None;
                     self.entity_editor.write_error = None;
@@ -132,6 +146,9 @@ impl AppState {
                     format!("Saved {kind} {identifier} (rev #{})", rev.number),
                     false,
                 );
+                if matches_editor && self.finish_loop_repair(&kind) {
+                    return;
+                }
                 if was_creating {
                     let next_route = match (&self.route, kind.as_str()) {
                         (Route::NewProject, "project") => Some(Route::Board {
@@ -208,6 +225,15 @@ impl AppState {
         }
     }
 
+    fn finish_loop_repair(&mut self, kind: &str) -> bool {
+        if kind == "loop" && let Route::Loops { project } = &self.route {
+            self.entity_editor.reset();
+            self.send(AppCommand::FetchFlowProject { project: project.clone() });
+            return true;
+        }
+        false
+    }
+
     pub(super) fn on_configuration_entity_deleted(
         &mut self,
         kind: String,
@@ -228,6 +254,9 @@ impl AppState {
                     format!("Deleted {kind} {identifier} (rev #{})", rev.number),
                     false,
                 );
+                if self.entity_editor.identifier == identifier && self.finish_loop_repair(&kind) {
+                    return;
+                }
                 let fallback = match (&self.route, kind.as_str()) {
                     (Route::AgentDetail { agent }, "agent") if agent == &identifier => {
                         Some(Route::Agents)

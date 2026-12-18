@@ -152,6 +152,13 @@ pub struct KeyedProviderView {
     pub label: String,
 }
 
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+pub struct StreamSettingField {
+    pub key: String,
+    pub label: String,
+    pub default: Value,
+}
+
 /// Descriptor for one loop trigger stream returned by `GET /api/configuration/capabilities`.
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -173,6 +180,8 @@ pub struct StreamCapabilityView {
     pub backfill: bool,
     #[serde(default)]
     pub loop_keys: Vec<String>,
+    #[serde(default)]
+    pub setting_fields: Vec<StreamSettingField>,
 }
 
 /// Capabilities returned by `GET /api/configuration/capabilities`: supported harnesses,

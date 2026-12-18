@@ -216,10 +216,10 @@ fn new_loop_submits_shared_item_access() {
     rt.click("loop-item-access/segment1");
     rt.click("new-loop-submit-btn");
     let created = std::iter::from_fn(|| rx.try_recv().ok()).find_map(|cmd| match cmd {
-        AppCommand::CreateLoop { value, .. } => Some(value),
+        AppCommand::CreateLoop { item, .. } => Some(item),
         _ => None,
     });
-    assert!(created.is_some_and(|value| value["item"] == "shared"));
+    assert_eq!(created.as_deref(), Some("shared"));
 }
 
 #[test]

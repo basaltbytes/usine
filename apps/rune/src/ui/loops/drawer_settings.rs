@@ -60,7 +60,9 @@ pub fn settings_section(
 ) -> El {
     let mut sec = col().w_full().gap(14.0);
 
-    if flow.stream.is_item_stream() {
+    if flow.stream.is_item_stream() || state.capabilities.stream(flow.stream.as_wire())
+        .is_some_and(|stream| stream.subject == "item")
+    {
         let id = flow.id.clone();
         sec = sec.child(item_access(
             flow.item.as_deref(),

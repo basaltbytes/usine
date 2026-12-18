@@ -479,7 +479,7 @@ fn drawer_moment_row(
     theme: &UsineTheme,
 ) -> El {
     let (title, _) = moment_title_and_phrase(moment);
-    let item_stream = moment.item_stream(flow.stream);
+    let item_stream = moment.item_stream(flow.stream.clone());
     let anchor = format!("drawer-row-{}-{}", flow.id, moment.id);
     let is_open = state
         .loops_ui
@@ -515,9 +515,9 @@ fn drawer_moment_row(
                 .center_y()
                 .radius(3.0)
                 .fill(theme.colors.surface0)
-                .child(icon(stream_icon(item_stream), 10.0).color(theme.colors.subtext0))
+                .child(icon(stream_icon(&item_stream), 10.0).color(theme.colors.subtext0))
                 .child(
-                    text(stream_short_label(item_stream))
+                    text(stream_short_label(&item_stream))
                         .font(theme.mono_sm())
                         .color(theme.colors.subtext0),
                 ),

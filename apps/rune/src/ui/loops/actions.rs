@@ -21,6 +21,7 @@ impl LoopsUiState {
         let Some((flow, _val, stored)) = self.effective_loop_pair(loop_id) else {
             return;
         };
+        self.trigger_inputs.clear();
         self.condition_edit = TextEdit::new(flow.condition.clone().unwrap_or_default());
         self.prompt_edit = TextEdit::new(flow.body.clone());
         self.yaml_edit = TextEdit::new(stored.text.clone());
@@ -167,24 +168,20 @@ pub fn open_loop_drawer(state: &mut AppState, loop_id: &str) {
         close_loop_drawer(state);
         return;
     }
-    let is_schedule = state
+    let outside_canvas = state
         .loops_ui
         .effective_loop_pair(loop_id)
         .is_some_and(|(lp, _, _)| !lp.stream.is_item_stream());
     state.loops_ui.open_moment = None;
     state.loops_ui.open_moment_anchor = None;
     state.loops_ui.open_label = None;
-    state.loops_ui.selected = (!is_schedule).then(|| Focus::Loop(loop_id.to_owned()));
+    state.loops_ui.selected = (!outside_canvas).then(|| Focus::Loop(loop_id.to_owned()));
     state.loops_ui.drawer_loop = Some(loop_id.to_owned());
-    state.loops_ui.drawer_mode = if is_schedule {
-        DrawerEditorMode::Yaml
-    } else {
-        DrawerEditorMode::Form
-    };
+    state.loops_ui.drawer_mode = DrawerEditorMode::Form;
     state.loops_ui.writing_sheet_open = false;
     state.loops_ui.sync_drawer_buffers(loop_id);
 
-    if !is_schedule && let Some(project) = state.loops_ui.project.clone() {
+    if !outside_canvas && let Some(project) = state.loops_ui.project.clone() {
         let scene = state
             .loops_ui
             .build_scene_data(&project, state.configuration.as_ref());

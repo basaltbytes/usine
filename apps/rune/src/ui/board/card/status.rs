@@ -76,6 +76,7 @@ pub(super) fn run_line(
         .child(indicator)
         .child(
             text(run.loop_name.clone())
+                .help(run.loop_name.clone())
                 .font(theme.kit.ty.small)
                 .color(theme.colors.text)
                 .truncate()
@@ -118,6 +119,7 @@ pub(super) fn run_line(
 
     main = main.child(el().grow(1.0).shrink().min_w(0.0)).child(
         text(run.agent.clone())
+            .help(run.agent.clone())
             .font(theme.kit.ty.small)
             .color(theme.colors.subtext0)
             .truncate()

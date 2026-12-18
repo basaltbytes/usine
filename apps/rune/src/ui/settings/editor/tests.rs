@@ -6,7 +6,7 @@ use rune::{Cx, El, Env, Runtime, TextEdit, col, text};
 use serde_json::json;
 use tokio::sync::mpsc;
 use usine_rune_core::api::types::{
-    ConfigurationEntityKey, ConfigurationEntityView, EntityConfigProblem, ReloadPreflightCause,
+    ConfigurationDraft, ConfigurationDraftView, ConfigurationEntityKey, ConfigurationEntityView, EntityConfigProblem, ReloadPreflightCause,
 };
 use usine_rune_core::commands::{AppCommand, ConfigurationWriteError};
 
@@ -383,37 +383,31 @@ fn entity_editor_agent_markdown_mode_toggle_form_conflict_and_readonly_fallback(
     rt.frame(0.0);
     rt.settle_all();
 
-    // Form -> Text for dirty agent serializes as Markdown with YAML frontmatter.
     rt.click("entity-mode-toggle-agent-developer");
+    let AppCommand::CheckConfigurationDraft { request, draft: ConfigurationDraft::Form { value }, .. } = rx.try_recv().unwrap() else { panic!("expected form draft") };
+    assert_eq!(value["model"], "primary-model-v2");
+    let markdown = "---\nmodel: primary-model-v2\n---\nReview diffs carefully.";
+    rt.update(|s, _| super::apply_draft(s, request, Ok(ConfigurationDraftView {
+        key: ConfigurationEntityKey::new("agent","developer"), value,
+        text: markdown.into(), problems: vec![],
+    })));
     rt.frame(1.0 / 60.0);
+    assert_eq!(rt.state.entity_editor.source_input.text, markdown);
     assert!(rt.state.entity_editor.text_mode);
-    let md = rt.state.entity_editor.source_input.text.clone();
-    assert!(md.starts_with("---\n"), "agent text mode must use YAML frontmatter: {md}");
-    assert!(md.contains("harness: primary-harness"));
-    assert!(md.contains("model: primary-model-v2"));
-    assert!(md.contains("effort: high"));
-    assert!(md.contains("Review diffs carefully."));
 
-    // Edit Markdown text and toggle back to Form -> parses fields and clears form_inputs.
-    rt.state.entity_editor.source_input = TextEdit::new(
-        "---\nharness: fast-harness\nmodel: fast-model-v1\neffort: low\n---\n\nUpdated persona.\n",
-    );
-    rt.invalidate();
-    rt.frame(1.0 / 60.0);
+    rt.state.entity_editor.source_input = TextEdit::new("---\nmodel: fast-model-v1\n---\nUpdated persona.");
     rt.click("entity-mode-toggle-agent-developer");
+    let AppCommand::CheckConfigurationDraft { request, draft: ConfigurationDraft::Source { text: source }, .. } = rx.try_recv().unwrap() else { panic!("expected source draft") };
+    assert!(source.contains("fast-model-v1"));
+    rt.update(|s, _| super::apply_draft(s, request, Ok(ConfigurationDraftView {
+        key: ConfigurationEntityKey::new("agent","developer"),
+        value: json!({"model":"fast-model-v1","persona":"Updated persona."}),
+        text: source, problems: vec![],
+    })));
     rt.frame(1.0 / 60.0);
     assert!(!rt.state.entity_editor.text_mode);
-    assert_eq!(rt.state.entity_editor.form_value["harness"], json!("fast-harness"));
-    assert_eq!(rt.state.entity_editor.form_value["model"], json!("fast-model-v1"));
-    assert_eq!(rt.state.entity_editor.form_value["effort"], json!("low"));
-    assert_eq!(
-        rt.state.entity_editor.form_value["persona"],
-        json!("Updated persona.\n")
-    );
-    assert!(
-        rt.state.entity_editor.form_inputs.is_empty(),
-        "switching Text -> Form must clear cached form_inputs"
-    );
+    assert_eq!(rt.state.entity_editor.form_value["model"], "fast-model-v1");
+    assert!(rt.state.entity_editor.form_inputs.is_empty());
 
     // M1: Conflict card in Form mode renders form_value draft, not stale source_input.
     rt.state.entity_editor.source_input = TextEdit::new("STALE_TEXT_BUFFER_ONLY");
@@ -506,4 +500,74 @@ fn entity_editor_agent_markdown_mode_toggle_form_conflict_and_readonly_fallback(
     assert!(ro_rt.find("ro-fallback-body").is_some());
     let ro_texts = collect_texts(&ro_rt);
     assert!(!ro_texts.iter().any(|t| t.contains("HTTP 403")));
+}
+
+#[test]
+fn view_history_requests_revisions_for_the_open_entity() {
+    let (state, mut rx) = make_state();
+    let mut rt = Runtime::new(state, editor_view, (960.0, 760.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    rt.click("entity-view-history-agent-developer");
+    assert!(matches!(rx.try_recv().unwrap(), AppCommand::EnterConfigSection {
+        section: usine_rune_core::commands::ConfigSection::History {
+            kind: Some(kind), identifier: Some(id), ..
+        }
+    } if kind == "agent" && id == "developer"));
+}
+
+#[test]
+fn invalid_yaml_stays_editable_and_late_diagnostics_do_not_replace_new_edits() {
+    let (mut state, mut rx) = make_state();
+    let ed = &mut state.entity_editor;
+    ed.kind = "worker".into();
+    ed.text_mode = true;
+    let original_form = ed.form_value.clone();
+    let invalid = ConfigurationDraftView {
+        key: ConfigurationEntityKey::new("worker", "developer"),
+        value: serde_json::Value::Null,
+        text: "kind: [".into(),
+        problems: vec![usine_rune_core::api::types::ConfigProblem {
+            path: vec![json!("kind")],
+            message: "Incomplete sequence".into(),
+            ..Default::default()
+        }],
+    };
+    let mut live_check = |source: &str, now: f64| {
+        state.entity_editor.source_input = TextEdit::new(source);
+        state.entity_editor.changed();
+        super::poll_draft(&mut state, now, &mut rune::Tx::at(now));
+        super::poll_draft(&mut state, now + 0.4, &mut rune::Tx::at(now + 0.4));
+        let AppCommand::CheckConfigurationDraft { request, .. } = rx.try_recv().unwrap() else {
+            panic!("expected live validation")
+        };
+        request
+    };
+
+    let first = live_check(&invalid.text, 0.0);
+    let second = live_check("kind: local", 1.0);
+    super::apply_draft(&mut state, first, Ok(invalid.clone()));
+    assert!(state.entity_editor.draft_problems.is_empty());
+    assert!(matches!(
+        &state.entity_editor.draft_check,
+        super::DraftCheck::Checking(id) if *id == second
+    ));
+
+    state.entity_editor.source_input = TextEdit::new(&invalid.text);
+    state.entity_editor.changed();
+    super::draft::toggle(&mut state);
+    let AppCommand::CheckConfigurationDraft { request, .. } = rx.try_recv().unwrap() else { panic!("expected source conversion") };
+    super::apply_draft(&mut state, second, Ok(ConfigurationDraftView {
+        key: ConfigurationEntityKey::new("worker", "developer"),
+        value: json!({"kind": "local"}),
+        text: "kind: local".into(),
+        problems: vec![],
+    }));
+    assert_eq!(state.entity_editor.form_value, original_form);
+    assert!(state.entity_editor.text_mode);
+
+    super::apply_draft(&mut state, request, Ok(invalid));
+    assert_eq!(field_problem(&state, "kind"), Some("Incomplete sequence"));
+    assert!(state.entity_editor.draft_error.is_none());
+    assert!(state.entity_editor.text_mode);
+    assert_eq!(state.entity_editor.source_input.text, "kind: [");
 }

@@ -1,5 +1,5 @@
 use super::form::agent_form_body;
-use super::{build_agent_json, effort_tone, harness_badge_el, seed_new_agent_value};
+use super::{build_agent_json, effort_tone, harness_badge_el};
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::empty_state;
@@ -291,9 +291,7 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
             .variant(ButtonVariant::Contrast)
             .control_size(ControlSize::Regular)
             .on_press(|s: &mut AppState| {
-                let seeded = seed_new_agent_value(&s.capabilities);
                 s.entity_editor.start_create("agent", None, None);
-                s.entity_editor.form_value = seeded;
             })
             .build(&theme.kit)
             .key("agents-new-button")
@@ -321,9 +319,7 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
                 .variant(ButtonVariant::Contrast)
                 .control_size(ControlSize::Regular)
                 .on_press(|s: &mut AppState| {
-                    let seeded = seed_new_agent_value(&s.capabilities);
                     s.entity_editor.start_create("agent", None, None);
-                    s.entity_editor.form_value = seeded;
                 })
                 .build(&theme.kit)
                 .key("agents-empty-new-button")

@@ -452,11 +452,7 @@ impl AppState {
                 ..
             } => self.on_conversation_events_loaded(conversation_id, events),
             BackendEvent::SetupLoaded { setup, providers } => {
-                self.setup = Some(setup);
-                if providers.is_some() {
-                    self.providers = providers;
-                    self.providers_error = None;
-                }
+                self.on_setup_loaded(setup, providers);
             }
             BackendEvent::ProvidersLoaded(result) => match result {
                 Ok(providers) => {
@@ -530,6 +526,9 @@ impl AppState {
                 identifier,
                 result,
             } => self.on_configuration_entity_loaded(kind, identifier, result),
+            BackendEvent::ConfigurationDraftChecked { request, result } => {
+                crate::ui::settings::editor::apply_draft(self, request, result);
+            }
             BackendEvent::ConfigurationEntityProbed {
                 kind,
                 identifier,

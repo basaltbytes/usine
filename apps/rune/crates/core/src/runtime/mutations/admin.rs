@@ -190,6 +190,16 @@ impl FetchCtx {
             AppCommand::SaveSetupIdentity { identity } => {
                 self.execute_save_setup_identity(&identity).await;
             }
+            AppCommand::RestoreSetup { credentials } => {
+                let result = self.client.restore_setup(&credentials).await;
+                self.finish_action("Restore GitHub App credentials", result.map(|_| ()));
+                self.fetch_setup().await;
+            }
+            AppCommand::ReplaceSetupApp => {
+                let result = self.client.replace_setup_app().await;
+                self.finish_action("Set aside GitHub App credentials", result.map(|_| ()));
+                self.fetch_setup().await;
+            }
             AppCommand::ActivateSetup => {
                 self.execute_activate_setup().await;
             }

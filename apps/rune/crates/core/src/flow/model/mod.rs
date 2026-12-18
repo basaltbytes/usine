@@ -1,6 +1,7 @@
 //! Core data model for the Loops Flow Canvas and Loop Editor.
 
 pub(crate) mod codec;
+mod trigger;
 
 pub use codec::{read_flow_loop, write_flow_loop, write_flow_loop_labels};
 
@@ -8,41 +9,45 @@ use serde_json::{Value, json};
 
 use crate::api::types::ConfigProblem;
 
-/// The trigger stream of a loop (`issue`/`github.issue`, `pr`/`github.pr`, or `schedule`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+/// Built-in stream semantics or a plugin stream identified by its registered name.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum FlowStream {
     Issue,
     Pr,
     Schedule,
+    Plugin(String),
 }
 
 impl FlowStream {
     /// Returns the legacy short wire string used in `trigger.on` and `LoopFileView.stream`.
-    pub fn as_wire(self) -> &'static str {
+    pub fn as_wire(&self) -> &str {
         match self {
             Self::Issue => "issue",
             Self::Pr => "pr",
             Self::Schedule => "schedule",
+            Self::Plugin(name) => name,
         }
     }
 
     /// Returns the plugin-namespaced wire string used by `@usine/server` after #1648.
-    pub fn as_namespaced_wire(self) -> &'static str {
+    pub fn as_namespaced_wire(&self) -> &str {
         match self {
             Self::Issue => "github.issue",
             Self::Pr => "github.pr",
             Self::Schedule => "schedule",
+            Self::Plugin(name) => name,
         }
     }
 
     /// Resolves the wire string to emit when updating an existing loop whose stored `trigger.on`
     /// was `existing`, preserving plugin-namespaced vs legacy conventions.
-    pub fn wire_for_existing(self, existing: Option<&str>) -> String {
+    pub fn wire_for_existing(&self, existing: Option<&str>) -> String {
         if let Some(prev) = existing {
-            if Self::from_wire(prev) == Some(self) {
+            if Self::from_wire(prev).as_ref() == Some(self) {
                 return prev.to_owned();
             }
-            if prev.contains('.') {
+            // Schedule has no namespace. Switching away from it still needs a registered name.
+            if !matches!(prev, "issue" | "pr" | "pull-request") {
                 return self.as_namespaced_wire().to_owned();
             }
         }
@@ -55,12 +60,13 @@ impl FlowStream {
             "issue" | "github.issue" => Some(Self::Issue),
             "pr" | "pull-request" | "github.pr" | "github.pull-request" => Some(Self::Pr),
             "schedule" | "schedule.cron" => Some(Self::Schedule),
+            name if !name.trim().is_empty() => Some(Self::Plugin(name.to_owned())),
             _ => None,
         }
     }
 
     /// Returns whether this stream operates on GitHub issues or pull requests (shown on the Flow canvas).
-    pub fn is_item_stream(self) -> bool {
+    pub fn is_item_stream(&self) -> bool {
         matches!(self, Self::Issue | Self::Pr)
     }
 }
@@ -165,6 +171,7 @@ pub struct FlowLoop {
     pub label: Vec<String>,
     pub without: Vec<String>,
     pub condition: Option<String>,
+    pub backfill: Option<bool>,
     pub cron: Option<String>,
     pub time_zone: Option<String>,
     pub selector: Option<FlowSelector>,

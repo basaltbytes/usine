@@ -15,7 +15,7 @@ pub(crate) struct RecordedRequest {
     pub(crate) method: String,
     pub(crate) target: String,
     headers: HashMap<String, String>,
-    body: String,
+    pub(crate) body: String,
 }
 
 #[derive(Clone)]
@@ -1183,3 +1183,47 @@ async fn conversation_unread_count_uses_the_member_endpoint() {
 
 mod attachments;
 mod actions;
+
+#[tokio::test]
+async fn setup_recovery_posts_saved_file_contents_and_replaces_without_a_body() {
+    let (base, requests) = spawn_mock_http(|req| match (req.method.as_str(), req.target.as_str()) {
+        ("POST", "/api/setup/restore" | "/api/setup/replace-app") =>
+            MockResponse::json(200, &json!({"ok": true})),
+        _ => MockResponse::json(404, &json!({})),
+    }).await;
+    let client = UsineClient::new(&base, "admin").unwrap();
+    let credentials = r#"{"appId":123,"privateKey":"sample"}"#;
+    assert!(client.restore_setup(credentials).await.unwrap().ok);
+    assert!(client.replace_setup_app().await.unwrap().ok);
+    let requests = requests.lock().unwrap();
+    assert_eq!(requests[0].target, "/api/setup/restore");
+    assert_eq!(serde_json::from_str::<Value>(&requests[0].body).unwrap(), json!({"credentials": credentials}));
+    assert_eq!(requests[1].target, "/api/setup/replace-app");
+    assert!(requests[1].body.is_empty());
+}
+
+#[tokio::test]
+async fn configuration_drafts_encode_scoped_names_and_send_only_the_edited_side() {
+    use crate::api::types::ConfigurationDraft;
+    let (base, requests) = spawn_mock_http(|req| match (req.method.as_str(), req.target.as_str()) {
+        ("GET", "/api/configuration/templates/loop/p%2Ftriage") |
+        ("POST", "/api/configuration/entities/loop/p%2Ftriage/draft") =>
+            MockResponse::json(200, &json!({
+                "key":{"kind":"loop","identifier":"p/triage"}, "value":null,
+                "text":"---", "problems":[{"path":["agent"],"message":"Required"}]
+            })),
+        _ => MockResponse::json(404, &json!({})),
+    }).await;
+    let client = UsineClient::new(&base, "admin").unwrap();
+    let template = client.configuration_template("loop", "p/triage").await.unwrap();
+    assert_eq!(template.key.identifier, "p/triage");
+    let source = ConfigurationDraft::Source { text: template.text };
+    let form = ConfigurationDraft::Form { value: json!({"agent":"dev"}) };
+    for draft in [source, form] {
+        let view = client.configuration_draft("loop", "p/triage", &draft).await.unwrap();
+        assert_eq!(view.problems[0].message, "Required");
+    }
+    let requests = requests.lock().unwrap();
+    assert_eq!(requests[1].body, r#"{"text":"---"}"#);
+    assert_eq!(requests[2].body, r#"{"value":{"agent":"dev"}}"#);
+}

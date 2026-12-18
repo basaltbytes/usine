@@ -8,13 +8,6 @@ use usine_rune_core::api::types::{ConfigurationEntityKey, EntityConfigProblem};
 use super::helpers::{BOAT_SIZES, CLOUDFLARE_INSTANCE_TYPES};
 use crate::state::AppState;
 
-pub(super) fn seed_new_worker_value() -> Value {
-    json!({
-        "kind": "local",
-        "max_concurrent_attempts": 1
-    })
-}
-
 pub(super) fn ensure_worker_object<'a>(
     state: &'a mut AppState,
     name: &str,

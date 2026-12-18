@@ -940,3 +940,38 @@ fn item_access_round_trips_and_is_removed_on_switch_to_schedule() {
         ProblemPlace::Field("item".to_owned())
     );
 }
+
+#[test]
+fn plugin_settings_and_explicit_backfill_survive_loop_edits() {
+    let mut value = new_loop_template("p", "events", "agent");
+    value["trigger"] = json!({"on":"alerts.event","if":"true","depth":3,"backfill":false});
+    value["item"] = json!("shared");
+    let mut flow = read_flow_loop("p/events", &value).unwrap();
+    assert_eq!(flow.stream.as_wire(), "alerts.event");
+    assert_eq!(flow.backfill, Some(false));
+    flow.backfill = Some(true);
+    let written = write_flow_loop(&flow);
+    assert_eq!(written["item"], "shared");
+    assert_eq!(written["trigger"], json!({"on":"alerts.event","if":"true","depth":3,"backfill":true}));
+}
+
+#[test]
+fn switching_to_schedule_clears_plugin_settings_and_preserves_edited_cron_and_zone() {
+    let mut value = new_loop_template("p", "daily", "agent");
+    value["trigger"] = json!({"on":"alerts.event","if":"true","depth":3,"backfill":true});
+    let flow = read_flow_loop("p/daily", &value).unwrap();
+    let mut daily = flow.clone();
+    daily.stream = FlowStream::Schedule;
+    daily.cron = Some("0 10 * * *".into());
+    daily.time_zone = Some("Europe/Paris".into());
+    let patched = crate::flow::model::codec::patch_flow_loop_value(&value, &value, &flow, &daily);
+    assert_eq!(patched["trigger"], json!({"on":"schedule","if":"true","cron":"0 10 * * *","tz":"Europe/Paris"}));
+    let decoded = read_flow_loop("p/daily", &patched).unwrap();
+    assert_eq!(write_flow_loop(&decoded)["trigger"], patched["trigger"]);
+    let mut issues = decoded.clone();
+    issues.stream = FlowStream::Issue;
+    let switched = crate::flow::model::codec::patch_flow_loop_value(
+        &patched, &patched, &decoded, &issues,
+    );
+    assert_eq!(switched["trigger"], json!({"on":"github.issue","if":"true"}));
+}

@@ -107,7 +107,12 @@ impl FetchCtx {
         let result = match self.client.configuration_entity(&kind, &identifier).await {
             Ok(entity) => Ok(ConfigurationEntityProbe::Exists(Box::new(entity))),
             Err(ApiError::Http { status: 404, .. }) => match self.client.configuration_head().await {
-                Ok(head) => Ok(ConfigurationEntityProbe::Available { head: head.number }),
+                Ok(head) => self.client.configuration_template(&kind, &identifier).await
+                    .map(|template| ConfigurationEntityProbe::Available {
+                        head: head.number,
+                        template: Box::new(template),
+                    })
+                    .map_err(|err| err.to_string()),
                 Err(err) => Err(err.to_string()),
             },
             Err(err) => Err(err.to_string()),

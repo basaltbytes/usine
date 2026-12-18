@@ -199,6 +199,9 @@ fn workers_list_renders_slots_preflight_button_and_removed_workers() {
     assert!(texts.iter().any(|t| t.contains("Passed")));
     assert!(texts.iter().any(|t| t.contains("Removed workers")));
     assert!(texts.iter().any(|t| t.contains("retired-1")));
+    for help in ["local", "This machine", "retired-1"] {
+        assert!(rt.elements().iter().any(|el| el.help.as_deref() == Some(help)), "Missing {help}");
+    }
 
     // Click Run preflight without navigating away
     rt.click("list-preflight-btn-local");
@@ -352,6 +355,7 @@ fn worker_detail_renders_operational_read_view_machines_and_findings() {
     assert!(texts.iter().any(|t| t.contains("dmesg unreadable")));
 
     // Clicking active run opens run drawer
+    assert!(rt.elements().iter().any(|el| el.help.as_deref() == Some("2026-12-10T10:00:00Z")));
     rt.click("worker-machine-run-eu-1-0");
     rt.frame(1.0 / 60.0);
     assert_eq!(

@@ -293,9 +293,9 @@ fn preview_item_row(
             .center_y()
             .radius(4.0)
             .fill(theme.colors.surface0)
-            .child(icon(stream_icon(stream), 11.0).color(theme.colors.mauve))
+            .child(icon(stream_icon(&stream), 11.0).color(theme.colors.mauve))
             .child(
-                text(stream_short_label(stream))
+                text(stream_short_label(&stream))
                     .font(theme.mono_sm())
                     .color(theme.colors.subtext1),
             ),

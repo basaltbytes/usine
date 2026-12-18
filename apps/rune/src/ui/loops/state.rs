@@ -169,6 +169,7 @@ pub struct LoopsUiState {
     pub drawer_sections_open: [bool; 4],
     pub approval_mode: ApprovalMode,
     pub labels_section_expanded: HashSet<String>,
+    pub trigger_inputs: BTreeMap<String, TextEdit>,
     pub condition_edit: TextEdit,
     pub prompt_edit: TextEdit,
     pub yaml_edit: TextEdit,
@@ -237,6 +238,7 @@ impl Default for LoopsUiState {
             drawer_sections_open: [true, true, true, true],
             approval_mode: ApprovalMode::None,
             labels_section_expanded: HashSet::new(),
+            trigger_inputs: BTreeMap::new(),
             condition_edit: TextEdit::default(),
             prompt_edit: TextEdit::default(),
             yaml_edit: TextEdit::default(),
@@ -648,11 +650,7 @@ impl LoopsUiState {
                     self.selected = Some(Focus::Loop(name.to_owned()));
                 }
                 self.drawer_loop = Some(name.to_owned());
-                self.drawer_mode = if is_item {
-                    DrawerEditorMode::Form
-                } else {
-                    DrawerEditorMode::Yaml
-                };
+                self.drawer_mode = DrawerEditorMode::Form;
                 self.open_moment = None;
                 self.open_label = None;
                 self.sync_drawer_buffers(name);
