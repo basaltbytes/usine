@@ -2,6 +2,8 @@
 
 mod endpoints;
 #[cfg(test)]
+pub(crate) mod mock_http;
+#[cfg(test)]
 mod tests;
 
 use std::fmt;

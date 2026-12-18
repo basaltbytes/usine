@@ -575,16 +575,23 @@ mod tests {
         let mut rt = Runtime::new(state, view, (760.0, 900.0), Env::new(true, 1.0));
         rt.frame(0.0);
         rt.settle_all();
-        let texts: Vec<_> = rt.elements().into_iter().filter_map(|el| el.text).collect();
-        for label in [
-            "First line\nSecond line",
-            "ready",
-            "Tab\nShift+Tab",
-            "No lane (no labels)",
-            "acme/web#42",
-        ] {
-            assert!(texts.iter().any(|text| text == label), "{label}: {texts:?}");
-        }
+        let elements = rt.elements();
+        let card_text = |key: &str| {
+            elements
+                .iter()
+                .filter(|el| el.path.split('/').any(|part| part == key))
+                .filter_map(|el| el.text.as_deref())
+                .collect::<Vec<_>>()
+        };
+        let pending = card_text("perm-req-pending");
+        assert!(pending.contains(&"First line\nSecond line"));
+        assert!(pending.contains(&"ready"));
+        assert!(!pending.contains(&"No lane (no labels)"));
+
+        let completed = card_text("perm-req-req");
+        assert!(completed.contains(&"Tab\nShift+Tab"));
+        assert!(completed.contains(&"No lane (no labels)"));
+        assert!(completed.contains(&"acme/web#42"));
         rt.click("perm-issue-req");
         assert_eq!(
             rt.take_url_requests(),

@@ -8,18 +8,23 @@ impl FetchCtx {
         draft: CreateIssuePayload,
         view: &ActiveView,
     ) {
-        let result = self.client.create_issue(&project, &draft).await.map_err(|err| {
-            self.observe_api_error(&err);
-            warn!(%project, repository = %draft.repository, error = %err, "Failed to create issue");
-            err.to_string()
-        });
-        let created = result.is_ok();
-        self.emit(BackendEvent::IssueCreated {
-            project: project.clone(),
-            result,
-        });
-        if created {
-            self.refresh_board(&project, view).await;
+        match self.client.create_issue(&project, &draft).await {
+            Ok(issue) => {
+                info!(%project, repository = %issue.repository, number = issue.number, "Created issue");
+                self.emit(BackendEvent::IssueCreated {
+                    project: project.clone(),
+                    result: Ok(issue),
+                });
+                self.refresh_board(&project, view).await;
+            }
+            Err(err) => {
+                self.observe_api_error(&err);
+                warn!(%project, repository = %draft.repository, error = %err, "Failed to create issue");
+                self.emit(BackendEvent::IssueCreated {
+                    project,
+                    result: Err(err.to_string()),
+                });
+            }
         }
     }
 
