@@ -39,6 +39,20 @@ test("a directory can have 60 production modules across both file layouts", (t) 
   assert.equal(result.stderr, "src has 61 non-test modules; the limit is 60.\n");
 });
 
+test("only package-level Cargo target directories skip prefix grouping", (t) => {
+  const { write, run } = repository(t, "rust-module-shape");
+  write("apps/rune/Cargo.toml");
+  function writeFamily(dir) {
+    write(`apps/rune/${dir}/cli_apply_update.rs`);
+    write(`apps/rune/${dir}/cli_list_scenes.rs`);
+    write(`apps/rune/${dir}/cli_smoke.rs`);
+  }
+  for (const dir of ["tests", "benches", "examples"]) writeFamily(dir);
+  assert.equal(run().status, 0);
+  writeFamily("src/examples");
+  assert.match(run().stderr, /apps\/rune\/src\/examples has cli_apply_update.rs/u);
+});
+
 test("cfg(test) modules and descendants count toward neither limit", (t) => {
   const { write, run } = repository(t, "rust-module-shape");
   write("src/lib.rs", '#[cfg(test)]\n#[path = "run_tests.rs"]\nmod tests;');

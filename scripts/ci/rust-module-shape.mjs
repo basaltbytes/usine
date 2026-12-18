@@ -1,10 +1,18 @@
+import { existsSync } from "node:fs";
 import { posix } from "node:path";
 import { rustModules } from "./rust-modules.mjs";
 
 const limit = 60;
 const directories = new Map();
 for (const { file } of rustModules()) {
-  const path = file.endsWith("/mod.rs") ? posix.dirname(file) : file.slice(0, -3);
+  const parent = posix.dirname(file);
+  if (
+    ["tests", "benches", "examples"].includes(posix.basename(parent)) &&
+    existsSync(posix.join(parent, "..", "Cargo.toml"))
+  ) {
+    continue;
+  }
+  const path = file.endsWith("/mod.rs") ? parent : file.slice(0, -3);
   const dir = posix.dirname(path);
   if (!directories.has(dir)) directories.set(dir, new Map());
   directories.get(dir).set(posix.basename(path), posix.relative(dir, file));
