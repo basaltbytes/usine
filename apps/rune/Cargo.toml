@@ -33,6 +33,9 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 usine-rune-core = { path = "crates/core" }
 
+[target.'cfg(windows)'.build-dependencies]
+winresource = { version = "0.1", default-features = false }
+
 [dev-dependencies]
 rune = { git = "https://github.com/anomalyco/rune", rev = "950ac58a169ed6e65730475acd431e6c81af31da", features = [
   "test-support",

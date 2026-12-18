@@ -1,27 +1,34 @@
 #!/usr/bin/env bash
 # Renders apps/rune/packaging/linux/usine.svg into:
 #   - apps/rune/packaging/linux/usine-512.png (512x512 PNG for Linux packages)
+#   - apps/rune/packaging/windows/AppIcon.ico (multi-size Windows icon)
 #   - apps/rune/packaging/macos/AppIcon.icns (multi-size macOS icon bundle)
 set -euo pipefail
 
 usage() {
   cat <<'EOF'
-Usage: generate-icons.sh [--linux-only]
+Usage: generate-icons.sh [--linux-only | --skip-macos]
 
-Generates Linux PNG and macOS ICNS application icons from
+Generates Linux PNG, Windows ICO, and macOS ICNS application icons from
 apps/rune/packaging/linux/usine.svg.
 
 Options:
   --linux-only  Only generate apps/rune/packaging/linux/usine-512.png (skip iconutil).
+  --skip-macos  Generate only Linux and Windows icons.
   -h, --help    Show this help message.
 EOF
 }
 
+SKIP_MACOS=false
 LINUX_ONLY=false
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --linux-only)
       LINUX_ONLY=true
+      shift
+      ;;
+    --skip-macos)
+      SKIP_MACOS=true
       shift
       ;;
     -h|--help)
@@ -40,6 +47,7 @@ SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 RUNE_DIR=$(cd "$SCRIPT_DIR/.." && pwd)
 SVG_SOURCE="$RUNE_DIR/packaging/linux/usine.svg"
 LINUX_PNG_OUT="$RUNE_DIR/packaging/linux/usine-512.png"
+WINDOWS_ICO_OUT="$RUNE_DIR/packaging/windows/AppIcon.ico"
 MACOS_ICNS_OUT="$RUNE_DIR/packaging/macos/AppIcon.icns"
 
 if [[ ! -f "$SVG_SOURCE" ]]; then
@@ -134,6 +142,34 @@ fi
 echo "Generated $LINUX_PNG_OUT"
 
 if [[ "$LINUX_ONLY" == "true" ]]; then
+  exit 0
+fi
+
+mkdir -p "$(dirname "$WINDOWS_ICO_OUT")"
+sizes=(16 24 32 48 64 128 256)
+for size in "${sizes[@]}"; do
+  resize_from_master "$size" "$TMP_DIR/$size.png"
+done
+# ICO stores a directory of offsets followed by the original PNG images.
+python3 - "$TMP_DIR" "$WINDOWS_ICO_OUT" "${sizes[@]}" <<'PYTHON'
+import struct
+import sys
+from pathlib import Path
+
+source, output, *sizes = sys.argv[1:]
+images = [Path(source, f"{size}.png").read_bytes() for size in sizes]
+offset = 6 + 16 * len(images)
+with open(output, "wb") as icon:
+    icon.write(struct.pack("<HHH", 0, 1, len(images)))
+    for size, image in zip(sizes, images):
+        dimension = int(size) % 256
+        icon.write(struct.pack("<BBBBHHII", dimension, dimension, 0, 0, 1, 32, len(image), offset))
+        offset += len(image)
+    icon.writelines(images)
+PYTHON
+echo "Generated $WINDOWS_ICO_OUT"
+
+if [[ "$SKIP_MACOS" == "true" ]]; then
   exit 0
 fi
 
