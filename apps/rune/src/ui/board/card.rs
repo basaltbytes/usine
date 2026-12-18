@@ -2,28 +2,26 @@
 //! `CiHandoffLine`, `FailureNote`, `StallNote`, `StallAction`, and `RetryButton` matching
 //! `apps/web/src/features/projects/components/card/`.
 
-use std::collections::{HashMap, HashSet};
+mod status;
 
 use rune::{Cursor, Drag, El, Live, Phase, Tx, col, el, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use std::collections::{HashMap, HashSet};
 use usine_rune_core::api::types::{
     AgentBrain, AttemptOutcomeView, BoardLaneSource, BoardLaneView, BoardTaskView, FailureView,
     ProjectView, RunSummaryView, StallReasonView, StalledItemView, is_settled_item_state,
 };
-use usine_rune_core::commands::{AppCommand, RunActionKind};
 
-use crate::state::{
-    AppState, BoardDragState, BoardMovePhase, Route, elapsed_label, full_time_label,
-};
+use crate::state::{AppState, BoardDragState, BoardMovePhase, Route, full_time_label};
 use crate::theme::UsineTheme;
 use crate::ui::board::{commit_board_move, menu::card_menu_trigger};
 use crate::ui::components::{
-    github_label_chip, item_mark_el, open_external_url, repository_mark_with_pixels,
-    usine_mark_running_el,
-    with_raised_shadow,
+    github_label_chip, item_mark_el, repository_mark_with_pixels, with_raised_shadow,
 };
-use crate::ui::live_clock::LiveClockKind;
-use crate::ui::stall::{self, StallActionAppearance};
+use crate::ui::stall;
+use status::{
+    card_error, ci_handoff_line, failure_note, progress_message, retry_button, run_line,
+    stall_action_button, stall_note,
+};
 
 const VISIBLE_LABELS: usize = 3;
 const DRAG_ACTIVATION_DISTANCE: f32 = 6.0;
@@ -146,50 +144,6 @@ pub(crate) fn origin_number(item: &BoardTaskView) -> u64 {
 /// Formats the retry hover tooltip using the dynamically resolved harness label.
 pub(crate) fn retry_description(brain: &AgentBrain, state: &AppState) -> String {
     stall::retry_description(brain, state)
-}
-
-fn progress_message(
-    state: &AppState,
-    item: &BoardTaskView,
-    run: Option<&RunSummaryView>,
-    phase: Option<BoardMovePhase>,
-) -> Option<String> {
-    if let Some(r) = run
-        && let Some(msg) = state.board_ui.pending_run_actions.get(&r.id)
-    {
-        return Some(msg.clone());
-    }
-    if let Some(r) = &item.run
-        && let Some(msg) = state.board_ui.pending_run_actions.get(&r.id)
-    {
-        return Some(msg.clone());
-    }
-    if let Some(msg) = state.board_ui.pending_run_actions.get(&item.item_key) {
-        return Some(msg.clone());
-    }
-    match phase {
-        Some(BoardMovePhase::Saving) => Some("Moving…".to_owned()),
-        Some(BoardMovePhase::Syncing) => Some("Saved on GitHub · syncing…".to_owned()),
-        None => None,
-    }
-}
-
-fn card_error<'a>(
-    state: &'a AppState,
-    item: &BoardTaskView,
-    run: Option<&RunSummaryView>,
-) -> Option<&'a str> {
-    if let Some(r) = run
-        && let Some(msg) = state.board_ui.card_errors.get(&r.id)
-    {
-        return Some(msg.as_str());
-    }
-    if let Some(r) = &item.run
-        && let Some(msg) = state.board_ui.card_errors.get(&r.id)
-    {
-        return Some(msg.as_str());
-    }
-    state.board_ui.card_errors.get(&item.item_key).map(String::as_str)
 }
 
 /// Parameters for rendering one interactive [`board_card`] inside a [`BoardColumn`].
@@ -732,255 +686,4 @@ fn card_labels_row(
         );
     }
     wrap
-}
-
-fn run_line(
-    state: &AppState,
-    run: &RunSummaryView,
-    is_drag_overlay: bool,
-    theme: &UsineTheme,
-) -> El {
-    let indicator = if run.state == "Running" {
-        usine_mark_running_el(12.0, theme)
-    } else {
-        el().size(6.0, 6.0)
-            .radius(3.0)
-            .shrink_by(0.0)
-            .fill(theme.colors.state_tone(run.state.as_str()))
-            .a11y_hidden()
-    };
-
-    let mut main = row()
-        .w_full()
-        .gap(6.0)
-        .center_y()
-        .child(indicator)
-        .child(
-            text(run.loop_name.clone())
-                .font(theme.kit.ty.small)
-                .color(theme.colors.text)
-                .truncate()
-                .shrink()
-                .min_w(0.0),
-        );
-
-    if run.state != "AwaitingCi" {
-        main = main.child(
-            text(run.state.label_text())
-                .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0)
-                .shrink_by(0.0),
-        );
-    }
-
-    if let Some(since) = run_line_since(run) {
-        let elapsed_el = if is_drag_overlay {
-            text(elapsed_label(since))
-                .font(theme.mono_sm())
-                .color(theme.colors.subtext0)
-                .shrink_by(0.0)
-                .help(run_line_time_title(run.state.as_str(), since))
-        } else {
-            let handle = state.live_clocks.bind(
-                format!("board-run-elapsed-{}", run.id),
-                since,
-                LiveClockKind::BoardElapsed,
-                state.deterministic_now_ms,
-            );
-            text(LiveClockKind::BoardElapsed.placeholder())
-                .font(theme.mono_sm())
-                .color(theme.colors.subtext0)
-                .shrink_by(0.0)
-                .help(run_line_time_title(run.state.as_str(), since))
-                .live_text(&handle)
-        };
-        main = main.child(elapsed_el);
-    }
-
-    main = main.child(el().grow(1.0).shrink().min_w(0.0)).child(
-        text(run.agent.clone())
-            .font(theme.kit.ty.small)
-            .color(theme.colors.subtext0)
-            .truncate()
-            .shrink()
-            .min_w(0.0),
-    );
-
-    let mut stack = col().w_full().gap(4.0).child(main);
-
-    if let Some(ci_wait) = &run.ci_wait {
-        let checks_url = format!(
-            "https://github.com/{}/pull/{}/checks",
-            run.repository, ci_wait.pull_request
-        );
-        let mut wait_el = row()
-            .key(format!("card-ci-wait-{}", run.id))
-            .child(
-                text("Waiting for CI")
-                    .font(theme.kit.ty.small_medium)
-                    .color(theme.colors.mauve),
-            );
-        if !is_drag_overlay {
-            wait_el = wait_el
-                .radius(4.0)
-                .hover(theme.colors.surface0.alpha(0.60))
-                .cursor(Cursor::Pointer)
-                .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
-                    open_external_url(s, &checks_url, tx);
-                });
-        }
-        stack = stack.child(wait_el);
-    }
-
-    if let Some(mw) = &run.machine_wait {
-        stack = stack.child(
-            text(format!("Waiting for {}: {}", mw.worker, mw.message))
-                .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0)
-                .wrap()
-                .w_full(),
-        );
-    }
-
-    stack
-}
-
-fn ci_handoff_line(
-    source: &RunSummaryView,
-    is_drag_overlay: bool,
-    theme: &UsineTheme,
-) -> Option<El> {
-    let handoff = source.handoff.as_ref()?;
-    let head_short: String = handoff.head.chars().take(8).collect();
-    let fix_short: String = handoff.fix_run_id.chars().take(8).collect();
-    let fix_run_id = handoff.fix_run_id.clone();
-
-    let mut link = row()
-        .key(format!("card-ci-handoff-{}", handoff.fix_run_id))
-        .child(
-            text(format!("{} run {fix_short}", handoff.fix_loop))
-                .font(theme.kit.ty.small_medium)
-                .color(theme.colors.mauve),
-        );
-    if !is_drag_overlay {
-        link = link
-            .radius(3.0)
-            .hover(theme.colors.surface0.alpha(0.60))
-            .cursor(Cursor::Pointer)
-            .on_press(move |s: &mut AppState| {
-                s.open_run_drawer(fix_run_id.clone());
-            });
-    }
-
-    Some(
-        row()
-            .w_full()
-            .flex_wrap()
-            .center_y()
-            .help(handoff.reason.clone())
-            .child(
-                text(format!("CI failed on {head_short}; "))
-                    .font(theme.kit.ty.small)
-                    .color(theme.colors.subtext0),
-            )
-            .child(link)
-            .child(
-                text(" continues the work")
-                    .font(theme.kit.ty.small)
-                    .color(theme.colors.subtext0),
-            ),
-    )
-}
-
-fn failure_note(
-    item: &BoardTaskView,
-    failure: &RunFailure<'_>,
-    action: Option<El>,
-    theme: &UsineTheme,
-) -> El {
-    let mut note = col()
-        .key(format!("card-failure-note-{}", item.item_key))
-        .w_full()
-        .items_start()
-        .gap(6.0)
-        .radius(6.0)
-        .fill(theme.colors.run_failed.alpha(0.08))
-        .px(8.0)
-        .py(6.0)
-        .child(
-            text(failure.message.clone())
-                .font(theme.kit.ty.small)
-                .color(theme.colors.run_failed)
-                .max_lines(2)
-                .w_full()
-                .help(failure.message.clone()),
-        );
-    if let Some(btn) = action {
-        note = note.child(btn);
-    }
-    note
-}
-
-fn retry_button(
-    state: &AppState,
-    failure: &RunFailure<'_>,
-    read_only: bool,
-    theme: &UsineTheme,
-) -> Option<El> {
-    if read_only
-        || !failure.run.can.retry.allowed
-        || state
-            .board_ui
-            .pending_run_actions
-            .contains_key(&failure.run.id)
-    {
-        return None;
-    }
-    let rid = failure.run.id.clone();
-    let tip = retry_description(&failure.run.agent_brain, state);
-    Some(
-        Button::new("Retry")
-            .variant(ButtonVariant::Outline)
-            .control_size(ControlSize::Mini)
-            .help(tip)
-            .on_press(move |s: &mut AppState| {
-                s.board_ui
-                    .pending_run_actions
-                    .insert(rid.clone(), "Retrying…".to_owned());
-                s.send(AppCommand::RunAction {
-                    run_id: rid.clone(),
-                    action: RunActionKind::Retry,
-                });
-            })
-            .build(&theme.kit)
-            .key(format!("card-retry-btn-{}", failure.run.id)),
-    )
-}
-
-fn stall_note(
-    state: &AppState,
-    item: &BoardTaskView,
-    stalled: &StalledItemView,
-    named: bool,
-    action: Option<El>,
-    theme: &UsineTheme,
-) -> El {
-    stall::stall_note_el(state, &item.item_key, stalled, named, action, theme)
-}
-
-fn stall_action_button(
-    state: &AppState,
-    item: &BoardTaskView,
-    stalled: &StalledItemView,
-    read_only: bool,
-    theme: &UsineTheme,
-) -> Option<El> {
-    stall::stall_action_button(
-        state,
-        &item.item_key,
-        stalled,
-        StallActionAppearance::Card,
-        read_only,
-        theme,
-    )
 }
