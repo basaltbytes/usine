@@ -46,7 +46,8 @@ impl FlowStream {
             if Self::from_wire(prev).as_ref() == Some(self) {
                 return prev.to_owned();
             }
-            if prev.contains('.') {
+            // Schedule has no namespace. Switching away from it still needs a registered name.
+            if !matches!(prev, "issue" | "pr" | "pull-request") {
                 return self.as_namespaced_wire().to_owned();
             }
         }

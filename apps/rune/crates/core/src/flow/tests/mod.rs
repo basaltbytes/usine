@@ -968,4 +968,10 @@ fn switching_to_schedule_clears_plugin_settings_and_preserves_edited_cron_and_zo
     assert_eq!(patched["trigger"], json!({"on":"schedule","if":"true","cron":"0 10 * * *","tz":"Europe/Paris"}));
     let decoded = read_flow_loop("p/daily", &patched).unwrap();
     assert_eq!(write_flow_loop(&decoded)["trigger"], patched["trigger"]);
+    let mut issues = decoded.clone();
+    issues.stream = FlowStream::Issue;
+    let switched = crate::flow::model::codec::patch_flow_loop_value(
+        &patched, &patched, &decoded, &issues,
+    );
+    assert_eq!(switched["trigger"], json!({"on":"github.issue","if":"true"}));
 }

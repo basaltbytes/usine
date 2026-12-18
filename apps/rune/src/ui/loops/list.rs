@@ -9,7 +9,7 @@ use usine_rune_core::flow::{FlowStream, project_loops, project_quarantined, shor
 
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{empty_state, github_label_chip, panel_card, status_badge};
+use crate::ui::components::{described_label_chip, empty_state, panel_card, status_badge};
 use crate::ui::loops::nodes::{stream_icon, stream_short_label};
 use crate::ui::loops::state::{
     LoopsViewMode, open_loop_drawer, open_new_loop_modal, open_preview_modal,
@@ -94,19 +94,12 @@ fn loop_list_row(
     let stream = FlowStream::from_wire(&lp.stream).unwrap_or(FlowStream::Issue);
     let paused = lp.paused;
     let state_key = if paused { "paused" } else { "live" };
-    let label_colors = state
+    let project_labels = state
         .configuration
         .as_ref()
         .and_then(|cfg| cfg.projects.iter().find(|p| p.id == project_id))
         .map(|p| p.labels.as_slice())
         .unwrap_or(&[]);
-
-    let color_of = |name: &str| -> Option<&str> {
-        label_colors
-            .iter()
-            .find(|l| l.name.eq_ignore_ascii_case(name))
-            .and_then(|l| l.color.as_deref())
-    };
 
     let agent_summary = state
         .configuration
@@ -120,7 +113,13 @@ fn loop_list_row(
 
     let mut triggers = row().w_full().gap(6.0).center_y().flex_wrap();
     for label in &lp.label {
-        triggers = triggers.child(github_label_chip(label, color_of(label), theme));
+        let metadata = project_labels.iter().find(|l| l.name.eq_ignore_ascii_case(label));
+        triggers = triggers.child(described_label_chip(
+            label,
+            metadata.and_then(|l| l.color.as_deref()),
+            metadata.and_then(|l| l.description.as_deref()),
+            theme,
+        ));
     }
     for skip in &lp.without {
         triggers = triggers.child(
