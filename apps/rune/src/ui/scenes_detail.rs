@@ -880,6 +880,8 @@ pub(crate) fn scene_loops(state: &mut AppState) {
     let fix_ci_prompt = "Inspect failing CI checks or review feedback on PR #{{ item.number }}, push the fix, and re-run local checks.";
 
     state.configuration = Some(ConfigurationView {
+        rules: Vec::new(),
+        supervisor_event_turns_today: 0,
         projects: vec![ConfigProjectView {
             id: "core".to_owned(),
             name: "Core".to_owned(),
@@ -1320,6 +1322,8 @@ pub(crate) fn scene_conversations(state: &mut AppState) {
     }
 
     state.configuration = Some(ConfigurationView {
+        rules: Vec::new(),
+        supervisor_event_turns_today: 0,
         projects: vec![ConfigProjectView {
             id: "core".to_owned(),
             name: "Core".to_owned(),

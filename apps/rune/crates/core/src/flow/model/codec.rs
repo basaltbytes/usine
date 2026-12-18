@@ -381,7 +381,9 @@ pub fn write_flow_loop_labels_with_baseline(
 }
 
 fn write_item_access(map: &mut Map<String, Value>, flow: &FlowLoop) {
-    if flow.stream.is_item_stream() && let Some(mode) = &flow.item {
+    if flow.stream.is_item_stream()
+        && let Some(mode) = &flow.item
+    {
         map.insert("item".to_owned(), Value::String(mode.clone()));
     } else {
         map.remove("item");

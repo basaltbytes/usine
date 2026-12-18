@@ -598,7 +598,14 @@ mod tests {
         let flow = read_flow_loop("core/review", &value).unwrap();
         state.loops_ui.stored_loops.insert(
             flow.id.clone(),
-            (StoredEntity { value, text: String::new(), number: 1 }, flow),
+            (
+                StoredEntity {
+                    value,
+                    text: String::new(),
+                    number: 1,
+                },
+                flow,
+            ),
         );
         let mut rt = Runtime::new(
             state,

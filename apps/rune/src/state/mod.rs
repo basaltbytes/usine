@@ -30,8 +30,9 @@ use tokio::sync::mpsc::UnboundedSender;
 use usine_rune_core::api::types::{
     Action, ApiVersions, AuthInfoView, ConfigurationCapabilitiesView, ConfigurationView,
     ConversationEventEntry, ConversationListEntry, ConversationStatusView, ConversationView,
-    DeskView, FactoryOverview, InstanceCan, NeedView, OperatorView, PermissionGrant, PluginOperationView,
-    PluginsView, ProjectView, ProviderStatusView, SetupIdentityRefusedRepo, SetupStateView,
+    DeskView, FactoryOverview, InstanceCan, NeedView, OperatorView, PermissionGrant,
+    PluginOperationView, PluginsView, ProjectView, ProviderStatusView, SetupIdentityRefusedRepo,
+    SetupStateView,
 };
 use usine_rune_core::commands::{
     AppCommand, BrowserAuthState, LogLine, ServerSnapshot, SetupManifestState, TokenView,

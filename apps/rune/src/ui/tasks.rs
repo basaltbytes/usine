@@ -47,7 +47,13 @@ const COL_COST: f32 = 100.0;
 const TASKS_TABLE_MIN_W: f32 = 1060.0;
 
 mod model;
-pub use model::*;
+use model::{
+    TaskLocation, TaskRowRef, collect_located_task_rows, resolve_task_row, status_display,
+};
+pub use model::{
+    TaskRow, TaskStatus, TaskTotals, collect_task_rows, compute_task_status, compute_totals,
+    row_place, task_counts, task_duration_ms,
+};
 
 /// Renders the project's Tasks list page.
 pub fn view(
@@ -583,71 +589,8 @@ fn sep_dot(theme: &UsineTheme) -> El {
         .a11y_hidden()
 }
 
-fn table_header(theme: &UsineTheme) -> El {
-    let head_style = theme.kit.ty.small_medium;
-    let muted = theme.colors.subtext0;
-    row()
-        .key("tasks-table-header")
-        .w_full()
-        .h(36.0)
-        .px(8.0)
-        .gap(12.0)
-        .center_y()
-        .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
-        .child(
-            text("Task")
-                .grow(1.0)
-                .shrink()
-                .min_w(200.0)
-                .font(head_style)
-                .color(muted),
-        )
-        .child(
-            text("Status")
-                .w(COL_STATUS)
-                .shrink_by(0.0)
-                .font(head_style)
-                .color(muted),
-        )
-        .child(
-            text("Runs")
-                .w(COL_RUNS)
-                .shrink_by(0.0)
-                .font(head_style)
-                .color(muted),
-        )
-        .child(
-            row()
-                .w(COL_PR)
-                .shrink_by(0.0)
-                .justify_end()
-                .child(text("Pull request").font(head_style).color(muted)),
-        )
-        .child(
-            row()
-                .w(COL_ELAPSED)
-                .shrink_by(0.0)
-                .justify_end()
-                .child(text("Elapsed time").font(head_style).color(muted)),
-        )
-        .child(
-            row()
-                .w(COL_TOKENS)
-                .shrink_by(0.0)
-                .justify_end()
-                .child(text("Tokens").font(head_style).color(muted)),
-        )
-        .child(
-            row()
-                .w(COL_COST)
-                .shrink_by(0.0)
-                .justify_end()
-                .child(text("Estimated cost").font(head_style).color(muted)),
-        )
-}
-
 mod cells;
-use cells::{render_task_row, task_row_memo_version};
+use cells::{render_task_row, table_header, task_row_memo_version};
 
 fn mount_pool_popover(
     popover_key: &str,
@@ -940,16 +883,26 @@ mod tests {
             item: task.items[0].clone(),
             reason: serde_json::from_value(serde_json::json!({
                 "_tag": "BehindRun", "runId": "r1", "loop": "core/implement"
-            })).unwrap(),
+            }))
+            .unwrap(),
             action: None,
         }];
         let status = compute_task_status(&task, &[], &stalls);
         assert!(matches!(status, TaskStatus::Stalled { .. }));
-        let row = TaskRow { task: &task, lane_name: "Review", last: None, status };
+        let row = TaskRow {
+            task: &task,
+            lane_name: "Review",
+            last: None,
+            status,
+        };
         let state = AppState::new(PathBuf::from("/tmp/usine-tasks"), None);
         let display = status_display(&row, &state);
         assert_eq!(display.state_key, "Pending");
-        assert!(display.words.ends_with("Waiting for core/implement to finish on this item"));
+        assert!(
+            display
+                .words
+                .ends_with("Waiting for core/implement to finish on this item")
+        );
     }
 
     #[test]
@@ -1255,7 +1208,7 @@ mod tests {
             t.run = Some(r3);
             t.attempt_count = 3;
 
-            let derived = effective_loop_states(t);
+            let derived = cells::effective_loop_states(t);
             assert_eq!(
                 derived,
                 vec![

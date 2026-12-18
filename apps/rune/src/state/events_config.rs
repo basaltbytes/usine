@@ -67,10 +67,11 @@ impl AppState {
                 Ok(ConfigurationEntityProbe::Available { head }) => {
                     self.entity_editor.identifier = identifier;
                     if kind == "rule" {
-                        if self.entity_editor.form_value.is_null() {
+                        if !self.entity_editor.form_value.is_object() {
                             self.entity_editor.reset_create_value();
                         } else {
-                            self.entity_editor.form_value["name"] = serde_json::json!(self.entity_editor.identifier);
+                            self.entity_editor.form_value["name"] =
+                                serde_json::json!(self.entity_editor.identifier);
                         }
                     }
                     self.entity_editor.create_head = Some(head);

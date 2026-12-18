@@ -578,7 +578,9 @@ pub(super) fn settings_form_body(state: &AppState, theme: &UsineTheme) -> El {
                 .invalid(problem.is_some())
                 .read_only(disabled)
                 .on_edit(move |s: &mut AppState| {
-                    s.entity_editor.form_inputs.entry(persona_key.to_owned())
+                    s.entity_editor
+                        .form_inputs
+                        .entry(persona_key.to_owned())
                         .or_insert_with(|| TextEdit::new(seed.clone()))
                 })
                 .on_change(|s: &mut AppState, _| s.entity_editor.dirty = true)

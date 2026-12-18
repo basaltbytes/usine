@@ -629,10 +629,16 @@ mod tests {
                 "paused": false,
                 "active": true
             }]
-        })).unwrap();
+        }))
+        .unwrap();
         assert_eq!(config.supervisor_event_turns_today, 9);
         let rule = &config.rules[0];
-        assert_eq!(rule.scope, PermissionScope::Project { project: "core".to_owned() });
+        assert_eq!(
+            rule.scope,
+            PermissionScope::Project {
+                project: "core".to_owned()
+            }
+        );
         assert!(rule.active && !rule.paused);
     }
 

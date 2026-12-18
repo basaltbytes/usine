@@ -208,6 +208,21 @@ fn conversations_permission_card_never_shows_standing_grants_and_dispatches_answ
 }
 
 #[test]
+fn new_loop_submits_shared_item_access() {
+    let (mut rt, mut rx) = build_scene_runtime("loops");
+    rt.click("loops-new-btn");
+    rt.click("new-loop-name-input");
+    rt.paste("inspect");
+    rt.click("loop-item-access/segment1");
+    rt.click("new-loop-submit-btn");
+    let created = std::iter::from_fn(|| rx.try_recv().ok()).find_map(|cmd| match cmd {
+        AppCommand::CreateLoop { value, .. } => Some(value),
+        _ => None,
+    });
+    assert!(created.is_some_and(|value| value["item"] == "shared"));
+}
+
+#[test]
 fn loops_view_shows_agent_name_as_plain_text_without_agent_page_links() {
     let (rt, _rx) = build_scene_runtime("loops");
     let texts = collect_visible_text(&rt);

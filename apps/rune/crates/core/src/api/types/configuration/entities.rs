@@ -1,4 +1,4 @@
-use super::*;
+use super::{ConfigurationEntityCan, ConfigurationRevisionCan, Deserialize, Serialize, Value};
 
 // ---------------------------------------------------------------------------
 // Configuration entity store, validation, and loop preview DTOs

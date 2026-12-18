@@ -302,7 +302,10 @@ fn input(state: &AppState, path: &'static str, disabled: bool, theme: &UsineThem
         .unwrap_or_else(|| TextEdit::new(seed.clone()));
     let invalid = field_problem(state, path).is_some();
     let on_change = move |s: &mut AppState, _: &mut rune::Tx| {
-        let raw = &s.entity_editor.form_inputs[path].text;
+        let Some(input) = s.entity_editor.form_inputs.get(path) else {
+            return;
+        };
+        let raw = &input.text;
         let next = match path {
             "selector.repos" | "selector.tags" => {
                 let items: Vec<_> = raw

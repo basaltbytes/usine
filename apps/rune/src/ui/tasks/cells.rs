@@ -1,4 +1,75 @@
-use super::*;
+use super::{
+    Align, AppState, BoardItemLink, BoardTaskView, COL_COST, COL_ELAPSED, COL_PR, COL_RUNS,
+    COL_STATUS, COL_TOKENS, Cursor, DefaultHasher, El, Hash, Hasher, LiveText, Route, Span,
+    TaskRow, TaskStatus, TextStyle, UNPRICED_NOTE, UNTIMED_NOTE, UsineTheme, col,
+    duration_label_web, duration_placeholder, el, format_commas, format_cost, format_tokens,
+    full_time_label, icon, is_pr_kind, item_mark_el, item_state_icon, relative_time,
+    repository_mark_with_pixels, row, short_loop_name, short_prefix, state_dot, status_display,
+    task_duration_ms, text, usine_mark_running_el,
+};
+
+pub(super) fn table_header(theme: &UsineTheme) -> El {
+    let head_style = theme.kit.ty.small_medium;
+    let muted = theme.colors.subtext0;
+    row()
+        .key("tasks-table-header")
+        .w_full()
+        .h(36.0)
+        .px(8.0)
+        .gap(12.0)
+        .center_y()
+        .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
+        .child(
+            text("Task")
+                .grow(1.0)
+                .shrink()
+                .min_w(200.0)
+                .font(head_style)
+                .color(muted),
+        )
+        .child(
+            text("Status")
+                .w(COL_STATUS)
+                .shrink_by(0.0)
+                .font(head_style)
+                .color(muted),
+        )
+        .child(
+            text("Runs")
+                .w(COL_RUNS)
+                .shrink_by(0.0)
+                .font(head_style)
+                .color(muted),
+        )
+        .child(
+            row()
+                .w(COL_PR)
+                .shrink_by(0.0)
+                .justify_end()
+                .child(text("Pull request").font(head_style).color(muted)),
+        )
+        .child(
+            row()
+                .w(COL_ELAPSED)
+                .shrink_by(0.0)
+                .justify_end()
+                .child(text("Elapsed time").font(head_style).color(muted)),
+        )
+        .child(
+            row()
+                .w(COL_TOKENS)
+                .shrink_by(0.0)
+                .justify_end()
+                .child(text("Tokens").font(head_style).color(muted)),
+        )
+        .child(
+            row()
+                .w(COL_COST)
+                .shrink_by(0.0)
+                .justify_end()
+                .child(text("Estimated cost").font(head_style).color(muted)),
+        )
+}
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn task_row_memo_version(

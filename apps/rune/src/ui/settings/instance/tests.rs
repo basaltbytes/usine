@@ -483,8 +483,15 @@ fn instance_settings_provider_actions_cancel_upgrade_and_non_admin_hiding() {
     // Non-admin member sees read-only config and runtime status, not providers or upgrades.
     rt.state.session_loaded = true;
     rt.state.session_permissions.clear();
+    rt.state.entity_editor.entity.as_mut().unwrap().value["settings"]["supervisor_persona"] =
+        json!("Start with the failed checks.");
     rt.invalidate();
     rt.frame(1.0 / 60.0);
+    assert!(
+        collect_texts(&rt)
+            .iter()
+            .any(|text| text == "Start with the failed checks.")
+    );
     assert!(rt.find("instance-providers-refresh").is_none());
     assert!(rt.find("instance-upgrade-refresh").is_none());
     assert!(rt.find("instance-runtime-status-body").is_some());
@@ -511,12 +518,22 @@ fn disabling_the_supervisor_preserves_edited_instructions_and_event_budget() {
     assert_eq!(value["settings"]["supervisor_event_turns_per_day"], 25);
 
     let cleared = HashMap::from([
-        ("settings.supervisor_persona".to_owned(), TextEdit::new("   ")),
-        ("settings.supervisor_event_turns_per_day".to_owned(), TextEdit::default()),
+        (
+            "settings.supervisor_persona".to_owned(),
+            TextEdit::new("   "),
+        ),
+        (
+            "settings.supervisor_event_turns_per_day".to_owned(),
+            TextEdit::default(),
+        ),
     ]);
     let result = serialize_settings_value(&value, &cleared);
     assert!(result["settings"].get("supervisor_persona").is_none());
-    assert!(result["settings"].get("supervisor_event_turns_per_day").is_none());
+    assert!(
+        result["settings"]
+            .get("supervisor_event_turns_per_day")
+            .is_none()
+    );
 }
 
 fn rules_runtime() -> (Runtime<AppState>, mpsc::UnboundedReceiver<AppCommand>) {
@@ -539,14 +556,25 @@ fn rule_history_opens_filtered_to_the_selected_rule_on_first_visit() {
     use usine_rune_core::commands::ConfigSection;
     let (mut rt, mut rx) = rules_runtime();
     let texts = collect_texts(&rt);
-    for expected in ["Supervisor rules", "Event turns queued today (UTC) · 7",
-        "Active", "Paused", "Inactive", "core · github.issue"] {
-        assert!(texts.iter().any(|text| text == expected), "missing {expected}");
+    for expected in [
+        "Supervisor rules",
+        "Event turns queued today (UTC) · 7",
+        "Active",
+        "Paused",
+        "Inactive",
+        "core · github.issue",
+    ] {
+        assert!(
+            texts.iter().any(|text| text == expected),
+            "missing {expected}"
+        );
     }
     rt.click("rule-history-triage");
-    assert!(matches!(rx.try_recv().unwrap(), AppCommand::EnterConfigSection {
+    assert!(
+        matches!(rx.try_recv().unwrap(), AppCommand::EnterConfigSection {
         section: ConfigSection::History { project: None, kind: Some(kind), identifier: Some(id) }
-    } if kind == "rule" && id == "triage"));
+    } if kind == "rule" && id == "triage")
+    );
 }
 
 #[test]
@@ -557,15 +585,19 @@ fn new_rule_saves_paused_with_project_scope_and_typed_filters() {
     rt.click("create-entity-name-rule");
     rt.paste("explain");
     rt.click("create-entity-continue-rule");
-    assert!(matches!(rx.try_recv().unwrap(), AppCommand::ProbeConfigurationEntity {
+    assert!(
+        matches!(rx.try_recv().unwrap(), AppCommand::ProbeConfigurationEntity {
         kind, identifier
-    } if kind == "rule" && identifier == "explain"));
+    } if kind == "rule" && identifier == "explain")
+    );
     rt.state.apply_backend_event(
         BackendEvent::ConfigurationEntityProbed {
             kind: "rule".to_owned(),
             identifier: "explain".to_owned(),
             result: Ok(ConfigurationEntityProbe::Available { head: 12 }),
-        }, &mut rune::Tx::at(0.0));
+        },
+        &mut rune::Tx::at(0.0),
+    );
     rt.invalidate();
     rt.frame(1.0 / 60.0);
     rt.click("rule-scope-core");
@@ -583,9 +615,15 @@ fn new_rule_saves_paused_with_project_scope_and_typed_filters() {
     let value = replacement.value.unwrap();
     assert_eq!(value["name"], "explain");
     assert_eq!(value["paused"], true);
-    assert_eq!(value["scope"], json!({"_tag": "Project", "project": "core"}));
+    assert_eq!(
+        value["scope"],
+        json!({"_tag": "Project", "project": "core"})
+    );
     assert_eq!(value["max_cycles"], 6);
-    assert_eq!(value["selector"], json!({"repos":["acme/core", "acme/cli"], "tags":["backend"]}));
+    assert_eq!(
+        value["selector"],
+        json!({"repos":["acme/core", "acme/cli"], "tags":["backend"]})
+    );
 }
 
 #[test]
@@ -593,9 +631,11 @@ fn unpausing_a_rule_preserves_its_trigger_and_instruction() {
     use usine_rune_core::commands::BackendEvent;
     let (mut rt, mut rx) = rules_runtime();
     rt.click("rule-edit-triage");
-    assert!(matches!(rx.try_recv().unwrap(), AppCommand::LoadConfigurationEntity {
+    assert!(
+        matches!(rx.try_recv().unwrap(), AppCommand::LoadConfigurationEntity {
         kind, identifier
-    } if kind == "rule" && identifier == "triage"));
+    } if kind == "rule" && identifier == "triage")
+    );
     let mut value = json!({
         "name":"triage", "scope":{"_tag":"Project","project":"core"}, "paused":true,
         "trigger":{"on":"github.issue","if":"true"}, "instruction":"Review this issue.\nSuggest a label."
@@ -606,9 +646,15 @@ fn unpausing_a_rule_preserves_its_trigger_and_instruction() {
             identifier: "triage".to_owned(),
             result: Ok(ConfigurationEntityView {
                 key: ConfigurationEntityKey::new("rule", "triage"),
-                value: value.clone(), text: String::new(), number: 23, quarantine: None, can: None,
+                value: value.clone(),
+                text: String::new(),
+                number: 23,
+                quarantine: None,
+                can: None,
             }),
-        }, &mut rune::Tx::at(0.0));
+        },
+        &mut rune::Tx::at(0.0),
+    );
     rt.invalidate();
     rt.frame(1.0 / 60.0);
     for path in ["trigger.on", "trigger.if", "instruction"] {

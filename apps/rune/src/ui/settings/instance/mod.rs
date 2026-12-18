@@ -38,7 +38,12 @@ pub(crate) use self::upgrades::{release_ref, upgrade_compare_url};
 pub fn settings_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) -> El {
     let is_admin = state.is_admin();
     if is_admin && state.entity_editor.kind == "rule" {
-        return settings_page("rule-editor-scroll", 980.0, rules::editor(state, theme), theme);
+        return settings_page(
+            "rule-editor-scroll",
+            980.0,
+            rules::editor(state, theme),
+            theme,
+        );
     }
     let cfg = EntityEditorConfig {
         title: "Instance settings".to_owned(),
