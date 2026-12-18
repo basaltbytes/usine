@@ -87,7 +87,7 @@ pub fn inbox_list_pane(
 
     let header = row()
         .w_full()
-        .min_h(52.0)
+        .min_h(super::header_min_h(in_panel))
         .px(16.0)
         .py(11.0)
         .gap(8.0)
@@ -213,7 +213,8 @@ pub fn inbox_list_pane(
             .w(316.0)
             .shrink_by(0.0)
             .fill(theme.colors.mantle)
-            .border_sides([0.0, 1.0, 0.0, 0.0], theme.colors.border_subtle);
+            // The sidebar has the same fill, so the pane needs a line on both sides.
+            .border_sides([0.0, 1.0, 0.0, 1.0], theme.colors.border_subtle);
     }
 
     pane

@@ -61,6 +61,8 @@ pub fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El
             .radius(12.0)
             .clip_rounded(12.0)
             .border(1.0, Color::WHITE.alpha(0.12))
+            // Children lay out inside the border, so a filled child can't paint over it.
+            .border_layout()
             .hit()
             .on_press(|_: &mut AppState| {}),
     )
@@ -676,6 +678,7 @@ fn steer_footer(
         .px(16.0)
         .py(10.0)
         .fill(theme.colors.mantle)
+        .corners([0.0, 0.0, 11.0, 11.0])
         .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
         .child(with_files(composer, target, &drawer.steer_files, sending, theme))
         .child(crate::ui::transcript::composer::shortcut_hint(theme))

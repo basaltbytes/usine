@@ -114,7 +114,7 @@ pub fn new_conversation_view(
 
     let mut header = row()
         .w_full()
-        .min_h(52.0)
+        .min_h(super::header_min_h(in_panel))
         .px(18.0)
         .py(11.0)
         .gap(8.0)

@@ -506,6 +506,27 @@ fn drawer_steer_hides_without_conversations_and_sends_anchored_conversation_when
         "Steer composer should appear when supervisor is ready"
     );
 
+    // The footer is the drawer's only filled child. It must lay out inside the drawer's 1 pt
+    // border, or its fill paints over the border on the left, right and bottom.
+    let rect_of = |key: &str| {
+        rt.elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some(key))
+            .map(|e| e.rect)
+            .unwrap_or_else(|| panic!("element `{key}`"))
+    };
+    let card = rect_of("run-drawer");
+    let footer = rect_of("run-drawer-steer-footer");
+    assert!(footer[0] >= card[0] + 1.0, "footer covers the left border");
+    assert!(
+        footer[0] + footer[2] <= card[0] + card[2] - 1.0,
+        "footer covers the right border"
+    );
+    assert!(
+        footer[1] + footer[3] <= card[1] + card[3] - 1.0,
+        "footer covers the bottom border"
+    );
+
     assert!(collect_text(&rt).iter().any(|t| t.contains("Shift+Enter")));
     assert!(rt.find("attach-files").is_some());
     let at = rt.find("run-drawer-steer-input").unwrap();
