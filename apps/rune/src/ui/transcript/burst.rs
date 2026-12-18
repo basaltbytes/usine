@@ -1,9 +1,8 @@
 //! Collapsible tool-burst row grouping consecutive tool calls under a concise summary line.
 
 use rune::{Align, Color, Cursor, El, Spring, Tx, col, icon, row, text};
-use usine_rune_core::transcript::{
-    ToolCallEntry, burst_span, burst_summary, call_activity_label,
-};
+use usine_rune_core::conversations::{ReasoningStep, ToolBurstGroup};
+use usine_rune_core::transcript::{ToolCallEntry, burst_span, burst_summary, call_activity_label};
 
 use crate::state::{AppState, DisclosureState, duration_label_web};
 use crate::theme::{UsineTheme, icons};
@@ -21,9 +20,42 @@ pub fn tool_burst_el(
     state: &AppState,
     theme: &UsineTheme,
 ) -> El {
+    burst_el(burst_key, tools, &[], speaker, scope, state, theme)
+}
+
+pub fn conversation_burst_el(
+    key: &str,
+    group: &ToolBurstGroup,
+    state: &AppState,
+    theme: &UsineTheme,
+) -> El {
+    burst_el(
+        key,
+        &group.calls,
+        &group.reasoning,
+        None,
+        DisclosureScope::Conversation,
+        state,
+        theme,
+    )
+}
+
+fn burst_el(
+    burst_key: &str,
+    tools: &[ToolCallEntry],
+    reasoning: &[ReasoningStep],
+    speaker: Option<&str>,
+    scope: DisclosureScope,
+    state: &AppState,
+    theme: &UsineTheme,
+) -> El {
     let open = scope.get(state, burst_key) != DisclosureState::Closed;
 
-    let summary = burst_summary(tools);
+    let summary = if tools.is_empty() {
+        "Reasoning".to_owned()
+    } else {
+        burst_summary(tools)
+    };
     let span = burst_span(tools);
     let total = tools.len();
     let failed = tools.iter().filter(|t| t.state.is_error()).count();
@@ -35,7 +67,13 @@ pub fn tool_burst_el(
     let toggle_key = burst_key.to_owned();
     let header_key = format!("burst-toggle-{burst_key}");
     let header_keep_key = header_key.clone();
-    let count_label = if total == 1 {
+    let count_label = if total == 0 {
+        if reasoning.len() == 1 {
+            "1 step".to_owned()
+        } else {
+            format!("{} steps", reasoning.len())
+        }
+    } else if total == 1 {
         "1 call".to_owned()
     } else {
         format!("{total} calls")
@@ -95,7 +133,11 @@ pub fn tool_burst_el(
 
     if let Some(ms) = span {
         summary_row = summary_row
-            .child(text("·").font(theme.kit.ty.small).color(theme.colors.overlay0))
+            .child(
+                text("·")
+                    .font(theme.kit.ty.small)
+                    .color(theme.colors.overlay0),
+            )
             .child(
                 text(duration_label_web(ms))
                     .font(theme.mono_sm())
@@ -215,8 +257,21 @@ pub fn tool_burst_el(
             .pb(4.0)
             .gap(6.0)
             .border_sides([0.0, 0.0, 0.0, 1.0], theme.colors.border_subtle);
-        for tool in tools {
-            children = children.child(tool_row_el(tool, scope, state, theme));
+        let mut notes = reasoning.iter().peekable();
+        for index in 0..=tools.len() {
+            while let Some(note) = notes.next_if(|note| note.after_calls == index) {
+                children = children.child(
+                    text(note.text.clone())
+                        .key(note.key.clone())
+                        .font(theme.kit.ty.small)
+                        .color(theme.colors.subtext0)
+                        .selectable(true)
+                        .wrap(),
+                );
+            }
+            if let Some(tool) = tools.get(index) {
+                children = children.child(tool_row_el(tool, scope, state, theme));
+            }
         }
         block = block.child(children);
     }

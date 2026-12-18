@@ -20,6 +20,7 @@ keyring = { version = "3", features = [
   "tokio",
   "crypto-rust",
 ] }
+mime_guess = "2"
 reqwest = { version = "0.12", default-features = false, features = [
   "charset",
   "json",
@@ -33,6 +34,7 @@ serde_json = { version = "1", features = ["preserve_order"] }
 thiserror = "2"
 tokio = { version = "1", features = [
   "io-util",
+  "fs",
   "macros",
   "net",
   "process",

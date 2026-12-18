@@ -1,0 +1,289 @@
+use super::*;
+
+impl RuntimeActor {
+    pub(super) fn dispatch_mutation(&mut self, mutation: AppCommand) {
+        if matches!(
+            mutation,
+            AppCommand::SaveSetupIdentity { .. } | AppCommand::ActivateSetup
+        ) {
+            self.bootstrap_member_absent = false;
+        }
+        let tracks_config_write = matches!(
+            mutation,
+            AppCommand::SaveConfigurationEntity { .. }
+                | AppCommand::RegisterConfigurationRepository { .. }
+                | AppCommand::DeleteConfigurationEntity { .. }
+                | AppCommand::RevertConfigurationRevision { .. }
+        );
+        if let Some(ctx) = self.fetch_ctx() {
+            if tracks_config_write {
+                self.config_save_in_flight = self.config_save_in_flight.saturating_add(1);
+            }
+            let view = self.active_view.clone();
+            tokio::spawn(async move {
+                ctx.execute_mutation(mutation, view).await;
+                if tracks_config_write {
+                    ctx.send_internal(InternalEvent::ConfigWriteDone {
+                        generation: ctx.my_gen,
+                    });
+                }
+            });
+        } else {
+            match mutation {
+                AppCommand::MoveItemLane {
+                    project, item_key, ..
+                } => {
+                    self.sink.emit(BackendEvent::BoardMoveFinished {
+                        project,
+                        item_key,
+                        error: Some("Local server is not running".to_owned()),
+                    });
+                }
+                AppCommand::RunAction { run_id, action } => {
+                    self.sink.emit(BackendEvent::RunActionFinished {
+                        run_id,
+                        label: run_action_label(&action).to_owned(),
+                        error: Some("Local server is not running".to_owned()),
+                    });
+                }
+                AppCommand::RunAgainUnchanged {
+                    item_key,
+                    run_id,
+                    open_on_claim,
+                } => {
+                    self.sink.emit(BackendEvent::RunAgainFinished {
+                        item_key,
+                        run_id,
+                        result: Err("Local server is not running".to_owned()),
+                        open_on_claim,
+                    });
+                }
+                AppCommand::MergePull {
+                    repository,
+                    pull_number,
+                    ..
+                } => {
+                    self.sink.emit(BackendEvent::MergePullFinished {
+                        repository,
+                        pull_number,
+                        error: Some("Local server is not running".to_owned()),
+                    });
+                }
+                AppCommand::Intervene {
+                    run_id,
+                    attempt_id,
+                    action,
+                    ..
+                } => {
+                    let clear_draft = matches!(
+                        action,
+                        crate::commands::InterveneKind::OperatorMessage(_)
+                    );
+                    self.sink.emit(BackendEvent::InterveneFinished {
+                        run_id,
+                        attempt_id,
+                        clear_draft,
+                        error: Some("Local server is not running".to_owned()),
+                    });
+                    self.sink.emit(BackendEvent::ActionFinished {
+                        label: "Send intervention".to_owned(),
+                        error: Some("Local server is not running".to_owned()),
+                    });
+                }
+                AppCommand::DownloadAttachment { conversation_id, file, destination: None } => {
+                    self.sink.emit(BackendEvent::AttachmentPreview {
+                        conversation_id, id: file.id, result: Err("Server is not running".into()),
+                    });
+                }
+                AppCommand::CreateConversation { origin, .. } => {
+                    let message = "Local server is not running".to_owned();
+                    match origin {
+                        crate::commands::ConversationCreateOrigin::RunDrawer => {
+                            self.sink.emit(BackendEvent::ConversationCreateFailed {
+                                error: message.clone(),
+                            });
+                        }
+                        crate::commands::ConversationCreateOrigin::Page
+                        | crate::commands::ConversationCreateOrigin::Panel => {
+                            self.sink.emit(BackendEvent::ConversationStartFailed {
+                                message: message.clone(),
+                                not_ready: true,
+                            });
+                        }
+                    }
+                    self.sink.emit(BackendEvent::ActionFinished {
+                        label: "Start conversation".to_owned(),
+                        error: Some(message),
+                    });
+                }
+                AppCommand::SendConversationMessage {
+                    conversation_id, ..
+                } => {
+                    let message = "Local server is not running".to_owned();
+                    self.sink.emit(BackendEvent::ConversationPostFailed {
+                        conversation_id,
+                        message: message.clone(),
+                    });
+                    self.sink.emit(BackendEvent::ActionFinished {
+                        label: "Send message".to_owned(),
+                        error: Some(message),
+                    });
+                }
+                AppCommand::CancelConversationTurn {
+                    conversation_id,
+                    turn_id,
+                } => {
+                    let message = "Local server is not running".to_owned();
+                    self.sink.emit(BackendEvent::ConversationTurnCancelFailed {
+                        conversation_id,
+                        turn_id,
+                        message: message.clone(),
+                    });
+                    self.sink.emit(BackendEvent::ActionFinished {
+                        label: "Cancel turn".to_owned(),
+                        error: Some(message),
+                    });
+                }
+                AppCommand::AnswerPermissionRequest {
+                    conversation_id,
+                    request_id,
+                    ..
+                } => {
+                    let message = "Local server is not running".to_owned();
+                    self.sink.emit(BackendEvent::PermissionAnswerFailed {
+                        conversation_id,
+                        request_id,
+                        message: message.clone(),
+                    });
+                    self.sink.emit(BackendEvent::ActionFinished {
+                        label: "Answer permission request".to_owned(),
+                        error: Some(message),
+                    });
+                }
+                AppCommand::SaveConfigurationEntity {
+                    kind, identifier, ..
+                } => {
+                    self.sink.emit(BackendEvent::ConfigurationEntitySaved {
+                        kind,
+                        identifier,
+                        result: Err(ConfigurationWriteError::offline(
+                            "Local server is not running",
+                        )),
+                    });
+                }
+                AppCommand::RegisterConfigurationRepository { repository } => {
+                    self.sink.emit(BackendEvent::ConfigurationEntitySaved {
+                        kind: "repository".to_owned(),
+                        identifier: repository,
+                        result: Err(ConfigurationWriteError::offline(
+                            "Local server is not running",
+                        )),
+                    });
+                }
+                AppCommand::DeleteConfigurationEntity {
+                    kind, identifier, ..
+                } => {
+                    self.sink.emit(BackendEvent::ConfigurationEntityDeleted {
+                        kind,
+                        identifier,
+                        result: Err(ConfigurationWriteError::offline(
+                            "Local server is not running",
+                        )),
+                    });
+                }
+                AppCommand::RevertConfigurationRevision { number, .. } => {
+                    self.sink.emit(BackendEvent::ConfigurationRevisionReverted {
+                        number,
+                        result: Err(ConfigurationWriteError::offline(
+                            "Local server is not running",
+                        )),
+                    });
+                }
+                AppCommand::RunWorkerPreflight { worker } => {
+                    self.sink.emit(BackendEvent::WorkerPreflightFinished {
+                        worker,
+                        result: Err("Local server is not running".to_owned()),
+                    });
+                }
+                AppCommand::DiscardWorkerLeftovers { worker } => {
+                    self.sink.emit(BackendEvent::WorkerLeftoversDiscarded {
+                        worker,
+                        error: Some("Local server is not running".to_owned()),
+                    });
+                }
+                AppCommand::AddMember { login } => {
+                    self.sink.emit(BackendEvent::MemberAdded {
+                        login,
+                        error: Some("Local server is not running".to_owned()),
+                    });
+                }
+                AppCommand::RemoveMember { id } => {
+                    self.sink.emit(BackendEvent::MemberRemoved {
+                        id,
+                        error: Some("Local server is not running".to_owned()),
+                    });
+                }
+                AppCommand::StartUpgrade { .. } => {
+                    self.sink.emit(BackendEvent::UpgradeStarted {
+                        error: Some("Local server is not running".to_owned()),
+                    });
+                }
+                AppCommand::CancelUpgrade => {
+                    self.sink.emit(BackendEvent::UpgradeCancelled {
+                        error: Some("Local server is not running".to_owned()),
+                    });
+                }
+                AppCommand::RevokeStandingGrant { grant_id } => {
+                    self.sink.emit(BackendEvent::StandingGrantRevoked {
+                        grant_id,
+                        result: Err("Local server is not running".to_owned()),
+                    });
+                }
+                AppCommand::CreateToken(req) => {
+                    self.sink.emit(BackendEvent::TokenCreated {
+                        name: req.name,
+                        result: Err("Local server is not running".to_owned()),
+                    });
+                }
+                AppCommand::UpdateTokenScopes { id, .. } => {
+                    self.sink.emit(BackendEvent::TokenScopesUpdated {
+                        id,
+                        error: Some("Local server is not running".to_owned()),
+                    });
+                }
+                AppCommand::RevokeToken { id } => {
+                    self.sink.emit(BackendEvent::TokenRevoked {
+                        id,
+                        error: Some("Local server is not running".to_owned()),
+                    });
+                }
+                AppCommand::CallOperation {
+                    operation, label, ..
+                } => {
+                    let message = "Local server is not running".to_owned();
+                    self.sink.emit(BackendEvent::OperationResult {
+                        operation,
+                        label: label.clone(),
+                        result: Err(message.clone()),
+                    });
+                    self.sink.emit(BackendEvent::ActionFinished {
+                        label,
+                        error: Some(message),
+                    });
+                }
+                AppCommand::RunPluginPreflight { name } => {
+                    self.sink.emit(BackendEvent::PluginPreflightLoaded {
+                        name,
+                        result: Err("Local server is not running".to_owned()),
+                    });
+                }
+                _ => {
+                    self.sink.emit(BackendEvent::ActionFinished {
+                        label: "Server action".to_owned(),
+                        error: Some("Local server is not running".to_owned()),
+                    });
+                }
+            }
+        }
+    }
+}

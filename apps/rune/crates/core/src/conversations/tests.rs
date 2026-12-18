@@ -563,3 +563,60 @@ fn formats_permission_request_arguments_allowances_outcomes_and_failures() {
     assert!(is_valid_json_text("{\"ok\":true}"));
     assert!(!is_valid_json_text("plain text output"));
 }
+
+#[test]
+fn conversation_usage_skips_unreported_turns_and_never_subtracts_across_a_reset() {
+    let report = |seq, total, price| turn_view("t", seq, "ada", json!({
+        "_tag":"Succeeded", "usage": {
+            "totalTokens":total, "costUsd":price,
+            "breakdown":{"input":10,"cachedInput":8,"cacheWrite":1,"output":4},
+            "context":{"used":70,"window":100}
+        }
+    }));
+    let turns = [
+        report(3, 14, 0.75),
+        turn_view("queued", 4, "ada", json!({"_tag":"Canceled","usage":null})),
+        report(1, 10, 0.25),
+    ];
+    let usage = super::conversation_usage(&turns).unwrap();
+    assert_eq!(usage.total.total_tokens, 14);
+    assert_eq!(usage.last_tokens, Some(4));
+    assert_eq!(usage.last_cost, Some(0.5));
+    assert_eq!(usage.total.breakdown.unwrap().cached_input, 8);
+    assert_eq!(usage.total.context.unwrap().window, 100);
+    let reset = super::conversation_usage(&[report(1, 10, 0.5), report(2, 1, 0.1)]).unwrap();
+    assert_eq!((reset.last_tokens, reset.last_cost), (None, None));
+}
+
+#[test]
+fn reasoning_preserves_tool_order_and_stops_at_text_boundaries() {
+    let conv = base_conversation(vec![], vec![turn_view("t", 1, "ada", json!({"_tag":"Running"}))], vec![]);
+    let events = [
+        turn_event(1,"t",json!({"_tag":"ReasoningOutput","text":"First"})),
+        turn_event(2,"t",json!({"_tag":"ToolStarted","tool":"task","callId":"a","input":{"item":3}})),
+        turn_event(3,"t",json!({"_tag":"ReasoningOutput","text":"Next"})),
+        turn_event(4,"t",json!({"_tag":"TextOutput","text":"Found it"})),
+        turn_event(5,"t",json!({"_tag":"ReasoningOutput","text":"Checks\n  Last line  "})),
+    ];
+    let timeline = build_conversation_timeline(&conv,&events,None,None);
+    assert_eq!(timeline[0].latest_reasoning.as_deref(), Some("Last line"));
+    let [ActivityStep::ToolGroup(first), ActivityStep::Text {..}, ActivityStep::ToolGroup(last)] = timeline[0].activity.as_slice() else { panic!("expected two bursts") };
+    assert_eq!(first.reasoning[0].after_calls, 0);
+    assert_eq!(first.reasoning[1].after_calls, 1);
+    assert_eq!(last.summary, "Reasoning");
+}
+
+#[test]
+fn attached_markdown_survives_timeline_projection_without_serializing_the_metadata() {
+    let mut message = member_msg(1, "t", "ada", "");
+    message.body = json!({"text": "**Look**", "attachments": [
+        {"id":"f","name":"diagram.png","size":12,"mediaType":"image/png"}
+    ]});
+    assert_eq!(message.body_text(), "**Look**");
+    assert_eq!(message.markdown_body(), Some("**Look**"));
+    let conv = base_conversation(vec![message], vec![turn_view("t",1,"ada",json!({"_tag":"Queued"}))], vec![]);
+    let timeline = build_conversation_timeline(&conv,&[],None,None);
+    let Some(TurnPrompt::Member { attachments, .. }) = &timeline[0].prompt else { panic!("missing prompt") };
+    assert_eq!(attachments[0].name, "diagram.png");
+    assert!(attachments[0].is_image());
+}

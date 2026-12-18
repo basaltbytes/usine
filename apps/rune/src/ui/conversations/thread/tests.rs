@@ -1,0 +1,781 @@
+#![allow(clippy::expect_used, clippy::unwrap_used)]
+
+use std::path::PathBuf;
+
+use rune::{Env, Runtime};
+use serde_json::json;
+use usine_rune_core::api::types::{
+    ATTACHMENT_LIMIT, AttachmentUpload, AuthMember, ConversationMessageView, ConversationRecord,
+    ConversationStatusView, ConversationView, MAX_ATTACHMENT_BYTES, TurnView, Uploads,
+};
+use usine_rune_core::commands::{AppCommand, BackendEvent};
+
+use super::short_anchor_reference;
+use crate::state::{AppState, Route};
+use crate::ui::view;
+
+#[test]
+fn short_anchor_reference_truncates_multibyte_french_and_emoji_by_char_boundary() {
+    assert_eq!(short_anchor_reference("abcdef123456"), "abcdef123456");
+    assert_eq!(short_anchor_reference("abcdef1234567890"), "abcdef12…");
+
+    // Multi-byte French string whose UTF-8 byte length exceeds 12 (15 bytes) while char count is 10.
+    let short_french = "café-éàü-é";
+    assert!(short_french.len() > 12 && short_french.chars().count() <= 12);
+    assert_eq!(short_anchor_reference(short_french), short_french);
+
+    // Long multi-byte French string (byte index 8 splits 'é' in "référence-éàü-longue").
+    let long_french = "référence-éàü-longue";
+    assert_eq!(short_anchor_reference(long_french), "référenc…");
+
+    // Pure 4-byte emoji reference (> 12 chars).
+    let emojis = "🚀✨🔥🎉🐛💡🔧🧪🎯⚡🌟🎨🚀";
+    assert_eq!(short_anchor_reference(emojis), "🚀✨🔥🎉🐛💡🔧🧪…");
+}
+
+#[test]
+fn conversation_thread_virtualizes_80_turns_and_preserves_scroll_anchor_with_zero_paint_keep_mismatches()
+ {
+    let mut messages = Vec::new();
+    let mut turns = Vec::new();
+    for i in 1..=80u64 {
+        let prompt_seq = i * 2 - 1;
+        let reply_seq = i * 2;
+        let tid = format!("turn-{i}");
+        messages.push(ConversationMessageView {
+            conversation: "conv-long".to_owned(),
+            sequence: prompt_seq,
+            turn: tid.clone(),
+            format: "text".to_owned(),
+            body: json!(format!("Question #{i}: check status of pipeline step {i}.")),
+            created_at: "2026-12-08T21:00:00Z".to_owned(),
+            role: "member".to_owned(),
+            author: Some("operator".to_owned()),
+            sources: Vec::new(),
+            reports: None,
+        });
+        messages.push(ConversationMessageView {
+            conversation: "conv-long".to_owned(),
+            sequence: reply_seq,
+            turn: tid.clone(),
+            format: "text".to_owned(),
+            body: json!(format!(
+                "Answer #{i}: verified pipeline step {i} and confirmed all checks completed cleanly."
+            )),
+            created_at: "2026-12-08T21:00:05Z".to_owned(),
+            role: "supervisor".to_owned(),
+            author: Some("supervisor".to_owned()),
+            sources: Vec::new(),
+            reports: None,
+        });
+        turns.push(TurnView {
+            id: tid,
+            conversation: "conv-long".to_owned(),
+            member: AuthMember {
+                id: 1,
+                login: "operator".to_owned(),
+            },
+            message: prompt_seq,
+            reply: reply_seq.to_string(),
+            queued_at: "2026-12-08T21:00:00Z".to_owned(),
+            state: json!({ "_tag": "Succeeded" }),
+        });
+    }
+
+    let mut state = AppState::new(PathBuf::from("/tmp/usine-conv-virtual"), None);
+    state.server.phase = usine_rune_core::commands::ServerPhase::Ready;
+    state.route = Route::Conversations;
+    state.conversation_status = Some(ConversationStatusView {
+        state: "ready".to_owned(),
+        reason: None,
+        placement: Some("container".to_owned()),
+        tools: Some("read-only".to_owned()),
+        refusal: None,
+    });
+    state.active_conversation = Some(ConversationView {
+        conversation: ConversationRecord {
+            id: "conv-long".to_owned(),
+            title: "Long supervisor session".to_owned(),
+            scope: json!({ "_tag": "Instance" }),
+            anchor: None,
+            created_by: "operator".to_owned(),
+            created_at: "2026-12-08T21:00:00Z".to_owned(),
+        },
+        messages,
+        turns,
+        requests: Vec::new(),
+    });
+
+    let mut rt = Runtime::new(state, view, (1360.0, 860.0), Env::new(true, 1.0));
+    rt.set_paint_keep_strict(true);
+    rt.frame(0.0);
+    rt.settle_all();
+    rt.frame(1.0 / 60.0);
+
+    let mounted_turns: Vec<String> = rt
+        .elements()
+        .into_iter()
+        .filter_map(|e| e.key)
+        .filter(|k| k.starts_with("conv-turn-"))
+        .collect();
+    assert!(
+        !mounted_turns.is_empty() && mounted_turns.len() < 45,
+        "80-turn conversation should lazily mount far fewer than 80 turns, got {}",
+        mounted_turns.len()
+    );
+    assert!(
+        mounted_turns.iter().any(|k| k == "conv-turn-turn-80"),
+        "stick_bottom thread must mount latest turn conv-turn-turn-80"
+    );
+    assert!(
+        !mounted_turns.iter().any(|k| k == "conv-turn-turn-1"),
+        "offscreen first turn conv-turn-turn-1 must stay unmounted while pinned at bottom"
+    );
+
+    // Scroll up and append a new turn -> scroll_anchor preserves reading position.
+    let (sx, sy) = rt
+        .find("page-conv-scroll-conv-long")
+        .expect("conversation scroll viewport");
+    for _ in 0..16 {
+        rt.wheel(sx, sy, 260.0);
+        rt.frame(1.0 / 60.0);
+    }
+    for _ in 0..20 {
+        rt.frame(1.0 / 60.0);
+    }
+    assert_eq!(
+        rt.scroll_pinned("page-conv-scroll-conv-long"),
+        Some(false),
+        "wheeling up must unpin stick_bottom conversation viewport"
+    );
+
+    let anchor_key = rt
+        .elements()
+        .into_iter()
+        .find(|e| {
+            e.visible[3] > 0.0
+                && e.key
+                    .as_deref()
+                    .is_some_and(|k| k.starts_with("conv-turn-"))
+        })
+        .and_then(|e| e.key)
+        .expect("visible anchor turn after scrolling up");
+    let before_y = rt.presented(&anchor_key).expect("anchor rect before").0[1];
+
+    if let Some(conv) = rt.state.active_conversation.as_mut() {
+        conv.messages.push(ConversationMessageView {
+            conversation: "conv-long".to_owned(),
+            sequence: 161,
+            turn: "turn-81".to_owned(),
+            format: "text".to_owned(),
+            body: json!("Question #81 appended while reading history."),
+            created_at: "2026-12-08T21:31:00Z".to_owned(),
+            role: "member".to_owned(),
+            author: Some("operator".to_owned()),
+            sources: Vec::new(),
+            reports: None,
+        });
+        conv.turns.push(TurnView {
+            id: "turn-81".to_owned(),
+            conversation: "conv-long".to_owned(),
+            member: AuthMember {
+                id: 1,
+                login: "operator".to_owned(),
+            },
+            message: 161,
+            reply: "pending".to_owned(),
+            queued_at: "2026-12-08T21:31:00Z".to_owned(),
+            state: json!({ "_tag": "Running" }),
+        });
+    }
+    rt.invalidate();
+    for _ in 0..10 {
+        rt.frame(1.0 / 60.0);
+    }
+
+    assert_eq!(
+        rt.scroll_pinned("page-conv-scroll-conv-long"),
+        Some(false),
+        "appending a turn while scrolled up must keep viewport unpinned"
+    );
+    let after_y = rt.presented(&anchor_key).expect("anchor rect after").0[1];
+    assert!(
+        (before_y - after_y).abs() < 1.0,
+        "scroll_anchor must keep visible turn `{anchor_key}` stable ({before_y} vs {after_y})"
+    );
+    assert_eq!(
+        rt.paint_keep_mismatches(),
+        0,
+        "virtualized conversation thread must have 0 PaintKeep mismatches"
+    );
+}
+
+#[test]
+fn optimistic_pending_turn_with_interleaved_server_turn_bumps_version_and_renders_cleanly() {
+    use usine_rune_core::conversations::{PendingMessage, build_conversation_timeline};
+
+    use super::conversation_feed_version;
+
+    let mut messages = Vec::new();
+    let mut turns = Vec::new();
+    for i in 1..=2u64 {
+        let prompt_seq = i * 2 - 1;
+        let reply_seq = i * 2;
+        let tid = format!("turn-{i}");
+        messages.push(ConversationMessageView {
+            conversation: "conv-pending".to_owned(),
+            sequence: prompt_seq,
+            turn: tid.clone(),
+            format: "text".to_owned(),
+            body: json!(format!("Prompt #{i}")),
+            created_at: "2026-12-08T21:00:00Z".to_owned(),
+            role: "member".to_owned(),
+            author: Some("operator".to_owned()),
+            sources: Vec::new(),
+            reports: None,
+        });
+        messages.push(ConversationMessageView {
+            conversation: "conv-pending".to_owned(),
+            sequence: reply_seq,
+            turn: tid.clone(),
+            format: "text".to_owned(),
+            body: json!(format!("Reply #{i}")),
+            created_at: "2026-12-08T21:00:05Z".to_owned(),
+            role: "supervisor".to_owned(),
+            author: Some("supervisor".to_owned()),
+            sources: Vec::new(),
+            reports: None,
+        });
+        turns.push(TurnView {
+            id: tid,
+            conversation: "conv-pending".to_owned(),
+            member: AuthMember {
+                id: 1,
+                login: "operator".to_owned(),
+            },
+            message: prompt_seq,
+            reply: reply_seq.to_string(),
+            queued_at: "2026-12-08T21:00:00Z".to_owned(),
+            state: json!({ "_tag": "Succeeded" }),
+        });
+    }
+
+    let mut state = AppState::new(PathBuf::from("/tmp/usine-conv-pending"), None);
+    state.server.phase = usine_rune_core::commands::ServerPhase::Ready;
+    state.server.member_login = Some("operator".to_owned());
+    state.route = Route::Conversations;
+    state.conversation_status = Some(ConversationStatusView {
+        state: "ready".to_owned(),
+        reason: None,
+        placement: Some("container".to_owned()),
+        tools: Some("read-only".to_owned()),
+        refusal: None,
+    });
+    let pending = PendingMessage {
+        body: "My in-flight optimistic message".to_owned(),
+        author: "operator".to_owned(),
+        created_at: "2026-12-08T21:01:00Z".to_owned(),
+    };
+    state
+        .conversation_ui
+        .posting_pending
+        .insert("conv-pending".to_owned(), pending.clone());
+    state.active_conversation = Some(ConversationView {
+        conversation: ConversationRecord {
+            id: "conv-pending".to_owned(),
+            title: "Pending race test".to_owned(),
+            scope: json!({ "_tag": "Instance" }),
+            anchor: None,
+            created_by: "operator".to_owned(),
+            created_at: "2026-12-08T21:00:00Z".to_owned(),
+        },
+        messages,
+        turns,
+        requests: Vec::new(),
+    });
+
+    let v_before = {
+        let conv = state.active_conversation.as_ref().unwrap();
+        let tl = build_conversation_timeline(conv, &[], Some("operator"), Some(&pending));
+        assert_eq!(tl.last().unwrap().turn_id, "pending:5");
+        conversation_feed_version(&state, conv, &tl, 0, true, false)
+    };
+
+    let mut rt = Runtime::new(state, view, (1360.0, 860.0), Env::new(true, 1.0));
+    rt.set_paint_keep_strict(true);
+    rt.frame(0.0);
+    rt.settle_all();
+    rt.frame(1.0 / 60.0);
+    assert!(
+        rt.find("conv-turn-pending_5").is_some(),
+        "optimistic pending turn must mount initially"
+    );
+
+    // Before the POST completes, another server turn arrives (sequence 5 & 6), shifting the
+    // optimistic tail key from `pending:5` to `pending:7` and replacing index 2 with `turn-3`.
+    if let Some(conv) = rt.state.active_conversation.as_mut() {
+        conv.messages.push(ConversationMessageView {
+            conversation: "conv-pending".to_owned(),
+            sequence: 5,
+            turn: "turn-3".to_owned(),
+            format: "text".to_owned(),
+            body: json!("Concurrent turn from another member"),
+            created_at: "2026-12-08T21:00:50Z".to_owned(),
+            role: "member".to_owned(),
+            author: Some("teammate".to_owned()),
+            sources: Vec::new(),
+            reports: None,
+        });
+        conv.messages.push(ConversationMessageView {
+            conversation: "conv-pending".to_owned(),
+            sequence: 6,
+            turn: "turn-3".to_owned(),
+            format: "text".to_owned(),
+            body: json!("Supervisor reply to teammate"),
+            created_at: "2026-12-08T21:00:55Z".to_owned(),
+            role: "supervisor".to_owned(),
+            author: Some("supervisor".to_owned()),
+            sources: Vec::new(),
+            reports: None,
+        });
+        conv.turns.push(TurnView {
+            id: "turn-3".to_owned(),
+            conversation: "conv-pending".to_owned(),
+            member: AuthMember {
+                id: 2,
+                login: "teammate".to_owned(),
+            },
+            message: 5,
+            reply: "6".to_owned(),
+            queued_at: "2026-12-08T21:00:50Z".to_owned(),
+            state: json!({ "_tag": "Succeeded" }),
+        });
+    }
+
+    let v_interleaved = {
+        let conv = rt.state.active_conversation.as_ref().unwrap();
+        let tl = build_conversation_timeline(conv, &[], Some("operator"), Some(&pending));
+        assert_eq!(tl.last().unwrap().turn_id, "pending:7");
+        conversation_feed_version(&rt.state, conv, &tl, 0, true, false)
+    };
+    assert_ne!(
+        v_before, v_interleaved,
+        "incoming server turn while pending is active must bump conversation_feed_version"
+    );
+
+    rt.invalidate();
+    rt.settle_all();
+    rt.frame(1.0 / 60.0);
+    assert!(rt.find("conv-turn-turn-3").is_some());
+    assert!(rt.find("conv-turn-pending_7").is_some());
+    assert_eq!(rt.paint_keep_mismatches(), 0);
+
+    // POST finishes and pending clears -> feed_version bumps again and append-only resumes.
+    rt.state
+        .conversation_ui
+        .posting_pending
+        .remove("conv-pending");
+    let v_settled = {
+        let conv = rt.state.active_conversation.as_ref().unwrap();
+        let tl = build_conversation_timeline(conv, &[], Some("operator"), None);
+        conversation_feed_version(&rt.state, conv, &tl, 0, false, false)
+    };
+    assert_ne!(v_interleaved, v_settled);
+    rt.invalidate();
+    rt.settle_all();
+    rt.frame(1.0 / 60.0);
+    assert!(rt.find("conv-turn-pending_7").is_none());
+    assert_eq!(rt.paint_keep_mismatches(), 0);
+}
+
+const PNG_1X1: &[u8] = &[
+    0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
+    0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4,
+    0x89, 0x00, 0x00, 0x00, 0x0A, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00,
+    0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE,
+    0x42, 0x60, 0x82,
+];
+
+fn supervisor_runtime() -> (
+    Runtime<AppState>,
+    tokio::sync::mpsc::UnboundedReceiver<usine_rune_core::commands::AppCommand>,
+) {
+    use usine_rune_core::commands::ServerPhase;
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    let mut state = AppState::new(PathBuf::from("/tmp/usine-supervisor"), Some(tx));
+    state.route = Route::Conversations;
+    state.server.phase = ServerPhase::Ready;
+    state.conversation_status = Some(serde_json::from_value(json!({"state":"ready"})).unwrap());
+    state.conversation_ui.selected_conversation_id = Some("c".into());
+    state.active_conversation = Some(serde_json::from_value(json!({
+        "conversation":{"id":"c","title":"Investigation","scope":{"_tag":"Instance"},"createdBy":"ada","createdAt":"2026-01-01T00:00:00Z"},
+        "messages":[{"conversation":"c","role":"member","turn":"t","author":"ada","sequence":2,
+          "body":{"text":"My caption","attachments":[
+            {"id":"image","name":"graph.png","mediaType":"image/png","size":23},
+            {"id":"file","name":"log.txt","mediaType":"text/plain","size":3}]},
+          "format":"markdown","createdAt":"2026-01-01T00:00:00Z"}],
+        "turns":[
+          {"id":"previous","conversation":"c","message":1,"reply":"markdown","member":{"id":1,"login":"ada"},
+           "queuedAt":"2026-01-01T00:00:00Z","state":{"_tag":"Succeeded","usage":{"totalTokens":150,"costUsd":0.25,
+             "breakdown":{"input":100,"output":50,"cachedInput":13,"cacheWrite":5},"context":{"used":100,"window":400}}}},
+          {"id":"t","conversation":"c","message":2,"reply":"markdown","member":{"id":1,"login":"ada"},
+           "queuedAt":"2026-01-01T00:00:00Z","state":{"_tag":"Running"}}]
+    })).unwrap());
+    state.conversation_events.insert("c".into(), serde_json::from_value(json!([
+        {"conversation":"c","turn":"t","sequence":1,"event":{"_tag":"ReasoningOutput","text":"Earlier note"}},
+        {"conversation":"c","turn":"t","sequence":2,"event":{"_tag":"ToolStarted","callId":"a","tool":"task","input":{"item":22,"project":"sample"}}},
+        {"conversation":"c","turn":"t","sequence":3,"event":{"_tag":"ReasoningOutput","text":"Checking the log"}}
+    ])).unwrap());
+    let mut rt = Runtime::new(state, view, (1400.0, 1024.0), Env::new(true, 1.0));
+    rt.set_paint_keep_strict(true);
+    rt.frame(0.0);
+    rt.settle_all();
+    (rt, rx)
+}
+
+fn click(rt: &mut Runtime<AppState>, key: &str) {
+    let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(1.0 / 60.0);
+    rt.settle_all();
+}
+
+#[test]
+fn conversation_displays_attachments_live_reasoning_usage_and_server_unread_count() {
+    let (mut rt, mut rx) = supervisor_runtime();
+    let texts = |rt: &Runtime<AppState>| {
+        rt.elements()
+            .into_iter()
+            .filter_map(|e| e.text)
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let labels = texts(&rt);
+    for expected in [
+        "My caption",
+        "graph.png",
+        "log.txt",
+        "Checking the log",
+        "Task sample#22",
+        "150 tokens",
+        "$0.25",
+        "Last turn +150",
+        "Context window",
+        "25%",
+        "Shift+Enter",
+    ] {
+        assert!(labels.contains(expected), "missing {expected} in {labels}");
+    }
+    assert!(rt.find("preview-image").is_some());
+    assert!(rt.find("download-file").is_some());
+    assert!(
+        matches!(rx.try_recv(),Ok(AppCommand::DownloadAttachment {file, destination:None,..}) if file.id=="image")
+    );
+    let has_image = |rt: &Runtime<AppState>| {
+        rt.elements().iter().any(|e| {
+            e.key.as_deref() == Some("preview-image") && e.label.as_deref() == Some("graph.png")
+        })
+    };
+    assert!(!has_image(&rt));
+    rt.update(|s, tx| {
+        s.init_avatar_cache(rune::ImageCache::new(std::sync::Arc::new(|| {})));
+        s.apply_backend_event(
+            BackendEvent::AttachmentPreview {
+                conversation_id: "c".into(),
+                id: "image".into(),
+                result: Ok(PNG_1X1.to_vec()),
+            },
+            tx,
+        );
+    });
+    rt.frame(1.0 / 60.0);
+    rt.settle_all();
+    assert!(has_image(&rt));
+    click(&mut rt, "download-file");
+    let path = PathBuf::from("/tmp/chosen-name.txt");
+    rt.resolve_file_dialog(Some(path.clone())).unwrap();
+    rt.frame(1.0 / 60.0);
+    assert!(matches!(rx.try_recv(), Ok(AppCommand::DownloadAttachment {
+        file, destination: Some(to), ..
+    }) if file.id == "file" && to == path));
+    let burst = rt
+        .elements()
+        .into_iter()
+        .filter_map(|e| e.key)
+        .find(|k| k.starts_with("burst-toggle-"))
+        .unwrap();
+    click(&mut rt, &burst);
+    assert!(texts(&rt).contains("Earlier note"));
+    click(&mut rt, "conversation-usage");
+    assert!(texts(&rt).contains("Cached input"));
+    rt.update(|s, tx| s.apply_backend_event(BackendEvent::UnreadConversationsLoaded(9), tx));
+    rt.frame(1.0 / 60.0);
+    assert!(texts(&rt).contains("9 unread"));
+    let badges = rt
+        .elements()
+        .into_iter()
+        .filter(|e| e.text.as_deref() == Some("9"))
+        .count();
+    assert_eq!(
+        badges, 2,
+        "sidebar and toolbar should both show the server count"
+    );
+    rt.update(|s, tx| s.apply_backend_event(BackendEvent::UnreadConversationsLoaded(0), tx));
+    rt.frame(1.0 / 60.0);
+    assert!(rt.find("conv-unread-pill").is_none());
+    assert_eq!(rt.paint_keep_mismatches(), 0);
+}
+
+#[test]
+fn conversation_pasted_files_can_be_removed_and_sent_without_a_caption_during_a_turn() {
+    let (mut rt, mut rx) = supervisor_runtime();
+    while rx.try_recv().is_ok() {}
+    click(&mut rt, "conv-composer-input");
+    rt.paste_content(rune::ClipboardContent::new("").with_files([PathBuf::from("/tmp/log.txt")]));
+    rt.frame(1.0 / 60.0);
+    let AppCommand::ReadAttachments { request, .. } = rx.try_recv().unwrap() else {
+        panic!("paste did not request files")
+    };
+    rt.update(|s, tx| {
+        s.apply_backend_event(
+            BackendEvent::AttachmentsRead {
+                request,
+                result: Uploads::new(vec![AttachmentUpload {
+                    name: "log.txt".into(),
+                    media_type: "text/plain".into(),
+                    data: b"log".to_vec().into(),
+                }])
+                .map_err(str::to_owned),
+            },
+            tx,
+        )
+    });
+    rt.frame(1.0 / 60.0);
+    click(&mut rt, "remove-file-0");
+    assert!(rt.find("conv-stop-btn").is_some());
+    click(&mut rt, "conv-composer-input");
+    rt.paste_content(
+        rune::ClipboardContent::new("")
+            .with_image(rune::ClipboardImage::from_png(PNG_1X1).unwrap()),
+    );
+    rt.frame(1.0 / 60.0);
+    click(&mut rt, "conv-send-btn");
+    let AppCommand::SendConversationMessage { uploads, body, .. } = rx.try_recv().unwrap() else {
+        panic!("expected message")
+    };
+    assert_eq!(&*uploads[0].data, PNG_1X1);
+    assert!(body.is_empty());
+    rt.update(|s, tx| {
+        s.apply_backend_event(
+            BackendEvent::ConversationPostFailed {
+                conversation_id: "c".into(),
+                message: "Quota reached".into(),
+            },
+            tx,
+        )
+    });
+    rt.frame(1.0 / 60.0);
+    assert!(rt.find("remove-file-0").is_some());
+    click(&mut rt, "conv-send-btn");
+    assert!(
+        matches!(rx.try_recv(), Ok(AppCommand::SendConversationMessage { uploads, .. }) if uploads.len() == 1)
+    );
+    rt.update(|s, tx| {
+        s.apply_backend_event(
+            BackendEvent::ConversationMessagePosted {
+                conversation_id: "c".into(),
+            },
+            tx,
+        )
+    });
+    rt.frame(1.0 / 60.0);
+    assert!(rt.find("remove-file-0").is_none());
+    assert!(rt.find("conv-stop-btn").is_some());
+}
+
+#[test]
+fn conversation_picker_keeps_a_new_attachment_out_of_other_threads() {
+    let (mut rt, mut rx) = supervisor_runtime();
+    rt.update(|state, _| state.start_new_conversation_view(false));
+    rt.frame(1.0 / 60.0);
+    while rx.try_recv().is_ok() {}
+    click(&mut rt, "attach-files");
+    let path = PathBuf::from("/tmp/picked.txt");
+    rt.resolve_file_dialog_files(Some(vec![path.clone()]))
+        .unwrap();
+    rt.frame(1.0 / 60.0);
+    let AppCommand::ReadAttachments { request, paths } = rx.try_recv().unwrap() else {
+        panic!("picker did not request files")
+    };
+    assert_eq!(paths, [path]);
+    rt.update(|s, tx| {
+        s.apply_backend_event(
+            BackendEvent::AttachmentsRead {
+                request,
+                result: Uploads::new(vec![AttachmentUpload {
+                    name: "picked.txt".into(),
+                    media_type: "text/plain".into(),
+                    data: b"log".to_vec().into(),
+                }])
+                .map_err(str::to_owned),
+            },
+            tx,
+        )
+    });
+    rt.frame(1.0 / 60.0);
+    click(&mut rt, "conv-new-send");
+    let AppCommand::CreateConversation { uploads, .. } = rx.try_recv().unwrap() else {
+        panic!("expected new conversation")
+    };
+    assert_eq!(uploads[0].name, "picked.txt");
+    rt.update(|state, _| state.open_conversation_thread("c".into(), false));
+    rt.frame(1.0 / 60.0);
+    assert!(rt.find("conv-stop-btn").is_some());
+    assert!(rt.find("remove-file-0").is_none());
+}
+
+#[test]
+fn window_focus_refreshes_the_inbox_only_on_activation() {
+    let (mut rt, mut rx) = supervisor_runtime();
+    while rx.try_recv().is_ok() {}
+    rt.update(|s, tx| s.on_window_focus(false, tx));
+    assert!(rx.try_recv().is_err());
+    rt.update(|s, tx| s.on_window_focus(true, tx));
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(AppCommand::RefreshConversations)
+    ));
+}
+
+#[test]
+fn running_turn_hides_unclosed_markdown_delimiters_in_the_latest_text_step() {
+    let (mut rt, _rx) = supervisor_runtime();
+    rt.update(|s, tx| {
+        s.apply_backend_event(
+            BackendEvent::ConversationEventsLoaded {
+                conversation_id: "c".into(),
+                events: serde_json::from_value(json!([{
+                    "conversation":"c","turn":"t","sequence":4,
+                    "event":{"_tag":"TextOutput","text":"Checking **status"}
+                }]))
+                .unwrap(),
+                next: 5,
+            },
+            tx,
+        )
+    });
+    rt.frame(1.0 / 60.0);
+    rt.settle_all();
+    assert!(
+        rt.elements()
+            .iter()
+            .any(|e| e.text.as_deref() == Some("Checking status"))
+    );
+}
+
+#[test]
+fn spreadsheet_paste_keeps_cell_text_instead_of_attaching_the_rendered_image() {
+    let (mut rt, mut rx) = supervisor_runtime();
+    while rx.try_recv().is_ok() {}
+    click(&mut rt, "conv-composer-input");
+    let cells = "Run\tTokens\nr-1\t1200";
+    rt.paste_content(
+        rune::ClipboardContent::new(cells)
+            .with_image(rune::ClipboardImage::from_png(PNG_1X1).unwrap()),
+    );
+    rt.frame(1.0 / 60.0);
+    click(&mut rt, "conv-send-btn");
+    assert!(
+        matches!(rx.try_recv(), Ok(AppCommand::SendConversationMessage { uploads, body, .. })
+        if uploads.is_empty() && body == cells)
+    );
+}
+
+#[test]
+fn browser_image_paste_sends_the_bitmap_even_with_html_markup() {
+    let (mut rt, mut rx) = supervisor_runtime();
+    while rx.try_recv().is_ok() {}
+    click(&mut rt, "conv-composer-input");
+    rt.paste_content(
+        rune::ClipboardContent::new("")
+            .with_html(r#"<img src="https://example.com/graph.png">"#)
+            .with_image(rune::ClipboardImage::from_png(PNG_1X1).unwrap()),
+    );
+    rt.frame(1.0 / 60.0);
+    assert!(rt.find("remove-file-0").is_some());
+    click(&mut rt, "conv-send-btn");
+    assert!(
+        matches!(rx.try_recv(), Ok(AppCommand::SendConversationMessage { uploads, body, .. })
+        if body.is_empty() && uploads.len() == 1 && &*uploads[0].data == PNG_1X1)
+    );
+}
+
+#[test]
+fn composer_rejects_a_ninth_file_before_reading_it_and_keeps_the_first_eight() {
+    let (mut rt, mut rx) = supervisor_runtime();
+    while rx.try_recv().is_ok() {}
+    click(&mut rt, "conv-composer-input");
+    for _ in 0..8 {
+        rt.paste_content(
+            rune::ClipboardContent::new("")
+                .with_image(rune::ClipboardImage::from_png(PNG_1X1).unwrap()),
+        );
+        rt.frame(1.0 / 60.0);
+    }
+    assert!(rt.find("remove-file-7").is_some());
+    rt.paste_content(rune::ClipboardContent::new("").with_files([PathBuf::from("extra.txt")]));
+    rt.frame(1.0 / 60.0);
+    assert!(
+        rt.elements()
+            .iter()
+            .any(|e| e.text.as_deref() == Some(ATTACHMENT_LIMIT))
+    );
+    click(&mut rt, "conv-send-btn");
+    assert!(
+        matches!(rx.try_recv(), Ok(AppCommand::SendConversationMessage { uploads, .. })
+        if uploads.len() == 8)
+    );
+}
+
+#[test]
+fn composer_rejects_a_paste_over_the_combined_byte_limit_without_losing_the_first_file() {
+    let (mut rt, mut rx) = supervisor_runtime();
+    while rx.try_recv().is_ok() {}
+    click(&mut rt, "conv-composer-input");
+    rt.paste_content(rune::ClipboardContent::new("").with_files([PathBuf::from("full.txt")]));
+    rt.frame(1.0 / 60.0);
+    let AppCommand::ReadAttachments { request, .. } = rx.try_recv().unwrap() else {
+        panic!("paste did not request files")
+    };
+    rt.update(|s, tx| {
+        s.apply_backend_event(
+            BackendEvent::AttachmentsRead {
+                request,
+                result: Uploads::new(vec![AttachmentUpload {
+                    name: "full.txt".into(),
+                    media_type: "text/plain".into(),
+                    data: vec![1; MAX_ATTACHMENT_BYTES].into(),
+                }])
+                .map_err(str::to_owned),
+            },
+            tx,
+        )
+    });
+    rt.frame(1.0 / 60.0);
+    rt.paste_content(
+        rune::ClipboardContent::new("")
+            .with_image(rune::ClipboardImage::from_png(PNG_1X1).unwrap()),
+    );
+    rt.frame(1.0 / 60.0);
+    assert!(
+        rt.elements()
+            .iter()
+            .any(|e| e.text.as_deref() == Some(ATTACHMENT_LIMIT))
+    );
+    click(&mut rt, "conv-send-btn");
+    assert!(
+        matches!(rx.try_recv(), Ok(AppCommand::SendConversationMessage { uploads, .. })
+        if uploads.len() == 1 && uploads[0].name == "full.txt")
+    );
+}
