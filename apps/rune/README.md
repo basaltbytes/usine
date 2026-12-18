@@ -6,6 +6,8 @@ For packaged macOS downloads, Homebrew installation, auto-updates, and user setu
 
 Saving instance settings preserves the supervisor persona. Edit its Markdown in the web UI under **Instance > Settings** or with `usine config edit settings instance`.
 
+The board supports GitHub issue creation in a project repository, with optional labels from a writable lane. **Needs attention** on Overview and in the notification tray links to pending supervisor conversations and lets operators return an answer while background work is running. The Flow editor preserves cycle refunds on loop outcomes. In instance settings, **Check** requests fresh server upgrade status when the session permits it.
+
 ## Architecture
 
 The Cargo workspace contains two crates with `#![forbid(unsafe_code)]`:

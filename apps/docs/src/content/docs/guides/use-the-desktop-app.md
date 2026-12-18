@@ -137,6 +137,25 @@ The desktop app reads `settings.web_pages` from the connected instance and shows
 
 Changes to `settings.web_pages` apply live without restarting the app. See [Essential mode](/guides/open-the-web-ui/#essential-mode) and [Web pages](/reference/configuration/settings/#web-pages).
 
+## Create a GitHub issue
+
+If you have permission to create issues, open a project's **Board** and select **New issue**. Choose a repository, enter a title, and add an optional body. Choose a writable lane to apply its labels, or leave **No lane (no labels)** selected. Lane labels can start matching loops.
+
+Select **Create issue** to publish as the instance's GitHub identity. If GitHub rejects the request, you can edit the draft and try again.
+
+## Respond to Needs attention
+
+Open **Needs attention** on **Overview** or in the notification tray.
+
+- For a supervisor permission request, select **Open conversation**. When the supervisor proposes an issue, review the repository, title, full body, and lane before you approve it. After creation, select the issue number to open GitHub.
+- When an agent has answered and is waiting for background work, select **Return the answer now** to stop the remaining work and use that answer. The run transcript shows when the wait starts and ends, and who requested the answer.
+
+When a loop reaches its cycle budget, **Overview** shows charged and refunded runs separately if any runs were refunded. Saving a loop in the Flow editor preserves the outcome's `charge: false` setting.
+
+## Check for a server upgrade
+
+In **Instance > Settings**, select **Check** under **Server upgrades** to check the instance's configured release channel. This requires permission to check for upgrades. Checking leaves the running version in place.
+
 ## Updates and release channels
 
 Packaged desktop builds check for updates automatically in the background:
