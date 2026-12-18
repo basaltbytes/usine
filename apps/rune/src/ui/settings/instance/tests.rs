@@ -14,13 +14,13 @@ use usine_rune_core::api::types::{
     ProviderStatusView, ProviderTargetView, RepositoryConfigView, SupervisorSettingsView,
     UpgradeOutcomeView, UpgradeView,
 };
-use usine_rune_core::commands::AppCommand;
+use usine_rune_core::commands::{AppCommand, BackendEvent, ConfigSection, ServerPhase};
 
 use super::{
     release_ref, serialize_settings_value, settings_view, supervisor_harness_options,
     upgrade_compare_url,
 };
-use crate::state::{AppState, Route};
+use crate::state::{AppState, PendingEditorLeave, Route};
 
 fn collect_texts(rt: &Runtime<AppState>) -> Vec<String> {
     let mut out = Vec::new();
@@ -565,15 +565,46 @@ fn rules_runtime() -> (Runtime<AppState>, mpsc::UnboundedReceiver<AppCommand>) {
         {"name": "triage", "scope": {"_tag": "Project", "project": "core"}, "stream": "github.issue", "paused": true, "active": false},
         {"name": "failures", "scope": {"_tag": "Instance"}, "stream": "usine.need", "paused": false, "active": false}
     ])).unwrap();
-    let mut rt = Runtime::new(state, host_view, (1080.0, 3600.0), Env::new(true, 1.0));
+    state.server.phase = ServerPhase::Ready;
+    let mut rt = Runtime::new(
+        state,
+        crate::ui::view,
+        (1360.0, 3600.0),
+        Env::new(true, 1.0),
+    );
+    rt.set_paint_keep_strict(true);
     rt.frame(0.0);
     rt.settle_all();
     (rt, rx)
 }
 
 #[test]
+fn rule_actions_cannot_replace_unsaved_instance_settings() {
+    let (mut rt, mut rx) = rules_runtime();
+    rt.click("instance-field-settings.supervisor_persona");
+    rt.paste("Check the failing tests first.");
+    for key in [
+        "new-supervisor-rule",
+        "rule-edit-triage",
+        "rule-history-triage",
+    ] {
+        rt.click(key);
+        assert!(rt.state.entity_editor.leave_guard.is_none(), "{key}");
+        assert_eq!(rt.state.route, Route::InstanceSettings);
+    }
+    rt.click("instance-tab-general");
+    rt.click("entity-save-settings-instance");
+    let AppCommand::SaveConfigurationEntity { replacement, .. } = rx.try_recv().unwrap() else {
+        panic!("expected settings save");
+    };
+    assert_eq!(
+        replacement.value.unwrap()["settings"]["supervisor_persona"],
+        "Check the failing tests first."
+    );
+}
+
+#[test]
 fn rule_history_opens_filtered_to_the_selected_rule_on_first_visit() {
-    use usine_rune_core::commands::ConfigSection;
     let (mut rt, mut rx) = rules_runtime();
     let texts = collect_texts(&rt);
     for expected in [
@@ -599,9 +630,15 @@ fn rule_history_opens_filtered_to_the_selected_rule_on_first_visit() {
 
 #[test]
 fn new_rule_saves_paused_with_project_scope_and_typed_filters() {
-    use usine_rune_core::commands::{BackendEvent, ConfigurationEntityProbe};
+    use usine_rune_core::commands::ConfigurationEntityProbe;
     let (mut rt, mut rx) = rules_runtime();
     rt.click("new-supervisor-rule");
+    assert!(matches!(
+        rx.try_recv().unwrap(),
+        AppCommand::EnterConfigSection {
+            section: ConfigSection::Configuration
+        }
+    ));
     rt.click("create-entity-name-rule");
     rt.paste("explain");
     rt.click("create-entity-continue-rule");
@@ -635,6 +672,7 @@ fn new_rule_saves_paused_with_project_scope_and_typed_filters() {
     let value = replacement.value.unwrap();
     assert_eq!(value["name"], "explain");
     assert_eq!(value["paused"], true);
+    assert_eq!(value["trigger"]["on"], "usine.need");
     assert_eq!(
         value["scope"],
         json!({"_tag": "Project", "project": "core"})
@@ -644,13 +682,38 @@ fn new_rule_saves_paused_with_project_scope_and_typed_filters() {
         value["selector"],
         json!({"repos":["acme/core", "acme/cli"], "tags":["backend"]})
     );
+    rt.state.apply_backend_event(
+        BackendEvent::ConfigurationEntitySaved {
+            kind: "rule".to_owned(),
+            identifier: "explain".to_owned(),
+            result: Ok(serde_json::from_value(json!({"number": 13})).unwrap()),
+        },
+        &mut rune::Tx::at(0.0),
+    );
+    assert_eq!(
+        rt.state.route,
+        Route::InstanceRule {
+            rule: "explain".to_owned()
+        }
+    );
+    assert!(
+        std::iter::from_fn(|| rx.try_recv().ok()).any(|command| matches!(
+            command, AppCommand::LoadConfigurationEntity { kind, identifier }
+                if kind == "rule" && identifier == "explain"
+        ))
+    );
 }
 
 #[test]
-fn unpausing_a_rule_preserves_its_trigger_and_instruction() {
-    use usine_rune_core::commands::BackendEvent;
+fn back_keeps_unsaved_rule_edits_and_stay_allows_saving_the_draft() {
     let (mut rt, mut rx) = rules_runtime();
     rt.click("rule-edit-triage");
+    assert!(matches!(
+        rx.try_recv().unwrap(),
+        AppCommand::EnterConfigSection {
+            section: ConfigSection::Configuration
+        }
+    ));
     assert!(
         matches!(rx.try_recv().unwrap(), AppCommand::LoadConfigurationEntity {
         kind, identifier
@@ -689,6 +752,18 @@ fn unpausing_a_rule_preserves_its_trigger_and_instruction() {
         ],
     );
     rt.click("rule-paused");
+    rt.click("rule-back");
+    assert_eq!(
+        rt.state.entity_editor.leave_guard,
+        Some(PendingEditorLeave::Route(Route::InstanceSettings))
+    );
+    assert_eq!(
+        rt.state.route,
+        Route::InstanceRule {
+            rule: "triage".to_owned()
+        }
+    );
+    rt.click("entity-leave-guard-stay-btn");
     rt.click("entity-save-rule-triage");
     let AppCommand::SaveConfigurationEntity { replacement, .. } = rx.try_recv().unwrap() else {
         panic!("expected rule save");

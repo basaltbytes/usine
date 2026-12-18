@@ -30,6 +30,7 @@ use crate::ui::settings::tabs::instance_settings_tabs;
 pub(crate) use self::general::{effort_options, supervisor_harness_options};
 #[allow(unused_imports)]
 pub(crate) use self::repos::unassigned_repositories;
+pub(crate) use self::rules::{rule_view, seed_rule};
 pub(crate) use self::serialize::serialize_settings_value;
 #[allow(unused_imports)]
 pub(crate) use self::upgrades::{release_ref, upgrade_compare_url};
@@ -37,14 +38,6 @@ pub(crate) use self::upgrades::{release_ref, upgrade_compare_url};
 /// Renders `Route::InstanceSettings`.
 pub fn settings_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) -> El {
     let is_admin = state.is_admin();
-    if is_admin && state.entity_editor.kind == "rule" {
-        return settings_page(
-            "rule-editor-scroll",
-            980.0,
-            rules::editor(state, theme),
-            theme,
-        );
-    }
     let cfg = EntityEditorConfig {
         title: "Instance settings".to_owned(),
         subtitle: Some(

@@ -186,6 +186,7 @@ pub struct EntityEditorState {
     pub persona_preview: bool,
     pub create_kind: Option<String>,
     pub create_step: CreateEntityStep,
+    pub create_template: Option<fn(&str, &mut Value)>,
     pub create_name_input: TextEdit,
     pub create_probing: bool,
     pub create_probe_error: Option<String>,
@@ -223,6 +224,7 @@ impl Default for EntityEditorState {
             persona_preview: false,
             create_kind: None,
             create_step: CreateEntityStep::Name,
+            create_template: None,
             create_name_input: TextEdit::default(),
             create_probing: false,
             create_probe_error: None,
@@ -239,18 +241,10 @@ impl EntityEditorState {
         self.dirty && !self.saving
     }
 
-    pub fn reset_create_value(&mut self) {
-        self.form_value = if self.kind == "rule" {
-            serde_json::json!({
-                "name": self.identifier,
-                "paused": true,
-                "scope": {"_tag": "Instance"},
-                "trigger": {"on": "usine.need", "if": "kind == \"RunFailureNeed\""},
-                "instruction": "Explain why the run failed and suggest a next step."
-            })
-        } else {
-            serde_json::Value::Null
-        };
+    pub fn prepare_create_form(&mut self) {
+        if let Some(seed) = self.create_template {
+            seed(&self.identifier, &mut self.form_value);
+        }
     }
 
     pub fn form_input(&self, key: &str) -> TextEdit {

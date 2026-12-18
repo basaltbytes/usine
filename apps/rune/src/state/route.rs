@@ -33,6 +33,8 @@ pub enum Route {
     PluginDetail { name: String },
     Members,
     InstanceSettings,
+    NewInstanceRule,
+    InstanceRule { rule: String },
     InstanceRepository { repository: String },
     InstanceAccess,
     InstanceBinding { binding: String },
@@ -65,6 +67,8 @@ impl Route {
             | Self::PluginDetail { .. }
             | Self::Members
             | Self::InstanceSettings
+            | Self::NewInstanceRule
+            | Self::InstanceRule { .. }
             | Self::InstanceRepository { .. }
             | Self::InstanceAccess
             | Self::InstanceBinding { .. }
@@ -96,6 +100,8 @@ impl Route {
             | Self::Plugins
             | Self::PluginDetail { .. }
             | Self::InstanceSettings
+            | Self::NewInstanceRule
+            | Self::InstanceRule { .. }
             | Self::InstanceRepository { .. }
             | Self::InstanceAccess
             | Self::InstanceBinding { .. }
@@ -118,6 +124,8 @@ impl Route {
                 | Self::PluginDetail { .. }
                 | Self::Members
                 | Self::InstanceSettings
+                | Self::NewInstanceRule
+                | Self::InstanceRule { .. }
                 | Self::InstanceRepository { .. }
                 | Self::InstanceBinding { .. }
                 | Self::InstanceHistory
@@ -140,13 +148,13 @@ impl AppState {
             self.loops_ui.leave_guard = Some(crate::ui::loops::PendingLeave::Route(route));
             return;
         }
-        if (self.route != route || route == Route::InstanceSettings)
-            && self.entity_editor.has_unsaved_changes()
-        {
+        if self.entity_editor.has_unsaved_changes() {
             self.palette_open = false;
             self.notification_tray_open = false;
             self.tray_confirm_cancel = None;
-            self.entity_editor.leave_guard = Some(PendingEditorLeave::Route(route));
+            if self.route != route {
+                self.entity_editor.leave_guard = Some(PendingEditorLeave::Route(route));
+            }
             return;
         }
         self.navigate(route);
@@ -564,6 +572,23 @@ impl AppState {
                 });
                 self.send(AppCommand::LoadGitHubIdentity);
                 self.send(AppCommand::LoadConfigurationRepositories);
+            }
+            Route::NewInstanceRule => {
+                self.entity_editor.start_create("rule", None, None);
+                self.entity_editor.create_template = Some(crate::ui::settings::instance::seed_rule);
+                self.send(AppCommand::EnterConfigSection {
+                    section: ConfigSection::Configuration,
+                });
+            }
+            Route::InstanceRule { rule } => {
+                self.entity_editor.open_for("rule", rule, true);
+                self.send(AppCommand::EnterConfigSection {
+                    section: ConfigSection::Configuration,
+                });
+                self.send(AppCommand::LoadConfigurationEntity {
+                    kind: "rule".to_owned(),
+                    identifier: rule.clone(),
+                });
             }
             Route::InstanceRepository { repository } => {
                 self.send(AppCommand::EnterConfigSection {

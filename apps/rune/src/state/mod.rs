@@ -617,6 +617,8 @@ impl AppState {
             | Route::PluginDetail { .. }
             | Route::Members
             | Route::InstanceSettings
+            | Route::NewInstanceRule
+            | Route::InstanceRule { .. }
             | Route::InstanceRepository { .. }
             | Route::InstanceAccess
             | Route::InstanceBinding { .. }

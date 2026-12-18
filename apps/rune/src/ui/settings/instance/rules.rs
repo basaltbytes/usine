@@ -4,7 +4,6 @@ use rune::{El, TextEdit, col, row, text};
 use rune_kit::{Button, ButtonVariant, TextArea, TextInput};
 use serde_json::{Value, json};
 use usine_rune_core::api::types::PermissionScope;
-use usine_rune_core::commands::AppCommand;
 use usine_rune_core::flow::{field_value, with_field};
 
 use crate::state::{AppState, CreateEntityStep, HistoryUiState, Route};
@@ -13,8 +12,9 @@ use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
     EntityEditorConfig, choice_pills, create_entity_panel, dispatch_entity_save,
     entity_editor_shell, field_block, field_divider, field_problem, field_row, settings_card,
-    status_pill, toggle_switch,
+    settings_page, status_pill, toggle_switch,
 };
+use crate::ui::settings::tabs::instance_settings_tabs;
 
 pub(super) fn rules_card(state: &AppState, theme: &UsineTheme) -> Option<El> {
     let config = state.configuration.as_ref()?;
@@ -28,7 +28,7 @@ pub(super) fn rules_card(state: &AppState, theme: &UsineTheme) -> Option<El> {
         Button::new("New rule")
             .variant(ButtonVariant::Outline)
             .disabled(busy)
-            .on_press(|s: &mut AppState| s.entity_editor.start_create("rule", None, None))
+            .on_press(|s: &mut AppState| s.request_navigate(Route::NewInstanceRule))
             .build(&theme.kit)
             .key("new-supervisor-rule")
     });
@@ -101,11 +101,7 @@ pub(super) fn rules_card(state: &AppState, theme: &UsineTheme) -> Option<El> {
                         .variant(ButtonVariant::Outline)
                         .disabled(busy)
                         .on_press(move |s: &mut AppState| {
-                            s.entity_editor.open_for("rule", &id, true);
-                            s.send(AppCommand::LoadConfigurationEntity {
-                                kind: "rule".to_owned(),
-                                identifier: id.clone(),
-                            });
+                            s.request_navigate(Route::InstanceRule { rule: id.clone() });
                         })
                         .build(&theme.kit)
                         .key(format!("rule-edit-{key}")),
@@ -127,7 +123,34 @@ pub(super) fn rules_card(state: &AppState, theme: &UsineTheme) -> Option<El> {
     ))
 }
 
-pub(super) fn editor(state: &AppState, theme: &UsineTheme) -> El {
+pub(crate) fn seed_rule(name: &str, draft: &mut Value) {
+    if !draft.is_object() {
+        *draft = json!({
+            "paused": true,
+            "scope": {"_tag": "Instance"},
+            "trigger": {"on": "usine.need", "if": "kind == \"RunFailureNeed\""},
+            "instruction": "Explain why the run failed and suggest a next step."
+        });
+    }
+    draft["name"] = json!(name);
+}
+
+pub(crate) fn rule_view(state: &AppState, theme: &UsineTheme) -> El {
+    col()
+        .w_full()
+        .grow(1.0)
+        .shrink()
+        .min_h(0.0)
+        .child(instance_settings_tabs(state, theme))
+        .child(settings_page(
+            "rule-editor-scroll",
+            980.0,
+            editor(state, theme),
+            theme,
+        ))
+}
+
+fn editor(state: &AppState, theme: &UsineTheme) -> El {
     let ed = &state.entity_editor;
     let can_edit = ed
         .entity
