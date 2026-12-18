@@ -225,7 +225,6 @@ fn group_needs_by_tag(needs: &[NeedView]) -> Vec<(&str, Vec<&NeedView>)> {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used)]
 mod tests {
     use std::path::PathBuf;
 

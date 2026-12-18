@@ -1,7 +1,5 @@
 //! Headless `rune::Runtime` tests for the native GPU `@balade/viewer` walkthrough viewer.
 
-#![allow(clippy::expect_used, clippy::unwrap_used)]
-
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 

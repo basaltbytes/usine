@@ -555,7 +555,6 @@ fn render_wrap_toggle(pull_number: u64, wrap: bool, theme: &UsineTheme) -> El {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used)]
 mod tests {
     use std::path::PathBuf;
 

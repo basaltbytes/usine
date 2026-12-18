@@ -8,15 +8,13 @@ use thiserror::Error;
 use tracing::warn;
 use url::{Host, ParseError as UrlParseError, Url};
 
+pub use crate::env::UPDATE_BASE_URL_ENV;
 use crate::updater::policy::InstallSource;
 use crate::version_gate::UpdateChannel;
 
 /// Default release manifest base URL on GitHub Releases.
 pub const DEFAULT_MANIFEST_BASE_URL: &str =
     "https://github.com/basaltbytes/usine/releases/download";
-
-/// Environment variable overriding the release manifest base URL.
-pub const UPDATE_BASE_URL_ENV: &str = "USINE_UPDATE_BASE_URL";
 
 /// Supported manifest schema version.
 pub const MANIFEST_SCHEMA_VERSION: u32 = 1;
@@ -106,7 +104,7 @@ pub const fn allow_http_loopback_default() -> bool {
 
 /// Validates and resolves `USINE_UPDATE_BASE_URL` or falls back to [`DEFAULT_MANIFEST_BASE_URL`].
 pub fn resolve_manifest_base_url(allow_http_loopback: bool) -> String {
-    let override_val = std::env::var(UPDATE_BASE_URL_ENV).ok();
+    let override_val = crate::env::update_base_url();
     match resolve_manifest_base_url_from(override_val.as_deref(), allow_http_loopback) {
         Ok(url) => url,
         Err(err) => {
@@ -760,7 +758,6 @@ fn has_path_traversal_segment(raw: &str) -> bool {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used)]
 mod tests {
     use super::*;
 

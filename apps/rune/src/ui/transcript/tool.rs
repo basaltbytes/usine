@@ -558,7 +558,6 @@ fn tool_duration_label(entry: &ToolCallEntry) -> Option<String> {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used)]
 mod tests {
     use rune::{Cx, El, Env, Runtime, col};
     use usine_rune_core::transcript::{ToolCategory, ToolSection};

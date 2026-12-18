@@ -3,8 +3,6 @@
 //! (`-next.*` versions, long repo/branch/loop names, long file paths, armed confirmations, and
 //! minimum sidebar widths) (`#1769`).
 
-#![allow(clippy::expect_used, clippy::unwrap_used)]
-
 use std::path::PathBuf;
 
 use rune::{Cx, El, ElementInfo, Env, Runtime, ScrollSpec, col, el, text};

@@ -541,7 +541,6 @@ fn bindings_card(state: &AppState, project: Option<&str>, theme: &UsineTheme) ->
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used)]
 mod tests {
     use std::path::PathBuf;
 

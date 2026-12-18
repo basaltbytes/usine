@@ -560,7 +560,6 @@ fn log_panel(state: &AppState, theme: &UsineTheme) -> El {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used)]
 mod tests {
     use std::path::PathBuf;
 

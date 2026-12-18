@@ -799,7 +799,6 @@ fn initial_status(install_source: &InstallSource, policy: PolicyDecision) -> Upd
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used)]
 mod tests {
     use super::*;
 

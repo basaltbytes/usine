@@ -1,5 +1,8 @@
 //! Resolves the release, API fingerprint, channel, and signing identifiers for `usine-rune-core`.
 
+// Build scripts receive their inputs through the environment.
+#![allow(clippy::disallowed_methods)]
+
 use std::env;
 use std::fs;
 use std::path::PathBuf;

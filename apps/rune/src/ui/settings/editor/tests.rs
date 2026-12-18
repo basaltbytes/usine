@@ -1,5 +1,3 @@
-#![allow(clippy::expect_used, clippy::unwrap_used)]
-
 use std::path::PathBuf;
 
 use rune::{Cx, El, Env, Runtime, TextEdit, col, text};

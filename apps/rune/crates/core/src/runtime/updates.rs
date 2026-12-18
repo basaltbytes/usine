@@ -359,7 +359,7 @@ fn build_runtime_updater_config(
     // Suppress real GitHub/network checks by default in Rust unit tests so existing runtime tests
     // stay offline and deterministic unless they explicitly inject `UpdaterTestOverride`.
     let effective_headless = headless || cfg!(test);
-    let rooted_scratch = std::env::var_os("RUNE_DIRS_ROOT").is_some_and(|v| !v.is_empty());
+    let rooted_scratch = crate::env::rooted_scratch();
     let disabled_by_env = updates_disabled_by_env();
     let disabled_by_os_policy =
         if effective_headless || smoke_test || rooted_scratch || disabled_by_env {
@@ -446,7 +446,6 @@ async fn sleep_until_optional(deadline: Option<tokio::time::Instant>) {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used)]
 mod tests {
     use std::path::PathBuf;
     use std::sync::Mutex;

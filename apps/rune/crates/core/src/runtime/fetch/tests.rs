@@ -1,5 +1,3 @@
-#![allow(clippy::expect_used, clippy::unwrap_used)]
-
 use std::sync::atomic::AtomicUsize;
 use std::sync::{Arc, Mutex};
 

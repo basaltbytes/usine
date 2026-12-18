@@ -3,8 +3,6 @@
 //! Cancel dialog + lazy `Run history`, `FailureNote` / `StallNote` inline actions, `UncardedRuns`,
 //! banners, and zero `live_only` warnings.
 
-#![allow(clippy::expect_used, clippy::unwrap_used)]
-
 mod issue;
 
 use std::path::PathBuf;

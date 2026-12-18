@@ -799,7 +799,6 @@ fn format_checked_at(iso: &str, deterministic: bool) -> String {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used)]
 mod tests {
     use std::path::PathBuf;
 

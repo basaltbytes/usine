@@ -462,7 +462,6 @@ pub(crate) fn is_executable_file(path: &Path) -> bool {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used)]
 mod tests {
     use super::*;
     use tempfile::TempDir;

@@ -781,7 +781,6 @@ pub fn toast_stack_overlay(state: &AppState, theme: &UsineTheme) -> Option<El> {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used)]
 mod tests {
     use rune::{Cx, El, Env, Runtime, col, row};
 

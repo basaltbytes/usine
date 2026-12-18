@@ -1,7 +1,5 @@
 //! Unit tests for `AppState` boot stillness, attention notification batching, and click routing.
 
-#![allow(clippy::expect_used, clippy::unwrap_used)]
-
 use std::path::PathBuf;
 
 use rune::Tx;

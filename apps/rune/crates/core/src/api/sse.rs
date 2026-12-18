@@ -411,7 +411,6 @@ pub async fn wait_for_initial_change_notice(
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used)]
 mod tests {
     use std::sync::Mutex;
 

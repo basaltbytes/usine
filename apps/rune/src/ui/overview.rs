@@ -616,7 +616,6 @@ fn inline_pill(label: &str, tone: rune::Color, tooltip: Option<String>, theme: &
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used)]
 mod tests {
     use std::path::PathBuf;
 

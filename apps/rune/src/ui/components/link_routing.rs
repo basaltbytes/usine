@@ -327,7 +327,6 @@ pub fn open_external_url(state: &mut AppState, url: &str, tx: &mut Tx) {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used)]
 mod tests {
     use std::path::PathBuf;
 

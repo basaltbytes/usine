@@ -17,6 +17,7 @@ use crate::version_gate::{CLIENT_VERSION, UpdateChannel, default_update_channel}
 mod connections;
 mod server_discovery;
 
+pub use crate::env::{REMOTE_TOKEN_ENV, SERVER_ENTRY_ENV};
 pub use connections::{ConnectionKind, SavedConnection, normalize_origin};
 pub(crate) use server_discovery::bundled_resource_dir_candidates;
 #[cfg(test)]
@@ -43,12 +44,6 @@ pub const MAX_FOLDED_LANES: usize = 200;
 pub fn lane_fold_key(project: &str, lane_id: &str) -> String {
     format!("{project}/{lane_id}")
 }
-
-/// Environment variable overriding discovery of `@usine/server/dist/main.js`.
-pub const SERVER_ENTRY_ENV: &str = "USINE_SERVER_ENTRY";
-
-/// Environment variable supplying a bearer device token when connecting with `--origin`.
-pub const REMOTE_TOKEN_ENV: &str = "USINE_TOKEN";
 
 const APP_DIR_NAME: &str = "usine-rune";
 
@@ -247,11 +242,7 @@ impl LaunchOptions {
             let trimmed = raw.trim();
             return Ok((!trimmed.is_empty()).then(|| trimmed.to_owned()));
         }
-        let from_env = std::env::var(REMOTE_TOKEN_ENV)
-            .ok()
-            .map(|v| v.trim().to_owned())
-            .filter(|v| !v.is_empty());
-        Ok(from_env)
+        Ok(crate::env::remote_token())
     }
 }
 
@@ -617,7 +608,6 @@ pub fn pick_loopback_port(preferred: u16) -> Result<u16, ConfigError> {
 mod tests;
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used)]
 mod launch_options_tests {
     use tempfile::TempDir;
 

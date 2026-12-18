@@ -45,14 +45,13 @@ fn save_in(keychain: SecKeychain, credential: &MacCredential, secret: &str) -> k
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used)]
 mod tests {
     use super::*;
 
     #[test]
     #[ignore = "requires an unlocked disposable keychain at USINE_TEST_KEYCHAIN"]
     fn labels_new_and_legacy_tokens_without_changing_their_lookup_keys() {
-        let path = std::env::var_os("USINE_TEST_KEYCHAIN").expect("disposable keychain path");
+        let path = crate::env::test_keychain().expect("disposable keychain path");
         let keychain = SecKeychain::open(path).expect("open disposable keychain");
         let service = format!("dev.usine.test.{}", uuid::Uuid::new_v4());
         keychain

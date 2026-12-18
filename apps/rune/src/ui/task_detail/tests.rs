@@ -3,8 +3,6 @@
 //! `Files` tab compare picker + native GPU unified diff viewer, `TaskHistory` lane grouping +
 //! lazy `Details` + `Load more runs`, and `Outputs` / `Walkthrough`.
 
-#![allow(clippy::expect_used, clippy::unwrap_used)]
-
 use std::path::PathBuf;
 
 use rune::{Env, Runtime, Tx};

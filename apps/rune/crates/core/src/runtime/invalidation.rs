@@ -323,7 +323,6 @@ fn is_owner_repo(value: &str) -> bool {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used)]
 mod tests {
     use super::*;
     use crate::api::types::ChangeTarget;

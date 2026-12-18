@@ -628,7 +628,6 @@ fn access_restricted_view(theme: &UsineTheme) -> El {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used)]
 mod tests {
     use std::path::PathBuf;
 

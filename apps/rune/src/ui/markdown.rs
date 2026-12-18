@@ -492,7 +492,6 @@ fn activate_loop_link(s: &mut AppState, project_id: &str, name: &str) {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used)]
 mod tests {
     use std::path::PathBuf;
 

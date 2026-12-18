@@ -764,7 +764,6 @@ pub fn instance_history_view(state: &AppState, theme: &UsineTheme, _overlays: &m
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used)]
 mod tests {
     use std::path::PathBuf;
 

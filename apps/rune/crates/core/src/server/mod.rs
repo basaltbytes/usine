@@ -499,7 +499,6 @@ async fn read_admin_token(path: &Path, timeout: Duration) -> Result<String, Serv
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used)]
 mod launch_spec_tests {
     use super::*;
 

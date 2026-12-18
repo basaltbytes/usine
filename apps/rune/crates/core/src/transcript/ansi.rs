@@ -420,7 +420,6 @@ fn ansi_256_color(index: u8) -> AnsiColor {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used)]
 mod tests {
     use super::*;
 

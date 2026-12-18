@@ -674,7 +674,6 @@ fn version_gate_values(gate: &VersionGateState) -> (String, String) {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used)]
 mod tests {
     use std::path::PathBuf;
 

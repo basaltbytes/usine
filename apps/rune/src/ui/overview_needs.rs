@@ -466,7 +466,6 @@ fn need_meta_row(need: &NeedView, theme: &UsineTheme) -> Option<El> {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used)]
 mod tests {
     use std::path::PathBuf;
 

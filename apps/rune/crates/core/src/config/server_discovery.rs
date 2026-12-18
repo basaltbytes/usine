@@ -125,11 +125,7 @@ pub fn discover_server_entry_for_instance(
         .get(SERVER_ENTRY_ENV)
         .filter(|v| !v.trim().is_empty())
         .map(PathBuf::from)
-        .or_else(|| {
-            std::env::var_os(SERVER_ENTRY_ENV)
-                .filter(|v| !v.is_empty())
-                .map(PathBuf::from)
-        });
+        .or_else(crate::env::server_entry);
     let exe_path = std::env::current_exe()
         .ok()
         .map(|exe| fs::canonicalize(&exe).unwrap_or(exe));
