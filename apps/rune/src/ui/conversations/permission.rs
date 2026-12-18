@@ -9,13 +9,15 @@ use rune_kit::{Button, ButtonVariant, Callout, ControlSize, ScrollBar};
 use usine_rune_core::api::types::{OperatorView, PermissionRequestView, RequestStateView};
 use usine_rune_core::commands::{AppCommand, PermissionAnswer};
 use usine_rune_core::conversations::{
-    ArgumentRow, RequestTone, allowance_label, argument_rows, arguments_auto_open, denied_label,
+    ArgumentRow, RequestTone, allowance_label, denied_label,
     is_valid_json_text, outcome_label, request_tone,
 };
 
+use usine_rune_core::conversations::requests::request_presentation;
+
 use crate::state::{AppState, DisclosureState};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::usine_mark_running_el;
+use crate::ui::components::{open_external_url, usine_mark_running_el};
 use crate::ui::conversations::{scope_display_name, scope_mark_el};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::transcript::tool::{DisclosureScope, code_panel_el};
@@ -116,10 +118,26 @@ pub fn permission_request_card(
                 ),
         );
 
-    let rows = argument_rows(&req.arguments);
-    let args_section = arguments_section(&rows, &safe_id, state, theme);
-    let footer_section =
+    let presentation = request_presentation(req, &parsed_state);
+    let args_section = if presentation.expanded {
+        argument_grid(&presentation.rows, theme)
+    } else {
+        arguments_section(&presentation.rows, &safe_id, state, theme)
+    };
+    let mut footer_section =
         request_footer(req, &parsed_state, &safe_id, &scope_name, &scope_subject, state, theme);
+    if let Some(issue) = presentation.issue {
+        footer_section = footer_section.child(
+            Button::new(format!("{}#{}", issue.repository, issue.number))
+                .icon(&icons::ARROW_UP_RIGHT)
+                .variant(ButtonVariant::Ghost)
+                .control_size(ControlSize::Small)
+                .help(issue.url.clone())
+                .on_press_tx(move |s: &mut AppState, tx| open_external_url(s, &issue.url, tx))
+                .build(&theme.kit)
+                .key(format!("perm-issue-{safe_id}")),
+        );
+    }
 
     col()
         .key(format!("perm-req-{safe_id}"))
@@ -144,10 +162,6 @@ fn arguments_section(
         return text("No arguments")
             .font(theme.kit.ty.small)
             .color(theme.colors.subtext0);
-    }
-
-    if arguments_auto_open(rows) {
-        return argument_grid(rows, theme);
     }
 
     let dkey = format!("perm-args:{safe_id}");
@@ -519,4 +533,39 @@ fn result_disclosure(result: &str, safe_id: &str, state: &AppState, theme: &Usin
         ));
     }
     block
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rune::{Cx, Env, Runtime};
+    use serde_json::json;
+
+    #[test]
+    fn create_issue_permission_shows_the_draft_and_opens_the_created_issue() {
+        fn view(s: &AppState, _: &mut Cx<AppState>) -> El {
+            let request: PermissionRequestView = serde_json::from_value(json!({
+                "id":"req", "conversation":"thread", "turn":"turn", "operation":"createIssue",
+                "summary":"Create issue", "target":"acme/web", "permission":"operate",
+                "requestedAt":"2026-12-01T10:00:00Z",
+                "arguments":{"project":"main","body":{
+                    "repository":"acme/web","title":"Focus","body":"Tab\nShift+Tab"
+                }},
+                "state":{"_tag":"Ran","result":json!({
+                    "repository":"acme/web","number":42,"url":"https://github.com/acme/web/issues/42"
+                }).to_string()}
+            })).unwrap_or_else(|err| panic!("permission: {err}"));
+            permission_request_card(&request, s, &s.theme)
+        }
+        let state = AppState::new("/tmp/usine-issue".into(), None);
+        let mut rt = Runtime::new(state, view, (760.0, 620.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.settle_all();
+        let texts: Vec<_> = rt.elements().into_iter().filter_map(|el| el.text).collect();
+        for label in ["Tab\nShift+Tab", "No lane (no labels)", "acme/web#42"] {
+            assert!(texts.iter().any(|text| text == label), "{label}: {texts:?}");
+        }
+        rt.click("perm-issue-req");
+        assert_eq!(rt.take_url_requests(), ["https://github.com/acme/web/issues/42"]);
+    }
 }

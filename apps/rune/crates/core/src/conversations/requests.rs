@@ -3,8 +3,36 @@
 use serde_json::Value;
 
 use crate::api::types::{
-    RequestActorView, RequestAllowanceView, RequestStateView, TurnFailureView,
+    CreatedIssue, PermissionRequestView,     RequestActorView, RequestAllowanceView, RequestStateView, TurnFailureView,
 };
+
+pub const NO_ISSUE_LANE: &str = "No lane (no labels)";
+
+pub struct RequestPresentation {
+    pub rows: Vec<ArgumentRow>,
+    pub expanded: bool,
+    pub issue: Option<CreatedIssue>,
+}
+
+pub fn request_presentation(
+    request: &PermissionRequestView,
+    state: &RequestStateView,
+) -> RequestPresentation {
+    let mut rows = argument_rows(&request.arguments);
+    let creating = request.operation == "createIssue";
+    if creating && !rows.iter().any(|row| row.key == "toLane") {
+        rows.push(ArgumentRow::from_pair("toLane", &Value::from(NO_ISSUE_LANE)));
+    }
+    let issue = match state {
+        RequestStateView::Ran { result, .. } if creating => serde_json::from_str(result).ok(),
+        _ => None,
+    };
+    RequestPresentation {
+        expanded: creating || arguments_auto_open(&rows),
+        rows,
+        issue,
+    }
+}
 
 const OPEN_ARGUMENTS_LIMIT: usize = 240;
 const COMPACT_JSON_LIMIT: usize = 80;
