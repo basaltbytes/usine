@@ -93,6 +93,7 @@ pub(super) fn supervisor(state: &AppState, theme: &UsineTheme) -> El {
     editor::entity_editor_shell(
         state,
         &cfg,
+        editor::EditorLayout::Embedded(vec![]),
         None,
         instance::supervisor_fields(state, ed.saving || ed.entity.is_none(), theme),
         |s| {

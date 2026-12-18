@@ -16,8 +16,8 @@ use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{empty_state, loading_skeleton_panel};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
-    EntityEditorConfig, create_entity_panel, entity_editor_shell, field_divider, settings_card,
-    settings_page, settings_page_header, status_pill,
+    EditorLayout, EntityEditorConfig, PageKind, create_entity_panel, entity_editor_shell,
+    field_divider, settings_card, settings_page, settings_page_header, status_pill,
 };
 
 use detail::{
@@ -424,6 +424,7 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
         let id = state.entity_editor.identifier.clone();
         let panel = create_entity_panel(
             state,
+            EditorLayout::Page(vec![]),
             "plugin",
             "Add plugin",
             "Plugin name",
@@ -437,7 +438,7 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
             |s: &mut AppState| s.entity_editor.reset(),
             theme,
         );
-        return settings_page("plugins-create-scroll", 960.0, panel, theme);
+        return settings_page("plugins-create-scroll", PageKind::Form, panel, theme);
     }
 
     let subtitle = match state.plugins.as_ref().map(|v| v.plugins.len()) {
@@ -556,7 +557,7 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
             content = content.child(list);
         }
     }
-    settings_page("plugins-list-scroll", 1040.0, content, theme)
+    settings_page("plugins-list-scroll", PageKind::List, content, theme)
 }
 
 /// Renders `Route::PluginDetail`.
@@ -628,7 +629,12 @@ pub fn detail_view(
                 theme,
             ))
             .child(plugin_summary_section(state, name, plugin, &agent_ops, theme));
-        return settings_page(&format!("plugin-detail-scroll-{name}"), 980.0, body, theme);
+        return settings_page(
+            &format!("plugin-detail-scroll-{name}"),
+            PageKind::Form,
+            body,
+            theme,
+        );
     }
 
     let entity_can = ed.entity.as_ref().and_then(|e| e.can.as_ref());
@@ -679,23 +685,14 @@ pub fn detail_view(
         ));
     }
 
-    let plugin_for_save = name.to_owned();
-    let shell = entity_editor_shell(
-        state,
-        &cfg,
-        Some(read_body),
-        plugin_form_body(state, name, plugin, theme),
-        move |s: &mut AppState| save_plugin_form(s, &plugin_for_save),
-        theme,
-    );
-
     let mut page_body = col()
         .key(format!("plugin-detail-content-{safe}"))
         .w_full()
         .gap(16.0);
+    let mut navigation = Vec::new();
     if ed.creating {
         let cancel_name = name.to_owned();
-        page_body = page_body.child(
+        navigation.push(
             row().w_full().child(
                 Button::new("Cancel adding entry")
                     .icon(&icons::ARROW_LEFT)
@@ -716,14 +713,31 @@ pub fn detail_view(
         );
     }
     if ed.creating && ed.create_head.is_none() {
-        page_body = page_body.child(muted_small(
-            ed.create_probe_error
-                .as_deref()
-                .unwrap_or("Loading plugin template…"),
+        page_body = page_body
+            .child(settings_page_header(
+                name,
+                cfg.subtitle.as_deref(),
+                None,
+                theme,
+            ))
+            .children(navigation)
+            .child(muted_small(
+                ed.create_probe_error
+                    .as_deref()
+                    .unwrap_or("Loading plugin template…"),
+                theme,
+            ));
+    } else {
+        let plugin_for_save = name.to_owned();
+        page_body = page_body.child(entity_editor_shell(
+            state,
+            &cfg,
+            EditorLayout::Page(navigation),
+            Some(read_body),
+            plugin_form_body(state, name, plugin, theme),
+            move |s: &mut AppState| save_plugin_form(s, &plugin_for_save),
             theme,
         ));
-    } else {
-        page_body = page_body.child(shell);
     }
     if ed.creating || ed.editing {
         page_body = page_body.child(plugin_summary_section(
@@ -732,7 +746,7 @@ pub fn detail_view(
     }
     settings_page(
         &format!("plugin-detail-scroll-{name}"),
-        980.0,
+        PageKind::Form,
         page_body,
         theme,
     )

@@ -20,7 +20,7 @@ use usine_rune_core::flow::{EntitySaveStatus, project_loops, project_quarantined
 
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::empty_state;
+use crate::ui::components::{empty_state, page_frame, page_header};
 use crate::ui::loops::state::{
     FlowSceneData, discard_flow_changes, open_new_loop_modal, request_view_mode, save_flow_changes,
 };
@@ -126,14 +126,10 @@ fn header_bar(state: &AppState, project_id: &str, theme: &UsineTheme) -> El {
         Some(ts) => format!("Last updated {ts}"),
         None => summary_parts.join(", "),
     };
-    let left = row().gap(10.0).center_y().shrink().min_w(0.0).child(
-        text(left_text)
-            .font(theme.tabular_xs())
-            .color(theme.colors.subtext0)
-            .truncate()
-            .shrink()
-            .min_w(0.0),
-    );
+    let left = text(left_text)
+        .font(theme.kit.ty.ui)
+        .color(theme.colors.subtext0)
+        .truncate();
 
     let dirty = state.loops_ui.has_unsaved_changes();
     let dirty_total =
@@ -162,7 +158,7 @@ fn header_bar(state: &AppState, project_id: &str, theme: &UsineTheme) -> El {
                 Button::new(if saving { "Saving…" } else { "Save" })
                     .icon(&icons::CHECK)
                     .variant(ButtonVariant::Contrast)
-                    .control_size(ControlSize::Small)
+                    .control_size(ControlSize::Regular)
                     .disabled(saving)
                     .on_press(|s: &mut AppState| save_flow_changes(s))
                     .build(&theme.kit)
@@ -172,7 +168,7 @@ fn header_bar(state: &AppState, project_id: &str, theme: &UsineTheme) -> El {
             .child(
                 Button::new("Discard")
                     .variant(ButtonVariant::GhostMuted)
-                    .control_size(ControlSize::Small)
+                    .control_size(ControlSize::Regular)
                     .disabled(saving)
                     .on_press(|s: &mut AppState| discard_flow_changes(s))
                     .build(&theme.kit)
@@ -190,26 +186,20 @@ fn header_bar(state: &AppState, project_id: &str, theme: &UsineTheme) -> El {
     right = right.child(mode_switch).child(
         Button::new("New loop")
             .variant(ButtonVariant::Contrast)
-            .control_size(ControlSize::Small)
+            .control_size(ControlSize::Regular)
             .on_press(|s: &mut AppState| open_new_loop_modal(s))
             .build(&theme.kit)
             .key("loops-new-btn")
             .motion(rune::Spring::NONE),
     );
 
-    row()
-        .key("loops-header")
-        .w_full()
-        .min_h(46.0)
-        .px(20.0)
-        .py(8.0)
-        .center_y()
-        .justify_between()
-        .flex_wrap()
-        .gap(12.0)
-        .fill(theme.colors.base)
-        .child(left)
-        .child(right)
+    page_frame(col()).pb(20.0).child(page_header(
+        text("Loops"),
+        None,
+        Some(left),
+        Some(right),
+        theme,
+    ))
 }
 
 fn draft_failures_banner(state: &AppState, project_id: &str, theme: &UsineTheme) -> Option<El> {
@@ -340,7 +330,7 @@ fn draft_failures_banner(state: &AppState, project_id: &str, theme: &UsineTheme)
     let mut banner = col()
         .key("flow-draft-failures")
         .w_full()
-        .px(20.0)
+        .px(24.0)
         .py(10.0)
         .gap(8.0)
         .fill(theme.colors.run_failed.alpha(0.12))
@@ -453,7 +443,7 @@ fn flow_workspace(
         let mut strips = col()
             .key("flow-bottom-strips")
             .w_full()
-            .px(20.0)
+            .px(24.0)
             .py(10.0)
             .gap(10.0)
             .fill(theme.colors.base)

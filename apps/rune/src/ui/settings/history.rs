@@ -15,7 +15,7 @@ use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{empty_state, loading_skeleton_panel, usine_mark_running_el};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
-    choice_pills, field_block, format_revision_value, generate_save_token, settings_page,
+    PageKind, choice_pills, field_block, format_revision_value, generate_save_token, settings_page,
     settings_page_header, status_pill, unified_diff_view,
 };
 use crate::ui::settings::tabs::{instance_settings_tabs, project_settings_tabs};
@@ -629,6 +629,10 @@ fn history_page(state: &AppState, project: Option<&str>, theme: &UsineTheme) -> 
             Some(refresh_btn),
             theme,
         ))
+        .child(match project {
+            Some(project) => project_settings_tabs(state, project, theme),
+            None => instance_settings_tabs(state, theme),
+        })
         .child(filter_bar);
 
     if ui.loading && ui.revisions.is_empty() {
@@ -730,7 +734,12 @@ fn history_page(state: &AppState, project: Option<&str>, theme: &UsineTheme) -> 
         }
     }
 
-    settings_page(&format!("history-scroll-{scope_slug}"), 1120.0, body, theme)
+    settings_page(
+        &format!("history-scroll-{scope_slug}"),
+        PageKind::List,
+        body,
+        theme,
+    )
 }
 
 /// Renders `Route::ProjectHistory`.
@@ -747,7 +756,6 @@ pub fn project_history_view(
         .grow(1.0)
         .shrink()
         .min_h(0.0)
-        .child(project_settings_tabs(state, project, theme))
         .child(history_page(state, Some(project), theme))
 }
 
@@ -759,7 +767,6 @@ pub fn instance_history_view(state: &AppState, theme: &UsineTheme, _overlays: &m
         .grow(1.0)
         .shrink()
         .min_h(0.0)
-        .child(instance_settings_tabs(state, theme))
         .child(history_page(state, None, theme))
 }
 

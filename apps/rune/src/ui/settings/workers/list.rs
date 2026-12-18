@@ -16,8 +16,8 @@ use crate::theme::{UsineTheme, icons};
 use crate::ui::components::empty_state;
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
-    create_entity_panel, dispatch_entity_save, field_divider, settings_card, settings_page,
-    settings_page_header, status_pill,
+    EditorLayout, PageKind, create_entity_panel, dispatch_entity_save, field_divider,
+    settings_card, settings_page, settings_page_header, status_pill,
 };
 
 fn worker_list_row(
@@ -262,6 +262,7 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
         let form_body = worker_form_body(state, &id, None, theme);
         let panel = create_entity_panel(
             state,
+            EditorLayout::Page(vec![]),
             "worker",
             "New worker",
             "Worker name",
@@ -287,7 +288,7 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
             },
             theme,
         );
-        return settings_page("workers-create-scroll", 920.0, panel, theme);
+        return settings_page("workers-create-scroll", PageKind::Form, panel, theme);
     }
 
     let (workers, removed_workers) = workers_snapshot(state);
@@ -429,5 +430,5 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
         content = content.child(removed_workers_card(state, removed_workers, theme));
     }
 
-    settings_page("workers-list-scroll", 1120.0, content, theme)
+    settings_page("workers-list-scroll", PageKind::List, content, theme)
 }

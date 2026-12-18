@@ -8,7 +8,7 @@ mod scopes;
 use crate::state::{AppState, TokenOperationsEditMode};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::settings::editor::{
-    field_block, field_divider, settings_card, settings_page, settings_page_header,
+    PageKind, field_block, field_divider, settings_card, settings_page, settings_page_header,
 };
 use active::active_tokens_card;
 use chrono::{DateTime, Local, NaiveDate, NaiveDateTime, TimeZone, Utc};
@@ -192,7 +192,7 @@ pub fn view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) -> El
         .child(create_token_card(state, theme))
         .child(active_tokens_card(state, theme));
 
-    settings_page("tokens-scroll", 1040.0, body, theme)
+    settings_page("tokens-scroll", PageKind::List, body, theme)
 }
 
 // ---------------------------------------------------------------------------
