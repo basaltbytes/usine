@@ -461,6 +461,7 @@ impl AppState {
             },
             BackendEvent::SseConnectionChanged(live) => self.sse_live = live,
             BackendEvent::SessionLoaded(session) => {
+                self.upgrade_ui.can_check = session.can.is_some_and(|can| can.check_upgrade.allowed);
                 self.session_permissions = session.permissions;
                 self.session_operations = session.operations;
                 self.session_loaded = true;

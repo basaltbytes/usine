@@ -433,6 +433,7 @@ impl std::fmt::Debug for AppCommand {
             Self::LoadGitHubIdentity => f.write_str("LoadGitHubIdentity"),
             Self::LoadProviders => f.write_str("LoadProviders"),
             Self::LoadUpgrade => f.write_str("LoadUpgrade"),
+            Self::CheckUpgrade => f.write_str("CheckUpgrade"),
             Self::StartUpgrade { timing, version } => f
                 .debug_struct("StartUpgrade")
                 .field("timing", timing)

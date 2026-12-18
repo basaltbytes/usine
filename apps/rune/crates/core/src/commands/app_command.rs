@@ -314,6 +314,7 @@ pub enum AppCommand {
     LoadGitHubIdentity,
     LoadProviders,
     LoadUpgrade,
+    CheckUpgrade,
     StartUpgrade {
         timing: String,
         version: Option<String>,

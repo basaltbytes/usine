@@ -66,11 +66,11 @@ pub(super) fn server_upgrades_card(state: &AppState, theme: &UsineTheme) -> El {
         .icon(&icons::REFRESH)
         .variant(ButtonVariant::Ghost)
         .control_size(ControlSize::Small)
-        .disabled(ui.loading)
+        .disabled(ui.loading || !ui.can_check)
         .on_press(|s: &mut AppState| {
             s.upgrade_ui.loading = true;
             s.upgrade_ui.error = None;
-            s.send(AppCommand::LoadUpgrade);
+            s.send(AppCommand::CheckUpgrade);
         })
         .build(&theme.kit)
         .key("instance-upgrade-refresh");
@@ -393,4 +393,39 @@ pub(super) fn server_upgrades_card(state: &AppState, theme: &UsineTheme) -> El {
         body,
         theme,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rune::{Cx, Env, Runtime};
+    use tokio::sync::mpsc;
+    use usine_rune_core::commands::BackendEvent;
+
+    #[test]
+    fn upgrade_check_button_only_requests_a_registry_lookup_when_permitted() {
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let state = AppState::new("/tmp/usine-upgrade".into(), Some(tx));
+        let mut rt = Runtime::new(
+            state,
+            |s: &AppState, _: &mut Cx<AppState>| server_upgrades_card(s, &s.theme),
+            (800.0, 520.0),
+            Env::new(true, 1.0),
+        );
+        for allowed in [false, true] {
+            let session = serde_json::from_value(serde_json::json!({
+                "can": {"checkUpgrade": {"allowed": allowed}}
+            })).unwrap_or_else(|err| panic!("session: {err}"));
+            rt.state.apply_backend_event(BackendEvent::SessionLoaded(session), &mut Tx::default());
+            rt.invalidate();
+            rt.frame(0.1);
+            rt.settle_all();
+            rt.click("instance-upgrade-refresh");
+            if allowed {
+                assert!(matches!(rx.try_recv(), Ok(AppCommand::CheckUpgrade)));
+            } else {
+                assert!(rx.try_recv().is_err());
+            }
+        }
+    }
 }

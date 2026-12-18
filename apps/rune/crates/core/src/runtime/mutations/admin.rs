@@ -205,6 +205,15 @@ impl FetchCtx {
                     self.fetch_members().await;
                 }
             }
+            AppCommand::CheckUpgrade => {
+                let _ = self.ensure_member_session().await;
+                let result = self.client.check_upgrade().await.map_err(|err| {
+                    self.observe_api_error(&err);
+                    warn!(error = %err, "Failed to check for server upgrades");
+                    err.to_string()
+                });
+                self.emit(BackendEvent::UpgradeLoaded(result));
+            }
             AppCommand::StartUpgrade { timing, version } => {
                 let _ = self.ensure_member_session().await;
                 let res = self

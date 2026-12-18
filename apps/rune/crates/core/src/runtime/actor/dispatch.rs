@@ -30,6 +30,11 @@ impl RuntimeActor {
             });
         } else {
             match mutation {
+                AppCommand::CheckUpgrade => {
+                    self.sink.emit(BackendEvent::UpgradeLoaded(Err(
+                        "Local server is not running".to_owned(),
+                    )));
+                }
                 AppCommand::MoveItemLane {
                     project, item_key, ..
                 } => {
