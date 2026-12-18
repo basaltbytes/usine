@@ -14,7 +14,7 @@ use usine_rune_core::flow::{
 
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::loops::drawer_triggers::{field_problems, payload_field_picker, problems_list_el};
+use crate::ui::loops::drawer::triggers::{field_problems, payload_field_picker, problems_list_el};
 use crate::ui::loops::nodes::{
     label_token_el, moment_icon, moment_icon_tone, moment_title_and_phrase, stream_icon,
     stream_short_label,

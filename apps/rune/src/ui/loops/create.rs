@@ -120,7 +120,7 @@ pub fn mount_new_loop_dialog(
                 )
                 .child(agent_field),
         )
-        .child(super::drawer_settings::item_access(
+        .child(super::drawer::settings::item_access(
             Some(&modal.item),
             |s, mode| {
                 if let Some(m) = s.loops_ui.new_loop.as_mut() {

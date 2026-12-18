@@ -1,7 +1,7 @@
 use super::WalkthroughStrings;
 use crate::state::{AppState, TaskState};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::run_parts::short_prefix;
+use crate::ui::run::parts::short_prefix;
 use crate::ui::task_detail::outputs;
 use rune::{Color, Cursor, El, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, Callout, ControlSize, Placement, Popover};

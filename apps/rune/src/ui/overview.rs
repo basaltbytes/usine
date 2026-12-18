@@ -21,7 +21,7 @@ use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{empty_state, item_mark_el, page_scroll, panel_card, section_heading};
 use crate::ui::live_clock::LiveClockKind;
 use crate::ui::overview_needs::attention_section;
-use crate::ui::run_parts::{short_loop_name, short_prefix};
+use crate::ui::run::parts::{short_loop_name, short_prefix};
 use crate::ui::stall::{StallActionAppearance, resolve_harness_label, stall_action_button};
 use crate::ui::statistics;
 use recent::recent_runs_section;

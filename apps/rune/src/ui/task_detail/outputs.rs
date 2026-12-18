@@ -9,7 +9,7 @@ use usine_rune_core::commands::AppCommand;
 use crate::state::{AppState, TaskState, full_time_label};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{open_external_url, panel_card, section_heading};
-use crate::ui::run_parts::{short_loop_name, short_prefix};
+use crate::ui::run::parts::{short_loop_name, short_prefix};
 
 /// Returns whether `output` is a compiled Balade walkthrough (`type == "balade.walkthrough"`).
 pub fn is_walkthrough_output(output: &TaskOutputView) -> bool {

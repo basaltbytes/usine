@@ -393,7 +393,7 @@ pub(crate) fn cost_cell_el(cost: Option<&CostView>, at_least: bool, theme: &Usin
     cell
 }
 
-/// Re-export for convenient access to loop short names in `run_drawer` and `run_detail`.
+/// Re-export for convenient access to loop short names in `run::drawer` and `run::detail`.
 pub fn short_loop_name(loop_name: &str) -> &str {
     loop_short_name(loop_name)
 }

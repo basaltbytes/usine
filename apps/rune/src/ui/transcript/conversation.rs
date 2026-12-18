@@ -22,7 +22,7 @@ use crate::state::{
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{empty_state, open_external_url, state_dot};
 use crate::ui::live_clock::LiveClockKind;
-use crate::ui::run_parts::harness_label_for;
+use crate::ui::run::parts::harness_label_for;
 use crate::ui::transcript::burst::tool_burst_el;
 use crate::ui::transcript::rows::{
     EffectAppliedRowParams, LoopLabelsRowParams, MessageRowParams, ToolActionRowParams,

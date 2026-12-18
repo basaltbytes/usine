@@ -14,12 +14,12 @@ use usine_rune_core::flow::{
 
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
-use crate::ui::loops::drawer_triggers::{field_problems, payload_field_picker, problems_list_el};
+use crate::ui::loops::drawer::triggers::{field_problems, payload_field_picker, problems_list_el};
 use crate::ui::loops::state::{
     FlowSceneData, PayloadPickerTarget, edit_loop_field_and_check, edit_loop_full_and_check,
 };
 
-pub(super) fn item_access(
+pub(in crate::ui::loops) fn item_access(
     current: Option<&str>,
     on_change: impl Fn(&mut AppState, &str) + Clone + 'static,
     theme: &UsineTheme,

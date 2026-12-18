@@ -1,6 +1,6 @@
 use crate::state::{AppState, Route, RunEditFormState, RunEditIntent, TaskState};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::run_parts::short_prefix;
+use crate::ui::run::parts::short_prefix;
 use crate::ui::stall::retry_description;
 use rune::{Color, Cursor, El, TextEdit, col, el, row, text};
 use rune_kit::{

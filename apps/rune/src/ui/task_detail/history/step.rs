@@ -6,7 +6,7 @@ use crate::state::{
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{item_mark_el, open_external_url, panel_card, state_dot};
 use crate::ui::live_clock::duration_placeholder;
-use crate::ui::run_parts::{run_verdict_el, run_who_el, short_loop_name, short_prefix};
+use crate::ui::run::parts::{run_verdict_el, run_who_el, short_loop_name, short_prefix};
 use crate::ui::stall::resolve_harness_label;
 use crate::ui::task_detail::files::dispatch_pr_files;
 use chrono::{DateTime, Utc};

@@ -13,7 +13,7 @@ use usine_rune_core::commands::{AppCommand, RunActionKind};
 use crate::state::{AppState, Route, relative_time};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{empty_state, section_heading};
-use crate::ui::run_parts::{harness_label_for, short_loop_name, short_prefix};
+use crate::ui::run::parts::{harness_label_for, short_loop_name, short_prefix};
 use crate::ui::stall::render_notice_action_button;
 
 /// Returns the operator-facing group heading for a [`NeedView`] tag, matching

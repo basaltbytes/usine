@@ -12,8 +12,8 @@ use usine_rune_core::transcript::ReaderDocument;
 use crate::state::{AppState, OutlineSelection, Route, RunState, day_time_label, full_time_label};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{item_mark_el, loading_skeleton_panel, metric_pill, open_external_url};
-use crate::ui::run_outline;
-use crate::ui::run_parts::{
+use crate::ui::run::outline;
+use crate::ui::run::parts::{
     RunTarget, contextual_actions_el, duration_fact_el, edit_and_retry_el,
     event_document_for_target, personal_token_badge_el, resolve_run_task_heading,
     result_message_el, run_issues_strip_el, run_item_ref_el, run_markdown_el, run_summary_el,
@@ -45,7 +45,7 @@ pub fn view(
     let effective_selection = resolve_effective_selection(run_state, &document);
 
     let header = workspace_header(state, run_state, detail, theme, overlays);
-    let outline_rail = run_outline::view(
+    let outline_rail = outline::view(
         state,
         detail,
         run_state,

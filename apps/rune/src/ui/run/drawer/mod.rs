@@ -13,7 +13,7 @@ use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
     item_mark_el, loading_skeleton_panel, usine_mark_running_el, with_raised_shadow,
 };
-use crate::ui::run_parts::{
+use crate::ui::run::parts::{
     ResolvedTaskHeading, RunTarget, contextual_actions_el, duration_fact_el, edit_and_retry_el,
     event_document_el, latest_run_message_el, personal_token_badge_el, provider_retry_banner_el,
     resolve_run_task_heading, result_message_el, run_issues_strip_el, run_item_ref_el,

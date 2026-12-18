@@ -10,7 +10,7 @@ use usine_rune_core::transcript::{ReaderDocument, SessionStatus, TranscriptSessi
 
 use crate::state::{AppState, OutlineSelection, RunState};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::run_parts::inline_error_el;
+use crate::ui::run::parts::inline_error_el;
 use crate::ui::transcript::session_display_name;
 
 /// Parameters for rendering [`session_composer_view`].

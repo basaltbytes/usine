@@ -5,12 +5,6 @@ pub mod actions;
 pub mod canvas;
 pub mod create;
 pub mod drawer;
-#[path = "drawer/settings.rs"]
-pub mod drawer_settings;
-#[path = "drawer/task.rs"]
-pub mod drawer_task;
-#[path = "drawer/triggers.rs"]
-pub mod drawer_triggers;
 pub mod label_form;
 pub mod list;
 pub mod nodes;

@@ -623,7 +623,7 @@ fn drawer_unavailable_agent_guard_blocks_submit_and_task_heading_navigates() {
 
 #[test]
 fn action_plan_matches_web_prominence_and_ordering_rules() {
-    use crate::ui::run_parts::{PlannedAction, action_plan};
+    use crate::ui::run::parts::{PlannedAction, action_plan};
 
     // 1. Approval waiting: Approve primary, Cancel in overflow.
     let mut approval = sample_detail("r-app", "Waiting");

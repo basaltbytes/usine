@@ -2,7 +2,7 @@ use crate::state::{AppState, OutlineSelection, RunState, day_time_label, full_ti
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::state_dot;
 use crate::ui::live_clock::LiveClockKind;
-use crate::ui::run_parts::harness_label_for;
+use crate::ui::run::parts::harness_label_for;
 use crate::ui::transcript::{format_handoff_command, session_display_name, session_resume_info};
 use rune::{Align, Color, Cursor, El, Tx, col, icon, row, text};
 use rune_kit::{

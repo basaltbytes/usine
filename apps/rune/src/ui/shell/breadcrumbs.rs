@@ -6,7 +6,7 @@ use usine_rune_core::api::types::{FactoryOverview, is_pr_kind, repository_projec
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::repository_mark_with_pixels;
-use crate::ui::{run_parts, task_detail};
+use crate::ui::{run::parts, task_detail};
 
 fn breadcrumb_link(label: String, target: Route, theme: &UsineTheme) -> El {
     row()
@@ -237,7 +237,7 @@ fn resolve_run_crumb_task(state: &AppState, run_id: &str) -> Option<RunCrumbTask
         .and_then(|rs| rs.detail.as_ref())
         .filter(|d| d.run.id == run_id)
     {
-        return run_parts::resolve_run_task_heading(detail, state).map(|h| RunCrumbTask {
+        return parts::resolve_run_task_heading(detail, state).map(|h| RunCrumbTask {
             kind: h.kind,
             number: h.number,
             repository: h.repository,

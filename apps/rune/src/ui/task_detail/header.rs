@@ -15,7 +15,7 @@ use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
     github_label_chip, item_mark_el, open_external_url, panel_card, section_heading, status_badge,
 };
-use crate::ui::run_parts::short_prefix;
+use crate::ui::run::parts::short_prefix;
 use crate::ui::task_detail::merge;
 
 /// Resolves the task's current item number for lane moves (matching Board move semantics):

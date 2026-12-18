@@ -236,7 +236,7 @@ mod tests {
     use usine_rune_core::commands::{AppCommand, RunActionKind};
 
     use crate::state::{AppState, Route, scenes};
-    use crate::ui::{notification_tray, run_drawer};
+    use crate::ui::{notification_tray, run};
 
     fn test_shell_view(state: &AppState, _cx: &mut Cx<AppState>) -> El {
         let theme = &state.theme;
@@ -250,7 +250,7 @@ mod tests {
             .child(notification_tray::bell_button(state, theme));
 
         let body = col().w_full().h_full().child(topbar);
-        run_drawer::mount_overlay(state, theme, &mut overlays);
+        run::drawer::mount_overlay(state, theme, &mut overlays);
         notification_tray::mount_overlay(state, theme, &mut overlays);
         root(body, overlays)
     }

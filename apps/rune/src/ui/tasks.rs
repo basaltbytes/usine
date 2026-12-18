@@ -29,7 +29,7 @@ use crate::ui::components::{
     state_dot, usine_mark_running_el,
 };
 use crate::ui::live_clock::duration_placeholder;
-use crate::ui::run_parts::{format_commas, short_loop_name, short_prefix};
+use crate::ui::run::parts::{format_commas, short_loop_name, short_prefix};
 use crate::ui::stall::resolve_harness_label;
 
 const UNTIMED_NOTE: &str = "Some attempts have no recorded timing; the real figure is higher";

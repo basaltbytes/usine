@@ -11,7 +11,7 @@ use usine_rune_core::commands::AppCommand;
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::keycap;
-use crate::ui::run_parts::{short_loop_name, short_prefix};
+use crate::ui::run::parts::{short_loop_name, short_prefix};
 
 const MAX_DYNAMIC_TASK_RESULTS: usize = 12;
 const MAX_DYNAMIC_RUN_RESULTS: usize = 12;

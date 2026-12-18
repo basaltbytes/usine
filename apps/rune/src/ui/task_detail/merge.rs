@@ -10,7 +10,7 @@ use usine_rune_core::commands::AppCommand;
 
 use crate::state::{AppState, TaskState};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::run_parts::short_prefix;
+use crate::ui::run::parts::short_prefix;
 
 const MERGE_BRANCH_DELETED_NOTE: &str = "usine deletes the head branch when it belongs to the repository, unless it is the default branch, a protected branch, or the base of an open pull request.";
 

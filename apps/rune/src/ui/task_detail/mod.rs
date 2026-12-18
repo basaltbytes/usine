@@ -27,7 +27,7 @@ use crate::ui::components::{
     empty_state, item_mark_el, loading_skeleton_panel, open_external_url, page_scroll, panel_card,
     section_heading, status_badge,
 };
-use crate::ui::run_parts::short_prefix;
+use crate::ui::run::parts::short_prefix;
 
 const BODY_FOLD_CHARS: usize = 1200;
 

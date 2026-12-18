@@ -18,8 +18,8 @@ use crate::theme::{UsineTheme, icons};
 use crate::ui::{
     board, boot,
     components::{empty_state, keycap, open_external_url, toast_stack_overlay},
-    connections, conversations, first_launch, loops, notification_tray, overview, palette,
-    run_detail, run_drawer, settings, setup, task_detail, tasks, updates,
+    connections, conversations, first_launch, loops, notification_tray, overview, palette, run,
+    settings, setup, task_detail, tasks, updates,
 };
 
 /// Main Rune view entry point for `usine-rune`.
@@ -74,7 +74,7 @@ pub fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     // page overlays -> ConversationPanel -> RunDrawer -> Board overlays (card menu, cancel dialog,
     // DraggedCard) -> NotificationTray -> CommandPalette -> modal dialogs -> ToastRegion.
     conversations::mount_overlay(state, theme, &mut overlays);
-    run_drawer::mount_overlay(state, theme, &mut overlays);
+    run::drawer::mount_overlay(state, theme, &mut overlays);
     if let Route::Board { project } = &state.route {
         board::mount_overlays(state, project, theme, &mut overlays);
     }
@@ -369,7 +369,7 @@ fn main_content(
                 number,
             } => task_detail::view(state, project, repository, *number, theme, overlays),
             Route::RunDetail { project, run_id } => {
-                run_detail::view(state, project.as_deref(), run_id, theme, overlays)
+                run::detail::view(state, project.as_deref(), run_id, theme, overlays)
             }
             Route::Loops { project } => loops::view(state, project, theme, cx, overlays),
             Route::Conversations => conversations::view(state, theme),

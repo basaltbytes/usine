@@ -17,7 +17,7 @@ use usine_rune_core::commands::AppCommand;
 use crate::state::{AppState, TaskState, day_time_label, full_time_label};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{empty_state, item_mark_el, open_external_url, section_heading};
-use crate::ui::run_parts::{short_loop_name, short_prefix};
+use crate::ui::run::parts::{short_loop_name, short_prefix};
 use step::render_step;
 
 /// Consecutive runs of a task triggered from the same board lane, newest first.

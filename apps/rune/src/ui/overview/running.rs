@@ -3,7 +3,7 @@ use crate::state::{AppState, clock_label, full_time_label};
 use crate::theme::UsineTheme;
 use crate::ui::components::{panel_card, section_heading, usine_mark_running_el};
 use crate::ui::live_clock::{LiveClockKind, duration_placeholder};
-use crate::ui::run_parts::{run_who_el, short_loop_name};
+use crate::ui::run::parts::{run_who_el, short_loop_name};
 use chrono::{DateTime, Utc};
 use rune::{Align, Cursor, El, TextStyle, col, row, text};
 use std::time::Duration;

@@ -1,6 +1,10 @@
 //! Floating right `LoopDrawer` (`448 px`) with Form & YAML modes, plus the full-canvas
 //! `WritingSheet` prompt overlay.
 
+pub mod settings;
+pub mod task;
+pub mod triggers;
+
 use rune::{Cursor, El, ScrollSpec, col, el, icon, row, text};
 use rune_kit::{
     Button, ButtonVariant, Callout, CodeEditor, ControlSize, IconButton, IconButtonVariant,
@@ -13,16 +17,14 @@ use usine_rune_core::flow::{EntitySaveStatus, FlowLoop, ProblemPlace, problem_pl
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::status_badge;
-use crate::ui::loops::drawer_settings::settings_section;
-use crate::ui::loops::drawer_task::{labels_section, task_section};
-use crate::ui::loops::drawer_triggers::{
-    field_problems, payload_field_picker, problems_list_el, triggers_section,
-};
 use crate::ui::loops::nodes::{stream_icon, stream_short_label};
 use crate::ui::loops::state::{
     DRAWER_WIDTH, DrawerEditorMode, FlowSceneData, PayloadPickerTarget, close_loop_drawer,
     edit_loop_field_and_check, open_preview_modal, trigger_loop_check,
 };
+use settings::settings_section;
+use task::{labels_section, task_section};
+use triggers::{field_problems, payload_field_picker, problems_list_el, triggers_section};
 
 /// Renders the docked `448 px` right-side `LoopDrawer` for `loop_id`, if loaded.
 pub fn loop_drawer(

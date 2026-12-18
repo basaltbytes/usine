@@ -11,7 +11,7 @@ use usine_rune_core::commands::AppCommand;
 use crate::state::{AppState, PrCompareChoice, TaskState};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{empty_state, item_mark_el};
-use crate::ui::run_parts::{short_loop_name, short_prefix};
+use crate::ui::run::parts::{short_loop_name, short_prefix};
 use crate::ui::task_detail::diff;
 
 /// Resolves `(scope, base, head)` for `pr_num` according to any active `pr_compare` choice.
