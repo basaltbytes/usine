@@ -7,9 +7,35 @@ use usine_rune_core::api::types::{
     SupervisorActionsView, UpgradeView, WorkerPreflightView, WorkersResponse,
 };
 
-use super::AppState;
+use super::{AppState, Route};
+use usine_rune_core::commands::AppCommand;
+use usine_rune_core::api::types::{SetupStateView, ProviderStatusView};
 
 impl AppState {
+    pub(super) fn on_setup_loaded(&mut self, setup: SetupStateView, providers: Option<ProviderStatusView>) {
+        if self.route == Route::Setup && setup.can_activate()
+            && self.entity_editor.kind != "settings"
+        {
+            self.entity_editor.open_for("settings", "instance", true);
+            self.send(AppCommand::LoadConfiguration);
+            self.send(AppCommand::LoadConfigurationEntity {
+                kind: "settings".into(),
+                identifier: "instance".into(),
+            });
+        }
+        if !matches!(setup.tag(), "MissingKey" | "NoApp") {
+            self.setup_credentials = Default::default();
+        }
+        if self.setup.as_ref() != Some(&setup) {
+            self.confirm_replace_app = false;
+        }
+        self.setup = Some(setup);
+        if providers.is_some() {
+            self.providers = providers;
+            self.providers_error = None;
+        }
+    }
+
     pub(super) fn on_workers_loaded(&mut self, result: Result<WorkersResponse, String>) {
         self.workers_ui.loading = false;
         match result {

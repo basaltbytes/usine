@@ -846,6 +846,39 @@ mod tests {
     }
 
     #[test]
+    fn supervisor_setup_saves_the_chosen_brain_without_changing_other_settings() {
+        use usine_rune_core::api::types::{ConfigurationEntityKey, ConfigurationEntityView};
+        let (mut rt, mut rx) = build_setup_runtime(|s| {
+            s.setup = Some(SetupStateView { raw: json!({"_tag":"Ready"}) });
+            s.capabilities.supervisor_harnesses = vec!["local".into(), "remote".into()];
+            s.capabilities.efforts = vec!["medium".into(), "high".into()];
+            let ed = &mut s.entity_editor;
+            ed.open_for("settings", "instance", true);
+            ed.loading = false;
+            ed.form_value = json!({"settings":{"ci_poll_interval":90}});
+            ed.entity = Some(ConfigurationEntityView {
+                key: ConfigurationEntityKey::new("settings", "instance"),
+                number: 9, value: ed.form_value.clone(), text: String::new(),
+                quarantine: None, can: None,
+            });
+        });
+        click(&mut rt, "instance-supervisor-enabled");
+        click(&mut rt, "instance-supervisor-harness-remote");
+        click(&mut rt, "instance-supervisor-effort-high");
+        click(&mut rt, "instance-field-settings.supervisor.model");
+        rt.paste("model-a");
+        click(&mut rt, "entity-save-settings-instance");
+        let AppCommand::SaveConfigurationEntity { replacement, .. } = rx.try_recv().unwrap() else {
+            panic!("expected supervisor settings save");
+        };
+        assert_eq!(replacement.expected, 9);
+        assert_eq!(replacement.value.unwrap(), json!({"settings":{
+            "ci_poll_interval":90,
+            "supervisor":{"harness":"remote","model":"model-a","effort":"high"}
+        }}));
+    }
+
+    #[test]
     fn missing_key_restores_file_contents_and_clears_the_secret() {
         let (mut rt, mut rx) = build_setup_runtime(|s| {
             s.setup = Some(SetupStateView { raw: json!({"_tag":"MissingKey"}) });
