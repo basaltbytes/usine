@@ -80,11 +80,7 @@ impl LabelNameProblem {
 }
 
 /// Validates a label `name` being edited from `from` (`None` for a new label) against `others`.
-pub fn name_problem(
-    others: &[String],
-    from: Option<&str>,
-    name: &str,
-) -> Option<LabelNameProblem> {
+pub fn name_problem(others: &[String], from: Option<&str>, name: &str) -> Option<LabelNameProblem> {
     let trimmed = name.trim();
     if trimmed.is_empty() {
         return Some(LabelNameProblem::Blank);

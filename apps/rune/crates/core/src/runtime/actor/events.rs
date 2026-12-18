@@ -194,7 +194,10 @@ impl RuntimeActor {
             InternalEvent::ConfigWriteDone { generation } if generation == current => {
                 self.config_save_in_flight = self.config_save_in_flight.saturating_sub(1);
             }
-            InternalEvent::RemoteUnauthorized { generation, message } if generation == current => {
+            InternalEvent::RemoteUnauthorized {
+                generation,
+                message,
+            } if generation == current => {
                 self.handle_remote_unauthorized(message);
             }
             InternalEvent::VersionMismatch {
@@ -239,5 +242,4 @@ impl RuntimeActor {
         }
         true
     }
-
 }

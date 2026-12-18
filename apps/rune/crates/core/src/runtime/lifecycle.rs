@@ -11,9 +11,7 @@ use tracing::{debug, info, warn};
 use crate::api::client::{ApiError, UsineClient};
 use crate::api::sse::{ChangeStreamEvent, SseConfig, run_change_stream_with_events};
 use crate::bootstrap::ensure_essential_instance;
-use crate::commands::{
-    AppCommand, BackendEvent, BrowserAuthState, ServerPhase, ServerSnapshot,
-};
+use crate::commands::{AppCommand, BackendEvent, BrowserAuthState, ServerPhase, ServerSnapshot};
 use crate::config::{
     ServerCompatibility, discover_server_entry_for_instance, display_origin_host, normalize_path,
     pick_loopback_port,
@@ -370,7 +368,9 @@ impl RuntimeActor {
             PreflightOutcome::Interrupted(outcome) => return outcome,
         };
 
-        let keychain_key = connection_id.as_deref().map(|id| format!("connection:{id}"));
+        let keychain_key = connection_id
+            .as_deref()
+            .map(|id| format!("connection:{id}"));
         let (token, from_keychain) = if let Some(tok) = cli_token {
             (tok, false)
         } else if let Some(ref key) = keychain_key {
@@ -511,8 +511,9 @@ impl RuntimeActor {
             error,
             disconnected: true,
         });
-        self.sink
-            .emit(BackendEvent::BrowserAuthStateChanged(BrowserAuthState::Idle));
+        self.sink.emit(BackendEvent::BrowserAuthStateChanged(
+            BrowserAuthState::Idle,
+        ));
     }
 
     pub(super) fn spawn_initial_load(&mut self) {

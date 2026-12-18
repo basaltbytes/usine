@@ -17,7 +17,11 @@ use usine_rune_core::api::types::PermissionScope;
 // Binding Detail & Create Editor
 // ---------------------------------------------------------------------------
 
-pub(super) fn binding_create_panel(state: &AppState, project: Option<&str>, theme: &UsineTheme) -> El {
+pub(super) fn binding_create_panel(
+    state: &AppState,
+    project: Option<&str>,
+    theme: &UsineTheme,
+) -> El {
     let identifier = state.entity_editor.identifier.clone();
     let default_proj = project.map(ToOwned::to_owned);
     let save_proj = default_proj.clone();
@@ -321,7 +325,7 @@ fn binding_form_body(
                 .or_insert_with(|| TextEdit::new(seed_member.clone()))
         })
         .on_change(|s: &mut AppState, _| {
-            s.entity_editor.dirty = true;
+            s.entity_editor.changed();
         })
         .build(&theme.kit)
         .key("binding-member-id-input");

@@ -57,47 +57,44 @@ pub(super) fn standing_grants_card(state: &AppState, project: &str, theme: &Usin
             theme,
         )
     } else {
-        let mut table_inner = col()
-            .w_full()
-            .min_w(760.0)
-            .child(
-                row()
-                    .w_full()
-                    .px(12.0)
-                    .py(8.0)
-                    .gap(12.0)
-                    .fill(theme.colors.surface0.alpha(0.32))
-                    .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
-                    .child(
-                        col().grow(2.2).shrink().min_w(180.0).child(
-                            text("Operation")
-                                .font(theme.kit.ty.small_medium)
-                                .color(theme.colors.subtext0),
-                        ),
-                    )
-                    .child(
-                        col().grow(1.0).shrink().min_w(96.0).child(
-                            text("Allowed by")
-                                .font(theme.kit.ty.small_medium)
-                                .color(theme.colors.subtext0),
-                        ),
-                    )
-                    .child(
-                        row().w(105.0).shrink_by(0.0).child(
-                            text("Created")
-                                .font(theme.kit.ty.small_medium)
-                                .color(theme.colors.subtext0),
-                        ),
-                    )
-                    .child(
-                        row().w(105.0).shrink_by(0.0).child(
-                            text("Last used")
-                                .font(theme.kit.ty.small_medium)
-                                .color(theme.colors.subtext0),
-                        ),
-                    )
-                    .child(row().w(220.0).shrink_by(0.0)),
-            );
+        let mut table_inner = col().w_full().min_w(760.0).child(
+            row()
+                .w_full()
+                .px(12.0)
+                .py(8.0)
+                .gap(12.0)
+                .fill(theme.colors.surface0.alpha(0.32))
+                .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
+                .child(
+                    col().grow(2.2).shrink().min_w(180.0).child(
+                        text("Operation")
+                            .font(theme.kit.ty.small_medium)
+                            .color(theme.colors.subtext0),
+                    ),
+                )
+                .child(
+                    col().grow(1.0).shrink().min_w(96.0).child(
+                        text("Allowed by")
+                            .font(theme.kit.ty.small_medium)
+                            .color(theme.colors.subtext0),
+                    ),
+                )
+                .child(
+                    row().w(105.0).shrink_by(0.0).child(
+                        text("Created")
+                            .font(theme.kit.ty.small_medium)
+                            .color(theme.colors.subtext0),
+                    ),
+                )
+                .child(
+                    row().w(105.0).shrink_by(0.0).child(
+                        text("Last used")
+                            .font(theme.kit.ty.small_medium)
+                            .color(theme.colors.subtext0),
+                    ),
+                )
+                .child(row().w(220.0).shrink_by(0.0)),
+        );
 
         for (idx, grant) in grants.iter().enumerate() {
             let safe_id = sanitize_key_segment(&grant.id);
@@ -323,47 +320,44 @@ pub(super) fn allowed_calls_card(state: &AppState, theme: &UsineTheme) -> El {
             theme,
         )
     } else {
-        let mut table_inner = col()
-            .w_full()
-            .min_w(660.0)
-            .child(
-                row()
-                    .w_full()
-                    .px(12.0)
-                    .py(8.0)
-                    .gap(12.0)
-                    .fill(theme.colors.surface0.alpha(0.32))
-                    .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
-                    .child(
-                        col().grow(2.2).shrink().min_w(180.0).child(
-                            text("Call")
-                                .font(theme.kit.ty.small_medium)
-                                .color(theme.colors.subtext0),
-                        ),
-                    )
-                    .child(
-                        col().grow(0.9).shrink().min_w(84.0).child(
-                            text("Project")
-                                .font(theme.kit.ty.small_medium)
-                                .color(theme.colors.subtext0),
-                        ),
-                    )
-                    .child(
-                        col().grow(1.5).shrink().min_w(130.0).child(
-                            text("Allowed")
-                                .font(theme.kit.ty.small_medium)
-                                .color(theme.colors.subtext0),
-                        ),
-                    )
-                    .child(
-                        col().grow(1.2).shrink().min_w(108.0).child(
-                            text("Outcome")
-                                .font(theme.kit.ty.small_medium)
-                                .color(theme.colors.subtext0),
-                        ),
-                    )
-                    .child(row().w(78.0).shrink_by(0.0)),
-            );
+        let mut table_inner = col().w_full().min_w(660.0).child(
+            row()
+                .w_full()
+                .px(12.0)
+                .py(8.0)
+                .gap(12.0)
+                .fill(theme.colors.surface0.alpha(0.32))
+                .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
+                .child(
+                    col().grow(2.2).shrink().min_w(180.0).child(
+                        text("Call")
+                            .font(theme.kit.ty.small_medium)
+                            .color(theme.colors.subtext0),
+                    ),
+                )
+                .child(
+                    col().grow(0.9).shrink().min_w(84.0).child(
+                        text("Project")
+                            .font(theme.kit.ty.small_medium)
+                            .color(theme.colors.subtext0),
+                    ),
+                )
+                .child(
+                    col().grow(1.5).shrink().min_w(130.0).child(
+                        text("Allowed")
+                            .font(theme.kit.ty.small_medium)
+                            .color(theme.colors.subtext0),
+                    ),
+                )
+                .child(
+                    col().grow(1.2).shrink().min_w(108.0).child(
+                        text("Outcome")
+                            .font(theme.kit.ty.small_medium)
+                            .color(theme.colors.subtext0),
+                    ),
+                )
+                .child(row().w(78.0).shrink_by(0.0)),
+        );
 
         for (idx, (call, parsed_state)) in calls.iter().enumerate() {
             let safe_id = sanitize_key_segment(&call.id);

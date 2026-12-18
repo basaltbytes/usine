@@ -20,7 +20,8 @@ pub const NODE_BIN_ENV: &str = "USINE_NODE_BIN";
 
 const START_MARKER: &[u8] = b"__USINE_ENV_START__\0";
 const END_MARKER: &[u8] = b"__USINE_ENV_END__\0";
-const PROBE_COMMAND: &str = "printf '__USINE_ENV_START__\\0'; env -0; printf '__USINE_ENV_END__\\0'";
+const PROBE_COMMAND: &str =
+    "printf '__USINE_ENV_START__\\0'; env -0; printf '__USINE_ENV_END__\\0'";
 const PROBE_TIMEOUT: Duration = Duration::from_secs(4);
 const CACHE_TTL_SECS: i64 = 24 * 60 * 60;
 
@@ -44,13 +45,8 @@ const ALLOWLIST_EXACT: &[&str] = &[
 
 const ALLOWLIST_PREFIXES: &[&str] = &["LC_", "XDG_"];
 
-const SYSTEM_PATH_SEGMENTS: &[&str] = &[
-    "/usr/bin",
-    "/bin",
-    "/usr/sbin",
-    "/sbin",
-    "/usr/local/sbin",
-];
+const SYSTEM_PATH_SEGMENTS: &[&str] =
+    &["/usr/bin", "/bin", "/usr/sbin", "/sbin", "/usr/local/sbin"];
 
 #[derive(Debug, Error)]
 pub enum EnvError {
@@ -246,12 +242,11 @@ fn write_cache(
         captured_at_epoch_secs: now_epoch_secs,
         vars: allowlisted,
     };
-    let bytes = serde_json::to_vec_pretty(&payload).map_err(|source| {
-        crate::config::ConfigError::Json {
+    let bytes =
+        serde_json::to_vec_pretty(&payload).map_err(|source| crate::config::ConfigError::Json {
             path: cache_path.to_path_buf(),
             source,
-        }
-    })?;
+        })?;
     atomic_write(cache_path, &bytes)
 }
 
@@ -472,7 +467,6 @@ pub(crate) fn is_executable_file(path: &Path) -> bool {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used)]
 mod tests {
     use super::*;
     use tempfile::TempDir;
@@ -500,7 +494,10 @@ mod tests {
             Some("/opt/homebrew/bin:/usr/bin")
         );
         assert_eq!(parsed.get("LANG").map(String::as_str), Some("en_US.UTF-8"));
-        assert_eq!(parsed.get("LC_ALL").map(String::as_str), Some("en_US.UTF-8"));
+        assert_eq!(
+            parsed.get("LC_ALL").map(String::as_str),
+            Some("en_US.UTF-8")
+        );
         assert_eq!(
             parsed.get("XDG_CONFIG_HOME").map(String::as_str),
             Some("/Users/dev/.config")
@@ -534,8 +531,8 @@ mod tests {
         assert!(!disk_text.contains("do-not-store"));
 
         // Valid within TTL for matching shell & user.
-        let loaded = read_valid_cache(&cache_file, "/bin/zsh", "alice", 1_000 + 60)
-            .expect("valid cache");
+        let loaded =
+            read_valid_cache(&cache_file, "/bin/zsh", "alice", 1_000 + 60).expect("valid cache");
         assert_eq!(
             loaded.get("PATH").map(String::as_str),
             Some("/opt/homebrew/bin:/usr/bin")
@@ -676,8 +673,8 @@ mod tests {
 
         // 5. Missing Node emits actionable install guidance.
         let empty_env = HashMap::new();
-        let err = resolve_node_binary_with_exe(&empty_env, Some(&sibling_exe))
-            .expect_err("missing node");
+        let err =
+            resolve_node_binary_with_exe(&empty_env, Some(&sibling_exe)).expect_err("missing node");
         let msg = err.to_string();
         assert!(msg.contains(&format!("npm install -g @usine/server@{CLIENT_VERSION}")));
         assert!(msg.contains("--server-entry"));

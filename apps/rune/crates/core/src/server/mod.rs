@@ -185,7 +185,11 @@ impl ServerLaunchSpec {
 
     /// Enables `--allow-volatile-instance` for temporary or smoke-test directories under `/tmp`.
     pub fn with_allow_volatile_instance(mut self) -> Self {
-        if !self.args.iter().any(|arg| arg == "--allow-volatile-instance") {
+        if !self
+            .args
+            .iter()
+            .any(|arg| arg == "--allow-volatile-instance")
+        {
             self.args.push("--allow-volatile-instance".to_owned());
         }
         self
@@ -372,7 +376,8 @@ impl ManagedServer {
 
         let version = fetch_version_best_effort(&probe_client, &base_url).await;
         let token_path = spec.instance_dir.join(".usine").join("admin-token");
-        let admin_token = match read_admin_token(&token_path, spec.timing.token_read_timeout).await {
+        let admin_token = match read_admin_token(&token_path, spec.timing.token_read_timeout).await
+        {
             Ok(token) => token,
             Err(err) => {
                 stop_child_gracefully(&mut child, spec.timing.shutdown_timeout).await;
@@ -457,12 +462,10 @@ async fn fetch_version_best_effort(client: &reqwest::Client, base_url: &str) -> 
         return None;
     }
     let text = resp.text().await.ok()?;
-    serde_json::from_str::<String>(&text)
-        .ok()
-        .or_else(|| {
-            let trimmed = text.trim();
-            (!trimmed.is_empty()).then(|| trimmed.to_owned())
-        })
+    serde_json::from_str::<String>(&text).ok().or_else(|| {
+        let trimmed = text.trim();
+        (!trimmed.is_empty()).then(|| trimmed.to_owned())
+    })
 }
 
 async fn read_admin_token(path: &Path, timeout: Duration) -> Result<String, ServerError> {
@@ -496,7 +499,6 @@ async fn read_admin_token(path: &Path, timeout: Duration) -> Result<String, Serv
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used)]
 mod launch_spec_tests {
     use super::*;
 

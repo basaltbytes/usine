@@ -170,7 +170,9 @@ impl LoopsLiveHover {
         {
             let ops = self.label_opacities.borrow();
             for (canon_name, live_op) in ops.iter() {
-                let is_lit = lit.as_ref().is_none_or(|set| set.contains_label(canon_name));
+                let is_lit = lit
+                    .as_ref()
+                    .is_none_or(|set| set.contains_label(canon_name));
                 live_op.set(if is_lit { 1.0 } else { Self::DIMMED_OPACITY });
             }
         }

@@ -82,7 +82,10 @@ fn flow_scene_renders_nodes_schedule_strip_hud_with_zero_live_only_warnings() {
     }
 
     // NewLabelNode, Schedule strip, and HUD controls
-    assert!(rt.find("flow-new-label").is_some(), "NewLabelNode should render");
+    assert!(
+        rt.find("flow-new-label").is_some(),
+        "NewLabelNode should render"
+    );
     assert!(
         rt.find("flow-schedule-strip").is_some(),
         "Schedule strip should render below the canvas"
@@ -92,7 +95,10 @@ fn flow_scene_renders_nodes_schedule_strip_hud_with_zero_live_only_warnings() {
         "nightly-audit schedule loop should render in the Schedule strip"
     );
     for hud_key in ["flow-zoom-out", "flow-zoom-in", "flow-zoom-fit"] {
-        assert!(rt.find(hud_key).is_some(), "HUD control `{hud_key}` should render");
+        assert!(
+            rt.find(hud_key).is_some(),
+            "HUD control `{hud_key}` should render"
+        );
     }
 }
 
@@ -112,7 +118,10 @@ fn camera_hud_drag_wheel_magnify_and_fit_update_camera_with_zero_live_only_warni
     );
     let zoomed_in = rt.state.loops_ui.zoom;
     let expected_label = format!("{}%", (zoomed_in * 100.0).round() as i32);
-    assert_eq!(rt.state.loops_ui.live_zoom_label.get().as_ref(), expected_label);
+    assert_eq!(
+        rt.state.loops_ui.live_zoom_label.get().as_ref(),
+        expected_label
+    );
 
     // 2. Zoom Out HUD button
     click_key(&mut rt, "flow-zoom-out");
@@ -196,7 +205,10 @@ fn camera_hud_drag_wheel_magnify_and_fit_update_camera_with_zero_live_only_warni
     rt.frame(1.0 / 60.0);
     rt.key(KeyEvent::from(Key::Text(" ".to_owned())));
     rt.frame(1.0 / 60.0);
-    assert!(rt.state.loops_ui.space_held, "Space should activate pan shield");
+    assert!(
+        rt.state.loops_ui.space_held,
+        "Space should activate pan shield"
+    );
     assert!(
         rt.find("flow-space-shield").is_some(),
         "Space pan shield overlay should mount while Space is held"
@@ -467,6 +479,11 @@ fn switching_flow_to_list_or_leaving_route_while_dirty_triggers_leave_guard() {
         rt.find("loops-list-view").is_some(),
         "confirming Discard should switch workspace to List view"
     );
+    assert!(
+        rt.elements()
+            .iter()
+            .any(|el| { el.help.as_deref() == Some("Ready for an automated coding attempt") })
+    );
 }
 
 #[test]
@@ -632,7 +649,10 @@ fn hovering_flow_labels_loops_and_edges_triggers_zero_rebuilds_and_preserves_sel
     let pan = rt.state.loops_ui.pan;
     let Some((edge_x, edge_y, edge_id)) = scene.layout.edges.iter().find_map(|edge| {
         for pair in edge.points.windows(2) {
-            let mid = [(pair[0][0] + pair[1][0]) * 0.5, (pair[0][1] + pair[1][1]) * 0.5];
+            let mid = [
+                (pair[0][0] + pair[1][0]) * 0.5,
+                (pair[0][1] + pair[1][1]) * 0.5,
+            ];
             let sx = vp_rect[0] + pan[0] + mid[0] * zoom;
             let sy = vp_rect[1] + pan[1] + mid[1] * zoom;
             if sx > vp_rect[0] + 60.0
@@ -642,7 +662,10 @@ fn hovering_flow_labels_loops_and_edges_triggers_zero_rebuilds_and_preserves_sel
             {
                 let hits_node = scene.layout.nodes.iter().any(|n| {
                     let r = n.rect();
-                    mid[0] >= r[0] && mid[0] <= r[0] + r[2] && mid[1] >= r[1] && mid[1] <= r[1] + r[3]
+                    mid[0] >= r[0]
+                        && mid[0] <= r[0] + r[2]
+                        && mid[1] >= r[1]
+                        && mid[1] <= r[1] + r[3]
                 });
                 if !hits_node {
                     return Some((sx, sy, edge.id.clone()));
@@ -789,4 +812,146 @@ fn flow_edge_hover_clears_on_viewport_leave_and_view_mode_switch_with_zero_live_
         crate::ui::loops::LoopsViewMode::List,
     );
     assert_eq!(rt.state.loops_ui.live_hover.hovered(), None);
+}
+
+#[test]
+fn quarantined_loop_repairs_and_deletes_use_the_loaded_revision() {
+    use usine_rune_core::api::types::{
+        Can, ConfigurationEntityCan, ConfigurationEntityKey, ConfigurationEntityView,
+        ConfigurationRevisionView, QuarantinedLoopView,
+    };
+    use usine_rune_core::commands::BackendEvent;
+
+    for delete in [false, true] {
+        let (mut rt, mut rx) = build_loops_runtime("loops");
+        let name = "core/broken";
+        rt.state.loops_ui.view_mode = LoopsViewMode::List;
+        let Some(config) = rt.state.configuration.as_mut() else {
+            panic!("missing configuration")
+        };
+        config.loops.clear();
+        config.quarantined_loops = vec![QuarantinedLoopView {
+            name: name.into(),
+            file: "loops/core/broken.md".into(),
+            ..Default::default()
+        }];
+        rt.invalidate();
+        rt.frame(0.1);
+        click_key(&mut rt, "open-quarantined-core_broken");
+        assert!(std::iter::from_fn(|| rx.try_recv().ok()).any(|cmd| matches!(
+            cmd, AppCommand::LoadConfigurationEntity { kind, identifier } if kind=="loop" && identifier == name
+        )));
+        rt.update(|s, tx| {
+            s.apply_backend_event(
+                BackendEvent::ConfigurationEntityLoaded {
+                    kind: "loop".into(),
+                    identifier: name.into(),
+                    result: Ok(ConfigurationEntityView {
+                        key: ConfigurationEntityKey::new("loop", name),
+                        value: serde_json::Value::Null,
+                        text: "---\nagent: dev\n---\n".into(),
+                        quarantine: Some(serde_json::json!({"message":"Missing prompt"})),
+                        number: 42,
+                        can: (!delete).then(|| ConfigurationEntityCan {
+                            replace_configuration_entity: Can::allowed(),
+                            delete_configuration_entity: Can::denied(),
+                        }),
+                    }),
+                },
+                tx,
+            )
+        });
+        rt.frame(0.1);
+        if delete {
+            click_key(&mut rt, "entity-delete-arm-loop-core_broken");
+            click_key(&mut rt, "entity-delete-confirm-loop-core_broken");
+            assert!(
+                matches!(rx.try_recv(), Ok(AppCommand::DeleteConfigurationEntity {
+                identifier, write, ..
+            }) if identifier == name && write.expected == 42)
+            );
+        } else {
+            assert!(rt.find("entity-delete-arm-loop-core_broken").is_none());
+            rt.update(|s, tx| {
+                s.apply_backend_event(
+                    BackendEvent::ConfigurationEntityDeleted {
+                        kind: "loop".into(),
+                        identifier: "core/other".into(),
+                        result: Ok(ConfigurationRevisionView {
+                            number: 43,
+                            actor: None,
+                            time: "2026-12-10T10:00:00Z".into(),
+                            message: None,
+                            entities: vec![ConfigurationEntityKey::new("loop", "core/other")],
+                            changes: Vec::new(),
+                            can: None,
+                        }),
+                    },
+                    tx,
+                );
+            });
+            rt.frame(0.1);
+            click_key(&mut rt, "entity-source-textarea-loop-core_broken");
+            rt.paste("Inspect this issue");
+            click_key(&mut rt, "entity-save-loop-core_broken");
+            assert!(
+                matches!(rx.try_recv(), Ok(AppCommand::SaveConfigurationEntity {
+                identifier, replacement, ..
+            }) if identifier == name && replacement.expected == 42 &&
+                replacement.text.as_ref().is_some_and(|text| text.contains("Inspect this issue") && text.contains("agent: dev")))
+            );
+        }
+    }
+}
+
+#[test]
+fn drawer_switches_to_schedule_and_edits_a_registered_plugin_stream() {
+    use usine_rune_core::api::types::{StreamCapabilityView, StreamSettingField};
+    let (mut rt, _rx) = build_loops_runtime("loops-drawer");
+    rt.state.capabilities.streams.push(StreamCapabilityView {
+        name: "alerts.event".into(),
+        label: "Alerts".into(),
+        subject: "item".into(),
+        condition: "required".into(),
+        setting_fields: vec![StreamSettingField {
+            key: "depth".into(),
+            label: "Depth".into(),
+            default: 1.into(),
+        }],
+        ..Default::default()
+    });
+    rt.state.capabilities.streams.push(StreamCapabilityView {
+        name: "alerts.tick".into(),
+        label: "Tick".into(),
+        subject: "none".into(),
+        ..Default::default()
+    });
+    rt.invalidate();
+    rt.frame(0.1);
+    click_key(&mut rt, "drawer-stream-schedule");
+    assert!(rt.find("drawer-trigger-cron").is_some());
+    assert!(rt.find("drawer-trigger-tz").is_some());
+    click_key(&mut rt, "drawer-stream-alerts.event");
+    click_key(&mut rt, "drawer-backfill/segment1");
+    let Some(id) = rt.state.loops_ui.drawer_loop.clone() else {
+        panic!("missing drawer")
+    };
+    crate::ui::loops::state::edit_loop_field_and_check(
+        &mut rt.state,
+        &id,
+        "item",
+        Some("shared".into()),
+    );
+    let value = &rt.state.loops_ui.drafts.loops[&id].value;
+    assert_eq!(value["item"], "shared");
+    assert_eq!(value["trigger"]["on"], "alerts.event");
+    assert_eq!(value["trigger"]["depth"], 1);
+    assert_eq!(value["trigger"]["backfill"], true);
+    assert!(value["trigger"].get("cron").is_none());
+
+    click_key(&mut rt, "drawer-stream-alerts.tick");
+    let value = &rt.state.loops_ui.drafts.loops[&id].value;
+    assert_eq!(value["trigger"]["on"], "alerts.tick");
+    assert!(value.get("item").is_none());
+    assert!(value["trigger"].get("backfill").is_none());
 }

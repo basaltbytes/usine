@@ -412,7 +412,6 @@ pub struct RunStatisticsView {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used)]
 mod tests {
     use serde_json::json;
 
@@ -491,7 +490,11 @@ mod tests {
             Some("core/implement")
         );
         assert_eq!(
-            stats.tokens.as_ref().and_then(|t| t.cost.as_ref()).map(|c| c.estimate),
+            stats
+                .tokens
+                .as_ref()
+                .and_then(|t| t.cost.as_ref())
+                .map(|c| c.estimate),
             Some(true)
         );
         assert_eq!(stats.agents[0].models[0].harness, "harness-a");

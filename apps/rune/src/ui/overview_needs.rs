@@ -13,7 +13,7 @@ use usine_rune_core::commands::{AppCommand, RunActionKind};
 use crate::state::{AppState, Route, relative_time};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{empty_state, section_heading};
-use crate::ui::run_parts::{harness_label_for, short_loop_name, short_prefix};
+use crate::ui::run::parts::{harness_label_for, short_loop_name, short_prefix};
 use crate::ui::stall::render_notice_action_button;
 
 /// Returns the operator-facing group heading for a [`NeedView`] tag, matching
@@ -97,11 +97,7 @@ pub fn attention_section(
     }
 
     if state.dismissed_expanded && !dismissed.is_empty() {
-        let mut dismissed_col = col()
-            .key("dismissed-needs-list")
-            .w_full()
-            .gap(8.0)
-            .pt(4.0);
+        let mut dismissed_col = col().key("dismissed-needs-list").w_full().gap(8.0).pt(4.0);
         for need in dismissed {
             dismissed_col = dismissed_col.child(render_dismissed_card(need, state, theme));
         }
@@ -113,12 +109,7 @@ pub fn attention_section(
 
 /// Renders one active attention item, either as a full Overview card (`compact == false`) or a
 /// dense `NotificationTray` list row (`compact == true`).
-pub fn render_need_row(
-    need: &NeedView,
-    state: &AppState,
-    compact: bool,
-    theme: &UsineTheme,
-) -> El {
+pub fn render_need_row(need: &NeedView, state: &AppState, compact: bool, theme: &UsineTheme) -> El {
     let prefix = if compact { "tray-need" } else { "need" };
     let need_id = if need.id().is_empty() {
         need.attention_id()
@@ -184,13 +175,7 @@ pub fn render_need_row(
             .radius(theme.kit.radius.md)
             .fill(theme.colors.mantle)
             .border(1.0, theme.colors.border_subtle)
-            .child(
-                el().w(3.0)
-                    .h(36.0)
-                    .radius(2.0)
-                    .fill(accent)
-                    .a11y_hidden(),
-            )
+            .child(el().w(3.0).h(36.0).radius(2.0).fill(accent).a11y_hidden())
             .child(
                 col()
                     .grow(1.0)
@@ -481,7 +466,6 @@ fn need_meta_row(need: &NeedView, theme: &UsineTheme) -> Option<El> {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used)]
 mod tests {
     use std::path::PathBuf;
 
@@ -491,9 +475,7 @@ mod tests {
     use usine_rune_core::api::types::{FactoryOverview, NeedView};
     use usine_rune_core::commands::AppCommand;
 
-    use super::{
-        attention_section, need_accent_color, need_kind_label, resolve_need_copy,
-    };
+    use super::{attention_section, need_accent_color, need_kind_label, resolve_need_copy};
     use crate::state::AppState;
     use crate::theme::UsineTheme;
 
@@ -771,7 +753,8 @@ mod tests {
         assert!(
             texts
                 .iter()
-                .any(|t| t.contains("Step failed") && t.contains("fixture.guard: Guard refused start")),
+                .any(|t| t.contains("Step failed")
+                    && t.contains("fixture.guard: Guard refused start")),
             "expected RunFailureNeed detail to include inline effect refusal; got: {texts:?}"
         );
 

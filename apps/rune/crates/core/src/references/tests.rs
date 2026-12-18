@@ -1,5 +1,3 @@
-#![allow(clippy::expect_used, clippy::unwrap_used)]
-
 use std::collections::HashMap;
 
 use crate::api::types::{
@@ -168,7 +166,9 @@ fn parses_code_spans_as_task_run_source_name_or_none() {
 
 #[test]
 fn fast_path_candidate_detector_avoids_false_negatives_and_skips_plain_prose() {
-    assert!(!has_reference_candidate("Plain markdown heading\n\n# Heading without digits\nJust text."));
+    assert!(!has_reference_candidate(
+        "Plain markdown heading\n\n# Heading without digits\nJust text."
+    ));
     assert!(!has_reference_candidate("Color #000000 and hex deadbeef"));
     assert!(has_reference_candidate("Fixed #42 yesterday"));
     assert!(has_reference_candidate("See `review-pr` for details"));
@@ -232,7 +232,13 @@ fn sample_project() -> ProjectView {
         repository: "basaltbytes/usine".to_owned(),
         labels: vec!["ready-for-review".to_owned()],
         items: vec![
-            item_link("basaltbytes/usine", "issue", 40, "issue-open", "Gate stalls"),
+            item_link(
+                "basaltbytes/usine",
+                "issue",
+                40,
+                "issue-open",
+                "Gate stalls",
+            ),
             item_link("basaltbytes/usine", "pr", 41, "pr-closed", "Old attempt"),
             item_link("basaltbytes/usine", "pr", 42, "pr-open", "Fix gate"),
         ],
@@ -263,8 +269,20 @@ fn sample_project() -> ProjectView {
         repository: "basaltbytes/usine".to_owned(),
         labels: Vec::new(),
         items: vec![
-            item_link("basaltbytes/usine", "issue", 1321, "issue-closed", "Enable compiler"),
-            item_link("basaltbytes/usine", "pr", 1337, "pr-merged", "React Compiler"),
+            item_link(
+                "basaltbytes/usine",
+                "issue",
+                1321,
+                "issue-closed",
+                "Enable compiler",
+            ),
+            item_link(
+                "basaltbytes/usine",
+                "pr",
+                1337,
+                "pr-merged",
+                "React Compiler",
+            ),
         ],
         pull_request: Some(PullRequestRef {
             number: 1337,
@@ -289,7 +307,11 @@ fn sample_project() -> ProjectView {
         repositories: vec!["basaltbytes/usine".to_owned()],
         repository: "basaltbytes/usine".to_owned(),
         status: "running".to_owned(),
-        runs: Some(vec![sample_run("deadbeef1234567890abcdef12345678", "triage", "Failed")]),
+        runs: Some(vec![sample_run(
+            "deadbeef1234567890abcdef12345678",
+            "triage",
+            "Failed",
+        )]),
         board: BoardView {
             lanes: vec![BoardLaneView::WritableBoardLane {
                 id: "doing".to_owned(),
@@ -612,7 +634,9 @@ fn resolves_tasks_done_linked_pr_external_fallback_runs_labels_loops_and_exclude
         ),
         Some(ResolvedReference::Source(ResolvedSourceRef {
             display: "docs/a b.md:3-9".to_owned(),
-            url: format!("https://github.com/basaltbytes/usine/blob/{REVISION}/docs/a%20b.md#L3-L9"),
+            url: format!(
+                "https://github.com/basaltbytes/usine/blob/{REVISION}/docs/a%20b.md#L3-L9"
+            ),
         }))
     );
     for outside in [

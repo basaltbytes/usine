@@ -1,0 +1,8 @@
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+allow-dbg-in-tests = true
+disallowed-methods = [
+  { path = "std::env::var", reason = "read the variable through usine_rune_core::env" },
+  { path = "std::env::var_os", reason = "read the variable through usine_rune_core::env" },
+]

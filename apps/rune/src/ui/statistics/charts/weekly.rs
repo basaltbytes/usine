@@ -86,8 +86,8 @@ pub(super) fn weekly_tasks_chart(
         let active_dot = theme.colors.sapphire;
 
         let base_canvas = canvas_with(move |[w, h], _| {
-            let mut shape = Shape::with_capacity(4 + base_slots.len() * 4 + 1)
-                .view_box(w.max(1.0), h.max(1.0));
+            let mut shape =
+                Shape::with_capacity(4 + base_slots.len() * 4 + 1).view_box(w.max(1.0), h.max(1.0));
             let plot_w = (w - 2.0 * WEEKLY_PAD_X).max(1.0);
             let plot_h = (h - WEEKLY_PAD_TOP - WEEKLY_PAD_BOTTOM).max(1.0);
 
@@ -163,11 +163,8 @@ pub(super) fn weekly_tasks_chart(
                 let bh = (slot.bar_frac * plot_h).max(3.0);
                 let top = baseline - bh;
                 let bar_rect = [cx - bar_w * 0.5, top, bar_w, bh];
-                shape = shape.rounded_rect_corners(
-                    bar_rect,
-                    [3.0, 3.0, 0.0, 0.0],
-                    bar_cap.alpha(0.24),
-                );
+                shape =
+                    shape.rounded_rect_corners(bar_rect, [3.0, 3.0, 0.0, 0.0], bar_cap.alpha(0.24));
                 shape = push_bar_outline(shape, bar_rect, 1.5, bar_cap);
             }
             if let Some(mf) = slot.median_frac {
@@ -210,8 +207,7 @@ pub(super) fn weekly_tasks_chart(
                         .median_frac
                         .map(|mf| WEEKLY_PAD_TOP + (1.0 - mf) * plot_h)
                         .unwrap_or(WEEKLY_PAD_TOP + plot_h * 0.35);
-                    let pos =
-                        clamp_tooltip_pos(cx, anchor_y, p.w, p.h, WEEKLY_TIP_W, WEEKLY_TIP_H);
+                    let pos = clamp_tooltip_pos(cx, anchor_y, p.w, p.h, WEEKLY_TIP_W, WEEKLY_TIP_H);
                     let prev = hover_move.hovered.replace(Some(idx));
                     hover_move.tip_pos.set(pos);
                     hover_move.tip_opacity.set(1.0);

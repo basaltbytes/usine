@@ -585,20 +585,24 @@ impl LinuxApplyUpdateArgs {
                     relaunch = true;
                     i += 1;
                 }
-                other => return Err(format!("unknown {APPLY_LINUX_UPDATE_FLAG} argument `{other}`")),
+                other => {
+                    return Err(format!(
+                        "unknown {APPLY_LINUX_UPDATE_FLAG} argument `{other}`"
+                    ));
+                }
             }
         }
 
         Ok(Some(Self {
-            parent_pid: parent_pid.ok_or_else(|| format!("{APPLY_LINUX_UPDATE_FLAG} requires --pid"))?,
+            parent_pid: parent_pid
+                .ok_or_else(|| format!("{APPLY_LINUX_UPDATE_FLAG} requires --pid"))?,
             data_dir: data_dir
                 .ok_or_else(|| format!("{APPLY_LINUX_UPDATE_FLAG} requires --data-dir"))?,
             version: version
                 .ok_or_else(|| format!("{APPLY_LINUX_UPDATE_FLAG} requires --version"))?,
             channel: channel
                 .ok_or_else(|| format!("{APPLY_LINUX_UPDATE_FLAG} requires --channel"))?,
-            sha256: sha256
-                .ok_or_else(|| format!("{APPLY_LINUX_UPDATE_FLAG} requires --sha256"))?,
+            sha256: sha256.ok_or_else(|| format!("{APPLY_LINUX_UPDATE_FLAG} requires --sha256"))?,
             relaunch,
         }))
     }
@@ -608,13 +612,9 @@ impl LinuxApplyUpdateArgs {
 /// Linux version atomically, and relaunches the activated binary when requested.
 pub fn run_apply_linux_update(args: &LinuxApplyUpdateArgs) -> Result<(), String> {
     wait_for_pid_exit(args.parent_pid, DEFAULT_LINUX_PID_WAIT_TIMEOUT)?;
-    let active_bin = activate_linux_version(
-        &args.data_dir,
-        &args.version,
-        &args.channel,
-        &args.sha256,
-    )
-    .map_err(|err| err.to_string())?;
+    let active_bin =
+        activate_linux_version(&args.data_dir, &args.version, &args.channel, &args.sha256)
+            .map_err(|err| err.to_string())?;
     if args.relaunch {
         Command::new(&active_bin)
             .stdin(Stdio::null())
@@ -688,7 +688,6 @@ fn remove_dir_best_effort(path: &Path) {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used)]
 mod tests {
     #[cfg(unix)]
     use ring::rand::SystemRandom;

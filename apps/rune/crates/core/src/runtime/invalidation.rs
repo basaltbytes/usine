@@ -295,8 +295,7 @@ pub(crate) fn item_target_matches_repository(target: &ChangeTarget, repository: 
     }
 
     if trimmed.starts_with('[') {
-        let Ok((provider, repo, number)) =
-            serde_json::from_str::<(String, String, u64)>(trimmed)
+        let Ok((provider, repo, number)) = serde_json::from_str::<(String, String, u64)>(trimmed)
         else {
             return false;
         };
@@ -324,7 +323,6 @@ fn is_owner_repo(value: &str) -> bool {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used)]
 mod tests {
     use super::*;
     use crate::api::types::ChangeTarget;
@@ -586,7 +584,10 @@ mod tests {
             "",
         ] {
             let plan = plan_invalidation(&notice("item", matching_id), &on_task);
-            assert!(plan.task, "expected `{matching_id}` to refresh matching task");
+            assert!(
+                plan.task,
+                "expected `{matching_id}` to refresh matching task"
+            );
             assert!(!plan.overview);
             assert!(!plan.desk);
             assert!(!plan.project);
@@ -725,13 +726,19 @@ mod tests {
         };
 
         let conv_plan = plan_invalidation(&notice("conversation", "conv-9"), &on_overview);
-        assert!(conv_plan.conversations, "unread count must stay live on Overview");
+        assert!(
+            conv_plan.conversations,
+            "unread count must stay live on Overview"
+        );
         assert!(!conv_plan.active_conversation);
         assert!(!conv_plan.conversation_status);
         assert!(!conv_plan.overview);
 
         let perm_plan = plan_invalidation(&notice("permission", "req-1"), &on_overview);
-        assert!(perm_plan.conversations, "permission updates must refresh conversations list globally");
+        assert!(
+            perm_plan.conversations,
+            "permission updates must refresh conversations list globally"
+        );
         assert!(!perm_plan.active_conversation);
 
         let with_active = ActiveView {
@@ -772,7 +779,8 @@ mod tests {
         assert!(run_stats_plan.statistics);
         assert!(run_stats_plan.run_statistics);
 
-        let act_stats_plan = plan_invalidation(&notice("activity", "instance"), &overview_with_stats);
+        let act_stats_plan =
+            plan_invalidation(&notice("activity", "instance"), &overview_with_stats);
         assert!(act_stats_plan.desk);
         assert!(act_stats_plan.statistics);
         assert!(act_stats_plan.run_statistics);
@@ -844,7 +852,9 @@ mod tests {
         let mut on_agent_detail = ActiveView::default();
         on_agent_detail.enter_config_section(ConfigSection::Configuration);
         on_agent_detail.statistics_active = true;
-        assert!(on_agent_detail.is_slot_relevant(&crate::runtime::refresh::RefreshSlot::Statistics));
+        assert!(
+            on_agent_detail.is_slot_relevant(&crate::runtime::refresh::RefreshSlot::Statistics)
+        );
         assert!(plan_invalidation(&notice("run", "run-9"), &on_agent_detail).statistics);
     }
 

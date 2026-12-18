@@ -30,17 +30,12 @@ pub fn settings_page_header(
     trailing_actions: Option<El>,
     theme: &UsineTheme,
 ) -> El {
-    let mut heading_col = col()
-        .grow(1.0)
-        .shrink()
-        .min_w(0.0)
-        .gap(4.0)
-        .child(
-            text(title.to_owned())
-                .font(theme.heading_xl())
-                .color(theme.colors.text)
-                .wrap(),
-        );
+    let mut heading_col = col().grow(1.0).shrink().min_w(0.0).gap(4.0).child(
+        text(title.to_owned())
+            .font(theme.heading_xl())
+            .color(theme.colors.text)
+            .wrap(),
+    );
     if let Some(sub) = subtitle
         && !sub.trim().is_empty()
     {
@@ -74,16 +69,11 @@ pub fn settings_card(
     body: El,
     theme: &UsineTheme,
 ) -> El {
-    let mut title_col = col()
-        .grow(1.0)
-        .shrink()
-        .min_w(0.0)
-        .gap(2.0)
-        .child(
-            text(title.to_owned())
-                .font(theme.kit.ty.body_medium)
-                .color(theme.colors.text),
-        );
+    let mut title_col = col().grow(1.0).shrink().min_w(0.0).gap(2.0).child(
+        text(title.to_owned())
+            .font(theme.kit.ty.body_medium)
+            .color(theme.colors.text),
+    );
     if let Some(desc) = description
         && !desc.trim().is_empty()
     {
@@ -166,16 +156,11 @@ pub fn field_block(
 /// Renders a horizontal macOS-settings-style row: label and muted helper text on the left,
 /// right-aligned control on the right.
 pub fn field_row(label: &str, hint: Option<&str>, control: El, theme: &UsineTheme) -> El {
-    let mut left = col()
-        .grow(1.0)
-        .shrink()
-        .min_w(180.0)
-        .gap(2.0)
-        .child(
-            text(label.to_owned())
-                .font(theme.kit.ty.ui_medium)
-                .color(theme.colors.text),
-        );
+    let mut left = col().grow(1.0).shrink().min_w(180.0).gap(2.0).child(
+        text(label.to_owned())
+            .font(theme.kit.ty.ui_medium)
+            .color(theme.colors.text),
+    );
     if let Some(h) = hint
         && !h.trim().is_empty()
     {

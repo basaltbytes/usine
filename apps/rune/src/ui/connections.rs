@@ -1,22 +1,25 @@
 //! Multi-connection manager modal, remote browser sign-in panel (`#1645`), and API version gate
 //! views (`#1633` / `#1634`).
 
+mod manager;
+
 use std::path::PathBuf;
 
 use chrono::{Local, TimeZone, Utc};
-use rune::{Color, Cursor, El, FileDialogOptions, Icon, Key, TextEdit, Tx, col, el, icon, row, text};
-use rune_kit::{
-    Badge, BadgeVariant, Button, ButtonVariant, Callout, ControlSize, Dialog, IconButton,
-    IconButtonVariant, TextInput,
-};
-use usine_rune_core::api::client::validate_remote_base_url;
+use rune::{Color, El, FileDialogOptions, Icon, Tx, col, el, icon, row, text};
+use rune_kit::{Button, ButtonVariant, Callout, ControlSize};
+
 use usine_rune_core::commands::{AppCommand, BrowserAuthState, TokenView};
 use usine_rune_core::config::{SavedConnection, normalize_origin};
 use usine_rune_core::version_gate::{CLIENT_VERSION, VersionGateState};
 
-use crate::state::{AppState, PendingConnectionSwitch};
+use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{open_external_url, usine_mark_badge, usine_mark_running_el};
+
+use manager::device_token_card;
+pub use manager::mount_connections_modal;
+pub(crate) use manager::submit_add_remote;
 
 /// Returns `true` when the active session or selected connection targets a remote instance.
 pub fn is_remote_connection(state: &AppState) -> bool {
@@ -32,7 +35,9 @@ pub fn format_token_expiry(expires_at: Option<i64>, deterministic: bool) -> Stri
     if deterministic {
         utc.format("%Y-%m-%d %H:%M UTC").to_string()
     } else {
-        utc.with_timezone(&Local).format("%Y-%m-%d %H:%M").to_string()
+        utc.with_timezone(&Local)
+            .format("%Y-%m-%d %H:%M")
+            .to_string()
     }
 }
 
@@ -74,7 +79,11 @@ pub fn version_gate_view(state: &AppState, theme: &UsineTheme, overlays: &mut Ve
                 .shrink_by(0.0)
                 .fill(theme.colors.run_failed.alpha(0.12))
                 .border(1.0, theme.colors.run_failed.alpha(0.30))
-                .child(icon(&icons::ALERT, 20.0).color(theme.colors.run_failed).a11y_hidden()),
+                .child(
+                    icon(&icons::ALERT, 20.0)
+                        .color(theme.colors.run_failed)
+                        .a11y_hidden(),
+                ),
         )
         .child(
             col()
@@ -82,7 +91,11 @@ pub fn version_gate_view(state: &AppState, theme: &UsineTheme, overlays: &mut Ve
                 .grow(1.0)
                 .shrink()
                 .min_w(0.0)
-                .child(text(headline).font(theme.heading_xl()).color(theme.colors.text))
+                .child(
+                    text(headline)
+                        .font(theme.heading_xl())
+                        .color(theme.colors.text),
+                )
                 .child(
                     text(summary)
                         .font(theme.kit.ty.ui)
@@ -98,9 +111,21 @@ pub fn version_gate_view(state: &AppState, theme: &UsineTheme, overlays: &mut Ve
         .radius(theme.kit.radius.md)
         .fill(theme.colors.base)
         .border(1.0, theme.colors.border_subtle)
-        .child(detail_kv_row("version-gate-client-pill", "App", client_ver, client_color, theme))
+        .child(detail_kv_row(
+            "version-gate-client-pill",
+            "App",
+            client_ver,
+            client_color,
+            theme,
+        ))
         .child(el().w_full().h(1.0).fill(theme.colors.border_subtle))
-        .child(detail_kv_row("version-gate-server-pill", "Instance", server_ver, server_color, theme))
+        .child(detail_kv_row(
+            "version-gate-server-pill",
+            "Instance",
+            server_ver,
+            server_color,
+            theme,
+        ))
         .child(el().w_full().h(1.0).fill(theme.colors.border_subtle))
         .child(detail_kv_row(
             "version-gate-target-row",
@@ -118,7 +143,11 @@ pub fn version_gate_view(state: &AppState, theme: &UsineTheme, overlays: &mut Ve
     }
     let check_again_btn = Button::new("Check again")
         .icon(&icons::REFRESH)
-        .variant(if has_update_cta { ButtonVariant::GhostMuted } else { ButtonVariant::Contrast })
+        .variant(if has_update_cta {
+            ButtonVariant::GhostMuted
+        } else {
+            ButtonVariant::Contrast
+        })
         .control_size(ControlSize::Regular)
         .on_press(|s: &mut AppState| s.send(AppCommand::RetryServer))
         .build(&theme.kit)
@@ -147,25 +176,47 @@ pub fn version_gate_view(state: &AppState, theme: &UsineTheme, overlays: &mut Ve
         .child(header)
         .child(details);
     if let Some(hint) = channel_hint {
-        card = card.child(crate::ui::updates::version_gate_channel_callout(state, hint, theme));
+        card = card.child(crate::ui::updates::version_gate_channel_callout(
+            state, hint, theme,
+        ));
     }
     let card = card.child(actions);
 
     mount_connections_modal(state, theme, overlays);
 
     col()
-        .key("version-gate-root").w_full().h_full().fill(theme.colors.crust)
+        .key("version-gate-root")
+        .w_full()
+        .h_full()
+        .fill(theme.colors.crust)
         .child(el().w_full().h(36.0).window_drag())
-        .child(col().w_full().grow(1.0).shrink().min_h(0.0).center().px(24.0).pb(24.0).child(card))
+        .child(
+            col()
+                .w_full()
+                .grow(1.0)
+                .shrink()
+                .min_h(0.0)
+                .center()
+                .px(24.0)
+                .pb(24.0)
+                .child(card),
+        )
 }
 
 /// Compact non-blocking warning strip shown at the top of the workspace when the connected
 /// instance is one API major version behind this desktop app (`#1633` / `#1634`).
 pub fn version_compatibility_banner(state: &AppState, theme: &UsineTheme) -> Option<El> {
     let message = state.version_gate.banner_message()?;
-    Some(col().w_full().px(24.0).pt(12.0).child(
-        Callout::warning().role("status").label("Instance version compatibility warning").description(message).build(&theme.kit).key("version-compatibility-banner"),
-    ))
+    Some(
+        col().w_full().px(24.0).pt(12.0).child(
+            Callout::warning()
+                .role("status")
+                .label("Instance version compatibility warning")
+                .description(message)
+                .build(&theme.kit)
+                .key("version-compatibility-banner"),
+        ),
+    )
 }
 
 /// Remote sign-in uses the browser so you never need to paste a token into the app.
@@ -182,12 +233,11 @@ pub fn remote_sign_in_panel(state: &AppState, theme: &UsineTheme) -> El {
         BrowserAuthState::Failed { .. } => (false, "Sign-in failed", None),
     };
 
-    let mut title_col = col()
-        .gap(3.0)
-        .grow(1.0)
-        .shrink()
-        .min_w(0.0)
-        .child(text(title).font(theme.heading_xl()).color(theme.colors.text));
+    let mut title_col = col().gap(3.0).grow(1.0).shrink().min_w(0.0).child(
+        text(title)
+            .font(theme.heading_xl())
+            .color(theme.colors.text),
+    );
     if let Some(sub) = subtitle {
         title_col = title_col.child(
             text(sub)
@@ -206,9 +256,16 @@ pub fn remote_sign_in_panel(state: &AppState, theme: &UsineTheme) -> El {
         .child(title_col);
 
     let mut panel = col()
-        .key("remote-sign-in-panel").w_full().gap(16.0)
+        .key("remote-sign-in-panel")
+        .w_full()
+        .gap(16.0)
         .child(header)
-        .child(target_info_row(true, "Remote instance", remote_sign_in_origin(state), theme));
+        .child(target_info_row(
+            true,
+            "Remote instance",
+            remote_sign_in_origin(state),
+            theme,
+        ));
 
     if let Some(notice) = keychain_notice_callout("sign-in-no-keychain-notice", state, theme) {
         panel = panel.child(notice);
@@ -230,7 +287,12 @@ pub fn remote_sign_in_panel(state: &AppState, theme: &UsineTheme) -> El {
         );
     }
 
-    let ghost_connections = open_connections_button("signed-out-connections-btn", "Connections…", ButtonVariant::GhostMuted, theme);
+    let ghost_connections = open_connections_button(
+        "signed-out-connections-btn",
+        "Connections…",
+        ButtonVariant::GhostMuted,
+        theme,
+    );
     let state_body = match &state.browser_auth {
         BrowserAuthState::Idle => remote_idle_actions(theme),
         BrowserAuthState::Starting { .. } | BrowserAuthState::Exchanging { .. } => {
@@ -255,359 +317,98 @@ pub fn remote_sign_in_panel(state: &AppState, theme: &UsineTheme) -> El {
                                 .min_w(0.0),
                         ),
                 )
-                .child(row().w_full().gap(8.0).center_y().flex_wrap().child(browser_auth_cancel_button(theme)).child(ghost_connections))
+                .child(
+                    row()
+                        .w_full()
+                        .gap(8.0)
+                        .center_y()
+                        .flex_wrap()
+                        .child(browser_auth_cancel_button(theme))
+                        .child(ghost_connections),
+                )
         }
         BrowserAuthState::Waiting { authorize_url, .. } => {
             let url = authorize_url.clone();
             let open_again = Button::new("Open again")
-                .icon(&icons::EXTERNAL).variant(ButtonVariant::Contrast).control_size(ControlSize::Regular)
+                .icon(&icons::EXTERNAL)
+                .variant(ButtonVariant::Contrast)
+                .control_size(ControlSize::Regular)
                 .on_press_tx(move |s: &mut AppState, tx: &mut Tx| open_external_url(s, &url, tx))
-                .build(&theme.kit).key("browser-auth-open-again-btn");
+                .build(&theme.kit)
+                .key("browser-auth-open-again-btn");
             status_box(theme.colors.mauve.alpha(0.32), theme)
                 .key("browser-auth-waiting")
-                .child(text("Approve access in your browser to return to usine.").font(theme.kit.ty.ui).color(theme.colors.subtext0).wrap().w_full())
-                .child(row().w_full().pt(2.0).gap(8.0).center_y().flex_wrap().child(open_again).child(browser_auth_cancel_button(theme)).child(ghost_connections))
+                .child(
+                    text("Approve access in your browser to return to usine.")
+                        .font(theme.kit.ty.ui)
+                        .color(theme.colors.subtext0)
+                        .wrap()
+                        .w_full(),
+                )
+                .child(
+                    row()
+                        .w_full()
+                        .pt(2.0)
+                        .gap(8.0)
+                        .center_y()
+                        .flex_wrap()
+                        .child(open_again)
+                        .child(browser_auth_cancel_button(theme))
+                        .child(ghost_connections),
+                )
         }
         BrowserAuthState::Failed { message, .. } => col()
-            .w_full().gap(12.0)
-            .child(Callout::danger().role("alert").description(message.clone()).build(&theme.kit).key("browser-auth-error"))
+            .w_full()
+            .gap(12.0)
+            .child(
+                Callout::danger()
+                    .role("alert")
+                    .description(message.clone())
+                    .build(&theme.kit)
+                    .key("browser-auth-error"),
+            )
             .child(remote_idle_actions(theme)),
     };
 
     panel.child(state_body)
 }
 
-/// Mounts the Connections manager modal dialog whenever `state.connections_modal_open` is `true`.
-pub fn mount_connections_modal(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El>) {
-    if !state.connections_modal_open {
-        return;
-    }
-
-    let mut body = col().w_full().gap(16.0);
-    if let Some(notice) = keychain_notice_callout("connections-no-keychain-notice", state, theme) {
-        body = body.child(notice);
-    }
-    if is_remote_connection(state)
-        && !state.signed_out
-        && let Some(tok) = &state.current_device_token
-    {
-        let sign_out_btn = Button::new("Sign out")
-            .icon(&icons::SIGN_OUT).variant(ButtonVariant::Danger).control_size(ControlSize::Small)
-            .on_press(|s: &mut AppState| {
-                s.connections_modal_open = false;
-                s.renaming_connection_id = None;
-                s.sign_out_confirm_open = true;
-            })
-            .build(&theme.kit).key("connections-active-token-sign-out");
-        body = body.child(device_token_card(tok, state, Some("Device token · "), Some(sign_out_btn), theme).key("connections-active-token"));
-    }
-
-    body = body.child(saved_connections_section(state, theme)).child(add_remote_section(state, theme));
-
-    Dialog::new("connections-modal", "Connections")
-        .open(true)
-        .description("Switch between local folders and remote usine instances.")
-        .width(540.0).fit().body_padded(true).body_scrollable(true)
-        .on_close(|s: &mut AppState| {
-            s.connections_modal_open = false;
-            s.add_remote_error = None;
-            s.renaming_connection_id = None;
-        })
-        .child(body)
-        .build(&theme.kit, overlays);
-}
-
-fn device_token_card(
-    tok: &TokenView,
-    state: &AppState,
-    prefix: Option<&str>,
-    trailing: Option<El>,
-    theme: &UsineTheme,
-) -> El {
-    let deterministic = state.deterministic_now_ms.is_some() || state.is_scene_fixture;
-    let expiry_text = match tok.expires_at {
-        Some(_) => format!("Expires {}", format_token_expiry(tok.expires_at, deterministic)),
-        None => "No expiry".to_owned(),
-    };
-    let title = prefix.map_or_else(|| tok.name.clone(), |p| format!("{p}{}", tok.name));
-    let info = row()
-        .gap(10.0).center_y().grow(1.0).shrink().min_w(0.0)
-        .child(icon(&icons::KEY, 14.0).color(theme.colors.mauve).a11y_hidden())
-        .child(
-            col().gap(2.0).grow(1.0).shrink().min_w(0.0)
-                .child(text(title).font(theme.kit.ty.small_medium).color(theme.colors.text).truncate())
-                .child(text(expiry_text).font(theme.kit.ty.small).color(theme.colors.subtext0).truncate()),
-        );
-    let mut card = base_row(theme).px(12.0).py(9.0).gap(10.0).justify_between().child(info);
-    if let Some(btn) = trailing {
-        card = card.child(btn);
-    }
-    card
-}
-
-fn saved_connections_section(state: &AppState, theme: &UsineTheme) -> El {
-    let add_local_btn = Button::new("Add local folder…")
-        .icon(&icons::FOLDER).variant(ButtonVariant::Neutral).control_size(ControlSize::Small)
-        .on_press_tx(|state: &mut AppState, tx: &mut Tx| {
-            pick_instance_folder(state, tx, |s, path| {
-                s.connections_modal_open = false;
-                s.add_remote_error = None;
-                s.renaming_connection_id = None;
-                s.request_connection_switch(PendingConnectionSwitch::AddLocalConnection {
-                    instance_dir: path,
-                    name: None,
-                });
-            });
-        })
-        .build(&theme.kit).key("connections-add-local-btn");
-
-    let mut list = col().key("connections-list").w_full().gap(6.0);
-    if state.connections.is_empty() {
-        list = list.child(base_row(theme).padding(12.0).child(
-            text("No saved connections yet. Add a local folder or remote instance below.").font(theme.kit.ty.small).color(theme.colors.subtext0).wrap(),
-        ));
-    } else {
-        let can_remove = state.connections.len() > 1;
-        let running_id = state.effective_connection_id();
-        for conn in &state.connections {
-            let is_active = running_id == Some(conn.id.as_str());
-            list = list.child(saved_connection_row(state, conn, is_active, can_remove, theme));
-        }
-    }
-
-    col().w_full().gap(8.0)
-        .child(row().w_full().center_y().justify_between().gap(8.0)
-            .child(text("Saved connections").font(theme.kit.ty.small_medium).color(theme.colors.subtext1))
-            .child(add_local_btn))
-        .child(list)
-}
-
-fn saved_connection_row(
-    state: &AppState,
-    conn: &SavedConnection,
-    is_active: bool,
-    can_remove: bool,
-    theme: &UsineTheme,
-) -> El {
-    let glyph = if conn.is_remote() { &icons::SERVER } else { &icons::FOLDER };
-    let icon_color = if is_active { theme.colors.mauve } else if conn.is_remote() { theme.colors.sapphire } else { theme.colors.subtext0 };
-    let subtitle = conn.origin().map(ToOwned::to_owned).or_else(|| conn.instance_dir().map(|d| d.display().to_string())).unwrap_or_default();
-    let (fill, border) = if is_active {
-        (theme.colors.mauve.alpha(0.09), theme.colors.mauve.alpha(0.32))
-    } else {
-        (theme.colors.base, theme.colors.border_subtle)
-    };
-
-    if state.renaming_connection_id.as_deref() == Some(conn.id.as_str()) {
-        let submit_id = conn.id.clone();
-        let save_id = conn.id.clone();
-        let rename_input = TextInput::new(&state.rename_connection_input)
-            .placeholder("Connection name")
-            .label(format!("New name for {}", conn.name))
-            .width(None)
-            .on_edit(|s: &mut AppState| &mut s.rename_connection_input)
-            .on_submit(move |s: &mut AppState, _| submit_rename_connection(s, &submit_id))
-            .on_key(|s: &mut AppState, ev, _| {
-                if ev.key == Key::Escape {
-                    s.renaming_connection_id = None;
-                    true
-                } else {
-                    false
-                }
-            })
-            .build(&theme.kit)
-            .key(format!("connection-rename-input-{}", conn.id));
-
-        let save_btn = Button::new("Save")
-            .variant(ButtonVariant::Contrast)
-            .control_size(ControlSize::Small)
-            .disabled(state.rename_connection_input.text.trim().is_empty())
-            .on_press(move |s: &mut AppState| submit_rename_connection(s, &save_id))
-            .build(&theme.kit)
-            .key(format!("connection-rename-save-{}", conn.id));
-
-        let cancel_btn = Button::new("Cancel")
-            .variant(ButtonVariant::GhostMuted)
-            .control_size(ControlSize::Small)
-            .on_press(|s: &mut AppState| s.renaming_connection_id = None)
-            .build(&theme.kit)
-            .key(format!("connection-rename-cancel-{}", conn.id));
-
-        return row()
-            .key(format!("connection-row-{}", conn.id))
-            .w_full().px(10.0).py(8.0).gap(10.0).center_y()
-            .radius(theme.kit.radius.md).fill(fill).border(1.0, border)
-            .child(icon(glyph, 15.0).color(icon_color).a11y_hidden())
-            .child(
-                col().gap(4.0).grow(1.0).shrink().min_w(0.0)
-                    .child(
-                        row().w_full().gap(6.0).center_y()
-                            .child(col().grow(1.0).shrink().min_w(0.0).child(rename_input))
-                            .child(save_btn)
-                            .child(cancel_btn),
-                    )
-                    .child(text(subtitle).font(theme.kit.ty.mono).color(theme.colors.subtext0).truncate()),
-            );
-    }
-
-    let mut title_row = row().gap(6.0).center_y().min_w(0.0).child(
-        text(conn.name.clone()).font(theme.kit.ty.ui_medium).color(theme.colors.text).truncate().shrink(),
-    );
-    if is_active {
-        title_row = title_row.child(Badge::new("Active").variant(BadgeVariant::Accent).build(&theme.kit));
-    }
-
-    let mut select_area = row()
-        .key(format!("connection-select-{}", conn.id))
-        .grow(1.0).shrink().min_w(0.0).px(10.0).py(8.0).gap(10.0).center_y().radius(theme.kit.radius.sm)
-        .child(icon(glyph, 15.0).color(icon_color).a11y_hidden())
-        .child(col().gap(2.0).grow(1.0).shrink().min_w(0.0).child(title_row).child(text(subtitle).font(theme.kit.ty.mono).color(theme.colors.subtext0).truncate()));
-    if !is_active {
-        let id = conn.id.clone();
-        select_area = select_area
-            .role("button").label(format!("Switch to connection {}", conn.name))
-            .cursor(Cursor::Pointer).hover(theme.colors.surface0)
-            .on_press(move |s: &mut AppState| {
-                s.connections_modal_open = false;
-                s.add_remote_error = None;
-                s.renaming_connection_id = None;
-                s.request_connection_switch(PendingConnectionSwitch::SelectConnection {
-                    id: id.clone(),
-                });
-            });
-    }
-
-    let rename_id = conn.id.clone();
-    let current_name = conn.name.clone();
-    let rename_btn = IconButton::new(&icons::EDIT)
-        .variant(IconButtonVariant::GhostMuted).control_size(ControlSize::Small)
-        .label(format!("Rename connection {}", conn.name))
-        .help("Rename connection")
-        .on_press(move |s: &mut AppState| {
-            s.renaming_connection_id = Some(rename_id.clone());
-            s.rename_connection_input.replace_text(&current_name);
-            s.rename_connection_input.focused = true;
-        })
-        .build(&theme.kit).key(format!("connection-rename-{}", conn.id));
-
-    let remove_id = conn.id.clone();
-    let mut remove_btn = IconButton::new(&icons::TRASH)
-        .variant(IconButtonVariant::GhostDanger).control_size(ControlSize::Small)
-        .label(format!("Remove connection {}", conn.name))
-        .help(if can_remove { "Remove connection" } else { "At least one connection is required" })
-        .disabled(!can_remove);
-    if can_remove {
-        remove_btn = remove_btn.on_press(move |s: &mut AppState| {
-            if s.is_active_or_running_connection(&remove_id) {
-                s.request_connection_switch(PendingConnectionSwitch::RemoveConnection {
-                    id: remove_id.clone(),
-                });
-            } else {
-                if s.renaming_connection_id.as_deref() == Some(remove_id.as_str()) {
-                    s.renaming_connection_id = None;
-                }
-                s.send(AppCommand::RemoveConnection {
-                    id: remove_id.clone(),
-                });
-            }
-        });
-    }
-
-    row()
-        .key(format!("connection-row-{}", conn.id))
-        .w_full().pr(8.0).gap(4.0).center_y().radius(theme.kit.radius.md).fill(fill).border(1.0, border)
-        .child(select_area)
-        .child(rename_btn)
-        .child(remove_btn.build(&theme.kit).key(format!("connection-remove-{}", conn.id)))
-}
-
-fn submit_rename_connection(state: &mut AppState, id: &str) {
-    let name = state.rename_connection_input.text.trim().to_owned();
-    if name.is_empty() {
-        return;
-    }
-    state.renaming_connection_id = None;
-    state.send(AppCommand::RenameConnection {
-        id: id.to_owned(),
-        name,
-    });
-}
-
-fn add_remote_section(state: &AppState, theme: &UsineTheme) -> El {
-    let origin_input = TextInput::new(&state.add_remote_origin)
-        .placeholder("https://usine.example.com").label("Remote instance origin").width(None)
-        .invalid(state.add_remote_error.is_some())
-        .on_edit(|s: &mut AppState| &mut s.add_remote_origin)
-        .on_change(|s: &mut AppState, _| s.add_remote_error = None)
-        .on_submit(|s: &mut AppState, _| submit_add_remote(s))
-        .build(&theme.kit).key("connections-remote-origin-input");
-
-    let name_input = TextInput::new(&state.add_remote_name)
-        .placeholder("e.g. Production").label("Connection display name").width(None)
-        .on_edit(|s: &mut AppState| &mut s.add_remote_name)
-        .on_submit(|s: &mut AppState, _| submit_add_remote(s))
-        .build(&theme.kit).key("connections-remote-name-input");
-
-    let submit_btn = Button::new("Add & connect")
-        .icon(&icons::PLUS).variant(ButtonVariant::Contrast).control_size(ControlSize::Regular)
-        .on_press(submit_add_remote).build(&theme.kit).key("connections-add-remote-btn");
-
-    let mut form = col()
-        .key("connections-add-remote-form")
-        .w_full().padding(14.0).gap(10.0)
-        .radius(theme.kit.radius.md).fill(theme.colors.base).border(1.0, theme.colors.border_subtle)
-        .child(text("Add remote instance").font(theme.kit.ty.small_medium).color(theme.colors.text))
-        .child(labeled_input("Origin URL", origin_input, theme))
-        .child(labeled_input("Display name (optional)", name_input, theme));
-
-    if let Some(err) = &state.add_remote_error {
-        form = form.child(Callout::danger().role("alert").description(err.clone()).build(&theme.kit).key("connections-add-remote-error"));
-    }
-    form.child(row().w_full().justify_end().pt(2.0).child(submit_btn))
-}
-
-pub(crate) fn submit_add_remote(state: &mut AppState) {
-    let raw_origin = state.add_remote_origin.text.trim().to_owned();
-    if raw_origin.is_empty() {
-        state.add_remote_error = Some(
-            "Enter a remote instance origin URL (for example, https://usine.example.com).".to_owned(),
-        );
-        return;
-    }
-    let origin = match validate_remote_base_url(&raw_origin) {
-        Ok(valid) => valid,
-        Err(err) => {
-            state.add_remote_error = Some(err.to_string());
-            return;
-        }
-    };
-    let raw_name = state.add_remote_name.text.trim();
-    let name = (!raw_name.is_empty()).then(|| raw_name.to_owned());
-
-    state.add_remote_error = None;
-    state.add_remote_origin = TextEdit::default();
-    state.add_remote_name = TextEdit::default();
-    state.renaming_connection_id = None;
-    state.connections_modal_open = false;
-    state.request_connection_switch(PendingConnectionSwitch::AddRemoteConnection { origin, name });
-}
-
 fn remote_idle_actions(theme: &UsineTheme) -> El {
     let sign_in_btn = Button::new("Sign in in browser")
-        .icon(&icons::EXTERNAL).variant(ButtonVariant::Contrast).control_size(ControlSize::Regular)
+        .icon(&icons::EXTERNAL)
+        .variant(ButtonVariant::Contrast)
+        .control_size(ControlSize::Regular)
         .on_press(|s: &mut AppState| {
             let connection_id = resolve_remote_connection_id(s);
             s.send(AppCommand::StartRemoteBrowserSignIn { connection_id });
         })
-        .build(&theme.kit).key("remote-browser-sign-in-btn");
+        .build(&theme.kit)
+        .key("remote-browser-sign-in-btn");
 
-    row().w_full().gap(8.0).center_y().flex_wrap()
+    row()
+        .w_full()
+        .gap(8.0)
+        .center_y()
+        .flex_wrap()
         .child(sign_in_btn)
-        .child(open_connections_button("signed-out-connections-btn", "Connections…", ButtonVariant::Neutral, theme))
+        .child(open_connections_button(
+            "signed-out-connections-btn",
+            "Connections…",
+            ButtonVariant::Neutral,
+            theme,
+        ))
 }
 
-pub(crate) fn pick_instance_folder(state: &AppState, tx: &mut Tx, on_pick: fn(&mut AppState, PathBuf)) {
-    let opts = FileDialogOptions { title: "Choose usine instance folder".to_owned(), directory: Some(state.server.instance_dir.clone()), ..Default::default() };
+pub(crate) fn pick_instance_folder(
+    state: &AppState,
+    tx: &mut Tx,
+    on_pick: fn(&mut AppState, PathBuf),
+) {
+    let opts = FileDialogOptions {
+        title: "Choose usine instance folder".to_owned(),
+        directory: Some(state.server.instance_dir.clone()),
+        ..Default::default()
+    };
     tx.open_folder(opts, move |s: &mut AppState, res, _| {
         if let Ok(Some(path)) = res {
             on_pick(s, path);
@@ -616,36 +417,72 @@ pub(crate) fn pick_instance_folder(state: &AppState, tx: &mut Tx, on_pick: fn(&m
 }
 
 fn browser_auth_cancel_button(theme: &UsineTheme) -> El {
-    Button::new("Cancel").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular)
+    Button::new("Cancel")
+        .variant(ButtonVariant::Neutral)
+        .control_size(ControlSize::Regular)
         .on_press(|s: &mut AppState| s.send(AppCommand::CancelBrowserSignIn))
-        .build(&theme.kit).key("browser-auth-cancel-btn")
+        .build(&theme.kit)
+        .key("browser-auth-cancel-btn")
 }
 
-fn open_connections_button(key: &'static str, label: &'static str, variant: ButtonVariant, theme: &UsineTheme) -> El {
-    Button::new(label).icon(&icons::SERVER).variant(variant).control_size(ControlSize::Regular)
+fn open_connections_button(
+    key: &'static str,
+    label: &'static str,
+    variant: ButtonVariant,
+    theme: &UsineTheme,
+) -> El {
+    Button::new(label)
+        .icon(&icons::SERVER)
+        .variant(variant)
+        .control_size(ControlSize::Regular)
         .on_press(|s: &mut AppState| {
             s.updates_modal_open = false;
             s.add_remote_error = None;
             s.renaming_connection_id = None;
             s.connections_modal_open = true;
         })
-        .build(&theme.kit).key(key)
+        .build(&theme.kit)
+        .key(key)
 }
 
 fn keychain_notice_callout(key: &'static str, state: &AppState, theme: &UsineTheme) -> Option<El> {
     let notice = state.keychain_status.notice()?;
-    Some(Callout::warning().role("note").title("Sign-in lasts until you quit").description(notice.to_owned()).build(&theme.kit).key(key))
+    Some(
+        Callout::warning()
+            .role("note")
+            .title("Sign-in lasts until you quit")
+            .description(notice.to_owned())
+            .build(&theme.kit)
+            .key(key),
+    )
 }
 
 fn base_row(theme: &UsineTheme) -> El {
-    row().w_full().center_y().radius(theme.kit.radius.md).fill(theme.colors.base).border(1.0, theme.colors.border_subtle)
+    row()
+        .w_full()
+        .center_y()
+        .radius(theme.kit.radius.md)
+        .fill(theme.colors.base)
+        .border(1.0, theme.colors.border_subtle)
 }
 
 fn status_box(border: Color, theme: &UsineTheme) -> El {
-    col().w_full().padding(14.0).gap(12.0).radius(theme.kit.radius.md).fill(theme.colors.base).border(1.0, border)
+    col()
+        .w_full()
+        .padding(14.0)
+        .gap(12.0)
+        .radius(theme.kit.radius.md)
+        .fill(theme.colors.base)
+        .border(1.0, border)
 }
 
-fn detail_kv_row(key: &'static str, label: &'static str, value: String, value_color: Color, theme: &UsineTheme) -> El {
+fn detail_kv_row(
+    key: &'static str,
+    label: &'static str,
+    value: String,
+    value_color: Color,
+    theme: &UsineTheme,
+) -> El {
     let tip = value.clone();
     row()
         .key(key)
@@ -674,17 +511,48 @@ fn detail_kv_row(key: &'static str, label: &'static str, value: String, value_co
 }
 
 fn labeled_input(label: &str, input: El, theme: &UsineTheme) -> El {
-    col().w_full().gap(4.0).child(text(label.to_owned()).font(theme.kit.ty.small).color(theme.colors.subtext0)).child(input)
+    col()
+        .w_full()
+        .gap(4.0)
+        .child(
+            text(label.to_owned())
+                .font(theme.kit.ty.small)
+                .color(theme.colors.subtext0),
+        )
+        .child(input)
 }
 
 fn target_info_row(is_remote: bool, heading: &str, value: String, theme: &UsineTheme) -> El {
-    let glyph: &'static Icon = if is_remote { &icons::SERVER } else { &icons::FOLDER };
+    let glyph: &'static Icon = if is_remote {
+        &icons::SERVER
+    } else {
+        &icons::FOLDER
+    };
     let tip = value.clone();
-    base_row(theme).px(14.0).py(10.0).gap(10.0)
+    base_row(theme)
+        .px(14.0)
+        .py(10.0)
+        .gap(10.0)
         .child(icon(glyph, 15.0).color(theme.colors.mauve).a11y_hidden())
-        .child(col().gap(2.0).grow(1.0).shrink().min_w(0.0)
-            .child(text(heading.to_owned()).font(theme.kit.ty.small_medium).color(theme.colors.subtext0))
-            .child(text(value).font(theme.kit.ty.mono).color(theme.colors.text).truncate().help(tip)))
+        .child(
+            col()
+                .gap(2.0)
+                .grow(1.0)
+                .shrink()
+                .min_w(0.0)
+                .child(
+                    text(heading.to_owned())
+                        .font(theme.kit.ty.small_medium)
+                        .color(theme.colors.subtext0),
+                )
+                .child(
+                    text(value)
+                        .font(theme.kit.ty.mono)
+                        .color(theme.colors.text)
+                        .truncate()
+                        .help(tip),
+                ),
+        )
 }
 
 fn active_saved_connection(state: &AppState) -> Option<&SavedConnection> {
@@ -693,10 +561,24 @@ fn active_saved_connection(state: &AppState) -> Option<&SavedConnection> {
 
 fn browser_auth_target(auth: &BrowserAuthState) -> Option<(&str, &str)> {
     match auth {
-        BrowserAuthState::Starting { connection_id, origin }
-        | BrowserAuthState::Waiting { connection_id, origin, .. }
-        | BrowserAuthState::Exchanging { connection_id, origin }
-        | BrowserAuthState::Failed { connection_id, origin, .. } => Some((connection_id, origin)),
+        BrowserAuthState::Starting {
+            connection_id,
+            origin,
+        }
+        | BrowserAuthState::Waiting {
+            connection_id,
+            origin,
+            ..
+        }
+        | BrowserAuthState::Exchanging {
+            connection_id,
+            origin,
+        }
+        | BrowserAuthState::Failed {
+            connection_id,
+            origin,
+            ..
+        } => Some((connection_id, origin)),
         BrowserAuthState::Idle => None,
     }
 }
@@ -707,20 +589,28 @@ fn resolve_remote_connection_id(state: &AppState) -> String {
     {
         return conn.id.clone();
     }
-    if let Some(origin) = state.server.url.as_deref().or(state.server.remote_origin.as_deref()) {
+    if let Some(origin) = state
+        .server
+        .url
+        .as_deref()
+        .or(state.server.remote_origin.as_deref())
+    {
         let normalized = normalize_origin(origin);
-        if let Some(conn) = state
-            .connections
-            .iter()
-            .find(|c| c.origin().is_some_and(|o| normalize_origin(o) == normalized))
-        {
+        if let Some(conn) = state.connections.iter().find(|c| {
+            c.origin()
+                .is_some_and(|o| normalize_origin(o) == normalized)
+        }) {
             return conn.id.clone();
         }
     }
     state
         .effective_connection_id()
         .map(ToOwned::to_owned)
-        .or_else(|| browser_auth_target(&state.browser_auth).filter(|(id, _)| !id.is_empty()).map(|(id, _)| id.to_owned()))
+        .or_else(|| {
+            browser_auth_target(&state.browser_auth)
+                .filter(|(id, _)| !id.is_empty())
+                .map(|(id, _)| id.to_owned())
+        })
         .unwrap_or_default()
 }
 
@@ -747,18 +637,35 @@ fn active_target_label(state: &AppState) -> String {
     }
     active_saved_connection(state)
         .and_then(SavedConnection::instance_dir)
-        .map_or_else(|| state.server.instance_dir.display().to_string(), |d| d.display().to_string())
+        .map_or_else(
+            || state.server.instance_dir.display().to_string(),
+            |d| d.display().to_string(),
+        )
 }
 
 fn version_gate_values(gate: &VersionGateState) -> (String, String) {
     let tag = |v: &str| {
         let t = v.trim();
-        if t.starts_with(['v', 'V']) { t.to_owned() } else { format!("v{t}") }
+        if t.starts_with(['v', 'V']) {
+            t.to_owned()
+        } else {
+            format!("v{t}")
+        }
     };
     match gate {
         VersionGateState::Mismatched { server, client } => (tag(client), tag(server)),
-        VersionGateState::ClientTooOld { server, client, server_major, supported_major }
-        | VersionGateState::ServerTooOld { server, client, server_major, supported_major } => (
+        VersionGateState::ClientTooOld {
+            server,
+            client,
+            server_major,
+            supported_major,
+        }
+        | VersionGateState::ServerTooOld {
+            server,
+            client,
+            server_major,
+            supported_major,
+        } => (
             format!("{} (API v{supported_major})", tag(client)),
             format!("{} (API v{server_major})", tag(server)),
         ),
@@ -767,7 +674,6 @@ fn version_gate_values(gate: &VersionGateState) -> (String, String) {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used)]
 mod tests {
     use std::path::PathBuf;
 
@@ -816,9 +722,17 @@ mod tests {
     fn collect_unlabeled_interactive(node: &Value, path: &mut Vec<String>, out: &mut Vec<String>) {
         let role = node.get("role").and_then(Value::as_str).unwrap_or("");
         let key = node.get("key").and_then(Value::as_str).unwrap_or("");
-        path.push(if key.is_empty() { role.to_owned() } else { format!("{role}#{key}") });
+        path.push(if key.is_empty() {
+            role.to_owned()
+        } else {
+            format!("{role}#{key}")
+        });
         if INTERACTIVE_ROLES.contains(&role) {
-            let name = node.get("name").and_then(Value::as_str).map(str::trim).unwrap_or("");
+            let name = node
+                .get("name")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .unwrap_or("");
             if name.is_empty() {
                 out.push(format!("{} (role={role}, key={key:?})", path.join(" > ")));
             }
@@ -836,13 +750,19 @@ mod tests {
         let mut path = Vec::new();
         let mut unlabeled = Vec::new();
         collect_unlabeled_interactive(&tree, &mut path, &mut unlabeled);
-        assert!(unlabeled.is_empty(), "[{context}] found unlabeled interactive nodes: {unlabeled:?}");
+        assert!(
+            unlabeled.is_empty(),
+            "[{context}] found unlabeled interactive nodes: {unlabeled:?}"
+        );
     }
 
     fn overview_runtime() -> (Runtime<AppState>, mpsc::UnboundedReceiver<AppCommand>) {
         let (tx, rx) = mpsc::unbounded_channel();
         let mut state = AppState::new(PathBuf::from("/tmp/usine-conn-test"), Some(tx));
-        let (_, setup_fn) = scenes().iter().find(|(name, _)| *name == "overview").expect("overview scene");
+        let (_, setup_fn) = scenes()
+            .iter()
+            .find(|(name, _)| *name == "overview")
+            .expect("overview scene");
         setup_fn(&mut state);
         let mut rt = Runtime::new(state, view, (1360.0, 860.0), Env::new(true, 1.0));
         rt.on_key = Some(on_key);
@@ -861,7 +781,10 @@ mod tests {
             Some("Production".to_owned()),
         );
         rt.state.active_connection_id = Some(remote.id.clone());
-        rt.state.connections = vec![SavedConnection::local(PathBuf::from("/tmp/local-usine")), remote];
+        rt.state.connections = vec![
+            SavedConnection::local(PathBuf::from("/tmp/local-usine")),
+            remote,
+        ];
         rt.state.server.remote_origin = Some("prod.usine.example.com".to_owned());
         rt.state.server.url = Some("https://prod.usine.example.com".to_owned());
         rt.state.updater.install_source = usine_rune_core::updater::InstallSource::DirectAutoUpdate;
@@ -910,7 +833,11 @@ mod tests {
         assert!(rt.find("version-gate-check-again-btn").is_some());
         let card_rect = rt.presented("version-gate-screen").expect("card rect").0;
         let card_right = card_rect[0] + card_rect[2];
-        for key in ["version-gate-client-pill", "version-gate-server-pill", "version-gate-target-row"] {
+        for key in [
+            "version-gate-client-pill",
+            "version-gate-server-pill",
+            "version-gate-target-row",
+        ] {
             let rect = rt.presented(key).expect(key).0;
             assert!(
                 rect[0] + rect[2] <= card_right + 0.5,
@@ -967,7 +894,11 @@ mod tests {
         assert!(rt.find("version-gate-screen").is_none());
         assert!(rt.find("version-compatibility-banner").is_some());
         let texts = collect_text(&rt);
-        assert!(texts.iter().any(|t| t.contains("1.9.0") && t.contains("API v1")));
+        assert!(
+            texts
+                .iter()
+                .any(|t| t.contains("1.9.0") && t.contains("API v1"))
+        );
         assert_a11y_clean(&rt, "one-major-behind-banner");
     }
 
@@ -990,7 +921,11 @@ mod tests {
         rt.settle_all();
         rt.frame(1.0 / 60.0);
         #[cfg(target_os = "macos")]
-        assert!(collect_text(&rt).iter().any(|t| t.contains("sign-in token") && t.contains("Keychain")));
+        assert!(
+            collect_text(&rt)
+                .iter()
+                .any(|t| t.contains("sign-in token") && t.contains("Keychain"))
+        );
 
         rt.state.server.phase = ServerPhase::Idle;
         rt.state.signed_out = true;
@@ -1002,7 +937,11 @@ mod tests {
 
         assert!(rt.find("signed-out-screen").is_some());
         assert!(rt.find("sign-in-token-storage").is_some());
-        assert!(collect_text(&rt).iter().any(|t| t.contains("sign-in token")));
+        assert!(
+            collect_text(&rt)
+                .iter()
+                .any(|t| t.contains("sign-in token"))
+        );
         assert!(rt.find("sign-in-no-keychain-notice").is_none());
         assert_a11y_clean(&rt, "remote-sign-in-with-keychain");
 
@@ -1054,7 +993,10 @@ mod tests {
         assert!(rt.find("browser-auth-cancel-btn").is_some());
         let waiting_texts = collect_text(&rt);
         assert_eq!(
-            waiting_texts.iter().filter(|t| t.as_str() == "Waiting for the browser").count(),
+            waiting_texts
+                .iter()
+                .filter(|t| t.as_str() == "Waiting for the browser")
+                .count(),
             1,
             "Waiting state must render 'Waiting for the browser' exactly once; got: {waiting_texts:?}"
         );
@@ -1186,11 +1128,23 @@ mod tests {
         rt.settle_all();
         rt.frame(1.0 / 60.0);
 
-        assert_eq!(rt.state.renaming_connection_id.as_deref(), Some(remote_id.as_str()));
+        assert_eq!(
+            rt.state.renaming_connection_id.as_deref(),
+            Some(remote_id.as_str())
+        );
         assert_eq!(rt.state.rename_connection_input.text, "Prod");
-        assert!(rt.find(&format!("connection-rename-input-{remote_id}")).is_some());
-        assert!(rt.find(&format!("connection-rename-save-{remote_id}")).is_some());
-        assert!(rt.find(&format!("connection-rename-cancel-{remote_id}")).is_some());
+        assert!(
+            rt.find(&format!("connection-rename-input-{remote_id}"))
+                .is_some()
+        );
+        assert!(
+            rt.find(&format!("connection-rename-save-{remote_id}"))
+                .is_some()
+        );
+        assert!(
+            rt.find(&format!("connection-rename-cancel-{remote_id}"))
+                .is_some()
+        );
         assert_a11y_clean(&rt, "connections-modal-renaming");
 
         // Cancel clears inline rename mode without emitting a command.
@@ -1204,7 +1158,9 @@ mod tests {
         rt.click(&rename_btn_key);
         rt.settle_all();
         rt.frame(1.0 / 60.0);
-        rt.state.rename_connection_input.replace_text("  Production EU  ");
+        rt.state
+            .rename_connection_input
+            .replace_text("  Production EU  ");
         rt.invalidate();
         rt.settle_all();
         rt.frame(1.0 / 60.0);
@@ -1236,7 +1192,10 @@ mod tests {
         // 1. Dirty configuration entity editor blocks switching via Connections modal.
         rt.state.entity_editor.editing = true;
         rt.state.entity_editor.dirty = true;
-        rt.state.entity_editor.source_input.replace_text("unsaved-draft: true");
+        rt.state
+            .entity_editor
+            .source_input
+            .replace_text("unsaved-draft: true");
         rt.state.connections_modal_open = true;
         rt.invalidate();
         rt.settle_all();
@@ -1249,7 +1208,10 @@ mod tests {
         assert!(!rt.state.connections_modal_open);
         assert!(rt.find("entity-leave-guard-stay-btn").is_some());
         assert!(rt.find("entity-leave-guard-discard-btn").is_some());
-        assert!(rx.try_recv().is_err(), "switch must wait for leave confirmation");
+        assert!(
+            rx.try_recv().is_err(),
+            "switch must wait for leave confirmation"
+        );
 
         // Clicking Stay preserves the dirty draft and emits no switch command.
         rt.click("entity-leave-guard-stay-btn");
@@ -1257,14 +1219,18 @@ mod tests {
         rt.frame(1.0 / 60.0);
         assert!(rt.find("entity-leave-guard-stay-btn").is_none());
         assert!(rt.state.entity_editor.dirty);
-        assert_eq!(rt.state.entity_editor.source_input.text, "unsaved-draft: true");
+        assert_eq!(
+            rt.state.entity_editor.source_input.text,
+            "unsaved-draft: true"
+        );
         assert!(rx.try_recv().is_err());
 
         // Triggering AddLocalConnection through the same guard then confirming Discard dispatches it.
-        rt.state.request_connection_switch(PendingConnectionSwitch::AddLocalConnection {
-            instance_dir: PathBuf::from("/tmp/local-new"),
-            name: None,
-        });
+        rt.state
+            .request_connection_switch(PendingConnectionSwitch::AddLocalConnection {
+                instance_dir: PathBuf::from("/tmp/local-new"),
+                name: None,
+            });
         rt.invalidate();
         rt.settle_all();
         rt.frame(1.0 / 60.0);
@@ -1406,7 +1372,9 @@ mod tests {
         rt.state.updater.install_source = InstallSource::PackageManager {
             kind: "apt".to_owned(),
             display_name: "APT".to_owned(),
-            update_command: Some("sudo apt update && sudo apt install --only-upgrade usine".to_owned()),
+            update_command: Some(
+                "sudo apt update && sudo apt install --only-upgrade usine".to_owned(),
+            ),
         };
         rt.state.updater.status = UpdaterStatus::PackageManaged {
             available_version: None,
@@ -1424,7 +1392,9 @@ mod tests {
         assert!(rt.find("version-gate-channel-hint").is_some());
         let texts = collect_text(&rt);
         assert!(
-            texts.iter().any(|t| t.contains("managed by APT") && t.contains("channel switching is disabled")),
+            texts.iter().any(
+                |t| t.contains("managed by APT") && t.contains("channel switching is disabled")
+            ),
             "expected package manager recovery guidance, got: {texts:?}"
         );
         assert_a11y_clean(&rt, "version-gate-package-managed-next-on-stable");
@@ -1445,7 +1415,10 @@ mod tests {
         rt.state.active_connection_id = Some(local_a_id.clone());
         rt.state.entity_editor.editing = true;
         rt.state.entity_editor.dirty = true;
-        rt.state.entity_editor.source_input.replace_text("unsaved-remove-draft: true");
+        rt.state
+            .entity_editor
+            .source_input
+            .replace_text("unsaved-remove-draft: true");
         rt.state.connections_modal_open = true;
         rt.invalidate();
         rt.settle_all();
@@ -1457,7 +1430,10 @@ mod tests {
         assert!(!rt.state.connections_modal_open);
         assert!(rt.find("entity-leave-guard-stay-btn").is_some());
         assert!(rt.find("entity-leave-guard-discard-btn").is_some());
-        assert!(rx.try_recv().is_err(), "removing active connection must wait for leave confirmation");
+        assert!(
+            rx.try_recv().is_err(),
+            "removing active connection must wait for leave confirmation"
+        );
         assert_a11y_clean(&rt, "remove-active-entity-leave-guard");
 
         rt.click("entity-leave-guard-stay-btn");
@@ -1465,9 +1441,15 @@ mod tests {
         rt.frame(1.0 / 60.0);
         assert!(rt.find("entity-leave-guard-stay-btn").is_none());
         assert!(rt.state.entity_editor.dirty);
-        assert_eq!(rt.state.entity_editor.source_input.text, "unsaved-remove-draft: true");
+        assert_eq!(
+            rt.state.entity_editor.source_input.text,
+            "unsaved-remove-draft: true"
+        );
         assert_eq!(rt.state.connections.len(), 2);
-        assert_eq!(rt.state.active_connection_id.as_deref(), Some(local_a_id.as_str()));
+        assert_eq!(
+            rt.state.active_connection_id.as_deref(),
+            Some(local_a_id.as_str())
+        );
         assert!(rx.try_recv().is_err());
 
         // Removing inactive B proceeds immediately without opening the leave guard.
@@ -1504,7 +1486,8 @@ mod tests {
 
         // 2. Dirty Loops editor on Route::Loops also guards removing active A while allowing inactive B.
         let (tx2, mut rx2) = mpsc::unbounded_channel();
-        let mut loops_state = AppState::new(PathBuf::from("/tmp/usine-loops-remove-test"), Some(tx2));
+        let mut loops_state =
+            AppState::new(PathBuf::from("/tmp/usine-loops-remove-test"), Some(tx2));
         let (_, setup_loops) = scenes()
             .iter()
             .find(|(name, _)| *name == "loops-drawer")
@@ -1546,7 +1529,10 @@ mod tests {
         lrt.settle_all();
         lrt.frame(1.0 / 60.0);
         assert!(lrt.state.loops_ui.has_unsaved_changes());
-        assert_eq!(lrt.state.active_connection_id.as_deref(), Some(loop_a_id.as_str()));
+        assert_eq!(
+            lrt.state.active_connection_id.as_deref(),
+            Some(loop_a_id.as_str())
+        );
         assert!(rx2.try_recv().is_err());
 
         // Inactive B removes immediately without leave guard.
@@ -1597,7 +1583,10 @@ mod tests {
         rt.state.server.url = Some("https://prod.usine.example.com".to_owned());
         rt.state.entity_editor.editing = true;
         rt.state.entity_editor.dirty = true;
-        rt.state.entity_editor.source_input.replace_text("mid-session-draft: true");
+        rt.state
+            .entity_editor
+            .source_input
+            .replace_text("mid-session-draft: true");
 
         // Deliver mid-session 426 (same-target Idle snapshot + Mismatched version gate).
         rt.update(|s, tx| {
@@ -1618,7 +1607,10 @@ mod tests {
 
         assert!(rt.find("version-gate-screen").is_some());
         assert!(rt.state.entity_editor.dirty);
-        assert_eq!(rt.state.entity_editor.source_input.text, "mid-session-draft: true");
+        assert_eq!(
+            rt.state.entity_editor.source_input.text,
+            "mid-session-draft: true"
+        );
 
         rt.click("version-gate-switch-connection");
         rt.settle_all();
@@ -1647,7 +1639,10 @@ mod tests {
         assert!(rt.find("entity-leave-guard-stay-btn").is_none());
         assert!(rt.find("version-gate-screen").is_some());
         assert!(rt.state.entity_editor.dirty);
-        assert_eq!(rt.state.entity_editor.source_input.text, "mid-session-draft: true");
+        assert_eq!(
+            rt.state.entity_editor.source_input.text,
+            "mid-session-draft: true"
+        );
         assert!(rx.try_recv().is_err());
 
         // Switch again and confirm Discard & leave -> clears dirty and dispatches SelectConnection.
@@ -1777,7 +1772,10 @@ mod tests {
         rt.state.active_connection_id = Some(local_id.clone());
         rt.state.entity_editor.editing = true;
         rt.state.entity_editor.dirty = true;
-        rt.state.entity_editor.source_input.replace_text("local-draft: keep-me");
+        rt.state
+            .entity_editor
+            .source_input
+            .replace_text("local-draft: keep-me");
 
         // 1. Same-target ServerStatusChanged and ConnectionsUpdated preserve overview and draft.
         rt.update(|s, tx| {
@@ -1801,7 +1799,10 @@ mod tests {
         rt.frame(1.0 / 60.0);
         assert!(rt.state.overview.is_some());
         assert!(rt.state.entity_editor.dirty);
-        assert_eq!(rt.state.entity_editor.source_input.text, "local-draft: keep-me");
+        assert_eq!(
+            rt.state.entity_editor.source_input.text,
+            "local-draft: keep-me"
+        );
 
         // 2. Switch from loaded local folder to saved remote via Connections -> Discard & leave.
         rt.state.connections_modal_open = true;
@@ -1866,7 +1867,10 @@ mod tests {
         );
         assert!(rt.find("boot-retry").is_some());
         assert!(rt.find("boot-error-callout").is_some());
-        assert!(rt.find("nav-overview").is_none(), "stale local sidebar must not remain visible");
+        assert!(
+            rt.find("nav-overview").is_none(),
+            "stale local sidebar must not remain visible"
+        );
         let texts = collect_text(&rt);
         assert!(texts.iter().any(|t| t == "Could not connect to instance"));
         assert!(texts.iter().any(|t| t == "Retry connection"));
@@ -1877,7 +1881,10 @@ mod tests {
         let (mut rt2, _rx2) = overview_runtime();
         let local_dir2 = rt2.state.server.instance_dir.clone();
         rt2.state.entity_editor.editing = true;
-        rt2.state.entity_editor.source_input.replace_text("stale-local-editor");
+        rt2.state
+            .entity_editor
+            .source_input
+            .replace_text("stale-local-editor");
         rt2.update(|s, tx| {
             let mut remote_err = ServerSnapshot::idle(local_dir2.clone());
             remote_err.phase = ServerPhase::Error;
@@ -1896,7 +1903,10 @@ mod tests {
         // Same-remote refresh preserves a remote draft.
         rt2.state.entity_editor.editing = true;
         rt2.state.entity_editor.dirty = true;
-        rt2.state.entity_editor.source_input.replace_text("remote-draft: stay");
+        rt2.state
+            .entity_editor
+            .source_input
+            .replace_text("remote-draft: stay");
         rt2.update(|s, tx| {
             let mut remote_ready = ServerSnapshot::idle(local_dir2);
             remote_ready.phase = ServerPhase::Ready;
@@ -1905,7 +1915,10 @@ mod tests {
             s.apply_backend_event(BackendEvent::ServerStatusChanged(remote_ready), tx);
         });
         assert!(rt2.state.entity_editor.dirty);
-        assert_eq!(rt2.state.entity_editor.source_input.text, "remote-draft: stay");
+        assert_eq!(
+            rt2.state.entity_editor.source_input.text,
+            "remote-draft: stay"
+        );
     }
 
     #[test]
@@ -1935,14 +1948,26 @@ mod tests {
                 tx,
             );
         });
-        assert_eq!(rt.state.active_connection_id.as_deref(), Some(local_a_id.as_str()));
-        assert_eq!(rt.state.running_connection_id.as_deref(), Some(local_b_id.as_str()));
-        assert_eq!(rt.state.effective_connection_id(), Some(local_b_id.as_str()));
+        assert_eq!(
+            rt.state.active_connection_id.as_deref(),
+            Some(local_a_id.as_str())
+        );
+        assert_eq!(
+            rt.state.running_connection_id.as_deref(),
+            Some(local_b_id.as_str())
+        );
+        assert_eq!(
+            rt.state.effective_connection_id(),
+            Some(local_b_id.as_str())
+        );
 
         // Make an unsaved configuration edit while running folder B.
         rt.state.entity_editor.editing = true;
         rt.state.entity_editor.dirty = true;
-        rt.state.entity_editor.source_input.replace_text("cli-override-draft: true");
+        rt.state
+            .entity_editor
+            .source_input
+            .replace_text("cli-override-draft: true");
         rt.state.connections_modal_open = true;
         rt.invalidate();
         rt.settle_all();
@@ -1955,7 +1980,10 @@ mod tests {
         assert!(!rt.state.connections_modal_open);
         assert!(rt.find("entity-leave-guard-stay-btn").is_some());
         assert!(rt.find("entity-leave-guard-discard-btn").is_some());
-        assert!(rx.try_recv().is_err(), "removing running CLI override B must wait for leave guard");
+        assert!(
+            rx.try_recv().is_err(),
+            "removing running CLI override B must wait for leave guard"
+        );
         assert_a11y_clean(&rt, "remove-cli-override-running-b-guard");
 
         // Clicking Stay preserves both the draft and saved connection B.
@@ -1964,7 +1992,10 @@ mod tests {
         rt.frame(1.0 / 60.0);
         assert!(rt.find("entity-leave-guard-stay-btn").is_none());
         assert!(rt.state.entity_editor.dirty);
-        assert_eq!(rt.state.entity_editor.source_input.text, "cli-override-draft: true");
+        assert_eq!(
+            rt.state.entity_editor.source_input.text,
+            "cli-override-draft: true"
+        );
         assert!(rt.state.connections.iter().any(|c| c.id == local_b_id));
         assert!(rx.try_recv().is_err());
 
@@ -1982,7 +2013,10 @@ mod tests {
         rt.settle_all();
         rt.frame(1.0 / 60.0);
         assert!(rt.state.entity_editor.dirty);
-        assert_eq!(rt.state.entity_editor.source_input.text, "cli-override-draft: true");
+        assert_eq!(
+            rt.state.entity_editor.source_input.text,
+            "cli-override-draft: true"
+        );
 
         // Removing third inactive folder C proceeds immediately without opening the leave guard.
         rt.state.connections_modal_open = true;
@@ -1995,7 +2029,10 @@ mod tests {
         assert!(rt.state.entity_editor.leave_guard.is_none());
         assert!(rt.find("entity-leave-guard-stay-btn").is_none());
         assert!(rt.state.entity_editor.dirty);
-        assert_eq!(rt.state.entity_editor.source_input.text, "cli-override-draft: true");
+        assert_eq!(
+            rt.state.entity_editor.source_input.text,
+            "cli-override-draft: true"
+        );
         assert!(matches!(
             rx.try_recv(),
             Ok(AppCommand::RemoveConnection { id }) if id == local_c_id
@@ -2246,7 +2283,11 @@ mod tests {
         assert!(rt2.find("version-gate-screen").is_none());
         assert!(rt2.find("boot-screen").is_some());
         assert!(rt2.find("boot-error-callout").is_some());
-        assert!(collect_text(&rt2).iter().any(|t| t.contains("Permission denied")));
+        assert!(
+            collect_text(&rt2)
+                .iter()
+                .any(|t| t.contains("Permission denied"))
+        );
         assert_eq!(rt2.paint_keep_mismatches(), 0);
         assert!(rt2.live_only_warnings().is_empty());
     }

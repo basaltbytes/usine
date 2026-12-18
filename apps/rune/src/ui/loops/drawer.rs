@@ -1,6 +1,10 @@
 //! Floating right `LoopDrawer` (`448 px`) with Form & YAML modes, plus the full-canvas
 //! `WritingSheet` prompt overlay.
 
+pub mod settings;
+pub mod task;
+pub mod triggers;
+
 use rune::{Cursor, El, ScrollSpec, col, el, icon, row, text};
 use rune_kit::{
     Button, ButtonVariant, Callout, CodeEditor, ControlSize, IconButton, IconButtonVariant,
@@ -8,23 +12,19 @@ use rune_kit::{
 };
 use serde_json::Value;
 use usine_rune_core::commands::AppCommand;
-use usine_rune_core::flow::{
-    EntitySaveStatus, FlowLoop, ProblemPlace, problem_place,
-};
+use usine_rune_core::flow::{EntitySaveStatus, FlowLoop, ProblemPlace, problem_place};
 
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::status_badge;
-use crate::ui::loops::drawer_settings::settings_section;
-use crate::ui::loops::drawer_task::{labels_section, task_section};
-use crate::ui::loops::drawer_triggers::{
-    field_problems, payload_field_picker, problems_list_el, triggers_section,
-};
 use crate::ui::loops::nodes::{stream_icon, stream_short_label};
 use crate::ui::loops::state::{
     DRAWER_WIDTH, DrawerEditorMode, FlowSceneData, PayloadPickerTarget, close_loop_drawer,
     edit_loop_field_and_check, open_preview_modal, trigger_loop_check,
 };
+use settings::settings_section;
+use task::{labels_section, task_section};
+use triggers::{field_problems, payload_field_picker, problems_list_el, triggers_section};
 
 /// Renders the docked `448 px` right-side `LoopDrawer` for `loop_id`, if loaded.
 pub fn loop_drawer(
@@ -237,13 +237,22 @@ pub fn loop_drawer(
                     task_section(state, &flow, &problems, theme, overlays),
                     theme,
                 ))
-                .child(drawer_section(
-                    2,
-                    "Label changes",
-                    s2,
-                    labels_section(state, &flow, scene, &problems, theme),
-                    theme,
-                ))
+                .children(
+                    (flow.stream.is_item_stream()
+                        || state
+                            .capabilities
+                            .stream(flow.stream.as_wire())
+                            .is_some_and(|stream| stream.labels))
+                    .then(|| {
+                        drawer_section(
+                            2,
+                            "Label changes",
+                            s2,
+                            labels_section(state, &flow, scene, &problems, theme),
+                            theme,
+                        )
+                    }),
+                )
                 .child(drawer_section(
                     3,
                     "More settings",
@@ -271,7 +280,9 @@ pub fn loop_drawer(
         .grow(1.0)
         .shrink()
         .min_h(0.0)
-        .scroll(ScrollSpec { stick_bottom: false })
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        })
         .child(body.pb(24.0))
         .scroll_bar(&theme.kit);
 
@@ -363,9 +374,9 @@ fn drawer_header(
                 .center_y()
                 .radius(4.0)
                 .fill(theme.colors.surface0)
-                .child(icon(stream_icon(flow.stream), 11.0).color(theme.colors.subtext0))
+                .child(icon(stream_icon(&flow.stream), 11.0).color(theme.colors.subtext0))
                 .child(
-                    text(stream_short_label(flow.stream))
+                    text(stream_short_label(&flow.stream))
                         .font(theme.kit.ty.small)
                         .color(theme.colors.subtext0),
                 ),
@@ -628,11 +639,7 @@ fn yaml_mode_panel(
 }
 
 /// Full-canvas `WritingSheet` overlay positioned over the canvas pane to the left of `LoopDrawer`.
-pub fn writing_sheet_overlay(
-    state: &AppState,
-    loop_id: &str,
-    theme: &UsineTheme,
-) -> Option<El> {
+pub fn writing_sheet_overlay(state: &AppState, loop_id: &str, theme: &UsineTheme) -> Option<El> {
     if !state.loops_ui.writing_sheet_open {
         return None;
     }

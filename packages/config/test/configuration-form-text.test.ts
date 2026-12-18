@@ -26,6 +26,26 @@ const withKey = (
 
 const ciPolicy = "ci: { fix_loop: widgets/fix, timeout_seconds: 3600 }\n";
 
+it.effect("keeps plugin settings and checks secret mappings when switching from YAML", () =>
+  Effect.gen(function* () {
+    const key = entityKey("plugin", "tracker");
+    const entry = {
+      package: "usine-plugin-tracker",
+      poll_interval: 60,
+      webhooks: { enabled: true },
+      secrets: { token: "TRACKER_TOKEN" },
+    };
+    const yaml = formatConfigurationForm(key, entry);
+    const parsed = yield* parseConfigurationForm(key, yaml);
+    expect(parsed).toEqual(entry);
+    const error = yield* parseConfigurationForm(
+      key,
+      yaml.replace("TRACKER_TOKEN", "bad name"),
+    ).pipe(Effect.flip);
+    expect(error.details).toContainEqual(expect.objectContaining({ path: ["secrets", "token"] }));
+  }),
+);
+
 it.effect.each([
   { priority: "10", ci: "" },
   { priority: "-1", ci: ciPolicy },

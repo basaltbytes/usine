@@ -365,7 +365,8 @@ impl UsineClient {
 
     /// Checks the configured registry channel without scheduling an installation.
     pub async fn check_upgrade(&self) -> Result<UpgradeView, ApiError> {
-        self.send_empty(Method::POST, &["api", "upgrade", "check"]).await
+        self.send_empty(Method::POST, &["api", "upgrade", "check"])
+            .await
     }
 
     /// Requests a server upgrade (`timing: "idle" | "now"`, optional `version`).
@@ -517,6 +518,20 @@ impl UsineClient {
         payload: &SetupManifestRequest,
     ) -> Result<SetupManifestResponse, ApiError> {
         self.send_json(Method::POST, &["api", "setup", "manifest"], payload)
+            .await
+    }
+
+    pub async fn restore_setup(&self, credentials: &str) -> Result<OkResponse, ApiError> {
+        self.send_json(
+            Method::POST,
+            &["api", "setup", "restore"],
+            &serde_json::json!({ "credentials": credentials }),
+        )
+        .await
+    }
+
+    pub async fn replace_setup_app(&self) -> Result<OkResponse, ApiError> {
+        self.send_empty(Method::POST, &["api", "setup", "replace-app"])
             .await
     }
 

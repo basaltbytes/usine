@@ -38,10 +38,7 @@ pub fn walkthrough_nav_view(ctx: &WalkthroughCtx<'_>) -> El {
         theme.colors.mauve
     };
     let progress_bar = if total == 0 || done == 0 {
-        el().w_full()
-            .h(3.0)
-            .radius(2.0)
-            .fill(theme.colors.surface0)
+        el().w_full().h(3.0).radius(2.0).fill(theme.colors.surface0)
     } else if done >= total {
         el().w_full().h(3.0).radius(2.0).fill(progress_fill)
     } else {
@@ -55,24 +52,19 @@ pub fn walkthrough_nav_view(ctx: &WalkthroughCtx<'_>) -> El {
             .child(el().h(3.0).grow((total - done) as f32))
     };
 
-    let mut progress_header = row()
-        .w_full()
-        .center_y()
-        .justify_between()
-        .gap(8.0)
-        .child(
-            text(ctx.strings.reviewed_progress(done, total))
-                .key("walkthrough-nav-progress-label")
-                .font(theme.tabular_sm())
-                .color(if complete {
-                    theme.colors.run_succeeded
-                } else {
-                    theme.colors.text
-                }),
-        );
+    let mut progress_header = row().w_full().center_y().justify_between().gap(8.0).child(
+        text(ctx.strings.reviewed_progress(done, total))
+            .key("walkthrough-nav-progress-label")
+            .font(theme.tabular_sm())
+            .color(if complete {
+                theme.colors.run_succeeded
+            } else {
+                theme.colors.text
+            }),
+    );
     if complete {
-        progress_header = progress_header
-            .child(icon(&icons::CHECK, 13.5).color(theme.colors.run_succeeded));
+        progress_header =
+            progress_header.child(icon(&icons::CHECK, 13.5).color(theme.colors.run_succeeded));
     }
 
     let mut progress_card = col()

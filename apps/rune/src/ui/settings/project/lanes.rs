@@ -64,11 +64,7 @@ pub(super) fn project_label_suggestions(
                 .find(|r| r.name.eq_ignore_ascii_case(repo))
             {
                 for lbl in &repo_cfg.declared_labels {
-                    insert_label(
-                        &lbl.name,
-                        lbl.color.as_deref(),
-                        lbl.description.as_deref(),
-                    );
+                    insert_label(&lbl.name, lbl.color.as_deref(), lbl.description.as_deref());
                 }
             }
         }
@@ -128,9 +124,7 @@ pub(super) fn state_source_chip(
                 .single_line(),
         );
 
-    if removable
-        && let Some(cb) = on_remove
-    {
+    if removable && let Some(cb) = on_remove {
         chip = chip.child(
             row()
                 .key(format!("{key}-rm"))
@@ -245,7 +239,7 @@ pub(super) fn board_lanes_card(state: &AppState, project_id: &str, theme: &Usine
                 });
                 let obj = ensure_project_object(s, &id_add_top);
                 obj.insert("lanes".to_owned(), lane_drafts_to_value(&next));
-                s.entity_editor.dirty = true;
+                s.entity_editor.changed();
                 request_missing_repo_labels(s, &repos_on_add);
             })
             .build(&theme.kit)
@@ -317,7 +311,7 @@ pub(super) fn board_lanes_card(state: &AppState, project_id: &str, theme: &Usine
                     }
                     let obj = ensure_project_object(s, &id_lane_name);
                     obj.insert("lanes".to_owned(), lane_drafts_to_value(&next));
-                    s.entity_editor.dirty = true;
+                    s.entity_editor.changed();
                 })
                 .build(&theme.kit)
                 .key(format!("project-lane-name-{safe_id}-{idx}"));
@@ -357,7 +351,7 @@ pub(super) fn board_lanes_card(state: &AppState, project_id: &str, theme: &Usine
                                 let obj = ensure_project_object(s, &id_up);
                                 obj.insert("lanes".to_owned(), lane_drafts_to_value(&next));
                                 clear_lane_inputs(s);
-                                s.entity_editor.dirty = true;
+                                s.entity_editor.changed();
                             }
                         })
                         .build(&theme.kit)
@@ -376,7 +370,7 @@ pub(super) fn board_lanes_card(state: &AppState, project_id: &str, theme: &Usine
                                 let obj = ensure_project_object(s, &id_down);
                                 obj.insert("lanes".to_owned(), lane_drafts_to_value(&next));
                                 clear_lane_inputs(s);
-                                s.entity_editor.dirty = true;
+                                s.entity_editor.changed();
                             }
                         })
                         .build(&theme.kit)
@@ -395,7 +389,7 @@ pub(super) fn board_lanes_card(state: &AppState, project_id: &str, theme: &Usine
                                 let obj = ensure_project_object(s, &id_rm);
                                 obj.insert("lanes".to_owned(), lane_drafts_to_value(&next));
                                 clear_lane_inputs(s);
-                                s.entity_editor.dirty = true;
+                                s.entity_editor.changed();
                             }
                         })
                         .build(&theme.kit)
@@ -428,11 +422,8 @@ pub(super) fn board_lanes_card(state: &AppState, project_id: &str, theme: &Usine
                                     {
                                         l.sources.remove(s_idx);
                                         let obj = ensure_project_object(s, &id_rm_src);
-                                        obj.insert(
-                                            "lanes".to_owned(),
-                                            lane_drafts_to_value(&next),
-                                        );
-                                        s.entity_editor.dirty = true;
+                                        obj.insert("lanes".to_owned(), lane_drafts_to_value(&next));
+                                        s.entity_editor.changed();
                                     }
                                 },
                                 theme,
@@ -450,11 +441,8 @@ pub(super) fn board_lanes_card(state: &AppState, project_id: &str, theme: &Usine
                                     {
                                         l.sources.remove(s_idx);
                                         let obj = ensure_project_object(s, &id_rm_src);
-                                        obj.insert(
-                                            "lanes".to_owned(),
-                                            lane_drafts_to_value(&next),
-                                        );
-                                        s.entity_editor.dirty = true;
+                                        obj.insert("lanes".to_owned(), lane_drafts_to_value(&next));
+                                        s.entity_editor.changed();
                                     }
                                 }),
                                 theme,
@@ -499,15 +487,11 @@ pub(super) fn board_lanes_card(state: &AppState, project_id: &str, theme: &Usine
                     } else {
                         theme.colors.crust.alpha(0.45)
                     })
-                    .child(
-                        text(st.to_owned())
-                            .font(theme.mono_sm())
-                            .color(if active {
-                                theme.colors.mauve
-                            } else {
-                                theme.colors.subtext0
-                            }),
-                    );
+                    .child(text(st.to_owned()).font(theme.mono_sm()).color(if active {
+                        theme.colors.mauve
+                    } else {
+                        theme.colors.subtext0
+                    }));
                 if busy {
                     pill = pill.opacity(0.5);
                 } else {
@@ -529,7 +513,7 @@ pub(super) fn board_lanes_card(state: &AppState, project_id: &str, theme: &Usine
                                 }
                                 let obj = ensure_project_object(s, &id_toggle_st);
                                 obj.insert("lanes".to_owned(), lane_drafts_to_value(&next));
-                                s.entity_editor.dirty = true;
+                                s.entity_editor.changed();
                             }
                         });
                 }
@@ -560,7 +544,7 @@ pub(super) fn board_lanes_card(state: &AppState, project_id: &str, theme: &Usine
                         l.sources.push(LaneSourceDraft::Label(trimmed));
                         let obj = ensure_project_object(s, pid);
                         obj.insert("lanes".to_owned(), lane_drafts_to_value(&next));
-                        s.entity_editor.dirty = true;
+                        s.entity_editor.changed();
                     }
                 }
                 s.entity_editor
@@ -683,7 +667,7 @@ pub(super) fn board_lanes_card(state: &AppState, project_id: &str, theme: &Usine
                                             "lanes".to_owned(),
                                             lane_drafts_to_value(&next),
                                         );
-                                        s.entity_editor.dirty = true;
+                                        s.entity_editor.changed();
                                     }
                                 }
                             });
@@ -699,7 +683,9 @@ pub(super) fn board_lanes_card(state: &AppState, project_id: &str, theme: &Usine
 
     settings_card(
         "Board lanes",
-        Some("Lane labels apply to every repository in the project. Order determines column order on the Board."),
+        Some(
+            "Lane labels apply to every repository in the project. Order determines column order on the Board.",
+        ),
         Some(header_actions),
         body,
         theme,

@@ -217,7 +217,10 @@ pub fn render_write_error_banner(
                     .map_or("", |e| e.text.as_str());
                 card = card.child(unified_diff_view(
                     &format!("entity-conflict-diff-{safe_id}"),
-                    &format!("{kind}:{identifier} (rev #{expected} -> #{})", latest.number),
+                    &format!(
+                        "{kind}:{identifier} (rev #{expected} -> #{})",
+                        latest.number
+                    ),
                     before_text,
                     &latest.text,
                     theme,
@@ -267,7 +270,10 @@ pub fn render_write_error_banner(
                                         .control_size(ControlSize::Small)
                                         .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
                                             tx.copy(copy_draft.clone());
-                                            s.push_toast("Copied unsaved draft to clipboard", false);
+                                            s.push_toast(
+                                                "Copied unsaved draft to clipboard",
+                                                false,
+                                            );
                                         })
                                         .build(&theme.kit)
                                         .key(format!("entity-conflict-copy-draft-{safe_id}")),
@@ -327,7 +333,11 @@ pub fn render_write_error_banner(
                 let full_path = if path_parts.is_empty() {
                     problem.entity.as_key_string()
                 } else {
-                    format!("{}.{}", problem.entity.as_key_string(), path_parts.join("."))
+                    format!(
+                        "{}.{}",
+                        problem.entity.as_key_string(),
+                        path_parts.join(".")
+                    )
                 };
                 card = card.child(
                     row()
@@ -374,7 +384,10 @@ pub fn render_write_error_banner(
             let detail = if targets.is_empty() {
                 message.clone()
             } else {
-                format!("Restart the server to apply changes ({})", targets.join(" · "))
+                format!(
+                    "Restart the server to apply changes ({})",
+                    targets.join(" · ")
+                )
             };
             col()
                 .key(format!("entity-restart-card-{safe_id}"))

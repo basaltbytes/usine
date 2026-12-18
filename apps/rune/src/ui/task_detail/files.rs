@@ -11,7 +11,7 @@ use usine_rune_core::commands::AppCommand;
 use crate::state::{AppState, PrCompareChoice, TaskState};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{empty_state, item_mark_el};
-use crate::ui::run_parts::{short_loop_name, short_prefix};
+use crate::ui::run::parts::{short_loop_name, short_prefix};
 use crate::ui::task_detail::diff;
 
 /// Resolves `(scope, base, head)` for `pr_num` according to any active `pr_compare` choice.
@@ -196,7 +196,12 @@ pub fn view(
             theme,
         ));
 
-        let cache_key = (pr_num, active_scope, active_base.clone(), active_head.clone());
+        let cache_key = (
+            pr_num,
+            active_scope,
+            active_base.clone(),
+            active_head.clone(),
+        );
         let cache = task_state.pr_files.get(&cache_key);
 
         if cache.is_some_and(|c| c.stale_head) {

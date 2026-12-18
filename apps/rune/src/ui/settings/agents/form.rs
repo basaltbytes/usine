@@ -103,14 +103,14 @@ fn harness_selector(
         } else {
             let next_id = id.clone();
             let name_owned = agent_name.to_owned();
-            pill = pill
-                .cursor(Cursor::Pointer)
-                .focusable(true)
-                .on_press(move |s: &mut AppState| {
-                    let obj = ensure_agent_object(s, &name_owned);
-                    obj.insert("harness".to_owned(), Value::String(next_id.clone()));
-                    s.entity_editor.dirty = true;
-                });
+            pill =
+                pill.cursor(Cursor::Pointer)
+                    .focusable(true)
+                    .on_press(move |s: &mut AppState| {
+                        let obj = ensure_agent_object(s, &name_owned);
+                        obj.insert("harness".to_owned(), Value::String(next_id.clone()));
+                        s.entity_editor.changed();
+                    });
         }
 
         group = group.child(pill);
@@ -158,7 +158,7 @@ pub(super) fn agent_form_body(state: &AppState, agent_name: &str, theme: &UsineT
             let val = s.entity_editor.form_input(&model_key_change).text.clone();
             let obj = ensure_agent_object(s, &name_for_model);
             obj.insert("model".to_owned(), Value::String(val));
-            s.entity_editor.dirty = true;
+            s.entity_editor.changed();
         })
         .build(&theme.kit)
         .key(format!("agent-model-input-{safe_agent}"));
@@ -197,15 +197,11 @@ pub(super) fn agent_form_body(state: &AppState, agent_name: &str, theme: &UsineT
                         theme.colors.border_subtle
                     },
                 )
-                .child(
-                    text(model_id)
-                        .font(theme.mono_sm())
-                        .color(if active {
-                            theme.colors.mauve
-                        } else {
-                            theme.colors.subtext1
-                        }),
-                );
+                .child(text(model_id).font(theme.mono_sm()).color(if active {
+                    theme.colors.mauve
+                } else {
+                    theme.colors.subtext1
+                }));
             if busy {
                 chip = chip.opacity(0.5);
             } else {
@@ -219,7 +215,7 @@ pub(super) fn agent_form_body(state: &AppState, agent_name: &str, theme: &UsineT
                         s.entity_editor
                             .form_inputs
                             .insert(key_for_click.clone(), TextEdit::new(chosen.clone()));
-                        s.entity_editor.dirty = true;
+                        s.entity_editor.changed();
                     });
             }
             sug_row = sug_row.child(chip);
@@ -241,7 +237,7 @@ pub(super) fn agent_form_body(state: &AppState, agent_name: &str, theme: &UsineT
         move |s: &mut AppState, val: String| {
             let obj = ensure_agent_object(s, &name_for_effort);
             obj.insert("effort".to_owned(), Value::String(val));
-            s.entity_editor.dirty = true;
+            s.entity_editor.changed();
         },
         theme,
     );
@@ -352,7 +348,7 @@ pub(super) fn agent_form_body(state: &AppState, agent_name: &str, theme: &UsineT
                     let val = s.entity_editor.form_input(&persona_key_change).text.clone();
                     let obj = ensure_agent_object(s, &name_for_persona);
                     obj.insert("persona".to_owned(), Value::String(val));
-                    s.entity_editor.dirty = true;
+                    s.entity_editor.changed();
                 })
                 .build(&theme.kit)
                 .key(format!("agent-persona-textarea-{safe_agent}")),

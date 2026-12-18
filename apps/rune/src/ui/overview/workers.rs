@@ -59,7 +59,12 @@ fn preflight_badge(preflight: Option<&PreflightCheckView>, theme: &UsineTheme) -
             } else {
                 message.clone()
             };
-            inline_pill("Preflight deferred", theme.colors.run_waiting, Some(tip), theme)
+            inline_pill(
+                "Preflight deferred",
+                theme.colors.run_waiting,
+                Some(tip),
+                theme,
+            )
         }
         Some(PreflightCheckView::Failed {
             checked_at,
@@ -72,7 +77,12 @@ fn preflight_badge(preflight: Option<&PreflightCheckView>, theme: &UsineTheme) -
                 (None, false) => message.clone(),
                 (None, true) => full_time_label(checked_at),
             };
-            inline_pill("Preflight failed", theme.colors.run_failed, Some(tip), theme)
+            inline_pill(
+                "Preflight failed",
+                theme.colors.run_failed,
+                Some(tip),
+                theme,
+            )
         }
         Some(PreflightCheckView::Unknown) => text("Preflight unknown")
             .font(theme.kit.ty.small)

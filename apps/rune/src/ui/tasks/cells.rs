@@ -105,7 +105,10 @@ pub(super) fn task_row_memo_version(
         origin.number.hash(&mut hasher);
     }
     if show_repository {
-        state.owner_avatar_pixels(&t.repository).is_some().hash(&mut hasher);
+        state
+            .owner_avatar_pixels(&t.repository)
+            .is_some()
+            .hash(&mut hasher);
     }
 
     disp.state_key.hash(&mut hasher);
@@ -238,6 +241,7 @@ pub(super) fn render_task_row(
                 ))
                 .child(
                     text(t.repository.clone())
+                        .help(t.repository.clone())
                         .font(theme.kit.ty.small)
                         .color(theme.colors.subtext0)
                         .truncate()
@@ -356,18 +360,14 @@ fn status_cell(task_row: &TaskRow<'_>, state: &AppState, theme: &UsineTheme) -> 
             .min_w(0.0)
     };
 
-    let mut stack = col()
-        .w(COL_STATUS)
-        .shrink_by(0.0)
-        .gap(2.0)
-        .child(
-            row()
-                .w_full()
-                .gap(6.0)
-                .items_start()
-                .child(row().pt(glyph_top_pad).shrink_by(0.0).child(glyph))
-                .child(status_text),
-        );
+    let mut stack = col().w(COL_STATUS).shrink_by(0.0).gap(2.0).child(
+        row()
+            .w_full()
+            .gap(6.0)
+            .items_start()
+            .child(row().pt(glyph_top_pad).shrink_by(0.0).child(glyph))
+            .child(status_text),
+    );
 
     // Optional CI handoff note if a run in the task handed off to the displayed run.
     let displayed_id = match &task_row.status {
@@ -381,16 +381,11 @@ fn status_cell(task_row: &TaskRow<'_>, state: &AppState, theme: &UsineTheme) -> 
         _ => task_row.last.map(|r| r.id.as_str()),
     };
     if let Some(disp_id) = displayed_id
-        && let Some(source) = task_row
-            .task
-            .board_task_runs()
-            .into_iter()
-            .rev()
-            .find(|r| {
-                r.handoff
-                    .as_ref()
-                    .is_some_and(|h| h.fix_run_id == disp_id || r.id == disp_id)
-            })
+        && let Some(source) = task_row.task.board_task_runs().into_iter().rev().find(|r| {
+            r.handoff
+                .as_ref()
+                .is_some_and(|h| h.fix_run_id == disp_id || r.id == disp_id)
+        })
         && let Some(handoff) = &source.handoff
     {
         let fix_id = handoff.fix_run_id.clone();
@@ -400,22 +395,20 @@ fn status_cell(task_row: &TaskRow<'_>, state: &AppState, theme: &UsineTheme) -> 
             short_prefix(&handoff.fix_run_id, 7)
         );
         stack = stack.child(
-            row()
-                .pl(18.0)
-                .child(
-                    row()
-                        .radius(3.0)
-                        .hover(theme.colors.surface0)
-                        .cursor(Cursor::Pointer)
-                        .help(handoff.reason.clone())
-                        .on_press(move |s: &mut AppState| s.open_run_drawer(fix_id.clone()))
-                        .child(
-                            text(label)
-                                .font(theme.kit.ty.small)
-                                .color(theme.colors.mauve)
-                                .truncate(),
-                        ),
-                ),
+            row().pl(18.0).child(
+                row()
+                    .radius(3.0)
+                    .hover(theme.colors.surface0)
+                    .cursor(Cursor::Pointer)
+                    .help(handoff.reason.clone())
+                    .on_press(move |s: &mut AppState| s.open_run_drawer(fix_id.clone()))
+                    .child(
+                        text(label)
+                            .font(theme.kit.ty.small)
+                            .color(theme.colors.mauve)
+                            .truncate(),
+                    ),
+            ),
         );
     }
 
@@ -489,6 +482,7 @@ fn runs_cell(task: &BoardTaskView, theme: &UsineTheme) -> El {
                     .child(compact_loop_dot(state, theme))
                     .child(
                         text(short_loop_name(loop_name).to_owned())
+                            .help(loop_name.to_owned())
                             .font(loop_font)
                             .color(theme.colors.subtext1)
                             .truncate()
@@ -510,6 +504,7 @@ fn runs_cell(task: &BoardTaskView, theme: &UsineTheme) -> El {
                         .child(compact_loop_dot(first_state, theme))
                         .child(
                             text(short_loop_name(first_name).to_owned())
+                                .help(first_name.to_owned())
                                 .font(loop_font)
                                 .color(theme.colors.subtext1)
                                 .truncate()
@@ -533,6 +528,7 @@ fn runs_cell(task: &BoardTaskView, theme: &UsineTheme) -> El {
                         .child(compact_loop_dot(second_state, theme))
                         .child(
                             text(short_loop_name(second_name).to_owned())
+                                .help(second_name.to_owned())
                                 .font(loop_font)
                                 .color(theme.colors.subtext1)
                                 .truncate()
@@ -603,7 +599,13 @@ fn pull_request_marks_cell(task: &BoardTaskView, origin_number: u64, theme: &Usi
     if let Some(pr) = &task.pull_request
         && pr.number != origin_number
     {
-        return cell.child(item_mark_el("pr", &pr.state, pr.number, Some(&pr.url), theme));
+        return cell.child(item_mark_el(
+            "pr",
+            &pr.state,
+            pr.number,
+            Some(&pr.url),
+            theme,
+        ));
     }
 
     cell
@@ -627,18 +629,14 @@ fn elapsed_cell(
     };
     if let Some(handle) = live_elapsed {
         let suffix = if untimed { "*" } else { "" };
-        return row()
-            .w(COL_ELAPSED)
-            .shrink_by(0.0)
-            .justify_end()
-            .child(
-                text(duration_placeholder("", suffix))
-                    .align(Align::End)
-                    .font(theme.mono_table())
-                    .color(theme.colors.text)
-                    .help(tip)
-                    .live_text(handle),
-            );
+        return row().w(COL_ELAPSED).shrink_by(0.0).justify_end().child(
+            text(duration_placeholder("", suffix))
+                .align(Align::End)
+                .font(theme.mono_table())
+                .color(theme.colors.text)
+                .help(tip)
+                .live_text(handle),
+        );
     }
     let formatted = duration_label_web(total_ms);
     let label = if untimed {
@@ -646,17 +644,13 @@ fn elapsed_cell(
     } else {
         formatted
     };
-    row()
-        .w(COL_ELAPSED)
-        .shrink_by(0.0)
-        .justify_end()
-        .child(
-            text(label)
-                .align(Align::End)
-                .font(theme.mono_table())
-                .color(theme.colors.text)
-                .help(tip),
-        )
+    row().w(COL_ELAPSED).shrink_by(0.0).justify_end().child(
+        text(label)
+            .align(Align::End)
+            .font(theme.mono_table())
+            .color(theme.colors.text)
+            .help(tip),
+    )
 }
 
 fn breakdown_trigger_text(
@@ -708,16 +702,12 @@ fn tokens_cell(task: &BoardTaskView, state: &AppState, theme: &UsineTheme) -> El
     }
     let formatted = format_tokens(task.usage.tokens);
     if task.usage.pools.is_empty() {
-        return row()
-            .w(COL_TOKENS)
-            .shrink_by(0.0)
-            .justify_end()
-            .child(
-                text(formatted)
-                    .align(Align::End)
-                    .font(theme.mono_table())
-                    .color(theme.colors.text),
-            );
+        return row().w(COL_TOKENS).shrink_by(0.0).justify_end().child(
+            text(formatted)
+                .align(Align::End)
+                .font(theme.mono_table())
+                .color(theme.colors.text),
+        );
     }
 
     let pop_id = format!("tokens:{}", task.item_key);
@@ -763,11 +753,7 @@ fn cost_cell(task: &BoardTaskView, state: &AppState, theme: &UsineTheme) -> El {
         if unpriced {
             t = t.help(UNPRICED_NOTE);
         }
-        return row()
-            .w(COL_COST)
-            .shrink_by(0.0)
-            .justify_end()
-            .child(t);
+        return row().w(COL_COST).shrink_by(0.0).justify_end().child(t);
     }
 
     let pop_id = format!("cost:{}", task.item_key);

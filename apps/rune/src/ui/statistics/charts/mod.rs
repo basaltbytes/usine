@@ -31,12 +31,12 @@ pub(crate) use self::scatter::{
 };
 #[allow(unused_imports)]
 pub(crate) use self::scatter::{ScatterPoint, scatter_point_px};
+#[allow(unused_imports)]
+pub(crate) use self::sparklines::{SharePart, SparkBucket};
 pub(crate) use self::sparklines::{
     SparkReadoutKind, SparklineSpec, compute_spark_buckets, loop_share_parts, share_bar,
     sparkline_canvas, waiting_share_part,
 };
-#[allow(unused_imports)]
-pub(crate) use self::sparklines::{SharePart, SparkBucket};
 
 pub(crate) const MINUTE_MS: f64 = 60_000.0;
 const HOUR_MS: f64 = 60.0 * MINUTE_MS;

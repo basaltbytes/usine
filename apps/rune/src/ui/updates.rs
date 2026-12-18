@@ -149,18 +149,16 @@ pub fn sidebar_updates_row(state: &AppState, theme: &UsineTheme) -> El {
                     .build(k)
                     .shrink_by(0.0),
             ),
-        _ => SidebarRow::new("Updates…")
-            .icon(&icons::REFRESH)
-            .trailing(
-                text(sidebar_version_tag(&state.updater.current_version))
-                    .font(k.ty.small)
-                    .color(k.c.text_faint)
-                    .truncate()
-                    .shrink()
-                    .min_w(0.0)
-                    .max_w(72.0)
-                    .a11y_hidden(),
-            ),
+        _ => SidebarRow::new("Updates…").icon(&icons::REFRESH).trailing(
+            text(sidebar_version_tag(&state.updater.current_version))
+                .font(k.ty.small)
+                .color(k.c.text_faint)
+                .truncate()
+                .shrink()
+                .min_w(0.0)
+                .max_w(72.0)
+                .a11y_hidden(),
+        ),
     };
 
     row_b = row_b
@@ -649,7 +647,14 @@ fn channel_section(state: &AppState, theme: &UsineTheme) -> El {
                                 .w_full(),
                         ),
                 )
-                .child(row().gap(6.0).center_y().shrink_by(0.0).child(stable_btn).child(next_btn)),
+                .child(
+                    row()
+                        .gap(6.0)
+                        .center_y()
+                        .shrink_by(0.0)
+                        .child(stable_btn)
+                        .child(next_btn),
+                ),
         );
 
     if let Some(target) = state
@@ -769,7 +774,11 @@ fn format_bytes_mb(bytes: u64) -> String {
 
 fn format_download_progress(downloaded: u64, total: u64) -> String {
     if total > 0 {
-        format!("{} / {}", format_bytes_mb(downloaded), format_bytes_mb(total))
+        format!(
+            "{} / {}",
+            format_bytes_mb(downloaded),
+            format_bytes_mb(total)
+        )
     } else {
         format_bytes_mb(downloaded)
     }
@@ -790,7 +799,6 @@ fn format_checked_at(iso: &str, deterministic: bool) -> String {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used)]
 mod tests {
     use std::path::PathBuf;
 
@@ -997,10 +1005,7 @@ mod tests {
         rt.settle_all();
         rt.frame(1.0 / 60.0);
         rt.click("updates-restart-btn");
-        assert!(matches!(
-            rx.try_recv(),
-            Ok(AppCommand::RestartToUpdate)
-        ));
+        assert!(matches!(rx.try_recv(), Ok(AppCommand::RestartToUpdate)));
 
         // Escape dismisses updates modal cleanly.
         rt.key(KeyEvent::from(Key::Escape));
@@ -1015,7 +1020,8 @@ mod tests {
         let (mut rt, mut rx) = overview_runtime();
         while rx.try_recv().is_ok() {}
 
-        rt.state.updater = sample_snapshot(InstallSource::DirectAutoUpdate, UpdaterStatus::UpToDate);
+        rt.state.updater =
+            sample_snapshot(InstallSource::DirectAutoUpdate, UpdaterStatus::UpToDate);
         rt.state.updates_modal_open = true;
         rt.invalidate();
         rt.settle_all();
@@ -1180,7 +1186,10 @@ mod tests {
         rt.settle_all();
         rt.frame(1.0 / 60.0);
 
-        let card_rect = rt.presented("updates-summary-card").expect("summary card").0;
+        let card_rect = rt
+            .presented("updates-summary-card")
+            .expect("summary card")
+            .0;
         let card_right = card_rect[0] + card_rect[2];
         for key in ["updates-current-version", "updates-active-channel"] {
             let rect = rt.presented(key).expect(key).0;

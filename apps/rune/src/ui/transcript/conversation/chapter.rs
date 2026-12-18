@@ -65,18 +65,17 @@ pub(super) fn render_chapter_row(
             selected_error,
             theme,
         ),
-        ChapterRow::Burst { key, tools, .. } => {
-            tool_burst_el(key, tools, changed_speaker, DisclosureScope::Run, state, theme)
-        }
-        ChapterRow::Delegation { key, tool, .. } => delegation_row_el(
+        ChapterRow::Burst { key, tools, .. } => tool_burst_el(
             key,
-            tool,
+            tools,
             changed_speaker,
-            chapter,
+            DisclosureScope::Run,
             state,
-            compact,
             theme,
         ),
+        ChapterRow::Delegation { key, tool, .. } => {
+            delegation_row_el(key, tool, changed_speaker, chapter, state, compact, theme)
+        }
         ChapterRow::GitHubChange { key, at, change } => {
             github_change_row_el(key, at, change, repo, state, theme)
         }

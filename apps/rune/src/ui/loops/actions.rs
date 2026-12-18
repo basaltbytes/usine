@@ -21,6 +21,7 @@ impl LoopsUiState {
         let Some((flow, _val, stored)) = self.effective_loop_pair(loop_id) else {
             return;
         };
+        self.trigger_inputs.clear();
         self.condition_edit = TextEdit::new(flow.condition.clone().unwrap_or_default());
         self.prompt_edit = TextEdit::new(flow.body.clone());
         self.yaml_edit = TextEdit::new(stored.text.clone());
@@ -72,8 +73,16 @@ impl LoopsUiState {
             1.0
         };
         let safe_pan = [
-            if pan[0].is_finite() { pan[0].round() } else { 0.0 },
-            if pan[1].is_finite() { pan[1].round() } else { 0.0 },
+            if pan[0].is_finite() {
+                pan[0].round()
+            } else {
+                0.0
+            },
+            if pan[1].is_finite() {
+                pan[1].round()
+            } else {
+                0.0
+            },
         ];
         self.pan = safe_pan;
         self.zoom = clamped_zoom;
@@ -122,8 +131,12 @@ impl LoopsUiState {
         let zx = (avail_w - 2.0 * REVEAL_MARGIN) / content_w;
         let zy = (avail_h - 2.0 * REVEAL_MARGIN) / content_h;
         let zoom = zx.min(zy).clamp(ZOOM_MIN, ZOOM_MAX);
-        let x = ((avail_w - content_w * zoom) * 0.5).round().max(REVEAL_MARGIN);
-        let y = ((avail_h - content_h * zoom) * 0.5).round().max(REVEAL_MARGIN);
+        let x = ((avail_w - content_w * zoom) * 0.5)
+            .round()
+            .max(REVEAL_MARGIN);
+        let y = ((avail_h - content_h * zoom) * 0.5)
+            .round()
+            .max(REVEAL_MARGIN);
         self.set_camera([x, y], zoom);
     }
 
@@ -142,7 +155,11 @@ impl LoopsUiState {
     }
 
     fn available_width(&self, drawer_open: bool) -> f32 {
-        let right_inset = if drawer_open { DRAWER_WIDTH + 24.0 } else { 0.0 };
+        let right_inset = if drawer_open {
+            DRAWER_WIDTH + 24.0
+        } else {
+            0.0
+        };
         (self.viewport_size[0] - right_inset).max(200.0)
     }
 }
@@ -167,24 +184,20 @@ pub fn open_loop_drawer(state: &mut AppState, loop_id: &str) {
         close_loop_drawer(state);
         return;
     }
-    let is_schedule = state
+    let outside_canvas = state
         .loops_ui
         .effective_loop_pair(loop_id)
         .is_some_and(|(lp, _, _)| !lp.stream.is_item_stream());
     state.loops_ui.open_moment = None;
     state.loops_ui.open_moment_anchor = None;
     state.loops_ui.open_label = None;
-    state.loops_ui.selected = (!is_schedule).then(|| Focus::Loop(loop_id.to_owned()));
+    state.loops_ui.selected = (!outside_canvas).then(|| Focus::Loop(loop_id.to_owned()));
     state.loops_ui.drawer_loop = Some(loop_id.to_owned());
-    state.loops_ui.drawer_mode = if is_schedule {
-        DrawerEditorMode::Yaml
-    } else {
-        DrawerEditorMode::Form
-    };
+    state.loops_ui.drawer_mode = DrawerEditorMode::Form;
     state.loops_ui.writing_sheet_open = false;
     state.loops_ui.sync_drawer_buffers(loop_id);
 
-    if !is_schedule && let Some(project) = state.loops_ui.project.clone() {
+    if !outside_canvas && let Some(project) = state.loops_ui.project.clone() {
         let scene = state
             .loops_ui
             .build_scene_data(&project, state.configuration.as_ref());
@@ -519,7 +532,8 @@ pub fn handle_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
 
 /// Releases the Space-pan shield when the Space key comes up.
 pub fn handle_key_up(state: &mut AppState, ev: &KeyEvent) -> bool {
-    let is_space = matches!(&ev.key, Key::Text(s) if s == " ") || matches!(ev.key, Key::Command(' '));
+    let is_space =
+        matches!(&ev.key, Key::Text(s) if s == " ") || matches!(ev.key, Key::Command(' '));
     if is_space && state.loops_ui.space_held {
         state.loops_ui.space_held = false;
         return true;

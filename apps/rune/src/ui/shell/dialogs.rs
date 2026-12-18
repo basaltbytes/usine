@@ -119,11 +119,7 @@ pub(super) fn mount_operation_confirm_dialog(
             )
             .child(code_pill(repo.clone()));
     }
-    prompt_line = prompt_line.child(
-        text("?")
-            .font(theme.kit.ty.ui)
-            .color(theme.colors.subtext0),
-    );
+    prompt_line = prompt_line.child(text("?").font(theme.kit.ty.ui).color(theme.colors.subtext0));
 
     let footer = row()
         .gap(8.0)
@@ -164,11 +160,7 @@ pub(super) fn mount_operation_confirm_dialog(
         .build(&theme.kit, overlays);
 }
 
-pub(super) fn mount_sign_out_dialog(
-    state: &AppState,
-    theme: &UsineTheme,
-    overlays: &mut Vec<El>,
-) {
+pub(super) fn mount_sign_out_dialog(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El>) {
     if !state.sign_out_confirm_open {
         return;
     }

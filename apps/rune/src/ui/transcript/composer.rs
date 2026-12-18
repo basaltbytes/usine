@@ -10,7 +10,7 @@ use usine_rune_core::transcript::{ReaderDocument, SessionStatus, TranscriptSessi
 
 use crate::state::{AppState, OutlineSelection, RunState};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::run_parts::inline_error_el;
+use crate::ui::run::parts::inline_error_el;
 use crate::ui::transcript::session_display_name;
 
 /// Parameters for rendering [`session_composer_view`].
@@ -34,7 +34,12 @@ pub fn active_composer_session<'a>(
     };
 
     let live_chapter = selected_attempt_id
-        .and_then(|aid| document.chapters.iter().find(|c| c.attempt_id == aid && c.live))
+        .and_then(|aid| {
+            document
+                .chapters
+                .iter()
+                .find(|c| c.attempt_id == aid && c.live)
+        })
         .or_else(|| document.chapters.iter().rev().find(|c| c.live))?;
 
     let live_sessions: Vec<&TranscriptSession> = live_chapter
@@ -52,7 +57,10 @@ pub fn active_composer_session<'a>(
         ..
     } = selection
         && attempt_id == &live_chapter.attempt_id
-        && let Some(chosen) = live_sessions.iter().copied().find(|s| s.key == *session_key)
+        && let Some(chosen) = live_sessions
+            .iter()
+            .copied()
+            .find(|s| s.key == *session_key)
     {
         return Some(chosen);
     }

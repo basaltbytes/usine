@@ -6,7 +6,7 @@ use usine_rune_core::api::types::{FactoryOverview, is_pr_kind, repository_projec
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::repository_mark_with_pixels;
-use crate::ui::{run_parts, task_detail};
+use crate::ui::{run::parts, task_detail};
 
 fn breadcrumb_link(label: String, target: Route, theme: &UsineTheme) -> El {
     row()
@@ -87,9 +87,11 @@ fn format_item_crumb_label(kind: &str, number: u64) -> String {
 }
 
 fn resolve_task_crumb_label(state: &AppState, repository: &str, number: u64) -> String {
-    if let Some(active) = state.active_task.as_ref().filter(|t| {
-        t.key.repository.eq_ignore_ascii_case(repository) && t.key.number == number
-    }) && let Some(task) = &active.task
+    if let Some(active) = state
+        .active_task
+        .as_ref()
+        .filter(|t| t.key.repository.eq_ignore_ascii_case(repository) && t.key.number == number)
+        && let Some(task) = &active.task
         && let Some(item) = task
             .items
             .iter()
@@ -159,9 +161,10 @@ fn resolve_item_key_crumb(
             FactoryOverview::Ready { identities, .. }
             | FactoryOverview::NeedsSetup { identities, .. } => identities,
         };
-        if let Some(id) = identities.iter().find(|id| {
-            id.item_key == item_key || id.items.iter().any(|m| m.item_key == item_key)
-        }) {
+        if let Some(id) = identities
+            .iter()
+            .find(|id| id.item_key == item_key || id.items.iter().any(|m| m.item_key == item_key))
+        {
             if let Some(origin) = id
                 .items
                 .iter()
@@ -191,11 +194,8 @@ fn resolve_item_key_crumb(
                 .get(&(pid.as_ref().to_owned(), lane.id().to_owned()))
                 .map(|f| f.items.as_slice())
                 .unwrap_or(&[]);
-            if let Some(card) = lane
-                .items()
-                .iter()
-                .chain(folded_items.iter())
-                .find(|c| {
+            if let Some(card) =
+                lane.items().iter().chain(folded_items.iter()).find(|c| {
                     c.item_key == item_key || c.items.iter().any(|m| m.item_key == item_key)
                 })
             {
@@ -237,7 +237,7 @@ fn resolve_run_crumb_task(state: &AppState, run_id: &str) -> Option<RunCrumbTask
         .and_then(|rs| rs.detail.as_ref())
         .filter(|d| d.run.id == run_id)
     {
-        return run_parts::resolve_run_task_heading(detail, state).map(|h| RunCrumbTask {
+        return parts::resolve_run_task_heading(detail, state).map(|h| RunCrumbTask {
             kind: h.kind,
             number: h.number,
             repository: h.repository,
@@ -387,8 +387,8 @@ pub(super) fn build_breadcrumbs(state: &AppState, theme: &UsineTheme) -> El {
                     .child(breadcrumb_sep(theme));
             }
             if let Some(task) = resolved_task {
-                let target_project = effective_project
-                    .unwrap_or_else(|| repository_project_slug(&task.repository));
+                let target_project =
+                    effective_project.unwrap_or_else(|| repository_project_slug(&task.repository));
                 let task_label = format_item_crumb_label(&task.kind, task.number);
                 lead = lead
                     .child(
@@ -541,11 +541,7 @@ pub(super) fn build_breadcrumbs(state: &AppState, theme: &UsineTheme) -> El {
             lead = lead
                 .child(breadcrumb_section_label("Instance", theme))
                 .child(breadcrumb_sep(theme))
-                .child(breadcrumb_link(
-                    "Workers".to_owned(),
-                    Route::Workers,
-                    theme,
-                ))
+                .child(breadcrumb_link("Workers".to_owned(), Route::Workers, theme))
                 .child(breadcrumb_sep(theme));
             text(worker.clone())
                 .font(theme.kit.ty.ui_medium)
@@ -567,11 +563,7 @@ pub(super) fn build_breadcrumbs(state: &AppState, theme: &UsineTheme) -> El {
             lead = lead
                 .child(breadcrumb_section_label("Instance", theme))
                 .child(breadcrumb_sep(theme))
-                .child(breadcrumb_link(
-                    "Plugins".to_owned(),
-                    Route::Plugins,
-                    theme,
-                ))
+                .child(breadcrumb_link("Plugins".to_owned(), Route::Plugins, theme))
                 .child(breadcrumb_sep(theme));
             text(name.clone())
                 .font(theme.kit.ty.ui_medium)

@@ -6,7 +6,8 @@
 #   docker build -f apps/rune/packaging/linux/build.Dockerfile -t usine-rune-linux-builder .
 #   docker run --rm -v "$PWD:/work" -w /work usine-rune-linux-builder \
 #     cargo build --release --locked --manifest-path apps/rune/Cargo.toml
-FROM rust:1-slim-bookworm
+ARG RUST_VERSION=1.99.1
+FROM rust:${RUST_VERSION}-slim-bookworm
 
 ENV DEBIAN_FRONTEND=noninteractive
 
@@ -48,8 +49,6 @@ RUN set -eu; \
     tar -xzf /tmp/nfpm.tar.gz -C /usr/local/bin nfpm; \
     chmod 0755 /usr/local/bin/nfpm; \
     rm -f /tmp/nfpm.tar.gz; \
-    rustup toolchain install stable --profile minimal; \
-    rustup default stable; \
     chmod -R a+rX "${RUSTUP_HOME:-/usr/local/rustup}"; \
     rustc --version; \
     cargo --version; \

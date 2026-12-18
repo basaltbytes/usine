@@ -7,7 +7,9 @@ use std::process::ExitCode;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
-use rune::{App, AppHandle, AppSpec, Chrome, ColorScheme, FontSmoothing, ImageCache, QuitCleanup, Tx, Waker};
+use rune::{
+    App, AppHandle, AppSpec, Chrome, ColorScheme, FontSmoothing, ImageCache, QuitCleanup, Tx, Waker,
+};
 use tracing::{error, info, warn};
 use tracing_subscriber::EnvFilter;
 
@@ -340,45 +342,45 @@ fn main() -> ExitCode {
         }
         state
     })
-        .on_focus(AppState::on_window_focus)
-        .on_key_up_capture(ui::on_key_up)
-        .on_open_url(handle_open_url)
-        .ambient_fps(30.0)
-        .unfocused_fps(12.0)
-        .chrome(chrome)
-        .color_scheme(ColorScheme::Dark)
-        .font_smoothing(FontSmoothing::Off)
-        .standard_menus()
-        .recover_panics(true)
-        .on_ready(move |_| {
-            if started.replace(true) {
-                return;
-            }
-            if gui_launch {
-                let click_handle = app_handle.clone();
-                rune_notify::on_click(move |click| {
-                    click_handle.update(move |state, tx| {
-                        rune_notify::bring_to_front();
-                        state.handle_notification_click(click, tx);
-                    });
+    .on_focus(AppState::on_window_focus)
+    .on_key_up_capture(ui::on_key_up)
+    .on_open_url(handle_open_url)
+    .ambient_fps(30.0)
+    .unfocused_fps(12.0)
+    .chrome(chrome)
+    .color_scheme(ColorScheme::Dark)
+    .font_smoothing(FontSmoothing::Off)
+    .standard_menus()
+    .recover_panics(true)
+    .on_ready(move |_| {
+        if started.replace(true) {
+            return;
+        }
+        if gui_launch {
+            let click_handle = app_handle.clone();
+            rune_notify::on_click(move |click| {
+                click_handle.update(move |state, tx| {
+                    rune_notify::bring_to_front();
+                    state.handle_notification_click(click, tx);
                 });
-            }
-            let sink = Arc::new(RuneEventSink {
-                handle: app_handle.clone(),
             });
-            let runtime = start_runtime_with_headless(launch_options.clone(), sink, !gui_launch);
-            let cmd_tx = runtime.sender();
-            if gui_launch {
-                register_desktop_url_scheme(&app_handle, cmd_tx.clone());
-            }
-            store_active_runtime(runtime);
-            app_handle.update(move |state, tx| {
-                tx.instant();
-                state.set_cmd_tx(cmd_tx);
-            });
-        })
-        .on_quit_cleanup(Duration::from_secs(9), handle_quit_cleanup)
-        .run();
+        }
+        let sink = Arc::new(RuneEventSink {
+            handle: app_handle.clone(),
+        });
+        let runtime = start_runtime_with_headless(launch_options.clone(), sink, !gui_launch);
+        let cmd_tx = runtime.sender();
+        if gui_launch {
+            register_desktop_url_scheme(&app_handle, cmd_tx.clone());
+        }
+        store_active_runtime(runtime);
+        app_handle.update(move |state, tx| {
+            tx.instant();
+            state.set_cmd_tx(cmd_tx);
+        });
+    })
+    .on_quit_cleanup(Duration::from_secs(9), handle_quit_cleanup)
+    .run();
 
     ExitCode::SUCCESS
 }
@@ -434,7 +436,12 @@ mod tests {
         ] {
             assert!(is_headless_cli_arg(flag), "expected headless flag: {flag}");
         }
-        for flag in ["--instance-dir", "/tmp/usine", "--origin", "http://127.0.0.1:4190"] {
+        for flag in [
+            "--instance-dir",
+            "/tmp/usine",
+            "--origin",
+            "http://127.0.0.1:4190",
+        ] {
             assert!(
                 !is_headless_cli_arg(flag),
                 "unexpected headless flag: {flag}"

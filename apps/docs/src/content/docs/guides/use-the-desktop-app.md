@@ -132,7 +132,9 @@ When a local instance folder has no GitHub identity configured, the app opens **
 - **Use a personal GitHub account**: When a local `gh` login or `USINE_GITHUB_TOKEN` is detected and every configured worker is local, select **Use personal GitHub account** to run as your own GitHub account. See [Use your GitHub login](/guides/use-your-github-login/).
 - **Connect model providers**: Under **Model connections**, sign in to providers or save API keys for your worker targets.
 
-Select **Activate factory** when GitHub setup is ready.
+If credentials are missing, paste the contents of your saved `github-app.json` into **Restore GitHub App credentials** and select **Restore credentials**. If GitHub rejects the credentials or the App belongs to another account, select **Create another GitHub App**. Confirm **Set aside credentials** to move the old file to a backup. The old App stays on GitHub.
+
+Once GitHub setup is ready, you can turn on **Enable supervisor** under **Supervisor setup**. Choose a harness, enter a model, select an effort level, and save. Select **Activate factory** to finish setup. You can also configure the supervisor later in instance settings.
 
 ## Visible pages and essential mode
 
@@ -152,6 +154,16 @@ Set **Supervisor event turns per day** to limit [turns started by events](/guide
 Select **New rule**, enter a name, and choose an instance or project scope. Set the stream, CEL condition, instruction, and maximum turns per item. To narrow the scope, enter comma-separated repository names or tags. New rules start paused. Clear **Paused** and save to activate a rule with your access. Select **View history** beside a rule to see its revisions, or filter project or instance history by **Supervisor rule**.
 
 For an issue or pull request loop, set [**Item access**](/reference/configuration/loops/#item-access) when creating the loop or under **More settings** in the loop editor. Keep **Exclusive** if the loop can change the branch. **Shared** lets read-only loops run together. When another run holds the item, the task stays pending and shows which loop must finish.
+
+## Edit configuration
+
+The server supplies the starting configuration for new entities. In an editor, select **Edit as text** to work in YAML or Markdown. The server checks your draft as you type. If the text has errors, correct them before selecting **Edit as form**. Select **View history** to see revisions for the open entity.
+
+- In **Loops > List**, select **Open loop** under **Not loaded** to repair the YAML frontmatter or Markdown prompt. Save the correction, or select **Delete** and confirm to remove the loop.
+- In the loop editor, choose a stream under **Runs on**. For **Schedule**, enter a cron expression and time zone. Plugin streams show their declared settings. For item streams, use **Backfill** to include or skip existing items, or keep the stream default.
+- In **Plugins**, open a plugin and edit its settings. For each secret, enter the name of the environment variable that holds it on the server. Keep secret values out of the configuration.
+
+Hover over a board title, repository, loop, or worker name to read the full text. Hover over a label to read its GitHub description or over a machine's elapsed time to see the timestamp.
 
 ## Message the supervisor
 

@@ -79,7 +79,7 @@ pub(super) fn nested_text_field(
             };
             let obj = ensure_worker_object(s, &w_name);
             set_nested_value(obj, path, next_val);
-            s.entity_editor.dirty = true;
+            s.entity_editor.changed();
         })
         .build(&theme.kit)
         .key(format!(
@@ -150,7 +150,7 @@ pub(super) fn provisioner_api_keys_editor(
                             {
                                 map.remove(&rm_key);
                             }
-                            s.entity_editor.dirty = true;
+                            s.entity_editor.changed();
                         })
                         .build(&theme.kit)
                         .key(format!("worker-prov-apikey-rm-{safe_w}-{idx}")),
@@ -249,8 +249,18 @@ pub(super) fn provisioner_api_keys_editor(
                     .control_size(ControlSize::Small)
                     .disabled(!can_add)
                     .on_press(move |s: &mut AppState| {
-                        let pid = s.entity_editor.form_input(&pid_k_add).text.trim().to_owned();
-                        let env = s.entity_editor.form_input(&env_k_add).text.trim().to_owned();
+                        let pid = s
+                            .entity_editor
+                            .form_input(&pid_k_add)
+                            .text
+                            .trim()
+                            .to_owned();
+                        let env = s
+                            .entity_editor
+                            .form_input(&env_k_add)
+                            .text
+                            .trim()
+                            .to_owned();
                         if pid.is_empty() || env.is_empty() {
                             return;
                         }
@@ -272,7 +282,7 @@ pub(super) fn provisioner_api_keys_editor(
                         s.entity_editor
                             .form_inputs
                             .insert(env_k_add.clone(), TextEdit::default());
-                        s.entity_editor.dirty = true;
+                        s.entity_editor.changed();
                     })
                     .build(&theme.kit)
                     .key(format!("worker-prov-apikey-add-{safe_w}")),

@@ -1,5 +1,3 @@
-#![allow(clippy::expect_used, clippy::unwrap_used)]
-
 use serde_json::{Value, json};
 
 use crate::api::types::{
@@ -246,11 +244,10 @@ fn pairs_tool_calls_keeps_running_call_open_and_deduplicates_reply_text() {
         &finished[0].activity[0],
         ActivityStep::Text { body, .. } if body == "Checking overview."
     ));
-    assert!(matches!(&finished[0].activity[1], ActivityStep::ToolGroup(g) if g.active_call.is_none()));
-    assert_eq!(
-        finished[0].reply.as_ref().map(|r| r.sources.len()),
-        Some(1)
+    assert!(
+        matches!(&finished[0].activity[1], ActivityStep::ToolGroup(g) if g.active_call.is_none())
     );
+    assert_eq!(finished[0].reply.as_ref().map(|r| r.sources.len()), Some(1));
 }
 
 #[test]
@@ -273,7 +270,12 @@ fn interleaves_claimed_requests_at_tool_position_and_appends_unmatched_in_reques
         vec![
             perm_request("r-late", "t-1", None, "2026-12-10T09:01:50Z"),
             perm_request("r-1", "t-1", Some("call-2"), "2026-12-10T09:01:20Z"),
-            perm_request("r-early", "t-1", Some("missing-call"), "2026-12-10T09:01:10Z"),
+            perm_request(
+                "r-early",
+                "t-1",
+                Some("missing-call"),
+                "2026-12-10T09:01:10Z",
+            ),
         ],
     );
 
@@ -569,13 +571,20 @@ fn formats_permission_request_arguments_allowances_outcomes_and_failures() {
 
 #[test]
 fn conversation_usage_skips_unreported_turns_and_never_subtracts_across_a_reset() {
-    let report = |seq, total, price| turn_view("t", seq, "ada", json!({
-        "_tag":"Succeeded", "usage": {
-            "totalTokens":total, "costUsd":price,
-            "breakdown":{"input":10,"cachedInput":8,"cacheWrite":1,"output":4},
-            "context":{"used":70,"window":100}
-        }
-    }));
+    let report = |seq, total, price| {
+        turn_view(
+            "t",
+            seq,
+            "ada",
+            json!({
+                "_tag":"Succeeded", "usage": {
+                    "totalTokens":total, "costUsd":price,
+                    "breakdown":{"input":10,"cachedInput":8,"cacheWrite":1,"output":4},
+                    "context":{"used":70,"window":100}
+                }
+            }),
+        )
+    };
     let turns = [
         report(3, 14, 0.75),
         turn_view("queued", 4, "ada", json!({"_tag":"Canceled","usage":null})),
@@ -593,17 +602,36 @@ fn conversation_usage_skips_unreported_turns_and_never_subtracts_across_a_reset(
 
 #[test]
 fn reasoning_preserves_tool_order_and_stops_at_text_boundaries() {
-    let conv = base_conversation(vec![], vec![turn_view("t", 1, "ada", json!({"_tag":"Running"}))], vec![]);
+    let conv = base_conversation(
+        vec![],
+        vec![turn_view("t", 1, "ada", json!({"_tag":"Running"}))],
+        vec![],
+    );
     let events = [
-        turn_event(1,"t",json!({"_tag":"ReasoningOutput","text":"First"})),
-        turn_event(2,"t",json!({"_tag":"ToolStarted","tool":"task","callId":"a","input":{"item":3}})),
-        turn_event(3,"t",json!({"_tag":"ReasoningOutput","text":"Next"})),
-        turn_event(4,"t",json!({"_tag":"TextOutput","text":"Found it"})),
-        turn_event(5,"t",json!({"_tag":"ReasoningOutput","text":"Checks\n  Last line  "})),
+        turn_event(1, "t", json!({"_tag":"ReasoningOutput","text":"First"})),
+        turn_event(
+            2,
+            "t",
+            json!({"_tag":"ToolStarted","tool":"task","callId":"a","input":{"item":3}}),
+        ),
+        turn_event(3, "t", json!({"_tag":"ReasoningOutput","text":"Next"})),
+        turn_event(4, "t", json!({"_tag":"TextOutput","text":"Found it"})),
+        turn_event(
+            5,
+            "t",
+            json!({"_tag":"ReasoningOutput","text":"Checks\n  Last line  "}),
+        ),
     ];
-    let timeline = build_conversation_timeline(&conv,&events,None,None);
+    let timeline = build_conversation_timeline(&conv, &events, None, None);
     assert_eq!(timeline[0].latest_reasoning.as_deref(), Some("Last line"));
-    let [ActivityStep::ToolGroup(first), ActivityStep::Text {..}, ActivityStep::ToolGroup(last)] = timeline[0].activity.as_slice() else { panic!("expected two bursts") };
+    let [
+        ActivityStep::ToolGroup(first),
+        ActivityStep::Text { .. },
+        ActivityStep::ToolGroup(last),
+    ] = timeline[0].activity.as_slice()
+    else {
+        panic!("expected two bursts")
+    };
     assert_eq!(first.reasoning[0].after_calls, 0);
     assert_eq!(first.reasoning[1].after_calls, 1);
     assert_eq!(last.summary, "Reasoning");
@@ -617,9 +645,15 @@ fn attached_markdown_survives_timeline_projection_without_serializing_the_metada
     ]});
     assert_eq!(message.body_text(), "**Look**");
     assert_eq!(message.markdown_body(), Some("**Look**"));
-    let conv = base_conversation(vec![message], vec![turn_view("t",1,"ada",json!({"_tag":"Queued"}))], vec![]);
-    let timeline = build_conversation_timeline(&conv,&[],None,None);
-    let Some(TurnPrompt::Member { attachments, .. }) = &timeline[0].prompt else { panic!("missing prompt") };
+    let conv = base_conversation(
+        vec![message],
+        vec![turn_view("t", 1, "ada", json!({"_tag":"Queued"}))],
+        vec![],
+    );
+    let timeline = build_conversation_timeline(&conv, &[], None, None);
+    let Some(TurnPrompt::Member { attachments, .. }) = &timeline[0].prompt else {
+        panic!("missing prompt")
+    };
     assert_eq!(attachments[0].name, "diagram.png");
     assert!(attachments[0].is_image());
 }

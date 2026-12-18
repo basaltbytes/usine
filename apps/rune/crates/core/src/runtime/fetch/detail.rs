@@ -320,7 +320,10 @@ pub(super) async fn fetch_task_with<F: TaskFetcher>(
             let generation = Arc::clone(&generation);
             let repo = canonical.repository.clone();
             async move {
-                match fetcher.fetch_merge_check(repo.clone(), pr_number, head).await {
+                match fetcher
+                    .fetch_merge_check(repo.clone(), pr_number, head)
+                    .await
+                {
                     Ok(merge) => {
                         if generation.load(Ordering::Acquire) == my_gen {
                             sink.emit(BackendEvent::MergeCheckLoaded {

@@ -7,20 +7,28 @@ Load the `rune` skill (`.agents/skills/rune/SKILL.md`) before writing, reviewing
 ## Workspace layout
 
 - **`apps/rune/` (`usine-rune`)** — Rune GPU desktop GUI (`src/main.rs`, `src/state/`, `src/theme.rs`, `src/ui/`).
-- **`apps/rune/crates/core/` (`usine-rune-core`)** — Pure-Rust backend (server lifecycle, loopback HTTP client, SSE stream, Tokio actor, smoke test). Keep `usine-rune-core` free of `rune` and GUI dependencies.
+- **`apps/rune/crates/core/` (`usine-rune-core`)** — Pure-Rust backend (server lifecycle, loopback HTTP client, SSE stream, Tokio actor, smoke test).
 
 ## Verification
 
 Run Rust checks offline from `apps/rune/` (or pass `--manifest-path apps/rune/Cargo.toml` from the repository root):
 
 ```sh
-cargo clippy --offline --workspace --all-targets -- -D warnings
-cargo test --offline --workspace
+cargo fmt --all --check
+cargo clippy --locked --offline --workspace --all-targets -- -D warnings
+cargo deny --locked check licenses bans sources
+cargo nextest run --offline --workspace
 ```
 
 On a machine with an empty Cargo cache, such as a fresh worker, run `cargo fetch --locked` first.
 
-Check the Rust file size limit from the repository root with `node scripts/ci/rust-file-size.mjs`.
+Check crate dependencies, file sizes, and module layout from the repository root:
+
+```sh
+node scripts/ci/rune-core-dependencies.mjs
+node scripts/ci/rust-file-size.mjs
+node scripts/ci/rust-module-shape.mjs
+```
 
 Run Rune's static pitfall audit against the pinned Cargo checkout (`950ac58`):
 
@@ -47,7 +55,7 @@ rm -rf "$SMOKE_DIR"
 
 ## Workspace invariants
 
-- `#![forbid(unsafe_code)]` and workspace lints in `apps/rune/Cargo.toml` apply across both crates (`unused_must_use`, `await_holding_lock`, `await_holding_refcell_ref`, `dbg_macro`, `let_underscore_must_use` denied; `unwrap_used` and `expect_used` warned). Keep zero non-test `.unwrap()` and `.expect()` calls.
+- `#![forbid(unsafe_code)]` and workspace lints in `apps/rune/Cargo.toml` apply across both crates (`unused_must_use`, `await_holding_lock`, `await_holding_refcell_ref`, `dbg_macro`, `disallowed_methods`, and `let_underscore_must_use` denied; `todo`, `unwrap_used`, and `expect_used` warned).
 
 ## Pin hygiene
 

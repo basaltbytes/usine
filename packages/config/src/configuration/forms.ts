@@ -6,6 +6,7 @@ import { Effect, Option, Record, Schema } from "effect";
 import { ManagedRepoFromYaml, SupervisorRule, UsineConfig, WorkerFromYaml } from "../factory.ts";
 import { ConfigFileError, InstancePath } from "../file.ts";
 import { AUTHORED_LOOP_KEYS, parseAgentFile, parseLoopDraft } from "../parser.ts";
+import { PluginEntryFromYaml } from "../plugin/plugin.ts";
 import { parseYamlDocument } from "../yaml/document.ts";
 import { writeYaml } from "../yaml/writer.ts";
 import type { ConfigurationEntityKey } from "./model.ts";
@@ -34,6 +35,7 @@ const formSchemas = {
   project: ProjectEntity,
   agent: AgentJson,
   loop: LoopJson,
+  plugin: PluginEntryFromYaml,
   worker: WorkerFromYaml,
   repository: ManagedRepoFromYaml,
   settings: SettingsEntity,

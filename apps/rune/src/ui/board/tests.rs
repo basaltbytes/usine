@@ -3,9 +3,8 @@
 //! Cancel dialog + lazy `Run history`, `FailureNote` / `StallNote` inline actions, `UncardedRuns`,
 //! banners, and zero `live_only` warnings.
 
-#![allow(clippy::expect_used, clippy::unwrap_used)]
-
 mod issue;
+mod overview;
 
 use std::path::PathBuf;
 
@@ -13,10 +12,9 @@ use rune::{Env, Runtime, Tx};
 use tokio::sync::mpsc;
 use usine_rune_core::api::types::{
     AgentBrain, AttemptOutcomeView, AttemptSummaryView, BoardItemLink, BoardLaneSource,
-    BoardLaneView, BoardProjectionError, BoardTaskView, CiHandoffView,
-    ConfigurationCapabilitiesView, FailureView, HandedOffView,
-    HarnessPresentationView, LoopView, RunAgainResult, RunSummaryView, StallReasonView,
-    StalledItemView, UsageSummary,
+    BoardLaneView, BoardTaskView, CiHandoffView, ConfigurationCapabilitiesView, FailureView,
+    HandedOffView, HarnessPresentationView, LoopView, RunAgainResult, RunSummaryView,
+    StallReasonView, StalledItemView, UsageSummary,
 };
 use usine_rune_core::commands::{AppCommand, BackendEvent, RunActionKind};
 
@@ -381,11 +379,8 @@ fn clicking_draggable_card_under_threshold_navigates_to_origin_issue() {
 
     // Update #142 so its current item is PR #188 linked to origin issue #142.
     if let Some(proj) = rt.state.projects.get_mut("core")
-        && let Some(BoardLaneView::WritableBoardLane { items, .. }) = proj
-            .board
-            .lanes
-            .iter_mut()
-            .find(|l| l.id() == "working")
+        && let Some(BoardLaneView::WritableBoardLane { items, .. }) =
+            proj.board.lanes.iter_mut().find(|l| l.id() == "working")
         && let Some(task) = items.iter_mut().find(|t| t.item_key == "acme/core#142")
     {
         task.kind = "pr".to_owned();
@@ -520,7 +515,9 @@ fn flow_arrow_tones_and_rendering_match_web_rules() {
         BoardLaneView::WritableBoardLane {
             id: "ready".to_owned(),
             name: "Ready".to_owned(),
-            sources: vec![BoardLaneSource::Label { label: "ready".to_owned() }],
+            sources: vec![BoardLaneSource::Label {
+                label: "ready".to_owned(),
+            }],
             origin: "authored".to_owned(),
             labels: vec!["ready".to_owned()],
             items: vec![active_task],
@@ -529,7 +526,9 @@ fn flow_arrow_tones_and_rendering_match_web_rules() {
         BoardLaneView::WritableBoardLane {
             id: "working".to_owned(),
             name: "Working".to_owned(),
-            sources: vec![BoardLaneSource::Label { label: "working".to_owned() }],
+            sources: vec![BoardLaneSource::Label {
+                label: "working".to_owned(),
+            }],
             origin: "authored".to_owned(),
             labels: vec!["working".to_owned()],
             items: vec![waiting_task],
@@ -538,7 +537,9 @@ fn flow_arrow_tones_and_rendering_match_web_rules() {
         BoardLaneView::WritableBoardLane {
             id: "review".to_owned(),
             name: "Review".to_owned(),
-            sources: vec![BoardLaneSource::Label { label: "review".to_owned() }],
+            sources: vec![BoardLaneSource::Label {
+                label: "review".to_owned(),
+            }],
             origin: "authored".to_owned(),
             labels: vec!["review".to_owned()],
             items: vec![idle_task],
@@ -547,7 +548,9 @@ fn flow_arrow_tones_and_rendering_match_web_rules() {
         BoardLaneView::WritableBoardLane {
             id: "ship".to_owned(),
             name: "Ship".to_owned(),
-            sources: vec![BoardLaneSource::Label { label: "ship".to_owned() }],
+            sources: vec![BoardLaneSource::Label {
+                label: "ship".to_owned(),
+            }],
             origin: "authored".to_owned(),
             labels: vec!["ship".to_owned()],
             items: Vec::new(),
@@ -556,7 +559,9 @@ fn flow_arrow_tones_and_rendering_match_web_rules() {
         BoardLaneView::ReadOnlyBoardLane {
             id: "done".to_owned(),
             name: "Done".to_owned(),
-            sources: vec![BoardLaneSource::State { state: "issue-closed".to_owned() }],
+            sources: vec![BoardLaneSource::State {
+                state: "issue-closed".to_owned(),
+            }],
             origin: "authored".to_owned(),
             items: Vec::new(),
             total_items: None,
@@ -653,7 +658,12 @@ fn card_menu_open_run_lazy_history_cancel_dialog_run_again_and_move_to() {
             number: 142,
             result: Ok(vec![
                 make_run("run-142", "acme/core#142", "core/implement", "Running"),
-                make_run("run-142-older", "acme/core#142", "core/implement", "Succeeded"),
+                make_run(
+                    "run-142-older",
+                    "acme/core#142",
+                    "core/implement",
+                    "Succeeded",
+                ),
             ]),
         },
     );
@@ -922,78 +932,4 @@ fn failure_note_stall_note_ci_handoff_and_dynamic_harness_label_work() {
         &rt.state,
     );
     assert!(desc.contains("Custom Runner · model-x"));
-}
-
-#[test]
-fn uncarded_runs_banners_multi_repo_and_label_overflow_render_and_open_drawer() {
-    let (mut rt, _rx) = build_board_runtime();
-
-    if let Some(proj) = rt.state.projects.get_mut("core") {
-        proj.status = "needs-you".to_owned();
-        proj.repositories = vec!["acme/core".to_owned(), "acme/sdk".to_owned()];
-        proj.board.failures.push(BoardProjectionError {
-            repository: "acme/core".to_owned(),
-            item_key: "acme/core#999".to_owned(),
-            message: "Corrupt stored payload for #999".to_owned(),
-        });
-        proj.board.lanes.push(BoardLaneView::ReadOnlyBoardLane {
-            id: "proposed-triage".to_owned(),
-            name: "Proposed".to_owned(),
-            sources: Vec::new(),
-            origin: "proposed".to_owned(),
-            items: Vec::new(),
-            total_items: None,
-        });
-        if let Some(BoardLaneView::WritableBoardLane { items, .. }) =
-            proj.board.lanes.iter_mut().find(|l| l.id() == "ready")
-            && let Some(t) = items.iter_mut().find(|t| t.item_key == "acme/core#148")
-        {
-            // Lane label "ready" subtracted -> 4 remaining -> 3 shown + "+1" chip.
-            t.labels = vec![
-                "ready".to_owned(),
-                "storage".to_owned(),
-                "perf".to_owned(),
-                "sqlite".to_owned(),
-                "extra".to_owned(),
-            ];
-            t.conflicting = true;
-        }
-        proj.runs = Some(vec![
-            make_run("run-142", "acme/core#142", "core/implement", "Running"),
-            make_run(
-                "run-sched-1",
-                "schedule:core/nightly-audit:2026-12-08",
-                "core/nightly-audit",
-                "Succeeded",
-            ),
-        ]);
-    }
-
-    rt.invalidate();
-    rt.frame(1.0 / 60.0);
-
-    assert!(rt.find("board-needs-attention-badge").is_some());
-    assert!(rt.find("board-proposed-hint").is_some());
-    assert!(rt.find("board-projection-failures").is_some());
-    assert!(rt.find("card-repo-acme/core#148").is_some());
-    assert!(rt.find("board-uncarded-runs").is_some());
-    assert!(
-        rt.find("uncarded-run-row-run-142").is_none(),
-        "carded item run must not appear in UncardedRuns"
-    );
-    assert!(rt.find("uncarded-run-row-run-sched-1").is_some());
-
-    let texts = collect_visible_text(&rt);
-    assert!(texts.iter().any(|t| t == "1 item not shown on the board"));
-    assert!(texts.iter().any(|t| t == "+1"));
-    assert!(texts.iter().any(|t| t == "Conflicts with base"));
-    assert!(texts.iter().any(|t| t == "Runs without a card"));
-    assert!(texts.iter().any(|t| t == "1 run with no card on this board"));
-
-    click_key(&mut rt, "uncarded-open-run-run-sched-1");
-    assert_eq!(
-        rt.state.run_drawer.as_ref().map(|d| d.run_id.as_str()),
-        Some("run-sched-1"),
-        "clicking an uncarded run row/button must open RunDrawer"
-    );
 }

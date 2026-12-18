@@ -9,9 +9,7 @@ use usine_rune_core::commands::AppCommand;
 
 use crate::state::{AppState, full_time_label};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{
-    brand_mark_el, empty_state, open_external_url, usine_mark_running_el,
-};
+use crate::ui::components::{brand_mark_el, empty_state, open_external_url, usine_mark_running_el};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{settings_card, status_pill};
 

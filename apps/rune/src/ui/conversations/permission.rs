@@ -301,7 +301,9 @@ fn request_footer(
                 if !in_flight {
                     allow_btn = allow_btn.on_press(move |s: &mut AppState| {
                         s.conversation_ui.request_errors.remove(&rid_once);
-                        s.conversation_ui.answering_requests.insert(rid_once.clone());
+                        s.conversation_ui
+                            .answering_requests
+                            .insert(rid_once.clone());
                         s.send(AppCommand::AnswerPermissionRequest {
                             conversation_id: cid_once.clone(),
                             request_id: rid_once.clone(),
@@ -310,38 +312,37 @@ fn request_footer(
                     });
                 }
 
-                let allow_always_el = (req.grantable
-                    && state.shows_view(OperatorView::Configuration))
-                .then(|| {
-                    let cid_always = req.conversation.clone();
-                    let rid_always = req.id.clone();
-                    let always_label = if req.project.is_some() {
-                        format!("Allow always in {scope_name}")
-                    } else {
-                        "Allow always".to_owned()
-                    };
-                    let mut always_btn = Button::new(always_label)
-                        .icon(&icons::SHIELD)
-                        .variant(ButtonVariant::Neutral)
-                        .control_size(ControlSize::Regular)
-                        .disabled(in_flight);
-                    if !in_flight {
-                        always_btn = always_btn.on_press(move |s: &mut AppState| {
-                            s.conversation_ui.request_errors.remove(&rid_always);
-                            s.conversation_ui
-                                .answering_requests
-                                .insert(rid_always.clone());
-                            s.send(AppCommand::AnswerPermissionRequest {
-                                conversation_id: cid_always.clone(),
-                                request_id: rid_always.clone(),
-                                answer: PermissionAnswer::Always,
+                let allow_always_el =
+                    (req.grantable && state.shows_view(OperatorView::Configuration)).then(|| {
+                        let cid_always = req.conversation.clone();
+                        let rid_always = req.id.clone();
+                        let always_label = if req.project.is_some() {
+                            format!("Allow always in {scope_name}")
+                        } else {
+                            "Allow always".to_owned()
+                        };
+                        let mut always_btn = Button::new(always_label)
+                            .icon(&icons::SHIELD)
+                            .variant(ButtonVariant::Neutral)
+                            .control_size(ControlSize::Regular)
+                            .disabled(in_flight);
+                        if !in_flight {
+                            always_btn = always_btn.on_press(move |s: &mut AppState| {
+                                s.conversation_ui.request_errors.remove(&rid_always);
+                                s.conversation_ui
+                                    .answering_requests
+                                    .insert(rid_always.clone());
+                                s.send(AppCommand::AnswerPermissionRequest {
+                                    conversation_id: cid_always.clone(),
+                                    request_id: rid_always.clone(),
+                                    answer: PermissionAnswer::Always,
+                                });
                             });
-                        });
-                    }
-                    always_btn
-                        .build(&theme.kit)
-                        .key(format!("perm-allow-always-{safe_id}"))
-                });
+                        }
+                        always_btn
+                            .build(&theme.kit)
+                            .key(format!("perm-allow-always-{safe_id}"))
+                    });
 
                 let mut deny_btn = Button::new("Deny")
                     .icon(&icons::CLOSE)
@@ -351,7 +352,9 @@ fn request_footer(
                 if !in_flight {
                     deny_btn = deny_btn.on_press(move |s: &mut AppState| {
                         s.conversation_ui.request_errors.remove(&rid_deny);
-                        s.conversation_ui.answering_requests.insert(rid_deny.clone());
+                        s.conversation_ui
+                            .answering_requests
+                            .insert(rid_deny.clone());
                         s.send(AppCommand::AnswerPermissionRequest {
                             conversation_id: cid_deny.clone(),
                             request_id: rid_deny.clone(),
@@ -372,7 +375,11 @@ fn request_footer(
                                 .key(format!("perm-allow-once-{safe_id}")),
                         )
                         .children(allow_always_el)
-                        .child(deny_btn.build(&theme.kit).key(format!("perm-deny-{safe_id}"))),
+                        .child(
+                            deny_btn
+                                .build(&theme.kit)
+                                .key(format!("perm-deny-{safe_id}")),
+                        ),
                 );
             }
         }

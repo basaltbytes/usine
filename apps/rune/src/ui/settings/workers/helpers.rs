@@ -305,24 +305,13 @@ pub(super) fn slot_cells_el(slots: &WorkerSlots, theme: &UsineTheme) -> El {
     cells
 }
 
-pub(super) fn preflight_summary_pill(
-    worker: &WorkerConfigurationView,
-    theme: &UsineTheme,
-) -> El {
+pub(super) fn preflight_summary_pill(worker: &WorkerConfigurationView, theme: &UsineTheme) -> El {
     let (state, checked_at) = preflight_summary(worker);
     let badge = match state {
-        PreflightSummaryState::Passed => {
-            status_pill("Passed", theme.colors.run_succeeded, theme)
-        }
-        PreflightSummaryState::Degraded => {
-            status_pill("Degraded", theme.colors.warning, theme)
-        }
-        PreflightSummaryState::Deferred => {
-            status_pill("Deferred", theme.colors.sapphire, theme)
-        }
-        PreflightSummaryState::Failed => {
-            status_pill("Failed", theme.colors.run_failed, theme)
-        }
+        PreflightSummaryState::Passed => status_pill("Passed", theme.colors.run_succeeded, theme),
+        PreflightSummaryState::Degraded => status_pill("Degraded", theme.colors.warning, theme),
+        PreflightSummaryState::Deferred => status_pill("Deferred", theme.colors.sapphire, theme),
+        PreflightSummaryState::Failed => status_pill("Failed", theme.colors.run_failed, theme),
         PreflightSummaryState::Unchecked => {
             status_pill("Not checked", theme.colors.subtext0, theme)
         }

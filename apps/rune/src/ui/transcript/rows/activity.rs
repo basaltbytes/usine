@@ -81,7 +81,12 @@ pub fn current_activity_el(chapter: &Chapter, state: &AppState, theme: &UsineThe
                 (Some(name), label, None, Some(session.received_at.as_str()))
             }
         } else {
-            (None, "Attempt starting…".to_owned(), None, chapter.started_at.as_deref())
+            (
+                None,
+                "Attempt starting…".to_owned(),
+                None,
+                chapter.started_at.as_deref(),
+            )
         };
 
     let mut stack = col()
@@ -94,32 +99,27 @@ pub fn current_activity_el(chapter: &Chapter, state: &AppState, theme: &UsineThe
         .fill(theme.colors.mantle)
         .border(1.0, theme.colors.run_active.alpha(0.24));
 
-    let mut primary_row = row()
-        .w_full()
-        .gap(8.0)
-        .center_y()
-        .justify_between()
-        .child(
-            row()
-                .gap(7.0)
-                .center_y()
-                .grow(1.0)
-                .shrink()
-                .min_w(0.0)
-                .child(usine_mark_running_el(12.0, theme))
-                .children(speaker_name.map(|name| {
-                    text(name)
-                        .font(theme.kit.ty.small_medium)
-                        .color(theme.colors.text)
-                }))
-                .child(
-                    text(activity_label)
-                        .font(theme.kit.ty.small)
-                        .color(theme.colors.subtext0)
-                        .truncate()
-                        .shrink(),
-                ),
-        );
+    let mut primary_row = row().w_full().gap(8.0).center_y().justify_between().child(
+        row()
+            .gap(7.0)
+            .center_y()
+            .grow(1.0)
+            .shrink()
+            .min_w(0.0)
+            .child(usine_mark_running_el(12.0, theme))
+            .children(speaker_name.map(|name| {
+                text(name)
+                    .font(theme.kit.ty.small_medium)
+                    .color(theme.colors.text)
+            }))
+            .child(
+                text(activity_label)
+                    .font(theme.kit.ty.small)
+                    .color(theme.colors.subtext0)
+                    .truncate()
+                    .shrink(),
+            ),
+    );
 
     if let Some(since) = since_iso {
         let handle = state.live_clocks.bind(
@@ -192,7 +192,9 @@ pub fn current_activity_el(chapter: &Chapter, state: &AppState, theme: &UsineThe
     stack
 }
 
-pub(super) fn select_active_live_session(sessions: &[TranscriptSession]) -> Option<&TranscriptSession> {
+pub(super) fn select_active_live_session(
+    sessions: &[TranscriptSession],
+) -> Option<&TranscriptSession> {
     let live: Vec<&TranscriptSession> = sessions
         .iter()
         .filter(|s| s.status == SessionStatus::Live)

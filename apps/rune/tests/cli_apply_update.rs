@@ -1,7 +1,5 @@
 //! Executable-level CLI dispatch tests for detached desktop update helpers.
 
-#![allow(clippy::expect_used, clippy::unwrap_used)]
-
 use std::process::Command;
 use usine_rune_core::updater::platform::linux::APPLY_LINUX_UPDATE_FLAG;
 

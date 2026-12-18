@@ -1,3 +1,6 @@
+// Build scripts receive their inputs through the environment.
+#![allow(clippy::disallowed_methods)]
+
 #[cfg(windows)]
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     use std::env;

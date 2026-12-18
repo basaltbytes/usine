@@ -223,9 +223,16 @@ pub fn session_resume_info<'a>(
     session: &'a TranscriptSession,
     attempt: &'a AttemptView,
     state: &'a AppState,
-) -> Option<(&'a ResumeCommandView, &'a usine_rune_core::transcript::HarnessSessionView)> {
+) -> Option<(
+    &'a ResumeCommandView,
+    &'a usine_rune_core::transcript::HarnessSessionView,
+)> {
     let brain = session.session.brain()?;
-    let resume = state.capabilities.harness(&brain.harness)?.handoff.as_ref()?;
+    let resume = state
+        .capabilities
+        .harness(&brain.harness)?
+        .handoff
+        .as_ref()?;
     if session.session.is_child()
         && !resume.gateway
         && session.session.gateway_credential().is_some()

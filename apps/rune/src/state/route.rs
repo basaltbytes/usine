@@ -1,9 +1,9 @@
 //! Active desktop shell routes, navigation transitions, `RunDrawer` routing, and permission gates.
 
+mod access;
+
 use rune::Tx;
-use usine_rune_core::api::types::{
-    ConversationStatusView, FactoryOverview, OperatorView, permits,
-};
+use usine_rune_core::api::types::OperatorView;
 use usine_rune_core::commands::{AppCommand, ConfigSection, TaskKey};
 
 use super::{AppState, HistoryUiState, PendingEditorLeave, RunDrawerState, RunState, TaskState};
@@ -12,32 +12,69 @@ use super::{AppState, HistoryUiState, PendingEditorLeave, RunDrawerState, RunSta
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Route {
     Overview,
-    Board { project: String },
-    Tasks { project: String },
-    TaskDetail { project: String, repository: String, number: u64 },
-    RunDetail { project: Option<String>, run_id: String },
-    Loops { project: String },
+    Board {
+        project: String,
+    },
+    Tasks {
+        project: String,
+    },
+    TaskDetail {
+        project: String,
+        repository: String,
+        number: u64,
+    },
+    RunDetail {
+        project: Option<String>,
+        run_id: String,
+    },
+    Loops {
+        project: String,
+    },
     Conversations,
     Setup,
     NewProject,
-    ProjectSettings { project: String },
-    ProjectRepository { project: String, repository: String },
-    ProjectAccess { project: String },
-    ProjectBinding { project: String, binding: String },
-    ProjectHistory { project: String },
+    ProjectSettings {
+        project: String,
+    },
+    ProjectRepository {
+        project: String,
+        repository: String,
+    },
+    ProjectAccess {
+        project: String,
+    },
+    ProjectBinding {
+        project: String,
+        binding: String,
+    },
+    ProjectHistory {
+        project: String,
+    },
     Agents,
-    AgentDetail { agent: String },
+    AgentDetail {
+        agent: String,
+    },
     Workers,
-    WorkerDetail { worker: String },
+    WorkerDetail {
+        worker: String,
+    },
     Plugins,
-    PluginDetail { name: String },
+    PluginDetail {
+        name: String,
+    },
     Members,
     InstanceSettings,
     NewInstanceRule,
-    InstanceRule { rule: String },
-    InstanceRepository { repository: String },
+    InstanceRule {
+        rule: String,
+    },
+    InstanceRepository {
+        repository: String,
+    },
     InstanceAccess,
-    InstanceBinding { binding: String },
+    InstanceBinding {
+        binding: String,
+    },
     InstanceHistory,
     Tokens,
 }
@@ -192,10 +229,7 @@ impl AppState {
             .as_ref()
             .and_then(|r| r.detail.as_ref())
             .is_some_and(|d| d.run.id == run_id);
-        let same_drawer = self
-            .run_drawer
-            .as_ref()
-            .is_some_and(|d| d.run_id == run_id);
+        let same_drawer = self.run_drawer.as_ref().is_some_and(|d| d.run_id == run_id);
         if !same_drawer {
             self.run_drawer = Some(RunDrawerState::new(run_id.clone()));
         }
@@ -343,6 +377,7 @@ impl AppState {
                 });
             }
             Route::Loops { project } => {
+                self.entity_editor.reset();
                 self.loops_ui.set_active_project(project);
                 self.loops_ui
                     .sync_from_configuration(self.configuration.as_ref());
@@ -365,6 +400,7 @@ impl AppState {
                 self.send(AppCommand::OpenConversations);
             }
             Route::Setup => {
+                self.entity_editor.reset();
                 self.send(AppCommand::OpenSetup);
             }
             Route::NewProject => {
@@ -491,7 +527,11 @@ impl AppState {
                     identifier: agent.clone(),
                 });
                 if self.shows_statistics() {
-                    if self.statistics.data_for(self.statistics.agent_window).is_none() {
+                    if self
+                        .statistics
+                        .data_for(self.statistics.agent_window)
+                        .is_none()
+                    {
                         self.statistics.agent_loading = true;
                     }
                     self.send(AppCommand::LoadStatistics {
@@ -537,7 +577,6 @@ impl AppState {
             }
             Route::PluginDetail { name } => {
                 self.entity_editor.open_for("plugin", name.clone(), false);
-                self.entity_editor.text_mode = true;
                 self.send(AppCommand::EnterConfigSection {
                     section: ConfigSection::Configuration,
                 });
@@ -575,7 +614,6 @@ impl AppState {
             }
             Route::NewInstanceRule => {
                 self.entity_editor.start_create("rule", None, None);
-                self.entity_editor.create_template = Some(crate::ui::settings::instance::seed_rule);
                 self.send(AppCommand::EnterConfigSection {
                     section: ConfigSection::Configuration,
                 });
@@ -670,92 +708,13 @@ impl AppState {
         self.route = route;
     }
 
-    /// Returns `true` while the instance is in initial `NeedsSetup` state.
-    pub fn in_setup(&self) -> bool {
-        self.overview
-            .as_ref()
-            .is_some_and(FactoryOverview::is_needs_setup)
-    }
-
-    /// Returns `true` when the supervisor reports `state == "ready"`.
-    pub fn is_supervisor_ready(&self) -> bool {
-        self.conversation_status
-            .as_ref()
-            .is_some_and(ConversationStatusView::is_ready)
-    }
-
-    /// Returns the instance's `settings.web_pages` setting, defaulting to `"all"`.
-    pub fn web_pages(&self) -> &str {
-        self.overview
-            .as_ref()
-            .map_or("all", FactoryOverview::web_pages)
-    }
-
-    /// Returns whether the UI displays `view` under the instance's `web_pages` setting.
-    pub fn shows_view(&self, view: OperatorView) -> bool {
-        usine_rune_core::api::types::shows_view(
-            self.web_pages(),
-            view,
-            self.is_supervisor_ready(),
-        )
-    }
-
-    /// Returns whether Overview displays Statistics under the instance's `web_pages` setting.
-    pub fn shows_statistics(&self) -> bool {
-        usine_rune_core::api::types::shows_statistics(self.web_pages())
-    }
-
-    /// Returns whether Conversations is accessible: always in `"all"` mode once setup is complete,
-    /// and only when the supervisor is ready in `"essential"` mode.
-    pub fn shows_conversations(&self) -> bool {
-        !self.in_setup() && self.shows_view(OperatorView::Conversations)
-    }
-
-    /// Checks whether the current session holds `permission` (scoped to `project`, if any).
-    ///
-    /// Returns `true` before session permissions load so offline scenes and local admin boot cleanly.
-    pub fn can(&self, permission: &str, project: Option<&str>) -> bool {
-        if self.session_loaded {
-            permits(&self.session_permissions, permission, project)
-        } else {
-            true
-        }
-    }
-
-    /// Returns whether the current session holds instance administrator permission.
-    pub fn is_admin(&self) -> bool {
-        self.can("admin", None)
-    }
-
-    /// Returns whether the current session is authorized to open `route`.
-    pub fn can_access_route(&self, route: &Route) -> bool {
-        if route.requires_admin() {
-            return self.is_admin();
-        }
-        if let Route::ProjectHistory { project } = route {
-            return self.is_admin() || self.can("maintain", Some(project));
-        }
-        true
-    }
-
-    /// Returns whether the current session can edit configuration entity `kind` scoped to `project`.
-    pub fn can_edit_entity(&self, kind: &str, project: Option<&str>) -> bool {
-        if self.session_loaded {
-            usine_rune_core::api::types::can_edit_entity(
-                &self.session_permissions,
-                kind,
-                project,
-            )
-        } else {
-            true
-        }
-    }
-
     pub(super) fn sync_route_after_overview(&mut self, was_needs_setup: bool, needs_setup: bool) {
         if needs_setup && self.route == Route::Overview {
+            self.entity_editor.reset();
             self.route = Route::Setup;
             self.send(AppCommand::OpenSetup);
         } else if was_needs_setup && !needs_setup && self.route == Route::Setup {
+            self.entity_editor.reset();
             self.route = Route::Overview;
             self.send(AppCommand::EnterOverview);
             if self.shows_statistics() {

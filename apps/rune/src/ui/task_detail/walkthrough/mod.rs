@@ -321,7 +321,8 @@ pub fn view(
                     .and_then(|r| r.state.as_ref())
                     .unwrap_or(&fallback_review);
                 let strings = WalkthroughStrings::for_lang(payload.lang);
-                let live_distance = live_head_distance(pr_head, payload).unwrap_or(payload.head_distance);
+                let live_distance =
+                    live_head_distance(pr_head, payload).unwrap_or(payload.head_distance);
 
                 let ctx = WalkthroughCtx {
                     project_id,

@@ -1,6 +1,6 @@
 use crate::state::{AppState, Route, RunEditFormState, RunEditIntent, TaskState};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::run_parts::short_prefix;
+use crate::ui::run::parts::short_prefix;
 use crate::ui::stall::retry_description;
 use rune::{Color, Cursor, El, TextEdit, col, el, row, text};
 use rune_kit::{
@@ -299,7 +299,11 @@ fn step_menu_item(
         .hover(theme.colors.surface1.alpha(0.75))
         .cursor(Cursor::Pointer)
         .on_press(on_press)
-        .child(text(label.to_owned()).font(theme.kit.ty.small_medium).color(ink));
+        .child(
+            text(label.to_owned())
+                .font(theme.kit.ty.small_medium)
+                .color(ink),
+        );
     if let Some(help) = tip {
         item = item.help(help);
     }
@@ -424,39 +428,43 @@ pub(super) fn step_edit_form(
                     .key(format!("task-step-edit-cancel-{}", run.id)),
             )
             .child(
-                Button::new(if form.submitting { "Saving…" } else { submit_label })
-                    .variant(ButtonVariant::Contrast)
-                    .control_size(ControlSize::Small)
-                    .disabled(form.submitting || !valid)
-                    .on_press(move |s: &mut AppState| {
-                        let payload = s
-                            .active_task
-                            .as_mut()
-                            .and_then(|a| a.step_editing.as_mut())
-                            .map(|(_, f)| {
-                                f.submitting = true;
-                                f.error = None;
-                                (f.task_edit.text.trim().to_owned(), f.agent.clone())
-                            });
-                        if let Some((task_text, agent_name)) = payload {
-                            let action = match intent {
-                                RunEditIntent::Retry => RunActionKind::EditAndRetry {
-                                    task: task_text,
-                                    agent: agent_name,
-                                },
-                                RunEditIntent::RunAgain => RunActionKind::RunAgain {
-                                    task: task_text,
-                                    agent: agent_name,
-                                },
-                            };
-                            s.send(AppCommand::RunAction {
-                                run_id: rid.clone(),
-                                action,
-                            });
-                        }
-                    })
-                    .build(&theme.kit)
-                    .key(format!("task-step-edit-submit-{}", run.id)),
+                Button::new(if form.submitting {
+                    "Saving…"
+                } else {
+                    submit_label
+                })
+                .variant(ButtonVariant::Contrast)
+                .control_size(ControlSize::Small)
+                .disabled(form.submitting || !valid)
+                .on_press(move |s: &mut AppState| {
+                    let payload = s
+                        .active_task
+                        .as_mut()
+                        .and_then(|a| a.step_editing.as_mut())
+                        .map(|(_, f)| {
+                            f.submitting = true;
+                            f.error = None;
+                            (f.task_edit.text.trim().to_owned(), f.agent.clone())
+                        });
+                    if let Some((task_text, agent_name)) = payload {
+                        let action = match intent {
+                            RunEditIntent::Retry => RunActionKind::EditAndRetry {
+                                task: task_text,
+                                agent: agent_name,
+                            },
+                            RunEditIntent::RunAgain => RunActionKind::RunAgain {
+                                task: task_text,
+                                agent: agent_name,
+                            },
+                        };
+                        s.send(AppCommand::RunAction {
+                            run_id: rid.clone(),
+                            action,
+                        });
+                    }
+                })
+                .build(&theme.kit)
+                .key(format!("task-step-edit-submit-{}", run.id)),
             ),
     )
 }

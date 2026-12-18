@@ -5,6 +5,9 @@ import {
   developer,
   instance,
   items,
+  issue,
+  taskObservation,
+  taskReads,
   observation,
   pullUrl,
   readTask,
@@ -31,14 +34,80 @@ import { Run, RunId } from "@usine/core/run";
 import * as RunState from "@usine/core/run/state";
 import { Step } from "@usine/core/step";
 import { PullRequest, StepResult } from "@usine/core/step/result";
-import { RunSnapshot } from "@usine/engine/run-reader";
-import { Effect, FileSystem, Layer, Option, Path, Ref } from "effect";
+import { ItemProjectionReader } from "@usine/engine/item-projection";
+import {
+  RepositoryLabelProjection,
+  RepositoryLabelProjectionReader,
+} from "@usine/engine/repository-label-projection";
+import { noStepOutputs } from "./support/step-outputs.ts";
+import { ProjectionRevision, RunReader, RunSnapshot } from "@usine/engine/run-reader";
+import { UsineConfig } from "@usine/config/factory";
+import { LoadedInstance } from "@usine/config/instance";
+import { Effect, FileSystem, Layer, Option, Path, Ref, Schema } from "effect";
 import { harvestedAttemptChanges } from "../src/operator/task/changes.ts";
 import { OperatorObservation } from "../src/operator/operator.ts";
 import { ItemEntryCursor } from "@usine/api/task";
 import { GitHubItemNumber, gitHubItemKey } from "@usine/github/item";
 
 describe("Task summary", () => {
+  it.effect("reads only the card's members from a cached board of 300 items", () =>
+    Effect.gen(function* () {
+      const fixtureInstance = yield* instance;
+      const requested = yield* Ref.make<ReadonlyArray<string>>([]);
+      const stored = [
+        ...items,
+        ...Array.from({ length: 300 - items.length }, (_, i) => issue(i + 100, "Other issue")),
+      ];
+      const gets: Array<string> = [];
+      let lists = 0;
+      let revisions = 0;
+      let revision = 1;
+      const layer = taskObservation.pipe(
+        Layer.updateService(ItemProjectionReader, (reader) => ({
+          ...reader,
+          get: (key) => {
+            gets.push(key);
+            return reader.get(key);
+          },
+          list: (repository, options) => {
+            lists++;
+            return reader.list(repository, options);
+          },
+        })),
+        Layer.updateService(RunReader, (reader) => ({
+          ...reader,
+          revision: Effect.sync(() => {
+            revisions++;
+            return Option.some(ProjectionRevision.make(revision));
+          }),
+        })),
+        Layer.provide(taskReads(requested, [], undefined, runs, undefined, stored)),
+        Layer.provide(noStepOutputs),
+        Layer.provide(fixedInstanceLayer(fixtureInstance)),
+      );
+      yield* Effect.gen(function* () {
+        const operator = yield* OperatorObservation;
+        yield* operator.overview;
+        const members = [40, 41, 42].map((n) => gitHubItemKey(repository, n));
+        for (const read of [operator.task, operator.taskSummary]) {
+          gets.length = 0;
+          lists = 0;
+          revisions = 0;
+          yield* read(repository, GitHubItemNumber.make(42));
+          assert.strictEqual(revisions, 1);
+          assert.strictEqual(lists, 0);
+          assert.sameMembers(gets, members);
+          const runKeys = yield* Ref.get(requested);
+          assert.sameMembers([...runKeys], members);
+        }
+        stored.push(issue(500, "New issue"));
+        revision++;
+        const added = yield* operator.taskSummary(repository, GitHubItemNumber.make(500));
+        assert.strictEqual(added.title, "New issue");
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
   it.effect("reads the Runs without reading their results, comments, or commit ranges", () =>
     Effect.gen(function* () {
       const results = yield* readTask(40);
@@ -111,9 +180,36 @@ describe("Task view", () => {
     }),
   );
 
+  it.effect("uses a repository label for a Run without a stored lane or authored lanes", () =>
+    Effect.gen(function* () {
+      const base = yield* instance;
+      const config = yield* Schema.decodeEffect(UsineConfig)({
+        version: 1,
+        repos: [{ name: repository }],
+      });
+      const catalog = yield* Schema.decodeEffect(RepositoryLabelProjection)({
+        repository,
+        labels: [{ name: "ready", color: null, description: null }],
+      });
+      const requested = yield* Ref.make<ReadonlyArray<string>>([]);
+      const layer = taskObservation.pipe(
+        Layer.updateService(RepositoryLabelProjectionReader, () => ({
+          get: () => Effect.succeedSome(catalog),
+        })),
+        Layer.provide(taskReads(requested)),
+        Layer.provide(noStepOutputs),
+        Layer.provide(fixedInstanceLayer(LoadedInstance.make({ ...base, config }))),
+      );
+      const task = yield* OperatorObservation.use((operator) =>
+        operator.task(repository, GitHubItemNumber.make(40)),
+      ).pipe(Effect.provide(layer));
+      assert.strictEqual(task.runLanes?.find(({ runId }) => runId === "run-plan")?.lane, "ready");
+    }),
+  );
+
   it.effect("joins an issue and its two pull requests with every Run on them, newest first", () =>
     Effect.gen(function* () {
-      const { task, requested } = yield* readTask(40);
+      const { task } = yield* readTask(40);
       assert.strictEqual(task.number, 40);
       assert.strictEqual(task.title, "Rework the reader");
       assert.strictEqual(
@@ -186,8 +282,6 @@ describe("Task view", () => {
           ["run-plan", "issue-comment", null, "2026-10-02T09:20:00.000Z"],
         ],
       );
-      // Run histories come from every Item the Board considers, not the overview's recent window.
-      assert.strictEqual(requested.length, items.length);
     }),
   );
 
@@ -375,6 +469,23 @@ describe("Task view", () => {
       assert.strictEqual(changes[1]?.number, 3);
       assert.strictEqual(changes[1]?.base, nextBase);
       assert.strictEqual(changes[1]?.head, nextHead);
+    }),
+  );
+
+  it.effect("does not return another repository's item on a shared board", () =>
+    Effect.gen(function* () {
+      const base = yield* instance;
+      const other = RepositoryName.make("basaltbytes/other");
+      const config = yield* Schema.decodeEffect(UsineConfig)({
+        version: 2,
+        repos: [{ name: other }, { name: repository }],
+        projects: [{ id: "shared", name: "Shared", repositories: [other, repository] }],
+      });
+      const shared = LoadedInstance.make({ ...base, config });
+      const missing = yield* Effect.flip(readTask(40, other, [], shared));
+      assert.strictEqual(missing._tag, "BoardItemNotFoundError");
+      const { task } = yield* readTask(40, RepositoryName.make("BasaltBytes/Usine"), [], shared);
+      assert.strictEqual(task.repository, repository);
     }),
   );
 

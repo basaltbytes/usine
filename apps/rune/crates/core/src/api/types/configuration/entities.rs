@@ -39,6 +39,22 @@ pub struct ConfigurationEntityView {
     pub can: Option<ConfigurationEntityCan>,
 }
 
+/// One side of a form or source edit sent to the server for conversion.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+#[serde(untagged)]
+pub enum ConfigurationDraft {
+    Form { value: Value },
+    Source { text: String },
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct ConfigurationDraftView {
+    pub key: ConfigurationEntityKey,
+    pub value: Value,
+    pub text: String,
+    pub problems: Vec<ConfigProblem>,
+}
+
 /// Response from `GET /api/configuration/head`.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct ConfigurationHeadResponse {

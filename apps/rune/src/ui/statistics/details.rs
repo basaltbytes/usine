@@ -368,7 +368,13 @@ fn render_run_details(state: &AppState, runs: &RunStatisticsView, theme: &UsineT
         .items_start()
         .child(col().grow(1.0).shrink().min_w(220.0).child(attempts_card))
         .child(col().grow(1.0).shrink().min_w(220.0).child(queue_wait_card))
-        .child(col().grow(1.0).shrink().min_w(240.0).child(utilization_card));
+        .child(
+            col()
+                .grow(1.0)
+                .shrink()
+                .min_w(240.0)
+                .child(utilization_card),
+        );
 
     let mut content = col()
         .w_full()
@@ -482,7 +488,11 @@ fn kpi_card(label: &str, value: String, detail: Option<&str>, theme: &UsineTheme
         )
         .child(
             text(value)
-                .font(rune::TextStyle::new(19.0, 600.0).lh(24.0).features("'tnum' 1"))
+                .font(
+                    rune::TextStyle::new(19.0, 600.0)
+                        .lh(24.0)
+                        .features("'tnum' 1"),
+                )
                 .color(theme.colors.text),
         );
     if let Some(sub) = detail {

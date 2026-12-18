@@ -674,6 +674,7 @@ pub fn payload_fields_for_stream(stream: FlowStream) -> Vec<PayloadField> {
         FlowStream::Issue => ISSUE_FIELDS,
         FlowStream::Pr => PR_FIELDS,
         FlowStream::Schedule => SCHEDULE_FIELDS,
+        FlowStream::Plugin(_) => return Vec::new(),
     };
     let mut out = Vec::with_capacity(REPO_FIELDS.len() + stream_fields.len());
     out.extend_from_slice(REPO_FIELDS);

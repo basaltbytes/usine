@@ -1,5 +1,3 @@
-#![allow(clippy::expect_used, clippy::unwrap_used)]
-
 #[cfg(unix)]
 use std::collections::HashMap;
 #[cfg(unix)]

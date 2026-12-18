@@ -16,7 +16,7 @@ The [run guide](src/content/docs/guides/follow-a-run.md) covers inspecting tool 
 
 The [desktop guide](src/content/docs/guides/use-the-desktop-app.md#message-the-supervisor) covers supervisor attachments, live reasoning, usage, and unread counts.
 
-The supervisor guide explains how to [check the context window](src/content/docs/guides/ask-the-supervisor.md#check-the-context-window), [post from a script with a device token](src/content/docs/guides/ask-the-supervisor.md#post-from-a-script), [review permission requests](src/content/docs/guides/ask-the-supervisor.md#answer-a-permission-request) from **Needs attention**, and check their outcomes. The [operator API reference](src/content/docs/reference/operator-api.mdx#move-a-board-item) describes lane IDs, names, and move errors.
+The supervisor guide explains how to [check the context window](src/content/docs/guides/ask-the-supervisor.md#check-the-context-window), [post from a script with a device token](src/content/docs/guides/ask-the-supervisor.md#post-from-a-script), [review permission requests](src/content/docs/guides/ask-the-supervisor.md#answer-a-permission-request) from **Needs attention**, and check their outcomes. The [operator API reference](src/content/docs/reference/operator-api.mdx#move-a-board-item) describes lane IDs, names, and move errors. The [task summary reference](src/content/docs/reference/operator-api.mdx#polling-summaries-and-detail) explains how to look up a card by any linked item.
 
 The [standing instructions reference](src/content/docs/reference/configuration/settings.md#standing-instructions) describes how to edit and revert the supervisor persona.
 

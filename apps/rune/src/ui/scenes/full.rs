@@ -1,0 +1,494 @@
+//! Deterministic headless UI scenes (part 3): full-mode statistics, settings, agents, workers,
+//! access control, configuration revision history, members, and API tokens.
+
+mod access;
+mod configuration;
+mod plugins;
+mod statistics;
+
+use crate::state::{AppState, Route};
+use crate::ui::scenes::seed_ready_base;
+pub(crate) use access::{scene_access, scene_members, scene_project_access, scene_tokens};
+use configuration::{
+    demo_brand_mark, demo_capabilities, demo_configuration, demo_members, demo_workers,
+};
+pub(crate) use plugins::scene_plugins;
+use rune::TextEdit;
+use serde_json::{Value, json};
+use statistics::demo_statistics_view;
+pub(crate) use statistics::scene_overview_stats;
+use usine_rune_core::api::types::{
+    ConfigurationEntityKey, ConfigurationEntityView, ConfigurationRevisionChange,
+    ConfigurationRevisionSummary, ConfigurationRevisionView, FactoryOverview, GitHubIdentityView,
+    PermissionGrant, PermissionScope, ProviderAccepts, ProviderEntryView, ProviderLoginView,
+    ProviderStatusView, ProviderTargetView, RepositoryLabelView, StatisticsWindow,
+    UpgradeOutcomeView, UpgradeView,
+};
+
+/// Deterministic anchor instant (`2026-12-10T18:00:00Z`) used across full-mode scenes.
+const SCENE_NOW_MS: i64 = 1_796_925_600_000;
+
+fn demo_providers() -> ProviderStatusView {
+    ProviderStatusView {
+        targets: vec![
+            ProviderTargetView {
+                target: "local".to_owned(),
+                label: "Local orchestrator".to_owned(),
+                providers: vec![
+                    ProviderEntryView {
+                        provider: "primary-provider".to_owned(),
+                        id: "primary-provider".to_owned(),
+                        label: "Primary Provider".to_owned(),
+                        accepts: ProviderAccepts {
+                            api_key: true,
+                            login: Some("device".to_owned()),
+                        },
+                        mark: Some(demo_brand_mark("#89b4fa")),
+                        credential: Some("subscription".to_owned()),
+                        expires_at: Some("2027-01-10T18:00:00Z".to_owned()),
+                        last_refresh: Some("2026-12-10T17:15:00Z".to_owned()),
+                        refreshable: Some(true),
+                        error: None,
+                    },
+                    ProviderEntryView {
+                        provider: "cloud-provider".to_owned(),
+                        id: "cloud-provider".to_owned(),
+                        label: "Cloud Provider".to_owned(),
+                        accepts: ProviderAccepts {
+                            api_key: true,
+                            login: Some("device".to_owned()),
+                        },
+                        mark: Some(demo_brand_mark("#a6e3a1")),
+                        credential: None,
+                        expires_at: None,
+                        last_refresh: None,
+                        refreshable: None,
+                        error: None,
+                    },
+                ],
+                error: None,
+            },
+            ProviderTargetView {
+                target: "worker:eu-hetzner-1".to_owned(),
+                label: "Worker eu-hetzner-1 (gateway)".to_owned(),
+                providers: vec![ProviderEntryView {
+                    provider: "primary-provider".to_owned(),
+                    id: "primary-provider".to_owned(),
+                    label: "Primary Provider".to_owned(),
+                    accepts: ProviderAccepts {
+                        api_key: true,
+                        login: None,
+                    },
+                    mark: Some(demo_brand_mark("#89b4fa")),
+                    credential: Some("api-key".to_owned()),
+                    expires_at: None,
+                    last_refresh: None,
+                    refreshable: None,
+                    error: None,
+                }],
+                error: None,
+            },
+        ],
+        logins: vec![ProviderLoginView {
+            id: "login-demo-1".to_owned(),
+            target: "local".to_owned(),
+            provider: "cloud-provider".to_owned(),
+            state: json!({
+                "status": "authorizing",
+                "url": "https://auth.example.invalid/device",
+                "code": "RUNE-4920"
+            }),
+        }],
+    }
+}
+
+fn seed_full_mode_base(state: &mut AppState) {
+    seed_ready_base(state);
+    state.deterministic_now_ms = Some(SCENE_NOW_MS);
+    state.session_loaded = true;
+    state.session_permissions = vec![PermissionGrant {
+        permission: "admin".to_owned(),
+        scope: PermissionScope::Instance,
+    }];
+    state.session_operations = None;
+    if let Some(FactoryOverview::Ready { web_pages, .. }) = state.overview.as_mut() {
+        *web_pages = "all".to_owned();
+    }
+    state.capabilities = demo_capabilities();
+    state.configuration = Some(demo_configuration());
+    state.agents = vec![
+        "coding-agent".to_owned(),
+        "reviewer-agent".to_owned(),
+        "triage-agent".to_owned(),
+    ];
+    state.members_ui.members = demo_members();
+    state.members_ui.github_identity = Some(GitHubIdentityView::App {
+        login: "usine-bot[bot]".to_owned(),
+        app: "usine-bot".to_owned(),
+    });
+    state.workers_ui.data = Some(demo_workers());
+    state.providers = Some(demo_providers());
+}
+
+fn load_editor_entity(
+    state: &mut AppState,
+    kind: &str,
+    identifier: &str,
+    value: Value,
+    text: String,
+    number: u64,
+    editing: bool,
+) {
+    state.entity_editor.reset();
+    state.entity_editor.kind = kind.to_owned();
+    state.entity_editor.identifier = identifier.to_owned();
+    state.entity_editor.editing = editing;
+    state.entity_editor.form_value = value.clone();
+    state.entity_editor.source_input = TextEdit::new(text.clone());
+    state.entity_editor.entity = Some(ConfigurationEntityView {
+        key: ConfigurationEntityKey::new(kind, identifier),
+        value,
+        text,
+        number,
+        quarantine: None,
+        can: None,
+    });
+}
+
+/// 2. Project Settings with loaded `project` entity, lanes, repositories, and GitHub labels.
+pub(crate) fn scene_project_settings(state: &mut AppState) {
+    seed_full_mode_base(state);
+    state.route = Route::ProjectSettings {
+        project: "core".to_owned(),
+    };
+    let project_val = json!({
+        "id": "core",
+        "name": "Core",
+        "repositories": ["acme/core", "acme/cli"],
+        "lanes": [
+            { "name": "Ready", "sources": [{ "label": "ready" }] },
+            { "name": "Working", "sources": [{ "label": "working" }] },
+            { "name": "Reviewing", "sources": [{ "label": "review" }] },
+            { "name": "Closed", "sources": [{ "state": "issue-closed" }] }
+        ],
+        "release_branches": ["main", "release/*"]
+    });
+    let project_yaml = "\
+id: core
+name: Core
+repositories:
+  - acme/core
+  - acme/cli
+lanes:
+  - name: Ready
+    sources:
+      - label: ready
+  - name: Working
+    sources:
+      - label: working
+  - name: Reviewing
+    sources:
+      - label: review
+  - name: Closed
+    sources:
+      - state: issue-closed
+release_branches:
+  - main
+  - release/*
+"
+    .to_owned();
+    load_editor_entity(
+        state,
+        "project",
+        "core",
+        project_val,
+        project_yaml,
+        18,
+        true,
+    );
+    state.config_catalog.available_repos = vec![
+        "acme/core".to_owned(),
+        "acme/cli".to_owned(),
+        "acme/sandbox-tools".to_owned(),
+        "acme/docs".to_owned(),
+    ];
+    state.config_catalog.repo_labels.insert(
+        "acme/core".to_owned(),
+        vec![
+            RepositoryLabelView {
+                name: "ready".to_owned(),
+                color: "a6e3a1".to_owned(),
+                description: Some("Queued for automated implementation".to_owned()),
+            },
+            RepositoryLabelView {
+                name: "working".to_owned(),
+                color: "89b4fa".to_owned(),
+                description: Some("Active agent run in progress".to_owned()),
+            },
+            RepositoryLabelView {
+                name: "review".to_owned(),
+                color: "cba6f7".to_owned(),
+                description: Some("Ready for automated code review".to_owned()),
+            },
+            RepositoryLabelView {
+                name: "changes-requested".to_owned(),
+                color: "fab387".to_owned(),
+                description: Some("Follow-up edits requested on pull request".to_owned()),
+            },
+        ],
+    );
+}
+
+/// 3. Agents roster with dynamic harnesses, 3 valid agents, and 1 invalid agent diagnostic.
+pub(crate) fn scene_agents(state: &mut AppState) {
+    seed_full_mode_base(state);
+    state.route = Route::Agents;
+}
+
+/// 4. Agent detail with loaded Markdown persona, referencing loops, and per-agent model outcomes.
+pub(crate) fn scene_agent_detail(state: &mut AppState) {
+    seed_full_mode_base(state);
+    state.route = Route::AgentDetail {
+        agent: "coding-agent".to_owned(),
+    };
+    let persona = "\
+# Coding Agent
+
+You own end-to-end feature implementation across `acme/core` and `acme/cli`.
+
+## Working Principles
+- Keep domain invariants enforced at construction boundaries.
+- Add focused regression tests for every state transition and edge case.
+- Run workspace lints and targeted unit suites before opening a pull request.
+";
+    let agent_val = json!({
+        "name": "coding-agent",
+        "harness": "primary-harness",
+        "model": "primary-model-v2",
+        "effort": "high",
+        "persona": persona,
+    });
+    let agent_md = format!(
+        "---\nharness: primary-harness\nmodel: primary-model-v2\neffort: high\n---\n\n{persona}"
+    );
+    load_editor_entity(
+        state,
+        "agent",
+        "coding-agent",
+        agent_val,
+        agent_md,
+        18,
+        false,
+    );
+    state.statistics.agent_window = StatisticsWindow::Days30;
+    state
+        .statistics
+        .data_by_window
+        .insert(StatisticsWindow::Days30, demo_statistics_view());
+}
+
+/// 5. Workers list showing Local, SSH/Hetzner, Cloudflare workers, live slots, preflight statuses, and 1 removed worker.
+pub(crate) fn scene_workers(state: &mut AppState) {
+    seed_full_mode_base(state);
+    state.route = Route::Workers;
+}
+
+/// 6. Worker detail showing live machines, provisioning backoff alert, preflight checks, and findings.
+pub(crate) fn scene_worker_detail(state: &mut AppState) {
+    seed_full_mode_base(state);
+    state.route = Route::WorkerDetail {
+        worker: "eu-hetzner-1".to_owned(),
+    };
+    let worker_val = json!({
+        "name": "eu-hetzner-1",
+        "kind": "ssh",
+        "max_concurrent_attempts": 6,
+        "destination": "usine@worker-eu-1.internal",
+        "port": 22,
+        "identity_file": "~/.ssh/usine_ed25519",
+        "root": "/var/lib/usine",
+        "gateway": {
+            "domain": "gw.usine.internal",
+            "destination": "gateway@gw.usine.internal",
+            "admin_port": 8443,
+            "admin_token_env": "USINE_GATEWAY_TOKEN",
+            "llm_providers": ["primary-provider"]
+        },
+        "container": {
+            "image": "ghcr.io/acme/usine-runner:2026.12",
+            "cpus": 4.0,
+            "memory_mib": 8192,
+            "pids": 1024,
+            "shm_size_mib": 512,
+            "tmpfs_size_mib": 1024
+        },
+        "provisioner": {
+            "provider": "hetzner",
+            "server_type": "cpx41",
+            "location": "fsn1",
+            "image": "ubuntu-24.04",
+            "token_env": "HCLOUD_TOKEN"
+        }
+    });
+    let worker_yaml = "\
+name: eu-hetzner-1
+kind: ssh
+max_concurrent_attempts: 6
+destination: usine@worker-eu-1.internal
+port: 22
+root: /var/lib/usine
+"
+    .to_owned();
+    load_editor_entity(
+        state,
+        "worker",
+        "eu-hetzner-1",
+        worker_val,
+        worker_yaml,
+        18,
+        false,
+    );
+}
+
+/// 7. Instance Settings with loaded `usine.yaml`, runtime status, unassigned repo, providers, and server upgrade available.
+pub(crate) fn scene_instance_settings(state: &mut AppState) {
+    seed_full_mode_base(state);
+    state.route = Route::InstanceSettings;
+    let settings_val = json!({
+        "version": 2,
+        "settings": {
+            "ci_poll_interval": 45,
+            "max_children": 8,
+            "max_attempt_minutes": 45,
+            "max_attempt_tokens": 400000,
+            "max_background_wait_minutes": 15,
+            "output_retention_days": 30,
+            "allow_usage_credits": false,
+            "web_pages": "all",
+            "upgrade_channel": "latest",
+            "upgrade_mode": "propose",
+            "supervisor": {
+                "harness": "primary-harness",
+                "model": "primary-model-v2",
+                "effort": "medium"
+            }
+        },
+        "operator": "operator",
+        "tracing": {
+            "otlp_url": "http://127.0.0.1:4318/v1/traces",
+            "service_name": "usine-orchestrator"
+        }
+    });
+    let settings_yaml = "\
+version: 2
+settings:
+  ci_poll_interval: 45
+  max_children: 8
+  max_attempt_minutes: 45
+  max_attempt_tokens: 400000
+  output_retention_days: 30
+  web_pages: all
+  upgrade_channel: latest
+  upgrade_mode: propose
+  supervisor:
+    harness: primary-harness
+    model: primary-model-v2
+    effort: medium
+operator: operator
+tracing:
+  otlp_url: http://127.0.0.1:4318/v1/traces
+  service_name: usine-orchestrator
+"
+    .to_owned();
+    load_editor_entity(
+        state,
+        "settings",
+        "instance",
+        settings_val,
+        settings_yaml,
+        18,
+        true,
+    );
+    state.upgrade_ui.data = Some(UpgradeView {
+        running: "0.9.0".to_owned(),
+        channel: "latest".to_owned(),
+        mode: "propose".to_owned(),
+        supported: true,
+        available: Some("0.10.0".to_owned()),
+        phase: "idle".to_owned(),
+        target: None,
+        message: None,
+        outcome: Some(UpgradeOutcomeView::Good {
+            previous: "0.8.4".to_owned(),
+            target: "0.9.0".to_owned(),
+        }),
+    });
+}
+
+/// 10. Instance Configuration History showing day-grouped revisions and 1 expanded revision with unified diff.
+pub(crate) fn scene_history(state: &mut AppState) {
+    seed_full_mode_base(state);
+    state.route = Route::InstanceHistory;
+    state.history_ui.revisions = vec![
+        ConfigurationRevisionSummary {
+            number: 18,
+            actor: Some("operator".to_owned()),
+            time: "2026-12-10T17:10:00Z".to_owned(),
+            message: Some("Raise coding-agent effort to high for Core refactors".to_owned()),
+            entities: vec![ConfigurationEntityKey::new("agent", "coding-agent")],
+        },
+        ConfigurationRevisionSummary {
+            number: 17,
+            actor: Some("grace".to_owned()),
+            time: "2026-12-10T13:25:00Z".to_owned(),
+            message: Some("Add acme/cli repository to Core project".to_owned()),
+            entities: vec![ConfigurationEntityKey::new("project", "core")],
+        },
+        ConfigurationRevisionSummary {
+            number: 16,
+            actor: Some("operator".to_owned()),
+            time: "2026-12-09T19:40:00Z".to_owned(),
+            message: Some("Enable OTLP tracing export on instance settings".to_owned()),
+            entities: vec![ConfigurationEntityKey::new("settings", "instance")],
+        },
+        ConfigurationRevisionSummary {
+            number: 15,
+            actor: Some("operator".to_owned()),
+            time: "2026-12-06T11:05:00Z".to_owned(),
+            message: Some("Provision eu-hetzner-1 SSH worker".to_owned()),
+            entities: vec![ConfigurationEntityKey::new("worker", "eu-hetzner-1")],
+        },
+    ];
+    state.history_ui.expanded.insert(18);
+    state.history_ui.details.insert(
+        18,
+        ConfigurationRevisionView {
+            number: 18,
+            actor: Some("operator".to_owned()),
+            time: "2026-12-10T17:10:00Z".to_owned(),
+            message: Some("Raise coding-agent effort to high for Core refactors".to_owned()),
+            entities: vec![ConfigurationEntityKey::new("agent", "coding-agent")],
+            changes: vec![ConfigurationRevisionChange {
+                key: ConfigurationEntityKey::new("agent", "coding-agent"),
+                before: Some(json!({
+                    "name": "coding-agent",
+                    "harness": "primary-harness",
+                    "model": "primary-model-v2",
+                    "effort": "medium",
+                    "persona": "Implement changes cleanly and keep diffs focused."
+                })),
+                after: Some(json!({
+                    "name": "coding-agent",
+                    "harness": "primary-harness",
+                    "model": "primary-model-v2",
+                    "effort": "high",
+                    "persona": "Implement changes cleanly, verify every invariant, and keep diffs focused."
+                })),
+                position: None,
+                before_text: None,
+                after_text: None,
+            }],
+            can: None,
+        },
+    );
+}

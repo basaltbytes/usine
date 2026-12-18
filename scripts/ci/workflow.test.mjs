@@ -899,7 +899,13 @@ test("static checks have the merge base and run after the script tests", () => {
   assert.equal(steps[0].with["fetch-depth"], 0);
   const scripts = steps.findIndex(({ run }) => run === "pnpm test:scripts");
   assert.ok(scripts >= 0);
-  for (const check of ["name-prefixes", "download-pins", "effect-suppressions"]) {
+  for (const check of [
+    "name-prefixes",
+    "download-pins",
+    "effect-suppressions",
+    "rust-file-size",
+    "rust-module-shape",
+  ]) {
     assert.ok(steps.findIndex(({ run }) => run === `node scripts/ci/${check}.mjs`) > scripts);
   }
 });
@@ -935,7 +941,7 @@ test("nightly timing tests run at 03:00 UTC on main and allow manual dispatch", 
   assert.equal(report.env.GITHUB_TOKEN, "${{ secrets.GITHUB_TOKEN }}");
 });
 
-test("the rune job verifies clippy, workspace tests, pin alignment, and app-audit with SHA-pinned actions", () => {
+test("the rune job checks formatting, Clippy, dependencies, tests, pins and app-audit with SHA-pinned actions", () => {
   const job = workflow.jobs.rune;
   assert.ok(job, "rune job exists");
   assert.equal(job["runs-on"], "ubuntu-latest");
@@ -953,9 +959,18 @@ test("the rune job verifies clippy, workspace tests, pin alignment, and app-audi
   const runs = job.steps.map(({ run }) => run ?? "").join("\n");
   assert.match(
     runs,
-    /cargo clippy --manifest-path apps\/rune\/Cargo\.toml --workspace --all-targets -- -D warnings/u,
+    /cargo clippy --locked --manifest-path apps\/rune\/Cargo\.toml --workspace --all-targets -- -D warnings/u,
   );
-  assert.match(runs, /cargo test --manifest-path apps\/rune\/Cargo\.toml --workspace/u);
+  assert.match(runs, /cargo fmt --manifest-path apps\/rune\/Cargo\.toml --all --check/u);
+  assert.match(runs, /node scripts\/ci\/rune-core-dependencies\.mjs/u);
+  assert.match(
+    runs,
+    /cargo deny --manifest-path apps\/rune\/Cargo\.toml --locked check licenses bans sources/u,
+  );
+  assert.match(
+    runs,
+    /cargo nextest run --locked --manifest-path apps\/rune\/Cargo\.toml --workspace/u,
+  );
   assert.match(runs, /scripts\/check_rune_pins\.py/u);
   assert.match(runs, /scripts\/app-audit.*--strict apps\/rune/u);
 });

@@ -39,10 +39,7 @@ pub(super) fn build_session_entries(
                     previous.and_then(|t| t.start.clone())
                 };
                 let state = if record.event_tag == "ToolFinished" {
-                    let is_err = ev
-                        .get("isError")
-                        .and_then(Value::as_bool)
-                        .unwrap_or(false);
+                    let is_err = ev.get("isError").and_then(Value::as_bool).unwrap_or(false);
                     let output = ev.get("output").cloned().unwrap_or(Value::Null);
                     if is_err {
                         ToolState::Error {

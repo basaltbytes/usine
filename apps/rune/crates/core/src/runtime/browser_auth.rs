@@ -127,8 +127,9 @@ impl RuntimeActor {
 
     pub(super) fn cancel_browser_sign_in(&mut self) {
         self.cancel_pending_browser_auth_silent();
-        self.sink
-            .emit(BackendEvent::BrowserAuthStateChanged(BrowserAuthState::Idle));
+        self.sink.emit(BackendEvent::BrowserAuthStateChanged(
+            BrowserAuthState::Idle,
+        ));
     }
 
     pub(super) fn start_remote_browser_sign_in(&mut self, connection_id: String) {
@@ -148,24 +149,26 @@ impl RuntimeActor {
             });
 
         let Some(origin) = origin else {
-            self.sink
-                .emit(BackendEvent::BrowserAuthStateChanged(BrowserAuthState::Failed {
+            self.sink.emit(BackendEvent::BrowserAuthStateChanged(
+                BrowserAuthState::Failed {
                     connection_id,
                     origin: String::new(),
                     message: "Remote connection not found.".to_owned(),
-                }));
+                },
+            ));
             return;
         };
 
         let mut public_client = match self.build_public_client(&origin) {
             Ok(client) => client,
             Err(err) => {
-                self.sink
-                    .emit(BackendEvent::BrowserAuthStateChanged(BrowserAuthState::Failed {
+                self.sink.emit(BackendEvent::BrowserAuthStateChanged(
+                    BrowserAuthState::Failed {
                         connection_id,
                         origin,
                         message: err.to_string(),
-                    }));
+                    },
+                ));
                 return;
             }
         };
@@ -181,11 +184,12 @@ impl RuntimeActor {
         let allow_mismatch = self.options.allow_version_mismatch;
         let internal_tx = self.internal_tx.clone();
 
-        self.sink
-            .emit(BackendEvent::BrowserAuthStateChanged(BrowserAuthState::Starting {
+        self.sink.emit(BackendEvent::BrowserAuthStateChanged(
+            BrowserAuthState::Starting {
                 connection_id: connection_id.clone(),
                 origin: origin.clone(),
-            }));
+            },
+        ));
         if !already_verified {
             self.set_version_gate(VersionGateState::Checking);
         }
@@ -304,12 +308,13 @@ impl RuntimeActor {
             .unwrap_or("local")
             .to_owned();
         let Some(client) = self.client.clone().filter(|c| c.is_local_admin_mode()) else {
-            self.sink
-                .emit(BackendEvent::BrowserAuthStateChanged(BrowserAuthState::Failed {
+            self.sink.emit(BackendEvent::BrowserAuthStateChanged(
+                BrowserAuthState::Failed {
                     connection_id,
                     origin: String::new(),
                     message: "Local server is not running in setup mode.".to_owned(),
-                }));
+                },
+            ));
             return;
         };
 
@@ -319,11 +324,12 @@ impl RuntimeActor {
         let url_scheme_registered = self.url_scheme_registered;
         let internal_tx = self.internal_tx.clone();
 
-        self.sink
-            .emit(BackendEvent::BrowserAuthStateChanged(BrowserAuthState::Starting {
+        self.sink.emit(BackendEvent::BrowserAuthStateChanged(
+            BrowserAuthState::Starting {
                 connection_id: connection_id.clone(),
                 origin: origin.clone(),
-            }));
+            },
+        ));
 
         tokio::spawn(async move {
             let outcome = prepare_pkce_request(&client, url_scheme_registered).await;
@@ -367,16 +373,18 @@ impl RuntimeActor {
         match prepared.outcome {
             BrowserAuthPreparedOutcome::VersionBlocked { gate } => {
                 self.set_version_gate(gate);
-                self.sink
-                    .emit(BackendEvent::BrowserAuthStateChanged(BrowserAuthState::Idle));
+                self.sink.emit(BackendEvent::BrowserAuthStateChanged(
+                    BrowserAuthState::Idle,
+                ));
             }
             BrowserAuthPreparedOutcome::Failed(message) => {
-                self.sink
-                    .emit(BackendEvent::BrowserAuthStateChanged(BrowserAuthState::Failed {
+                self.sink.emit(BackendEvent::BrowserAuthStateChanged(
+                    BrowserAuthState::Failed {
                         connection_id: prepared.connection_id,
                         origin: prepared.origin,
                         message,
-                    }));
+                    },
+                ));
             }
             BrowserAuthPreparedOutcome::Ready {
                 request_id,
@@ -417,15 +425,16 @@ impl RuntimeActor {
                     expires_at_ms,
                     loopback_cancel,
                 });
-                self.sink
-                    .emit(BackendEvent::BrowserAuthStateChanged(BrowserAuthState::Waiting {
+                self.sink.emit(BackendEvent::BrowserAuthStateChanged(
+                    BrowserAuthState::Waiting {
                         connection_id: prepared.connection_id,
                         origin: prepared.origin,
                         request_id,
                         authorize_url: auth_url,
                         enrolling_first_member: prepared.enrolling_first_member,
                         expires_at_ms,
-                    }));
+                    },
+                ));
             }
         }
     }
@@ -469,12 +478,13 @@ impl RuntimeActor {
 
         match callback {
             AuthCallback::Denied { error, .. } => {
-                self.sink
-                    .emit(BackendEvent::BrowserAuthStateChanged(BrowserAuthState::Failed {
+                self.sink.emit(BackendEvent::BrowserAuthStateChanged(
+                    BrowserAuthState::Failed {
                         connection_id: pending.connection_id,
                         origin: pending.origin,
                         message: format!("Sign-in was denied in the browser ({error})."),
-                    }));
+                    },
+                ));
             }
             AuthCallback::Approved { code, .. } => {
                 if Utc::now().timestamp_millis() > pending.expires_at_ms {
@@ -529,9 +539,9 @@ impl RuntimeActor {
                     let outcome = match public_client.exchange_app_auth_token(&payload).await {
                         Ok(resp) if enrolling_first_member => match local_client {
                             Some(local) => match local.adopt_member_token(resp.token).await {
-                                Ok(session) => {
-                                    BrowserAuthExchangeOutcome::EnrolledFirstMember(Box::new(session))
-                                }
+                                Ok(session) => BrowserAuthExchangeOutcome::EnrolledFirstMember(
+                                    Box::new(session),
+                                ),
                                 Err(ApiError::VersionMismatch { server, client, .. }) => {
                                     BrowserAuthExchangeOutcome::VersionMismatch { server, client }
                                 }
@@ -583,17 +593,19 @@ impl RuntimeActor {
         match exchanged.outcome {
             BrowserAuthExchangeOutcome::VersionMismatch { server, client } => {
                 self.handle_version_mismatch(server, client);
-                self.sink
-                    .emit(BackendEvent::BrowserAuthStateChanged(BrowserAuthState::Idle));
+                self.sink.emit(BackendEvent::BrowserAuthStateChanged(
+                    BrowserAuthState::Idle,
+                ));
                 true
             }
             BrowserAuthExchangeOutcome::Failed(message) => {
-                self.sink
-                    .emit(BackendEvent::BrowserAuthStateChanged(BrowserAuthState::Failed {
+                self.sink.emit(BackendEvent::BrowserAuthStateChanged(
+                    BrowserAuthState::Failed {
                         connection_id: exchanged.connection_id,
                         origin: exchanged.origin,
                         message,
-                    }));
+                    },
+                ));
                 true
             }
             BrowserAuthExchangeOutcome::EnrolledFirstMember(session) => {
@@ -615,8 +627,9 @@ impl RuntimeActor {
                         ..SlotOptions::default()
                     },
                 );
-                self.sink
-                    .emit(BackendEvent::BrowserAuthStateChanged(BrowserAuthState::Idle));
+                self.sink.emit(BackendEvent::BrowserAuthStateChanged(
+                    BrowserAuthState::Idle,
+                ));
                 true
             }
             BrowserAuthExchangeOutcome::RemoteToken(token) => {
@@ -660,8 +673,9 @@ impl RuntimeActor {
                     cli_token_error: None,
                 };
                 self.emit_connections_updated();
-                self.sink
-                    .emit(BackendEvent::BrowserAuthStateChanged(BrowserAuthState::Idle));
+                self.sink.emit(BackendEvent::BrowserAuthStateChanged(
+                    BrowserAuthState::Idle,
+                ));
                 self.boot_loop(0, cmd_rx).await
             }
         }

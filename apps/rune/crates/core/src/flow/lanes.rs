@@ -52,10 +52,7 @@ pub fn read_lanes(project: &Value) -> Option<Vec<FlowLane>> {
             let src_obj = src.as_object()?;
             if let Some(label) = src_obj.get("label").and_then(Value::as_str) {
                 let trimmed = label.trim();
-                if trimmed.is_empty()
-                    || trimmed != label
-                    || label.encode_utf16().count() > 50
-                {
+                if trimmed.is_empty() || trimmed != label || label.encode_utf16().count() > 50 {
                     return None;
                 }
                 sources.push(FlowLaneSource::Label(label.to_owned()));

@@ -155,7 +155,7 @@ Download the artifacts with `npm pack @usine/api@<version>`, or read them from `
 
 - `GET /api/overview` and `GET /api/projects/:project` return compact summaries: lane counts without cards, and no run lists or declared labels. Read a lane's cards with `GET /api/projects/:project/lanes/:lane/items`. If the project is missing, the endpoint returns HTTP 404 `usine.project_not_found`. If the lane is missing, it returns HTTP 404 `usine.lane_not_found` with the project's writable lane IDs and count.
 - `GET /api/desk` returns running attempts, stalled items, and recent runs, capped at 20 KB of JSON, with the number of entries that it leaves out in `omitted`.
-- `GET /api/projects/:owner/:repository/tasks/:item` returns linked items, board lane, `runLanes` (the board lane each run was triggered from, for grouping task **History**), `runsTotal`, and the newest runs as `RunSummaryView`; fetch additional runs via `/tasks/:item/runs?offset=<n>`.
+- `GET /api/projects/:owner/:repository/tasks/:item` accepts the number of any issue or pull request on the card. The summary uses the same board revision as the project overview and returns the linked items, lane, `needsYou`, `runsTotal`, and newest runs. Fetch additional runs with `/tasks/:item/runs?offset=<n>`. For every run and its trigger lane (`runLanes`), read the [task history](#views).
 - Usage and statistics list billing pools in catalog order (`pool` ID and `label`), and **Needs attention** pool warnings include the pool label. Plan-pool costs are estimates.
 
 ## Create a GitHub issue
@@ -363,6 +363,8 @@ The `@usine/api` contract decodes a need, a run state, or a change whose tag it 
 ## Change notices and conditional reads
 
 `GET /api/changes` streams `text/event-stream` notices (`{revision, reset, changes}` containing entity kinds and IDs) with a 15-second heartbeat and 256-notice replay buffer via `Last-Event-ID`; stale cursors or restarts emit `reset: true`.
+
+A transcript entry normally sends only the `attempt`, `run`, and `activity` targets. This refreshes the open run, desk, and statistics. The same targets apply on replay. Worker connectivity reports, session events that affect background waits, and pool rate-limit reports also send `attention`. An applied intervention also sends `item`, `project` (when the run belongs to a project), `attention`, and `navigation`. A token report includes those additional targets if it increases stored session usage and the attempt has had no full notice in the past 30 seconds.
 
 Each GET operation's `x-usine-stale-on` extension declares which notices make its answer stale: `"never"` for a read that no notice refreshes, or `{on, utcDayRollover}`, where each rule in `on` is a change `kind`, a `kind` whose ID is the path parameter `param`, or an `item` of the repository that the two path parameters in `repository` name. A read whose `on` is empty is refreshed by a reset only, and `utcDayRollover` also refreshes it when the UTC day changes. A notice with `reset: true` makes every read stale except the `"never"` ones.
 

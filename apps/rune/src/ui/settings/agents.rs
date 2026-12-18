@@ -139,19 +139,7 @@ fn suggested_models_for_harness(state: &AppState, harness: &str) -> Vec<String> 
     out
 }
 
-fn seed_new_agent_value(caps: &ConfigurationCapabilitiesView) -> Value {
-    json!({
-        "harness": default_harness_id(caps),
-        "model": "",
-        "effort": default_effort(caps),
-        "persona": STARTER_PERSONA,
-    })
-}
-
-fn ensure_agent_object<'a>(
-    state: &'a mut AppState,
-    name: &str,
-) -> &'a mut Map<String, Value> {
+fn ensure_agent_object<'a>(state: &'a mut AppState, name: &str) -> &'a mut Map<String, Value> {
     if !state.entity_editor.form_value.is_object() {
         let h = default_harness_id(&state.capabilities);
         let eff = default_effort(&state.capabilities);
@@ -273,19 +261,43 @@ fn agent_read_body(
     let safe_agent = sanitize_key_segment(agent_name);
     let harness = summary
         .map(|a| a.harness.as_str())
-        .or_else(|| state.entity_editor.form_value.get("harness").and_then(Value::as_str))
+        .or_else(|| {
+            state
+                .entity_editor
+                .form_value
+                .get("harness")
+                .and_then(Value::as_str)
+        })
         .unwrap_or("");
     let model = summary
         .map(|a| a.model.as_str())
-        .or_else(|| state.entity_editor.form_value.get("model").and_then(Value::as_str))
+        .or_else(|| {
+            state
+                .entity_editor
+                .form_value
+                .get("model")
+                .and_then(Value::as_str)
+        })
         .unwrap_or("");
     let effort = summary
         .map(|a| a.effort.as_str())
-        .or_else(|| state.entity_editor.form_value.get("effort").and_then(Value::as_str))
+        .or_else(|| {
+            state
+                .entity_editor
+                .form_value
+                .get("effort")
+                .and_then(Value::as_str)
+        })
         .unwrap_or("");
     let persona = summary
         .map(|a| a.persona.as_str())
-        .or_else(|| state.entity_editor.form_value.get("persona").and_then(Value::as_str))
+        .or_else(|| {
+            state
+                .entity_editor
+                .form_value
+                .get("persona")
+                .and_then(Value::as_str)
+        })
         .unwrap_or("");
 
     let facts_card = settings_card(
@@ -452,8 +464,11 @@ pub fn detail_view(
         Some(read_body),
         form_body,
         move |s: &mut AppState| {
-            let payload =
-                build_agent_json(&s.entity_editor.form_value, &agent_for_save, &s.capabilities);
+            let payload = build_agent_json(
+                &s.entity_editor.form_value,
+                &agent_for_save,
+                &s.capabilities,
+            );
             dispatch_entity_save(s, "agent", &agent_for_save, Some(payload), None);
         },
         theme,
@@ -508,7 +523,6 @@ pub fn detail_view(
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used)]
 mod tests {
     use std::path::PathBuf;
 
@@ -775,7 +789,10 @@ mod tests {
     }
 
     #[test]
-    fn agents_new_button_seeds_dynamic_harness_and_effort_for_create_wizard() {
+    fn agents_new_button_opens_the_server_template_after_the_name_check() {
+        use usine_rune_core::api::types::ConfigurationDraftView;
+        use usine_rune_core::commands::{BackendEvent, ConfigurationEntityProbe};
+
         let mut state = AppState::new(PathBuf::from("/tmp/usine-agent-new-test"), None);
         state.route = Route::Agents;
         state.capabilities = sample_capabilities();
@@ -797,11 +814,36 @@ mod tests {
         rt.frame(1.0 / 60.0);
 
         assert_eq!(rt.state.entity_editor.create_kind.as_deref(), Some("agent"));
-        assert_eq!(
-            rt.state.entity_editor.form_value["harness"],
-            json!("harness-alpha")
-        );
-        assert_eq!(rt.state.entity_editor.form_value["effort"], json!("medium"));
         assert!(rt.find("create-entity-step-name-agent").is_some());
+        rt.click("create-entity-name-agent");
+        rt.paste("builder");
+        rt.frame(1.0 / 60.0);
+        rt.click("create-entity-continue-agent");
+
+        let value = json!({
+            "name": "builder", "harness": "harness-beta", "model": "server-model",
+            "effort": "high", "persona": "Server instructions"
+        });
+        rt.update(|s, tx| {
+            s.apply_backend_event(
+                BackendEvent::ConfigurationEntityProbed {
+                    kind: "agent".into(),
+                    identifier: "builder".into(),
+                    result: Ok(ConfigurationEntityProbe::Available {
+                        head: 12,
+                        template: Box::new(ConfigurationDraftView {
+                            key: ConfigurationEntityKey::new("agent", "builder"),
+                            value: value.clone(),
+                            text: "---\nharness: harness-beta\n---\nServer instructions".into(),
+                            problems: vec![],
+                        }),
+                    }),
+                },
+                tx,
+            );
+        });
+        rt.frame(1.0 / 60.0);
+        assert!(rt.find("agent-persona-textarea-builder").is_some());
+        assert_eq!(rt.state.entity_editor.form_value, value);
     }
 }

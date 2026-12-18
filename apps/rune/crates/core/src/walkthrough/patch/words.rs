@@ -121,11 +121,7 @@ pub(super) fn compute_word_diff(old: &str, new: &str) -> HighlightPair {
 
     // Refine single-token replacements (e.g. `line15` vs `line16`) to the differing char span
     // only when they share a meaningful prefix/suffix.
-    if old_ranges.len() == 1
-        && new_ranges.len() == 1
-        && old_mid.len() == 1
-        && new_mid.len() == 1
-    {
+    if old_ranges.len() == 1 && new_ranges.len() == 1 && old_mid.len() == 1 && new_mid.len() == 1 {
         let (os, oe) = old_ranges[0];
         let (ns, ne) = new_ranges[0];
         let (sub_o, sub_n) = char_prefix_suffix_diff(&old[os..oe], &new[ns..ne]);
@@ -162,10 +158,7 @@ fn char_prefix_suffix_diff(old: &str, new: &str) -> HighlightPair {
     let new_chars: Vec<(usize, char)> = new.char_indices().collect();
 
     let mut pre = 0;
-    while pre < old_chars.len()
-        && pre < new_chars.len()
-        && old_chars[pre].1 == new_chars[pre].1
-    {
+    while pre < old_chars.len() && pre < new_chars.len() && old_chars[pre].1 == new_chars[pre].1 {
         pre += 1;
     }
 

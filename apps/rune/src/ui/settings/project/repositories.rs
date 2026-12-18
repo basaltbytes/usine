@@ -71,7 +71,10 @@ fn project_repositories_from_config<'a>(
 pub(super) fn request_missing_repo_labels(state: &mut AppState, repositories: &[String]) {
     for repo in repositories {
         if !state.config_catalog.repo_labels.contains_key(repo)
-            && state.config_catalog.repo_labels_loading.insert(repo.clone())
+            && state
+                .config_catalog
+                .repo_labels_loading
+                .insert(repo.clone())
         {
             state.send(AppCommand::LoadRepositoryLabels {
                 repository: repo.clone(),
@@ -125,7 +128,7 @@ pub(super) fn identity_and_repos_card(
             let val = s.entity_editor.form_input(&name_key_change).text.clone();
             let obj = ensure_project_object(s, &id_for_name);
             obj.insert("name".to_owned(), Value::String(val));
-            s.entity_editor.dirty = true;
+            s.entity_editor.changed();
         })
         .build(&theme.kit)
         .key(format!("project-name-input-{safe_id}"));
@@ -150,10 +153,12 @@ pub(super) fn identity_and_repos_card(
                         .a11y_hidden(),
                 )
                 .child(
-                    text("Only instance administrators can rename projects or change repositories.")
-                        .font(theme.kit.ty.small)
-                        .color(theme.colors.subtext0)
-                        .wrap(),
+                    text(
+                        "Only instance administrators can rename projects or change repositories.",
+                    )
+                    .font(theme.kit.ty.small)
+                    .color(theme.colors.subtext0)
+                    .wrap(),
                 ),
         );
     }
@@ -254,7 +259,8 @@ pub(super) fn identity_and_repos_card(
                             .control_size(ControlSize::Small)
                             .disabled(identity_locked || idx == 0)
                             .on_press(move |s: &mut AppState| {
-                                let mut list = form_project_repositories(&s.entity_editor.form_value);
+                                let mut list =
+                                    form_project_repositories(&s.entity_editor.form_value);
                                 if idx > 0 && idx < list.len() {
                                     list.swap(idx, idx - 1);
                                     let obj = ensure_project_object(s, &id_up);
@@ -262,7 +268,7 @@ pub(super) fn identity_and_repos_card(
                                         "repositories".to_owned(),
                                         Value::Array(list.into_iter().map(Value::String).collect()),
                                     );
-                                    s.entity_editor.dirty = true;
+                                    s.entity_editor.changed();
                                 }
                             })
                             .build(&theme.kit)
@@ -275,7 +281,8 @@ pub(super) fn identity_and_repos_card(
                             .control_size(ControlSize::Small)
                             .disabled(identity_locked || idx + 1 >= count)
                             .on_press(move |s: &mut AppState| {
-                                let mut list = form_project_repositories(&s.entity_editor.form_value);
+                                let mut list =
+                                    form_project_repositories(&s.entity_editor.form_value);
                                 if idx + 1 < list.len() {
                                     list.swap(idx, idx + 1);
                                     let obj = ensure_project_object(s, &id_down);
@@ -283,7 +290,7 @@ pub(super) fn identity_and_repos_card(
                                         "repositories".to_owned(),
                                         Value::Array(list.into_iter().map(Value::String).collect()),
                                     );
-                                    s.entity_editor.dirty = true;
+                                    s.entity_editor.changed();
                                 }
                             })
                             .build(&theme.kit)
@@ -296,7 +303,8 @@ pub(super) fn identity_and_repos_card(
                             .control_size(ControlSize::Small)
                             .disabled(identity_locked)
                             .on_press(move |s: &mut AppState| {
-                                let mut list = form_project_repositories(&s.entity_editor.form_value);
+                                let mut list =
+                                    form_project_repositories(&s.entity_editor.form_value);
                                 if idx < list.len() {
                                     list.remove(idx);
                                     let obj = ensure_project_object(s, &id_rm);
@@ -304,7 +312,7 @@ pub(super) fn identity_and_repos_card(
                                         "repositories".to_owned(),
                                         Value::Array(list.into_iter().map(Value::String).collect()),
                                     );
-                                    s.entity_editor.dirty = true;
+                                    s.entity_editor.changed();
                                 }
                             })
                             .build(&theme.kit)
@@ -381,7 +389,7 @@ pub(super) fn identity_and_repos_card(
                                     "repositories".to_owned(),
                                     Value::Array(list.into_iter().map(Value::String).collect()),
                                 );
-                                s.entity_editor.dirty = true;
+                                s.entity_editor.changed();
                             }
                             request_missing_repo_labels(s, std::slice::from_ref(&repo_add));
                         })
@@ -494,18 +502,22 @@ pub(super) fn project_repositories_card(state: &AppState, project: &str, theme: 
                         .child(tags_row),
                 )
                 .child(
-                    Button::new(if state.is_admin() { "Configure" } else { "View" })
-                        .icon(&icons::CHEVRON_RIGHT)
-                        .variant(ButtonVariant::Ghost)
-                        .control_size(ControlSize::Small)
-                        .on_press(move |s: &mut AppState| {
-                            s.request_navigate(Route::ProjectRepository {
-                                project: target_project.clone(),
-                                repository: target_repo.clone(),
-                            });
-                        })
-                        .build(&theme.kit)
-                        .key(format!("project-repo-configure-{safe_project}-{safe_repo}")),
+                    Button::new(if state.is_admin() {
+                        "Configure"
+                    } else {
+                        "View"
+                    })
+                    .icon(&icons::CHEVRON_RIGHT)
+                    .variant(ButtonVariant::Ghost)
+                    .control_size(ControlSize::Small)
+                    .on_press(move |s: &mut AppState| {
+                        s.request_navigate(Route::ProjectRepository {
+                            project: target_project.clone(),
+                            repository: target_repo.clone(),
+                        });
+                    })
+                    .build(&theme.kit)
+                    .key(format!("project-repo-configure-{safe_project}-{safe_repo}")),
                 );
             body = body.child(row_el);
             if idx + 1 < repos.len() {

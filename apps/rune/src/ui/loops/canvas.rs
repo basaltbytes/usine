@@ -37,7 +37,11 @@ pub fn view(
         && w > 0.0
         && h > 0.0
     {
-        let right_inset = if drawer_open { DRAWER_WIDTH + 24.0 } else { 0.0 };
+        let right_inset = if drawer_open {
+            DRAWER_WIDTH + 24.0
+        } else {
+            0.0
+        };
         let avail_w = (w - right_inset).max(200.0);
         let content_w = scene.layout.width.max(FLOW_SIZES.column);
         let zoom = ((avail_w - 48.0) / content_w).clamp(0.4, 1.0);

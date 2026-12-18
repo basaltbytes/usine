@@ -1,8 +1,9 @@
+import { poolRateLimitsTag } from "./transcript/attention.ts";
 import { TranscriptCodec } from "./transcript/codec.ts";
 import { InstanceScope } from "@usine/core/access";
 import { BillingPools } from "@usine/core/agent/pool";
 import { ChangeBus } from "@usine/core/changes";
-import { changeTransaction } from "./changes.ts";
+import { changeTransaction, storeChanges } from "./changes.ts";
 import type { CiObservation, CiRerunWatch } from "../engine/ci.ts";
 import type { CiResolution, WorkflowRerun } from "@usine/core/ci";
 import type { CommitSha } from "@usine/core/repository";
@@ -64,16 +65,19 @@ export interface SalvageCandidate extends AttemptRecovery {
 const makeRunStore = Effect.gen(function* () {
   const database = yield* RunDatabase;
   const readSnapshot = yield* ReadSnapshot;
-  const bus = yield* ChangeBus;
+  const changes = yield* ChangeBus;
+  const { bus, usageNoticeDue } = storeChanges(changes);
   const transact = changeTransaction(database, bus);
   const codec = yield* TranscriptCodec;
   const inTransaction = runTransaction(database, bus, codec);
   const pools = yield* BillingPools;
   const queries = queriesFor(database, codec);
   const poolResets = yield* poolResetNotices;
-  const claims = yield* claimOperations;
-  const attempts = yield* attemptOperations;
-  const actions = yield* operatorActions;
+  const { claims, attempts, actions } = yield* Effect.all({
+    claims: claimOperations,
+    attempts: attemptOperations,
+    actions: operatorActions,
+  }).pipe(Effect.provideService(ChangeBus, bus));
 
   const recordSalvage = Effect.fn("RunStore.recordSalvage")(function* (
     attemptId: AttemptId,
@@ -192,21 +196,27 @@ const makeRunStore = Effect.gen(function* () {
     direction: AttemptChannel.Direction,
     envelope: AttemptChannel.Envelope,
   ) {
+    const { attemptId } = envelope;
+    yield* Effect.annotateCurrentSpan({ attemptId, direction, sequence: envelope.sequence });
     const receivedAt = yield* DateTime.now;
     const inserted = yield* inTransaction((tx) =>
       Effect.gen(function* () {
-        if (!(yield* tx.appendTranscript(direction, envelope, receivedAt, pools))) {
+        const result = yield* tx.appendTranscript(direction, envelope, receivedAt, pools);
+        if (result === "duplicate") {
           yield* Effect.logDebug("Transcript envelope already recorded; keeping the first copy", {
-            attemptId: envelope.attemptId,
+            attemptId,
             direction,
             sequence: envelope.sequence,
           });
           return false;
         }
         if (direction === "outbound" && envelope.payload._tag === "InterventionApplied") {
-          yield* tx.markIntervened(envelope.attemptId);
+          yield* tx.markIntervened(attemptId);
+        } else if (result === "usageAdvanced" && (yield* usageNoticeDue(attemptId, receivedAt))) {
+          yield* tx.changedAttempt(attemptId);
+        } else {
+          yield* tx.appendedTranscript(envelope);
         }
-        yield* tx.changedAttempt(envelope.attemptId);
         return true;
       }),
     );
@@ -214,7 +224,7 @@ const makeRunStore = Effect.gen(function* () {
       inserted &&
       direction === "outbound" &&
       envelope.payload._tag === "SessionEvent" &&
-      envelope.payload.event._tag === "PoolRateLimitsUpdated"
+      envelope.payload.event._tag === poolRateLimitsTag
     ) {
       yield* poolResets.schedule(envelope.payload.event);
     }

@@ -4,11 +4,7 @@ use super::LayoutEdge;
 
 /// Flattens a polyline with quadratic rounded corners of `radius`, optionally trimming `trim_end`
 /// pixels off the final segment so strokes stop cleanly inside arrowheads.
-pub fn sample_rounded_polyline(
-    points: &[[f32; 2]],
-    radius: f32,
-    trim_end: f32,
-) -> Vec<[f32; 2]> {
+pub fn sample_rounded_polyline(points: &[[f32; 2]], radius: f32, trim_end: f32) -> Vec<[f32; 2]> {
     if points.len() < 2 {
         return points.to_vec();
     }
@@ -178,7 +174,10 @@ fn toward(corner: [f32; 2], target: [f32; 2], radius: f32) -> [f32; 2] {
         return corner;
     }
     let reach = radius.min(len * 0.5);
-    [corner[0] + (dx / len) * reach, corner[1] + (dy / len) * reach]
+    [
+        corner[0] + (dx / len) * reach,
+        corner[1] + (dy / len) * reach,
+    ]
 }
 
 fn push_if_distinct(pts: &mut Vec<[f32; 2]>, pt: [f32; 2]) {

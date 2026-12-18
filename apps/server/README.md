@@ -208,7 +208,7 @@ The loop form checks CEL and prompt expressions as you type and previews matches
 
 At startup, version 1 stored configuration migrates in one revision to one project per repository. For example, `basaltbytes/usine` becomes `basaltbytes-usine`. Selected loops become `project/loop`; their runs, pauses, cycle budgets, and attention acknowledgements migrate in the same transaction. Exported configuration uses version 2 with a `projects` block and loops under `projects/<project>/loops/`. Legacy imports convert automatically.
 
-`GET /api/configuration` and the overview include projects. `GET /api/projects/:project` returns the project board. `GET /api/projects/:project/tasks/:item?repository=owner/repo` reads a member repository's task, and `POST /api/projects/:project/items/:item/lane` accepts `repository` and `toLane`. Existing owner/repository task and move routes remain available.
+`GET /api/configuration` and the overview include projects. `GET /api/projects/:project` returns the project board. `GET /api/projects/:project/tasks/:item?repository=owner/repo` reads a member repository's task, and `POST /api/projects/:project/items/:item/lane` accepts `repository` and `toLane`. Existing owner/repository task and move routes remain available. Task pages, history, run lists, and pull request merge checks use the same cached overview as the project board. A task read loads the run history of the items on that card.
 
 Configuration entity writes accept kind `project`. CLI and API loop operations accept `project/loop`; a short loop name works while unique. The single-repository configuration editor continues to read and write lanes through the repository form.
 
@@ -301,6 +301,8 @@ Members receive access through configuration role bindings. Browser sessions use
 `POST /api/operations/:operation` (`src/operator/operations.ts`) calls an operation of a loaded plugin or of the core through `PluginOperations`, as the button of a need or of a stalled item does, with the member's login and the device token's name as the caller. It checks the token's operation ceiling first: `operations.callOperation`, and, for an operation of the core, the ID of its typed endpoint, such as `operator.retry`; for a plugin's operation, its name in `RequestPluginOperations`, the token's list of plugin operations that the auth guard sets. A supervisor turn and a credential without a member can't call it. `GET /api/operations` lists the loaded plugins' operations with their labels and the JSON Schema of their parameters. An operation's own refusal answers 409 with its code, data, and sentence. See [Calling an operation](https://docs.usine.dev/reference/operator-api/#calling-an-operation).
 
 The web UI uses `GET /api/changes` for entity invalidation. The authenticated stream supports `Last-Event-ID`, bounded replay, and 15-second heartbeats. Reverse proxies must allow streaming responses without buffering. JSON reads support private ETags and conditional 304 responses. See [Change notices](../../docs/architecture/operator-surfaces.mdx#change-notices).
+
+A new transcript entry normally sends only `attempt`, `run`, and `activity` targets, including on replay. The run view, desk, and statistics refresh with each entry. Worker connectivity reports, session events that affect background waits, and pool rate-limit reports also refresh Needs attention. Applied interventions refresh boards, tasks, attention, and navigation immediately. Increases in token usage trigger those wider refreshes at most once every 30 seconds per attempt.
 
 ## Event-loop delay
 

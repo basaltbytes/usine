@@ -25,6 +25,7 @@ The `@usine/core/tool` entry defines `ToolName`, the bare and bounded forms of `
 | Subpath | Exports |
 | --- | --- |
 | `@usine/core/credential/request` | `credentialRequest` builds a web request with manual redirects. It sets the `CredentialHeader` only when the request and upstream origins match. |
+| `@usine/core/changes` | `ChangeBus` publishes committed changes and retains them for replay. A `ScopedChange` with `transcript: true` signals that only the transcript grew. The flag stays out of the public `ChangeTarget`. |
 | `@usine/core/event` | `Event`, `EventId`, `DedupKey` |
 | `@usine/core/run`, `@usine/core/run/state` | `Run`, `RunId`, `CiFixRun` (the newest CI fix run of a source run, with its state); the run state machine as a tagged union with typestate transitions (`RunState.start`, `RunState.supersede`, and others) |
 | `@usine/core/run/submission`, `@usine/core/run/again` | `SubmissionResult`, what recording a trigger match gave, and its members `Claimed`, `Queued`, `Suppressed`, `Ignored` (with `IgnoreReason`), and `CycleBlocked`; `RevokeScope`, which events a revocation removes; `RunAgain` and `RunAgainResult`. `@usine/engine/engine` re-exports them. |

@@ -10,7 +10,7 @@ use usine_rune_core::commands::AppCommand;
 
 use crate::state::{AppState, TaskState};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::run_parts::short_prefix;
+use crate::ui::run::parts::short_prefix;
 
 const MERGE_BRANCH_DELETED_NOTE: &str = "usine deletes the head branch when it belongs to the repository, unless it is the default branch, a protected branch, or the base of an open pull request.";
 
@@ -26,15 +26,12 @@ fn find_merge_check(
     task_state: &TaskState,
     pull_number: u64,
 ) -> Option<&PullRequestMergeCheckView> {
-    task_state
-        .merges
-        .get(&pull_number)
-        .or_else(|| {
-            task_state
-                .merge
-                .as_ref()
-                .filter(|m| m.pull_request == pull_number)
-        })
+    task_state.merges.get(&pull_number).or_else(|| {
+        task_state
+            .merge
+            .as_ref()
+            .filter(|m| m.pull_request == pull_number)
+    })
 }
 
 /// Renders one auto-checked `Merge #N` control + `Re-check` icon button for every open PR of `task`,

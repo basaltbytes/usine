@@ -137,7 +137,9 @@ impl RotatingLogFile {
     }
 }
 
-pub(crate) fn open_rotated_log_file(path: &Path) -> Result<Arc<Mutex<RotatingLogFile>>, ServerError> {
+pub(crate) fn open_rotated_log_file(
+    path: &Path,
+) -> Result<Arc<Mutex<RotatingLogFile>>, ServerError> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|source| ServerError::LogIo {
             path: parent.to_path_buf(),
