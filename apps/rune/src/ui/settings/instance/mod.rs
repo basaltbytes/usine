@@ -4,6 +4,7 @@
 mod general;
 mod providers;
 mod repos;
+mod rules;
 mod serialize;
 mod status;
 mod upgrades;
@@ -29,6 +30,7 @@ use crate::ui::settings::tabs::instance_settings_tabs;
 pub(crate) use self::general::{effort_options, supervisor_harness_options};
 #[allow(unused_imports)]
 pub(crate) use self::repos::unassigned_repositories;
+pub(crate) use self::rules::{rule_view, seed_rule};
 pub(crate) use self::serialize::serialize_settings_value;
 #[allow(unused_imports)]
 pub(crate) use self::upgrades::{release_ref, upgrade_compare_url};
@@ -72,6 +74,10 @@ pub fn settings_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<E
         .gap(20.0)
         .child(editor_section)
         .child(runtime_status_card(state, theme));
+
+    if let Some(card) = rules::rules_card(state, theme) {
+        page_body = page_body.child(card);
+    }
 
     if let Some(unassigned) = unassigned_repositories_card(state, theme) {
         page_body = page_body.child(unassigned);

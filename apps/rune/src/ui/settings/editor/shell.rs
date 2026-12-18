@@ -122,6 +122,7 @@ fn discard_entity_draft(state: &mut AppState, direct_edit: bool) {
     } else {
         state.entity_editor.source_input = TextEdit::default();
         state.entity_editor.form_value = Value::Null;
+        state.entity_editor.prepare_create_form();
     }
     state.entity_editor.form_inputs.clear();
     state.entity_editor.commit_message = TextEdit::default();

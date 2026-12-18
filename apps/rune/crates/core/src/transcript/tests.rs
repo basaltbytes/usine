@@ -665,7 +665,7 @@ fn present_tool_covers_command_read_edit_agent_mcp_wrapped_and_text_blocks() {
     let ag_out = json!("Looks solid.");
     let ag = present_tool("subagent", Some(&ag_in), Some(&ag_out));
     assert_eq!(ag.category, ToolCategory::Agent);
-    assert_eq!(ag.title, "Delegate");
+    assert_eq!(ag.title, "Delegated a task");
     assert_eq!(ag.subject, "Audit diff");
     assert!(matches!(
         &ag.output_sections[0],
@@ -678,7 +678,7 @@ fn present_tool_covers_command_read_edit_agent_mcp_wrapped_and_text_blocks() {
     assert_eq!(mcp.category, ToolCategory::Tool);
     assert_eq!(mcp.title, "overview");
     assert_eq!(mcp.name, "mcp__usine__overview");
-    assert_eq!(mcp.subject, "1 parameter");
+    assert_eq!(mcp.subject, "attention");
 
     // 7. Wrapped dynamicToolCall with inputText block
     let wrapped_in = json!({
@@ -732,6 +732,13 @@ fn burst_summary_and_burst_span_follow_web_bucket_and_threshold_rules() {
         "Read a/src/index.ts, b/src/index.ts · ran a build · 2 more calls"
     );
     assert_eq!(burst_span(&tools), Some(4_000));
+
+    let task = make_call(1, "task", json!({"owner":"org","repository":"repo","item":22}), 2);
+    assert_eq!(task.present().category, ToolCategory::Tool);
+    let moved = make_call(2, "mcp__usine__moveProjectItem", json!({"project":"a","item":2,"body":{"toLane":"done"}}), 3);
+    assert_eq!(burst_summary(&[task.clone(),task,moved]), "Task org/repo#22 (2 calls) · move project item a#2 → done");
+    assert_eq!(present_tool("Task", Some(&json!({"prompt":"Review"})), None).category, ToolCategory::Agent);
+    assert_eq!(present_tool("dynamic", Some(&json!({"type":"dynamicToolCall","tool":"runText","namespace":"usine","arguments":{"runId":"r","part":"result"}})), None).subject, "r / result");
 
     // Under 1000ms returns None.
     let quick = vec![make_call(1, "read", json!({ "path": "README.md" }), 1)];

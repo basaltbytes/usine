@@ -1,5 +1,266 @@
 use super::*;
 
+#[tokio::test]
+async fn remote_client_verifies_session_and_never_calls_local_bootstrap_link() {
+    let (base_url, recorded) = spawn_mock_http(|req| match req.target.as_str() {
+        "/api/auth/session" => MockResponse::json(
+            200,
+            &json!({
+                "member": { "id": 7, "login": "remote-op" },
+                "permissions": [],
+                "csrf": "unused"
+            }),
+        ),
+        "/api/views/overview" => MockResponse::json(
+            401,
+            &json!({ "code": "auth.unauthorized", "data": {}, "message": "Token expired" }),
+        ),
+        other => MockResponse::json(
+            500,
+            &json!({ "error": "UnexpectedPath", "message": other }),
+        ),
+    })
+    .await;
+    let client = UsineClient::new_remote(&base_url, "dev_token_xyz").expect("remote client");
+    assert!(client.is_remote());
+
+    let session = client.verify_session().await.expect("verify session");
+    assert_eq!(session.member.as_ref().map(|m| m.login.as_str()), Some("remote-op"));
+    assert_eq!(client.member_login().as_deref(), Some("remote-op"));
+
+    // A 401 on a device-token client must NOT attempt `/api/auth/link` upgrade.
+    let err = client.overview().await.expect_err("401 propagates");
+    assert!(matches!(err, ApiError::Http { status: 401, .. }));
+
+    let reqs = recorded.lock().expect("lock").clone();
+    assert_eq!(reqs.len(), 2);
+    assert_eq!(reqs[0].target, "/api/auth/session");
+    assert_eq!(
+        reqs[0].headers.get("authorization").map(String::as_str),
+        Some("Bearer dev_token_xyz")
+    );
+    assert_eq!(reqs[1].target, "/api/views/overview");
+    assert_eq!(
+        reqs[1].headers.get("authorization").map(String::as_str),
+        Some("Bearer dev_token_xyz")
+    );
+}
+
+#[tokio::test]
+async fn project_blob_reads_plain_text_percent_encodes_repo_and_validates_sha() {
+    let sha1 = "c".repeat(40);
+    let sha256 = "0123456789abcdef".repeat(4);
+    let expected_path_sha1 = format!("/api/projects/workspace/basaltbytes%2Fusine/blobs/{sha1}");
+    let expected_path_sha256 = format!("/api/projects/workspace/basaltbytes%2Fusine/blobs/{sha256}");
+    let not_found_sha = "f".repeat(40);
+    let expected_path_404 =
+        format!("/api/projects/workspace/basaltbytes%2Fusine/blobs/{not_found_sha}");
+
+    let p1 = expected_path_sha1.clone();
+    let p2 = expected_path_sha256.clone();
+    let p404 = expected_path_404.clone();
+
+    let (base_url, recorded) = spawn_mock_http(move |req| {
+        if req.method == "GET" && req.target == p1 {
+            MockResponse {
+                status: 200,
+                headers: vec![(
+                    "content-type".to_owned(),
+                    "text/plain; charset=utf-8".to_owned(),
+                )],
+                body: "export const changed = true;\n// not JSON!\n".to_owned(),
+            }
+        } else if req.method == "GET" && req.target == p2 {
+            MockResponse {
+                status: 200,
+                headers: vec![(
+                    "content-type".to_owned(),
+                    "text/plain; charset=utf-8".to_owned(),
+                )],
+                body: "sha256-blob\n".to_owned(),
+            }
+        } else if req.method == "GET" && req.target == p404 {
+            MockResponse::json(
+                404,
+                &json!({ "error": "BlobNotFoundError", "message": "No such blob" }),
+            )
+        } else {
+            MockResponse::json(
+                500,
+                &json!({ "error": "Unexpected", "message": req.target }),
+            )
+        }
+    })
+    .await;
+
+    let client = UsineClient::new(&base_url, "tok").expect("client");
+
+    // Malformed SHAs are refused locally without making any HTTP request.
+    for bad_sha in [
+        "main",
+        &"C".repeat(40),
+        &"c".repeat(41),
+        &"c".repeat(39),
+        "..%2F..%2Fsecret",
+    ] {
+        let err = client
+            .project_blob("workspace", "basaltbytes/usine", bad_sha)
+            .await
+            .expect_err("malformed SHA rejected");
+        assert!(matches!(err, ApiError::InvalidParameter(_)), "{bad_sha}");
+    }
+    assert!(recorded.lock().expect("lock").is_empty());
+
+    // Valid 40-char SHA-1 and 64-char SHA-256 blobs return raw plain text.
+    let body1 = client
+        .project_blob("workspace", "basaltbytes/usine", &sha1)
+        .await
+        .expect("sha1 blob");
+    assert_eq!(body1, "export const changed = true;\n// not JSON!\n");
+
+    let body2 = client
+        .project_blob("workspace", "basaltbytes/usine", &sha256)
+        .await
+        .expect("sha256 blob");
+    assert_eq!(body2, "sha256-blob\n");
+
+    // Non-2xx decodes structured error body.
+    let err_404 = client
+        .project_blob("workspace", "basaltbytes/usine", &not_found_sha)
+        .await
+        .expect_err("404 error");
+    assert!(matches!(
+        err_404,
+        ApiError::Http {
+            status: 404,
+            code: Some(ref c),
+            ..
+        } if c == "BlobNotFoundError"
+    ));
+
+    let reqs = recorded.lock().expect("lock").clone();
+    assert_eq!(reqs.len(), 3);
+    assert_eq!(reqs[0].target, expected_path_sha1);
+    assert_eq!(reqs[1].target, expected_path_sha256);
+    assert_eq!(reqs[2].target, expected_path_404);
+}
+
+#[tokio::test]
+async fn walkthrough_review_reads_null_and_populated_and_saves_strict_json() {
+    use std::collections::BTreeMap;
+    use crate::walkthrough::{ReviewMark, WalkthroughReviewState};
+
+    let saved_body: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
+    let saved_body_clone = Arc::clone(&saved_body);
+
+    let (base_url, recorded) = spawn_mock_http(move |req| {
+        match (req.method.as_str(), req.target.as_str()) {
+            ("GET", "/api/runs/run-empty/outputs/walkthrough/review") => MockResponse {
+                status: 200,
+                headers: vec![("content-type".to_owned(), "application/json".to_owned())],
+                body: "null".to_owned(),
+            },
+            ("GET", "/api/runs/run-review/outputs/walkthrough/review") => {
+                let stored = saved_body_clone.lock().expect("lock").clone();
+                MockResponse {
+                    status: 200,
+                    headers: vec![("content-type".to_owned(), "application/json".to_owned())],
+                    body: stored.unwrap_or_else(|| "null".to_owned()),
+                }
+            }
+            ("PUT", "/api/runs/run-review/outputs/walkthrough/review") => {
+                if req.body.contains(&"b".repeat(40)) {
+                    return MockResponse::json(
+                        409,
+                        &json!({
+                            "error": "WalkthroughStampMismatchError",
+                            "message": "Stamp does not match walkthrough commit"
+                        }),
+                    );
+                }
+                *saved_body_clone.lock().expect("lock") = Some(req.body.clone());
+                MockResponse::json(200, &json!({ "ok": true }))
+            }
+            _ => MockResponse::json(
+                404,
+                &json!({ "error": "NotFound", "message": req.target }),
+            ),
+        }
+    })
+    .await;
+
+    let client = UsineClient::new(&base_url, "tok").expect("client");
+
+    // 1. Null response decodes to Ok(None).
+    assert_eq!(
+        client
+            .walkthrough_review("run-empty", "walkthrough")
+            .await
+            .expect("empty review"),
+        None
+    );
+
+    // 2. Save without `pr` omits `"pr"` key on the wire, and rereads cleanly.
+    let mut sections = BTreeMap::new();
+    sections.insert(
+        "intro".to_owned(),
+        ReviewMark {
+            hash: "hash-intro".to_owned(),
+            at: "2026-12-10T07:00:00Z".to_owned(),
+        },
+    );
+    let mut files = BTreeMap::new();
+    files.insert(
+        "intro//src/index.ts".to_owned(),
+        ReviewMark {
+            hash: "file-hash".to_owned(),
+            at: "2026-12-10T07:01:00Z".to_owned(),
+        },
+    );
+    let state_without_pr = WalkthroughReviewState {
+        version: 1,
+        walkthrough: "walkthroughs/review.md".to_owned(),
+        pr: None,
+        stamp: "a".repeat(40),
+        sections,
+        files,
+    };
+    client
+        .save_walkthrough_review("run-review", "walkthrough", &state_without_pr)
+        .await
+        .expect("save without pr");
+
+    let reread = client
+        .walkthrough_review("run-review", "walkthrough")
+        .await
+        .expect("reread");
+    assert_eq!(reread, Some(state_without_pr.clone()));
+
+    // 3. Save with mismatched stamp surfaces 409 WalkthroughStampMismatchError.
+    let mut bad_stamp = state_without_pr;
+    bad_stamp.stamp = "b".repeat(40);
+    bad_stamp.pr = Some(42);
+    let conflict = client
+        .save_walkthrough_review("run-review", "walkthrough", &bad_stamp)
+        .await
+        .expect_err("stamp mismatch");
+    assert!(matches!(
+        conflict,
+        ApiError::Http {
+            status: 409,
+            code: Some(ref c),
+            ..
+        } if c == "WalkthroughStampMismatchError"
+    ));
+
+    let reqs = recorded.lock().expect("lock").clone();
+    let put_without_pr = &reqs[1];
+    assert_eq!(put_without_pr.method, "PUT");
+    assert!(!put_without_pr.body.contains("\"pr\""));
+    let put_with_pr = &reqs[3];
+    assert!(put_with_pr.body.contains("\"pr\":42"));
+}
+
 #[test]
 fn decodes_restart_required_reload_preflight_and_factory_config_refusals() {
     use crate::api::types::ReloadPreflightCause;

@@ -119,7 +119,16 @@ pub fn mount_new_loop_dialog(
                         .color(theme.colors.subtext1),
                 )
                 .child(agent_field),
-        );
+        )
+        .child(super::drawer_settings::item_access(
+            Some(&modal.item),
+            |s, mode| {
+                if let Some(m) = s.loops_ui.new_loop.as_mut() {
+                    m.item = mode.to_owned();
+                }
+            },
+            theme,
+        ));
 
     if let Some(err) = &modal.error {
         body = body.child(
@@ -238,7 +247,8 @@ fn submit_new_loop(state: &mut AppState, project_id: &str) {
                 FlowStream::Issue.as_wire().to_owned()
             }
         });
-    let value = new_loop_template_on(project_id, &short, &agent, &default_stream);
+    let mut value = new_loop_template_on(project_id, &short, &agent, &default_stream);
+    value["item"] = serde_json::Value::String(modal.item.clone());
     if let Some(m) = state.loops_ui.new_loop.as_mut() {
         m.submitting = true;
         m.error = None;

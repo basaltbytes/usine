@@ -1,115 +1,8 @@
 use super::*;
+use crate::api::types::{Attachment, MAX_ATTACHMENT_BYTES, MessageBody, Uploads, draft_text};
+use base64::{Engine, engine::general_purpose::STANDARD};
 
 impl UsineClient {
-    // -----------------------------------------------------------------------
-    // Configuration & Loops
-    // -----------------------------------------------------------------------
-
-    pub async fn configuration(&self) -> Result<ConfigurationView, ApiError> {
-        self.get_json(&["api", "views", "configuration"], &[]).await
-    }
-
-    /// Reads the current configuration store head revision number.
-    pub async fn configuration_head(&self) -> Result<ConfigurationHeadResponse, ApiError> {
-        self.get_json(&["api", "configuration", "head"], &[]).await
-    }
-
-    /// Reads harness labels, brand marks, and reasoning capabilities.
-    pub async fn configuration_capabilities(
-        &self,
-    ) -> Result<ConfigurationCapabilitiesView, ApiError> {
-        self.get_json(&["api", "configuration", "capabilities"], &[])
-            .await
-    }
-
-    /// Reads a single configuration entity by `kind` and `identifier`.
-    ///
-    /// Identifiers containing `/` (such as `project/loop` or `project/label`) are percent-encoded
-    /// as a single URL path segment.
-    pub async fn configuration_entity(
-        &self,
-        kind: &str,
-        identifier: &str,
-    ) -> Result<ConfigurationEntityView, ApiError> {
-        validate_entity_params(kind, identifier)?;
-        self.get_json(
-            &["api", "configuration", "entities", kind, identifier],
-            &[],
-        )
-        .await
-    }
-
-    /// Creates or replaces a configuration entity with strict optimistic revision checking.
-    pub async fn replace_configuration_entity(
-        &self,
-        kind: &str,
-        identifier: &str,
-        payload: &ConfigurationReplacement,
-    ) -> Result<ConfigurationRevisionView, ApiError> {
-        validate_entity_params(kind, identifier)?;
-        self.send_json(
-            Method::PUT,
-            &["api", "configuration", "entities", kind, identifier],
-            payload,
-        )
-        .await
-    }
-
-    /// Deletes a configuration entity with strict optimistic revision checking.
-    pub async fn delete_configuration_entity(
-        &self,
-        kind: &str,
-        identifier: &str,
-        payload: &ConfigurationWrite,
-    ) -> Result<ConfigurationRevisionView, ApiError> {
-        validate_entity_params(kind, identifier)?;
-        self.send_json(
-            Method::DELETE,
-            &["api", "configuration", "entities", kind, identifier],
-            payload,
-        )
-        .await
-    }
-
-    /// Validates a loop draft (form JSON or Markdown text) without creating a revision.
-    pub async fn check_loop(&self, req: &LoopDraftRequest) -> Result<LoopCheckResponse, ApiError> {
-        self.send_json(Method::POST, &["api", "configuration", "loops", "check"], req)
-            .await
-    }
-
-    /// Evaluates a loop draft against stored GitHub items and renders a preview prompt.
-    pub async fn preview_loop(
-        &self,
-        req: &LoopPreviewRequest,
-    ) -> Result<LoopPreviewResponse, ApiError> {
-        self.send_json(
-            Method::POST,
-            &["api", "configuration", "loops", "preview"],
-            req,
-        )
-        .await
-    }
-
-    pub async fn toggle_loop_pause(
-        &self,
-        loop_name: &str,
-        pause: bool,
-    ) -> Result<OkResponse, ApiError> {
-        let verb = if pause { "pause" } else { "unpause" };
-        if let Some((project, short_loop)) = loop_name.split_once('/') {
-            if project.is_empty() || short_loop.is_empty() || short_loop.contains('/') {
-                return Err(ApiError::InvalidParameter(format!(
-                    "invalid qualified loop name `{loop_name}`"
-                )));
-            }
-            self.send_empty(Method::POST, &["api", "loops", project, short_loop, verb])
-                .await
-        } else {
-            self.send_empty(Method::POST, &["api", "loops", loop_name, verb])
-                .await
-        }
-    }
-
     // -----------------------------------------------------------------------
     // Supervisor / Conversations
     // -----------------------------------------------------------------------
@@ -117,6 +10,17 @@ impl UsineClient {
     pub async fn conversation_status(&self) -> Result<ConversationStatusView, ApiError> {
         self.get_json(&["api", "conversations", "status"], &[])
             .await
+    }
+
+    pub async fn unread_conversations(&self) -> Result<usize, ApiError> {
+        #[derive(serde::Deserialize)]
+        struct Unread {
+            count: usize,
+        }
+        let unread: Unread = self
+            .get_json(&["api", "conversations", "unread"], &[])
+            .await?;
+        Ok(unread.count)
     }
 
     pub async fn conversations(&self) -> Result<Vec<ConversationListEntry>, ApiError> {
@@ -141,12 +45,41 @@ impl UsineClient {
         .await
     }
 
+    pub async fn conversation_attachment(
+        &self,
+        id: &str,
+        file: &Attachment,
+    ) -> Result<Vec<u8>, ApiError> {
+        #[derive(serde::Deserialize)]
+        struct StoredAttachment {
+            reference: Attachment,
+            data: String,
+        }
+        let stored: StoredAttachment = self
+            .get_json(&["api", "conversations", id, "attachments", &file.id], &[])
+            .await?;
+        if stored.reference != *file
+            || file.size > MAX_ATTACHMENT_BYTES
+            || stored.data.len() > MAX_ATTACHMENT_BYTES.div_ceil(3) * 4
+        {
+            return Err(ApiError::Protocol("Attachment metadata mismatch".into()));
+        }
+        let data = STANDARD
+            .decode(stored.data)
+            .map_err(|e| ApiError::Protocol(e.to_string()))?;
+        if data.len() != file.size {
+            return Err(ApiError::Protocol("Attachment size mismatch".into()));
+        }
+        Ok(data)
+    }
+
     pub async fn create_conversation(
         &self,
         project: Option<&str>,
         title: Option<&str>,
         anchor: Option<ConversationAnchorPayload>,
         body: &str,
+        uploads: Uploads,
     ) -> Result<ConversationView, ApiError> {
         let scope = match project {
             Some(p) => ConversationScopePayload::Project {
@@ -162,10 +95,11 @@ impl UsineClient {
                 anchor,
                 title: title.map(ToOwned::to_owned),
                 message: SendMessageRequest {
-                    body: body.to_owned(),
+                    body: MessageBody::Text(draft_text(body, &uploads)),
                     format: Some("markdown".to_owned()),
                     reply: None,
                 },
+                uploads,
             },
         )
         .await
@@ -175,12 +109,32 @@ impl UsineClient {
         &self,
         id: &str,
         body: &str,
+        uploads: &Uploads,
     ) -> Result<Value, ApiError> {
+        let body = if uploads.is_empty() {
+            MessageBody::Text(body.to_owned())
+        } else {
+            let mut attachments = Vec::with_capacity(uploads.len());
+            for file in uploads.iter() {
+                let reference = self
+                    .send_json(
+                        Method::POST,
+                        &["api", "conversations", id, "attachments"],
+                        file,
+                    )
+                    .await?;
+                attachments.push(reference);
+            }
+            MessageBody::Attached {
+                text: body.to_owned(),
+                attachments,
+            }
+        };
         self.send_json(
             Method::POST,
             &["api", "conversations", id, "messages"],
             &SendMessageRequest {
-                body: body.to_owned(),
+                body,
                 format: Some("markdown".to_owned()),
                 reply: None,
             },
@@ -188,11 +142,7 @@ impl UsineClient {
         .await
     }
 
-    pub async fn mark_conversation_read(
-        &self,
-        id: &str,
-        through: u64,
-    ) -> Result<Value, ApiError> {
+    pub async fn mark_conversation_read(&self, id: &str, through: u64) -> Result<Value, ApiError> {
         self.send_json(
             Method::POST,
             &["api", "conversations", id, "read"],
@@ -208,7 +158,14 @@ impl UsineClient {
     ) -> Result<TurnView, ApiError> {
         self.send_empty(
             Method::POST,
-            &["api", "conversations", conversation_id, "turns", turn_id, "cancel"],
+            &[
+                "api",
+                "conversations",
+                conversation_id,
+                "turns",
+                turn_id,
+                "cancel",
+            ],
         )
         .await
     }
@@ -242,7 +199,10 @@ impl UsineClient {
     }
 
     /// Revokes a standing grant so subsequent calls wait for member approval again.
-    pub async fn revoke_standing_grant(&self, grant_id: &str) -> Result<StandingGrantView, ApiError> {
+    pub async fn revoke_standing_grant(
+        &self,
+        grant_id: &str,
+    ) -> Result<StandingGrantView, ApiError> {
         validate_non_empty("standing grant ID", grant_id)?;
         self.send_empty(Method::DELETE, &["api", "supervisor", "grants", grant_id])
             .await
@@ -259,11 +219,8 @@ impl UsineClient {
 
     /// Reads task completion statistics for `window`.
     pub async fn statistics(&self, window: StatisticsWindow) -> Result<StatisticsView, ApiError> {
-        self.get_json(
-            &["api", "statistics"],
-            &[("window", window.as_query_str())],
-        )
-        .await
+        self.get_json(&["api", "statistics"], &[("window", window.as_query_str())])
+            .await
     }
 
     /// Reads run, attempt, worker utilization, and needs-attention statistics for `window`.
@@ -378,7 +335,10 @@ impl UsineClient {
     }
 
     /// Runs an on-demand preflight check for one idle worker.
-    pub async fn run_worker_preflight(&self, worker: &str) -> Result<WorkerPreflightView, ApiError> {
+    pub async fn run_worker_preflight(
+        &self,
+        worker: &str,
+    ) -> Result<WorkerPreflightView, ApiError> {
         validate_non_empty("worker name", worker)?;
         self.send_empty(Method::POST, &["api", "workers", worker, "preflight"])
             .await
@@ -566,9 +526,7 @@ impl UsineClient {
     }
 
     pub async fn setup_runtime_ready(&self) -> Result<bool, ApiError> {
-        let resp: SetupRuntimeResponse = self
-            .get_json(&["api", "setup", "runtime"], &[])
-            .await?;
+        let resp: SetupRuntimeResponse = self.get_json(&["api", "setup", "runtime"], &[]).await?;
         Ok(resp.ready)
     }
 

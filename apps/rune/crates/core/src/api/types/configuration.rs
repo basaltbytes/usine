@@ -15,6 +15,10 @@ pub struct ConfigurationView {
     #[serde(default)]
     pub projects: Vec<ConfigProjectView>,
     #[serde(default)]
+    pub rules: Vec<SupervisorRuleView>,
+    #[serde(default)]
+    pub supervisor_event_turns_today: u64,
+    #[serde(default)]
     pub bindings: Vec<RoleBindingView>,
     #[serde(default)]
     pub loops: Vec<LoopFileView>,
@@ -32,6 +36,15 @@ pub struct ConfigurationView {
     pub repositories: Vec<RepositoryConfigView>,
     #[serde(default)]
     pub settings: Option<InstanceSettingsView>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+pub struct SupervisorRuleView {
+    pub name: String,
+    pub scope: PermissionScope,
+    pub stream: String,
+    pub paused: bool,
+    pub active: bool,
 }
 
 /// A configured role binding linking a GitHub member ID to an instance or project role.
@@ -519,6 +532,8 @@ pub struct LoopFileView {
     pub name: String,
     pub file: String,
     pub stream: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub item: Option<String>,
     pub condition: Option<String>,
     #[serde(default)]
     pub label: Vec<String>,
@@ -590,507 +605,11 @@ impl LoopFileView {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Configuration entity store, validation, and loop preview DTOs
-// ---------------------------------------------------------------------------
+mod entities;
+pub use entities::*;
 
-/// The category and identifier that uniquely identify a stored configuration entity.
-#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq, Hash)]
-pub struct ConfigurationEntityKey {
-    pub kind: String,
-    pub identifier: String,
-}
-
-impl ConfigurationEntityKey {
-    /// Creates an entity key from a category `kind` and `identifier`.
-    pub fn new(kind: impl Into<String>, identifier: impl Into<String>) -> Self {
-        Self {
-            kind: kind.into(),
-            identifier: identifier.into(),
-        }
-    }
-
-    /// Returns `<kind>:<identifier>` for diagnostic display and map keys.
-    pub fn as_key_string(&self) -> String {
-        format!("{}:{}", self.kind, self.identifier)
-    }
-}
-
-/// One configuration entity read from `GET /api/configuration/entities/:kind/:identifier`.
-#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
-pub struct ConfigurationEntityView {
-    pub key: ConfigurationEntityKey,
-    pub value: Value,
-    pub text: String,
-    pub number: u64,
-    #[serde(default)]
-    pub quarantine: Option<Value>,
-    #[serde(default)]
-    pub can: Option<ConfigurationEntityCan>,
-}
-
-/// Response from `GET /api/configuration/head`.
-#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
-pub struct ConfigurationHeadResponse {
-    pub number: u64,
-}
-
-/// Request payload for `PUT /api/configuration/entities/:kind/:identifier`.
-///
-/// Exactly one of `value` or `text` must be populated; omitted optional fields are skipped during
-/// serialization so strict `onExcessProperty: "error"` validation accepts the payload.
-#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct ConfigurationReplacement {
-    pub expected: u64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub value: Option<Value>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub text: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub message: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub save: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub position: Option<u64>,
-}
-
-/// Concurrency and attribution metadata for deleting or reverting configuration entities.
-#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct ConfigurationWrite {
-    pub expected: u64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub message: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub save: Option<String>,
-}
-
-/// One entity change inside a [`ConfigurationRevisionView`] or [`ConfigurationRevisionDetailView`].
-#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct ConfigurationRevisionChange {
-    pub key: ConfigurationEntityKey,
-    #[serde(default)]
-    pub before: Option<Value>,
-    #[serde(default)]
-    pub after: Option<Value>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub position: Option<u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub before_text: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub after_text: Option<String>,
-}
-
-/// Wire alias for a change entry with optional rendered file texts (`beforeText` / `afterText`).
-pub type ConfigurationRevisionChangeView = ConfigurationRevisionChange;
-
-/// Stored configuration revision returned by entity write and revision detail endpoints.
-#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct ConfigurationRevisionView {
-    pub number: u64,
-    #[serde(default)]
-    pub actor: Option<String>,
-    #[serde(default)]
-    pub time: String,
-    #[serde(default)]
-    pub message: Option<String>,
-    #[serde(default)]
-    pub entities: Vec<ConfigurationEntityKey>,
-    #[serde(default)]
-    pub changes: Vec<ConfigurationRevisionChange>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub can: Option<ConfigurationRevisionCan>,
-}
-
-/// Wire alias matching `@usine/api`'s `ConfigurationRevisionDetailView`.
-pub type ConfigurationRevisionDetailView = ConfigurationRevisionView;
-
-/// A field-level configuration validation diagnostic.
-#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct ConfigProblem {
-    #[serde(default)]
-    pub path: Vec<Value>,
-    pub message: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub expression: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub position: Option<u64>,
-}
-
-impl ConfigProblem {
-    /// Converts each JSON path segment (string key or array index) into a string.
-    pub fn path_strings(&self) -> Vec<String> {
-        self.path
-            .iter()
-            .map(|seg| match seg {
-                Value::String(s) => s.clone(),
-                other => other.to_string(),
-            })
-            .collect()
-    }
-}
-
-/// A field-level validation diagnostic scoped to a specific configuration entity.
-#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct EntityConfigProblem {
-    pub entity: ConfigurationEntityKey,
-    #[serde(default)]
-    pub path: Vec<Value>,
-    pub message: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub expression: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub position: Option<u64>,
-}
-
-impl EntityConfigProblem {
-    /// Converts each JSON path segment (string key or array index) into a string.
-    pub fn path_strings(&self) -> Vec<String> {
-        self.path
-            .iter()
-            .map(|seg| match seg {
-                Value::String(s) => s.clone(),
-                other => other.to_string(),
-            })
-            .collect()
-    }
-
-    /// Drops the entity wrapper to obtain a [`ConfigProblem`].
-    pub fn to_config_problem(&self) -> ConfigProblem {
-        ConfigProblem {
-            path: self.path.clone(),
-            message: self.message.clone(),
-            expression: self.expression.clone(),
-            position: self.position,
-        }
-    }
-}
-
-/// Request payload for `POST /api/configuration/loops/check`.
-///
-/// Exactly one of `value` or `text` must be populated.
-#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct LoopDraftRequest {
-    pub name: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub value: Option<Value>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub text: Option<String>,
-}
-
-/// Response from `POST /api/configuration/loops/check`.
-#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
-pub struct LoopCheckResponse {
-    #[serde(default)]
-    pub problems: Vec<ConfigProblem>,
-}
-
-/// Request payload for `POST /api/configuration/loops/preview`.
-#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct LoopPreviewRequest {
-    pub name: String,
-    pub value: Value,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub item_key: Option<String>,
-}
-
-/// A stored GitHub issue or pull request matched during loop preview evaluation.
-#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct LoopPreviewItem {
-    pub item_key: String,
-    pub repository: String,
-    pub kind: String,
-    pub number: u64,
-    pub title: String,
-    pub url: String,
-    pub state: String,
-    pub priority: i64,
-}
-
-/// A prompt rendered against one matched item during loop preview evaluation.
-#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct LoopPreviewPrompt {
-    pub item_key: String,
-    pub text: String,
-}
-
-/// A per-item evaluation or prompt-rendering failure reported during loop preview.
-#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct LoopPreviewFailure {
-    pub item_key: String,
-    pub message: String,
-}
-
-/// Response from `POST /api/configuration/loops/preview`.
-#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct LoopPreviewResponse {
-    pub stream: String,
-    #[serde(default)]
-    pub items: Vec<LoopPreviewItem>,
-    #[serde(default)]
-    pub total: u64,
-    #[serde(default)]
-    pub prompt: Option<LoopPreviewPrompt>,
-    #[serde(default)]
-    pub repositories_without_items: Vec<String>,
-    #[serde(default)]
-    pub failures: Vec<LoopPreviewFailure>,
-}
-
-// ---------------------------------------------------------------------------
-// Configuration capabilities & dynamic harness brand marks
-// ---------------------------------------------------------------------------
-
-/// A gradient stop in a server-supplied brand mark drawing.
-#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
-pub struct MarkGradientStop {
-    pub offset: f32,
-    pub color: String,
-}
-
-/// Linear gradient fill in a brand mark drawing's `viewBox` coordinate space.
-#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
-pub struct MarkLinearGradient {
-    pub x1: f32,
-    pub y1: f32,
-    pub x2: f32,
-    pub y2: f32,
-    pub stops: Vec<MarkGradientStop>,
-}
-
-/// Fill style of one SVG path inside a [`MarkDrawing`].
-#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
-#[serde(untagged)]
-pub enum MarkFill {
-    Color(String),
-    LinearGradient(MarkLinearGradient),
-}
-
-fn default_mark_opacity() -> f32 {
-    1.0
-}
-
-fn default_mark_fill_rule() -> String {
-    "nonzero".to_owned()
-}
-
-/// One filled SVG path inside a [`MarkDrawing`].
-#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct MarkPath {
-    pub d: String,
-    pub fill: MarkFill,
-    #[serde(default = "default_mark_opacity")]
-    pub opacity: f32,
-    #[serde(default = "default_mark_fill_rule")]
-    pub fill_rule: String,
-}
-
-/// Vector artwork for one theme variant of a [`BrandMark`].
-#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct MarkDrawing {
-    pub view_box: [f32; 4],
-    pub paths: Vec<MarkPath>,
-}
-
-/// Dark-theme rendering instructions for a [`BrandMark`].
-#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
-#[serde(untagged)]
-pub enum MarkDarkVariant {
-    Drawing(MarkDrawing),
-    Mode(String),
-}
-
-/// Server-supplied vendor mark for a harness or provider (`@usine/core/agent/mark`).
-#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
-pub struct BrandMark {
-    pub light: MarkDrawing,
-    pub dark: MarkDarkVariant,
-}
-
-impl BrandMark {
-    /// Returns the drawing to render in a dark theme and whether it needs a light pill tile.
-    pub fn dark_drawing(&self) -> (&MarkDrawing, bool) {
-        match &self.dark {
-            MarkDarkVariant::Drawing(d) => (d, false),
-            MarkDarkVariant::Mode(m) if m == "light-on-tile" => (&self.light, true),
-            MarkDarkVariant::Mode(_) => (&self.light, false),
-        }
-    }
-}
-
-/// Terminal resume command metadata for a harness returned by `GET /api/configuration/capabilities`.
-#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct ResumeCommandView {
-    pub command: String,
-    #[serde(rename = "homeVariable", default)]
-    pub home_variable: Option<String>,
-    #[serde(default)]
-    pub gateway: bool,
-}
-
-/// Billing pool descriptor declared by the harness catalog.
-#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct PoolDescriptorView {
-    pub id: String,
-    pub label: String,
-    #[serde(default)]
-    pub billing: Option<String>,
-    #[serde(default, deserialize_with = "deserialize_pool_windows")]
-    pub windows: Vec<String>,
-}
-
-fn deserialize_pool_windows<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    let value = Option::<Value>::deserialize(deserializer)?;
-    match value {
-        None | Some(Value::Null) => Ok(Vec::new()),
-        Some(Value::String(s)) => {
-            if s.is_empty() || s == "none" {
-                Ok(Vec::new())
-            } else {
-                Ok(vec![s])
-            }
-        }
-        Some(Value::Array(items)) => Ok(items
-            .into_iter()
-            .filter_map(|v| v.as_str().map(ToOwned::to_owned))
-            .collect()),
-        Some(other) => Err(serde::de::Error::custom(format!(
-            "expected string or array for pool windows, got {other}"
-        ))),
-    }
-}
-
-/// Presentation metadata for one harness returned by `GET /api/configuration/capabilities`.
-#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct HarnessPresentationView {
-    pub id: String,
-    pub label: String,
-    #[serde(default)]
-    pub mark: Option<BrandMark>,
-    #[serde(default)]
-    pub handoff: Option<ResumeCommandView>,
-    #[serde(default)]
-    pub own_tools: Option<String>,
-}
-
-/// Model provider that a worker's API-key variables can name (`KeyedProviderView`).
-#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct KeyedProviderView {
-    pub id: String,
-    pub label: String,
-}
-
-/// Descriptor for one loop trigger stream returned by `GET /api/configuration/capabilities`.
-#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct StreamCapabilityView {
-    pub name: String,
-    #[serde(default)]
-    pub label: String,
-    #[serde(default)]
-    pub condition: String,
-    #[serde(default)]
-    pub subject: String,
-    #[serde(default)]
-    pub repository: Option<String>,
-    #[serde(default)]
-    pub labels: bool,
-    #[serde(default)]
-    pub pull_request: bool,
-    #[serde(default)]
-    pub backfill: bool,
-    #[serde(default)]
-    pub loop_keys: Vec<String>,
-}
-
-/// Capabilities returned by `GET /api/configuration/capabilities`: supported harnesses,
-/// supervisor-capable harnesses, reasoning efforts, harness marks/handoffs, billing pools,
-/// form kinds, registered loop streams, worker kinds, and API-key providers.
-#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct ConfigurationCapabilitiesView {
-    #[serde(default)]
-    pub harnesses: Vec<String>,
-    #[serde(default)]
-    pub harness_details: Vec<HarnessPresentationView>,
-    #[serde(default)]
-    pub supervisor_harnesses: Vec<String>,
-    #[serde(default)]
-    pub efforts: Vec<String>,
-    #[serde(default)]
-    pub pools: Vec<PoolDescriptorView>,
-    #[serde(default)]
-    pub form_kinds: Vec<String>,
-    #[serde(default)]
-    pub streams: Vec<StreamCapabilityView>,
-    #[serde(default)]
-    pub worker_kinds: Vec<String>,
-    #[serde(default)]
-    pub keyed_providers: Vec<KeyedProviderView>,
-}
-
-impl ConfigurationCapabilitiesView {
-    pub fn harness(&self, id: &str) -> Option<&HarnessPresentationView> {
-        self.harness_details.iter().find(|h| h.id == id)
-    }
-
-    pub fn pool(&self, id: &str) -> Option<&PoolDescriptorView> {
-        self.pools.iter().find(|p| p.id == id)
-    }
-
-    pub fn pool_label<'a>(&'a self, id: &'a str) -> &'a str {
-        self.pool(id).map_or(id, |p| p.label.as_str())
-    }
-
-    /// Returns the registered stream descriptor named `name`, if advertised by the server.
-    pub fn stream(&self, name: &str) -> Option<&StreamCapabilityView> {
-        self.streams.iter().find(|s| s.name == name)
-    }
-
-    /// Returns the server's registered issue item stream name (e.g. `"github.issue"`).
-    pub fn issue_stream_name(&self) -> Option<&str> {
-        self.streams
-            .iter()
-            .find(|s| s.subject == "item" && !s.pull_request)
-            .map(|s| s.name.as_str())
-    }
-
-    /// Returns the server's registered pull-request item stream name (e.g. `"github.pr"`).
-    pub fn pr_stream_name(&self) -> Option<&str> {
-        self.streams
-            .iter()
-            .find(|s| s.subject == "item" && s.pull_request)
-            .map(|s| s.name.as_str())
-    }
-
-    /// Returns the server's registered schedule stream name (e.g. `"schedule"`).
-    pub fn schedule_stream_name(&self) -> Option<&str> {
-        self.streams
-            .iter()
-            .find(|s| s.subject == "none")
-            .map(|s| s.name.as_str())
-    }
-}
+mod capabilities;
+pub use capabilities::*;
 
 #[cfg(test)]
 #[allow(clippy::expect_used, clippy::unwrap_used)]
@@ -1098,6 +617,30 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn configuration_decodes_rule_scope_state_and_daily_event_count() {
+        let config: ConfigurationView = serde_json::from_value(json!({
+            "supervisorEventTurnsToday": 9,
+            "rules": [{
+                "name": "review",
+                "scope": { "_tag": "Project", "project": "core" },
+                "stream": "github.pr",
+                "paused": false,
+                "active": true
+            }]
+        }))
+        .unwrap();
+        assert_eq!(config.supervisor_event_turns_today, 9);
+        let rule = &config.rules[0];
+        assert_eq!(
+            rule.scope,
+            PermissionScope::Project {
+                project: "core".to_owned()
+            }
+        );
+        assert!(rule.active && !rule.paused);
+    }
 
     #[test]
     fn capabilities_deserialize_pools_and_handoff_from_wire() {

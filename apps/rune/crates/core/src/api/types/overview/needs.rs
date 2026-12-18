@@ -1,4 +1,7 @@
-use super::*;
+use super::{
+    Action, AttentionRef, BoardItemLink, Can, Deserialize, FailureView, Map, Notice, Serialize,
+    Value, json, plain_text,
+};
 use crate::api::types::InterventionTarget;
 
 /// One refused inline or delivered loop effect failure reported on a need.
@@ -254,10 +257,7 @@ impl NeedView {
         if parts.is_empty() {
             return None;
         }
-        Some(format!(
-            "{completed} completed rounds. {}",
-            parts.join("; ")
-        ))
+        Some(format!("{completed} completed rounds. {}", parts.join("; ")))
     }
 
     /// Returns the item URL for `CycleBudgetNeed` (`itemUrl`) or `ApprovalNeed` (`item.url`).
@@ -335,9 +335,7 @@ impl NeedView {
             return Vec::new();
         };
         arr.iter()
-            .filter_map(|entry| {
-                serde_json::from_value::<AffectedAttemptSummary>(entry.clone()).ok()
-            })
+            .filter_map(|entry| serde_json::from_value::<AffectedAttemptSummary>(entry.clone()).ok())
             .collect()
     }
 
@@ -653,10 +651,7 @@ fn github_access_need_revision(raw: &Value) -> Option<String> {
     repos.sort();
 
     let mut out = Map::new();
-    out.insert(
-        "_tag".to_owned(),
-        Value::String("GitHubAccessNeed".to_owned()),
-    );
+    out.insert("_tag".to_owned(), Value::String("GitHubAccessNeed".to_owned()));
     out.insert("id".to_owned(), id);
     out.insert("problem".to_owned(), Value::String(problem_tag.to_owned()));
     out.insert(

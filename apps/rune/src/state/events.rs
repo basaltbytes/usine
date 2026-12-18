@@ -393,6 +393,11 @@ impl AppState {
             BackendEvent::ConversationStatusLoaded(status) => {
                 self.on_conversation_status_loaded(status);
             }
+            BackendEvent::AttachmentsRead { request, result } => self.attachments_read(request, result),
+            BackendEvent::AttachmentPreview { conversation_id, id, result } => {
+                self.attachment_preview(conversation_id, id, result);
+            }
+            BackendEvent::UnreadConversationsLoaded(count) => self.conversation_ui.unread = Some(count),
             BackendEvent::ConversationsLoaded(list) => self.on_conversations_loaded(list),
             BackendEvent::ConversationLoaded(conv) => self.on_conversation_loaded(conv),
             BackendEvent::ConversationCreated {
@@ -465,7 +470,8 @@ impl AppState {
             BackendEvent::SseConnectionChanged(live) => self.sse_live = live,
             BackendEvent::SessionLoaded(session) => {
                 self.upgrade_ui.can_check =
-                    session.can.is_some_and(|can| can.check_upgrade.allowed);
+                    session.can.as_ref().is_some_and(|can| can.check_upgrade.allowed);
+                self.session_can = session.can;
                 self.session_permissions = session.permissions;
                 self.session_operations = session.operations;
                 self.session_loaded = true;
@@ -600,6 +606,7 @@ impl AppState {
                     self.reset_instance_state();
                     self.signed_out = true;
                     self.session_loaded = true;
+                    self.session_can = None;
                     self.session_permissions.clear();
                     self.session_operations = None;
                     self.server.member_login = None;

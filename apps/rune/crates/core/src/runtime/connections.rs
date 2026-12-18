@@ -524,6 +524,10 @@ impl RuntimeActor {
         match maybe_cmd {
             None | Some(AppCommand::Shutdown) => Some(BootOutcome::Shutdown),
             Some(AppCommand::SwitchInstance(new_dir)) => Some(BootOutcome::SwitchInstance(new_dir)),
+            Some(AppCommand::ReadAttachments { request, paths }) => {
+                self.spawn_attachment_read(request, paths);
+                None
+            }
             Some(AppCommand::SetUrlSchemeRegistered(registered)) => {
                 self.url_scheme_registered = registered;
                 None

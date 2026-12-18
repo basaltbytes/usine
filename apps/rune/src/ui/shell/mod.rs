@@ -95,8 +95,7 @@ pub fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     }
 
     let unread_indicator = state.needs_you_total() > 0
-        || (state.shows_conversations()
-            && state.conversations.iter().any(|c| c.unread == Some(true)));
+        || (state.shows_conversations() && state.unread_conversations_count() > 0);
 
     let shell = SplitView::new(main_body)
         .sidebar(&state.sidebar, |s: &mut AppState| &mut s.sidebar, sb)
@@ -411,6 +410,9 @@ fn main_content(
             }
             Route::Members => settings::members::view(state, theme, overlays),
             Route::InstanceSettings => settings::instance::settings_view(state, theme, overlays),
+            Route::NewInstanceRule | Route::InstanceRule { .. } => {
+                settings::instance::rule_view(state, theme)
+            }
             Route::InstanceRepository { repository } => {
                 settings::repository::instance_repository_view(state, repository, theme, overlays)
             }

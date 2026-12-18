@@ -137,6 +137,28 @@ The desktop app reads `settings.web_pages` from the connected instance and shows
 
 Changes to `settings.web_pages` apply live without restarting the app. See [Essential mode](/guides/open-the-web-ui/#essential-mode) and [Web pages](/reference/configuration/settings/#web-pages).
 
+## Configure the supervisor and loop access
+
+As an instance admin, open **Instance > Settings**. Enter Markdown in **Supervisor persona** to give the supervisor [standing instructions](/reference/configuration/settings/#standing-instructions). Turning off the supervisor preserves the instructions. Clear the field and save to remove them.
+
+Set **Supervisor event turns per day** to limit [turns started by events](/guides/ask-the-supervisor/#start-turns-from-events). Leave it blank for unlimited turns. **Supervisor rules** shows how many turns the instance has queued since midnight UTC.
+
+Select **New rule**, enter a name, and choose an instance or project scope. Set the stream, CEL condition, instruction, and maximum turns per item. To narrow the scope, enter comma-separated repository names or tags. New rules start paused. Clear **Paused** and save to activate a rule with your access. Select **View history** beside a rule to see its revisions, or filter project or instance history by **Supervisor rule**.
+
+For an issue or pull request loop, set [**Item access**](/reference/configuration/loops/#item-access) when creating the loop or under **More settings** in the loop editor. Keep **Exclusive** if the loop can change the branch. **Shared** lets read-only loops run together. When another run holds the item, the task stays pending and shows which loop must finish.
+
+## Message the supervisor
+
+Open **Conversations** to start a thread or reply to a message. To ask about a specific run, open the run drawer and use **Message the supervisor about this run**. Press **Enter** to send or **Shift+Enter** to start a new line.
+
+Select **Attach files**, paste a screenshot or copied files, or drop files onto the message box. A message can include up to eight files totaling 2 MiB. Select a filename to remove it before sending. The thread shows image previews and captions. Select an attachment's filename in the thread to save a copy. Everyone who can read the thread can download its files.
+
+While the supervisor replies, the status shows the latest reasoning line the harness provides. Expand a summary to read the reasoning and tool calls in order. A task lookup shows the task number, and a board move shows the destination lane.
+
+The header shows cumulative token usage, reported cost, and the change since the preceding usage report. Select the token count for a breakdown. When the harness reports context usage, hover over **Context window** to see how many tokens the latest request used and the window size.
+
+The unread count refreshes when the desktop window regains focus, including after you read a thread in the web UI. For more about access, file limits, and permission requests, see [Ask the supervisor](/guides/ask-the-supervisor/).
+
 ## Create a GitHub issue
 
 If you have permission to create issues, open a project's **Board** and select **New issue**. Choose a repository, enter a title, and add an optional body. Choose a writable lane to apply its labels, or leave **No lane (no labels)** selected. Lane labels can start matching loops.

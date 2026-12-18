@@ -1,5 +1,7 @@
 //! Application state, navigation routes, backend event reducer, and formatting helpers.
 
+mod attachments;
+pub use attachments::{Composer, DraftFiles};
 mod board;
 mod conversations;
 mod events;
@@ -30,8 +32,9 @@ use tokio::sync::mpsc::UnboundedSender;
 use usine_rune_core::api::types::{
     Action, ApiVersions, AuthInfoView, ConfigurationCapabilitiesView, ConfigurationView,
     ConversationEventEntry, ConversationListEntry, ConversationStatusView, ConversationView,
-    DeskView, FactoryOverview, NeedView, OperatorView, PermissionGrant, PluginOperationView,
-    PluginsView, ProjectView, ProviderStatusView, SetupIdentityRefusedRepo, SetupStateView,
+    DeskView, FactoryOverview, InstanceCan, NeedView, OperatorView, PermissionGrant,
+    PluginOperationView, PluginsView, ProjectView, ProviderStatusView, SetupIdentityRefusedRepo,
+    SetupStateView,
 };
 use usine_rune_core::commands::{
     AppCommand, BrowserAuthState, LogLine, ServerSnapshot, SetupManifestState, TokenView,
@@ -95,6 +98,7 @@ pub struct AppState {
     pub log_base_seq: u64,
     pub show_logs_in_boot: bool,
     pub sse_live: bool,
+    pub session_can: Option<InstanceCan>,
     pub session_permissions: Vec<PermissionGrant>,
     pub session_operations: Option<Vec<String>>,
     pub session_loaded: bool,
@@ -219,6 +223,7 @@ impl AppState {
             log_base_seq: 0,
             show_logs_in_boot: true,
             sse_live: false,
+            session_can: None,
             session_permissions: Vec::new(),
             session_operations: None,
             session_loaded: false,
@@ -350,6 +355,7 @@ impl AppState {
         self.logs.clear();
         self.log_base_seq = 0;
         self.sse_live = false;
+        self.session_can = None;
         self.session_permissions.clear();
         self.session_operations = None;
         self.session_loaded = false;
@@ -613,6 +619,8 @@ impl AppState {
             | Route::PluginDetail { .. }
             | Route::Members
             | Route::InstanceSettings
+            | Route::NewInstanceRule
+            | Route::InstanceRule { .. }
             | Route::InstanceRepository { .. }
             | Route::InstanceAccess
             | Route::InstanceBinding { .. }

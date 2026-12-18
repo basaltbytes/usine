@@ -914,3 +914,29 @@ fn preserves_plugin_fields_detects_top_level_outcomes_and_tracks_effect_labels()
     assert_eq!(patched["repository"], modern_loop_json["repository"]);
     assert_eq!(patched["effects"], written["effects"]);
 }
+
+#[test]
+fn item_access_round_trips_and_is_removed_on_switch_to_schedule() {
+    use crate::flow::model::codec::patch_flow_loop_value;
+
+    let mut value = new_loop_template("core", "review", "reviewer");
+    let id = "core/review";
+    let original = read_flow_loop(id, &value).unwrap();
+    assert!(write_flow_loop(&original).get("item").is_none());
+    for mode in ["shared", "exclusive"] {
+        value["item"] = json!(mode);
+        let flow = read_flow_loop(id, &value).unwrap();
+        assert_eq!(flow.item.as_deref(), Some(mode));
+        assert_eq!(write_flow_loop(&flow)["item"], mode);
+        let mut next = flow.clone();
+        next.stream = FlowStream::Schedule;
+        next.cron = Some("0 * * * *".to_owned());
+        assert!(write_flow_loop(&next).get("item").is_none());
+        let patch = patch_flow_loop_value(&value, &value, &flow, &next);
+        assert!(patch.get("item").is_none());
+    }
+    assert_eq!(
+        problem_place_for_path(&[json!("item")]),
+        ProblemPlace::Field("item".to_owned())
+    );
+}

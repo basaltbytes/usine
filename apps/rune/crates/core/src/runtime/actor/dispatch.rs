@@ -101,6 +101,11 @@ impl RuntimeActor {
                         error: Some("Local server is not running".to_owned()),
                     });
                 }
+                AppCommand::DownloadAttachment { conversation_id, file, destination: None } => {
+                    self.sink.emit(BackendEvent::AttachmentPreview {
+                        conversation_id, id: file.id, result: Err("Server is not running".into()),
+                    });
+                }
                 AppCommand::CreateConversation { origin, .. } => {
                     let message = "Local server is not running".to_owned();
                     match origin {

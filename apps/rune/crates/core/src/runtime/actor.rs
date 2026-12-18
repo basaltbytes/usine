@@ -1,10 +1,5 @@
 //! Main background Tokio actor loop, command dispatch, and SSE invalidation routing.
 
-mod commands;
-mod dispatch;
-mod internal;
-mod refresh;
-
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -643,8 +638,13 @@ impl RuntimeActor {
                 .remove(&(project.to_owned(), lane_id.to_owned()));
         }
     }
+
 }
 
+mod commands;
+mod dispatch;
+mod refresh;
+mod events;
+
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used)]
 mod tests;

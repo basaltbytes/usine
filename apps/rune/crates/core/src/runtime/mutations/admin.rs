@@ -1,8 +1,192 @@
 use super::*;
 
 impl FetchCtx {
+    fn conversations_changed(&self) {
+        self.send_internal(InternalEvent::ConversationsChanged {
+            generation: self.my_gen,
+        });
+    }
+
     pub(super) async fn execute_admin_mutation(&self, cmd: AppCommand, view: ActiveView) {
         match cmd {
+            AppCommand::DownloadAttachment {
+                conversation_id,
+                file,
+                destination,
+            } => {
+                self.download_attachment(conversation_id, file, destination)
+                    .await;
+            }
+            AppCommand::CreateConversation {
+                uploads,
+                project,
+                title,
+                anchor,
+                body,
+                origin,
+            } => {
+                let _ = self.ensure_member_session().await;
+                match self
+                    .client
+                    .create_conversation(
+                        project.as_deref(),
+                        title.as_deref(),
+                        anchor,
+                        &body,
+                        uploads,
+                    )
+                    .await
+                {
+                    Ok(conv) => {
+                        let cid = conv.conversation.id.clone();
+                        self.send_internal(InternalEvent::ConversationSelected {
+                            generation: self.my_gen,
+                            conversation_id: cid.clone(),
+                        });
+                        self.emit(BackendEvent::ConversationCreated {
+                            conversation: conv,
+                            origin,
+                        });
+                        self.finish_action("Start conversation", Ok(()));
+                        self.conversations_changed();
+                        self.fetch_conversation(&cid, 0).await;
+                    }
+                    Err(err) => {
+                        let not_ready = is_supervisor_not_ready(&err);
+                        let message = err.to_string();
+                        match origin {
+                            crate::commands::ConversationCreateOrigin::RunDrawer => {
+                                self.emit(BackendEvent::ConversationCreateFailed {
+                                    error: message,
+                                });
+                            }
+                            crate::commands::ConversationCreateOrigin::Page
+                            | crate::commands::ConversationCreateOrigin::Panel => {
+                                self.emit(BackendEvent::ConversationStartFailed {
+                                    message,
+                                    not_ready,
+                                });
+                            }
+                        }
+                        self.finish_action("Start conversation", Err(err));
+                    }
+                }
+            }
+            AppCommand::SendConversationMessage {
+                uploads,
+                conversation_id,
+                body,
+            } => {
+                let _ = self.ensure_member_session().await;
+                let res = self
+                    .client
+                    .send_conversation_message(&conversation_id, &body, &uploads)
+                    .await;
+                match res {
+                    Ok(_) => {
+                        self.emit(BackendEvent::ConversationMessagePosted {
+                            conversation_id: conversation_id.clone(),
+                        });
+                        self.finish_action("Send message", Ok(()));
+                    }
+                    Err(err) => {
+                        self.emit(BackendEvent::ConversationPostFailed {
+                            conversation_id: conversation_id.clone(),
+                            message: err.to_string(),
+                        });
+                        self.finish_action("Send message", Err(err));
+                    }
+                }
+                if view.conversation_id.as_deref() == Some(conversation_id.as_str()) {
+                    self.fetch_conversation(&conversation_id, view.conversation_next_event)
+                        .await;
+                }
+                self.conversations_changed();
+                if view.is_supervisor_permissions_active() {
+                    self.fetch_supervisor_grants().await;
+                    self.fetch_supervisor_actions().await;
+                }
+            }
+            AppCommand::CancelConversationTurn {
+                conversation_id,
+                turn_id,
+            } => {
+                let _ = self.ensure_member_session().await;
+                let res = self
+                    .client
+                    .cancel_conversation_turn(&conversation_id, &turn_id)
+                    .await;
+                match res {
+                    Ok(_) => self.finish_action("Cancel turn", Ok(())),
+                    Err(err) => {
+                        self.emit(BackendEvent::ConversationTurnCancelFailed {
+                            conversation_id: conversation_id.clone(),
+                            turn_id: turn_id.clone(),
+                            message: err.to_string(),
+                        });
+                        self.finish_action("Cancel turn", Err(err));
+                    }
+                }
+                if view.conversation_id.as_deref() == Some(conversation_id.as_str()) {
+                    self.fetch_conversation(&conversation_id, view.conversation_next_event)
+                        .await;
+                }
+                self.conversations_changed();
+                if view.is_supervisor_permissions_active() {
+                    self.fetch_supervisor_grants().await;
+                    self.fetch_supervisor_actions().await;
+                }
+            }
+            AppCommand::AnswerPermissionRequest {
+                conversation_id,
+                request_id,
+                answer,
+            } => {
+                let _ = self.ensure_member_session().await;
+                let res = self
+                    .client
+                    .answer_permission_request(&conversation_id, &request_id, answer)
+                    .await;
+                match res {
+                    Ok(_) => self.finish_action("Answer permission request", Ok(())),
+                    Err(err) => {
+                        self.emit(BackendEvent::PermissionAnswerFailed {
+                            conversation_id: conversation_id.clone(),
+                            request_id: request_id.clone(),
+                            message: err.to_string(),
+                        });
+                        self.finish_action("Answer permission request", Err(err));
+                    }
+                }
+                if view.conversation_id.as_deref() == Some(conversation_id.as_str()) {
+                    self.fetch_conversation(&conversation_id, view.conversation_next_event)
+                        .await;
+                }
+                self.conversations_changed();
+                if view.is_supervisor_permissions_active() {
+                    self.fetch_supervisor_grants().await;
+                    self.fetch_supervisor_actions().await;
+                }
+            }
+            AppCommand::MarkConversationRead {
+                conversation_id,
+                through,
+            } => {
+                let _ = self.ensure_member_session().await;
+                if let Err(err) = self
+                    .client
+                    .mark_conversation_read(&conversation_id, through)
+                    .await
+                {
+                    debug!(
+                        conversation_id = %conversation_id,
+                        error = %err,
+                        "Failed to mark conversation read"
+                    );
+                } else {
+                    self.conversations_changed();
+                }
+            }
             AppCommand::SaveSetupIdentity { identity } => {
                 self.execute_save_setup_identity(&identity).await;
             }
@@ -14,7 +198,10 @@ impl FetchCtx {
                 provider,
                 key,
             } => {
-                let res = self.client.save_provider_key(&target, &provider, &key).await;
+                let res = self
+                    .client
+                    .save_provider_key(&target, &provider, &key)
+                    .await;
                 self.finish_action("Save credential", res.map(|_| ()));
                 self.refresh_providers_for_view(&view).await;
             }
@@ -158,10 +345,7 @@ impl FetchCtx {
                     .run_worker_preflight(&worker)
                     .await
                     .map_err(|err| err.to_string());
-                self.emit(BackendEvent::WorkerPreflightFinished {
-                    worker,
-                    result,
-                });
+                self.emit(BackendEvent::WorkerPreflightFinished { worker, result });
                 self.fetch_workers().await;
                 self.fetch_configuration().await;
                 self.fetch_overview(false).await;

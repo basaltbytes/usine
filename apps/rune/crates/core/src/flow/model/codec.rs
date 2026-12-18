@@ -93,6 +93,14 @@ pub fn read_flow_loop(id: &str, value: &Value) -> Result<FlowLoop, String> {
         }
     };
 
+    let item = match obj.get("item") {
+        None => None,
+        Some(Value::String(mode)) if matches!(mode.as_str(), "exclusive" | "shared") => {
+            stream.is_item_stream().then(|| mode.clone())
+        }
+        Some(_) => return Err("Expected exclusive or shared for `item`".to_owned()),
+    };
+
     let approval = match obj.get("approval") {
         None | Some(Value::Null) => "none".to_owned(),
         Some(Value::String(s)) if !s.trim().is_empty() => s.clone(),
@@ -179,6 +187,7 @@ pub fn read_flow_loop(id: &str, value: &Value) -> Result<FlowLoop, String> {
         short_name: short_name(&resolved_id).to_owned(),
         id: resolved_id,
         stream,
+        item,
         label,
         without,
         condition,
@@ -270,6 +279,7 @@ pub fn write_flow_loop(flow: &FlowLoop) -> Value {
     };
     map.insert("selector".to_owned(), selector_val);
 
+    write_item_access(&mut map, flow);
     map.insert("approval".to_owned(), Value::String(flow.approval.clone()));
     map.insert("maxCycles".to_owned(), Value::from(flow.max_cycles));
 
@@ -368,6 +378,16 @@ pub fn write_flow_loop_labels_with_baseline(
         }
     }
     Value::Object(map)
+}
+
+fn write_item_access(map: &mut Map<String, Value>, flow: &FlowLoop) {
+    if flow.stream.is_item_stream()
+        && let Some(mode) = &flow.item
+    {
+        map.insert("item".to_owned(), Value::String(mode.clone()));
+    } else {
+        map.remove("item");
+    }
 }
 
 /// Patches only fields that changed between `prev` and `next` onto `base_value`, preserving any
@@ -479,6 +499,9 @@ pub fn patch_flow_loop_value(
         map.insert("selector".to_owned(), selector_val);
     }
 
+    if prev.item != next.item || prev.stream != next.stream {
+        write_item_access(&mut map, next);
+    }
     if prev.approval != next.approval {
         map.insert("approval".to_owned(), Value::String(next.approval.clone()));
     }

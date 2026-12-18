@@ -7,7 +7,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use super::PermissionGrant;
+use super::{MessageBody, PermissionGrant, Uploads};
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -172,6 +172,8 @@ pub struct CreateConversationRequest {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
     pub message: SendMessageRequest,
+    #[serde(skip_serializing_if = "Uploads::is_empty")]
+    pub uploads: Uploads,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -183,7 +185,7 @@ pub enum ConversationScopePayload {
 
 #[derive(Clone, Debug, Serialize)]
 pub struct SendMessageRequest {
-    pub body: String,
+    pub body: MessageBody,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub format: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -358,13 +360,15 @@ mod tests {
             scope: ConversationScopePayload::Instance,
             anchor: None,
             title: None,
+            uploads: Uploads::default(),
             message: SendMessageRequest {
-                body: "Hello".to_owned(),
+                body: MessageBody::Text("Hello".to_owned()),
                 format: None,
                 reply: None,
             },
         };
         let encoded = serde_json::to_string(&minimal).expect("serialize");
+        assert!(!encoded.contains("uploads"));
         assert!(!encoded.contains("anchor"));
         assert!(!encoded.contains("title"));
         assert!(!encoded.contains("format"));
@@ -379,8 +383,9 @@ mod tests {
                 reference: "run-1".to_owned(),
             }),
             title: Some("core/implement run on #42".to_owned()),
+            uploads: Uploads::default(),
             message: SendMessageRequest {
-                body: "Check this run".to_owned(),
+                body: MessageBody::Text("Check this run".to_owned()),
                 format: Some("markdown".to_owned()),
                 reply: Some(ReplyFormatPayload {
                     format: "markdown".to_owned(),

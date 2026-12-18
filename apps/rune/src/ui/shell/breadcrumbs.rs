@@ -599,6 +599,27 @@ pub(super) fn build_breadcrumbs(state: &AppState, theme: &UsineTheme) -> El {
                 .truncate()
                 .shrink()
         }
+        Route::NewInstanceRule | Route::InstanceRule { .. } => {
+            lead = lead
+                .child(breadcrumb_section_label("Instance", theme))
+                .child(breadcrumb_sep(theme))
+                .child(breadcrumb_link(
+                    "Settings".to_owned(),
+                    Route::InstanceSettings,
+                    theme,
+                ))
+                .child(breadcrumb_sep(theme));
+            let label = if let Route::InstanceRule { rule } = &state.route {
+                rule.as_str()
+            } else {
+                "New supervisor rule"
+            };
+            text(label.to_owned())
+                .font(theme.kit.ty.ui_medium)
+                .color(theme.colors.text)
+                .truncate()
+                .shrink()
+        }
         Route::InstanceRepository { repository } => {
             lead = lead
                 .child(breadcrumb_section_label("Instance", theme))

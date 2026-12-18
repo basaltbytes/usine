@@ -2,14 +2,13 @@
 
 use chrono::Utc;
 use rune::{Color, Cursor, El, Key, KeyEvent, ScrollSpec, Tx, col, icon, row, text};
-use rune_kit::{
-    Callout, ControlSize, IconButton, IconButtonVariant, ScrollBar, TextArea,
-};
-use usine_rune_core::api::types::ConversationView;
+use rune_kit::{Callout, ControlSize, IconButton, IconButtonVariant, ScrollBar, TextArea};
+use usine_rune_core::api::types::{ConversationView, draft_text};
 use usine_rune_core::commands::{AppCommand, ConversationCreateOrigin};
 use usine_rune_core::conversations::PendingMessage;
 
-use crate::state::AppState;
+use super::attachments::with_files;
+use crate::state::{AppState, Composer};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::conversations::{handle_key as handle_conv_key, scope_display_name, scope_mark_el};
 use crate::ui::markdown::sanitize_key_segment;
@@ -165,10 +164,11 @@ pub fn new_conversation_view(
         .fill(theme.colors.surface0.alpha(0.32))
         .border(1.0, theme.colors.border_subtle)
         .child(
-            row()
-                .pt(1.0)
-                .shrink_by(0.0)
-                .child(icon(&icons::INFO, 14.0).color(theme.colors.subtext0).a11y_hidden()),
+            row().pt(1.0).shrink_by(0.0).child(
+                icon(&icons::INFO, 14.0)
+                    .color(theme.colors.subtext0)
+                    .a11y_hidden(),
+            ),
         )
         .child(
             text(access_notice_text(state))
@@ -204,13 +204,12 @@ pub fn new_conversation_view(
         .grow(1.0)
         .shrink()
         .min_h(0.0)
-        .scroll(ScrollSpec {
-            stick_bottom: true,
-        })
+        .scroll(ScrollSpec { stick_bottom: true })
         .child(body_inner)
         .scroll_bar(&theme.kit);
 
-    let draft_empty = state.new_conversation_input.text.trim().is_empty();
+    let files = &state.conversation_ui.new_files;
+    let draft_empty = !files.can_send(&state.new_conversation_input.text);
     let send_disabled = creating || draft_empty;
 
     let send_btn = circular_action_button(
@@ -232,6 +231,7 @@ pub fn new_conversation_view(
         .width(None)
         .auto_grow(2, 6)
         .read_only(creating)
+        .on_input_paste(|s, content, tx| Composer::New.paste(s, content, tx))
         .on_edit(|s: &mut AppState| &mut s.new_conversation_input)
         .on_key_preview(|s: &mut AppState, ev: &KeyEvent, tx: &mut Tx| {
             ev.key == Key::Escape && handle_conv_key(s, ev, tx)
@@ -256,11 +256,9 @@ pub fn new_conversation_view(
                 .key("conv-new-error"),
         );
     }
-    composer_col = composer_col.child(textarea).child(
-        text("Enter to send, Shift+Enter for a new line")
-            .font(theme.kit.ty.small)
-            .color(theme.colors.overlay0),
-    );
+    composer_col = composer_col
+        .child(with_files(textarea, Composer::New, files, creating, theme))
+        .child(crate::ui::transcript::composer::shortcut_hint(theme));
 
     let mut root = col()
         .key(if in_panel {
@@ -351,12 +349,20 @@ pub fn thread_composer_footer(
     conv: &ConversationView,
     running_turn_id: Option<&str>,
     in_panel: bool,
+    usage: Option<&usine_rune_core::conversations::ConversationUsage>,
     theme: &UsineTheme,
 ) -> Option<El> {
     let cid = conv.conversation.id.clone();
     let posting_in_flight = state.conversation_ui.posting_pending.contains_key(&cid);
-    let draft_empty = state.composer_input.text.trim().is_empty();
-    let show_stop = running_turn_id.is_some() && draft_empty && !posting_in_flight;
+    let empty = Default::default();
+    let files = state
+        .conversation_ui
+        .reply_files
+        .get(&cid)
+        .unwrap_or(&empty);
+    let draft_empty = !files.can_send(&state.composer_input.text);
+    let show_stop =
+        running_turn_id.is_some() && files.reading.is_none() && draft_empty && !posting_in_flight;
 
     let action_btn = if let Some(tid) = running_turn_id.filter(|_| show_stop) {
         let canceling = state.conversation_ui.canceling_turns.contains(tid);
@@ -394,7 +400,11 @@ pub fn thread_composer_footer(
                 "conv-send-btn"
             },
             &icons::ARROW_UP,
-            if posting_in_flight { "Sending…" } else { "Send" },
+            if posting_in_flight {
+                "Sending…"
+            } else {
+                "Send"
+            },
             true,
             posting_in_flight || draft_empty,
             theme,
@@ -409,11 +419,13 @@ pub fn thread_composer_footer(
     };
 
     let cid_submit = cid.clone();
+    let target = Composer::Reply(cid.clone());
     let textarea = TextArea::new(&state.composer_input)
         .placeholder(placeholder)
         .width(None)
         .auto_grow(2, 6)
         .read_only(posting_in_flight)
+        .on_input_paste(move |s, content, tx| target.paste(s, content, tx))
         .on_edit(|s: &mut AppState| &mut s.composer_input)
         .on_key_preview(|s: &mut AppState, ev: &KeyEvent, tx: &mut Tx| {
             ev.key == Key::Escape && handle_conv_key(s, ev, tx)
@@ -447,17 +459,27 @@ pub fn thread_composer_footer(
                     .title("Could not cancel turn")
                     .description(err.clone())
                     .build(&theme.kit)
-                    .key(format!("conv-cancel-err-{}", sanitize_key_segment(&turn.id))),
+                    .key(format!(
+                        "conv-cancel-err-{}",
+                        sanitize_key_segment(&turn.id)
+                    )),
             );
         }
     }
 
-    composer_col = composer_col.child(textarea).child(
-        text("Enter to send, Shift+Enter for a new line")
-            .font(theme.kit.ty.small)
-            .color(theme.colors.overlay0),
-    );
+    composer_col = composer_col
+        .child(with_files(
+            textarea,
+            Composer::Reply(cid),
+            files,
+            posting_in_flight,
+            theme,
+        ))
+        .child(crate::ui::transcript::composer::shortcut_hint(theme));
 
+    if let Some(meter) = usage.and_then(|usage| super::usage::context_meter(usage, theme)) {
+        composer_col = composer_col.child(meter);
+    }
     panel_footer_el(state, None, composer_col, theme)
 }
 
@@ -466,9 +488,11 @@ fn submit_new_conversation(state: &mut AppState, in_panel: bool) {
         return;
     }
     let body = state.new_conversation_input.text.trim().to_owned();
-    if body.is_empty() {
+    let files = &state.conversation_ui.new_files;
+    if !files.can_send(&body) {
         return;
     }
+    let uploads = files.files.clone();
     let project = state.default_new_conversation_scope();
     let author = state
         .server
@@ -483,7 +507,7 @@ fn submit_new_conversation(state: &mut AppState, in_panel: bool) {
     state.conversation_ui.new_error = None;
     state.conversation_ui.last_new_draft = body.clone();
     state.conversation_ui.creating_pending = Some(PendingMessage {
-        body: body.clone(),
+        body: draft_text(&body, &uploads),
         author,
         created_at: Utc::now().to_rfc3339(),
     });
@@ -493,6 +517,7 @@ fn submit_new_conversation(state: &mut AppState, in_panel: bool) {
         title: None,
         anchor: None,
         body,
+        uploads,
         origin,
     });
 }
@@ -506,16 +531,25 @@ fn submit_thread_message(state: &mut AppState, conversation_id: &str) {
         return;
     }
     let body = state.composer_input.text.trim().to_owned();
-    if body.is_empty() {
+    let files = state
+        .conversation_ui
+        .reply_files
+        .entry(conversation_id.to_owned())
+        .or_default();
+    if !files.can_send(&body) {
         return;
     }
+    let uploads = files.files.clone();
     let author = state
         .server
         .member_login
         .clone()
         .unwrap_or_else(|| "You".to_owned());
     state.conversation_ui.send_errors.remove(conversation_id);
-    state.conversation_ui.composer_drafts.remove(conversation_id);
+    state
+        .conversation_ui
+        .composer_drafts
+        .remove(conversation_id);
     state
         .conversation_ui
         .last_post_draft
@@ -523,7 +557,7 @@ fn submit_thread_message(state: &mut AppState, conversation_id: &str) {
     state.conversation_ui.posting_pending.insert(
         conversation_id.to_owned(),
         PendingMessage {
-            body: body.clone(),
+            body: draft_text(&body, &uploads),
             author,
             created_at: Utc::now().to_rfc3339(),
         },
@@ -532,6 +566,7 @@ fn submit_thread_message(state: &mut AppState, conversation_id: &str) {
     state.send(AppCommand::SendConversationMessage {
         conversation_id: conversation_id.to_owned(),
         body,
+        uploads,
     });
 }
 

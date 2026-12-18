@@ -1,7 +1,5 @@
 //! HTTP endpoint methods on [`UsineClient`].
 
-mod settings;
-
 use reqwest::Method;
 use serde_json::{Map, Value};
 
@@ -627,7 +625,119 @@ impl UsineClient {
         )
         .await
     }
+
+    // -----------------------------------------------------------------------
+    // Configuration & Loops
+    // -----------------------------------------------------------------------
+
+    pub async fn configuration(&self) -> Result<ConfigurationView, ApiError> {
+        self.get_json(&["api", "views", "configuration"], &[]).await
+    }
+
+    /// Reads the current configuration store head revision number.
+    pub async fn configuration_head(&self) -> Result<ConfigurationHeadResponse, ApiError> {
+        self.get_json(&["api", "configuration", "head"], &[]).await
+    }
+
+    /// Reads harness labels, brand marks, and reasoning capabilities.
+    pub async fn configuration_capabilities(
+        &self,
+    ) -> Result<ConfigurationCapabilitiesView, ApiError> {
+        self.get_json(&["api", "configuration", "capabilities"], &[])
+            .await
+    }
+
+    /// Reads a single configuration entity by `kind` and `identifier`.
+    ///
+    /// Identifiers containing `/` (such as `project/loop` or `project/label`) are percent-encoded
+    /// as a single URL path segment.
+    pub async fn configuration_entity(
+        &self,
+        kind: &str,
+        identifier: &str,
+    ) -> Result<ConfigurationEntityView, ApiError> {
+        validate_entity_params(kind, identifier)?;
+        self.get_json(
+            &["api", "configuration", "entities", kind, identifier],
+            &[],
+        )
+        .await
+    }
+
+    /// Creates or replaces a configuration entity with strict optimistic revision checking.
+    pub async fn replace_configuration_entity(
+        &self,
+        kind: &str,
+        identifier: &str,
+        payload: &ConfigurationReplacement,
+    ) -> Result<ConfigurationRevisionView, ApiError> {
+        validate_entity_params(kind, identifier)?;
+        self.send_json(
+            Method::PUT,
+            &["api", "configuration", "entities", kind, identifier],
+            payload,
+        )
+        .await
+    }
+
+    /// Deletes a configuration entity with strict optimistic revision checking.
+    pub async fn delete_configuration_entity(
+        &self,
+        kind: &str,
+        identifier: &str,
+        payload: &ConfigurationWrite,
+    ) -> Result<ConfigurationRevisionView, ApiError> {
+        validate_entity_params(kind, identifier)?;
+        self.send_json(
+            Method::DELETE,
+            &["api", "configuration", "entities", kind, identifier],
+            payload,
+        )
+        .await
+    }
+
+    /// Validates a loop draft (form JSON or Markdown text) without creating a revision.
+    pub async fn check_loop(&self, req: &LoopDraftRequest) -> Result<LoopCheckResponse, ApiError> {
+        self.send_json(Method::POST, &["api", "configuration", "loops", "check"], req)
+            .await
+    }
+
+    /// Evaluates a loop draft against stored GitHub items and renders a preview prompt.
+    pub async fn preview_loop(
+        &self,
+        req: &LoopPreviewRequest,
+    ) -> Result<LoopPreviewResponse, ApiError> {
+        self.send_json(
+            Method::POST,
+            &["api", "configuration", "loops", "preview"],
+            req,
+        )
+        .await
+    }
+
+    pub async fn toggle_loop_pause(
+        &self,
+        loop_name: &str,
+        pause: bool,
+    ) -> Result<OkResponse, ApiError> {
+        let verb = if pause { "pause" } else { "unpause" };
+        if let Some((project, short_loop)) = loop_name.split_once('/') {
+            if project.is_empty() || short_loop.is_empty() || short_loop.contains('/') {
+                return Err(ApiError::InvalidParameter(format!(
+                    "invalid qualified loop name `{loop_name}`"
+                )));
+            }
+            self.send_empty(Method::POST, &["api", "loops", project, short_loop, verb])
+                .await
+        } else {
+            self.send_empty(Method::POST, &["api", "loops", loop_name, verb])
+                .await
+        }
+    }
+
 }
+
+mod operator;
 
 fn validate_non_empty(label: &str, value: &str) -> Result<(), ApiError> {
     if value.trim().is_empty() {

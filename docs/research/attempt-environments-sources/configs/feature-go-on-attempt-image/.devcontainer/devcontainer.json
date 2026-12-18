@@ -1,0 +1,7 @@
+{
+  "name": "feature-go-on-attempt-image",
+  "image": "ghcr.io/basaltbytes/usine-worker:claude-2.1.335-codex-0.177.1-opencode-2.3.2-c6e8fa487431",
+  "features": {
+    "ghcr.io/devcontainers/features/go:1": {}
+  }
+}

@@ -186,6 +186,7 @@ pub struct EntityEditorState {
     pub persona_preview: bool,
     pub create_kind: Option<String>,
     pub create_step: CreateEntityStep,
+    pub create_template: Option<fn(&str, &mut Value)>,
     pub create_name_input: TextEdit,
     pub create_probing: bool,
     pub create_probe_error: Option<String>,
@@ -223,6 +224,7 @@ impl Default for EntityEditorState {
             persona_preview: false,
             create_kind: None,
             create_step: CreateEntityStep::Name,
+            create_template: None,
             create_name_input: TextEdit::default(),
             create_probing: false,
             create_probe_error: None,
@@ -237,6 +239,12 @@ impl Default for EntityEditorState {
 impl EntityEditorState {
     pub fn has_unsaved_changes(&self) -> bool {
         self.dirty && !self.saving
+    }
+
+    pub fn prepare_create_form(&mut self) {
+        if let Some(seed) = self.create_template {
+            seed(&self.identifier, &mut self.form_value);
+        }
     }
 
     pub fn form_input(&self, key: &str) -> TextEdit {

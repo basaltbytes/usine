@@ -65,6 +65,9 @@ impl RuntimeActor {
                     );
                 }
             }
+            InternalEvent::ConversationsChanged { generation } if generation == current => {
+                self.refresh_conversations();
+            }
             InternalEvent::ConversationSelected {
                 generation,
                 conversation_id,
@@ -115,7 +118,7 @@ impl RuntimeActor {
                 self.dispatch_refresh_slot(RefreshSlot::Agents, SlotOptions::default());
                 self.dispatch_refresh_slot(RefreshSlot::Setup, SlotOptions::default());
                 self.dispatch_refresh_slot(RefreshSlot::ConversationStatus, SlotOptions::default());
-                self.dispatch_refresh_slot(RefreshSlot::Conversations, SlotOptions::default());
+                self.refresh_conversations();
             }
             InternalEvent::WalkthroughReviewSaveDone {
                 generation,
@@ -153,10 +156,7 @@ impl RuntimeActor {
                             RefreshSlot::ConversationStatus,
                             SlotOptions::default(),
                         );
-                        self.dispatch_refresh_slot(
-                            RefreshSlot::Conversations,
-                            SlotOptions::default(),
-                        );
+                        self.refresh_conversations();
                     }
                 }
             }
@@ -239,4 +239,5 @@ impl RuntimeActor {
         }
         true
     }
+
 }

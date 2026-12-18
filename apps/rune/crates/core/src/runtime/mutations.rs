@@ -1,10 +1,5 @@
 //! Operator mutation execution and targeted post-mutation refresh helpers.
 
-mod admin;
-mod board;
-mod review;
-mod setup;
-
 use std::time::Duration;
 
 use tracing::{debug, info, warn};
@@ -18,6 +13,11 @@ use crate::commands::{AppCommand, BackendEvent, ConfigurationWriteError, RunActi
 use crate::flow::{execute_flow_saves, new_save_id, summarize_save_results};
 use crate::runtime::fetch::{ActiveView, FetchCtx, InternalEvent};
 use crate::walkthrough::WalkthroughReviewState;
+
+mod admin;
+mod attachments;
+mod board;
+pub(super) use attachments::read_uploads;
 
 impl FetchCtx {
     pub(crate) async fn execute_mutation(&self, cmd: AppCommand, view: ActiveView) {
@@ -525,169 +525,163 @@ impl FetchCtx {
                     Err(err) => self.finish_action("Delete loop", Err(err)),
                 }
             }
-            AppCommand::CreateConversation {
-                project,
-                title,
-                anchor,
-                body,
-                origin,
-            } => {
-                let _ = self.ensure_member_session().await;
-                match self
-                    .client
-                    .create_conversation(project.as_deref(), title.as_deref(), anchor, &body)
-                    .await
-                {
-                    Ok(conv) => {
-                        let cid = conv.conversation.id.clone();
-                        self.send_internal(InternalEvent::ConversationSelected {
-                            generation: self.my_gen,
-                            conversation_id: cid.clone(),
-                        });
-                        self.emit(BackendEvent::ConversationCreated {
-                            conversation: conv,
-                            origin,
-                        });
-                        self.finish_action("Start conversation", Ok(()));
-                        self.fetch_conversations().await;
-                        self.fetch_conversation(&cid, 0).await;
-                    }
-                    Err(err) => {
-                        let not_ready = is_supervisor_not_ready(&err);
-                        let message = err.to_string();
-                        match origin {
-                            crate::commands::ConversationCreateOrigin::RunDrawer => {
-                                self.emit(BackendEvent::ConversationCreateFailed {
-                                    error: message,
-                                });
-                            }
-                            crate::commands::ConversationCreateOrigin::Page
-                            | crate::commands::ConversationCreateOrigin::Panel => {
-                                self.emit(BackendEvent::ConversationStartFailed {
-                                    message,
-                                    not_ready,
-                                });
+            other => self.execute_admin_mutation(other, view).await,
+        }
+    }
+
+    pub(crate) async fn save_walkthrough_review(
+        &self,
+        run_id: &str,
+        name: &str,
+        seq: u64,
+        state: &WalkthroughReviewState,
+    ) -> Option<String> {
+        let _ = self.ensure_member_session().await;
+        match self
+            .client
+            .save_walkthrough_review(run_id, name, state)
+            .await
+        {
+            Ok(()) => {
+                debug!(
+                    run_id = %run_id,
+                    output = %name,
+                    seq,
+                    "Saved walkthrough review marks"
+                );
+                None
+            }
+            Err(err) => {
+                self.observe_api_error(&err);
+                warn!(
+                    run_id = %run_id,
+                    output = %name,
+                    seq,
+                    error = %err,
+                    "Failed to save walkthrough review marks"
+                );
+                Some(err.to_string())
+            }
+        }
+    }
+
+    async fn execute_save_setup_identity(&self, identity: &str) {
+        match self.client.save_setup_identity_outcome(identity).await {
+            Ok(outcome) => {
+                self.emit(BackendEvent::SetupIdentityOutcomeLoaded(outcome.clone()));
+                match outcome {
+                    SetupIdentityOutcome::Saved => {
+                        if identity == "personal" && self.client.is_local_admin_mode() {
+                            match self.client.upgrade_to_member_session().await {
+                                Ok(Some(login)) => {
+                                    self.send_internal(InternalEvent::MemberUpgraded {
+                                        generation: self.my_gen,
+                                        login,
+                                    });
+                                }
+                                Ok(None) => {
+                                    debug!(
+                                        "Personal identity saved without immediate member upgrade"
+                                    );
+                                }
+                                Err(err) => {
+                                    self.observe_api_error(&err);
+                                    warn!(
+                                        error = %err,
+                                        "Failed to upgrade local admin token after personal identity save"
+                                    );
+                                }
                             }
                         }
-                        self.finish_action("Start conversation", Err(err));
+                        self.finish_action("Save GitHub identity", Ok(()));
                     }
-                }
-            }
-            AppCommand::SendConversationMessage {
-                conversation_id,
-                body,
-            } => {
-                let _ = self.ensure_member_session().await;
-                let res = self
-                    .client
-                    .send_conversation_message(&conversation_id, &body)
-                    .await;
-                match res {
-                    Ok(_) => {
-                        self.emit(BackendEvent::ConversationMessagePosted {
-                            conversation_id: conversation_id.clone(),
+                    SetupIdentityOutcome::AccessRefused { repositories } => {
+                        let details = repositories
+                            .iter()
+                            .map(|r| format!("{}: {}", r.repository, r.message))
+                            .collect::<Vec<_>>()
+                            .join("; ");
+                        self.emit(BackendEvent::ActionFinished {
+                            label: "Save GitHub identity".to_owned(),
+                            error: Some(if details.is_empty() {
+                                "Repository access refused".to_owned()
+                            } else {
+                                details
+                            }),
                         });
-                        self.finish_action("Send message", Ok(()));
-                    }
-                    Err(err) => {
-                        self.emit(BackendEvent::ConversationPostFailed {
-                            conversation_id: conversation_id.clone(),
-                            message: err.to_string(),
-                        });
-                        self.finish_action("Send message", Err(err));
                     }
                 }
-                if view.conversation_id.as_deref() == Some(conversation_id.as_str()) {
-                    self.fetch_conversation(&conversation_id, view.conversation_next_event)
-                        .await;
+            }
+            Err(err) => self.finish_action("Save GitHub identity", Err(err)),
+        }
+        self.fetch_session().await;
+        self.fetch_setup().await;
+        self.fetch_overview(false).await;
+    }
+
+    async fn execute_activate_setup(&self) {
+        if let Err(err) = self.client.activate_setup().await {
+            self.finish_action("Activate setup", Err(err));
+            return;
+        }
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+        let mut ready = false;
+        while tokio::time::Instant::now() < deadline && self.is_current() {
+            match self.client.setup_runtime_ready().await {
+                Ok(true) => {
+                    ready = true;
+                    break;
                 }
-                self.fetch_conversations().await;
-                if view.is_supervisor_permissions_active() {
-                    self.fetch_supervisor_grants().await;
-                    self.fetch_supervisor_actions().await;
+                Ok(false) | Err(_) => {
+                    tokio::time::sleep(Duration::from_millis(300)).await;
                 }
             }
-            AppCommand::CancelConversationTurn {
-                conversation_id,
-                turn_id,
-            } => {
-                let _ = self.ensure_member_session().await;
-                let res = self
-                    .client
-                    .cancel_conversation_turn(&conversation_id, &turn_id)
-                    .await;
-                match res {
-                    Ok(_) => self.finish_action("Cancel turn", Ok(())),
-                    Err(err) => {
-                        self.emit(BackendEvent::ConversationTurnCancelFailed {
-                            conversation_id: conversation_id.clone(),
-                            turn_id: turn_id.clone(),
-                            message: err.to_string(),
-                        });
-                        self.finish_action("Cancel turn", Err(err));
-                    }
-                }
-                if view.conversation_id.as_deref() == Some(conversation_id.as_str()) {
-                    self.fetch_conversation(&conversation_id, view.conversation_next_event)
-                        .await;
-                }
-                self.fetch_conversations().await;
-                if view.is_supervisor_permissions_active() {
-                    self.fetch_supervisor_grants().await;
-                    self.fetch_supervisor_actions().await;
-                }
-            }
-            AppCommand::AnswerPermissionRequest {
-                conversation_id,
-                request_id,
-                answer,
-            } => {
-                let _ = self.ensure_member_session().await;
-                let res = self
-                    .client
-                    .answer_permission_request(&conversation_id, &request_id, answer)
-                    .await;
-                match res {
-                    Ok(_) => self.finish_action("Answer permission request", Ok(())),
-                    Err(err) => {
-                        self.emit(BackendEvent::PermissionAnswerFailed {
-                            conversation_id: conversation_id.clone(),
-                            request_id: request_id.clone(),
-                            message: err.to_string(),
-                        });
-                        self.finish_action("Answer permission request", Err(err));
-                    }
-                }
-                if view.conversation_id.as_deref() == Some(conversation_id.as_str()) {
-                    self.fetch_conversation(&conversation_id, view.conversation_next_event)
-                        .await;
-                }
-                self.fetch_conversations().await;
-                if view.is_supervisor_permissions_active() {
-                    self.fetch_supervisor_grants().await;
-                    self.fetch_supervisor_actions().await;
-                }
-            }
-            AppCommand::MarkConversationRead {
-                conversation_id,
-                through,
-            } => {
-                let _ = self.ensure_member_session().await;
-                if let Err(err) = self
-                    .client
-                    .mark_conversation_read(&conversation_id, through)
-                    .await
-                {
-                    debug!(
-                        conversation_id = %conversation_id,
-                        error = %err,
-                        "Failed to mark conversation read"
-                    );
-                } else {
-                    self.fetch_conversations().await;
-                }
-            }
-            other => self.execute_admin_mutation(other, view).await,
+        }
+        if ready {
+            info!("Setup activation completed and runtime reported ready");
+            self.finish_action("Activate setup", Ok(()));
+            self.send_internal(InternalEvent::SetupActivated {
+                generation: self.my_gen,
+            });
+        } else {
+            self.emit(BackendEvent::ActionFinished {
+                label: "Activate setup".to_owned(),
+                error: Some("Timed out waiting for runtime activation".to_owned()),
+            });
+        }
+    }
+
+    async fn refresh_providers_for_view(&self, view: &ActiveView) {
+        if view.setup_open {
+            self.fetch_setup().await;
+        } else {
+            self.fetch_providers().await;
+        }
+    }
+
+    async fn refresh_after_configuration_write(&self, kind: &str, view: &ActiveView) {
+        self.fetch_configuration().await;
+        self.fetch_overview(false).await;
+        self.fetch_agents().await;
+        self.fetch_session().await;
+        if kind == "worker" || kind == "revision" || view.is_workers_active() {
+            self.fetch_workers().await;
+            self.fetch_desk().await;
+        }
+        if kind == "plugin" || kind == "revision" || view.is_configuration_active() {
+            self.fetch_plugins().await;
+        }
+        if kind == "plugin" || kind == "revision" {
+            self.fetch_plugin_operations().await;
+        }
+        if view.is_history_active() || kind == "revision" {
+            self.fetch_configuration_revisions(
+                view.revisions_filter.project.clone(),
+                view.revisions_filter.kind.clone(),
+                view.revisions_filter.identifier.clone(),
+                None,
+            )
+            .await;
         }
     }
 

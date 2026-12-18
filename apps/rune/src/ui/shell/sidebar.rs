@@ -65,11 +65,7 @@ pub(super) fn build_sidebar(state: &AppState, theme: &UsineTheme) -> El {
 
     // Essential mode shows Conversations ONLY while supervisor is ready.
     if state.shows_conversations() {
-        let unread_count = state
-            .conversations
-            .iter()
-            .filter(|c| c.unread == Some(true))
-            .count();
+        let unread_count = state.unread_conversations_count();
         let conv_sel = state.route == Route::Conversations;
         let mut conv_row = SidebarRow::new("Conversations")
             .icon(&icons::CONVERSATIONS)
@@ -223,6 +219,8 @@ pub(super) fn build_sidebar(state: &AppState, theme: &UsineTheme) -> El {
                 let sel = matches!(
                     state.route,
                     Route::InstanceSettings
+                        | Route::NewInstanceRule
+                        | Route::InstanceRule { .. }
                         | Route::InstanceRepository { .. }
                         | Route::InstanceAccess
                         | Route::InstanceBinding { .. }

@@ -2,9 +2,7 @@
 
 mod endpoints;
 #[cfg(test)]
-pub(crate) mod mock_http;
-#[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 use std::fmt;
 use std::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard};
@@ -701,6 +699,11 @@ pub(crate) fn decode_http_error_body(status: reqwest::StatusCode, text: &str) ->
         && (parsed.code.is_some() || parsed.error.is_some() || parsed.message.is_some())
     {
         let code = parsed.code.or(parsed.error);
+        if code.as_deref() == Some("conversation.invalid_attachment")
+            && let Some(detail) = parsed.data.as_ref().and_then(|d| d["detail"].as_str())
+        {
+            return ApiError::Http { status: status_code, code, message: plain_text(detail) };
+        }
         let raw_message = parsed
             .message
             .filter(|m| !m.trim().is_empty())

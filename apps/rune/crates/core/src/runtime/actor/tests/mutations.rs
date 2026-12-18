@@ -1,7 +1,7 @@
 use serde_json::json;
 
 use super::*;
-use crate::api::client::mock_http::{MockResponse, spawn_mock_http};
+use crate::api::client::tests::{MockResponse, spawn_mock_http};
 use crate::api::types::CreateIssuePayload;
 
 fn mutation_context(url: &str, sink: Arc<RecordingSink>) -> FetchCtx {

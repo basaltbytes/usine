@@ -541,6 +541,8 @@ pub struct InstanceCreateEntityCan {
     pub binding: Can,
     #[serde(default = "Can::denied")]
     pub plugin: Can,
+    #[serde(default = "Can::denied")]
+    pub rule: Can,
 }
 
 impl Default for InstanceCreateEntityCan {
@@ -555,6 +557,7 @@ impl Default for InstanceCreateEntityCan {
             agent: Can::denied(),
             binding: Can::denied(),
             plugin: Can::denied(),
+            rule: Can::denied(),
         }
     }
 }
@@ -660,12 +663,7 @@ pub struct ApiVersions {
 }
 
 mod plugins;
-pub use plugins::{
-    PluginCan, PluginFactoryEventView, PluginManifestView, PluginOperationView,
-    PluginPreflightFindingView, PluginPreflightView, PluginSecretView, PluginStreamView,
-    PluginUseView, PluginView, PluginsView,
-};
-
+pub use plugins::*;
 
 #[cfg(test)]
 #[allow(clippy::expect_used, clippy::unwrap_used)]

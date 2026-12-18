@@ -47,6 +47,11 @@ impl RuntimeActor {
         }
     }
 
+    pub(super) fn refresh_conversations(&mut self) {
+        self.dispatch_refresh_slot(RefreshSlot::Conversations, SlotOptions::default());
+        self.dispatch_refresh_slot(RefreshSlot::UnreadConversations, SlotOptions::default());
+    }
+
     pub(in crate::runtime) fn dispatch_refresh_slot(&mut self, slot: RefreshSlot, options: SlotOptions) {
         let Some(ctx) = self.fetch_ctx() else {
             return;
@@ -72,7 +77,7 @@ impl RuntimeActor {
         }
     }
 
-    fn spawn_refresh_slot(&self, ctx: FetchCtx, slot: RefreshSlot, options: SlotOptions) {
+    pub(super) fn spawn_refresh_slot(&self, ctx: FetchCtx, slot: RefreshSlot, options: SlotOptions) {
         let run_tail_after = match &slot {
             RefreshSlot::Run(run_id)
                 if !options.full_reload
@@ -162,6 +167,7 @@ impl RuntimeActor {
                 RefreshSlot::ConversationStatus => {
                     ctx.fetch_conversation_status().await;
                 }
+                RefreshSlot::UnreadConversations => ctx.fetch_unread().await,
                 RefreshSlot::Conversations => {
                     ctx.fetch_conversations().await;
                 }
@@ -364,7 +370,7 @@ impl RuntimeActor {
             self.dispatch_refresh_slot(RefreshSlot::ConversationStatus, SlotOptions::default());
         }
         if plan.conversations {
-            self.dispatch_refresh_slot(RefreshSlot::Conversations, SlotOptions::default());
+            self.refresh_conversations();
         }
         if plan.active_conversation && self.active_view.conversation_id.is_some() {
             self.dispatch_refresh_slot(RefreshSlot::ActiveConversation, SlotOptions::default());
