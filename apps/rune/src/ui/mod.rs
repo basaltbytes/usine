@@ -30,6 +30,8 @@ mod loops_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_design;
+#[cfg(test)]
 mod tests_invariants;
 #[cfg(test)]
 mod tests_layout;
