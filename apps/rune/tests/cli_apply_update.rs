@@ -2,19 +2,17 @@
 
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
-use std::fs;
-use std::path::PathBuf;
 use std::process::Command;
-
-use tempfile::TempDir;
-use usine_rune_core::updater::platform::linux::{
-    APPLY_LINUX_UPDATE_FLAG, load_linux_install_receipt,
-};
+use usine_rune_core::updater::platform::linux::APPLY_LINUX_UPDATE_FLAG;
 
 #[cfg(unix)]
 #[test]
 fn binary_dispatches_apply_linux_update_and_activates_staged_version() {
+    use std::fs;
     use std::os::unix::fs::{PermissionsExt, symlink};
+    use std::path::PathBuf;
+    use tempfile::TempDir;
+    use usine_rune_core::updater::platform::linux::load_linux_install_receipt;
 
     let tmp = TempDir::new().expect("temp dir");
     let data_dir = tmp.path().join("data");

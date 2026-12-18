@@ -1,14 +1,19 @@
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
+#[cfg(unix)]
 use std::collections::HashMap;
+#[cfg(unix)]
 use std::fs;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+#[cfg(unix)]
 use tempfile::TempDir;
 
 use super::*;
+#[cfg(unix)]
 use crate::config::pick_loopback_port;
+#[cfg(unix)]
 use crate::shell_env::resolve_node_binary;
 
 #[test]
@@ -57,6 +62,7 @@ fn crash_window_backs_off_then_exhausts_and_expires_old_crashes() {
     );
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn early_exit_captures_stderr_detail() {
     let tmp = TempDir::new().expect("temp dir");
@@ -94,6 +100,7 @@ async fn early_exit_captures_stderr_detail() {
     }
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn readiness_probe_token_load_and_sigterm_shutdown() {
     let env: HashMap<String, String> = std::env::vars().collect();
@@ -172,7 +179,13 @@ server.listen(port, '127.0.0.1', () => {
 
 #[test]
 fn append_node_dir_to_path_appends_without_shadowing_or_duplicating() {
-    let mut env = HashMap::from([("PATH".to_owned(), "/usr/bin:/bin".to_owned())]);
+    let mut env = HashMap::from([(
+        "PATH".to_owned(),
+        std::env::join_paths(["/usr/bin", "/bin"])
+            .unwrap()
+            .into_string()
+            .unwrap(),
+    )]);
     append_node_dir_to_path(&mut env, Path::new("/opt/usine/resources/node/bin/node"));
     let dirs: Vec<PathBuf> = std::env::split_paths(env.get("PATH").expect("PATH")).collect();
     assert_eq!(

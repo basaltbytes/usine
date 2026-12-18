@@ -546,6 +546,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn merge_path_deduplicates_and_prefers_homebrew_over_gui_system_path() {
         let merged = merge_path(
             Some("/usr/bin:/bin:/usr/sbin:/sbin"),
