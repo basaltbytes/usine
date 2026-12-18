@@ -1,4 +1,6 @@
 use super::*;
+use base64::{Engine, engine::general_purpose::STANDARD};
+use crate::api::types::{Attachment, AttachmentUpload, MessageBody, draft_text, validate_uploads, MAX_ATTACHMENT_BYTES};
 
 impl UsineClient {
     // -----------------------------------------------------------------------
@@ -39,13 +41,39 @@ impl UsineClient {
         .await
     }
 
+    pub async fn upload_attachment(&self, id: &str, file: &AttachmentUpload) -> Result<Attachment, ApiError> {
+        validate_uploads(std::slice::from_ref(file)).map_err(|e| ApiError::InvalidParameter(e.into()))?;
+        self.send_json(Method::POST, &["api", "conversations", id, "attachments"], file).await
+    }
+
+    pub async fn conversation_attachment(&self, id: &str, file: &Attachment) -> Result<Vec<u8>, ApiError> {
+        #[derive(serde::Deserialize)]
+        struct StoredAttachment {
+            reference: Attachment,
+            data: String,
+        }
+        let stored: StoredAttachment = self.get_json(
+            &["api", "conversations", id, "attachments", &file.id], &[]
+        ).await?;
+        if stored.reference != *file || file.size > MAX_ATTACHMENT_BYTES || stored.data.len() > MAX_ATTACHMENT_BYTES.div_ceil(3) * 4 {
+            return Err(ApiError::Protocol("Attachment metadata mismatch".into()));
+        }
+        let data = STANDARD.decode(stored.data).map_err(|e| ApiError::Protocol(e.to_string()))?;
+        if data.len() != file.size {
+            return Err(ApiError::Protocol("Attachment size mismatch".into()));
+        }
+        Ok(data)
+    }
+
     pub async fn create_conversation(
         &self,
         project: Option<&str>,
         title: Option<&str>,
         anchor: Option<ConversationAnchorPayload>,
         body: &str,
+        uploads: Vec<AttachmentUpload>,
     ) -> Result<ConversationView, ApiError> {
+        validate_uploads(&uploads).map_err(|e| ApiError::InvalidParameter(e.into()))?;
         let scope = match project {
             Some(p) => ConversationScopePayload::Project {
                 project: p.to_owned(),
@@ -60,10 +88,11 @@ impl UsineClient {
                 anchor,
                 title: title.map(ToOwned::to_owned),
                 message: SendMessageRequest {
-                    body: body.to_owned(),
+                    body: MessageBody::Text(draft_text(body, &uploads)),
                     format: Some("markdown".to_owned()),
                     reply: None,
                 },
+                uploads,
             },
         )
         .await
@@ -73,12 +102,23 @@ impl UsineClient {
         &self,
         id: &str,
         body: &str,
+        uploads: &[AttachmentUpload],
     ) -> Result<Value, ApiError> {
+        validate_uploads(uploads).map_err(|e| ApiError::InvalidParameter(e.into()))?;
+        let body = if uploads.is_empty() {
+            MessageBody::Text(body.to_owned())
+        } else {
+            let mut attachments = Vec::with_capacity(uploads.len());
+            for file in uploads {
+                attachments.push(self.upload_attachment(id, file).await?);
+            }
+            MessageBody::Attached { text: body.to_owned(), attachments }
+        };
         self.send_json(
             Method::POST,
             &["api", "conversations", id, "messages"],
             &SendMessageRequest {
-                body: body.to_owned(),
+                body,
                 format: Some("markdown".to_owned()),
                 reply: None,
             },

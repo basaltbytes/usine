@@ -4,6 +4,7 @@
 //! - Permission request cards expose **ONLY** `"Allow once"` and `"Deny"` (never standing grants).
 //! - Inline Markdown reference chips link **ONLY** loops for configuration names (never agents/workers).
 
+pub(crate) mod attachments;
 pub mod composer;
 pub mod inbox;
 pub mod panel;

@@ -603,6 +603,7 @@ async fn conversation_panel_creation_preserves_active_view_and_guards_stale_fetc
     actor
         .handle_command(
             AppCommand::CreateConversation {
+                uploads: Vec::new(),
                 project: None,
                 title: None,
                 anchor: None,
@@ -630,6 +631,7 @@ async fn conversation_panel_creation_preserves_active_view_and_guards_stale_fetc
     actor
         .handle_command(
             AppCommand::CreateConversation {
+                uploads: Vec::new(),
                 project: Some("core".to_owned()),
                 title: None,
                 anchor: None,

@@ -4,7 +4,7 @@ use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
 use crate::api::types::{
-    ConversationMessageView, ConversationTurnEventView, ConversationView, PermissionRequestView,
+    Attachment, ConversationMessageView, ConversationTurnEventView, ConversationView, PermissionRequestView,
     TurnEventPayload, TurnSourceView, TurnStateView, TurnView,
 };
 use crate::transcript::tool::{
@@ -26,6 +26,7 @@ pub enum TurnPrompt {
         sequence: u64,
         author: String,
         own: bool,
+        attachments: Vec<Attachment>,
         format: String,
         body: String,
         markdown: Option<String>,
@@ -200,6 +201,7 @@ pub fn build_conversation_timeline(
                 sequence: next_seq,
                 author: pending.author.clone(),
                 own,
+                attachments: Vec::new(),
                 format: "markdown".to_owned(),
                 body: pending.body.clone(),
                 markdown: Some(pending.body.clone()),
@@ -245,6 +247,7 @@ fn find_turn_prompt(
             sequence: msg.sequence,
             author,
             own,
+            attachments: msg.attachments(),
             format: msg.format.clone(),
             body: msg.body_text(),
             markdown: msg.markdown_body().map(ToOwned::to_owned),

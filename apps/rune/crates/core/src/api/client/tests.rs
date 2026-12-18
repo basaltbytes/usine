@@ -923,6 +923,7 @@ async fn agents_task_full_edit_retry_run_again_and_cycle_reset_match_wire_contra
                 reference: "run-1".to_owned(),
             }),
             "Check this run",
+            Vec::new(),
         )
         .await
         .expect("create conversation");
@@ -1179,3 +1180,5 @@ async fn conversation_unread_count_uses_the_member_endpoint() {
     let client = UsineClient::new_remote(url, "device").unwrap();
     assert_eq!(client.unread_conversations().await.unwrap(), 12);
 }
+
+mod attachments;

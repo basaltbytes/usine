@@ -46,6 +46,9 @@ pub struct ConversationUiState {
     /// Explicit user scope choice (`None` = auto default, `Some(None)` = Instance, `Some(Some(project))` = Project).
     pub selected_scope: Option<Option<String>>,
     pub inbox_focused_index: Option<usize>,
+    pub new_files: super::DraftFiles,
+    pub reply_files: HashMap<String, super::DraftFiles>,
+    pub previews: HashMap<String, Result<rune::Image, String>>,
     pub usage_open: Option<String>,
     pub unread: Option<usize>,
     pub inbox_loading: bool,
@@ -78,6 +81,9 @@ impl Default for ConversationUiState {
             selected_conversation_id: None,
             selected_scope: None,
             inbox_focused_index: None,
+            new_files: Default::default(),
+            reply_files: HashMap::new(),
+            previews: HashMap::new(),
             usage_open: None,
             unread: None,
             inbox_loading: false,
@@ -285,6 +291,8 @@ impl AppState {
         let switching = self.conversation_ui.selected_conversation_id.as_deref()
             != Some(conversation_id.as_str());
         if switching {
+            self.conversation_ui.usage_open = None;
+            self.conversation_ui.previews.clear();
             self.save_active_composer_draft();
             let restored_draft = self
                 .conversation_ui
@@ -317,6 +325,9 @@ impl AppState {
         self.conversation_ui.new_error = None;
         self.conversation_ui.selected_scope = None;
         self.conversation_ui.confirm_cancel_turn = None;
+        if self.conversation_ui.creating_pending.is_none() {
+            self.conversation_ui.new_files = Default::default();
+        }
         self.new_conversation_input = TextEdit::default();
         self.new_conversation_input.focused = true;
         if in_panel {
@@ -485,6 +496,9 @@ impl AppState {
         origin: ConversationCreateOrigin,
     ) {
         let cid = conversation.conversation.id.clone();
+        if origin != ConversationCreateOrigin::RunDrawer {
+            self.conversation_ui.new_files = Default::default();
+        }
         match origin {
             ConversationCreateOrigin::RunDrawer => {
                 if let Some(drawer) = self.run_drawer.as_mut() {
@@ -526,6 +540,8 @@ impl AppState {
 
     fn activate_created_conversation(&mut self, conversation: ConversationView, cid: &str) {
         self.save_active_composer_draft();
+        self.conversation_ui.usage_open = None;
+        self.conversation_ui.previews.clear();
         self.conversation_ui.selected_conversation_id = Some(cid.to_owned());
         self.conversation_ui.thread_loading = None;
         self.conversation_ui.at_bottom = true;
@@ -561,6 +577,7 @@ impl AppState {
     }
 
     pub(super) fn on_conversation_message_posted(&mut self, conversation_id: String) {
+        self.conversation_ui.reply_files.remove(&conversation_id);
         self.conversation_ui
             .posting_pending
             .remove(&conversation_id);

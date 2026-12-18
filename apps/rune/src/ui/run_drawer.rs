@@ -630,7 +630,11 @@ fn steer_footer(
     let loop_btn = detail.run.loop_name.clone();
     let repo_btn = detail.run.repository.clone();
 
-    let empty_draft = drawer.steer_input.text.trim().is_empty();
+    use crate::state::Composer;
+    use crate::ui::conversations::attachments::with_files;
+    let empty_draft = !drawer.steer_files.can_send(&drawer.steer_input.text);
+    let target = Composer::Steer(drawer.run_id.clone());
+    let paste = target.clone();
     let sending = drawer.steer_sending;
 
     let send_btn = IconButton::new(&icons::SEND)
@@ -650,6 +654,7 @@ fn steer_footer(
         .width(None)
         .auto_grow(1, 4)
         .read_only(sending)
+        .on_input_paste(move |s, content, tx| paste.paste(s, content, tx))
         .on_edit_opt(|s: &mut AppState| s.run_drawer.as_mut().map(|d| &mut d.steer_input))
         .on_submit(move |s: &mut AppState, _| {
             submit_drawer_steer(
@@ -672,7 +677,7 @@ fn steer_footer(
         .py(10.0)
         .fill(theme.colors.mantle)
         .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
-        .child(composer)
+        .child(with_files(composer, target, &drawer.steer_files, sending, theme))
         .child(crate::ui::transcript::composer::shortcut_hint(theme))
 }
 
@@ -691,9 +696,10 @@ fn submit_drawer_steer(
         return;
     }
     let draft = drawer.steer_input.text.trim().to_owned();
-    if draft.is_empty() {
+    if !drawer.steer_files.can_send(&draft) {
         return;
     }
+    let uploads = drawer.steer_files.files.clone();
     drawer.steer_sending = true;
     drawer.action_error = None;
 
@@ -713,6 +719,7 @@ fn submit_drawer_steer(
             reference: run_id.to_owned(),
         }),
         body,
+        uploads,
         origin: ConversationCreateOrigin::RunDrawer,
     });
 }

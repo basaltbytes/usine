@@ -3,7 +3,16 @@ use super::*;
 impl FetchCtx {
     pub(super) async fn execute_admin_mutation(&self, cmd: AppCommand, view: ActiveView) {
         match cmd {
+            AppCommand::ReadAttachments { request, paths } => {
+                let result = tokio::task::spawn_blocking(move || attachments::read_uploads(paths))
+                    .await.map_err(|e| e.to_string()).and_then(|r| r);
+                self.emit(BackendEvent::AttachmentsRead { request, result });
+            }
+            AppCommand::DownloadAttachment { conversation_id, file, destination } => {
+                self.download_attachment(conversation_id, file, destination).await;
+            }
             AppCommand::CreateConversation {
+                uploads,
                 project,
                 title,
                 anchor,
@@ -13,7 +22,7 @@ impl FetchCtx {
                 let _ = self.ensure_member_session().await;
                 match self
                     .client
-                    .create_conversation(project.as_deref(), title.as_deref(), anchor, &body)
+                    .create_conversation(project.as_deref(), title.as_deref(), anchor, &body, uploads)
                     .await
                 {
                     Ok(conv) => {
@@ -52,13 +61,14 @@ impl FetchCtx {
                 }
             }
             AppCommand::SendConversationMessage {
+                uploads,
                 conversation_id,
                 body,
             } => {
                 let _ = self.ensure_member_session().await;
                 let res = self
                     .client
-                    .send_conversation_message(&conversation_id, &body)
+                    .send_conversation_message(&conversation_id, &body, &uploads)
                     .await;
                 match res {
                     Ok(_) => {

@@ -15,6 +15,7 @@ use crate::runtime::fetch::{ActiveView, FetchCtx, InternalEvent};
 use crate::walkthrough::WalkthroughReviewState;
 
 mod admin;
+mod attachments;
 
 impl FetchCtx {
     pub(crate) async fn execute_mutation(&self, cmd: AppCommand, view: ActiveView) {

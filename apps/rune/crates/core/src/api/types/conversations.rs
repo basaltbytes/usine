@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::AuthMember;
+use super::{Attachment, AuthMember};
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct ConversationStatusView {
@@ -118,16 +118,26 @@ pub struct ConversationMessageView {
 
 impl ConversationMessageView {
     pub fn body_text(&self) -> String {
-        match &self.body {
-            Value::String(s) => s.clone(),
-            other => serde_json::to_string_pretty(other).unwrap_or_default(),
-        }
+        self.caption().map(str::to_owned)
+            .unwrap_or_else(|| serde_json::to_string_pretty(&self.body).unwrap_or_default())
     }
 
-    /// Returns the Markdown source when `format == "markdown"` and `body` is a JSON string.
+    fn caption(&self) -> Option<&str> {
+        self.body.as_str().or_else(|| {
+            self.body.get("attachments")?.as_array()?;
+            self.body.get("text")?.as_str()
+        })
+    }
+
+    pub fn attachments(&self) -> Vec<Attachment> {
+        self.body.get("attachments").and_then(Value::as_array)
+            .into_iter().flatten().filter_map(|file| serde_json::from_value(file.clone()).ok()).collect()
+    }
+
+    /// Returns the Markdown text or caption.
     pub fn markdown_body(&self) -> Option<&str> {
         if self.format == "markdown" {
-            self.body.as_str()
+            self.caption()
         } else {
             None
         }

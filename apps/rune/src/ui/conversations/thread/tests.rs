@@ -34,7 +34,7 @@ fn short_anchor_reference_truncates_multibyte_french_and_emoji_by_char_boundary(
 
 #[test]
 fn conversation_thread_virtualizes_80_turns_and_preserves_scroll_anchor_with_zero_paint_keep_mismatches()
-{
+ {
     let mut messages = Vec::new();
     let mut turns = Vec::new();
     for i in 1..=80u64 {
@@ -153,7 +153,9 @@ fn conversation_thread_virtualizes_80_turns_and_preserves_scroll_anchor_with_zer
         .into_iter()
         .find(|e| {
             e.visible[3] > 0.0
-                && e.key.as_deref().is_some_and(|k| k.starts_with("conv-turn-"))
+                && e.key
+                    .as_deref()
+                    .is_some_and(|k| k.starts_with("conv-turn-"))
         })
         .and_then(|e| e.key)
         .expect("visible anchor turn after scrolling up");
@@ -368,7 +370,10 @@ fn optimistic_pending_turn_with_interleaved_server_turn_bumps_version_and_render
     assert_eq!(rt.paint_keep_mismatches(), 0);
 
     // POST finishes and pending clears -> feed_version bumps again and append-only resumes.
-    rt.state.conversation_ui.posting_pending.remove("conv-pending");
+    rt.state
+        .conversation_ui
+        .posting_pending
+        .remove("conv-pending");
     let v_settled = {
         let conv = rt.state.active_conversation.as_ref().unwrap();
         let tl = build_conversation_timeline(conv, &[], Some("operator"), None);
@@ -380,4 +385,218 @@ fn optimistic_pending_turn_with_interleaved_server_turn_bumps_version_and_render
     rt.frame(1.0 / 60.0);
     assert!(rt.find("conv-turn-pending_7").is_none());
     assert_eq!(rt.paint_keep_mismatches(), 0);
+}
+
+fn supervisor_runtime() -> (
+    Runtime<AppState>,
+    tokio::sync::mpsc::UnboundedReceiver<usine_rune_core::commands::AppCommand>,
+) {
+    use usine_rune_core::commands::ServerPhase;
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    let mut state = AppState::new(PathBuf::from("/tmp/usine-supervisor"), Some(tx));
+    state.route = Route::Conversations;
+    state.server.phase = ServerPhase::Ready;
+    state.conversation_status = Some(serde_json::from_value(json!({"state":"ready"})).unwrap());
+    state.conversation_ui.selected_conversation_id = Some("c".into());
+    state.active_conversation = Some(serde_json::from_value(json!({
+        "conversation":{"id":"c","title":"Investigation","scope":{"_tag":"Instance"},"createdBy":"ada","createdAt":"2026-01-01T00:00:00Z"},
+        "messages":[{"conversation":"c","role":"member","turn":"t","author":"ada","sequence":2,
+          "body":{"text":"My caption","attachments":[
+            {"id":"image","name":"graph.png","mediaType":"image/png","size":23},
+            {"id":"file","name":"log.txt","mediaType":"text/plain","size":3}]},
+          "format":"markdown","createdAt":"2026-01-01T00:00:00Z"}],
+        "turns":[
+          {"id":"previous","conversation":"c","message":1,"reply":"markdown","member":{"id":1,"login":"ada"},
+           "queuedAt":"2026-01-01T00:00:00Z","state":{"_tag":"Succeeded","usage":{"totalTokens":150,"costUsd":0.25,
+             "breakdown":{"input":100,"output":50,"cachedInput":13,"cacheWrite":5},"context":{"used":100,"window":400}}}},
+          {"id":"t","conversation":"c","message":2,"reply":"markdown","member":{"id":1,"login":"ada"},
+           "queuedAt":"2026-01-01T00:00:00Z","state":{"_tag":"Running"}}]
+    })).unwrap());
+    state.conversation_events.insert("c".into(), serde_json::from_value(json!([
+        {"conversation":"c","turn":"t","sequence":1,"event":{"_tag":"ReasoningOutput","text":"Earlier note"}},
+        {"conversation":"c","turn":"t","sequence":2,"event":{"_tag":"ToolStarted","callId":"a","tool":"task","input":{"item":22,"project":"sample"}}},
+        {"conversation":"c","turn":"t","sequence":3,"event":{"_tag":"ReasoningOutput","text":"Checking the log"}}
+    ])).unwrap());
+    let mut rt = Runtime::new(state, view, (1400.0, 1024.0), Env::new(true, 1.0));
+    rt.set_paint_keep_strict(true);
+    rt.frame(0.0);
+    rt.settle_all();
+    (rt, rx)
+}
+
+fn click(rt: &mut Runtime<AppState>, key: &str) {
+    let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(1.0 / 60.0);
+    rt.settle_all();
+}
+
+#[test]
+fn conversation_displays_attachments_live_reasoning_usage_and_server_unread_count() {
+    use usine_rune_core::commands::{AppCommand, BackendEvent};
+    let (mut rt, mut rx) = supervisor_runtime();
+    let texts = |rt: &Runtime<AppState>| {
+        rt.elements()
+            .into_iter()
+            .filter_map(|e| e.text)
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let labels = texts(&rt);
+    for expected in [
+        "My caption",
+        "graph.png",
+        "log.txt",
+        "Checking the log",
+        "Task sample#22",
+        "150 tokens",
+        "$0.25",
+        "Last turn +150",
+        "Context window",
+        "25%",
+        "Shift+Enter",
+    ] {
+        assert!(labels.contains(expected), "missing {expected} in {labels}");
+    }
+    assert!(rt.find("preview-image").is_some());
+    assert!(rt.find("download-file").is_some());
+    assert!(
+        matches!(rx.try_recv(),Ok(AppCommand::DownloadAttachment {file, destination:None,..}) if file.id=="image")
+    );
+    click(&mut rt, "download-file");
+    let path = PathBuf::from("/tmp/chosen-name.txt");
+    rt.resolve_file_dialog(Some(path.clone())).unwrap();
+    rt.frame(1.0 / 60.0);
+    assert!(matches!(rx.try_recv(), Ok(AppCommand::DownloadAttachment {
+        file, destination: Some(to), ..
+    }) if file.id == "file" && to == path));
+    let burst = rt
+        .elements()
+        .into_iter()
+        .filter_map(|e| e.key)
+        .find(|k| k.starts_with("burst-toggle-"))
+        .unwrap();
+    click(&mut rt, &burst);
+    assert!(texts(&rt).contains("Earlier note"));
+    click(&mut rt, "conversation-usage");
+    assert!(texts(&rt).contains("Cached input"));
+    rt.update(|s, tx| s.apply_backend_event(BackendEvent::UnreadConversationsLoaded(9), tx));
+    rt.frame(1.0 / 60.0);
+    assert!(texts(&rt).contains("9 unread"));
+    let badges = rt
+        .elements()
+        .into_iter()
+        .filter(|e| e.text.as_deref() == Some("9"))
+        .count();
+    assert_eq!(
+        badges, 2,
+        "sidebar and toolbar should both show the server count"
+    );
+    rt.update(|s, tx| s.apply_backend_event(BackendEvent::UnreadConversationsLoaded(0), tx));
+    rt.frame(1.0 / 60.0);
+    assert!(rt.find("conv-unread-pill").is_none());
+    assert_eq!(rt.paint_keep_mismatches(), 0);
+}
+
+#[test]
+fn conversation_pasted_files_can_be_removed_and_sent_without_a_caption_during_a_turn() {
+    use usine_rune_core::api::types::AttachmentUpload;
+    use usine_rune_core::commands::{AppCommand, BackendEvent};
+    let (mut rt, mut rx) = supervisor_runtime();
+    while rx.try_recv().is_ok() {}
+    click(&mut rt, "conv-composer-input");
+    rt.paste_content(rune::ClipboardContent::new("").with_files([PathBuf::from("/tmp/log.txt")]));
+    rt.frame(1.0 / 60.0);
+    let AppCommand::ReadAttachments { request, .. } = rx.try_recv().unwrap() else {
+        panic!("paste did not request files")
+    };
+    rt.update(|s, tx| {
+        s.apply_backend_event(
+            BackendEvent::AttachmentsRead {
+                request,
+                result: Ok(vec![AttachmentUpload {
+                    name: "log.txt".into(),
+                    media_type: "text/plain".into(),
+                    data: b"log".to_vec().into(),
+                }]),
+            },
+            tx,
+        )
+    });
+    rt.frame(1.0 / 60.0);
+    click(&mut rt, "remove-file-0");
+    assert!(rt.find("conv-stop-btn").is_some());
+    click(&mut rt, "conv-composer-input");
+    const PNG_1X1: &[u8] = &[
+        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44,
+        0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F,
+        0x15, 0xC4, 0x89, 0x00, 0x00, 0x00, 0x0A, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00,
+        0x01, 0x00, 0x00, 0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49,
+        0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+    ];
+    rt.paste_content(
+        rune::ClipboardContent::new("")
+            .with_image(rune::ClipboardImage::from_png(PNG_1X1).unwrap()),
+    );
+    rt.frame(1.0 / 60.0);
+    click(&mut rt, "conv-send-btn");
+    let AppCommand::SendConversationMessage { uploads, body, .. } = rx.try_recv().unwrap() else {
+        panic!("expected message")
+    };
+    assert_eq!(&*uploads[0].data, PNG_1X1);
+    assert!(body.is_empty());
+    rt.update(|s, tx| {
+        s.apply_backend_event(
+            BackendEvent::ConversationPostFailed {
+                conversation_id: "c".into(),
+                message: "Quota reached".into(),
+            },
+            tx,
+        )
+    });
+    rt.frame(1.0 / 60.0);
+    assert!(rt.find("remove-file-0").is_some());
+}
+
+#[test]
+fn conversation_picker_keeps_a_new_attachment_out_of_other_threads() {
+    use usine_rune_core::api::types::AttachmentUpload;
+    use usine_rune_core::commands::{AppCommand, BackendEvent};
+    let (mut rt, mut rx) = supervisor_runtime();
+    rt.update(|state, _| state.start_new_conversation_view(false));
+    rt.frame(1.0 / 60.0);
+    while rx.try_recv().is_ok() {}
+    click(&mut rt, "attach-files");
+    let path = PathBuf::from("/tmp/picked.txt");
+    rt.resolve_file_dialog_files(Some(vec![path.clone()]))
+        .unwrap();
+    rt.frame(1.0 / 60.0);
+    let AppCommand::ReadAttachments { request, paths } = rx.try_recv().unwrap() else {
+        panic!("picker did not request files")
+    };
+    assert_eq!(paths, [path]);
+    rt.update(|s, tx| {
+        s.apply_backend_event(
+            BackendEvent::AttachmentsRead {
+                request,
+                result: Ok(vec![AttachmentUpload {
+                    name: "picked.txt".into(),
+                    media_type: "text/plain".into(),
+                    data: b"log".to_vec().into(),
+                }]),
+            },
+            tx,
+        )
+    });
+    rt.frame(1.0 / 60.0);
+    click(&mut rt, "conv-new-send");
+    let AppCommand::CreateConversation { uploads, .. } = rx.try_recv().unwrap() else {
+        panic!("expected new conversation")
+    };
+    assert_eq!(uploads[0].name, "picked.txt");
+    rt.update(|state, _| state.open_conversation_thread("c".into(), false));
+    rt.frame(1.0 / 60.0);
+    assert!(rt.find("conv-stop-btn").is_some());
+    assert!(rt.find("remove-file-0").is_none());
 }

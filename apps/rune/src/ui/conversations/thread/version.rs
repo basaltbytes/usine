@@ -42,6 +42,7 @@ pub(super) fn conversation_feed_version(
     }
     event_count.hash(&mut hasher);
     conv.requests.len().hash(&mut hasher);
+    state.conversation_ui.previews.len().hash(&mut hasher);
     state.conversation_ui.disclosures.len().hash(&mut hasher);
     let mut disc_xor = 0u64;
     for (k, v) in &state.conversation_ui.disclosures {
@@ -97,12 +98,17 @@ pub(super) fn turn_memo_version(
             TurnPrompt::Member {
                 author,
                 own,
+                attachments,
                 body,
                 markdown,
                 created_at,
                 ..
             } => {
                 0u8.hash(&mut hasher);
+                attachments.hash(&mut hasher);
+                for file in attachments {
+                    state.conversation_ui.previews.contains_key(&file.id).hash(&mut hasher);
+                }
                 author.hash(&mut hasher);
                 own.hash(&mut hasher);
                 created_at.hash(&mut hasher);

@@ -22,6 +22,7 @@ pub(super) fn render_turn(
     if let Some(prompt) = &turn.prompt {
         turn_col = turn_col.child(render_prompt(
             state,
+            conversation_id,
             prompt,
             prompt_scope,
             turn.optimistic,
@@ -59,6 +60,7 @@ pub(super) fn render_turn(
 
 pub(super) fn render_prompt(
     state: &AppState,
+    conversation_id: &str,
     prompt: &TurnPrompt,
     scope: ReferenceScope<'_>,
     optimistic: bool,
@@ -69,6 +71,7 @@ pub(super) fn render_prompt(
         TurnPrompt::Member {
             author,
             own,
+            attachments,
             body,
             markdown,
             created_at,
@@ -116,7 +119,11 @@ pub(super) fn render_prompt(
                         .radius(12.0)
                         .fill(bubble_fill)
                         .border(1.0, theme.colors.border_subtle)
-                        .child(content),
+                        .gap(6.0)
+                        .children((!body.trim().is_empty()).then_some(content))
+                        .children(attachments.iter().map(|file| {
+                            super::super::attachments::attachment_el(state, conversation_id, file, theme)
+                        })),
                 );
 
             if *own {

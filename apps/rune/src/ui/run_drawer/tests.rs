@@ -505,6 +505,25 @@ fn drawer_steer_hides_without_conversations_and_sends_anchored_conversation_when
         "Steer composer should appear when supervisor is ready"
     );
 
+    assert!(collect_text(&rt).iter().any(|t| t.contains("Shift+Enter")));
+    assert!(rt.find("attach-files").is_some());
+    let at = rt.find("run-drawer-steer-input").unwrap();
+    rt.drop_files(vec![PathBuf::from("/tmp/trace.txt")], Some(at));
+    rt.frame(1.0 / 60.0);
+    let AppCommand::ReadAttachments { request, .. } = rx.try_recv().unwrap() else {
+        panic!("expected dropped trace file")
+    };
+    rt.update(|s, tx| s.apply_backend_event(
+        usine_rune_core::commands::BackendEvent::AttachmentsRead {
+            request,
+            result: Ok(vec![usine_rune_core::api::types::AttachmentUpload {
+                name: "trace.txt".into(),
+                media_type: "text/plain".into(),
+                data: b"trace".to_vec().into(),
+            }]),
+        }, tx));
+    rt.frame(1.0 / 60.0);
+    assert!(rt.find("remove-file-0").is_some());
     click(&mut rt, "run-drawer-steer-send");
     let cmd = rx
         .try_recv()
@@ -518,7 +537,9 @@ fn drawer_steer_hides_without_conversations_and_sends_anchored_conversation_when
                 anchor: Some(ref anchor),
                 ref body,
                 origin: ConversationCreateOrigin::RunDrawer,
+                ref uploads,
             } if proj == "core"
+                && uploads[0].name == "trace.txt"
                 && title == "core/implement run on #142"
                 && anchor.kind == "run"
                 && anchor.reference == "run-steer"

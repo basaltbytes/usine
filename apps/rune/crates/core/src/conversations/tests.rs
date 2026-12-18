@@ -605,3 +605,18 @@ fn reasoning_preserves_tool_order_and_stops_at_text_boundaries() {
     assert_eq!(first.reasoning[1].after_calls, 1);
     assert_eq!(last.summary, "Reasoning");
 }
+
+#[test]
+fn attached_markdown_survives_timeline_projection_without_serializing_the_metadata() {
+    let mut message = member_msg(1, "t", "ada", "");
+    message.body = json!({"text": "**Look**", "attachments": [
+        {"id":"f","name":"diagram.png","size":12,"mediaType":"image/png"}
+    ]});
+    assert_eq!(message.body_text(), "**Look**");
+    assert_eq!(message.markdown_body(), Some("**Look**"));
+    let conv = base_conversation(vec![message], vec![turn_view("t",1,"ada",json!({"_tag":"Queued"}))], vec![]);
+    let timeline = build_conversation_timeline(&conv,&[],None,None);
+    let Some(TurnPrompt::Member { attachments, .. }) = &timeline[0].prompt else { panic!("missing prompt") };
+    assert_eq!(attachments[0].name, "diagram.png");
+    assert!(attachments[0].is_image());
+}

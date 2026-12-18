@@ -207,6 +207,15 @@ pub enum BackendEvent {
         project: String,
         name: String,
     },
+    AttachmentsRead {
+        request: u64,
+        result: Result<Vec<crate::api::types::AttachmentUpload>, String>,
+    },
+    AttachmentPreview {
+        conversation_id: String,
+        id: String,
+        result: Result<Vec<u8>, String>,
+    },
     ConversationStatusLoaded(ConversationStatusView),
     UnreadConversationsLoaded(usize),
     ConversationsLoaded(Vec<ConversationListEntry>),
