@@ -2,7 +2,7 @@
 
 This guide covers release channels, the CI signing and publishing boundary, required credentials, manifest formats, and local packaging checks for Usine Desktop (`apps/rune`).
 
-macOS (`arm64` and `x64`) disk images and update archives, Linux (`x64` and `arm64`) tarballs, `.deb`/`.rpm` packages, Ed25519 signatures, and the user-local installer script, channel manifests, and the Homebrew cask are built and published by CI. Packaged installers bundle a matching `@usine/server` runtime and pinned Node.js binary (`apps/rune/packaging/node-runtime.json`) so local instance folders work without installing Node.js or `@usine/server` separately. Windows packaging and updater scaffolding are checked into the repository for follow-up CI rollout.
+CI builds Usine Desktop for macOS, Linux, and Windows on x64 and Arm64. Packaged installers include a matching `@usine/server` runtime and pinned Node.js binary (`apps/rune/packaging/node-runtime.json`). Local instance folders work without a separate Node.js or server installation.
 
 ## Channels and server pairing
 
@@ -17,10 +17,11 @@ Desktop releases are paired 1:1 with `@usine/server` npm releases from `.github/
 Compile-time build metadata is stamped by `apps/rune/crates/core/build.rs`:
 
 - `USINE_RELEASE` sets `USINE_CLIENT_VERSION` (defaults to `apps/server/package.json`).
-- `USINE_API_CONTRACT_HASH` sets the 0.x API fingerprint. The plan job builds `@usine/api` at `commit_sha` and sends the value from `packages/api/dist/contract.txt` to both Mac builds. Changing the release suffix leaves this fingerprint intact.
+- `USINE_API_CONTRACT_HASH` sets the 0.x API fingerprint. The plan job builds `@usine/api` at `commit_sha` and sends the value from `packages/api/dist/contract.txt` to each native build. Changing the release suffix leaves this fingerprint intact.
 - `USINE_BUILD_CHANNEL` sets `USINE_BUILD_CHANNEL` (`stable` on `stable`; `next` on `next` and `check`; `dev` locally).
 - `USINE_SIGNING_TEAM` embeds `APPLE_TEAM_ID` so the desktop updater verifies macOS update bundles against the expected Apple Team ID.
 - `USINE_LINUX_SIGNING_KEY` embeds the 64-character lowercase hexadecimal raw Ed25519 public key so the Linux updater verifies downloaded `.tar.gz` update archives against `.tar.gz.sig`.
+- `USINE_WINDOWS_PUBLISHER` sets the expected Authenticode publisher and the company name in the executable.
 
 ## Automatic Next releases
 
@@ -28,7 +29,7 @@ The Release workflow accepts successful push CI for the exact commit at the tip 
 
 The read-only `plan-next` job verifies the `next.json` entry in `SHA256SUMS` and resolves the versioned tag named by the manifest. The moving `desktop-next` tag can advance during an upload. Comparing against the versioned tag preserves unpublished changes across failures and ignores changes that a later commit reverts.
 
-The job compares desktop source files, Cargo inputs, bundled runtime staging inputs (`node-runtime.json`, `stage-node.mjs`, `stage-server.mjs`, `Node.entitlements`), and macOS and Linux packaging and signing files. It excludes dedicated test files, docs, and packaging for unshipped platforms. A production source file that also contains tests counts as a desktop input. The job compares the generated API fingerprint with `release.api_contract` in the manifest, so changing only the server release string doesn't require a new app. For older manifests without this field, changes to workspace package sources or dependencies can trigger the first build that records it.
+The job compares desktop source files, Cargo inputs, bundled runtime staging inputs (`node-runtime.json`, `stage-node.mjs`, `stage-server.mjs`, `Node.entitlements`), and packaging and signing files for macOS, Linux, and Windows. It excludes dedicated test files, docs, and the Homebrew cask template. A production source file that also contains tests counts as a desktop input. The job compares the generated API fingerprint with `release.api_contract` in the manifest, so changing only the server release string doesn't require a new app. For older manifests without this field, changes to workspace package sources or dependencies can trigger the first build that records it.
 
 Before publishing to npm, the workflow rejects an older run if a newer one already owns `@usine/server@next`. Before updating the desktop channel, it checks that the npm version still matches the app. If a partial upload leaves an invalid manifest or checksum, inspect the release and start a fresh manual Next run on `main` to replace it.
 
@@ -39,14 +40,18 @@ Before publishing to npm, the workflow rejects an older run if a newer one alrea
 ```text
 Unprivileged jobs (no environment, no custom secrets, contents: read)
   plan ──► stage-server ──► build-macos (arm64, x64) ──[SHA256SUMS + digests]──┐
+                        ├──► build-windows (x64, arm64) ──[SHA256SUMS + digests]┤
                         └──► build-linux (x64, arm64) ──[SHA256SUMS + digests]──┤
                                                                                 ▼
 Privileged environment (`environment: release`, sparse-checkout `.github/release` only)
   sign-macos (Developer ID + notarytool, step-scoped credentials) ──[digests]──┐
+  sign-windows → windows-setup-engine → sign-windows-engine → windows-installers
+    → sign-windows-installers (only the signing jobs have credentials) ─────────┤
   sign-linux (Ed25519 .tar.gz.sig, step-scoped private key) ────────[digests]──┤
                                                                                ▼
 Unprivileged verification & staging
   verify-macos (codesign, designated requirement, spctl, smoke) ──┐
+  verify-windows (Authenticode, install, smoke, uninstall) ───────┤
   verify-linux (Ed25519 signature, tarball and .deb layout) ──────┼──[digests]──┐
   homebrew-stage (stable only: render + ruby -c + brew style) ────┘             ▼
 Privileged environment (`environment: release`, sparse-checkout `.github/release` only)
@@ -55,9 +60,9 @@ Privileged environment (`environment: release`, sparse-checkout `.github/release
 
 Key invariants enforced by the workflow and `.github/release/` scripts:
 
-- **Sparse checkout**: `sign-macos`, `sign-linux`, `publish-versioned`, `homebrew`, and `publish-channel` check out only `.github/release` at `needs.plan.outputs.commit_sha` (`persist-credentials: false`). They never execute scripts or code from `apps/` or `packages/`.
+- **Sparse checkout**: `sign-macos`, `sign-linux`, the three Windows signing jobs, `publish-versioned`, `homebrew`, and `publish-channel` check out only `.github/release` at `needs.plan.outputs.commit_sha` (`persist-credentials: false`). They never execute scripts or code from `apps/` or `packages/`.
 - **Digest-pinned handoff**: Every artifact producer runs `.github/release/write-checksums.sh` to write `SHA256SUMS` and emits the 64-hex SHA-256 of `SHA256SUMS` as a job output. Every consumer runs `.github/release/verify-artifacts.sh` with `USINE_DIGESTS`, rejecting symlinks, non-regular files, path traversal, extra or missing files, and digest mismatches.
-- **Step-scoped credentials**: Signing and deploy secrets are passed only to the single `run` step that uses them and are never written to `$GITHUB_ENV`. `.github/release/macos-credentials.sh` creates a `0700` temporary directory, imports the `.p12` into an ephemeral keychain, writes the `.p8` notary key with `umask 077`, and registers `trap macos_credentials_cleanup EXIT`. `sign-linux` writes the Ed25519 key into a `0700`/`0600` temp file with `trap` cleanup and asserts that its derived public key matches `USINE_LINUX_SIGNING_KEY`.
+- **Step-scoped credentials**: Signing and deploy secrets are passed only to the steps that use them and are never written to `$GITHUB_ENV`. `.github/release/macos-credentials.sh` creates a `0700` temporary directory, imports the `.p12` into an ephemeral keychain, writes the `.p8` notary key with `umask 077`, and registers `trap macos_credentials_cleanup EXIT`. `sign-linux` writes the Ed25519 key into a `0700`/`0600` temp file with `trap` cleanup and asserts that its derived public key matches `USINE_LINUX_SIGNING_KEY`.
 - **Bundle inspection and inside-out signing**: `.github/release/sign-macos.sh` rejects archives with unexpected top-level entries, symlinks inside `Usine.app`, half-bundled `node`/`server` payloads, invalid `Info.plist` metadata, wrong Mach-O architectures, or any Mach-O binary other than `Contents/MacOS/usine-rune` and `Contents/Resources/node/bin/node`. It signs inside-out with Developer ID Application, Hardened Runtime (`--options runtime`), and secure timestamps (`--timestamp`): `Contents/Resources/node/bin/node` with `.github/release/Node.entitlements` (`allow-jit`, `allow-unsigned-executable-memory`, `disable-library-validation`; no `get-task-allow` or `app-sandbox`), then `Contents/MacOS/usine-rune` and `Usine.app` with `.github/release/Usine.entitlements` (`<dict/>`), then notarizes and staples both `Usine.app` and the `.dmg`.
 - **Linux glibc floor and zero-setup verification**: `build-linux-x64` (`ubuntu-latest`) and `build-linux-arm64` (`ubuntu-24.04-arm`) compile inside `apps/rune/packaging/linux/build.Dockerfile` (Debian 12 bookworm), enforce glibc `<= 2.36` on both `usine-rune` and the bundled `node` binary with `.github/release/check-glibc-floor.sh`, package `.tar.gz`, `.deb`, and `.rpm` (installing into `/usr/lib/usine/` with a `/usr/bin/usine-rune` symlink), and run a zero-setup `PATH=/usr/bin:/bin usine-rune --smoke-test` check against the unpacked archive.
 
@@ -83,6 +88,38 @@ Configure these secrets in the GitHub Actions `release` environment and variable
 - **`stable` (fail-closed)**: Missing any Apple credential fails `sign-macos` immediately; missing `LINUX_SIGNING_PRIVATE_KEY_PEM` or `USINE_LINUX_SIGNING_KEY` fails `sign-linux` immediately; `publish-versioned` fails unless both macOS and Linux artifacts are signed and verified.
 - **`next` and `check` (graceful unsigned skip)**: If Apple credentials are missing, `sign-macos` logs a warning, lists the missing variables in the job summary, and exits `0` with `signed=false` (`verify-macos`, `publish-versioned`, and `publish-channel` are skipped). If Linux signing credentials are missing, `sign-linux` logs a warning and exits `0` with `signed=false` (`verify-linux` is skipped, and `next` still publishes signed macOS builds without `install-linux.sh` until Linux signing keys are provisioned). Builds, glibc checks, packaging, and zero-setup smoke tests still run and fail on errors.
 - **Homebrew tap push**: On signed `stable` runs, `homebrew-stage` renders `Casks/usine.rb` and lints it with `ruby -c` and `brew style`. After `publish-versioned` uploads `desktop-v<version>`, `homebrew` pushes the cask to `basaltbytes/homebrew-tap` before `publish-channel` generates and publishes `stable.json`. If `HOMEBREW_TAP_DEPLOY_KEY` is unset and `HOMEBREW_CASK_ENABLED` is not `true`, `homebrew` logs a notice, emits `pushed=false`, and skips pushing. Once `HOMEBREW_CASK_ENABLED=true`, missing `HOMEBREW_TAP_DEPLOY_KEY` or a push failure fails `homebrew` before `publish-channel` runs, so `stable.json` never advertises an unpushed cask.
+
+## Windows signing and packaging
+
+Create an Azure Artifact Signing account and certificate profile. Assign the **Artifact Signing Certificate Profile Signer** role to the Azure identity on that profile. Add a federated credential to the identity with these values.
+
+| Field | Value |
+| --- | --- |
+| Issuer | `https://token.actions.githubusercontent.com` |
+| Subject | `repo:basaltbytes/usine:environment:release` |
+| Audience | `api://AzureADTokenExchange` |
+
+Set the following secrets in the GitHub `release` environment.
+
+| Secret | Value |
+| --- | --- |
+| `AZURE_CLIENT_ID` | Application ID of the signing identity |
+| `AZURE_TENANT_ID` | Microsoft Entra tenant ID |
+| `AZURE_SUBSCRIPTION_ID` | Azure subscription ID |
+| `AZURE_TRUSTED_SIGNING_ENDPOINT` | Regional Artifact Signing endpoint |
+| `AZURE_TRUSTED_SIGNING_ACCOUNT_NAME` | Signing account name |
+| `AZURE_TRUSTED_SIGNING_CERTIFICATE_PROFILE` | Certificate profile name |
+
+Set the repository variable `USINE_WINDOWS_PUBLISHER` to the certificate's subject name. The build jobs read this variable outside the `release` environment. Only the three signing jobs request `id-token: write` to sign in to Azure through OpenID Connect.
+
+If a value is missing, `sign-windows` lists the missing names in the step summary. The workflow tests unsigned installers, retains them as workflow artifacts for five days, and omits Windows from the release and channel manifest. Set the repository variable `WINDOWS_RELEASE_ENABLED=true` to make missing credentials fail a `stable` release. Once signing starts, any signing or verification error blocks publication.
+
+1. `build-windows-x64` runs on `windows-2025` and `build-windows-arm64` runs on `windows-11-arm`. Each builds and smoke-tests the executable with the staged server and pinned Node.js runtime.
+2. `sign-windows` signs both copies of `usine-rune.exe`. The bundled `node.exe` retains its Node.js release signature.
+3. `windows-setup-engine` runs `package-windows.ps1 -ExtractSignedEngine`. Inno Setup 6.7.1 writes `uninst-*.e32` and stops for external signing. `sign-windows-engine` signs these files so that the temporary Setup process and the installed uninstaller also carry signatures.
+4. `windows-installers` uses the same compiler version and `-SignedEngineDir` to build the installer and update ZIP. It installs silently, runs `--smoke-test`, uninstalls, and checks that user data survives.
+5. `sign-windows-installers` signs each `-setup.exe`. On each native runner, `verify-windows` checks the publisher, signature status, and timestamp on the installer, app, and uninstaller, and repeats the installation test.
+6. After verification, `publish-versioned` uploads the two ZIPs and two installers. `publish-channel` includes `windows-x64`, `windows-arm64`, `windows-x64-setup`, and `windows-arm64-setup` in the channel manifest.
 
 ## GitHub releases and manifest format
 
@@ -150,7 +187,7 @@ Clients validate that target URLs stay same-origin over HTTPS under `/basaltbyte
 
 Run these commands from the repository root.
 
-Regenerate `apps/rune/packaging/linux/usine-512.png` and `apps/rune/packaging/macos/AppIcon.icns` from `apps/rune/packaging/linux/usine.svg` (pass `--linux-only` on Linux):
+Regenerate the Linux PNG, Windows ICO, and macOS ICNS from `apps/rune/packaging/linux/usine.svg`. The Windows icon requires Python 3. Pass `--skip-macos` to generate the Linux and Windows icons without `iconutil`.
 
 ```sh
 apps/rune/scripts/generate-icons.sh
@@ -223,10 +260,3 @@ Trigger a paired `next` prerelease (npm `@usine/*@next` + `desktop-next`):
 ```sh
 gh workflow run release.yml --ref main -f channel=next
 ```
-
-## Windows follow-up scaffolding
-
-Windows updater and manifest scaffolding are checked into the repository and ready to plug into `.github/workflows/desktop-release.yml` as `build-windows-{x64,arm64}` and `sign-windows` legs feeding `publish` through `USINE_DIGESTS`:
-
-- **Platform updater backend**: `apps/rune/crates/core/src/updater/platform/windows.rs` (per-user versioned layout, Authenticode verification, update handoff).
-- **Manifest targets**: `.github/release/generate-manifest.mjs` and `apps/rune/crates/core/src/updater/protocol.rs` recognize target keys for `windows-{x64,arm64}` (`.zip`, `-setup.exe`).

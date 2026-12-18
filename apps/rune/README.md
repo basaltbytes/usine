@@ -2,7 +2,7 @@
 
 Native Rust desktop client for `usine`, built with [Rune](https://github.com/anomalyco/rune) (`wgpu` / Metal) and `rune-kit`.
 
-For packaged macOS downloads, Homebrew installation, auto-updates, and user setup, see [Use the desktop app](../docs/src/content/docs/guides/use-the-desktop-app.md). For release channels, CI signing and notarization, and manifest publishing, see [Releasing Usine Desktop](docs/releasing.md).
+For Windows, Linux, and macOS downloads, Homebrew installation, auto-updates, and user setup, see [Use the desktop app](../docs/src/content/docs/guides/use-the-desktop-app.md). For release channels, CI signing and notarization, and manifest publishing, see [Releasing Usine Desktop](docs/releasing.md).
 
 In **Instance > Settings**, edit the supervisor persona, set a daily event turn limit, and manage supervisor rules. In **Loops**, choose **Exclusive** or **Shared** item access for issue and pull request loops. See [Configure the supervisor and loop access](../docs/src/content/docs/guides/use-the-desktop-app.md#configure-the-supervisor-and-loop-access).
 
@@ -79,6 +79,8 @@ rm -rf "$SMOKE_DIR"
 ```
 
 ## Packaging and releasing
+
+On Windows, `scripts/package-windows.ps1` builds an update ZIP and a per-user installer with Inno Setup 6.7.1. The `rune-windows` CI job installs a debug build, runs the installed executable against a separately staged server, and checks that uninstall preserves user data. See [Windows signing and packaging](docs/releasing.md#windows-signing-and-packaging) for the x64 and Arm64 release jobs.
 
 Build and validate a local ad-hoc macOS `.app` bundle with `scripts/bundle-macos.sh` and `scripts/validate-macos-app.sh`:
 
