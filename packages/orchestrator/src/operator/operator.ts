@@ -63,7 +63,7 @@ import { resolveLoopName } from "@usine/config/project";
 import { requestActor } from "@usine/core/operator";
 import { AttentionAcknowledgements, type AttentionKey } from "@usine/engine/attention";
 import { dismissalActions } from "./dismissals.ts";
-import { taskNeedsAttention } from "./attention.ts";
+import { projectForRepository, taskForItem } from "./projects.ts";
 import { TranscriptSequence } from "@usine/engine/transcript";
 import { AttemptContext, AttemptId } from "@usine/core/attempt";
 import { Intervention } from "@usine/core/attempt/channel";
@@ -98,11 +98,7 @@ import { LoopControl, type LoopRuntimeState } from "@usine/engine/loop-control";
 import { LoopSubscriptions } from "@usine/engine/loop-subscriptions";
 import { RunReader } from "@usine/engine/run-reader";
 import { GitHubItemWriter } from "@usine/github/item-writer";
-import {
-  canonicalRepositoryName,
-  type RepositoryName,
-  type CommitSha,
-} from "@usine/core/repository";
+import type { RepositoryName, CommitSha } from "@usine/core/repository";
 import type {
   PullRequestMerge,
   PullRequestMergeCheckView,
@@ -119,7 +115,6 @@ import { BillingPools } from "@usine/core/agent/pool";
 import { RepositoryLabelProjectionReader } from "@usine/engine/repository-label-projection";
 import { prepareBoardMove, resolveBoardRequest } from "./board-move.ts";
 import { labelMutationForBoardMove } from "../board/projection.ts";
-import { LoopMatches } from "../loop-matches.ts";
 import { TriggerSources } from "../plugins/supervisor.ts";
 import { loadedOperations, PluginOperations } from "../plugins/operations/operations.ts";
 import { subscribedLoop } from "../plugins/intake/intake.ts";
@@ -157,7 +152,7 @@ import { RunUsageReader } from "./usage/usage.ts";
 import { RunGitHubChanges, type RunGitHubChangesError } from "./github-changes/github-changes.ts";
 import type { RunGitHubChangesView } from "@usine/api/run";
 import { TaskReader } from "./task/task.ts";
-import { TaskSummaryView, TaskView } from "@usine/api/task";
+import type { TaskSummaryView, TaskView } from "@usine/api/task";
 import type { TaskReadError } from "./errors.ts";
 import { OperatorDesk } from "./desk/desk.ts";
 import type { DeskView } from "@usine/api/desk";
@@ -252,14 +247,7 @@ const makeOperatorObservation = Effect.gen(function* () {
     const instance = yield* instances.get;
     yield* Effect.annotateCurrentSpan({ repository, item });
     yield* requirePermission("read", repositoryScope(instance, repository));
-    const [view, current] = yield* Effect.all(
-      [tasks.summary(instance, repository, item), overview(instance)],
-      { concurrency: "unbounded" },
-    );
-    return TaskSummaryView.make({
-      ...view,
-      needsYou: taskNeedsAttention(view, current.needsYou),
-    });
+    return yield* tasks.summary(instance, repository, item);
   });
   const task = Effect.fn("Operator.task")(function* (
     repository: RepositoryName,
@@ -268,11 +256,7 @@ const makeOperatorObservation = Effect.gen(function* () {
     const instance = yield* instances.get;
     yield* Effect.annotateCurrentSpan({ repository, item });
     yield* requirePermission("read", repositoryScope(instance, repository));
-    const [view, current] = yield* Effect.all(
-      [tasks.read(instance, repository, item), overview(instance)],
-      { concurrency: "unbounded" },
-    );
-    return TaskView.make({ ...view, needsYou: taskNeedsAttention(view, current.needsYou) });
+    return yield* tasks.read(instance, repository, item);
   });
   const item = Effect.fn("Operator.item")(function* (
     repository: RepositoryName,
@@ -283,12 +267,7 @@ const makeOperatorObservation = Effect.gen(function* () {
     yield* Effect.annotateCurrentSpan({ repository, item: number, ...cursor });
     yield* requirePermission("read", repositoryScope(instance, repository));
     const current = yield* overview(instance);
-    const canonical = canonicalRepositoryName(repository);
-    const project = current.projects.find((project) =>
-      [project.repository, ...project.repositories].some(
-        (name) => canonicalRepositoryName(name) === canonical,
-      ),
-    );
+    const project = projectForRepository(current.projects, repository);
     if (project === undefined) {
       yield* Effect.logInfo("Item read refused; the repository is not a registered Project", {
         repository,
@@ -296,11 +275,7 @@ const makeOperatorObservation = Effect.gen(function* () {
       });
       return yield* BoardProjectNotFound.make({ repository });
     }
-    const link = project.board.lanes
-      .flatMap(({ items }) => items)
-      .filter((task) => canonicalRepositoryName(task.repository) === canonical)
-      .flatMap((task) => task.items)
-      .find((link) => link.number === number);
+    const link = taskForItem(project.board, repository, number)?.member;
     const stored =
       link === undefined ? Option.none<ItemProjection>() : yield* itemReader.get(link.itemKey);
     if (Option.isNone(stored)) {
@@ -533,12 +508,9 @@ export class OperatorObservation extends Context.Service<
   static readonly layer = Layer.effect(OperatorObservation, makeOperatorObservation).pipe(
     Layer.provide(
       Layer.mergeAll(
-        TaskReader.layer,
+        TaskReader.withOverview,
         OperatorDesk.layer,
         OperatorConfiguration.layer,
-        OverviewReader.layer.pipe(
-          Layer.provide(Layer.mergeAll(RunUsageReader.layer, LoopMatches.layer)),
-        ),
         // The Run pages and statistics share the overview's usage reader, so each ended Attempt's
         // reports are read once. Walkthrough reviews find their output through the Run pages.
         WalkthroughReviews.layer.pipe(
@@ -1527,7 +1499,7 @@ export class Operator extends Context.Service<
         OperatorObservation.layer,
         OperatorPlugins.layer,
         RunGitHubChanges.layer,
-        PullRequestMerger.layer.pipe(Layer.provide(TaskReader.layer)),
+        PullRequestMerger.layer.pipe(Layer.provide(TaskReader.withOverview)),
       ),
     ),
   );
