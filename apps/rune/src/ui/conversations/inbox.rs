@@ -213,8 +213,7 @@ pub fn inbox_list_pane(
             .w(316.0)
             .shrink_by(0.0)
             .fill(theme.colors.mantle)
-            // The sidebar has the same fill, so the pane needs a line on both sides.
-            .border_sides([0.0, 1.0, 0.0, 1.0], theme.colors.border_subtle);
+            .border_sides([0.0, 1.0, 0.0, 0.0], theme.colors.border_subtle);
     }
 
     pane

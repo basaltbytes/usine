@@ -433,7 +433,12 @@ fn main_content(
         .grow(1.0)
         .shrink()
         .min_h(0.0)
-        .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle);
+        // The main pane draws a line on its left edge beside an open sidebar, and this container
+        // one under the toolbar. Both are rings inside their box, so a page with its own fill
+        // would paint over them: pages lay out inside both lines.
+        .pl(if state.sidebar.is_open() { 1.0 } else { 0.0 })
+        .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
+        .border_layout();
 
     if let Some(banner) = connections::version_compatibility_banner(state, theme) {
         container = container.child(banner);
