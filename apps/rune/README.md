@@ -67,6 +67,7 @@ Or run the compiled release binary directly:
 # Static checks and unit + Rune Runtime interaction tests
 cargo clippy --manifest-path apps/rune/Cargo.toml --workspace --all-targets -- -D warnings
 cargo test --manifest-path apps/rune/Cargo.toml --workspace
+node scripts/ci/rust-file-size.mjs
 
 # Render a headless screenshot of any registered scene (debug builds or --features tooling)
 cargo run --manifest-path apps/rune/Cargo.toml -- --snap /tmp/overview.png --scene overview --size 1360x860
