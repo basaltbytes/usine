@@ -162,6 +162,7 @@ impl FetchCtx {
                         "Failed to mark conversation read"
                     );
                 } else {
+                    self.send_internal(InternalEvent::RefreshUnread { generation: self.my_gen });
                     self.fetch_conversations().await;
                 }
             }

@@ -208,6 +208,7 @@ pub enum BackendEvent {
         name: String,
     },
     ConversationStatusLoaded(ConversationStatusView),
+    UnreadConversationsLoaded(usize),
     ConversationsLoaded(Vec<ConversationListEntry>),
     ConversationLoaded(ConversationView),
     ConversationCreated {

@@ -1167,3 +1167,15 @@ fn remote_client_validates_origin_scheme_and_rejects_cleartext_non_loopback() {
 }
 
 mod remote;
+
+#[tokio::test]
+async fn conversation_unread_count_uses_the_member_endpoint() {
+    let (url, _) = spawn_mock_http(|request| {
+        assert_eq!(request.method, "GET");
+        assert_eq!(request.target, "/api/conversations/unread");
+        assert_eq!(request.headers["authorization"], "Bearer device");
+        MockResponse::json(200, &json!({ "count": 12 }))
+    }).await;
+    let client = UsineClient::new_remote(url, "device").unwrap();
+    assert_eq!(client.unread_conversations().await.unwrap(), 12);
+}

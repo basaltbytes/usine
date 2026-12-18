@@ -51,6 +51,7 @@ pub(crate) enum InternalEvent {
         detail: Option<Box<ConversationView>>,
         events: Option<(Vec<ConversationEventEntry>, u64)>,
     },
+    RefreshUnread { generation: u64 },
     ConversationSelected {
         generation: u64,
         conversation_id: String,
@@ -389,7 +390,7 @@ impl ActiveView {
             RefreshSlot::FlowProject(project) => {
                 self.loops_open && self.project.as_deref() == Some(project.as_str())
             }
-            RefreshSlot::ConversationStatus | RefreshSlot::Conversations => true,
+            RefreshSlot::ConversationStatus | RefreshSlot::Conversations | RefreshSlot::UnreadConversations => true,
             RefreshSlot::ActiveConversation => self.conversation_id.is_some(),
             RefreshSlot::Setup => self.setup_open,
             RefreshSlot::Providers => {
@@ -577,6 +578,16 @@ impl FetchCtx {
             Err(err) => {
                 self.observe_api_error(&err);
                 debug!(error = %err, "Failed to fetch /api/conversations/status");
+            }
+        }
+    }
+
+    pub async fn fetch_unread(&self) {
+        match self.client.unread_conversations().await {
+            Ok(count) => self.emit(BackendEvent::UnreadConversationsLoaded(count)),
+            Err(err) => {
+                self.observe_api_error(&err);
+                debug!(error = %err, "Failed to fetch /api/conversations/unread");
             }
         }
     }

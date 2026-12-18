@@ -51,6 +51,9 @@ impl RuntimeActor {
         let Some(ctx) = self.fetch_ctx() else {
             return;
         };
+        if slot == RefreshSlot::Conversations {
+            self.dispatch_refresh_slot(RefreshSlot::UnreadConversations, SlotOptions::default());
+        }
         if self.refreshes.request(slot.clone(), options) {
             self.spawn_refresh_slot(ctx, slot, options);
         }
@@ -162,6 +165,7 @@ impl RuntimeActor {
                 RefreshSlot::ConversationStatus => {
                     ctx.fetch_conversation_status().await;
                 }
+                RefreshSlot::UnreadConversations => ctx.fetch_unread().await,
                 RefreshSlot::Conversations => {
                     ctx.fetch_conversations().await;
                 }

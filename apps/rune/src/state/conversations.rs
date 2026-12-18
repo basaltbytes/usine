@@ -46,6 +46,7 @@ pub struct ConversationUiState {
     /// Explicit user scope choice (`None` = auto default, `Some(None)` = Instance, `Some(Some(project))` = Project).
     pub selected_scope: Option<Option<String>>,
     pub inbox_focused_index: Option<usize>,
+    pub unread: Option<usize>,
     pub inbox_loading: bool,
     pub inbox_error: Option<String>,
     pub thread_loading: Option<String>,
@@ -76,6 +77,7 @@ impl Default for ConversationUiState {
             selected_conversation_id: None,
             selected_scope: None,
             inbox_focused_index: None,
+            unread: None,
             inbox_loading: false,
             inbox_error: None,
             thread_loading: None,
@@ -371,8 +373,11 @@ impl AppState {
             .map(|p| p.project_id().into_owned())
     }
 
-    /// Number of unread conversations in the inbox list.
+    /// Use the inbox estimate until the first server count arrives.
     pub fn unread_conversations_count(&self) -> usize {
+        if let Some(count) = self.conversation_ui.unread {
+            return count;
+        }
         self.conversations
             .iter()
             .filter(|c| c.unread == Some(true))

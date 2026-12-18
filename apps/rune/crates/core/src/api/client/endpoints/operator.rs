@@ -10,6 +10,13 @@ impl UsineClient {
             .await
     }
 
+    pub async fn unread_conversations(&self) -> Result<usize, ApiError> {
+        #[derive(serde::Deserialize)]
+        struct Unread { count: usize }
+        let unread: Unread = self.get_json(&["api", "conversations", "unread"], &[]).await?;
+        Ok(unread.count)
+    }
+
     pub async fn conversations(&self) -> Result<Vec<ConversationListEntry>, ApiError> {
         let resp: ConversationListResponse = self.get_json(&["api", "conversations"], &[]).await?;
         Ok(resp.conversations)

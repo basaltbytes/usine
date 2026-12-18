@@ -390,6 +390,7 @@ impl AppState {
             BackendEvent::ConversationStatusLoaded(status) => {
                 self.on_conversation_status_loaded(status);
             }
+            BackendEvent::UnreadConversationsLoaded(count) => self.conversation_ui.unread = Some(count),
             BackendEvent::ConversationsLoaded(list) => self.on_conversations_loaded(list),
             BackendEvent::ConversationLoaded(conv) => self.on_conversation_loaded(conv),
             BackendEvent::ConversationCreated {

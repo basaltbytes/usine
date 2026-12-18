@@ -65,6 +65,9 @@ impl RuntimeActor {
                     );
                 }
             }
+            InternalEvent::RefreshUnread { generation } if generation == current => {
+                self.dispatch_refresh_slot(RefreshSlot::UnreadConversations, SlotOptions::default());
+            }
             InternalEvent::ConversationSelected {
                 generation,
                 conversation_id,
