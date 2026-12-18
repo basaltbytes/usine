@@ -1099,9 +1099,7 @@ mod tests {
         assert!(rt.find("tasks-repo-filter").is_some());
         assert!(rt.find("task-row-acme/sdk#201").is_some());
 
-        for help in ["acme/sdk", "core/implement"] {
-            assert!(rt.elements().iter().any(|el| el.help.as_deref() == Some(help)), "Missing {help}");
-        }
+        assert!(rt.elements().iter().any(|el| el.help.as_deref() == Some("acme/sdk")));
 
         // Click PoolBreakdown trigger -> mounts popover showing pool name & breakdown.
         click_key(&mut rt, "task-pool-tokens-acme/core#142");
@@ -1121,6 +1119,12 @@ mod tests {
         click_key(&mut rt, "tasks-repo-pill-acme/sdk");
         assert!(rt.find("task-row-acme/sdk#201").is_some());
         assert!(rt.find("task-row-acme/core#142").is_none());
+        let loop_name = rt
+            .elements()
+            .into_iter()
+            .find(|el| el.text.as_deref() == Some("implement"))
+            .expect("single loop on the SDK task");
+        assert_eq!(loop_name.help.as_deref(), Some("core/implement"));
     }
 
     #[test]

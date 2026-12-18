@@ -521,17 +521,42 @@ fn invalid_yaml_stays_editable_and_late_diagnostics_do_not_replace_new_edits() {
     let ed = &mut state.entity_editor;
     ed.kind = "worker".into();
     ed.text_mode = true;
-    ed.source_input = TextEdit::new("kind: local");
     let original_form = ed.form_value.clone();
-    ed.changed();
-    super::poll_draft(&mut state, 0.0, &mut rune::Tx::at(0.0));
-    super::poll_draft(&mut state, 0.4, &mut rune::Tx::at(0.4));
-    let AppCommand::CheckConfigurationDraft { request: old, .. } = rx.try_recv().unwrap() else { panic!("expected live validation") };
-    state.entity_editor.source_input = TextEdit::new("kind: [");
+    let invalid = ConfigurationDraftView {
+        key: ConfigurationEntityKey::new("worker", "developer"),
+        value: serde_json::Value::Null,
+        text: "kind: [".into(),
+        problems: vec![usine_rune_core::api::types::ConfigProblem {
+            path: vec![json!("kind")],
+            message: "Incomplete sequence".into(),
+            ..Default::default()
+        }],
+    };
+    let mut live_check = |source: &str, now: f64| {
+        state.entity_editor.source_input = TextEdit::new(source);
+        state.entity_editor.changed();
+        super::poll_draft(&mut state, now, &mut rune::Tx::at(now));
+        super::poll_draft(&mut state, now + 0.4, &mut rune::Tx::at(now + 0.4));
+        let AppCommand::CheckConfigurationDraft { request, .. } = rx.try_recv().unwrap() else {
+            panic!("expected live validation")
+        };
+        request
+    };
+
+    let first = live_check(&invalid.text, 0.0);
+    let second = live_check("kind: local", 1.0);
+    super::apply_draft(&mut state, first, Ok(invalid.clone()));
+    assert!(state.entity_editor.draft_problems.is_empty());
+    assert!(matches!(
+        &state.entity_editor.draft_check,
+        super::DraftCheck::Checking(id) if *id == second
+    ));
+
+    state.entity_editor.source_input = TextEdit::new(&invalid.text);
     state.entity_editor.changed();
     super::draft::toggle(&mut state);
     let AppCommand::CheckConfigurationDraft { request, .. } = rx.try_recv().unwrap() else { panic!("expected source conversion") };
-    super::apply_draft(&mut state, old, Ok(ConfigurationDraftView {
+    super::apply_draft(&mut state, second, Ok(ConfigurationDraftView {
         key: ConfigurationEntityKey::new("worker", "developer"),
         value: json!({"kind": "local"}),
         text: "kind: local".into(),
@@ -540,14 +565,7 @@ fn invalid_yaml_stays_editable_and_late_diagnostics_do_not_replace_new_edits() {
     assert_eq!(state.entity_editor.form_value, original_form);
     assert!(state.entity_editor.text_mode);
 
-    super::apply_draft(&mut state, request, Ok(ConfigurationDraftView {
-        key: ConfigurationEntityKey::new("worker", "developer"),
-        value: serde_json::Value::Null,
-        text: "kind: [".into(),
-        problems: vec![usine_rune_core::api::types::ConfigProblem {
-            path: vec![json!("kind")], message: "Incomplete sequence".into(), ..Default::default()
-        }],
-    }));
+    super::apply_draft(&mut state, request, Ok(invalid));
     assert_eq!(field_problem(&state, "kind"), Some("Incomplete sequence"));
     assert!(state.entity_editor.draft_error.is_none());
     assert!(state.entity_editor.text_mode);
