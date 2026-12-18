@@ -527,8 +527,14 @@ impl FlowDrafts {
 
         let is_new = base.is_none();
         let original_name = base.as_ref().map(|b| b.name.clone());
+        let extra = current
+            .as_ref()
+            .map(|d| d.extra.clone())
+            .or_else(|| base.as_ref().map(|b| b.extra.clone()))
+            .unwrap_or_default();
         let draft = match value {
             Some(fields) => LabelDraft {
+                extra,
                 name: fields.name,
                 original_name,
                 color: fields.color,
@@ -541,6 +547,7 @@ impl FlowDrafts {
                 failure: stale,
             },
             None => LabelDraft {
+                extra,
                 name: original_name
                     .clone()
                     .or_else(|| from.map(ToOwned::to_owned))

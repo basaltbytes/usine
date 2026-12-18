@@ -4,7 +4,7 @@ use std::collections::HashSet;
 
 use serde_json::Value;
 
-use crate::api::types::{ConfigurationView, DeclaredLabelView, LoopFileView, QuarantinedLoopView};
+use crate::api::types::{ConfigurationView, LoopFileView, QuarantinedLoopView};
 use crate::flow::lanes::{FlowLane, FlowLaneSource};
 use crate::flow::layout::{LayoutLineInput, LayoutLoopInput, LayoutRowInput, LayoutStartInput};
 use crate::flow::model::{
@@ -44,23 +44,7 @@ impl LabelNote {
     }
 }
 
-/// Declared fields of a project label entity.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct LabelFields {
-    pub name: String,
-    pub color: Option<String>,
-    pub description: Option<String>,
-}
-
-impl From<&DeclaredLabelView> for LabelFields {
-    fn from(view: &DeclaredLabelView) -> Self {
-        Self {
-            name: view.name.clone(),
-            color: view.color.clone(),
-            description: view.description.clone(),
-        }
-    }
-}
+pub use crate::api::types::DeclaredLabelView as LabelFields;
 
 /// Derived label node data for the Flow canvas label column.
 #[derive(Clone, Debug, PartialEq, Eq)]

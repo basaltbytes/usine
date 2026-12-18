@@ -191,36 +191,43 @@ pub(super) fn dogfood_project_json() -> Value {
 pub(super) fn dogfood_declared_labels() -> Vec<LabelFields> {
     vec![
         LabelFields {
+            extra: Default::default(),
             name: "ready-for-agent".to_owned(),
             color: Some("1f883d".to_owned()),
             description: None,
         },
         LabelFields {
+            extra: Default::default(),
             name: "agent-in-progress".to_owned(),
             color: Some("fbca04".to_owned()),
             description: None,
         },
         LabelFields {
+            extra: Default::default(),
             name: "ready-for-review".to_owned(),
             color: Some("0e8a16".to_owned()),
             description: None,
         },
         LabelFields {
+            extra: Default::default(),
             name: "agent-review-findings".to_owned(),
             color: Some("d73a4a".to_owned()),
             description: None,
         },
         LabelFields {
+            extra: Default::default(),
             name: "review-passed".to_owned(),
             color: None,
             description: None,
         },
         LabelFields {
+            extra: Default::default(),
             name: "ready-to-merge".to_owned(),
             color: Some("5319e7".to_owned()),
             description: None,
         },
         LabelFields {
+            extra: Default::default(),
             name: "needs-design".to_owned(),
             color: Some("c5def5".to_owned()),
             description: Some("Waits for a design decision".to_owned()),
