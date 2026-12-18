@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 use rune::accesskit::Role;
-use rune::{Cx, El, Env, Runtime, TextEdit, col};
+use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime, TextEdit, col};
 use serde_json::json;
 use tokio::sync::mpsc;
 use usine_rune_core::api::types::{
@@ -628,9 +628,7 @@ fn rule_history_opens_filtered_to_the_selected_rule_on_first_visit() {
     );
 }
 
-#[test]
-fn new_rule_saves_paused_with_project_scope_and_typed_filters() {
-    use usine_rune_core::commands::ConfigurationEntityProbe;
+fn new_rule_draft() -> (Runtime<AppState>, mpsc::UnboundedReceiver<AppCommand>) {
     let (mut rt, mut rx) = rules_runtime();
     rt.click("new-supervisor-rule");
     assert!(matches!(
@@ -639,24 +637,77 @@ fn new_rule_saves_paused_with_project_scope_and_typed_filters() {
             section: ConfigSection::Configuration
         }
     ));
-    rt.click("create-entity-name-rule");
-    rt.paste("explain");
+    continue_with_rule_name(&mut rt, &mut rx, "explain");
+    (rt, rx)
+}
+
+fn replace_text(rt: &mut Runtime<AppState>, key: &str, value: &str) {
+    rt.click(key);
+    rt.key(KeyEvent {
+        key: Key::Command('a'),
+        mods: Mods {
+            cmd: true,
+            ..Mods::default()
+        },
+    });
+    rt.paste(value);
+    rt.frame(1.0 / 60.0);
+}
+
+fn continue_with_rule_name(
+    rt: &mut Runtime<AppState>,
+    rx: &mut mpsc::UnboundedReceiver<AppCommand>,
+    name: &str,
+) {
+    use usine_rune_core::commands::ConfigurationEntityProbe;
+    replace_text(rt, "create-entity-name-rule", name);
     rt.click("create-entity-continue-rule");
-    assert!(
-        matches!(rx.try_recv().unwrap(), AppCommand::ProbeConfigurationEntity {
-        kind, identifier
-    } if kind == "rule" && identifier == "explain")
-    );
+    let AppCommand::ProbeConfigurationEntity { kind, identifier } = rx.try_recv().unwrap() else {
+        panic!("expected rule name check");
+    };
+    assert_eq!(kind, "rule");
+    assert_eq!(identifier, name);
     rt.state.apply_backend_event(
         BackendEvent::ConfigurationEntityProbed {
-            kind: "rule".to_owned(),
-            identifier: "explain".to_owned(),
+            kind,
+            identifier,
             result: Ok(ConfigurationEntityProbe::Available { head: 12 }),
         },
         &mut rune::Tx::at(0.0),
     );
     rt.invalidate();
     rt.frame(1.0 / 60.0);
+}
+
+#[test]
+fn discard_restores_the_new_rule_template_and_renaming_keeps_edits() {
+    let (mut rt, mut rx) = new_rule_draft();
+    let template = rt.state.entity_editor.form_value.clone();
+    replace_text(&mut rt, "rule-field-instruction", "Discard this edit.");
+    assert_eq!(
+        rt.state.entity_editor.form_value["instruction"],
+        "Discard this edit."
+    );
+    rt.click("entity-discard-rule-explain");
+    assert_eq!(rt.state.entity_editor.form_value, template);
+
+    let instruction = "Summarize the failing checks.";
+    replace_text(&mut rt, "rule-field-instruction", instruction);
+    rt.click("create-entity-back-rule");
+    continue_with_rule_name(&mut rt, &mut rx, "summarize");
+    rt.click("entity-save-rule-summarize");
+    let AppCommand::SaveConfigurationEntity { replacement, .. } = rx.try_recv().unwrap() else {
+        panic!("expected renamed rule save");
+    };
+    let mut expected = template;
+    expected["name"] = json!("summarize");
+    expected["instruction"] = json!(instruction);
+    assert_eq!(replacement.value.unwrap(), expected);
+}
+
+#[test]
+fn new_rule_saves_paused_with_project_scope_and_typed_filters() {
+    let (mut rt, mut rx) = new_rule_draft();
     rt.click("rule-scope-core");
     rt.click("rule-field-max_cycles");
     rt.paste("6");
