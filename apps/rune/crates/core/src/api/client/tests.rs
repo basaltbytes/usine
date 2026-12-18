@@ -1,6 +1,7 @@
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
 mod admin;
+mod actions;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};

@@ -2059,6 +2059,7 @@ mod tests {
                 ..usine_rune_core::api::types::RunCan::default()
             },
             pickable_outcomes: None,
+            incomplete_workflow_run_ids: None,
         }
     }
 

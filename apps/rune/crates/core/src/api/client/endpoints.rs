@@ -15,7 +15,8 @@ use crate::api::types::{
     ConfigurationRevisionView, ConfigurationView, ConfigurationWrite, ConfigurationWriteProgress,
     ConversationAnchorPayload, ConversationEventsResponse, ConversationListEntry,
     ConversationListResponse, ConversationScopePayload, ConversationStatusView, ConversationView,
-    CreateConversationRequest, CreateTokenRequest, CreatedTokenResponse, CycleBudgetResetRequest,
+    CreateConversationRequest, CreateIssuePayload, CreatedIssue,
+    CreateTokenRequest, CreatedTokenResponse, CycleBudgetResetRequest,
     CycleBudgetResetView, DeskView, DisconnectProviderRequest, EditAndRetryRequest,
     FactoryOverview, FileChangesScope, FileChangesView, GitHubIdentityView, InstanceTokenView,
     InterveneRequest, InterventionTarget, ItemView, LaneItemsPage, LaneMoveRequest,
@@ -361,6 +362,15 @@ impl UsineClient {
         .await
     }
 
+    pub async fn create_issue(
+        &self,
+        project: &str,
+        draft: &CreateIssuePayload,
+    ) -> Result<CreatedIssue, ApiError> {
+        self.send_json(Method::POST, &["api", "projects", project, "issues"], draft)
+            .await
+    }
+
     pub async fn move_item_lane(
         &self,
         repository: &str,
@@ -605,6 +615,7 @@ impl UsineClient {
             },
             InterveneKind::Interrupt => OperatorActionPayload::Interrupt,
             InterveneKind::Release => OperatorActionPayload::Release,
+            InterveneKind::ReturnAnswer => OperatorActionPayload::ReturnAnswer,
         };
         self.send_json(
             Method::POST,
