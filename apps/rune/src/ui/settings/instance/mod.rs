@@ -4,6 +4,7 @@
 mod general;
 mod providers;
 mod repos;
+mod rules;
 mod serialize;
 mod status;
 mod upgrades;
@@ -36,6 +37,9 @@ pub(crate) use self::upgrades::{release_ref, upgrade_compare_url};
 /// Renders `Route::InstanceSettings`.
 pub fn settings_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) -> El {
     let is_admin = state.is_admin();
+    if is_admin && state.entity_editor.kind == "rule" {
+        return settings_page("rule-editor-scroll", 980.0, rules::editor(state, theme), theme);
+    }
     let cfg = EntityEditorConfig {
         title: "Instance settings".to_owned(),
         subtitle: Some(
@@ -72,6 +76,10 @@ pub fn settings_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<E
         .gap(20.0)
         .child(editor_section)
         .child(runtime_status_card(state, theme));
+
+    if let Some(card) = rules::rules_card(state, theme) {
+        page_body = page_body.child(card);
+    }
 
     if let Some(unassigned) = unassigned_repositories_card(state, theme) {
         page_body = page_body.child(unassigned);

@@ -66,6 +66,13 @@ impl AppState {
             match result {
                 Ok(ConfigurationEntityProbe::Available { head }) => {
                     self.entity_editor.identifier = identifier;
+                    if kind == "rule" {
+                        if self.entity_editor.form_value.is_null() {
+                            self.entity_editor.reset_create_value();
+                        } else {
+                            self.entity_editor.form_value["name"] = serde_json::json!(self.entity_editor.identifier);
+                        }
+                    }
                     self.entity_editor.create_head = Some(head);
                     self.entity_editor.create_probe_error = None;
                     self.entity_editor.write_error = None;
@@ -131,7 +138,9 @@ impl AppState {
                     format!("Saved {kind} {identifier} (rev #{})", rev.number),
                     false,
                 );
-                if was_creating {
+                if matches_editor && kind == "rule" && self.route == Route::InstanceSettings {
+                    self.navigate(Route::InstanceSettings);
+                } else if was_creating {
                     let next_route = match (&self.route, kind.as_str()) {
                         (Route::NewProject, "project") => Some(Route::Board {
                             project: identifier.clone(),

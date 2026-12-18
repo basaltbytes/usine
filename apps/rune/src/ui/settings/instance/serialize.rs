@@ -34,7 +34,7 @@ fn resolved_field_text(
     }
 }
 
-fn parse_optional_int_value(raw: &str) -> Option<Value> {
+pub(super) fn parse_optional_int_value(raw: &str) -> Option<Value> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return None;

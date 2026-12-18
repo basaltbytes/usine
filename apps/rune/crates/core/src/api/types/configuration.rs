@@ -15,6 +15,10 @@ pub struct ConfigurationView {
     #[serde(default)]
     pub projects: Vec<ConfigProjectView>,
     #[serde(default)]
+    pub rules: Vec<SupervisorRuleView>,
+    #[serde(default)]
+    pub supervisor_event_turns_today: u64,
+    #[serde(default)]
     pub bindings: Vec<RoleBindingView>,
     #[serde(default)]
     pub loops: Vec<LoopFileView>,
@@ -32,6 +36,15 @@ pub struct ConfigurationView {
     pub repositories: Vec<RepositoryConfigView>,
     #[serde(default)]
     pub settings: Option<InstanceSettingsView>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+pub struct SupervisorRuleView {
+    pub name: String,
+    pub scope: PermissionScope,
+    pub stream: String,
+    pub paused: bool,
+    pub active: bool,
 }
 
 /// A configured role binding linking a GitHub member ID to an instance or project role.
@@ -604,6 +617,24 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn configuration_decodes_rule_scope_state_and_daily_event_count() {
+        let config: ConfigurationView = serde_json::from_value(json!({
+            "supervisorEventTurnsToday": 9,
+            "rules": [{
+                "name": "review",
+                "scope": { "_tag": "Project", "project": "core" },
+                "stream": "github.pr",
+                "paused": false,
+                "active": true
+            }]
+        })).unwrap();
+        assert_eq!(config.supervisor_event_turns_today, 9);
+        let rule = &config.rules[0];
+        assert_eq!(rule.scope, PermissionScope::Project { project: "core".to_owned() });
+        assert!(rule.active && !rule.paused);
+    }
 
     #[test]
     fn capabilities_deserialize_pools_and_handoff_from_wire() {

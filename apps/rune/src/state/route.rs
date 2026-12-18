@@ -140,7 +140,9 @@ impl AppState {
             self.loops_ui.leave_guard = Some(crate::ui::loops::PendingLeave::Route(route));
             return;
         }
-        if self.route != route && self.entity_editor.has_unsaved_changes() {
+        if (self.route != route || route == Route::InstanceSettings)
+            && self.entity_editor.has_unsaved_changes()
+        {
             self.palette_open = false;
             self.notification_tray_open = false;
             self.tray_confirm_cancel = None;
@@ -611,13 +613,14 @@ impl AppState {
                 }
             }
             Route::InstanceHistory => {
-                if self.history_ui.project.is_some() || self.history_ui.revisions.is_empty() {
+                if self.history_ui.project.is_some() {
                     self.history_ui = HistoryUiState {
                         project: None,
                         loading: true,
                         ..HistoryUiState::default()
                     };
                 }
+                self.history_ui.loading = self.history_ui.revisions.is_empty();
                 let kind = self.history_ui.kind_filter.clone();
                 let identifier = {
                     let trimmed = self.history_ui.identifier_filter.text.trim();

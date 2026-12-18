@@ -1265,6 +1265,7 @@ mod tests {
             let reply_seq = i * 2;
             let tid = format!("turn-{i}");
             messages.push(ConversationMessageView {
+                automatic: None,
                 conversation: "conv-long".to_owned(),
                 sequence: prompt_seq,
                 turn: tid.clone(),
@@ -1277,6 +1278,7 @@ mod tests {
                 reports: None,
             });
             messages.push(ConversationMessageView {
+                automatic: None,
                 conversation: "conv-long".to_owned(),
                 sequence: reply_seq,
                 turn: tid.clone(),
@@ -1384,6 +1386,7 @@ mod tests {
 
         if let Some(conv) = rt.state.active_conversation.as_mut() {
             conv.messages.push(ConversationMessageView {
+                automatic: None,
                 conversation: "conv-long".to_owned(),
                 sequence: 161,
                 turn: "turn-81".to_owned(),
@@ -1443,6 +1446,7 @@ mod tests {
             let reply_seq = i * 2;
             let tid = format!("turn-{i}");
             messages.push(ConversationMessageView {
+                automatic: None,
                 conversation: "conv-pending".to_owned(),
                 sequence: prompt_seq,
                 turn: tid.clone(),
@@ -1455,6 +1459,7 @@ mod tests {
                 reports: None,
             });
             messages.push(ConversationMessageView {
+                automatic: None,
                 conversation: "conv-pending".to_owned(),
                 sequence: reply_seq,
                 turn: tid.clone(),
@@ -1535,6 +1540,7 @@ mod tests {
         // optimistic tail key from `pending:5` to `pending:7` and replacing index 2 with `turn-3`.
         if let Some(conv) = rt.state.active_conversation.as_mut() {
             conv.messages.push(ConversationMessageView {
+                automatic: None,
                 conversation: "conv-pending".to_owned(),
                 sequence: 5,
                 turn: "turn-3".to_owned(),
@@ -1547,6 +1553,7 @@ mod tests {
                 reports: None,
             });
             conv.messages.push(ConversationMessageView {
+                automatic: None,
                 conversation: "conv-pending".to_owned(),
                 sequence: 6,
                 turn: "turn-3".to_owned(),

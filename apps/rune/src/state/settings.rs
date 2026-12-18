@@ -239,6 +239,20 @@ impl EntityEditorState {
         self.dirty && !self.saving
     }
 
+    pub fn reset_create_value(&mut self) {
+        self.form_value = if self.kind == "rule" {
+            serde_json::json!({
+                "name": self.identifier,
+                "paused": true,
+                "scope": {"_tag": "Instance"},
+                "trigger": {"on": "usine.need", "if": "kind == \"RunFailureNeed\""},
+                "instruction": "Explain why the run failed and suggest a next step."
+            })
+        } else {
+            serde_json::Value::Null
+        };
+    }
+
     pub fn form_input(&self, key: &str) -> TextEdit {
         self.form_inputs.get(key).cloned().unwrap_or_default()
     }

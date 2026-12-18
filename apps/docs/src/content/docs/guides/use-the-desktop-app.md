@@ -137,6 +137,16 @@ The desktop app reads `settings.web_pages` from the connected instance and shows
 
 Changes to `settings.web_pages` apply live without restarting the app. See [Essential mode](/guides/open-the-web-ui/#essential-mode) and [Web pages](/reference/configuration/settings/#web-pages).
 
+## Configure the supervisor and loop access
+
+As an instance admin, open **Instance > Settings**. Enter Markdown in **Supervisor persona** to give the supervisor [standing instructions](/reference/configuration/settings/#standing-instructions). Turning off the supervisor preserves the instructions. Clear the field and save to remove them.
+
+Set **Supervisor event turns per day** to limit [turns started by events](/guides/ask-the-supervisor/#start-turns-from-events). Leave it blank for unlimited turns. **Supervisor rules** shows how many turns the instance has queued since midnight UTC.
+
+Select **New rule**, enter a name, and choose an instance or project scope. Set the stream, CEL condition, instruction, and maximum turns per item. To narrow the scope, enter comma-separated repository names or tags. New rules start paused. Clear **Paused** and save to activate a rule with your access. Select **View history** beside a rule to see its revisions, or filter project or instance history by **Supervisor rule**.
+
+For an issue or pull request loop, set [**Item access**](/reference/configuration/loops/#item-access) when creating the loop or under **More settings** in the loop editor. Keep **Exclusive** if the loop can change the branch. **Shared** lets read-only loops run together. When another run holds the item, the task stays pending and shows which loop must finish.
+
 ## Updates and release channels
 
 Packaged desktop builds check for updates automatically in the background:

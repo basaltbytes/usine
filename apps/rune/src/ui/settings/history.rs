@@ -29,6 +29,7 @@ const PROJECT_KIND_OPTIONS: &[(&str, &str)] = &[
     ("repository", "Repository"),
     ("label", "Label"),
     ("binding", "Binding"),
+    ("rule", "Supervisor rule"),
 ];
 
 const INSTANCE_KIND_OPTIONS: &[(&str, &str)] = &[
@@ -40,6 +41,7 @@ const INSTANCE_KIND_OPTIONS: &[(&str, &str)] = &[
     ("repository", "Repository"),
     ("label", "Label"),
     ("binding", "Binding"),
+    ("rule", "Supervisor rule"),
     ("plugin", "Plugin"),
     ("settings", "Settings"),
 ];
@@ -874,6 +876,15 @@ mod tests {
         assert!(texts.iter().any(|t| t == "system"));
         assert!(texts.iter().any(|t| t == "Configuration update"));
 
+        rt.click("history-kind-instance-rule");
+        assert!(matches!(
+            rx.try_recv().unwrap(),
+            AppCommand::LoadConfigurationRevisions { project: None, kind: Some(k), .. } if k == "rule"
+        ));
+
+        rt.state.history_ui.loading = false;
+        rt.invalidate();
+        rt.frame(1.0 / 60.0);
         // Click kind filter pill `agent` -> dispatches LoadConfigurationRevisions.
         rt.click("history-kind-instance-agent");
         rt.frame(1.0 / 60.0);
@@ -998,6 +1009,7 @@ mod tests {
         rt.frame(0.0);
         rt.settle_all();
         assert!(rt.find("project-history-page-core").is_some());
+        assert!(rt.find("history-kind-project-core-rule").is_some());
         assert!(rt.find("history-kind-project-core-loop").is_some());
         assert!(rt.find("history-kind-project-core-settings").is_none());
     }

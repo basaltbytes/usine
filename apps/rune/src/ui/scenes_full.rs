@@ -370,6 +370,8 @@ fn demo_configuration() -> ConfigurationView {
             ],
             release_branches: vec!["main".to_owned(), "release/*".to_owned()],
         }],
+        rules: Vec::new(),
+        supervisor_event_turns_today: 0,
         bindings: vec![
             RoleBindingView {
                 name: "operator-admin".to_owned(),

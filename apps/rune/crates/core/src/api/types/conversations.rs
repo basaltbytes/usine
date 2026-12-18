@@ -108,6 +108,8 @@ pub struct ConversationMessageView {
     pub body: Value,
     pub created_at: String,
     pub role: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub automatic: Option<bool>,
     #[serde(default)]
     pub author: Option<String>,
     #[serde(default)]

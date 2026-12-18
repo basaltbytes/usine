@@ -35,6 +35,7 @@ fn base_conversation(
 
 fn member_msg(seq: u64, turn: &str, author: &str, body: &str) -> ConversationMessageView {
     ConversationMessageView {
+        automatic: None,
         conversation: "c-1".to_owned(),
         sequence: seq,
         turn: turn.to_owned(),
@@ -55,6 +56,7 @@ fn supervisor_msg(
     sources: Vec<TurnSourceView>,
 ) -> ConversationMessageView {
     ConversationMessageView {
+        automatic: None,
         conversation: "c-1".to_owned(),
         sequence: seq,
         turn: turn.to_owned(),
@@ -70,6 +72,7 @@ fn supervisor_msg(
 
 fn outcomes_msg(seq: u64, turn: &str, reports: &str, body: &str) -> ConversationMessageView {
     ConversationMessageView {
+        automatic: None,
         conversation: "c-1".to_owned(),
         sequence: seq,
         turn: turn.to_owned(),

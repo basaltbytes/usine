@@ -1554,6 +1554,7 @@ pub(crate) fn scene_conversations(state: &mut AppState) {
         conversation: conv_1,
         messages: vec![
             ConversationMessageView {
+                automatic: None,
                 conversation: "conv-1".to_owned(),
                 sequence: 1,
                 turn: "turn-1".to_owned(),
@@ -1566,6 +1567,7 @@ pub(crate) fn scene_conversations(state: &mut AppState) {
                 reports: None,
             },
             ConversationMessageView {
+                automatic: None,
                 conversation: "conv-1".to_owned(),
                 sequence: 2,
                 turn: "turn-1".to_owned(),
@@ -1583,6 +1585,7 @@ pub(crate) fn scene_conversations(state: &mut AppState) {
                 reports: None,
             },
             ConversationMessageView {
+                automatic: None,
                 conversation: "conv-1".to_owned(),
                 sequence: 3,
                 turn: "turn-2".to_owned(),

@@ -529,6 +529,8 @@ pub struct InstanceCreateEntityCan {
     pub binding: Can,
     #[serde(default = "Can::denied")]
     pub plugin: Can,
+    #[serde(default = "Can::denied")]
+    pub rule: Can,
 }
 
 impl Default for InstanceCreateEntityCan {
@@ -543,6 +545,7 @@ impl Default for InstanceCreateEntityCan {
             agent: Can::denied(),
             binding: Can::denied(),
             plugin: Can::denied(),
+            rule: Can::denied(),
         }
     }
 }

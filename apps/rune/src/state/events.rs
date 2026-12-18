@@ -461,6 +461,7 @@ impl AppState {
             },
             BackendEvent::SseConnectionChanged(live) => self.sse_live = live,
             BackendEvent::SessionLoaded(session) => {
+                self.session_can = session.can;
                 self.session_permissions = session.permissions;
                 self.session_operations = session.operations;
                 self.session_loaded = true;
@@ -595,6 +596,7 @@ impl AppState {
                     self.reset_instance_state();
                     self.signed_out = true;
                     self.session_loaded = true;
+                    self.session_can = None;
                     self.session_permissions.clear();
                     self.session_operations = None;
                     self.server.member_login = None;

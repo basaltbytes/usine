@@ -642,6 +642,7 @@ fn conversations_auto_marks_read_on_load_and_optimistically_clears_unread() {
             return false;
         };
         conv.messages.push(ConversationMessageView {
+            automatic: None,
             conversation: "conv-1".to_owned(),
             sequence: 4,
             turn: "turn-2".to_owned(),
@@ -818,6 +819,7 @@ fn sample_conversation_view(id: &str, title: &str, msg_body: &str) -> Conversati
             created_at: "2026-12-08T21:00:00Z".to_owned(),
         },
         messages: vec![ConversationMessageView {
+            automatic: None,
             conversation: id.to_owned(),
             sequence: 1,
             turn: "turn-1".to_owned(),

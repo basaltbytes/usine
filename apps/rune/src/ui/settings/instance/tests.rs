@@ -518,3 +518,108 @@ fn disabling_the_supervisor_preserves_edited_instructions_and_event_budget() {
     assert!(result["settings"].get("supervisor_persona").is_none());
     assert!(result["settings"].get("supervisor_event_turns_per_day").is_none());
 }
+
+fn rules_runtime() -> (Runtime<AppState>, mpsc::UnboundedReceiver<AppCommand>) {
+    let (mut state, rx) = make_instance_state();
+    let config = state.configuration.as_mut().unwrap();
+    config.supervisor_event_turns_today = 7;
+    config.rules = serde_json::from_value(json!([
+        {"name": "review", "scope": {"_tag": "Instance"}, "stream": "github.pr", "paused": false, "active": true},
+        {"name": "triage", "scope": {"_tag": "Project", "project": "core"}, "stream": "github.issue", "paused": true, "active": false},
+        {"name": "failures", "scope": {"_tag": "Instance"}, "stream": "usine.need", "paused": false, "active": false}
+    ])).unwrap();
+    let mut rt = Runtime::new(state, host_view, (1080.0, 3600.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    rt.settle_all();
+    (rt, rx)
+}
+
+#[test]
+fn rule_history_opens_filtered_to_the_selected_rule_on_first_visit() {
+    use usine_rune_core::commands::ConfigSection;
+    let (mut rt, mut rx) = rules_runtime();
+    let texts = collect_texts(&rt);
+    for expected in ["Supervisor rules", "Event turns queued today (UTC) · 7",
+        "Active", "Paused", "Inactive", "core · github.issue"] {
+        assert!(texts.iter().any(|text| text == expected), "missing {expected}");
+    }
+    rt.click("rule-history-triage");
+    assert!(matches!(rx.try_recv().unwrap(), AppCommand::EnterConfigSection {
+        section: ConfigSection::History { project: None, kind: Some(kind), identifier: Some(id) }
+    } if kind == "rule" && id == "triage"));
+}
+
+#[test]
+fn new_rule_saves_paused_with_project_scope_and_typed_filters() {
+    use usine_rune_core::commands::{BackendEvent, ConfigurationEntityProbe};
+    let (mut rt, mut rx) = rules_runtime();
+    rt.click("new-supervisor-rule");
+    rt.click("create-entity-name-rule");
+    rt.paste("explain");
+    rt.click("create-entity-continue-rule");
+    assert!(matches!(rx.try_recv().unwrap(), AppCommand::ProbeConfigurationEntity {
+        kind, identifier
+    } if kind == "rule" && identifier == "explain"));
+    rt.state.apply_backend_event(
+        BackendEvent::ConfigurationEntityProbed {
+            kind: "rule".to_owned(),
+            identifier: "explain".to_owned(),
+            result: Ok(ConfigurationEntityProbe::Available { head: 12 }),
+        }, &mut rune::Tx::at(0.0));
+    rt.invalidate();
+    rt.frame(1.0 / 60.0);
+    rt.click("rule-scope-core");
+    rt.click("rule-field-max_cycles");
+    rt.paste("6");
+    rt.click("rule-field-selector.repos");
+    rt.paste("acme/core, acme/cli");
+    rt.click("rule-field-selector.tags");
+    rt.paste("backend");
+    rt.click("entity-save-rule-explain");
+    let AppCommand::SaveConfigurationEntity { replacement, .. } = rx.try_recv().unwrap() else {
+        panic!("expected rule save");
+    };
+    assert_eq!(replacement.expected, 12);
+    let value = replacement.value.unwrap();
+    assert_eq!(value["name"], "explain");
+    assert_eq!(value["paused"], true);
+    assert_eq!(value["scope"], json!({"_tag": "Project", "project": "core"}));
+    assert_eq!(value["max_cycles"], 6);
+    assert_eq!(value["selector"], json!({"repos":["acme/core", "acme/cli"], "tags":["backend"]}));
+}
+
+#[test]
+fn unpausing_a_rule_preserves_its_trigger_and_instruction() {
+    use usine_rune_core::commands::BackendEvent;
+    let (mut rt, mut rx) = rules_runtime();
+    rt.click("rule-edit-triage");
+    assert!(matches!(rx.try_recv().unwrap(), AppCommand::LoadConfigurationEntity {
+        kind, identifier
+    } if kind == "rule" && identifier == "triage"));
+    let mut value = json!({
+        "name":"triage", "scope":{"_tag":"Project","project":"core"}, "paused":true,
+        "trigger":{"on":"github.issue","if":"true"}, "instruction":"Review this issue.\nSuggest a label."
+    });
+    rt.state.apply_backend_event(
+        BackendEvent::ConfigurationEntityLoaded {
+            kind: "rule".to_owned(),
+            identifier: "triage".to_owned(),
+            result: Ok(ConfigurationEntityView {
+                key: ConfigurationEntityKey::new("rule", "triage"),
+                value: value.clone(), text: String::new(), number: 23, quarantine: None, can: None,
+            }),
+        }, &mut rune::Tx::at(0.0));
+    rt.invalidate();
+    rt.frame(1.0 / 60.0);
+    for path in ["trigger.on", "trigger.if", "instruction"] {
+        assert!(rt.find(&format!("rule-field-{path}")).is_some());
+    }
+    rt.click("rule-paused");
+    rt.click("entity-save-rule-triage");
+    let AppCommand::SaveConfigurationEntity { replacement, .. } = rx.try_recv().unwrap() else {
+        panic!("expected rule save");
+    };
+    value["paused"] = json!(false);
+    assert_eq!(replacement.expected, 23);
+    assert_eq!(replacement.value.unwrap(), value);
+}
