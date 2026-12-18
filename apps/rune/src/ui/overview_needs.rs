@@ -25,6 +25,8 @@ pub fn need_kind_label(tag: &str) -> &'static str {
         "UpgradeDrainNeed" => "Upgrade waiting",
         "ProviderCapacityNeed" => "Provider at capacity",
         "PoolLimitNeed" => "Pool rate window",
+        "BackgroundWaitNeed" => "Waiting for background work",
+        "PermissionRequestNeed" => "Supervisor permission requests",
         "ApprovalNeed" => "Approval needed",
         "CycleBudgetNeed" => "Cycle budget exhausted",
         "WorkerPreflightNeed" => "Worker preflight failed",
@@ -310,7 +312,8 @@ fn need_accent_color(need: &NeedView, theme: &UsineTheme) -> rune::Color {
         | "BoardProjectionNeed"
         | "ConfigFileNeed"
         | "SourceFailureNeed" => theme.colors.run_failed,
-        "ApprovalNeed" | "CycleBudgetNeed" => theme.colors.needs_you,
+        "ApprovalNeed" | "CycleBudgetNeed" | "PermissionRequestNeed" => theme.colors.needs_you,
+        "BackgroundWaitNeed" => theme.colors.sapphire,
         _ => theme.colors.warning,
     }
 }
@@ -423,7 +426,9 @@ fn need_meta_row(need: &NeedView, theme: &UsineTheme) -> Option<El> {
         need.loop_name()
     };
 
-    if repo.is_none() && loop_label.is_none() && source.is_none() {
+    let target = need.str_field("target").filter(|_| need.tag() == "PermissionRequestNeed");
+    let since = need.str_field("since");
+    if repo.is_none() && loop_label.is_none() && source.is_none() && target.is_none() && since.is_none() {
         return None;
     }
 
@@ -444,6 +449,12 @@ fn need_meta_row(need: &NeedView, theme: &UsineTheme) -> Option<El> {
     }
     if let Some(r) = repo {
         meta = meta.child(text(r).font(theme.mono_sm()).color(theme.colors.subtext0));
+    }
+    if let Some(target) = target {
+        meta = meta.child(text(target.to_owned()).font(theme.mono_sm()).color(theme.colors.subtext0));
+    }
+    if let Some(since) = since {
+        meta = meta.child(text(relative_time(since)).font(theme.kit.ty.small).color(theme.colors.subtext0));
     }
     Some(meta)
 }
@@ -479,6 +490,51 @@ mod tests {
             }
         }
         out
+    }
+
+    #[test]
+    fn overview_and_tray_target_the_waiting_session_and_pending_thread() {
+        use usine_rune_core::api::types::InterventionTarget;
+        use usine_rune_core::commands::InterveneKind;
+
+        for compact in [false, true] {
+            let (tx, mut rx) = mpsc::unbounded_channel();
+            let mut state = AppState::new(PathBuf::from("/tmp/usine-wait"), Some(tx));
+            state.notification_tray_open = compact;
+            fn view(s: &AppState, _: &mut Cx<AppState>) -> El {
+                let compact = s.notification_tray_open;
+                let wait = NeedView::from_raw(json!({
+                    "_tag":"BackgroundWaitNeed", "id":"wait", "runId":"r", "attemptId":"a",
+                    "target":{"_tag":"Child","sessionId":"child"}, "can":{"intervene":{"allowed":true}}
+                }));
+                let permission = NeedView::from_raw(json!({
+                    "_tag":"PermissionRequestNeed", "id":"permission", "conversation":"thread",
+                    "summary":"Create issue", "target":"acme/web"
+                }));
+                col().w(800.0)
+                    .child(super::render_need_row(&wait, s, compact, &s.theme))
+                    .child(super::render_need_row(&permission, s, compact, &s.theme))
+            }
+            let mut rt = Runtime::new(state, view, (840.0, 620.0), Env::new(true, 1.0));
+            rt.frame(0.0);
+            rt.settle_all();
+            let texts = collect_text(&rt);
+            for label in ["Return the answer now", "Open conversation", "Create issue", "acme/web"] {
+                assert!(texts.iter().any(|text| text == label), "{label}: {texts:?}");
+            }
+            let prefix = if compact { "tray-need" } else { "need" };
+            rt.click(&format!("{prefix}-return-answer-wait"));
+            assert!(matches!(rx.try_recv(), Ok(AppCommand::Intervene {
+                run_id, attempt_id, target: Some(InterventionTarget::Child { session_id }),
+                action: InterveneKind::ReturnAnswer
+            }) if run_id == "r" && attempt_id == "a" && session_id == "child"));
+            rt.click(&format!("{prefix}-open-conversation-permission"));
+            assert!(!rt.state.notification_tray_open);
+            assert!(rt.state.conversation_panel.open);
+            assert!(std::iter::from_fn(|| rx.try_recv().ok()).any(|cmd|
+                matches!(cmd, AppCommand::SelectConversation(id) if id == "thread")
+            ));
+        }
     }
 
     #[test]

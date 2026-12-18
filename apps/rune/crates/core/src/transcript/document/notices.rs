@@ -228,6 +228,31 @@ pub(super) fn build_session_entries(
                     delivery: None,
                 });
             }
+            "AnswerWaiting" | "AnswerWaitEnded" => {
+                let waiting = record.event_tag == "AnswerWaiting";
+                entries.push(ProjectedNotice {
+                    key: format!("event:{}", record.sequence),
+                    attempt_id: group.attempt_id.clone(),
+                    sequence: record.sequence,
+                    latest_sequence: record.sequence,
+                    received_at: record.received_at.clone(),
+                    kind: NoticeKind::Status,
+                    label: format!("{agent_name} answered"),
+                    detail: if waiting {
+                        "Waiting for background work".to_owned()
+                    } else {
+                        "Stopped waiting for background work".to_owned()
+                    },
+                    format: TextFormat::Plain,
+                    tone: NoticeTone::Plain,
+                    origin: NoticeOrigin::Background {
+                        session: group.session.clone(),
+                        snapshot: false,
+                    },
+                    queued: None,
+                    delivery: None,
+                });
+            }
             "SessionIdle" => {
                 entries.push(ProjectedNotice {
                     key: format!("event:{}", record.sequence),
@@ -399,6 +424,8 @@ pub(super) fn intervention_notice(record: &InterventionRecord) -> ProjectedNotic
         format!("{operator} · not delivered")
     } else if is_message {
         operator.clone()
+    } else if action_tag == "ReturnAnswer" {
+        format!("{operator} requested the waiting answer")
     } else if action_tag == "Release" {
         format!("{operator} released the {target_noun}")
     } else {
@@ -538,6 +565,13 @@ pub(super) fn envelope_notice(
         "Interrupt" => (
             NoticeKind::Status,
             "Interrupt requested".to_owned(),
+            "Sent by the operator".to_owned(),
+            TextFormat::Plain,
+            NoticeTone::Plain,
+        ),
+        "ReturnAnswer" => (
+            NoticeKind::Status,
+            "Waiting answer requested".to_owned(),
             "Sent by the operator".to_owned(),
             TextFormat::Plain,
             NoticeTone::Plain,

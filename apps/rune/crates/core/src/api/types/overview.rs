@@ -331,6 +331,8 @@ pub struct LoopCycleCountView {
     pub admitted: u64,
     #[serde(default)]
     pub completed: u64,
+    #[serde(default)]
+    pub refunded: u64,
 }
 
 /// The latest event refused by an item's exhausted cycle budget for one loop.
@@ -482,7 +484,13 @@ impl StallReasonView {
                 )
             }
             Self::CycleBudgetUsedUp { ask } => {
-                format!("Cycle budget used, {} rounds", ask.limit)
+                let refunded: u64 = ask.counts.iter().map(|count| count.refunded).sum();
+                if refunded == 0 {
+                    format!("Cycle budget used, {} rounds", ask.limit)
+                } else {
+                    let charged: u64 = ask.counts.iter().map(|count| count.admitted).sum();
+                    format!("Cycle budget used, {charged} charged, {refunded} refunded")
+                }
             }
             Self::RunFailed { run, .. } => {
                 let ago = ago_label(run.activity_at());
@@ -908,6 +916,48 @@ mod tests {
             "running": 2
         }));
         assert_eq!(unconfigured.running_count(), Some(2));
+    }
+
+    #[test]
+    fn background_wait_requires_permission_and_an_explicit_session_target() {
+        use crate::api::types::InterventionTarget;
+
+        let mut wait = NeedView::from_raw(json!({
+            "_tag": "BackgroundWaitNeed", "runId": "r", "attemptId": "a",
+            "can": {"intervene": {"allowed": true}}
+        }));
+        assert!(wait.background_wait_target().is_none());
+        wait.raw["target"] = json!({"_tag": "Parent"});
+        assert_eq!(wait.background_wait_target(), Some(("r", "a", InterventionTarget::Parent)));
+        wait.raw["can"]["intervene"]["allowed"] = json!(false);
+        assert!(wait.background_wait_target().is_none());
+    }
+
+    #[test]
+    fn permission_request_identifies_the_pending_conversation() {
+        let need = NeedView::from_raw(json!({
+            "_tag": "PermissionRequestNeed", "conversation": "thread", "request": "req",
+            "summary": "Publish an issue"
+        }));
+        assert_eq!(need.conversation(), Some("thread"));
+        assert_eq!(need.summary(), "Publish an issue");
+    }
+
+    #[test]
+    fn cycle_budget_counts_charged_and_refunded_runs_across_loops() {
+        let reason: StallReasonView = serde_json::from_value(json!({
+            "_tag": "CycleBudgetUsedUp",
+            "ask": {
+                "id": "ask", "itemKey": "acme/repo#1", "repository": "acme/repo",
+                "loop": "build", "limit": 3, "blocks": [],
+                "counts": [
+                    {"loop":"build", "admitted":3, "refunded":1},
+                    {"loop":"review", "admitted":2, "refunded":2},
+                    {"loop":"publish", "admitted":1}
+                ]
+            }
+        })).expect("cycle budget");
+        assert_eq!(reason.stall_sentence("build", None), "Cycle budget used, 6 charged, 3 refunded");
     }
 
     #[test]

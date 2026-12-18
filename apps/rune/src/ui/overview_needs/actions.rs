@@ -1,4 +1,6 @@
 use super::*;
+use crate::state::ConversationPanelView;
+use usine_rune_core::commands::InterveneKind;
 
 pub(super) fn build_active_need_actions(
     need: &NeedView,
@@ -18,7 +20,42 @@ pub(super) fn build_active_need_actions(
     let can_dismiss = need.can_dismiss();
     let tag = need.tag();
 
+    if let Some((run, attempt, target)) = need.background_wait_target() {
+        let run_id = run.to_owned();
+        let attempt_id = attempt.to_owned();
+        actions = actions.child(
+            Button::new("Return the answer now")
+                .variant(ButtonVariant::Neutral)
+                .control_size(ControlSize::Small)
+                .on_press(move |s: &mut AppState| {
+                    s.send(AppCommand::Intervene {
+                        run_id: run_id.clone(),
+                        attempt_id: attempt_id.clone(),
+                        target: Some(target.clone()),
+                        action: InterveneKind::ReturnAnswer,
+                    });
+                })
+                .build(&theme.kit)
+                .key(format!("{prefix}-return-answer-{need_id}")),
+        );
+    }
+
     match tag {
+        "PermissionRequestNeed" => {
+            if let Some(id) = need.conversation() {
+                let conversation = id.to_owned();
+                actions = actions.child(
+                    Button::new("Open conversation")
+                        .variant(ButtonVariant::Neutral)
+                        .control_size(ControlSize::Small)
+                        .on_press(move |s: &mut AppState| {
+                            s.open_conversation_panel(ConversationPanelView::Thread(conversation.clone()));
+                        })
+                        .build(&theme.kit)
+                        .key(format!("{prefix}-open-conversation-{need_id}")),
+                );
+            }
+        }
         "ApprovalNeed" => {
             let confirming = if compact {
                 state.tray_confirm_cancel.as_deref() == Some(need_id.as_str())

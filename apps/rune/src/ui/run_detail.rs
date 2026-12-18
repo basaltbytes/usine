@@ -1272,6 +1272,40 @@ mod tests {
     }
 
     #[test]
+    fn transcript_distinguishes_waiting_answers_from_operator_pauses() {
+        let (mut rt, _rx) = setup_workspace_runtime();
+        let mut detail = rich_workspace_detail();
+        let started = detail.transcript[1].clone();
+        let session = &started.payload["event"]["session"];
+        let wait = |tag: &str| json!({"_tag":"SessionEvent","event":{"_tag":tag, "session":session}});
+        detail.transcript = vec![
+            started.clone(),
+            TranscriptEventView { sequence: 3, payload: wait("AnswerWaiting"), ..started.clone() },
+            TranscriptEventView {
+                sequence: 4,
+                payload: json!({"_tag":"InterventionApplied", "inputSequence":3, "intervention":{
+                    "operator":"alice", "target":{"_tag":"Parent"}, "action":{"_tag":"ReturnAnswer"}
+                }}),
+                ..started.clone()
+            },
+            TranscriptEventView { sequence: 5, payload: wait("AnswerWaitEnded"), ..started.clone() },
+        ];
+        rt.state.active_run = Some(RunState::from_detail(detail));
+        rt.invalidate();
+        rt.frame(0.1);
+        rt.settle_all();
+        rt.frame(0.2);
+        let text = collect_text(&rt).join(" ");
+        for notice in [
+            "Waiting for background work",
+            "alice requested the waiting answer",
+            "Stopped waiting for background work",
+        ] {
+            assert!(text.contains(notice), "Missing {notice} in {text}");
+        }
+    }
+
+    #[test]
     fn live_tail_append_respects_at_bottom_and_updates_navigation_pill() {
         let (mut rt, _rx) = setup_workspace_runtime();
 

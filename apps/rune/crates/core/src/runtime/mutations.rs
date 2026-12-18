@@ -284,6 +284,12 @@ impl FetchCtx {
                     error,
                 });
                 self.finish_action("Send intervention", res.map(|_| ()));
+                if matches!(action, crate::commands::InterveneKind::ReturnAnswer) {
+                    self.fetch_attention().await;
+                    if view.run_id.as_deref() != Some(&run_id) {
+                        return;
+                    }
+                }
                 let tail_after = (view.run_id.as_deref() == Some(run_id.as_str())
                     && view.run_last_seq > 0)
                     .then_some(view.run_last_seq);
