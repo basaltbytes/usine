@@ -46,6 +46,7 @@ fn conversation_actor(
         provider_login_polling: false,
         url_scheme_registered: false,
         verified_version: None,
+        remote_pool: Default::default(),
         browser_auth_seq: 0,
         pending_browser_auth: None,
         setup_manifest_seq: 0,

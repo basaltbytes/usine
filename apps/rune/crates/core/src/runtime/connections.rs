@@ -262,18 +262,19 @@ impl RuntimeActor {
         })
     }
 
-    pub(super) fn build_public_client(&self, origin: &str) -> Result<UsineClient, ApiError> {
-        Ok(UsineClient::new_public(origin)?
+    pub(super) fn build_public_client(&mut self, origin: &str) -> Result<UsineClient, ApiError> {
+        Ok(self
+            .remote_pool
+            .public_client(origin)?
             .with_client_version(self.effective_client_version(origin)))
     }
 
     pub(super) fn build_remote_client(
-        &self,
+        &mut self,
         origin: &str,
         token: String,
     ) -> Result<UsineClient, ApiError> {
-        Ok(UsineClient::new_remote(origin, token)?
-            .with_client_version(self.effective_client_version(origin)))
+        self.build_public_client(origin)?.with_device_token(token)
     }
 
     pub(super) fn build_local_client(
