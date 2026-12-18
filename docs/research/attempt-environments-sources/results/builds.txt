@@ -1,0 +1,127 @@
+# Output of build-probe.sh on 2026-12-18: one block per run, then the proxy log summary
+# (decision, host:port, kind, count). image-bytes is omitted: a failed run reported an earlier image.
+
+run=dockerfile-typical.allow-all.client-proxy exit=0 seconds=65
+allowed	auth.docker.io:443	connect	2
+allowed	containers.dev:443	connect	1
+allowed	deb.debian.org:80	http	57
+allowed	files.pythonhosted.org:443	connect	1
+allowed	index.crates.io:443	connect	1
+allowed	production.cloudfront.docker.com:443	connect	3
+allowed	pypi.org:443	connect	1
+allowed	registry-1.docker.io:443	connect	7
+allowed	static.crates.io:443	connect	1
+
+run=dockerfile-typical.allowlist.client-proxy exit=1 seconds=6
+host-not-allowed	containers.dev:443	connect	1
+host-not-allowed	registry-1.docker.io:443	connect	7
+
+run=features-typical.allow-all.client-proxy exit=0 seconds=359 (from the build log's first and last timestamps)
+allowed	containers.dev:443	connect	1
+allowed	deb.debian.org:80	http	135
+allowed	dl.google.com:443	connect	3
+allowed	files.pythonhosted.org:443	connect	13
+allowed	ghcr.io:443	connect	12
+allowed	github.com:443	connect	3
+allowed	go.dev:443	connect	2
+allowed	go.googlesource.com:443	connect	1
+allowed	golang.org:443	connect	2
+allowed	golangci-lint.run:443	connect	1
+allowed	mcr.microsoft.com:443	connect	12
+allowed	pkg-containers.githubusercontent.com:443	connect	3
+allowed	proxy.golang.org:443	connect	36
+allowed	pypi.org:443	connect	13
+allowed	release-assets.githubusercontent.com:443	connect	2
+allowed	static.rust-lang.org:443	connect	11
+allowed	storage.googleapis.com:443	connect	1
+allowed	sum.golang.org:443	connect	11
+allowed	westeurope.data.mcr.microsoft.com:443	connect	6
+
+run=features-typical.allowlist.client-proxy exit=1 seconds=7
+host-not-allowed	containers.dev:443	connect	1
+host-not-allowed	mcr.microsoft.com:443	connect	7
+
+run=dockerfile-on-attempt-image.go-latest.allowlist.client-proxy exit=1 seconds=104
+allowed	cli.github.com:443	connect	1
+allowed	deb.debian.org:80	http	20
+allowed	deb.nodesource.com:443	connect	1
+allowed	files.pythonhosted.org:443	connect	1
+allowed	ghcr.io:443	connect	13
+allowed	index.crates.io:443	connect	1
+allowed	pkg-containers.githubusercontent.com:443	connect	6
+allowed	proxy.golang.org:443	connect	3
+allowed	pypi.org:443	connect	1
+allowed	static.crates.io:443	connect	1
+allowed	static.rust-lang.org:443	connect	6
+allowed	sum.golang.org:443	connect	1
+host-not-allowed	containers.dev:443	connect	1
+host-not-allowed	storage.googleapis.com:443	connect	1
+
+run=dockerfile-on-attempt-image.allowlist.client-proxy exit=0 seconds=156
+allowed	cli.github.com:443	connect	1
+allowed	deb.debian.org:80	http	20
+allowed	deb.nodesource.com:443	connect	1
+allowed	files.pythonhosted.org:443	connect	1
+allowed	ghcr.io:443	connect	11
+allowed	index.crates.io:443	connect	1
+allowed	pkg-containers.githubusercontent.com:443	connect	6
+allowed	proxy.golang.org:443	connect	3
+allowed	pypi.org:443	connect	1
+allowed	static.crates.io:443	connect	1
+allowed	static.rust-lang.org:443	connect	6
+allowed	sum.golang.org:443	connect	1
+host-not-allowed	containers.dev:443	connect	1
+
+run=feature-rust-on-attempt-image.allowlist.client-proxy exit=0 seconds=87
+allowed	cli.github.com:443	connect	1
+allowed	deb.debian.org:80	http	27
+allowed	deb.nodesource.com:443	connect	1
+allowed	ghcr.io:443	connect	19
+allowed	pkg-containers.githubusercontent.com:443	connect	4
+allowed	static.rust-lang.org:443	connect	11
+host-not-allowed	containers.dev:443	connect	1
+
+run=feature-python-on-attempt-image.allowlist.client-proxy exit=0 seconds=80
+allowed	cli.github.com:443	connect	1
+allowed	deb.debian.org:80	http	100
+allowed	deb.nodesource.com:443	connect	1
+allowed	files.pythonhosted.org:443	connect	13
+allowed	ghcr.io:443	connect	20
+allowed	pkg-containers.githubusercontent.com:443	connect	4
+allowed	pypi.org:443	connect	13
+host-not-allowed	containers.dev:443	connect	1
+
+run=feature-go-on-attempt-image.allowlist.client-proxy exit=1 seconds=13
+allowed	cli.github.com:443	connect	1
+allowed	deb.debian.org:80	http	11
+allowed	deb.nodesource.com:443	connect	1
+allowed	ghcr.io:443	connect	19
+allowed	pkg-containers.githubusercontent.com:443	connect	4
+host-not-allowed	containers.dev:443	connect	1
+host-not-allowed	go.googlesource.com:443	connect	1
+
+run=dockerfile-on-attempt-image.allowlist.no-client-proxy exit=1 seconds=194
+allowed	ghcr.io:443	connect	8
+allowed	pkg-containers.githubusercontent.com:443	connect	2
+host-not-allowed	containers.dev:443	connect	1
+
+run=dockerfile-on-attempt-image.allowlist.client-proxy.--iptables-false---ip6tables-false exit=1 seconds=42
+allowed	ghcr.io:443	connect	8
+allowed	pkg-containers.githubusercontent.com:443	connect	2
+host-not-allowed	containers.dev:443	connect	1
+
+run=dockerfile-host-network.allowlist.client-proxy.--iptables-false---ip6tables-false exit=0 seconds=77
+allowed	cli.github.com:443	connect	1
+allowed	deb.debian.org:80	http	20
+allowed	deb.nodesource.com:443	connect	1
+allowed	files.pythonhosted.org:443	connect	1
+allowed	ghcr.io:443	connect	8
+allowed	index.crates.io:443	connect	1
+allowed	pkg-containers.githubusercontent.com:443	connect	2
+allowed	proxy.golang.org:443	connect	3
+allowed	pypi.org:443	connect	1
+allowed	static.crates.io:443	connect	1
+allowed	static.rust-lang.org:443	connect	6
+allowed	sum.golang.org:443	connect	1
+host-not-allowed	containers.dev:443	connect	1
+

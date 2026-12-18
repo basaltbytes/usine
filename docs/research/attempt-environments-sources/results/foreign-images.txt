@@ -1,0 +1,421 @@
+
+## rust:slim
+image.os|0|Debian GNU/Linux 13 (trixie)
+image.libc|0|ldd (Debian GLIBC 2.41-12+deb13u6) 2.41
+image.id|0|uid=1000 gid=1000 passwd= home=/home/probe writable=yes
+image.has.sh|0|/usr/bin/sh
+image.has.bash|0|/usr/bin/bash
+image.has.git|127|
+image.has.base64|0|/usr/bin/base64
+image.has.find|0|/usr/bin/find
+image.has.cp|0|/usr/bin/cp
+image.has.mktemp|0|/usr/bin/mktemp
+image.has.curl|127|
+image.has.du|0|/usr/bin/du
+image.has.stat|0|/usr/bin/stat
+image.ca-certificates|0|/etc/ssl/certs/ca-certificates.crt
+image.libstdc++|0|/usr/lib/aarch64-linux-gnu/libstdc++.so.6
+node.version|0|v22.24.0
+node.run|0|arm64 glibc 2.41
+node.userinfo|1|node:os:306
+npm.version|0|10.9.9
+npm.prefix|0|/opt/usine
+pnpm.version|0|11.20.0
+pnpm.store|0|/home/probe/.local/share/pnpm/store/v11
+corepack.version|0|0.37.0
+corepack.pnpm.read-only-cache|0|11.20.0
+corepack.pnpm.copied-cache|0|11.20.0
+claude.version|0|2.1.335 (Claude Code)
+claude.auth-status|1|{
+codex.version|0|codex-cli 0.177.1
+codex.login-status|1|Not logged in
+codex.binary-without-node|0|codex-cli 0.177.1
+opencode.version|0|opencode v2.3.2
+opencode.help|0|DESCRIPTION
+gh.version|0|gh version 2.107.0 (2026-12-10)
+gh.auth-status|1|You are not logged into any GitHub hosts. To log in, run: gh auth login
+balade.version|0|balade v0.22.0
+balade.help|0|DESCRIPTION
+tini.version|0|tini version 0.19.0
+tini.run|0|[WARN  tini (407)] Tini is not running as PID 1 and isn't registered as a child subreaper.
+init-script|0|started
+owner.shape|0|true
+
+## python:3-slim
+image.os|0|Debian GNU/Linux 13 (trixie)
+image.libc|0|ldd (Debian GLIBC 2.41-12+deb13u6) 2.41
+image.id|0|uid=1000 gid=1000 passwd= home=/home/probe writable=yes
+image.has.sh|0|/usr/bin/sh
+image.has.bash|0|/usr/bin/bash
+image.has.git|127|
+image.has.base64|0|/usr/bin/base64
+image.has.find|0|/usr/bin/find
+image.has.cp|0|/usr/bin/cp
+image.has.mktemp|0|/usr/bin/mktemp
+image.has.curl|127|
+image.has.du|0|/usr/bin/du
+image.has.stat|0|/usr/bin/stat
+image.ca-certificates|0|/etc/ssl/certs/ca-certificates.crt
+image.libstdc++|0|/usr/lib/aarch64-linux-gnu/libstdc++.so.6
+node.version|0|v22.24.0
+node.run|0|arm64 glibc 2.41
+node.userinfo|1|node:os:306
+npm.version|0|10.9.9
+npm.prefix|0|/opt/usine
+pnpm.version|0|11.20.0
+pnpm.store|0|/home/probe/.local/share/pnpm/store/v11
+corepack.version|0|0.37.0
+corepack.pnpm.read-only-cache|0|11.20.0
+corepack.pnpm.copied-cache|0|11.20.0
+claude.version|0|2.1.335 (Claude Code)
+claude.auth-status|1|{
+codex.version|0|codex-cli 0.177.1
+codex.login-status|1|Not logged in
+codex.binary-without-node|0|codex-cli 0.177.1
+opencode.version|0|opencode v2.3.2
+opencode.help|0|DESCRIPTION
+gh.version|0|gh version 2.107.0 (2026-12-10)
+gh.auth-status|1|You are not logged into any GitHub hosts. To log in, run: gh auth login
+balade.version|0|balade v0.22.0
+balade.help|0|DESCRIPTION
+tini.version|0|tini version 0.19.0
+tini.run|0|[WARN  tini (408)] Tini is not running as PID 1 and isn't registered as a child subreaper.
+init-script|0|started
+owner.shape|0|true
+
+## golang
+image.os|0|Debian GNU/Linux 13 (trixie)
+image.libc|0|ldd (Debian GLIBC 2.41-12+deb13u6) 2.41
+image.id|0|uid=1000 gid=1000 passwd= home=/home/probe writable=yes
+image.has.sh|0|/usr/bin/sh
+image.has.bash|0|/usr/bin/bash
+image.has.git|0|/usr/bin/git
+image.has.base64|0|/usr/bin/base64
+image.has.find|0|/usr/bin/find
+image.has.cp|0|/usr/bin/cp
+image.has.mktemp|0|/usr/bin/mktemp
+image.has.curl|0|/usr/bin/curl
+image.has.du|0|/usr/bin/du
+image.has.stat|0|/usr/bin/stat
+image.ca-certificates|0|/etc/ssl/certs/ca-certificates.crt
+image.libstdc++|0|/usr/lib/aarch64-linux-gnu/libstdc++.so.6
+node.version|0|v22.24.0
+node.run|0|arm64 glibc 2.41
+node.userinfo|1|node:os:306
+npm.version|0|10.9.9
+npm.prefix|0|/opt/usine
+pnpm.version|0|11.20.0
+pnpm.store|0|/home/probe/.local/share/pnpm/store/v11
+corepack.version|0|0.37.0
+corepack.pnpm.read-only-cache|0|11.20.0
+corepack.pnpm.copied-cache|0|11.20.0
+claude.version|0|2.1.335 (Claude Code)
+claude.auth-status|1|{
+codex.version|0|codex-cli 0.177.1
+codex.login-status|1|Not logged in
+codex.binary-without-node|0|codex-cli 0.177.1
+opencode.version|0|opencode v2.3.2
+opencode.help|0|DESCRIPTION
+gh.version|0|gh version 2.107.0 (2026-12-10)
+gh.auth-status|1|You are not logged into any GitHub hosts. To log in, run: gh auth login
+balade.version|0|balade v0.22.0
+balade.help|0|DESCRIPTION
+tini.version|0|tini version 0.19.0
+tini.run|0|[WARN  tini (407)] Tini is not running as PID 1 and isn't registered as a child subreaper.
+init-script|0|started
+owner.shape|0|true
+git.commit|0|1
+
+## ubuntu:24.04
+image.os|0|Ubuntu 24.04.5 LTS
+image.libc|0|ldd (Ubuntu GLIBC 2.39-0ubuntu8.13) 2.39
+image.id|0|uid=1000 gid=1000 passwd=ubuntu:/home/ubuntu home=/home/probe writable=yes
+image.has.sh|0|/usr/bin/sh
+image.has.bash|0|/usr/bin/bash
+image.has.git|127|
+image.has.base64|0|/usr/bin/base64
+image.has.find|0|/usr/bin/find
+image.has.cp|0|/usr/bin/cp
+image.has.mktemp|0|/usr/bin/mktemp
+image.has.curl|127|
+image.has.du|0|/usr/bin/du
+image.has.stat|0|/usr/bin/stat
+image.ca-certificates|1|
+image.libstdc++|0|/usr/lib/aarch64-linux-gnu/libstdc++.so.6
+node.version|0|v22.24.0
+node.run|0|arm64 glibc 2.39
+node.userinfo|0|ubuntu
+npm.version|0|10.9.9
+npm.prefix|0|/opt/usine
+pnpm.version|0|11.20.0
+pnpm.store|0|/home/probe/.local/share/pnpm/store/v11
+corepack.version|0|0.37.0
+corepack.pnpm.read-only-cache|0|11.20.0
+corepack.pnpm.copied-cache|0|11.20.0
+claude.version|0|2.1.335 (Claude Code)
+claude.auth-status|1|{
+codex.version|0|codex-cli 0.177.1
+codex.login-status|1|Not logged in
+codex.binary-without-node|0|codex-cli 0.177.1
+opencode.version|0|opencode v2.3.2
+opencode.help|0|DESCRIPTION
+gh.version|0|gh version 2.107.0 (2026-12-10)
+gh.auth-status|1|You are not logged into any GitHub hosts. To log in, run: gh auth login
+balade.version|0|balade v0.22.0
+balade.help|0|DESCRIPTION
+tini.version|0|tini version 0.19.0
+tini.run|0|[WARN  tini (407)] Tini is not running as PID 1 and isn't registered as a child subreaper.
+init-script|0|started
+owner.shape|0|true
+
+## debian:11-slim
+image.os|0|Debian GNU/Linux 11 (bullseye)
+image.libc|0|ldd (Debian GLIBC 2.31-13+deb11u14) 2.31
+image.id|0|uid=1000 gid=1000 passwd= home=/home/probe writable=yes
+image.has.sh|0|/bin/sh
+image.has.bash|0|/bin/bash
+image.has.git|127|
+image.has.base64|0|/usr/bin/base64
+image.has.find|0|/usr/bin/find
+image.has.cp|0|/bin/cp
+image.has.mktemp|0|/bin/mktemp
+image.has.curl|127|
+image.has.du|0|/usr/bin/du
+image.has.stat|0|/usr/bin/stat
+image.ca-certificates|1|
+image.libstdc++|0|/usr/lib/aarch64-linux-gnu/libstdc++.so.6
+node.version|0|v22.24.0
+node.run|0|arm64 glibc 2.31
+node.userinfo|1|node:os:306
+npm.version|0|10.9.9
+npm.prefix|0|/opt/usine
+pnpm.version|0|11.20.0
+pnpm.store|0|/home/probe/.local/share/pnpm/store/v11
+corepack.version|0|0.37.0
+corepack.pnpm.read-only-cache|0|11.20.0
+corepack.pnpm.copied-cache|0|11.20.0
+claude.version|0|2.1.335 (Claude Code)
+claude.auth-status|1|{
+codex.version|0|codex-cli 0.177.1
+codex.login-status|1|Not logged in
+codex.binary-without-node|0|codex-cli 0.177.1
+opencode.version|0|opencode v2.3.2
+opencode.help|0|DESCRIPTION
+gh.version|0|gh version 2.107.0 (2026-12-10)
+gh.auth-status|1|You are not logged into any GitHub hosts. To log in, run: gh auth login
+balade.version|0|balade v0.22.0
+balade.help|0|DESCRIPTION
+tini.version|1|tini: /lib/aarch64-linux-gnu/libc.so.6: version `GLIBC_2.38' not found (required by tini)
+tini.run|1|tini: /lib/aarch64-linux-gnu/libc.so.6: version `GLIBC_2.38' not found (required by tini)
+init-script|0|started
+owner.shape|0|true
+
+## debian:10-slim
+image.os|0|Debian GNU/Linux 10 (buster)
+image.libc|0|ldd (Debian GLIBC 2.28-10+deb10u3) 2.28
+image.id|0|uid=1000 gid=1000 passwd= home=/home/probe writable=yes
+image.has.sh|0|/bin/sh
+image.has.bash|0|/bin/bash
+image.has.git|127|
+image.has.base64|0|/usr/bin/base64
+image.has.find|0|/usr/bin/find
+image.has.cp|0|/bin/cp
+image.has.mktemp|0|/bin/mktemp
+image.has.curl|127|
+image.has.du|0|/usr/bin/du
+image.has.stat|0|/usr/bin/stat
+image.ca-certificates|1|
+image.libstdc++|0|/usr/lib/aarch64-linux-gnu/libstdc++.so.6
+node.version|0|v22.24.0
+node.run|0|arm64 glibc 2.28
+node.userinfo|1|node:os:306
+npm.version|0|10.9.9
+npm.prefix|0|/opt/usine
+pnpm.version|0|11.20.0
+pnpm.store|0|/home/probe/.local/share/pnpm/store/v11
+corepack.version|0|0.37.0
+corepack.pnpm.read-only-cache|0|11.20.0
+corepack.pnpm.copied-cache|0|11.20.0
+claude.version|0|2.1.335 (Claude Code)
+claude.auth-status|1|{
+codex.version|0|codex-cli 0.177.1
+codex.login-status|1|Not logged in
+codex.binary-without-node|0|codex-cli 0.177.1
+opencode.version|0|opencode v2.3.2
+opencode.help|0|DESCRIPTION
+gh.version|0|gh version 2.107.0 (2026-12-10)
+gh.auth-status|1|You are not logged into any GitHub hosts. To log in, run: gh auth login
+balade.version|0|balade v0.22.0
+balade.help|0|DESCRIPTION
+tini.version|1|tini: /lib/aarch64-linux-gnu/libc.so.6: version `GLIBC_2.38' not found (required by tini)
+tini.run|1|tini: /lib/aarch64-linux-gnu/libc.so.6: version `GLIBC_2.38' not found (required by tini)
+init-script|0|started
+owner.shape|0|true
+
+## amazonlinux:2
+image.os|0|Amazon Linux 2
+image.libc|0|ldd (GNU libc) 2.26
+image.id|0|uid=1000 gid=1000 passwd= home=/home/probe writable=yes
+image.has.sh|0|/usr/bin/sh
+image.has.bash|0|/usr/bin/bash
+image.has.git|1|
+image.has.base64|0|/usr/bin/base64
+image.has.find|0|/usr/bin/find
+image.has.cp|0|/usr/bin/cp
+image.has.mktemp|0|/usr/bin/mktemp
+image.has.curl|0|/usr/bin/curl
+image.has.du|0|/usr/bin/du
+image.has.stat|0|/usr/bin/stat
+image.ca-certificates|1|
+image.libstdc++|1|
+node.version|1|node: /lib64/libm.so.6: version `GLIBC_2.27' not found (required by node)
+node.run|1|node: /lib64/libm.so.6: version `GLIBC_2.27' not found (required by node)
+node.userinfo|1|node: /lib64/libm.so.6: version `GLIBC_2.27' not found (required by node)
+npm.version|1|node: /lib64/libm.so.6: version `GLIBC_2.27' not found (required by node)
+npm.prefix|1|node: /lib64/libm.so.6: version `GLIBC_2.27' not found (required by node)
+pnpm.version|1|node: /lib64/libm.so.6: version `GLIBC_2.27' not found (required by node)
+pnpm.store|1|node: /lib64/libm.so.6: version `GLIBC_2.27' not found (required by node)
+corepack.version|1|node: /lib64/libm.so.6: version `GLIBC_2.27' not found (required by node)
+corepack.pnpm.read-only-cache|1|node: /lib64/libm.so.6: version `GLIBC_2.27' not found (required by node)
+corepack.pnpm.copied-cache|1|node: /lib64/libm.so.6: version `GLIBC_2.27' not found (required by node)
+claude.version|0|2.1.335 (Claude Code)
+claude.auth-status|1|{
+codex.version|1|node: /lib64/libm.so.6: version `GLIBC_2.27' not found (required by node)
+codex.login-status|1|node: /lib64/libm.so.6: version `GLIBC_2.27' not found (required by node)
+codex.binary-without-node|0|codex-cli 0.177.1
+opencode.version|0|opencode v2.3.2
+opencode.help|0|DESCRIPTION
+gh.version|0|gh version 2.107.0 (2026-12-10)
+gh.auth-status|1|You are not logged into any GitHub hosts. To log in, run: gh auth login
+balade.version|1|node: /lib64/libm.so.6: version `GLIBC_2.27' not found (required by node)
+balade.help|1|node: /lib64/libm.so.6: version `GLIBC_2.27' not found (required by node)
+tini.version|1|tini: /lib64/libc.so.6: version `GLIBC_2.38' not found (required by tini)
+tini.run|1|tini: /lib64/libc.so.6: version `GLIBC_2.38' not found (required by tini)
+init-script|0|started
+owner.shape|1|node: /lib64/libm.so.6: version `GLIBC_2.27' not found (required by node)
+
+## centos:7
+image.os|0|CentOS Linux 7 (AltArch)
+image.libc|0|ldd (GNU libc) 2.17
+image.id|0|uid=1000 gid=1000 passwd= home=/home/probe writable=yes
+image.has.sh|0|/usr/bin/sh
+image.has.bash|0|/usr/bin/bash
+image.has.git|1|
+image.has.base64|0|/usr/bin/base64
+image.has.find|0|/usr/bin/find
+image.has.cp|0|/usr/bin/cp
+image.has.mktemp|0|/usr/bin/mktemp
+image.has.curl|0|/usr/bin/curl
+image.has.du|0|/usr/bin/du
+image.has.stat|0|/usr/bin/stat
+image.ca-certificates|1|
+image.libstdc++|1|
+node.version|1|node: /lib64/libstdc++.so.6: version `GLIBCXX_3.4.21' not found (required by node)
+node.run|1|node: /lib64/libstdc++.so.6: version `GLIBCXX_3.4.21' not found (required by node)
+node.userinfo|1|node: /lib64/libstdc++.so.6: version `GLIBCXX_3.4.21' not found (required by node)
+npm.version|1|node: /lib64/libstdc++.so.6: version `GLIBCXX_3.4.21' not found (required by node)
+npm.prefix|1|node: /lib64/libstdc++.so.6: version `GLIBCXX_3.4.21' not found (required by node)
+pnpm.version|1|node: /lib64/libstdc++.so.6: version `GLIBCXX_3.4.21' not found (required by node)
+pnpm.store|1|node: /lib64/libstdc++.so.6: version `GLIBCXX_3.4.21' not found (required by node)
+corepack.version|1|node: /lib64/libstdc++.so.6: version `GLIBCXX_3.4.21' not found (required by node)
+corepack.pnpm.read-only-cache|1|node: /lib64/libstdc++.so.6: version `GLIBCXX_3.4.21' not found (required by node)
+corepack.pnpm.copied-cache|1|node: /lib64/libstdc++.so.6: version `GLIBCXX_3.4.21' not found (required by node)
+claude.version|0|2.1.335 (Claude Code)
+claude.auth-status|1|{
+codex.version|1|node: /lib64/libstdc++.so.6: version `GLIBCXX_3.4.21' not found (required by node)
+codex.login-status|1|node: /lib64/libstdc++.so.6: version `GLIBCXX_3.4.21' not found (required by node)
+codex.binary-without-node|0|codex-cli 0.177.1
+opencode.version|0|opencode v2.3.2
+opencode.help|0|DESCRIPTION
+gh.version|0|gh version 2.107.0 (2026-12-10)
+gh.auth-status|1|You are not logged into any GitHub hosts. To log in, run: gh auth login
+balade.version|1|node: /lib64/libstdc++.so.6: version `GLIBCXX_3.4.21' not found (required by node)
+balade.help|1|node: /lib64/libstdc++.so.6: version `GLIBCXX_3.4.21' not found (required by node)
+tini.version|1|tini: /lib64/libc.so.6: version `GLIBC_2.38' not found (required by tini)
+tini.run|1|tini: /lib64/libc.so.6: version `GLIBC_2.38' not found (required by tini)
+init-script|0|started
+owner.shape|1|node: /lib64/libstdc++.so.6: version `GLIBCXX_3.4.21' not found (required by node)
+
+## alpine
+image.os|0|Alpine Linux v3.25
+image.libc|0|musl libc (aarch64)
+image.id|0|uid=1000 gid=1000 passwd= home=/home/probe writable=yes
+image.has.sh|0|/bin/sh
+image.has.bash|127|
+image.has.git|127|
+image.has.base64|0|/bin/base64
+image.has.find|0|/usr/bin/find
+image.has.cp|0|/bin/cp
+image.has.mktemp|0|/bin/mktemp
+image.has.curl|127|
+image.has.du|0|/usr/bin/du
+image.has.stat|0|/bin/stat
+image.ca-certificates|0|/etc/ssl/cert.pem
+image.libstdc++|1|
+node.version|127|/in-container.sh: line 13: node: not found
+node.run|127|/in-container.sh: line 13: node: not found
+node.userinfo|127|/in-container.sh: line 13: node: not found
+npm.version|127|env: can't execute 'node': No such file or directory
+npm.prefix|127|env: can't execute 'node': No such file or directory
+pnpm.version|127|env: can't execute 'node': No such file or directory
+pnpm.store|127|env: can't execute 'node': No such file or directory
+corepack.version|127|env: can't execute 'node': No such file or directory
+corepack.pnpm.read-only-cache|127|env: can't execute 'node': No such file or directory
+corepack.pnpm.copied-cache|127|env: can't execute 'node': No such file or directory
+claude.version|127|/in-container.sh: line 13: claude: not found
+claude.auth-status|127|/in-container.sh: line 13: claude: not found
+codex.version|127|env: can't execute 'node': No such file or directory
+codex.login-status|127|env: can't execute 'node': No such file or directory
+codex.binary-without-node|0|codex-cli 0.177.1
+opencode.version|127|/in-container.sh: line 13: opencode: not found
+opencode.help|127|/in-container.sh: line 13: opencode: not found
+gh.version|0|gh version 2.107.0 (2026-12-10)
+gh.auth-status|1|You are not logged into any GitHub hosts. To log in, run: gh auth login
+balade.version|127|env: can't execute 'node': No such file or directory
+balade.help|127|env: can't execute 'node': No such file or directory
+tini.version|127|/in-container.sh: line 13: tini: not found
+tini.run|127|/in-container.sh: line 13: tini: not found
+init-script|0|started
+owner.shape|127|sh: exec: line 0: node: not found
+
+## usine-probe-alpine-gcompat
+image.os|0|Alpine Linux v3.25
+image.libc|0|musl libc (aarch64)
+image.id|0|uid=1000 gid=1000 passwd= home=/home/probe writable=yes
+image.has.sh|0|/bin/sh
+image.has.bash|127|
+image.has.git|127|
+image.has.base64|0|/bin/base64
+image.has.find|0|/usr/bin/find
+image.has.cp|0|/bin/cp
+image.has.mktemp|0|/bin/mktemp
+image.has.curl|127|
+image.has.du|0|/usr/bin/du
+image.has.stat|0|/bin/stat
+image.ca-certificates|0|/etc/ssl/cert.pem
+image.libstdc++|0|/usr/lib/libstdc++.so.6
+node.version|127|Error relocating /opt/usine/bin/node: fcntl64: symbol not found
+node.run|127|Error relocating /opt/usine/bin/node: fcntl64: symbol not found
+node.userinfo|127|Error relocating /opt/usine/bin/node: fcntl64: symbol not found
+npm.version|127|Error relocating /opt/usine/bin/node: fcntl64: symbol not found
+npm.prefix|127|Error relocating /opt/usine/bin/node: fcntl64: symbol not found
+pnpm.version|127|Error relocating /opt/usine/bin/node: fcntl64: symbol not found
+pnpm.store|127|Error relocating /opt/usine/bin/node: fcntl64: symbol not found
+corepack.version|127|Error relocating /opt/usine/bin/node: fcntl64: symbol not found
+corepack.pnpm.read-only-cache|127|Error relocating /opt/usine/bin/node: fcntl64: symbol not found
+corepack.pnpm.copied-cache|127|Error relocating /opt/usine/bin/node: fcntl64: symbol not found
+claude.version|127|Error relocating /opt/usine/lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe: mallopt: symbol not found
+claude.auth-status|127|Error relocating /opt/usine/lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe: mallopt: symbol not found
+codex.version|127|Error relocating /opt/usine/bin/node: fcntl64: symbol not found
+codex.login-status|127|Error relocating /opt/usine/bin/node: fcntl64: symbol not found
+codex.binary-without-node|0|codex-cli 0.177.1
+opencode.version|127|Error relocating /opt/usine/lib/usine-launchers/node_modules/@opencode/cli/bin/opencode.exe: __pthread_key_create: symbol not found
+opencode.help|127|Error relocating /opt/usine/lib/usine-launchers/node_modules/@opencode/cli/bin/opencode.exe: __pthread_key_create: symbol not found
+gh.version|0|gh version 2.107.0 (2026-12-10)
+gh.auth-status|1|You are not logged into any GitHub hosts. To log in, run: gh auth login
+balade.version|127|Error relocating /opt/usine/bin/node: fcntl64: symbol not found
+balade.help|127|Error relocating /opt/usine/bin/node: fcntl64: symbol not found
+tini.version|127|Error relocating /opt/usine/bin/tini: __isoc23_strtol: symbol not found
+tini.run|127|Error relocating /opt/usine/bin/tini: __isoc23_strtol: symbol not found
+init-script|0|started
+owner.shape|127|Error relocating /opt/usine/bin/node: fcntl64: symbol not found
