@@ -722,7 +722,8 @@ mod tests {
     use serde_json::json;
     use tokio::sync::mpsc;
     use usine_rune_core::api::types::{
-        Can, ConfigurationEntityKey, ConfigurationEntityView, Message, PluginCan,
+        Can, ConfigurationDraft, ConfigurationDraftView, ConfigurationEntityKey,
+        ConfigurationEntityView, Message, PluginCan,
         PluginFactoryEventView, PluginManifestView, PluginOperationView,
         PluginPreflightFindingView, PluginPreflightView, PluginSecretView, PluginStreamView,
         PluginView, PluginsView,
@@ -968,14 +969,51 @@ mod tests {
         rt.paste("45");
         rt.click("plugin-secret-webhook_secret");
         rt.paste("SYNC_SECRET");
+        rt.click("entity-mode-toggle-plugin-source-sync");
+        let AppCommand::CheckConfigurationDraft {
+            request, draft: ConfigurationDraft::Form { mut value }, ..
+        } = rx.try_recv().unwrap() else {
+            panic!("expected plugin form draft");
+        };
+        assert_eq!(value, json!({
+            "poll_interval":45, "nested":{"enabled":true},
+            "secrets":{"other":"KEEP","webhook_secret":"SYNC_SECRET"}
+        }));
+        let yaml = "poll_interval: 45\nnested: {enabled: true}\nsecrets: {other: KEEP, webhook_secret: SYNC_SECRET}\n";
+        let reply = |request, value, text| BackendEvent::ConfigurationDraftChecked {
+            request,
+            result: Ok(ConfigurationDraftView {
+                key: ConfigurationEntityKey::new("plugin", "source-sync"),
+                value,
+                text,
+                problems: vec![],
+            }),
+        };
+        rt.update(|s, tx| s.apply_backend_event(reply(request, value.clone(), yaml.into()), tx));
+        rt.frame(1.0 / 60.0);
+        assert!(rt.find("entity-source-textarea-plugin-source-sync").is_some());
+        assert_eq!(rt.state.entity_editor.source_input.text, yaml);
+
+        rt.update(|s, _| {
+            s.entity_editor.source_input = TextEdit::new(yaml.replace("45", "60"));
+            s.entity_editor.changed();
+        });
+        rt.click("entity-mode-toggle-plugin-source-sync");
+        let AppCommand::CheckConfigurationDraft {
+            request, draft: ConfigurationDraft::Source { text }, ..
+        } = rx.try_recv().unwrap() else {
+            panic!("expected plugin YAML draft");
+        };
+        assert_eq!(text, yaml.replace("45", "60"));
+        value["poll_interval"] = json!(60);
+        rt.update(|s, tx| s.apply_backend_event(reply(request, value.clone(), text), tx));
+        rt.frame(1.0 / 60.0);
+        assert!(rt.find("plugin-setting-poll_interval").is_some());
         rt.click("entity-save-plugin-source-sync");
         let AppCommand::SaveConfigurationEntity { replacement, .. } = rx.try_recv().unwrap() else {
             panic!("expected plugin save");
         };
-        assert_eq!(replacement.value.unwrap(), json!({
-            "poll_interval":45, "nested":{"enabled":true},
-            "secrets":{"other":"KEEP","webhook_secret":"SYNC_SECRET"}
-        }));
+        assert_eq!(replacement.value.unwrap(), value);
     }
 
     #[test]
@@ -1085,14 +1123,14 @@ mod tests {
                     kind: "plugin".to_owned(),
                     identifier: "alerts".to_owned(),
                     result: Ok(ConfigurationEntityProbe::Available {
-                head: 12,
-                template: Box::new(usine_rune_core::api::types::ConfigurationDraftView {
-                    key: ConfigurationEntityKey::new("plugin", "alerts"),
-                    value: json!({}),
-                    text: "{}".into(),
-                    problems: vec![],
-                }),
-            }),
+                        head: 12,
+                        template: Box::new(ConfigurationDraftView {
+                            key: ConfigurationEntityKey::new("plugin", "alerts"),
+                            value: json!({}),
+                            text: "{}".into(),
+                            problems: vec![],
+                        }),
+                    }),
                 },
                 rtx,
             );
