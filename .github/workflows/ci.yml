@@ -488,6 +488,7 @@ jobs:
       - name: Run Clippy
         run: cargo clippy --locked --manifest-path apps/rune/Cargo.toml --workspace --all-targets -- -D warnings
       - run: node scripts/ci/rune-core-dependencies.mjs
+      - run: cargo deny --manifest-path apps/rune/Cargo.toml --locked check licenses bans sources
       - name: Run tests
         run: cargo nextest run --locked --manifest-path apps/rune/Cargo.toml --workspace
       - name: Check Rune pins and run app-audit
