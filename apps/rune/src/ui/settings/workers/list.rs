@@ -38,6 +38,7 @@ fn worker_list_row(
         .center_y()
         .child(
             text(worker.name.clone())
+                .help(worker.name.clone())
                 .font(theme.kit.ty.ui_medium)
                 .color(theme.colors.text)
                 .truncate()
@@ -95,6 +96,7 @@ fn worker_list_row(
         .child(
             row().grow(1.2).shrink().min_w(140.0).child(
                 text(worker_location_summary(worker))
+                    .help(worker_location_summary(worker))
                     .font(theme.mono_sm())
                     .color(theme.colors.subtext0)
                     .truncate(),
@@ -187,6 +189,7 @@ fn removed_workers_card(
                     .flex_wrap()
                     .child(
                         text(rem.name.clone())
+                            .help(rem.name.clone())
                             .font(theme.mono_md())
                             .color(theme.colors.text)
                             .truncate()

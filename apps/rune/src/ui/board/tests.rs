@@ -930,6 +930,9 @@ fn uncarded_runs_banners_multi_repo_and_label_overflow_render_and_open_drawer() 
 
     if let Some(proj) = rt.state.projects.get_mut("core") {
         proj.status = "needs-you".to_owned();
+        proj.labels = Some(vec![usine_rune_core::api::types::LabelView {
+            name: "storage".into(), color: None, description: Some("Storage subsystem".into()),
+        }]);
         proj.repositories = vec!["acme/core".to_owned(), "acme/sdk".to_owned()];
         proj.board.failures.push(BoardProjectionError {
             repository: "acme/core".to_owned(),
@@ -948,6 +951,7 @@ fn uncarded_runs_banners_multi_repo_and_label_overflow_render_and_open_drawer() 
             proj.board.lanes.iter_mut().find(|l| l.id() == "ready")
             && let Some(t) = items.iter_mut().find(|t| t.item_key == "acme/core#148")
         {
+            t.title = "An unusually long board title that needs several lines to show the full description".into();
             // Lane label "ready" subtracted -> 4 remaining -> 3 shown + "+1" chip.
             t.labels = vec![
                 "ready".to_owned(),
@@ -976,6 +980,9 @@ fn uncarded_runs_banners_multi_repo_and_label_overflow_render_and_open_drawer() 
     assert!(rt.find("board-proposed-hint").is_some());
     assert!(rt.find("board-projection-failures").is_some());
     assert!(rt.find("card-repo-acme/core#148").is_some());
+    for help in ["Storage subsystem", "acme/core", "An unusually long board title that needs several lines to show the full description"] {
+        assert!(rt.elements().iter().any(|el| el.help.as_deref() == Some(help)), "Missing {help}");
+    }
     assert!(rt.find("board-uncarded-runs").is_some());
     assert!(
         rt.find("uncarded-run-row-run-142").is_none(),

@@ -352,6 +352,7 @@ fn worker_detail_renders_operational_read_view_machines_and_findings() {
     assert!(texts.iter().any(|t| t.contains("dmesg unreadable")));
 
     // Clicking active run opens run drawer
+    assert!(rt.elements().iter().any(|el| el.help.as_deref() == Some("2026-12-10T10:00:00Z")));
     rt.click("worker-machine-run-eu-1-0");
     rt.frame(1.0 / 60.0);
     assert_eq!(

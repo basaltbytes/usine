@@ -14,7 +14,7 @@ use rune::{
 };
 use rune_kit::toast_stack::VISIBLE as MAX_VISIBLE_TOASTS;
 use rune_kit::{ScrollBar, Skeleton, Toast, ToastRegion};
-use usine_rune_core::api::types::{BrandMark, MarkDrawing, MarkFill};
+use usine_rune_core::api::types::{BrandMark, LabelView, MarkDrawing, MarkFill};
 use usine_rune_core::flow::{label_text_color_rgb, parse_hex_rgb};
 
 use crate::state::AppState;
@@ -533,8 +533,15 @@ pub fn status_badge(state: &str, label: Option<&str>, theme: &UsineTheme) -> El 
         )
 }
 
-/// Renders a GitHub label chip matching `apps/web/src/components/label-badge.tsx`:
-/// sRGB-composited translucent fill (`#hex1f`), border (`#hex66`), and luminance-lifted ink.
+pub fn project_label_chip(name: &str, label: Option<&LabelView>, theme: &UsineTheme) -> El {
+    let chip = github_label_chip(name, label.and_then(|l| l.color.as_deref()), theme);
+    match label.and_then(|l| l.description.as_deref()).filter(|d| !d.trim().is_empty()) {
+        Some(description) => chip.help(description.to_owned()),
+        None => chip,
+    }
+}
+
+/// Renders a GitHub label chip with sRGB-composited fill, border, and luminance-lifted ink.
 pub fn github_label_chip(name: &str, hex_color: Option<&str>, theme: &UsineTheme) -> El {
     github_label_chip_with_max_w(name, hex_color, None, theme)
 }

@@ -634,6 +634,7 @@ fn mount_pool_popover(
                 .center_y()
                 .child(
                     text(pool.label.clone())
+                        .help(pool.label.clone())
                         .font(theme.kit.ty.small)
                         .color(theme.colors.text)
                         .truncate()
