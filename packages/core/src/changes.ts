@@ -45,6 +45,8 @@ export type ChangeAudience = typeof ChangeAudience.Type;
 export interface ScopedChange {
   readonly audience: ChangeAudience;
   readonly target: ChangeTarget;
+  /** Only the attempt transcript grew. The event stream uses this to limit dependent reads. */
+  readonly transcript?: true;
 }
 export interface CommittedChanges {
   readonly revision: number;
