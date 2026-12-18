@@ -1,6 +1,18 @@
 use super::*;
+use crate::runtime::mutations::read_uploads;
 
 impl RuntimeActor {
+    pub(in crate::runtime) fn spawn_attachment_read(&self, request: u64, paths: Vec<PathBuf>) {
+        let sink = Arc::clone(&self.sink);
+        tokio::spawn(async move {
+            let result = tokio::task::spawn_blocking(move || read_uploads(paths))
+                .await
+                .map_err(|e| e.to_string())
+                .and_then(|r| r);
+            sink.emit(BackendEvent::AttachmentsRead { request, result });
+        });
+    }
+
     pub(super) async fn handle_command(
         &mut self,
         cmd: AppCommand,
@@ -82,16 +94,7 @@ impl RuntimeActor {
                 self.dispatch_refresh_slot(RefreshSlot::Configuration, SlotOptions::default());
             }
             AppCommand::ReadAttachments { request, paths } => {
-                let sink = Arc::clone(&self.sink);
-                tokio::spawn(async move {
-                    let result = tokio::task::spawn_blocking(move || {
-                        crate::runtime::mutations::read_uploads(paths)
-                    })
-                    .await
-                    .map_err(|e| e.to_string())
-                    .and_then(|r| r);
-                    sink.emit(BackendEvent::AttachmentsRead { request, result });
-                });
+                self.spawn_attachment_read(request, paths);
             }
             AppCommand::RefreshConversations => {
                 self.dispatch_refresh_slot(RefreshSlot::ConversationStatus, SlotOptions::default());

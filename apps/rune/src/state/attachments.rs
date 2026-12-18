@@ -77,7 +77,6 @@ impl Composer {
         if !content.files().is_empty() {
             self.read(state, content.files().to_vec());
         } else if content.text().is_empty()
-            && content.html().is_none()
             && let Some(image) = content.image()
         {
             if let Some(draft) = self.draft_mut(state)
@@ -130,5 +129,50 @@ impl AppState {
                 .ok_or_else(|| "Image decoder unavailable".to_owned())
         });
         self.conversation_ui.previews.insert(id, preview);
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use usine_rune_core::commands::BackendEvent;
+
+    #[test]
+    fn out_of_order_reads_keep_reply_and_run_drawer_files_in_their_own_drafts() {
+        let (tx, mut commands) = tokio::sync::mpsc::unbounded_channel();
+        let mut state = AppState::new(PathBuf::from("/tmp/usine-supervisor"), Some(tx));
+        state.open_run_drawer("run".into());
+        while commands.try_recv().is_ok() {}
+
+        let reply = Composer::Reply("thread".into());
+        let steer = Composer::Steer("run".into());
+        let mut read = |composer: &Composer, name: &str| {
+            composer.read(&mut state, vec![PathBuf::from(name)]);
+            let AppCommand::ReadAttachments { request, .. } = commands.try_recv().unwrap() else {
+                panic!("expected a file read for {name}")
+            };
+            request
+        };
+        let first = read(&reply, "reply.txt");
+        let second = read(&steer, "steer.txt");
+
+        let mut tx = rune::Tx::at(0.0);
+        for (request, name) in [(second, "steer.txt"), (first, "reply.txt")] {
+            let result = Uploads::new(vec![AttachmentUpload {
+                name: name.into(),
+                media_type: "text/plain".into(),
+                data: name.as_bytes().into(),
+            }])
+            .map_err(str::to_owned);
+            state.apply_backend_event(BackendEvent::AttachmentsRead { request, result }, &mut tx);
+        }
+
+        for (composer, name) in [(reply, "reply.txt"), (steer, "steer.txt")] {
+            let draft = composer.draft_mut(&mut state).unwrap();
+            assert!(draft.can_send(""));
+            assert_eq!(draft.files.len(), 1);
+            assert_eq!(draft.files[0].name, name);
+        }
     }
 }

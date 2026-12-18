@@ -693,16 +693,22 @@ fn spreadsheet_paste_keeps_cell_text_instead_of_attaching_the_rendered_image() {
 }
 
 #[test]
-fn html_paste_does_not_attach_the_clipboard_image_when_plain_text_is_missing() {
-    let (mut rt, _rx) = supervisor_runtime();
+fn browser_image_paste_sends_the_bitmap_even_with_html_markup() {
+    let (mut rt, mut rx) = supervisor_runtime();
+    while rx.try_recv().is_ok() {}
     click(&mut rt, "conv-composer-input");
     rt.paste_content(
         rune::ClipboardContent::new("")
-            .with_html("<table><tr><td>Run</td></tr></table>")
+            .with_html(r#"<img src="https://example.com/graph.png">"#)
             .with_image(rune::ClipboardImage::from_png(PNG_1X1).unwrap()),
     );
     rt.frame(1.0 / 60.0);
-    assert!(rt.find("remove-file-0").is_none());
+    assert!(rt.find("remove-file-0").is_some());
+    click(&mut rt, "conv-send-btn");
+    assert!(
+        matches!(rx.try_recv(), Ok(AppCommand::SendConversationMessage { uploads, body, .. })
+        if body.is_empty() && uploads.len() == 1 && &*uploads[0].data == PNG_1X1)
+    );
 }
 
 #[test]

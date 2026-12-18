@@ -264,6 +264,30 @@ async fn local_attachment_read_completes_across_a_server_restart() {
 }
 
 #[tokio::test]
+async fn local_attachment_read_during_boot_returns_files_without_interrupting_startup() {
+    let (tx, mut events) = mpsc::unbounded_channel();
+    let (mut actor, _internal_rx) = conversation_actor(Arc::new(EventChannel(tx)));
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("trace.txt");
+    std::fs::write(&path, "trace").unwrap();
+
+    let outcome = actor
+        .handle_boot_interrupt(Some(AppCommand::ReadAttachments {
+            request: 9,
+            paths: vec![path],
+        }))
+        .await;
+    assert!(outcome.is_none());
+    let result = tokio::time::timeout(Duration::from_secs(6), events.recv())
+        .await
+        .expect("attachment read should complete while the server is booting");
+    assert!(
+        matches!(result, Some(BackendEvent::AttachmentsRead { request: 9, result: Ok(files) })
+        if files.len() == 1 && &*files[0].data == b"trace")
+    );
+}
+
+#[tokio::test]
 async fn conversation_refresh_and_mark_read_load_the_server_unread_count() {
     let unread = AtomicU32::new(3);
     let (url, _) = spawn_mock_http(move |req| {
