@@ -590,7 +590,21 @@ jobs:
 
   ci:
     if: always()
-    needs: [static, test, git-oldest, macos-changes, macos, flake, packed, mutation, latency, rune, windows-changes, rune-windows]
+    needs:
+      [
+        static,
+        test,
+        git-oldest,
+        macos-changes,
+        macos,
+        flake,
+        packed,
+        mutation,
+        latency,
+        rune,
+        windows-changes,
+        rune-windows,
+      ]
     runs-on: ubuntu-latest
     steps:
       - name: Require successful jobs

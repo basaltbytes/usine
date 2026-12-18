@@ -10,6 +10,7 @@ const desktopPackaging = new Set([
   "apps/rune/scripts/build-linux-release.sh",
   "apps/rune/scripts/bundle-macos.sh",
   "apps/rune/scripts/package-linux.sh",
+  "apps/rune/scripts/package-windows.ps1",
   "apps/rune/scripts/stage-node.mjs",
   "apps/rune/scripts/stage-server.mjs",
   ".github/release/Node.entitlements",
@@ -28,7 +29,8 @@ function desktopInput(path) {
   if (
     desktopPackaging.has(path) ||
     path.startsWith("apps/rune/packaging/macos/") ||
-    path.startsWith("apps/rune/packaging/linux/")
+    path.startsWith("apps/rune/packaging/linux/") ||
+    path.startsWith("apps/rune/packaging/windows/")
   ) {
     return true;
   }
