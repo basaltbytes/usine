@@ -43,6 +43,7 @@ fn conversation_thread_virtualizes_80_turns_and_preserves_scroll_anchor_with_zer
         let reply_seq = i * 2;
         let tid = format!("turn-{i}");
         messages.push(ConversationMessageView {
+            automatic: None,
             conversation: "conv-long".to_owned(),
             sequence: prompt_seq,
             turn: tid.clone(),
@@ -55,6 +56,7 @@ fn conversation_thread_virtualizes_80_turns_and_preserves_scroll_anchor_with_zer
             reports: None,
         });
         messages.push(ConversationMessageView {
+            automatic: None,
             conversation: "conv-long".to_owned(),
             sequence: reply_seq,
             turn: tid.clone(),
@@ -164,6 +166,7 @@ fn conversation_thread_virtualizes_80_turns_and_preserves_scroll_anchor_with_zer
 
     if let Some(conv) = rt.state.active_conversation.as_mut() {
         conv.messages.push(ConversationMessageView {
+            automatic: None,
             conversation: "conv-long".to_owned(),
             sequence: 161,
             turn: "turn-81".to_owned(),
@@ -223,6 +226,7 @@ fn optimistic_pending_turn_with_interleaved_server_turn_bumps_version_and_render
         let reply_seq = i * 2;
         let tid = format!("turn-{i}");
         messages.push(ConversationMessageView {
+            automatic: None,
             conversation: "conv-pending".to_owned(),
             sequence: prompt_seq,
             turn: tid.clone(),
@@ -235,6 +239,7 @@ fn optimistic_pending_turn_with_interleaved_server_turn_bumps_version_and_render
             reports: None,
         });
         messages.push(ConversationMessageView {
+            automatic: None,
             conversation: "conv-pending".to_owned(),
             sequence: reply_seq,
             turn: tid.clone(),
@@ -315,6 +320,7 @@ fn optimistic_pending_turn_with_interleaved_server_turn_bumps_version_and_render
     // optimistic tail key from `pending:5` to `pending:7` and replacing index 2 with `turn-3`.
     if let Some(conv) = rt.state.active_conversation.as_mut() {
         conv.messages.push(ConversationMessageView {
+            automatic: None,
             conversation: "conv-pending".to_owned(),
             sequence: 5,
             turn: "turn-3".to_owned(),
@@ -327,6 +333,7 @@ fn optimistic_pending_turn_with_interleaved_server_turn_bumps_version_and_render
             reports: None,
         });
         conv.messages.push(ConversationMessageView {
+            automatic: None,
             conversation: "conv-pending".to_owned(),
             sequence: 6,
             turn: "turn-3".to_owned(),

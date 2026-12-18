@@ -410,6 +410,9 @@ fn main_content(
             }
             Route::Members => settings::members::view(state, theme, overlays),
             Route::InstanceSettings => settings::instance::settings_view(state, theme, overlays),
+            Route::NewInstanceRule | Route::InstanceRule { .. } => {
+                settings::instance::rule_view(state, theme)
+            }
             Route::InstanceRepository { repository } => {
                 settings::repository::instance_repository_view(state, repository, theme, overlays)
             }

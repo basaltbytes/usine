@@ -2,7 +2,7 @@
 //! supervisor brain, and OpenTelemetry tracing.
 
 use rune::{El, TextEdit, Tx, col, icon, row, text};
-use rune_kit::{Button, ButtonVariant, Callout, ControlSize, TextInput};
+use rune_kit::{Button, ButtonVariant, Callout, ControlSize, TextArea, TextInput};
 use serde_json::{Map, Value, json};
 use usine_rune_core::api::types::ConfigurationCapabilitiesView;
 
@@ -70,6 +70,7 @@ fn settings_text_field(
     let safe_key = sanitize_key_segment(input_key);
 
     let input = TextInput::new(&edit)
+        .label(label)
         .placeholder(placeholder.to_owned())
         .width(None)
         .invalid(problem.is_some())
@@ -560,6 +561,46 @@ pub(super) fn settings_form_body(state: &AppState, theme: &UsineTheme) -> El {
             );
         }
     }
+
+    let persona_key = "settings.supervisor_persona";
+    let persona_label = "Supervisor persona";
+    let (persona, seed) = form_text_edit(state, persona_key, &["settings", "supervisor_persona"]);
+    let problem = field_problem(state, persona_key);
+    supervisor_body = supervisor_body
+        .child(field_divider(theme))
+        .child(field_block(
+            persona_label,
+            Some("Optional Markdown instructions for every supervisor turn."),
+            problem,
+            TextArea::new(&persona)
+                .label(persona_label)
+                .width(None)
+                .rows(4)
+                .return_inserts_newline(true)
+                .scroll_bar(true)
+                .invalid(problem.is_some())
+                .read_only(disabled)
+                .on_edit(move |s: &mut AppState| {
+                    s.entity_editor
+                        .form_inputs
+                        .entry(persona_key.to_owned())
+                        .or_insert_with(|| TextEdit::new(seed.clone()))
+                })
+                .on_change(|s: &mut AppState, _| s.entity_editor.dirty = true)
+                .build(&theme.kit)
+                .key("instance-field-settings.supervisor_persona"),
+            theme,
+        ))
+        .child(settings_text_field(
+            state,
+            "settings.supervisor_event_turns_per_day",
+            &["settings", "supervisor_event_turns_per_day"],
+            "Supervisor event turns per day",
+            "Unlimited",
+            Some("Maximum event turns queued per UTC day. Leave blank for no limit."),
+            disabled,
+            theme,
+        ));
 
     let supervisor_card = settings_card(
         "Supervisor brain",

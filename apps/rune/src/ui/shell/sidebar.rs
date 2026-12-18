@@ -219,6 +219,8 @@ pub(super) fn build_sidebar(state: &AppState, theme: &UsineTheme) -> El {
                 let sel = matches!(
                     state.route,
                     Route::InstanceSettings
+                        | Route::NewInstanceRule
+                        | Route::InstanceRule { .. }
                         | Route::InstanceRepository { .. }
                         | Route::InstanceAccess
                         | Route::InstanceBinding { .. }

@@ -19,6 +19,34 @@ use crate::ui::loops::state::{
     FlowSceneData, PayloadPickerTarget, edit_loop_field_and_check, edit_loop_full_and_check,
 };
 
+pub(super) fn item_access(
+    current: Option<&str>,
+    on_change: impl Fn(&mut AppState, &str) + Clone + 'static,
+    theme: &UsineTheme,
+) -> El {
+    let selected = usize::from(current == Some("shared"));
+    col()
+        .w_full()
+        .gap(5.0)
+        .child(text("Item access").font(theme.kit.ty.small_medium).color(theme.colors.subtext1))
+        .child(
+            SegmentedControl::new(&["Exclusive", "Shared"], Some(selected))
+                .label("Item access")
+                .width(None)
+                .on_pick(move |s: &mut AppState, idx, _| {
+                    on_change(s, if idx == 1 { "shared" } else { "exclusive" });
+                })
+                .build(&theme.kit)
+                .key("loop-item-access"),
+        )
+        .child(
+            text("Exclusive runs alone. Shared runs alongside other shared loops and leaves the branch unchanged.")
+                .font(theme.kit.ty.small)
+                .color(theme.colors.subtext0)
+                .wrap(),
+        )
+}
+
 /// Section 4: More settings (`Approval`, `Wait for CI`, `Cycle limit`, `Permissions`, `Check run`,
 /// `Priority`, `Step`, `Selector`).
 pub fn settings_section(
@@ -31,6 +59,23 @@ pub fn settings_section(
     overlays: &mut Vec<El>,
 ) -> El {
     let mut sec = col().w_full().gap(14.0);
+
+    if flow.stream.is_item_stream() {
+        let id = flow.id.clone();
+        sec = sec.child(item_access(
+            flow.item.as_deref(),
+            move |s, mode| {
+                if let Some((mut lp, _, _)) = s.loops_ui.effective_loop_pair(&id) {
+                    lp.item = Some(mode.to_owned());
+                    edit_loop_full_and_check(s, &id, lp);
+                }
+            },
+            theme,
+        ));
+        if let Some(err) = problems_list_el(&field_problems(problems, "item"), theme) {
+            sec = sec.child(err);
+        }
+    }
 
     // 1. Approval (mode is stored explicitly so typing "none"/"required" inside CEL never unmounts)
     let approval_idx = match state.loops_ui.approval_mode {
@@ -534,4 +579,51 @@ pub fn settings_section(
     }
 
     sec
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use rune::{Env, Runtime};
+    use tokio::sync::mpsc;
+    use usine_rune_core::commands::AppCommand;
+    use usine_rune_core::flow::{StoredEntity, new_loop_template, read_flow_loop};
+
+    #[test]
+    fn choosing_shared_checks_the_new_access_mode_with_the_server() {
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let mut state = AppState::new("/tmp/usine-item-access".into(), Some(tx));
+        let value = new_loop_template("core", "review", "reviewer");
+        let flow = read_flow_loop("core/review", &value).unwrap();
+        state.loops_ui.stored_loops.insert(
+            flow.id.clone(),
+            (
+                StoredEntity {
+                    value,
+                    text: String::new(),
+                    number: 1,
+                },
+                flow,
+            ),
+        );
+        let mut rt = Runtime::new(
+            state,
+            |s, _| {
+                let (flow, _, _) = s.loops_ui.effective_loop_pair("core/review").unwrap();
+                let scene = s.loops_ui.build_scene_data("core", None);
+                settings_section(s, "core", &flow, &scene, &[], &s.theme, &mut Vec::new())
+            },
+            (500.0, 1400.0),
+            Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.click("loop-item-access/segment1");
+        rt.frame(1.0 / 60.0);
+        assert!(matches!(
+            rx.try_recv().unwrap(),
+            AppCommand::CheckLoopDraft { value: Some(value), .. } if value["item"] == "shared"
+        ));
+    }
 }

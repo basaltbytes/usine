@@ -370,6 +370,8 @@ fn demo_configuration() -> ConfigurationView {
             ],
             release_branches: vec!["main".to_owned(), "release/*".to_owned()],
         }],
+        rules: Vec::new(),
+        supervisor_event_turns_today: 0,
         bindings: vec![
             RoleBindingView {
                 name: "operator-admin".to_owned(),
@@ -405,6 +407,7 @@ fn demo_configuration() -> ConfigurationView {
                 name: "core/implement".to_owned(),
                 file: "loops/core/implement.md".to_owned(),
                 stream: "issues".to_owned(),
+                item: None,
                 condition: None,
                 label: vec!["ready".to_owned()],
                 without: vec!["blocked".to_owned()],
@@ -432,6 +435,7 @@ fn demo_configuration() -> ConfigurationView {
                 name: "core/review".to_owned(),
                 file: "loops/core/review.md".to_owned(),
                 stream: "pull-requests".to_owned(),
+                item: None,
                 condition: None,
                 label: vec!["review".to_owned()],
                 without: Vec::new(),
@@ -459,6 +463,7 @@ fn demo_configuration() -> ConfigurationView {
                 name: "core/triage".to_owned(),
                 file: "loops/core/triage.md".to_owned(),
                 stream: "issues".to_owned(),
+                item: None,
                 condition: None,
                 label: vec!["triage".to_owned()],
                 without: Vec::new(),

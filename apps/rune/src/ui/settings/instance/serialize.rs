@@ -34,7 +34,7 @@ fn resolved_field_text(
     }
 }
 
-fn parse_optional_int_value(raw: &str) -> Option<Value> {
+pub(super) fn parse_optional_int_value(raw: &str) -> Option<Value> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return None;
@@ -49,7 +49,7 @@ fn parse_optional_int_value(raw: &str) -> Option<Value> {
 
 /// Builds a strict `SettingsEntity` JSON object matching `packages/config/src/factory.ts`
 /// (`onExcessProperty: "error"`): preserves untouched text-only blocks (`auth`, `github`,
-/// `supervisor_persona`, `supervisor_limits`, `supervisor_image_pull_timeout_minutes`) and omits
+/// `max_factory_depth`, `supervisor_limits`, `supervisor_image_pull_timeout_minutes`) and omits
 /// unset optional keys.
 pub(crate) fn serialize_settings_value(base: &Value, inputs: &HashMap<String, TextEdit>) -> Value {
     let mut root = Map::new();
@@ -91,6 +91,7 @@ pub(crate) fn serialize_settings_value(base: &Value, inputs: &HashMap<String, Te
         "max_attempt_tokens",
         "max_background_wait_minutes",
         "output_retention_days",
+        "supervisor_event_turns_per_day",
     ] {
         let input_key = format!("settings.{key}");
         let raw = resolved_field_text(base, inputs, &input_key, &["settings", key]);
@@ -153,9 +154,19 @@ pub(crate) fn serialize_settings_value(base: &Value, inputs: &HashMap<String, Te
         );
     }
 
+    let persona = resolved_field_text(
+        base,
+        inputs,
+        "settings.supervisor_persona",
+        &["settings", "supervisor_persona"],
+    );
+    if !persona.trim().is_empty() {
+        settings.insert("supervisor_persona".to_owned(), Value::String(persona));
+    }
+
     // Preserve untouched text-only keys inside `settings`.
     for preserved in [
-        "supervisor_persona",
+        "max_factory_depth",
         "supervisor_limits",
         "supervisor_image_pull_timeout_minutes",
     ] {

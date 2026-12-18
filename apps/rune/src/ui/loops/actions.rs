@@ -427,6 +427,7 @@ pub fn open_new_loop_modal(state: &mut AppState) {
     state.loops_ui.new_loop = Some(NewLoopModalState {
         name_edit,
         agent: default_agent,
+        item: "exclusive".to_owned(),
         agent_select: SelectState::default(),
         error: None,
         submitting: false,

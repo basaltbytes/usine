@@ -107,7 +107,10 @@ pub fn project_settings_tabs(state: &AppState, project: &str, theme: &UsineTheme
 pub fn instance_settings_tabs(state: &AppState, theme: &UsineTheme) -> El {
     let on_general = matches!(
         &state.route,
-        Route::InstanceSettings | Route::InstanceRepository { .. }
+        Route::InstanceSettings
+            | Route::NewInstanceRule
+            | Route::InstanceRule { .. }
+            | Route::InstanceRepository { .. }
     );
     let on_access = matches!(
         &state.route,

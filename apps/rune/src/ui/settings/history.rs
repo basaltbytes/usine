@@ -29,6 +29,7 @@ const PROJECT_KIND_OPTIONS: &[(&str, &str)] = &[
     ("repository", "Repository"),
     ("label", "Label"),
     ("binding", "Binding"),
+    ("rule", "Supervisor rule"),
 ];
 
 const INSTANCE_KIND_OPTIONS: &[(&str, &str)] = &[
@@ -40,6 +41,7 @@ const INSTANCE_KIND_OPTIONS: &[(&str, &str)] = &[
     ("repository", "Repository"),
     ("label", "Label"),
     ("binding", "Binding"),
+    ("rule", "Supervisor rule"),
     ("plugin", "Plugin"),
     ("settings", "Settings"),
 ];
@@ -68,53 +70,10 @@ fn dispatch_load_revisions(
     });
 }
 
-fn reference_today(state: &AppState) -> NaiveDate {
-    if let Some(ms) = state.deterministic_now_ms
-        && let Some(utc) = Utc.timestamp_millis_opt(ms).single()
-    {
-        return utc.date_naive();
-    }
-    Local::now().date_naive()
-}
-
-/// Formats an ISO-8601 revision timestamp into its day-group heading (`Today`, `Yesterday`, or
-/// `DD Mon YYYY`).
-pub(crate) fn revision_day_label(iso: &str, today: NaiveDate, use_utc: bool) -> String {
-    let Ok(parsed) = DateTime::parse_from_rfc3339(iso) else {
-        return "Unknown date".to_owned();
-    };
-    let date = if use_utc {
-        parsed.with_timezone(&Utc).date_naive()
-    } else {
-        parsed.with_timezone(&Local).date_naive()
-    };
-    if date == today {
-        return "Today".to_owned();
-    }
-    if today.pred_opt() == Some(date) {
-        return "Yesterday".to_owned();
-    }
-    date.format("%d %b %Y").to_string()
-}
-
-fn group_revisions_by_day<'a>(
-    revisions: &'a [ConfigurationRevisionSummary],
-    today: NaiveDate,
-    use_utc: bool,
-) -> Vec<(String, Vec<&'a ConfigurationRevisionSummary>)> {
-    let mut groups: Vec<(String, Vec<&'a ConfigurationRevisionSummary>)> = Vec::new();
-    for rev in revisions {
-        let label = revision_day_label(&rev.time, today, use_utc);
-        if let Some(last) = groups.last_mut()
-            && last.0 == label
-        {
-            last.1.push(rev);
-        } else {
-            groups.push((label, vec![rev]));
-        }
-    }
-    groups
-}
+mod dates;
+use dates::{group_revisions_by_day, reference_today};
+#[cfg(test)]
+use dates::revision_day_label;
 
 /// Checks whether the current operator can revert `detail` (admin for any revision, or project
 /// maintainer for a single-entity revision touching only that project or one of its loops).
@@ -917,6 +876,15 @@ mod tests {
         assert!(texts.iter().any(|t| t == "system"));
         assert!(texts.iter().any(|t| t == "Configuration update"));
 
+        rt.click("history-kind-instance-rule");
+        assert!(matches!(
+            rx.try_recv().unwrap(),
+            AppCommand::LoadConfigurationRevisions { project: None, kind: Some(k), .. } if k == "rule"
+        ));
+
+        rt.state.history_ui.loading = false;
+        rt.invalidate();
+        rt.frame(1.0 / 60.0);
         // Click kind filter pill `agent` -> dispatches LoadConfigurationRevisions.
         rt.click("history-kind-instance-agent");
         rt.frame(1.0 / 60.0);
@@ -1041,6 +1009,7 @@ mod tests {
         rt.frame(0.0);
         rt.settle_all();
         assert!(rt.find("project-history-page-core").is_some());
+        assert!(rt.find("history-kind-project-core-rule").is_some());
         assert!(rt.find("history-kind-project-core-loop").is_some());
         assert!(rt.find("history-kind-project-core-settings").is_none());
     }

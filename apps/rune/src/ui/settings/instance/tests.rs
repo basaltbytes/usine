@@ -3,7 +3,8 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use rune::{Cx, El, Env, Runtime, TextEdit, col};
+use rune::accesskit::Role;
+use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime, TextEdit, col};
 use serde_json::json;
 use tokio::sync::mpsc;
 use usine_rune_core::api::types::{
@@ -13,13 +14,13 @@ use usine_rune_core::api::types::{
     ProviderStatusView, ProviderTargetView, RepositoryConfigView, SupervisorSettingsView,
     UpgradeOutcomeView, UpgradeView,
 };
-use usine_rune_core::commands::AppCommand;
+use usine_rune_core::commands::{AppCommand, BackendEvent, ConfigSection, ServerPhase};
 
 use super::{
     release_ref, serialize_settings_value, settings_view, supervisor_harness_options,
     upgrade_compare_url,
 };
-use crate::state::{AppState, Route};
+use crate::state::{AppState, PendingEditorLeave, Route};
 
 fn collect_texts(rt: &Runtime<AppState>) -> Vec<String> {
     let mut out = Vec::new();
@@ -32,6 +33,18 @@ fn collect_texts(rt: &Runtime<AppState>) -> Vec<String> {
         }
     }
     out
+}
+
+fn assert_named_inputs(rt: &Runtime<AppState>, inputs: &[(Role, &str)]) {
+    let tree = rt.accessibility_tree();
+    for &(role, label) in inputs {
+        assert!(
+            tree.nodes
+                .iter()
+                .any(|(_, node)| node.role() == role && node.label() == Some(label)),
+            "missing {role:?} named {label:?}"
+        );
+    }
 }
 
 fn make_instance_state() -> (AppState, mpsc::UnboundedReceiver<AppCommand>) {
@@ -234,6 +247,8 @@ fn settings_serializer_is_strict_omits_unset_optionals_and_preserves_text_only_b
             "web_pages": "all",
             "upgrade_channel": "latest",
             "upgrade_mode": "propose",
+            "supervisor_event_turns_per_day": 17,
+            "max_factory_depth": 5,
             "supervisor_persona": "# Reviews\nAsk the owner before merging.",
             "supervisor_limits": { "memory_mib": 2048 },
             "supervisor_image_pull_timeout_minutes": 10,
@@ -283,6 +298,8 @@ fn settings_serializer_is_strict_omits_unset_optionals_and_preserves_text_only_b
         !settings.contains_key("poll_interval"),
         "legacy poll_interval must never be serialized"
     );
+    assert_eq!(settings["supervisor_event_turns_per_day"], 17);
+    assert_eq!(settings["max_factory_depth"], 5);
     assert_eq!(settings.get("max_children"), Some(&json!(4)));
     assert_eq!(settings.get("max_attempt_minutes"), Some(&json!(45)));
     assert!(!settings.contains_key("max_attempt_tokens"));
@@ -479,9 +496,330 @@ fn instance_settings_provider_actions_cancel_upgrade_and_non_admin_hiding() {
     // Non-admin member sees read-only config and runtime status, not providers or upgrades.
     rt.state.session_loaded = true;
     rt.state.session_permissions.clear();
+    rt.state.entity_editor.entity.as_mut().unwrap().value["settings"]["supervisor_persona"] =
+        json!("Start with the failed checks.");
     rt.invalidate();
     rt.frame(1.0 / 60.0);
+    assert!(
+        collect_texts(&rt)
+            .iter()
+            .any(|text| text == "Start with the failed checks.")
+    );
     assert!(rt.find("instance-providers-refresh").is_none());
     assert!(rt.find("instance-upgrade-refresh").is_none());
     assert!(rt.find("instance-runtime-status-body").is_some());
+}
+
+#[test]
+fn disabling_the_supervisor_preserves_edited_instructions_and_event_budget() {
+    let (state, mut rx) = make_instance_state();
+    let mut rt = Runtime::new(state, host_view, (1080.0, 3600.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    assert_named_inputs(
+        &rt,
+        &[
+            (Role::MultilineTextInput, "Supervisor persona"),
+            (Role::TextInput, "Supervisor event turns per day"),
+        ],
+    );
+    let persona = "# Review\nAsk the owner before merging.";
+    rt.click("instance-field-settings.supervisor_persona");
+    rt.paste(persona);
+    rt.click("instance-field-settings.supervisor_event_turns_per_day");
+    rt.paste("25");
+    rt.click("instance-supervisor-enabled");
+    rt.click("entity-save-settings-instance");
+    let AppCommand::SaveConfigurationEntity { replacement, .. } = rx.try_recv().unwrap() else {
+        panic!("expected settings save");
+    };
+    let value = replacement.value.unwrap();
+    assert!(value["settings"].get("supervisor").is_none());
+    assert_eq!(value["settings"]["supervisor_persona"], persona);
+    assert_eq!(value["settings"]["supervisor_event_turns_per_day"], 25);
+
+    let cleared = HashMap::from([
+        (
+            "settings.supervisor_persona".to_owned(),
+            TextEdit::new("   "),
+        ),
+        (
+            "settings.supervisor_event_turns_per_day".to_owned(),
+            TextEdit::default(),
+        ),
+    ]);
+    let result = serialize_settings_value(&value, &cleared);
+    assert!(result["settings"].get("supervisor_persona").is_none());
+    assert!(
+        result["settings"]
+            .get("supervisor_event_turns_per_day")
+            .is_none()
+    );
+}
+
+fn rules_runtime() -> (Runtime<AppState>, mpsc::UnboundedReceiver<AppCommand>) {
+    let (mut state, rx) = make_instance_state();
+    let config = state.configuration.as_mut().unwrap();
+    config.supervisor_event_turns_today = 7;
+    config.rules = serde_json::from_value(json!([
+        {"name": "review", "scope": {"_tag": "Instance"}, "stream": "github.pr", "paused": false, "active": true},
+        {"name": "triage", "scope": {"_tag": "Project", "project": "core"}, "stream": "github.issue", "paused": true, "active": false},
+        {"name": "failures", "scope": {"_tag": "Instance"}, "stream": "usine.need", "paused": false, "active": false}
+    ])).unwrap();
+    state.server.phase = ServerPhase::Ready;
+    let mut rt = Runtime::new(
+        state,
+        crate::ui::view,
+        (1360.0, 3600.0),
+        Env::new(true, 1.0),
+    );
+    rt.set_paint_keep_strict(true);
+    rt.frame(0.0);
+    rt.settle_all();
+    (rt, rx)
+}
+
+#[test]
+fn rule_actions_cannot_replace_unsaved_instance_settings() {
+    let (mut rt, mut rx) = rules_runtime();
+    rt.click("instance-field-settings.supervisor_persona");
+    rt.paste("Check the failing tests first.");
+    for key in [
+        "new-supervisor-rule",
+        "rule-edit-triage",
+        "rule-history-triage",
+    ] {
+        rt.click(key);
+        assert!(rt.state.entity_editor.leave_guard.is_none(), "{key}");
+        assert_eq!(rt.state.route, Route::InstanceSettings);
+    }
+    rt.click("instance-tab-general");
+    rt.click("entity-save-settings-instance");
+    let AppCommand::SaveConfigurationEntity { replacement, .. } = rx.try_recv().unwrap() else {
+        panic!("expected settings save");
+    };
+    assert_eq!(
+        replacement.value.unwrap()["settings"]["supervisor_persona"],
+        "Check the failing tests first."
+    );
+}
+
+#[test]
+fn rule_history_opens_filtered_to_the_selected_rule_on_first_visit() {
+    let (mut rt, mut rx) = rules_runtime();
+    let texts = collect_texts(&rt);
+    for expected in [
+        "Supervisor rules",
+        "Event turns queued today (UTC) · 7",
+        "Active",
+        "Paused",
+        "Inactive",
+        "core · github.issue",
+    ] {
+        assert!(
+            texts.iter().any(|text| text == expected),
+            "missing {expected}"
+        );
+    }
+    rt.click("rule-history-triage");
+    assert!(
+        matches!(rx.try_recv().unwrap(), AppCommand::EnterConfigSection {
+        section: ConfigSection::History { project: None, kind: Some(kind), identifier: Some(id) }
+    } if kind == "rule" && id == "triage")
+    );
+}
+
+fn new_rule_draft() -> (Runtime<AppState>, mpsc::UnboundedReceiver<AppCommand>) {
+    let (mut rt, mut rx) = rules_runtime();
+    rt.click("new-supervisor-rule");
+    assert!(matches!(
+        rx.try_recv().unwrap(),
+        AppCommand::EnterConfigSection {
+            section: ConfigSection::Configuration
+        }
+    ));
+    continue_with_rule_name(&mut rt, &mut rx, "explain");
+    (rt, rx)
+}
+
+fn replace_text(rt: &mut Runtime<AppState>, key: &str, value: &str) {
+    rt.click(key);
+    rt.key(KeyEvent {
+        key: Key::Command('a'),
+        mods: Mods {
+            cmd: true,
+            ..Mods::default()
+        },
+    });
+    rt.paste(value);
+    rt.frame(1.0 / 60.0);
+}
+
+fn continue_with_rule_name(
+    rt: &mut Runtime<AppState>,
+    rx: &mut mpsc::UnboundedReceiver<AppCommand>,
+    name: &str,
+) {
+    use usine_rune_core::commands::ConfigurationEntityProbe;
+    replace_text(rt, "create-entity-name-rule", name);
+    rt.click("create-entity-continue-rule");
+    let AppCommand::ProbeConfigurationEntity { kind, identifier } = rx.try_recv().unwrap() else {
+        panic!("expected rule name check");
+    };
+    assert_eq!(kind, "rule");
+    assert_eq!(identifier, name);
+    rt.state.apply_backend_event(
+        BackendEvent::ConfigurationEntityProbed {
+            kind,
+            identifier,
+            result: Ok(ConfigurationEntityProbe::Available { head: 12 }),
+        },
+        &mut rune::Tx::at(0.0),
+    );
+    rt.invalidate();
+    rt.frame(1.0 / 60.0);
+}
+
+#[test]
+fn discard_restores_the_new_rule_template_and_renaming_keeps_edits() {
+    let (mut rt, mut rx) = new_rule_draft();
+    let template = rt.state.entity_editor.form_value.clone();
+    replace_text(&mut rt, "rule-field-instruction", "Discard this edit.");
+    assert_eq!(
+        rt.state.entity_editor.form_value["instruction"],
+        "Discard this edit."
+    );
+    rt.click("entity-discard-rule-explain");
+    assert_eq!(rt.state.entity_editor.form_value, template);
+
+    let instruction = "Summarize the failing checks.";
+    replace_text(&mut rt, "rule-field-instruction", instruction);
+    rt.click("create-entity-back-rule");
+    continue_with_rule_name(&mut rt, &mut rx, "summarize");
+    rt.click("entity-save-rule-summarize");
+    let AppCommand::SaveConfigurationEntity { replacement, .. } = rx.try_recv().unwrap() else {
+        panic!("expected renamed rule save");
+    };
+    let mut expected = template;
+    expected["name"] = json!("summarize");
+    expected["instruction"] = json!(instruction);
+    assert_eq!(replacement.value.unwrap(), expected);
+}
+
+#[test]
+fn new_rule_saves_paused_with_project_scope_and_typed_filters() {
+    let (mut rt, mut rx) = new_rule_draft();
+    rt.click("rule-scope-core");
+    rt.click("rule-field-max_cycles");
+    rt.paste("6");
+    rt.click("rule-field-selector.repos");
+    rt.paste("acme/core, acme/cli");
+    rt.click("rule-field-selector.tags");
+    rt.paste("backend");
+    rt.click("entity-save-rule-explain");
+    let AppCommand::SaveConfigurationEntity { replacement, .. } = rx.try_recv().unwrap() else {
+        panic!("expected rule save");
+    };
+    assert_eq!(replacement.expected, 12);
+    let value = replacement.value.unwrap();
+    assert_eq!(value["name"], "explain");
+    assert_eq!(value["paused"], true);
+    assert_eq!(value["trigger"]["on"], "usine.need");
+    assert_eq!(
+        value["scope"],
+        json!({"_tag": "Project", "project": "core"})
+    );
+    assert_eq!(value["max_cycles"], 6);
+    assert_eq!(
+        value["selector"],
+        json!({"repos":["acme/core", "acme/cli"], "tags":["backend"]})
+    );
+    rt.state.apply_backend_event(
+        BackendEvent::ConfigurationEntitySaved {
+            kind: "rule".to_owned(),
+            identifier: "explain".to_owned(),
+            result: Ok(serde_json::from_value(json!({"number": 13})).unwrap()),
+        },
+        &mut rune::Tx::at(0.0),
+    );
+    assert_eq!(
+        rt.state.route,
+        Route::InstanceRule {
+            rule: "explain".to_owned()
+        }
+    );
+    assert!(
+        std::iter::from_fn(|| rx.try_recv().ok()).any(|command| matches!(
+            command, AppCommand::LoadConfigurationEntity { kind, identifier }
+                if kind == "rule" && identifier == "explain"
+        ))
+    );
+}
+
+#[test]
+fn back_keeps_unsaved_rule_edits_and_stay_allows_saving_the_draft() {
+    let (mut rt, mut rx) = rules_runtime();
+    rt.click("rule-edit-triage");
+    assert!(matches!(
+        rx.try_recv().unwrap(),
+        AppCommand::EnterConfigSection {
+            section: ConfigSection::Configuration
+        }
+    ));
+    assert!(
+        matches!(rx.try_recv().unwrap(), AppCommand::LoadConfigurationEntity {
+        kind, identifier
+    } if kind == "rule" && identifier == "triage")
+    );
+    let mut value = json!({
+        "name":"triage", "scope":{"_tag":"Project","project":"core"}, "paused":true,
+        "trigger":{"on":"github.issue","if":"true"}, "instruction":"Review this issue.\nSuggest a label."
+    });
+    rt.state.apply_backend_event(
+        BackendEvent::ConfigurationEntityLoaded {
+            kind: "rule".to_owned(),
+            identifier: "triage".to_owned(),
+            result: Ok(ConfigurationEntityView {
+                key: ConfigurationEntityKey::new("rule", "triage"),
+                value: value.clone(),
+                text: String::new(),
+                number: 23,
+                quarantine: None,
+                can: None,
+            }),
+        },
+        &mut rune::Tx::at(0.0),
+    );
+    rt.invalidate();
+    rt.frame(1.0 / 60.0);
+    assert_named_inputs(
+        &rt,
+        &[
+            (Role::TextInput, "Stream"),
+            (Role::TextInput, "CEL condition"),
+            (Role::MultilineTextInput, "Instruction"),
+            (Role::TextInput, "Maximum turns per item"),
+            (Role::TextInput, "Repository names"),
+            (Role::TextInput, "Repository tags"),
+        ],
+    );
+    rt.click("rule-paused");
+    rt.click("rule-back");
+    assert_eq!(
+        rt.state.entity_editor.leave_guard,
+        Some(PendingEditorLeave::Route(Route::InstanceSettings))
+    );
+    assert_eq!(
+        rt.state.route,
+        Route::InstanceRule {
+            rule: "triage".to_owned()
+        }
+    );
+    rt.click("entity-leave-guard-stay-btn");
+    rt.click("entity-save-rule-triage");
+    let AppCommand::SaveConfigurationEntity { replacement, .. } = rx.try_recv().unwrap() else {
+        panic!("expected rule save");
+    };
+    value["paused"] = json!(false);
+    assert_eq!(replacement.expected, 23);
+    assert_eq!(replacement.value.unwrap(), value);
 }

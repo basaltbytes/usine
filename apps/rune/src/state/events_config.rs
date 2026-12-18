@@ -66,6 +66,7 @@ impl AppState {
             match result {
                 Ok(ConfigurationEntityProbe::Available { head }) => {
                     self.entity_editor.identifier = identifier;
+                    self.entity_editor.prepare_create_form();
                     self.entity_editor.create_head = Some(head);
                     self.entity_editor.create_probe_error = None;
                     self.entity_editor.write_error = None;
@@ -135,6 +136,9 @@ impl AppState {
                     let next_route = match (&self.route, kind.as_str()) {
                         (Route::NewProject, "project") => Some(Route::Board {
                             project: identifier.clone(),
+                        }),
+                        (Route::NewInstanceRule, "rule") => Some(Route::InstanceRule {
+                            rule: identifier.clone(),
                         }),
                         (Route::Agents, "agent") => Some(Route::AgentDetail {
                             agent: identifier.clone(),

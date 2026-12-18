@@ -160,6 +160,7 @@ pub struct FlowLoop {
     pub id: String,
     pub short_name: String,
     pub stream: FlowStream,
+    pub item: Option<String>,
     pub label: Vec<String>,
     pub without: Vec<String>,
     pub condition: Option<String>,
@@ -401,6 +402,7 @@ pub fn problem_place_for_path(path: &[Value]) -> ProblemPlace {
         return match field.as_str() {
             "agent" => ProblemPlace::Field("agent".to_owned()),
             "body" => ProblemPlace::Field("prompt".to_owned()),
+            "item" => ProblemPlace::Field("item".to_owned()),
             "approval" => ProblemPlace::Field("approval".to_owned()),
             "ci" => ProblemPlace::Field("ci".to_owned()),
             "maxCycles" => ProblemPlace::Field("cycles".to_owned()),

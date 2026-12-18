@@ -4,7 +4,7 @@ Native Rust desktop client for `usine`, built with [Rune](https://github.com/ano
 
 For packaged macOS downloads, Homebrew installation, auto-updates, and user setup, see [Use the desktop app](../docs/src/content/docs/guides/use-the-desktop-app.md). For release channels, CI signing and notarization, and manifest publishing, see [Releasing Usine Desktop](docs/releasing.md).
 
-Saving instance settings preserves the supervisor persona. Edit its Markdown in the web UI under **Instance > Settings** or with `usine config edit settings instance`.
+In **Instance > Settings**, edit the supervisor persona, set a daily event turn limit, and manage supervisor rules. In **Loops**, choose **Exclusive** or **Shared** item access for issue and pull request loops. See [Configure the supervisor and loop access](../docs/src/content/docs/guides/use-the-desktop-app.md#configure-the-supervisor-and-loop-access).
 
 ## Supervisor conversations
 
