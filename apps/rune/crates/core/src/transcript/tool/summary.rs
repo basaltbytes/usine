@@ -140,11 +140,7 @@ fn is_safe_display_path(name: &str) -> bool {
         })
 }
 
-fn file_summary(
-    operation: FileOperation,
-    calls: &[&ToolActivity],
-    all_paths: &[String],
-) -> String {
+fn file_summary(operation: FileOperation, calls: &[&ToolActivity], all_paths: &[String]) -> String {
     let mut paths: Vec<String> = Vec::new();
     let mut seen: HashSet<String> = HashSet::new();
     let mut has_missing_path = false;
@@ -236,11 +232,21 @@ pub(super) fn activity_summary(
         ToolActivity::Operation { title, subject } => {
             let name = field_label(title).to_lowercase();
             let short = if subject.chars().count() > FILE_SUBJECT_LIMIT {
-                format!("{}…", subject.chars().take(FILE_SUBJECT_LIMIT - 1).collect::<String>())
+                format!(
+                    "{}…",
+                    subject
+                        .chars()
+                        .take(FILE_SUBJECT_LIMIT - 1)
+                        .collect::<String>()
+                )
             } else {
                 subject.clone()
             };
-            if count == 1 { format!("{name} {short}") } else { format!("{name} {short} ({count} calls)") }
+            if count == 1 {
+                format!("{name} {short}")
+            } else {
+                format!("{name} {short} ({count} calls)")
+            }
         }
         ToolActivity::Tool => format!("{count} tool call{plural}"),
     }

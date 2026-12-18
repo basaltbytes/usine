@@ -52,10 +52,18 @@ pub(super) fn conversation_feed_version(
         disc_xor ^= entry_h.finish();
     }
     disc_xor.hash(&mut hasher);
-    state.conversation_ui.answering_requests.len().hash(&mut hasher);
+    state
+        .conversation_ui
+        .answering_requests
+        .len()
+        .hash(&mut hasher);
     state.conversation_ui.request_errors.len().hash(&mut hasher);
     state.conversation_ui.confirm_cancel_turn.hash(&mut hasher);
-    state.conversation_ui.canceling_turns.len().hash(&mut hasher);
+    state
+        .conversation_ui
+        .canceling_turns
+        .len()
+        .hash(&mut hasher);
     hasher.finish()
 }
 
@@ -107,7 +115,11 @@ pub(super) fn turn_memo_version(
                 0u8.hash(&mut hasher);
                 attachments.hash(&mut hasher);
                 for file in attachments {
-                    state.conversation_ui.previews.contains_key(&file.id).hash(&mut hasher);
+                    state
+                        .conversation_ui
+                        .previews
+                        .contains_key(&file.id)
+                        .hash(&mut hasher);
                 }
                 author.hash(&mut hasher);
                 own.hash(&mut hasher);

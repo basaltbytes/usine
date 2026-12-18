@@ -11,13 +11,12 @@ use usine_rune_core::api::types::{
 use usine_rune_core::transcript::{
     AttemptEnd, Chapter, ChapterRow, ConnectivitySignal, GitHubChangeKind, LabelChanges,
     MessageDelivery, MessageFrom, NoticeTone, PoolMeter, QueuedFor, RateLimitWindowView,
-    SessionStatus, TextFormat, ToolCallEntry, ToolSection, TranscriptSession,
-    call_activity_label, retries_label,
+    SessionStatus, TextFormat, ToolCallEntry, ToolSection, TranscriptSession, call_activity_label,
+    retries_label,
 };
 
 use crate::state::{
-    AppState, OutlineSelection, clock_label, clock_seconds_label,
-    day_time_label, full_time_label,
+    AppState, OutlineSelection, clock_label, clock_seconds_label, day_time_label, full_time_label,
 };
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
@@ -82,17 +81,12 @@ pub fn message_row_el(p: MessageRowParams<'_>) -> El {
     };
 
     let gutter_w = if p.compact { 64.0 } else { 72.0 };
-    let mut gutter = col()
-        .w(gutter_w)
-        .shrink_by(0.0)
-        .pt(2.0)
-        .gap(2.0)
-        .child(
-            text(clock_seconds_label(p.received_at))
-                .font(theme.mono_sm())
-                .color(theme.colors.overlay0)
-                .help(full_time_label(p.received_at)),
-        );
+    let mut gutter = col().w(gutter_w).shrink_by(0.0).pt(2.0).gap(2.0).child(
+        text(clock_seconds_label(p.received_at))
+            .font(theme.mono_sm())
+            .color(theme.colors.overlay0)
+            .help(full_time_label(p.received_at)),
+    );
     if p.show_speaker || is_operator || p.blocked || p.question {
         gutter = gutter.child(
             text(speaker_label)
@@ -142,12 +136,7 @@ pub fn message_row_el(p: MessageRowParams<'_>) -> El {
             .w_full(),
     };
 
-    let mut content_col = col()
-        .grow(1.0)
-        .shrink()
-        .min_w(0.0)
-        .max_w(720.0)
-        .gap(6.0);
+    let mut content_col = col().grow(1.0).shrink().min_w(0.0).max_w(720.0).gap(6.0);
 
     if is_selected {
         content_col = content_col
@@ -203,7 +192,11 @@ pub fn message_row_el(p: MessageRowParams<'_>) -> El {
     row()
         .key(format!("row-msg-{}", p.key))
         .w_full()
-        .pt(if p.show_speaker || is_operator { 12.0 } else { 4.0 })
+        .pt(if p.show_speaker || is_operator {
+            12.0
+        } else {
+            4.0
+        })
         .gap(12.0)
         .items_start()
         .child(gutter)
@@ -224,13 +217,25 @@ pub fn note_row_el(
     let (ink, fill, border) = match tone {
         NoticeTone::Failed => (
             theme.colors.run_failed,
-            theme.colors.run_failed.alpha(if is_selected { 0.14 } else { 0.08 }),
-            theme.colors.run_failed.alpha(if is_selected { 0.55 } else { 0.28 }),
+            theme
+                .colors
+                .run_failed
+                .alpha(if is_selected { 0.14 } else { 0.08 }),
+            theme
+                .colors
+                .run_failed
+                .alpha(if is_selected { 0.55 } else { 0.28 }),
         ),
         NoticeTone::Warning => (
             theme.colors.warning,
-            theme.colors.warning.alpha(if is_selected { 0.14 } else { 0.07 }),
-            theme.colors.warning.alpha(if is_selected { 0.50 } else { 0.25 }),
+            theme
+                .colors
+                .warning
+                .alpha(if is_selected { 0.14 } else { 0.07 }),
+            theme
+                .colors
+                .warning
+                .alpha(if is_selected { 0.50 } else { 0.25 }),
         ),
         NoticeTone::Plain => (
             theme.colors.subtext0,
@@ -295,8 +300,7 @@ pub fn note_row_el(
         )
 }
 
-/// Renders a collapsible sub-agent delegation card with optional `"Open session"` jump.
-#[allow(clippy::too_many_arguments)]
+/// Shows the child session link alongside the delegation when a matching session exists.
 pub fn delegation_row_el(
     key: &str,
     tool: &ToolCallEntry,
@@ -327,9 +331,15 @@ pub fn delegation_row_el(
         .filter(|s| !s.is_empty());
 
     let matching_child = find_matching_child_session(chapter, task_text, sub_agent);
-    let mut card = col().key(format!("row-delegation-{key}")).w_full().gap(4.0)
-        .children(speaker.map(|name| text(name.to_owned()).font(theme.kit.ty.small_medium)
-            .color(theme.colors.subtext0)))
+    let mut card = col()
+        .key(format!("row-delegation-{key}"))
+        .w_full()
+        .gap(4.0)
+        .children(speaker.map(|name| {
+            text(name.to_owned())
+                .font(theme.kit.ty.small_medium)
+                .color(theme.colors.subtext0)
+        }))
         .child(tool_row_el(tool, DisclosureScope::Run, state, theme));
     if !compact && let Some(child_sess) = matching_child {
         let aid = chapter.attempt_id.clone();
@@ -365,10 +375,7 @@ fn find_matching_child_session<'a>(
     let trimmed = task_text.trim();
     if !trimmed.is_empty()
         && let Some(by_prompt) = chapter.sessions.iter().find(|s| {
-            s.session.is_child()
-                && s.prompt
-                    .as_deref()
-                    .is_some_and(|p| p.trim() == trimmed)
+            s.session.is_child() && s.prompt.as_deref().is_some_and(|p| p.trim() == trimmed)
         })
     {
         return Some(by_prompt);
@@ -479,10 +486,7 @@ pub fn update_navigation_el(
             .pin(Some(0.0), None, Some(0.0), Some(12.0))
             .justify_center()
             .child(with_raised_shadow(
-                row()
-                    .radius(999.0)
-                    .fill(theme.colors.mantle)
-                    .child(pill),
+                row().radius(999.0).fill(theme.colors.mantle).child(pill),
             )),
     )
 }
@@ -528,10 +532,7 @@ mod tests {
     use crate::state::AppState;
 
     fn collect_text(rt: &Runtime<AppState>) -> Vec<String> {
-        rt.elements()
-            .into_iter()
-            .filter_map(|el| el.text)
-            .collect()
+        rt.elements().into_iter().filter_map(|el| el.text).collect()
     }
 
     #[test]
@@ -700,7 +701,8 @@ mod tests {
         assert!(
             texts
                 .iter()
-                .any(|t| t == "Failed · notify.webhook · when the run succeeded · HTTP 502 from webhook"),
+                .any(|t| t
+                    == "Failed · notify.webhook · when the run succeeded · HTTP 502 from webhook"),
             "expected failed EffectApplied row text; got: {texts:?}"
         );
         assert!(

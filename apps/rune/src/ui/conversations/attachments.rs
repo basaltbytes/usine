@@ -21,6 +21,7 @@ pub(crate) fn with_files(
         "+ Attach files"
     })
     .key("attach-files")
+    .role("button")
     .font(theme.kit.ty.small_medium)
     .color(theme.colors.mauve)
     .help(ATTACHMENT_LIMIT)
@@ -46,6 +47,7 @@ pub(crate) fn with_files(
         let remove = target.clone();
         let mut chip = text(format!("{}  ×", file.name))
             .key(format!("remove-file-{index}"))
+            .role("button")
             .label(format!("Remove {}", file.name))
             .help(format!("Remove {}", file.name))
             .truncate()
@@ -129,6 +131,7 @@ pub(super) fn attachment_el(
             .font(theme.kit.ty.small_medium)
             .color(theme.colors.sapphire)
             .wrap()
+            .role("button")
             .label(label.clone())
             .help(label)
             .cursor(Cursor::Pointer)

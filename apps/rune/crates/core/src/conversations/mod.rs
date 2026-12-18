@@ -10,8 +10,8 @@ pub use requests::{
     failure_reason, is_valid_json_text, outcome_label, request_tone,
 };
 pub use timeline::{
-    ActiveToolCall, ActivityStep, ConversationTurn, PendingMessage, SupervisorReply,
-    ReasoningStep, ToolBurstGroup, TurnPrompt, build_conversation_timeline, summarize_tool_call,
+    ActiveToolCall, ActivityStep, ConversationTurn, PendingMessage, ReasoningStep, SupervisorReply,
+    ToolBurstGroup, TurnPrompt, build_conversation_timeline, summarize_tool_call,
 };
 
 mod usage;

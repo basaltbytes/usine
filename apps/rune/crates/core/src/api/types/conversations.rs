@@ -118,7 +118,8 @@ pub struct ConversationMessageView {
 
 impl ConversationMessageView {
     pub fn body_text(&self) -> String {
-        self.caption().map(str::to_owned)
+        self.caption()
+            .map(str::to_owned)
             .unwrap_or_else(|| serde_json::to_string_pretty(&self.body).unwrap_or_default())
     }
 
@@ -130,8 +131,13 @@ impl ConversationMessageView {
     }
 
     pub fn attachments(&self) -> Vec<Attachment> {
-        self.body.get("attachments").and_then(Value::as_array)
-            .into_iter().flatten().filter_map(|file| serde_json::from_value(file.clone()).ok()).collect()
+        self.body
+            .get("attachments")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|file| Attachment::deserialize(file).ok())
+            .collect()
     }
 
     /// Returns the Markdown text or caption.
@@ -235,7 +241,9 @@ pub enum TurnStateView {
 impl TurnStateView {
     pub fn usage(self) -> Option<TurnUsage> {
         match self {
-            Self::Succeeded { usage, .. } | Self::Failed { usage, .. } | Self::Canceled { usage, .. } => usage,
+            Self::Succeeded { usage, .. }
+            | Self::Failed { usage, .. }
+            | Self::Canceled { usage, .. } => usage,
             _ => None,
         }
     }
@@ -245,7 +253,7 @@ impl TurnStateView {
             .get("_tag")
             .and_then(Value::as_str)
             .unwrap_or("Unknown");
-        let usage = || serde_json::from_value(value.get("usage")?.clone()).ok();
+        let usage = || TurnUsage::deserialize(value.get("usage")?).ok();
         match tag {
             "Queued" => Self::Queued,
             "Running" => Self::Running {
@@ -564,7 +572,9 @@ impl PermissionRequestView {
 /// Typed session event payload inside a conversation turn event (`@usine/core/agent/session::AgentSessionEvent`).
 #[derive(Clone, Debug, PartialEq)]
 pub enum TurnEventPayload {
-    ReasoningOutput { text: String },
+    ReasoningOutput {
+        text: String,
+    },
     TextOutput {
         text: String,
     },
@@ -585,7 +595,9 @@ pub enum TurnEventPayload {
 impl TurnEventPayload {
     pub fn from_value(value: &Value) -> Self {
         match value.get("_tag").and_then(Value::as_str) {
-            Some("ReasoningOutput") => Self::ReasoningOutput { text: str_field(value, "text") },
+            Some("ReasoningOutput") => Self::ReasoningOutput {
+                text: str_field(value, "text"),
+            },
             Some("TextOutput") => Self::TextOutput {
                 text: str_field(value, "text"),
             },

@@ -4,8 +4,8 @@ use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
 use crate::api::types::{
-    Attachment, ConversationMessageView, ConversationTurnEventView, ConversationView, PermissionRequestView,
-    TurnEventPayload, TurnSourceView, TurnStateView, TurnView,
+    Attachment, ConversationMessageView, ConversationTurnEventView, ConversationView,
+    PermissionRequestView, TurnEventPayload, TurnSourceView, TurnStateView, TurnView,
 };
 use crate::transcript::tool::{
     ToolCallEntry, ToolPresentation, ToolStart, ToolState, burst_summary, call_activity_label,
@@ -157,13 +157,8 @@ pub fn build_conversation_timeline(
             .filter(|req| req.turn == turn.id)
             .collect();
 
-        let activity = build_turn_activity(
-            turn,
-            &state,
-            &turn_events,
-            &turn_requests,
-            answer_trimmed,
-        );
+        let activity =
+            build_turn_activity(turn, &state, &turn_events, &turn_requests, answer_trimmed);
 
         out.push(ConversationTurn {
             turn_id: turn.id.clone(),
@@ -172,8 +167,17 @@ pub fn build_conversation_timeline(
             member_login: turn.member.login.clone(),
             prompt,
             latest_reasoning: activity.iter().rev().find_map(|step| {
-                let ActivityStep::ToolGroup(group) = step else { return None };
-                group.reasoning.last()?.text.trim().lines().next_back().map(|line| line.trim().to_owned())
+                let ActivityStep::ToolGroup(group) = step else {
+                    return None;
+                };
+                group
+                    .reasoning
+                    .last()?
+                    .text
+                    .trim()
+                    .lines()
+                    .next_back()
+                    .map(|line| line.trim().to_owned())
             }),
             activity,
             reply,
@@ -313,7 +317,8 @@ fn build_turn_activity(
             TurnEventPayload::ReasoningOutput { text } => {
                 if !text.trim().is_empty() {
                     raw_steps.push(RawStep::Reasoning {
-                        key: format!("reasoning:{}:{}", turn.id, ev.sequence), text
+                        key: format!("reasoning:{}:{}", turn.id, ev.sequence),
+                        text,
                     });
                 }
             }
@@ -427,7 +432,9 @@ fn build_turn_activity(
         match step {
             RawStep::Tool(call) => calls.push(call),
             RawStep::Reasoning { key, text } => reasoning.push(ReasoningStep {
-                key, text, after_calls: calls.len(),
+                key,
+                text,
+                after_calls: calls.len(),
             }),
             RawStep::Text { key, body } => {
                 flush_tool_group(&mut calls, &mut reasoning, &mut steps);
@@ -448,12 +455,22 @@ fn flush_tool_group(
     notes: &mut Vec<ReasoningStep>,
     steps: &mut Vec<ActivityStep>,
 ) {
-    let Some(first) = notes.first().filter(|r| r.after_calls == 0).map(|r| &r.key)
-        .or_else(|| pending.first().map(|t| &t.key)) else { return };
+    let Some(first) = notes
+        .first()
+        .filter(|r| r.after_calls == 0)
+        .map(|r| &r.key)
+        .or_else(|| pending.first().map(|t| &t.key))
+    else {
+        return;
+    };
     let key = format!("tools:{first}");
     let calls = std::mem::take(pending);
     let reasoning = std::mem::take(notes);
-    let summary = if calls.is_empty() { "Reasoning".to_owned() } else { burst_summary(&calls) };
+    let summary = if calls.is_empty() {
+        "Reasoning".to_owned()
+    } else {
+        burst_summary(&calls)
+    };
     let error_count = calls.iter().filter(|c| c.state.is_error()).count();
     let active_call = calls
         .iter()

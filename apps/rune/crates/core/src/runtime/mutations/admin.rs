@@ -5,11 +5,18 @@ impl FetchCtx {
         match cmd {
             AppCommand::ReadAttachments { request, paths } => {
                 let result = tokio::task::spawn_blocking(move || attachments::read_uploads(paths))
-                    .await.map_err(|e| e.to_string()).and_then(|r| r);
+                    .await
+                    .map_err(|e| e.to_string())
+                    .and_then(|r| r);
                 self.emit(BackendEvent::AttachmentsRead { request, result });
             }
-            AppCommand::DownloadAttachment { conversation_id, file, destination } => {
-                self.download_attachment(conversation_id, file, destination).await;
+            AppCommand::DownloadAttachment {
+                conversation_id,
+                file,
+                destination,
+            } => {
+                self.download_attachment(conversation_id, file, destination)
+                    .await;
             }
             AppCommand::CreateConversation {
                 uploads,
@@ -22,7 +29,13 @@ impl FetchCtx {
                 let _ = self.ensure_member_session().await;
                 match self
                     .client
-                    .create_conversation(project.as_deref(), title.as_deref(), anchor, &body, uploads)
+                    .create_conversation(
+                        project.as_deref(),
+                        title.as_deref(),
+                        anchor,
+                        &body,
+                        uploads,
+                    )
                     .await
                 {
                     Ok(conv) => {
@@ -172,7 +185,9 @@ impl FetchCtx {
                         "Failed to mark conversation read"
                     );
                 } else {
-                    self.send_internal(InternalEvent::RefreshUnread { generation: self.my_gen });
+                    self.send_internal(InternalEvent::RefreshUnread {
+                        generation: self.my_gen,
+                    });
                     self.fetch_conversations().await;
                 }
             }
@@ -187,7 +202,10 @@ impl FetchCtx {
                 provider,
                 key,
             } => {
-                let res = self.client.save_provider_key(&target, &provider, &key).await;
+                let res = self
+                    .client
+                    .save_provider_key(&target, &provider, &key)
+                    .await;
                 self.finish_action("Save credential", res.map(|_| ()));
                 self.refresh_providers_for_view(&view).await;
             }
@@ -331,10 +349,7 @@ impl FetchCtx {
                     .run_worker_preflight(&worker)
                     .await
                     .map_err(|err| err.to_string());
-                self.emit(BackendEvent::WorkerPreflightFinished {
-                    worker,
-                    result,
-                });
+                self.emit(BackendEvent::WorkerPreflightFinished { worker, result });
                 self.fetch_workers().await;
                 self.fetch_configuration().await;
                 self.fetch_overview(false).await;

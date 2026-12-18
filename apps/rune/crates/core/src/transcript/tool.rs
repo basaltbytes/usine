@@ -41,7 +41,10 @@ pub enum ToolActivity {
     },
     Search,
     Delegation,
-    Operation { title: String, subject: String },
+    Operation {
+        title: String,
+        subject: String,
+    },
     Tool,
 }
 
@@ -88,14 +91,8 @@ pub struct ToolStart {
 pub enum ToolState {
     Running,
     Stopped,
-    Finished {
-        received_at: String,
-        output: Value,
-    },
-    Error {
-        received_at: String,
-        output: Value,
-    },
+    Finished { received_at: String, output: Value },
+    Error { received_at: String, output: Value },
 }
 
 impl ToolState {
@@ -194,15 +191,15 @@ pub fn call_activity_label(presentation: &ToolPresentation) -> String {
 
 /// Presents a tool call's raw name, optional input payload, and optional output payload into
 /// structured display sections and summary metadata.
-pub fn present_tool(
-    name: &str,
-    input: Option<&Value>,
-    output: Option<&Value>,
-) -> ToolPresentation {
+pub fn present_tool(name: &str, input: Option<&Value>, output: Option<&Value>) -> ToolPresentation {
     let category = if name.eq_ignore_ascii_case("task")
-        && input.is_some_and(|args| args.get("item").is_none()
-            && !matches!(args["type"].as_str(), Some("mcpToolCall" | "dynamicToolCall")))
-    {
+        && input.is_some_and(|args| {
+            args.get("item").is_none()
+                && !matches!(
+                    args["type"].as_str(),
+                    Some("mcpToolCall" | "dynamicToolCall")
+                )
+        }) {
         ToolCategory::Agent
     } else {
         tool_category(name)
@@ -289,11 +286,7 @@ pub fn burst_span(tools: &[ToolCallEntry]) -> Option<u64> {
 // Presenters by tool category
 // ---------------------------------------------------------------------------
 
-fn present_command(
-    name: &str,
-    input: Option<&Value>,
-    output: Option<&Value>,
-) -> ToolPresentation {
+fn present_command(name: &str, input: Option<&Value>, output: Option<&Value>) -> ToolPresentation {
     let request = as_object(input.or(output));
     let result = as_object(output);
     let command = opt_str(request.get("command")).or_else(|| opt_str(result.get("command")));
@@ -368,7 +361,12 @@ fn parse_file_changes(value: Option<&Value>) -> Option<Vec<ParsedFileChange>> {
         let obj = item.as_object()?;
         let path = obj.get("path")?.as_str()?.to_owned();
         let diff = obj.get("diff")?.as_str()?.to_owned();
-        let kind_type = obj.get("kind")?.as_object()?.get("type")?.as_str()?.to_owned();
+        let kind_type = obj
+            .get("kind")?
+            .as_object()?
+            .get("type")?
+            .as_str()?
+            .to_owned();
         out.push(ParsedFileChange {
             path,
             diff,
@@ -416,11 +414,7 @@ fn confirmation_sections(output: Option<&Value>) -> Vec<ToolSection> {
 
 mod files;
 use files::*;
-fn present_search(
-    name: &str,
-    input: Option<&Value>,
-    output: Option<&Value>,
-) -> ToolPresentation {
+fn present_search(name: &str, input: Option<&Value>, output: Option<&Value>) -> ToolPresentation {
     let request = as_object(input.or(output));
     let result = as_object(output);
     let action = as_object(request.get("action"));
@@ -533,7 +527,11 @@ fn present_generic_tool(
         .or_else(|| opt_str(result.get("server")))
         .or_else(|| opt_str(request.get("namespace")))
         .or_else(|| opt_str(result.get("namespace")))
-        .or_else(|| name.strip_prefix("mcp__")?.split_once("__").map(|(server, _)| server));
+        .or_else(|| {
+            name.strip_prefix("mcp__")?
+                .split_once("__")
+                .map(|(server, _)| server)
+        });
 
     let title = match operation {
         Some(op) if !op.is_empty() => op.to_owned(),
@@ -552,7 +550,10 @@ fn present_generic_tool(
 
     let target = operation::subject(server, &title, args);
     let activity = match &target {
-        Some(subject) => ToolActivity::Operation { title: title.clone(), subject: subject.clone() },
+        Some(subject) => ToolActivity::Operation {
+            title: title.clone(),
+            subject: subject.clone(),
+        },
         None => ToolActivity::Tool,
     };
     let subject = target.unwrap_or_else(|| match args {

@@ -13,7 +13,8 @@ use usine_rune_core::api::types::{
 };
 use usine_rune_core::commands::AppCommand;
 use usine_rune_core::conversations::{
-    ActivityStep, ConversationTurn, TurnPrompt, build_conversation_timeline, failure_reason,
+    ActivityStep, ConversationTurn, ConversationUsage, TurnPrompt, build_conversation_timeline,
+    conversation_usage, failure_reason,
 };
 use usine_rune_core::references::ReferenceScope;
 use usine_rune_core::transcript::ToolState;
@@ -42,13 +43,11 @@ pub fn loading_thread_view(
     if in_panel {
         left = left.child(back_to_inbox_button(theme));
     }
-    left = left
-        .child(usine_mark_running_el(14.0, theme))
-        .child(
-            text("Loading conversation…")
-                .font(theme.heading_lg())
-                .color(theme.colors.text),
-        );
+    left = left.child(usine_mark_running_el(14.0, theme)).child(
+        text("Loading conversation…")
+            .font(theme.heading_lg())
+            .color(theme.colors.text),
+    );
 
     let mut header = row()
         .w_full()
@@ -126,10 +125,18 @@ pub fn thread_view(
         .turns
         .iter()
         .rev()
-        .find(|t| t.parsed_state().is_running())
+        .find(|t| t.state_tag() == "Running")
         .map(|t| t.id.as_str());
 
-    let header = thread_header(state, conv, in_panel, header_controls, theme);
+    let usage = conversation_usage(&conv.turns);
+    let header = thread_header(
+        state,
+        conv,
+        in_panel,
+        header_controls,
+        usage.as_ref(),
+        theme,
+    );
 
     let feed = if turns.is_empty() {
         col()
@@ -182,43 +189,41 @@ pub fn thread_view(
             feed_list = feed_list.virtual_rows_append_only();
         }
         feed_list.virtual_rows(
-                turns_count,
-                120.0,
-                move |_: &AppState, i| {
-                    turns_for_key
-                        .get(i)
-                        .map(|t| {
-                            Cow::Owned(format!("conv-turn-{}", sanitize_key_segment(&t.turn_id)))
-                        })
-                        .unwrap_or_else(|| Cow::Owned(format!("conv-turn-missing-{i}")))
-                },
-                move |s: &AppState, i| {
-                    let Some(turn) = turns_for_build.get(i) else {
-                        return el().w_full().h(120.0);
-                    };
-                    let safe_tid = sanitize_key_segment(&turn.turn_id);
-                    let rev = turn_memo_version(
+            turns_count,
+            120.0,
+            move |_: &AppState, i| {
+                turns_for_key
+                    .get(i)
+                    .map(|t| Cow::Owned(format!("conv-turn-{}", sanitize_key_segment(&t.turn_id))))
+                    .unwrap_or_else(|| Cow::Owned(format!("conv-turn-missing-{i}")))
+            },
+            move |s: &AppState, i| {
+                let Some(turn) = turns_for_build.get(i) else {
+                    return el().w_full().h(120.0);
+                };
+                let safe_tid = sanitize_key_segment(&turn.turn_id);
+                let rev = turn_memo_version(
+                    s,
+                    &conv_id,
+                    turn,
+                    project_scope_owned.as_deref(),
+                    repo_scope_owned.as_deref(),
+                    prefix,
+                );
+                let memo_id = format!("{prefix}-{safe_cid_build}-conv-turn-{safe_tid}");
+                memo(memo_id, rev, || {
+                    render_turn(
                         s,
                         &conv_id,
                         turn,
                         project_scope_owned.as_deref(),
                         repo_scope_owned.as_deref(),
-                        prefix,
-                    );
-                    let memo_id = format!("{prefix}-{safe_cid_build}-conv-turn-{safe_tid}");
-                    memo(memo_id, rev, || {
-                        render_turn(
-                            s,
-                            &conv_id,
-                            turn,
-                            project_scope_owned.as_deref(),
-                            repo_scope_owned.as_deref(),
-                            in_panel,
-                            &s.theme,
-                        )
-                    })
-                },
-            )
+                        in_panel,
+                        &s.theme,
+                    )
+                })
+            },
+        )
     };
 
     let scroll = col()
@@ -236,7 +241,8 @@ pub fn thread_view(
             if at_bottom {
                 s.conversation_ui.unread_updates = 0;
             }
-            prev_at != s.conversation_ui.at_bottom || prev_unread != s.conversation_ui.unread_updates
+            prev_at != s.conversation_ui.at_bottom
+                || prev_unread != s.conversation_ui.unread_updates
         })
         .child(feed)
         .scroll_bar(&theme.kit);
@@ -268,9 +274,14 @@ pub fn thread_view(
         .child(header)
         .child(scroll_wrap);
 
-    if let Some(footer) =
-        composer::thread_composer_footer(state, conv, running_turn_id, in_panel, theme)
-    {
+    if let Some(footer) = composer::thread_composer_footer(
+        state,
+        conv,
+        running_turn_id,
+        in_panel,
+        usage.as_ref(),
+        theme,
+    ) {
         root = root.child(footer);
     }
 
@@ -282,6 +293,7 @@ fn thread_header(
     conv: &ConversationView,
     in_panel: bool,
     header_controls: Option<El>,
+    usage: Option<&ConversationUsage>,
     theme: &UsineTheme,
 ) -> El {
     let project_scope = conv.conversation.project_scope();
@@ -349,8 +361,8 @@ fn thread_header(
                 .help(full_time_label(&conv.conversation.created_at)),
         );
 
-    if let Some(trigger) = super::usage::trigger(conv, theme) {
-        facts = facts.child(trigger);
+    if let Some(usage) = usage {
+        facts = facts.child(super::usage::trigger(conv, usage, theme));
     }
 
     if let (Some(kind), Some(reference)) = (
@@ -359,10 +371,7 @@ fn thread_header(
     ) {
         let short_ref = short_anchor_reference(reference);
         let mut badge = row()
-            .key(format!(
-                "conv-anchor-{}",
-                sanitize_key_segment(reference)
-            ))
+            .key(format!("conv-anchor-{}", sanitize_key_segment(reference)))
             .h(20.0)
             .px(7.0)
             .gap(4.0)
@@ -371,7 +380,11 @@ fn thread_header(
             .fill(theme.colors.surface0.alpha(0.55))
             .border(1.0, theme.colors.border_input)
             .help(format!("{kind} {reference}"))
-            .child(icon(&icons::LINK, 11.0).color(theme.colors.subtext0).a11y_hidden())
+            .child(
+                icon(&icons::LINK, 11.0)
+                    .color(theme.colors.subtext0)
+                    .a11y_hidden(),
+            )
             .child(
                 text(format!("{kind} {short_ref}"))
                     .font(theme.mono_sm())
@@ -550,10 +563,7 @@ fn jump_to_latest_pill(
         .pin(Some(0.0), None, Some(0.0), Some(12.0))
         .justify_center()
         .child(with_raised_shadow(
-            row()
-                .radius(999.0)
-                .fill(theme.colors.mantle)
-                .child(pill),
+            row().radius(999.0).fill(theme.colors.mantle).child(pill),
         ))
 }
 

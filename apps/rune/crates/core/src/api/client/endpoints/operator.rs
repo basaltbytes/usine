@@ -1,6 +1,8 @@
 use super::*;
+use crate::api::types::{
+    Attachment, AttachmentUpload, MAX_ATTACHMENT_BYTES, MessageBody, draft_text, validate_uploads,
+};
 use base64::{Engine, engine::general_purpose::STANDARD};
-use crate::api::types::{Attachment, AttachmentUpload, MessageBody, draft_text, validate_uploads, MAX_ATTACHMENT_BYTES};
 
 impl UsineClient {
     // -----------------------------------------------------------------------
@@ -14,8 +16,12 @@ impl UsineClient {
 
     pub async fn unread_conversations(&self) -> Result<usize, ApiError> {
         #[derive(serde::Deserialize)]
-        struct Unread { count: usize }
-        let unread: Unread = self.get_json(&["api", "conversations", "unread"], &[]).await?;
+        struct Unread {
+            count: usize,
+        }
+        let unread: Unread = self
+            .get_json(&["api", "conversations", "unread"], &[])
+            .await?;
         Ok(unread.count)
     }
 
@@ -41,24 +47,43 @@ impl UsineClient {
         .await
     }
 
-    pub async fn upload_attachment(&self, id: &str, file: &AttachmentUpload) -> Result<Attachment, ApiError> {
-        validate_uploads(std::slice::from_ref(file)).map_err(|e| ApiError::InvalidParameter(e.into()))?;
-        self.send_json(Method::POST, &["api", "conversations", id, "attachments"], file).await
+    pub async fn upload_attachment(
+        &self,
+        id: &str,
+        file: &AttachmentUpload,
+    ) -> Result<Attachment, ApiError> {
+        validate_uploads(std::slice::from_ref(file))
+            .map_err(|e| ApiError::InvalidParameter(e.into()))?;
+        self.send_json(
+            Method::POST,
+            &["api", "conversations", id, "attachments"],
+            file,
+        )
+        .await
     }
 
-    pub async fn conversation_attachment(&self, id: &str, file: &Attachment) -> Result<Vec<u8>, ApiError> {
+    pub async fn conversation_attachment(
+        &self,
+        id: &str,
+        file: &Attachment,
+    ) -> Result<Vec<u8>, ApiError> {
         #[derive(serde::Deserialize)]
         struct StoredAttachment {
             reference: Attachment,
             data: String,
         }
-        let stored: StoredAttachment = self.get_json(
-            &["api", "conversations", id, "attachments", &file.id], &[]
-        ).await?;
-        if stored.reference != *file || file.size > MAX_ATTACHMENT_BYTES || stored.data.len() > MAX_ATTACHMENT_BYTES.div_ceil(3) * 4 {
+        let stored: StoredAttachment = self
+            .get_json(&["api", "conversations", id, "attachments", &file.id], &[])
+            .await?;
+        if stored.reference != *file
+            || file.size > MAX_ATTACHMENT_BYTES
+            || stored.data.len() > MAX_ATTACHMENT_BYTES.div_ceil(3) * 4
+        {
             return Err(ApiError::Protocol("Attachment metadata mismatch".into()));
         }
-        let data = STANDARD.decode(stored.data).map_err(|e| ApiError::Protocol(e.to_string()))?;
+        let data = STANDARD
+            .decode(stored.data)
+            .map_err(|e| ApiError::Protocol(e.to_string()))?;
         if data.len() != file.size {
             return Err(ApiError::Protocol("Attachment size mismatch".into()));
         }
@@ -112,7 +137,10 @@ impl UsineClient {
             for file in uploads {
                 attachments.push(self.upload_attachment(id, file).await?);
             }
-            MessageBody::Attached { text: body.to_owned(), attachments }
+            MessageBody::Attached {
+                text: body.to_owned(),
+                attachments,
+            }
         };
         self.send_json(
             Method::POST,
@@ -126,11 +154,7 @@ impl UsineClient {
         .await
     }
 
-    pub async fn mark_conversation_read(
-        &self,
-        id: &str,
-        through: u64,
-    ) -> Result<Value, ApiError> {
+    pub async fn mark_conversation_read(&self, id: &str, through: u64) -> Result<Value, ApiError> {
         self.send_json(
             Method::POST,
             &["api", "conversations", id, "read"],
@@ -146,7 +170,14 @@ impl UsineClient {
     ) -> Result<TurnView, ApiError> {
         self.send_empty(
             Method::POST,
-            &["api", "conversations", conversation_id, "turns", turn_id, "cancel"],
+            &[
+                "api",
+                "conversations",
+                conversation_id,
+                "turns",
+                turn_id,
+                "cancel",
+            ],
         )
         .await
     }
@@ -180,7 +211,10 @@ impl UsineClient {
     }
 
     /// Revokes a standing grant so subsequent calls wait for member approval again.
-    pub async fn revoke_standing_grant(&self, grant_id: &str) -> Result<StandingGrantView, ApiError> {
+    pub async fn revoke_standing_grant(
+        &self,
+        grant_id: &str,
+    ) -> Result<StandingGrantView, ApiError> {
         validate_non_empty("standing grant ID", grant_id)?;
         self.send_empty(Method::DELETE, &["api", "supervisor", "grants", grant_id])
             .await
@@ -197,11 +231,8 @@ impl UsineClient {
 
     /// Reads task completion statistics for `window`.
     pub async fn statistics(&self, window: StatisticsWindow) -> Result<StatisticsView, ApiError> {
-        self.get_json(
-            &["api", "statistics"],
-            &[("window", window.as_query_str())],
-        )
-        .await
+        self.get_json(&["api", "statistics"], &[("window", window.as_query_str())])
+            .await
     }
 
     /// Reads run, attempt, worker utilization, and needs-attention statistics for `window`.
@@ -316,7 +347,10 @@ impl UsineClient {
     }
 
     /// Runs an on-demand preflight check for one idle worker.
-    pub async fn run_worker_preflight(&self, worker: &str) -> Result<WorkerPreflightView, ApiError> {
+    pub async fn run_worker_preflight(
+        &self,
+        worker: &str,
+    ) -> Result<WorkerPreflightView, ApiError> {
         validate_non_empty("worker name", worker)?;
         self.send_empty(Method::POST, &["api", "workers", worker, "preflight"])
             .await
@@ -499,9 +533,7 @@ impl UsineClient {
     }
 
     pub async fn setup_runtime_ready(&self) -> Result<bool, ApiError> {
-        let resp: SetupRuntimeResponse = self
-            .get_json(&["api", "setup", "runtime"], &[])
-            .await?;
+        let resp: SetupRuntimeResponse = self.get_json(&["api", "setup", "runtime"], &[]).await?;
         Ok(resp.ready)
     }
 
@@ -575,5 +607,4 @@ impl UsineClient {
         )
         .await
     }
-
 }

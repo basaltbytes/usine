@@ -95,8 +95,7 @@ pub fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     }
 
     let unread_indicator = state.needs_you_total() > 0
-        || (state.shows_conversations()
-            && state.unread_conversations_count() > 0);
+        || (state.shows_conversations() && state.unread_conversations_count() > 0);
 
     let shell = SplitView::new(main_body)
         .sidebar(&state.sidebar, |s: &mut AppState| &mut s.sidebar, sb)

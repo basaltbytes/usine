@@ -78,7 +78,15 @@ pub(super) fn render_prompt(
             ..
         } => {
             let content = if let Some(md) = markdown {
-                usine_markdown_el(md, scope, state, &format!("{key_prefix}-md"), false, false, theme)
+                usine_markdown_el(
+                    md,
+                    scope,
+                    state,
+                    &format!("{key_prefix}-md"),
+                    false,
+                    false,
+                    theme,
+                )
             } else {
                 text(body.clone())
                     .font(theme.kit.ty.ui)
@@ -108,23 +116,24 @@ pub(super) fn render_prompt(
                 theme.colors.mantle
             };
 
-            let mut bubble_col = col()
-                .max_w(560.0)
-                .gap(4.0)
-                .child(speaker_row)
-                .child(
-                    col()
-                        .px(14.0)
-                        .py(10.0)
-                        .radius(12.0)
-                        .fill(bubble_fill)
-                        .border(1.0, theme.colors.border_subtle)
-                        .gap(6.0)
-                        .children((!body.trim().is_empty()).then_some(content))
-                        .children(attachments.iter().map(|file| {
-                            super::super::attachments::attachment_el(state, conversation_id, file, theme)
-                        })),
-                );
+            let mut bubble_col = col().max_w(560.0).gap(4.0).child(speaker_row).child(
+                col()
+                    .px(14.0)
+                    .py(10.0)
+                    .radius(12.0)
+                    .fill(bubble_fill)
+                    .border(1.0, theme.colors.border_subtle)
+                    .gap(6.0)
+                    .children((!body.trim().is_empty()).then_some(content))
+                    .children(attachments.iter().map(|file| {
+                        super::super::attachments::attachment_el(
+                            state,
+                            conversation_id,
+                            file,
+                            theme,
+                        )
+                    })),
+            );
 
             if *own {
                 bubble_col = bubble_col.items_end();
@@ -150,7 +159,15 @@ pub(super) fn render_prompt(
             ..
         } => {
             let content = if let Some(md) = markdown {
-                usine_markdown_el(md, scope, state, &format!("{key_prefix}-out"), false, true, theme)
+                usine_markdown_el(
+                    md,
+                    scope,
+                    state,
+                    &format!("{key_prefix}-out"),
+                    false,
+                    true,
+                    theme,
+                )
             } else {
                 text(body.clone())
                     .font(theme.kit.ty.small)
@@ -255,12 +272,7 @@ pub(super) fn render_supervisor_section(
             ActivityStep::ToolGroup(group) => {
                 let safe_group = sanitize_key_segment(&group.key);
                 let burst_key = format!("{prefix}-conv-{safe_group}");
-                section = section.child(conversation_burst_el(
-                    &burst_key,
-                    group,
-                    state,
-                    theme,
-                ));
+                section = section.child(conversation_burst_el(&burst_key, group, state, theme));
             }
             ActivityStep::Request(req) => {
                 section = section.child(permission::permission_request_card(req, state, theme));
@@ -319,7 +331,10 @@ pub(super) fn render_turn_state_footer(
             };
             let confirming =
                 state.conversation_ui.confirm_cancel_turn.as_deref() == Some(turn.turn_id.as_str());
-            let canceling = state.conversation_ui.canceling_turns.contains(&turn.turn_id);
+            let canceling = state
+                .conversation_ui
+                .canceling_turns
+                .contains(&turn.turn_id);
 
             let mut line = row()
                 .key(format!("turn-queued-{safe_tid}"))
@@ -404,8 +419,12 @@ pub(super) fn render_turn_state_footer(
                         .color(theme.colors.run_active),
                 )
                 .children(turn.latest_reasoning.as_ref().map(|line| {
-                    text(line.clone()).truncate().shrink().font(theme.kit.ty.small)
-                        .color(theme.colors.subtext0).help(line.clone())
+                    text(line.clone())
+                        .truncate()
+                        .shrink()
+                        .font(theme.kit.ty.small)
+                        .color(theme.colors.subtext0)
+                        .help(line.clone())
                 })),
         ),
         TurnStateView::Failed { failure, .. } => {
