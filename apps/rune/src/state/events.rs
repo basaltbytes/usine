@@ -2,11 +2,11 @@
 
 mod admin;
 mod config;
+mod incoming;
 mod run;
 mod task;
 
 use rune::Tx;
-use tokio::sync::mpsc::UnboundedSender;
 use usine_rune_core::api::types::{FactoryOverview, ProjectView, SetupIdentityOutcome};
 use usine_rune_core::commands::{
     AppCommand, BackendEvent, BrowserAuthState, ServerPhase, ServerSnapshot, SetupManifestState,
@@ -18,7 +18,6 @@ use crate::ui::live_clock::arm_wake_if_needed;
 use super::{AppState, BoardMovePhase, OwnerAvatarEntry, Route};
 
 const MAX_LOG_LINES: usize = 400;
-const MAX_PENDING_INCOMING_URLS: usize = 16;
 
 impl AppState {
     /// Applies an asynchronous `BackendEvent` emitted by the Tokio actor.
@@ -736,27 +735,6 @@ impl AppState {
             crate::ui::live_clock::sync_toast_wake(self, tx);
         }
         arm_wake_if_needed(self, tx);
-    }
-
-    /// Attaches the background command channel and flushes any launch-time incoming URLs.
-    pub fn set_cmd_tx(&mut self, cmd_tx: UnboundedSender<AppCommand>) {
-        self.cmd_tx = Some(cmd_tx);
-        for url in std::mem::take(&mut self.pending_incoming_urls) {
-            self.send(AppCommand::HandleIncomingUrl(url));
-        }
-    }
-
-    /// Forwards an incoming `usine-desktop://` callback URL to the background runtime actor,
-    /// buffering it if the actor channel has not attached yet.
-    pub fn handle_incoming_url(&mut self, url: &str, _tx: &mut Tx) {
-        if url.trim().is_empty() {
-            return;
-        }
-        if self.cmd_tx.is_some() {
-            self.send(AppCommand::HandleIncomingUrl(url.to_owned()));
-        } else if self.pending_incoming_urls.len() < MAX_PENDING_INCOMING_URLS {
-            self.pending_incoming_urls.push(url.to_owned());
-        }
     }
 
     /// Returns the currently active saved connection entry, if any.
