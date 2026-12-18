@@ -1,6 +1,9 @@
+#Requires -Version 7.4
+
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][ValidatePattern('^\d+\.\d+\.\d+(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?$')][string]$Version,
+    [Parameter(Mandatory)][ValidateSet('stable', 'next')][string]$Channel,
     [Parameter(Mandatory)][ValidateSet('x64', 'arm64')][string]$Arch,
     [Parameter(Mandatory)][string]$Executable,
     [string]$ResourcesDir,
@@ -69,7 +72,7 @@ try {
     [IO.Compression.ZipFile]::CreateFromDirectory($payload, $zip)
     $receipt = @{
         version = $Version
-        channel = if ($Version.Contains('-')) { 'next' } else { 'stable' }
+        channel = $Channel
         sha256 = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
     }
     $receipt | ConvertTo-Json | Set-Content -LiteralPath "$work/install.json" -Encoding utf8NoBOM

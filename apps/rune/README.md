@@ -92,7 +92,7 @@ rm -rf "$SMOKE_DIR"
 
 ## Packaging and releasing
 
-On Windows, `scripts/package-windows.ps1` builds an update ZIP and a per-user installer with Inno Setup 6.7.1. The `rune-windows` CI job installs a debug build, runs the installed executable against a separately staged server, and checks that uninstall preserves user data. See [Windows signing and packaging](docs/releasing.md#windows-signing-and-packaging) for the x64 and Arm64 release jobs.
+On Windows, run `scripts/package-windows.ps1` and `scripts/test-windows-installer.ps1` with PowerShell 7.4 or later (`pwsh`). Pass the same `-Channel stable` or `-Channel next` to both scripts. Packaging creates an update ZIP and a per-user installer with Inno Setup 6.7.1. The `rune-windows` CI job installs a debug build, runs it against a separately staged server, verifies the Start menu shortcut and registry entries after an update, and checks that uninstall preserves user data. See [Windows signing and packaging](docs/releasing.md#windows-signing-and-packaging) for the x64 and Arm64 release jobs.
 
 Build and validate a local ad-hoc macOS `.app` bundle with `scripts/bundle-macos.sh` and `scripts/validate-macos-app.sh`:
 

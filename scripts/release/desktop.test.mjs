@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import { join, parse as parsePath } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { runInNewContext } from "node:vm";
 import { parse } from "yaml";
 import { generateManifest } from "../../.github/release/generate-manifest.mjs";
 import {
@@ -1100,6 +1101,46 @@ test("stage-server.mjs resolves Next and prerelease closure versions, restores m
   assert.throws(
     () => verifyStagedVersions(stageDir, nextResolved),
     /Staged @usine\/gateway version mismatch/u,
+  );
+});
+
+test("publication requires working Windows installers and verification of signed builds", () => {
+  const { jobs } = parse(
+    readFileSync(join(rootDir, ".github/workflows/desktop-release.yml"), "utf8"),
+  );
+  const publish = jobs["publish-versioned"];
+  // The condition uses Boolean operators and string comparisons. Quote hyphenated job IDs for JS.
+  const condition = publish.if.replace(/needs\.([\w-]+)/gu, "needs['$1']");
+  const results = ["success", "failure", "cancelled", "skipped"];
+  for (const signed of ["true", "false"]) {
+    for (const installers of results) {
+      for (const verification of results) {
+        const needs = Object.fromEntries(publish.needs.map((id) => [id, { result: "success" }]));
+        needs.plan.outputs = { channel: "next" };
+        needs["sign-windows"].outputs = { signed };
+        needs["windows-installers"].result = installers;
+        needs["verify-windows"].result = verification;
+        assert.equal(
+          runInNewContext(condition, { needs, cancelled: () => false }),
+          installers === "success" && (signed === "false" || verification === "success"),
+          JSON.stringify({ signed, installers, verification }),
+        );
+      }
+    }
+  }
+});
+
+test("Windows verification checks Authenticode on both the installer and the extracted app", () => {
+  const { jobs } = parse(
+    readFileSync(join(rootDir, ".github/workflows/desktop-release.yml"), "utf8"),
+  );
+  const verify = jobs["verify-windows"].steps.find(({ run }) =>
+    run?.includes("verify-authenticode.ps1"),
+  );
+  assert.ok(verify, "verify-windows must check signatures");
+  assert.match(
+    verify.run,
+    /foreach \(\$file in @\("\$base-setup\.exe", 'update\/usine-rune\.exe'\)\) \{\s+\.\/\.github\/release\/verify-authenticode\.ps1 -Path \$file -Publisher \$env:USINE_WINDOWS_PUBLISHER/u,
   );
 });
 

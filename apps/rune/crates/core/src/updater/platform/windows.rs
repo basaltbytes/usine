@@ -232,6 +232,22 @@ pub fn prune_old_windows_versions(data_dir: &Path, keep_versions: &[&str]) -> us
 
 /// Cleans up superseded Windows versions and applied staging receipts on startup.
 pub fn finish_on_launch_windows(data_dir: &Path, current_version: &str, updates_dir: &Path) {
+    #[cfg(not(windows))]
+    let refresh_windows_registration = |_: &Path, _: &str| true;
+    finish_on_launch_with(
+        data_dir,
+        current_version,
+        updates_dir,
+        refresh_windows_registration,
+    );
+}
+
+fn finish_on_launch_with(
+    data_dir: &Path,
+    current_version: &str,
+    updates_dir: &Path,
+    refresh_registration: impl FnOnce(&Path, &str) -> bool,
+) {
     let mut keep = vec![current_version.to_owned()];
     let installed = load_windows_install_receipt(data_dir);
     if let Some(receipt) = &installed
@@ -240,10 +256,9 @@ pub fn finish_on_launch_windows(data_dir: &Path, current_version: &str, updates_
         keep.push(receipt.version.clone());
     }
     if let Some(staged) = load_staged_receipt(updates_dir) {
-        #[cfg(windows)]
         if staged.version == current_version
             && installed.is_some_and(|receipt| receipt.version == current_version)
-            && !refresh_windows_registration(data_dir, current_version)
+            && !refresh_registration(data_dir, current_version)
         {
             // Keep the previous shortcut target and retry registration on the next launch.
             return;
@@ -264,6 +279,8 @@ pub fn finish_on_launch_windows(data_dir: &Path, current_version: &str, updates_
 // The previous executable disappears when its version directory is pruned.
 #[cfg(windows)]
 fn refresh_windows_registration(data_dir: &Path, version: &str) -> bool {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+
     let executable = data_dir
         .join("versions")
         .join(version)
@@ -282,8 +299,15 @@ fn refresh_windows_registration(data_dir: &Path, version: &str) -> bool {
             $link.Save()
         }
     "#;
+    // Windows PowerShell expects UTF-16LE for -EncodedCommand.
+    let encoded = STANDARD.encode(
+        script
+            .encode_utf16()
+            .flat_map(u16::to_le_bytes)
+            .collect::<Vec<_>>(),
+    );
     let status = Command::new("powershell.exe")
-        .args(["-NoProfile", "-NonInteractive", "-Command", script])
+        .args(["-NoProfile", "-NonInteractive", "-EncodedCommand", &encoded])
         .env("USINE_VERSION", version)
         .env("USINE_EXE", executable)
         .stdin(Stdio::null())
@@ -422,7 +446,7 @@ mod tests {
         for &name in names {
             let options = SimpleFileOptions::default();
             if name == "link" {
-                zip.add_symlink(name, "../outside", options).unwrap();
+                zip.add_symlink(name, WINDOWS_BINARY_NAME, options).unwrap();
             } else {
                 zip.start_file(name, options).unwrap();
                 zip.write_all(name.as_bytes()).unwrap();
@@ -494,7 +518,7 @@ mod tests {
     }
 
     #[test]
-    fn stages_windows_payload_writes_receipt_and_prunes_old_versions() {
+    fn stages_windows_payload_and_keeps_previous_version_until_registration_succeeds() {
         let tmp = TempDir::new().expect("temp dir");
         let data_dir = tmp.path().join("data");
         let server = "resources/server/dist/main.js";
@@ -510,9 +534,21 @@ mod tests {
             WINDOWS_BINARY_NAME
         );
         assert_eq!(fs::read_to_string(version.join(server)).unwrap(), server);
+        save_windows_install_receipt(
+            &data_dir,
+            &WindowsInstallReceipt {
+                version: staged.version.clone(),
+                channel: Some(staged.channel.clone()),
+                sha256: Some(staged.sha256.clone()),
+            },
+        )
+        .unwrap();
+
+        finish_on_launch_with(&data_dir, &req.version, &updates_dir, |_, _| false);
+        assert!(data_dir.join("versions/0.9.0").is_dir());
         assert_eq!(load_staged_receipt(&updates_dir), Some(staged));
 
-        finish_on_launch_windows(&data_dir, "0.11.0", &updates_dir);
+        finish_on_launch_with(&data_dir, &req.version, &updates_dir, |_, _| true);
         assert!(!data_dir.join("versions/0.9.0").exists());
         assert!(data_dir.join("versions/0.11.0").exists());
         assert!(load_staged_receipt(&updates_dir).is_none());

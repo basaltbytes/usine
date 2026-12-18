@@ -1,17 +1,13 @@
-#[cfg(unix)]
 use std::collections::HashMap;
 #[cfg(unix)]
 use std::fs;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-#[cfg(unix)]
 use tempfile::TempDir;
 
 use super::*;
-#[cfg(unix)]
 use crate::config::pick_loopback_port;
-#[cfg(unix)]
 use crate::shell_env::resolve_node_binary;
 
 #[test]
@@ -60,20 +56,21 @@ fn crash_window_backs_off_then_exhausts_and_expires_old_crashes() {
     );
 }
 
-#[cfg(unix)]
 #[tokio::test]
 async fn early_exit_captures_stderr_detail() {
+    let env = std::env::vars().collect();
+    let node = resolve_node_binary(&env).expect("node binary available for test");
     let tmp = TempDir::new().expect("temp dir");
     let port = pick_loopback_port(0).expect("port");
     let spec = ServerLaunchSpec {
-        program: PathBuf::from("/bin/sh"),
+        program: node,
         args: vec![
-            "-c".to_owned(),
-            "echo 'booting...' >&2; echo 'fatal: bad config line 4' >&2; exit 2".to_owned(),
+            "-e".to_owned(),
+            "console.error('fatal: bad config line 4'); process.exitCode = 2".to_owned(),
         ],
         instance_dir: tmp.path().to_path_buf(),
         port,
-        env: std::env::vars().collect(),
+        env,
         log_file: tmp.path().join("logs/server.log"),
         timing: ServerTiming {
             poll_interval: Duration::from_millis(50),

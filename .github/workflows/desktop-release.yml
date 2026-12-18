@@ -994,9 +994,10 @@ jobs:
         run: .github/release/verify-artifacts.sh app
       - name: Compile the unsigned engine
         env:
+          BUILD_CHANNEL: ${{ needs.plan.outputs.build_channel }}
           VERSION: ${{ needs.plan.outputs.version }}
           ARCH: ${{ matrix.arch }}
-        run: ./apps/rune/scripts/package-windows.ps1 -Version $env:VERSION -Arch $env:ARCH -Executable app/usine-rune.exe -OutDir out -ExtractSignedEngine
+        run: ./apps/rune/scripts/package-windows.ps1 -Version $env:VERSION -Channel $env:BUILD_CHANNEL -Arch $env:ARCH -Executable app/usine-rune.exe -OutDir out -ExtractSignedEngine
       - &windows-matrix-checksums
         id: checksums
         shell: bash
@@ -1084,6 +1085,7 @@ jobs:
     outputs: *windows-digest-outputs
     env:
       ARCH: ${{ matrix.arch }}
+      BUILD_CHANNEL: ${{ needs.plan.outputs.build_channel }}
       VERSION: ${{ needs.plan.outputs.version }}
       SIGNED: ${{ needs.sign-windows.outputs.signed }}
     steps:
@@ -1116,8 +1118,8 @@ jobs:
           if ($LASTEXITCODE) { throw 'Resource extraction failed' }
           $options = @{}
           if ($env:SIGNED -eq 'true') { $options.SignedEngineDir = 'engine' }
-          ./apps/rune/scripts/package-windows.ps1 -Version $env:VERSION -Arch $env:ARCH -Executable app/usine-rune.exe -ResourcesDir app/resources -OutDir out @options
-          ./apps/rune/scripts/test-windows-installer.ps1 -Setup "out/usine-$env:VERSION-windows-$env:ARCH-setup.exe" -Version $env:VERSION
+          ./apps/rune/scripts/package-windows.ps1 -Version $env:VERSION -Channel $env:BUILD_CHANNEL -Arch $env:ARCH -Executable app/usine-rune.exe -ResourcesDir app/resources -OutDir out @options
+          ./apps/rune/scripts/test-windows-installer.ps1 -Setup "out/usine-$env:VERSION-windows-$env:ARCH-setup.exe" -Version $env:VERSION -Channel $env:BUILD_CHANNEL
       - *windows-matrix-checksums
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -1189,6 +1191,7 @@ jobs:
         run: .github/release/verify-artifacts.sh signed
       - name: Verify Authenticode and test signed installation and removal
         env:
+          BUILD_CHANNEL: ${{ needs.plan.outputs.build_channel }}
           VERSION: ${{ needs.plan.outputs.version }}
           ARCH: ${{ matrix.arch }}
           USINE_WINDOWS_PUBLISHER: ${{ vars.USINE_WINDOWS_PUBLISHER }}
@@ -1198,7 +1201,7 @@ jobs:
           foreach ($file in @("$base-setup.exe", 'update/usine-rune.exe')) {
             ./.github/release/verify-authenticode.ps1 -Path $file -Publisher $env:USINE_WINDOWS_PUBLISHER
           }
-          ./apps/rune/scripts/test-windows-installer.ps1 -Setup "$base-setup.exe" -Version $env:VERSION
+          ./apps/rune/scripts/test-windows-installer.ps1 -Setup "$base-setup.exe" -Version $env:VERSION -Channel $env:BUILD_CHANNEL
 
   publish-versioned:
     name: Publish versioned GitHub release

@@ -517,11 +517,14 @@ jobs:
         with:
           workspaces: "apps/rune -> target"
       - run: cargo clippy --manifest-path apps/rune/Cargo.toml --locked --workspace --all-targets -- -D warnings
-      - run: cargo test --manifest-path apps/rune/Cargo.toml --locked -p usine-rune-core
-      - run: cargo build --manifest-path apps/rune/Cargo.toml --locked -p usine-rune
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
+      - name: Run core tests with Node.js
+        run: |
+          $env:USINE_NODE_BIN = (Get-Command node.exe).Source
+          cargo test --manifest-path apps/rune/Cargo.toml --locked -p usine-rune-core
+      - run: cargo build --manifest-path apps/rune/Cargo.toml --locked -p usine-rune
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           name: windows-smoke-server
@@ -532,9 +535,10 @@ jobs:
           if ($LASTEXITCODE) { throw 'Server extraction failed' }
           $env:USINE_SERVER_ENTRY = (Resolve-Path server/node_modules/@usine/server/dist/main.js).Path
           $env:USINE_NODE_BIN = (Get-Command node.exe).Source
-          $version = (Get-Content apps/server/package.json -Raw | ConvertFrom-Json).version
-          ./apps/rune/scripts/package-windows.ps1 -Version $version -Arch x64 -Executable apps/rune/target/debug/usine-rune.exe -OutDir out
-          ./apps/rune/scripts/test-windows-installer.ps1 -Setup "out/usine-$version-windows-x64-setup.exe" -Version $version
+          $updateVersion = (Get-Content apps/server/package.json -Raw | ConvertFrom-Json).version
+          $version = '0.0.0'
+          ./apps/rune/scripts/package-windows.ps1 -Version $version -Channel next -Arch x64 -Executable apps/rune/target/debug/usine-rune.exe -OutDir out
+          ./apps/rune/scripts/test-windows-installer.ps1 -Setup "out/usine-$version-windows-x64-setup.exe" -Version $version -Channel next -UpdateVersion $updateVersion
 
   rune:
     runs-on: ubuntu-latest
