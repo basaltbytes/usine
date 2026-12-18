@@ -512,6 +512,10 @@ fn worker_detail_edit_switches_to_cloudflare_and_suggests_dynamic_providers() {
     rt.state.entity_editor.form_value["access_client_id_env"] = json!("CF_ID");
     rt.state.entity_editor.form_value["access_client_secret_env"] = json!("CF_SECRET");
     rt.state.entity_editor.form_value["image"] = json!("worker_img");
+    rt.state.entity_editor.form_value["region"] = json!("eu");
+    rt.state.entity_editor.form_value["llm_providers"] = json!([
+        {"provider": "vendor-a", "api_key_env": "OLD_KEY", "quota": 10}
+    ]);
     rt.invalidate();
     rt.frame(1.0 / 60.0);
 
@@ -530,9 +534,10 @@ fn worker_detail_edit_switches_to_cloudflare_and_suggests_dynamic_providers() {
             assert_eq!(identifier, "cf-sandbox");
             let val = replacement.value.expect("worker json");
             assert!(val.get("paused").is_none());
+            assert_eq!(val["region"], "eu");
             assert_eq!(
                 val["llm_providers"],
-                json!([{ "provider": "vendor-a", "api_key_env": "VENDOR_A_KEY" }])
+                json!([{ "provider": "vendor-a", "api_key_env": "VENDOR_A_KEY", "quota": 10 }])
             );
         }
         _ => panic!("expected SaveConfigurationEntity"),
