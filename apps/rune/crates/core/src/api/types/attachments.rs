@@ -57,20 +57,61 @@ impl fmt::Debug for AttachmentUpload {
     }
 }
 
-pub fn validate_uploads(files: &[AttachmentUpload]) -> Result<(), &'static str> {
-    if files.len() > MAX_ATTACHMENTS
-        || files.iter().map(|f| f.data.len()).sum::<usize>() > MAX_ATTACHMENT_BYTES
-    {
-        return Err(ATTACHMENT_LIMIT);
+#[derive(Clone, Debug, Default, Serialize)]
+#[serde(transparent)]
+pub struct Uploads(Vec<AttachmentUpload>);
+
+impl Uploads {
+    pub fn new(files: Vec<AttachmentUpload>) -> Result<Self, &'static str> {
+        Self::check_limits(&[], &files)?;
+        if files.iter().any(|file| {
+            [&file.name, &file.media_type]
+                .iter()
+                .any(|s| s.is_empty() || s.encode_utf16().count() > 255)
+        }) {
+            return Err("File names and media types must contain 1 to 255 characters.");
+        }
+        Ok(Self(files))
     }
-    if files.iter().any(|file| {
-        [&file.name, &file.media_type]
-            .iter()
-            .any(|s| s.is_empty() || s.encode_utf16().count() > 255)
-    }) {
-        return Err("File names and media types must contain 1 to 255 characters.");
+
+    fn check_limits(
+        current: &[AttachmentUpload],
+        added: &[AttachmentUpload],
+    ) -> Result<(), &'static str> {
+        if current.len() + added.len() > MAX_ATTACHMENTS
+            || current
+                .iter()
+                .chain(added)
+                .map(|file| file.data.len())
+                .sum::<usize>()
+                > MAX_ATTACHMENT_BYTES
+        {
+            return Err(ATTACHMENT_LIMIT);
+        }
+        Ok(())
     }
-    Ok(())
+
+    pub fn try_append(&mut self, added: Self) -> Result<(), &'static str> {
+        Self::check_limits(self, &added)?;
+        self.0.extend(added.0);
+        Ok(())
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    pub fn remove(&mut self, index: usize) {
+        self.0.remove(index);
+    }
+}
+
+impl std::ops::Deref for Uploads {
+    type Target = [AttachmentUpload];
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
 }
 
 pub fn draft_text(text: &str, files: &[AttachmentUpload]) -> String {

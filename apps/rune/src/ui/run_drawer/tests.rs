@@ -6,11 +6,11 @@ use rune::{Env, Runtime};
 use serde_json::json;
 use tokio::sync::mpsc;
 use usine_rune_core::api::types::{
-    AgentBrain, AgentSessionView, AttemptOutcomeView, AttemptView, BrandMark,
+    AgentBrain, AgentSessionView, AttachmentUpload, AttemptOutcomeView, AttemptView, BrandMark,
     ConfigurationCapabilitiesView, ConversationStatusView, CostView, FailureView,
-    HarnessPresentationView, MarkDarkVariant, MarkDrawing, MarkFill, MarkPath,
-    RunDetailView, RunDurationView, RunPoolUsageView, RunUsageView, RunView, SessionUsageView,
-    TranscriptEventView,
+    HarnessPresentationView, MarkDarkVariant, MarkDrawing, MarkFill, MarkPath, RunDetailView,
+    RunDurationView, RunPoolUsageView, RunUsageView, RunView, SessionUsageView,
+    TranscriptEventView, Uploads,
 };
 use usine_rune_core::commands::{AppCommand, ConversationCreateOrigin, RunActionKind};
 
@@ -513,15 +513,20 @@ fn drawer_steer_hides_without_conversations_and_sends_anchored_conversation_when
     let AppCommand::ReadAttachments { request, .. } = rx.try_recv().unwrap() else {
         panic!("expected dropped trace file")
     };
-    rt.update(|s, tx| s.apply_backend_event(
-        usine_rune_core::commands::BackendEvent::AttachmentsRead {
-            request,
-            result: Ok(vec![usine_rune_core::api::types::AttachmentUpload {
-                name: "trace.txt".into(),
-                media_type: "text/plain".into(),
-                data: b"trace".to_vec().into(),
-            }]),
-        }, tx));
+    rt.update(|s, tx| {
+        s.apply_backend_event(
+            usine_rune_core::commands::BackendEvent::AttachmentsRead {
+                request,
+                result: Uploads::new(vec![AttachmentUpload {
+                    name: "trace.txt".into(),
+                    media_type: "text/plain".into(),
+                    data: b"trace".to_vec().into(),
+                }])
+                .map_err(str::to_owned),
+            },
+            tx,
+        )
+    });
     rt.frame(1.0 / 60.0);
     assert!(rt.find("remove-file-0").is_some());
     click(&mut rt, "run-drawer-steer-send");

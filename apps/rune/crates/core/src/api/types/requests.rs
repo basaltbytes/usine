@@ -7,7 +7,7 @@ use std::fmt;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
-use super::{AttachmentUpload, MessageBody, PermissionGrant};
+use super::{MessageBody, PermissionGrant, Uploads};
 
 /// Request payload for `POST /api/auth/link/consume`.
 #[derive(Clone, Serialize)]
@@ -161,8 +161,8 @@ pub struct CreateConversationRequest {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
     pub message: SendMessageRequest,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub uploads: Vec<AttachmentUpload>,
+    #[serde(skip_serializing_if = "Uploads::is_empty")]
+    pub uploads: Uploads,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -349,7 +349,7 @@ mod tests {
             scope: ConversationScopePayload::Instance,
             anchor: None,
             title: None,
-            uploads: Vec::new(),
+            uploads: Uploads::default(),
             message: SendMessageRequest {
                 body: MessageBody::Text("Hello".to_owned()),
                 format: None,
@@ -372,7 +372,7 @@ mod tests {
                 reference: "run-1".to_owned(),
             }),
             title: Some("core/implement run on #42".to_owned()),
-            uploads: Vec::new(),
+            uploads: Uploads::default(),
             message: SendMessageRequest {
                 body: MessageBody::Text("Check this run".to_owned()),
                 format: Some("markdown".to_owned()),

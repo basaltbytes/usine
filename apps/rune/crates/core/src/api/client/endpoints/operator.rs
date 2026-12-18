@@ -1,7 +1,5 @@
 use super::*;
-use crate::api::types::{
-    Attachment, AttachmentUpload, MAX_ATTACHMENT_BYTES, MessageBody, draft_text, validate_uploads,
-};
+use crate::api::types::{Attachment, MAX_ATTACHMENT_BYTES, MessageBody, Uploads, draft_text};
 use base64::{Engine, engine::general_purpose::STANDARD};
 
 impl UsineClient {
@@ -47,21 +45,6 @@ impl UsineClient {
         .await
     }
 
-    pub async fn upload_attachment(
-        &self,
-        id: &str,
-        file: &AttachmentUpload,
-    ) -> Result<Attachment, ApiError> {
-        validate_uploads(std::slice::from_ref(file))
-            .map_err(|e| ApiError::InvalidParameter(e.into()))?;
-        self.send_json(
-            Method::POST,
-            &["api", "conversations", id, "attachments"],
-            file,
-        )
-        .await
-    }
-
     pub async fn conversation_attachment(
         &self,
         id: &str,
@@ -96,9 +79,8 @@ impl UsineClient {
         title: Option<&str>,
         anchor: Option<ConversationAnchorPayload>,
         body: &str,
-        uploads: Vec<AttachmentUpload>,
+        uploads: Uploads,
     ) -> Result<ConversationView, ApiError> {
-        validate_uploads(&uploads).map_err(|e| ApiError::InvalidParameter(e.into()))?;
         let scope = match project {
             Some(p) => ConversationScopePayload::Project {
                 project: p.to_owned(),
@@ -127,15 +109,21 @@ impl UsineClient {
         &self,
         id: &str,
         body: &str,
-        uploads: &[AttachmentUpload],
+        uploads: &Uploads,
     ) -> Result<Value, ApiError> {
-        validate_uploads(uploads).map_err(|e| ApiError::InvalidParameter(e.into()))?;
         let body = if uploads.is_empty() {
             MessageBody::Text(body.to_owned())
         } else {
             let mut attachments = Vec::with_capacity(uploads.len());
-            for file in uploads {
-                attachments.push(self.upload_attachment(id, file).await?);
+            for file in uploads.iter() {
+                let reference = self
+                    .send_json(
+                        Method::POST,
+                        &["api", "conversations", id, "attachments"],
+                        file,
+                    )
+                    .await?;
+                attachments.push(reference);
             }
             MessageBody::Attached {
                 text: body.to_owned(),

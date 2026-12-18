@@ -1,5 +1,5 @@
 use super::*;
-use crate::api::types::{Attachment, AttachmentUpload, MAX_ATTACHMENT_BYTES, validate_uploads};
+use crate::api::types::{Attachment, AttachmentUpload, MAX_ATTACHMENT_BYTES, Uploads};
 
 fn upload() -> AttachmentUpload {
     AttachmentUpload {
@@ -25,17 +25,25 @@ async fn conversation_attachment_round_trip_uses_inline_uploads_only_on_creation
     }).await;
     let client = UsineClient::new_remote(url, "device").unwrap();
     client
-        .create_conversation(None, None, None, "", vec![upload()])
+        .create_conversation(None, None, None, "", Uploads::new(vec![upload()]).unwrap())
         .await
         .unwrap();
     client
-        .send_conversation_message("c", "caption", &[upload()])
+        .send_conversation_message("c", "caption", &Uploads::new(vec![upload()]).unwrap())
         .await
         .unwrap();
     assert_eq!(
         client.conversation_attachment("c", &file).await.unwrap(),
         b"abc"
     );
+    let renamed = Attachment {
+        name: "other.txt".into(),
+        ..file
+    };
+    assert!(matches!(
+        client.conversation_attachment("c", &renamed).await,
+        Err(ApiError::Protocol(_))
+    ));
     let requests = requests.lock().unwrap();
     let body = |i: usize| serde_json::from_str::<Value>(&requests[i].body).unwrap();
     let data = json!({"name":"test.txt","mediaType":"text/plain","data":"YWJj"});
@@ -55,7 +63,7 @@ async fn invalid_attachment_reports_server_detail_without_posting_a_message() {
     }))).await;
     let client = UsineClient::new_remote(url, "device").unwrap();
     let error = client
-        .send_conversation_message("c", "", &[upload()])
+        .send_conversation_message("c", "", &Uploads::new(vec![upload()]).unwrap())
         .await
         .unwrap_err();
     assert!(error.to_string().contains("Conversation quota reached"));
@@ -68,7 +76,7 @@ fn attachment_limits_apply_to_the_combined_message_before_base64_encoding() {
         data: vec![1; MAX_ATTACHMENT_BYTES].into(),
         ..upload()
     };
-    assert!(validate_uploads(std::slice::from_ref(&full)).is_ok());
-    assert!(validate_uploads(&[full, upload()]).is_err());
-    assert!(validate_uploads(&vec![upload(); 9]).is_err());
+    assert!(Uploads::new(vec![full.clone()]).is_ok());
+    assert!(Uploads::new(vec![full, upload()]).is_err());
+    assert!(Uploads::new(vec![upload(); 9]).is_err());
 }

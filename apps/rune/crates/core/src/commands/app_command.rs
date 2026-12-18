@@ -5,8 +5,9 @@ use std::path::PathBuf;
 use serde_json::{Map, Value};
 
 use crate::api::types::{
-    Attachment, AttachmentUpload, ConfigurationReplacement, ConfigurationWrite, ConversationAnchorPayload, CreateTokenRequest,
-    FileChangesScope, InterventionTarget, SetTokenScopesRequest, StatisticsWindow,
+    Attachment, ConfigurationReplacement, ConfigurationWrite, ConversationAnchorPayload,
+    CreateTokenRequest, FileChangesScope, InterventionTarget, SetTokenScopesRequest,
+    StatisticsWindow, Uploads,
 };
 use crate::flow::EntitySave;
 use crate::version_gate::UpdateChannel;
@@ -196,14 +197,17 @@ pub enum AppCommand {
         loop_name: String,
         pause: bool,
     },
-    ReadAttachments { request: u64, paths: Vec<PathBuf> },
+    ReadAttachments {
+        request: u64,
+        paths: Vec<PathBuf>,
+    },
     DownloadAttachment {
         conversation_id: String,
         file: Attachment,
         destination: Option<PathBuf>,
     },
     CreateConversation {
-        uploads: Vec<AttachmentUpload>,
+        uploads: Uploads,
         project: Option<String>,
         title: Option<String>,
         anchor: Option<ConversationAnchorPayload>,
@@ -211,7 +215,7 @@ pub enum AppCommand {
         origin: ConversationCreateOrigin,
     },
     SendConversationMessage {
-        uploads: Vec<AttachmentUpload>,
+        uploads: Uploads,
         conversation_id: String,
         body: String,
     },

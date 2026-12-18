@@ -1,16 +1,14 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use usine_rune_core::api::types::{
-    ATTACHMENT_LIMIT, AttachmentUpload, MAX_ATTACHMENTS, validate_uploads,
-};
+use usine_rune_core::api::types::{ATTACHMENT_LIMIT, AttachmentUpload, MAX_ATTACHMENTS, Uploads};
 use usine_rune_core::commands::AppCommand;
 
 use super::AppState;
 
 #[derive(Clone, Debug, Default)]
 pub struct DraftFiles {
-    pub files: Vec<AttachmentUpload>,
+    pub files: Uploads,
     pub reading: Option<u64>,
     pub error: Option<String>,
 }
@@ -20,18 +18,10 @@ impl DraftFiles {
         self.reading.is_none() && (!self.files.is_empty() || !text.trim().is_empty())
     }
 
-    fn append(&mut self, result: Result<Vec<AttachmentUpload>, String>) {
+    fn append(&mut self, result: Result<Uploads, String>) {
         self.reading = None;
         self.error = result
-            .and_then(|files| {
-                let previous = self.files.len();
-                self.files.extend(files);
-                if let Err(message) = validate_uploads(&self.files) {
-                    self.files.truncate(previous);
-                    return Err(message.to_owned());
-                }
-                Ok(())
-            })
+            .and_then(|files| self.files.try_append(files).map_err(str::to_owned))
             .err();
     }
 }
@@ -86,15 +76,21 @@ impl Composer {
     ) -> bool {
         if !content.files().is_empty() {
             self.read(state, content.files().to_vec());
-        } else if let Some(image) = content.image() {
+        } else if content.text().is_empty()
+            && content.html().is_none()
+            && let Some(image) = content.image()
+        {
             if let Some(draft) = self.draft_mut(state)
                 && draft.reading.is_none()
             {
-                draft.append(Ok(vec![AttachmentUpload {
-                    name: "clipboard.png".into(),
-                    media_type: "image/png".into(),
-                    data: image.png().into(),
-                }]));
+                draft.append(
+                    Uploads::new(vec![AttachmentUpload {
+                        name: "clipboard.png".into(),
+                        media_type: "image/png".into(),
+                        data: image.png().into(),
+                    }])
+                    .map_err(str::to_owned),
+                );
             }
         } else {
             return false;
@@ -104,11 +100,7 @@ impl Composer {
 }
 
 impl AppState {
-    pub(super) fn attachments_read(
-        &mut self,
-        request: u64,
-        result: Result<Vec<AttachmentUpload>, String>,
-    ) {
+    pub(super) fn attachments_read(&mut self, request: u64, result: Result<Uploads, String>) {
         let ui = &mut self.conversation_ui;
         let mut drafts = std::iter::once(&mut ui.new_files)
             .chain(ui.reply_files.values_mut())

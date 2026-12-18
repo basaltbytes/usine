@@ -3,11 +3,10 @@ use std::path::PathBuf;
 
 use super::*;
 use crate::api::types::{
-    ATTACHMENT_LIMIT, Attachment, AttachmentUpload, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS,
-    validate_uploads,
+    ATTACHMENT_LIMIT, Attachment, AttachmentUpload, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, Uploads,
 };
 
-pub(super) fn read_uploads(paths: Vec<PathBuf>) -> Result<Vec<AttachmentUpload>, String> {
+pub(in crate::runtime) fn read_uploads(paths: Vec<PathBuf>) -> Result<Uploads, String> {
     if paths.len() > MAX_ATTACHMENTS {
         return Err(ATTACHMENT_LIMIT.into());
     }
@@ -23,14 +22,8 @@ pub(super) fn read_uploads(paths: Vec<PathBuf>) -> Result<Vec<AttachmentUpload>,
         if !meta.is_file() {
             return Err(format!("{name} is not a regular file."));
         }
-        if meta.len() > remaining as u64 {
-            return Err(ATTACHMENT_LIMIT.into());
-        }
-        let mut bytes = Vec::new();
-        std::fs::File::open(&path)
-            .and_then(|file| file.take(remaining as u64 + 1).read_to_end(&mut bytes))
-            .map_err(|e| format!("{name}: {e}"))?;
-        remaining = remaining.checked_sub(bytes.len()).ok_or(ATTACHMENT_LIMIT)?;
+        let bytes = read_bounded(meta.len(), remaining, &name, || std::fs::File::open(&path))?;
+        remaining -= bytes.len();
         files.push(AttachmentUpload {
             name,
             media_type: mime_guess::from_path(&path)
@@ -39,8 +32,26 @@ pub(super) fn read_uploads(paths: Vec<PathBuf>) -> Result<Vec<AttachmentUpload>,
             data: bytes.into(),
         });
     }
-    validate_uploads(&files)?;
-    Ok(files)
+    Uploads::new(files).map_err(str::to_owned)
+}
+
+fn read_bounded<R: Read>(
+    size: u64,
+    remaining: usize,
+    name: &str,
+    open: impl FnOnce() -> std::io::Result<R>,
+) -> Result<Vec<u8>, String> {
+    if size > remaining as u64 {
+        return Err(ATTACHMENT_LIMIT.into());
+    }
+    let mut bytes = Vec::new();
+    open()
+        .and_then(|file| file.take(remaining as u64 + 1).read_to_end(&mut bytes))
+        .map_err(|e| format!("{name}: {e}"))?;
+    if bytes.len() > remaining {
+        return Err(ATTACHMENT_LIMIT.into());
+    }
+    Ok(bytes)
 }
 
 impl FetchCtx {
@@ -95,8 +106,28 @@ mod tests {
             .set_len(MAX_ATTACHMENT_BYTES as u64)
             .unwrap();
         assert_eq!(
-            read_uploads(vec![large, log]).unwrap_err(),
+            read_uploads(vec![log, large.clone()]).unwrap_err(),
             ATTACHMENT_LIMIT
         );
+        std::fs::File::create(&large)
+            .unwrap()
+            .set_len(MAX_ATTACHMENT_BYTES as u64 + 1)
+            .unwrap();
+        assert_eq!(read_uploads(vec![large]).unwrap_err(), ATTACHMENT_LIMIT);
+    }
+
+    #[test]
+    fn oversized_files_are_skipped_and_growing_files_stop_at_the_first_excess_byte() {
+        let mut source = std::io::Cursor::new(b"large");
+        assert_eq!(
+            read_bounded(5, 2, "large", || Ok(&mut source)).unwrap_err(),
+            ATTACHMENT_LIMIT
+        );
+        assert_eq!(source.position(), 0);
+        assert_eq!(
+            read_bounded(2, 2, "large", || Ok(&mut source)).unwrap_err(),
+            ATTACHMENT_LIMIT
+        );
+        assert_eq!(source.position(), 3);
     }
 }

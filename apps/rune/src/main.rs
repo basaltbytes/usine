@@ -340,11 +340,7 @@ fn main() -> ExitCode {
         }
         state
     })
-        .on_focus(|state, focused, _| {
-            if focused && state.shows_conversations() {
-                state.send(AppCommand::RefreshConversations);
-            }
-        })
+        .on_focus(AppState::on_window_focus)
         .on_key_up_capture(ui::on_key_up)
         .on_open_url(handle_open_url)
         .ambient_fps(30.0)

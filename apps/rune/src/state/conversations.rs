@@ -110,6 +110,12 @@ impl Default for ConversationUiState {
 }
 
 impl AppState {
+    pub fn on_window_focus(&mut self, focused: bool, _: &mut rune::Tx) {
+        if focused && self.shows_conversations() {
+            self.send(AppCommand::RefreshConversations);
+        }
+    }
+
     /// Returns `true` when `conversation_id` is currently open on the page or in the slide-over panel.
     pub fn is_conversation_viewed(&self, conversation_id: &str) -> bool {
         let on_page = self.route == Route::Conversations

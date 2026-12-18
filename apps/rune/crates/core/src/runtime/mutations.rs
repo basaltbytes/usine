@@ -16,6 +16,7 @@ use crate::walkthrough::WalkthroughReviewState;
 
 mod admin;
 mod attachments;
+pub(super) use attachments::read_uploads;
 
 impl FetchCtx {
     pub(crate) async fn execute_mutation(&self, cmd: AppCommand, view: ActiveView) {

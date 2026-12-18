@@ -1,15 +1,14 @@
 use super::*;
 
 impl FetchCtx {
+    fn conversations_changed(&self) {
+        self.send_internal(InternalEvent::ConversationsChanged {
+            generation: self.my_gen,
+        });
+    }
+
     pub(super) async fn execute_admin_mutation(&self, cmd: AppCommand, view: ActiveView) {
         match cmd {
-            AppCommand::ReadAttachments { request, paths } => {
-                let result = tokio::task::spawn_blocking(move || attachments::read_uploads(paths))
-                    .await
-                    .map_err(|e| e.to_string())
-                    .and_then(|r| r);
-                self.emit(BackendEvent::AttachmentsRead { request, result });
-            }
             AppCommand::DownloadAttachment {
                 conversation_id,
                 file,
@@ -49,7 +48,7 @@ impl FetchCtx {
                             origin,
                         });
                         self.finish_action("Start conversation", Ok(()));
-                        self.fetch_conversations().await;
+                        self.conversations_changed();
                         self.fetch_conversation(&cid, 0).await;
                     }
                     Err(err) => {
@@ -102,7 +101,7 @@ impl FetchCtx {
                     self.fetch_conversation(&conversation_id, view.conversation_next_event)
                         .await;
                 }
-                self.fetch_conversations().await;
+                self.conversations_changed();
                 if view.is_supervisor_permissions_active() {
                     self.fetch_supervisor_grants().await;
                     self.fetch_supervisor_actions().await;
@@ -132,7 +131,7 @@ impl FetchCtx {
                     self.fetch_conversation(&conversation_id, view.conversation_next_event)
                         .await;
                 }
-                self.fetch_conversations().await;
+                self.conversations_changed();
                 if view.is_supervisor_permissions_active() {
                     self.fetch_supervisor_grants().await;
                     self.fetch_supervisor_actions().await;
@@ -163,7 +162,7 @@ impl FetchCtx {
                     self.fetch_conversation(&conversation_id, view.conversation_next_event)
                         .await;
                 }
-                self.fetch_conversations().await;
+                self.conversations_changed();
                 if view.is_supervisor_permissions_active() {
                     self.fetch_supervisor_grants().await;
                     self.fetch_supervisor_actions().await;
@@ -185,10 +184,7 @@ impl FetchCtx {
                         "Failed to mark conversation read"
                     );
                 } else {
-                    self.send_internal(InternalEvent::RefreshUnread {
-                        generation: self.my_gen,
-                    });
-                    self.fetch_conversations().await;
+                    self.conversations_changed();
                 }
             }
             AppCommand::SaveSetupIdentity { identity } => {

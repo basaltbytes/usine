@@ -5,9 +5,10 @@ use std::path::PathBuf;
 use rune::{Env, Runtime};
 use serde_json::json;
 use usine_rune_core::api::types::{
-    AuthMember, ConversationMessageView, ConversationRecord, ConversationStatusView,
-    ConversationView, TurnView,
+    ATTACHMENT_LIMIT, AttachmentUpload, AuthMember, ConversationMessageView, ConversationRecord,
+    ConversationStatusView, ConversationView, MAX_ATTACHMENT_BYTES, TurnView, Uploads,
 };
+use usine_rune_core::commands::{AppCommand, BackendEvent};
 
 use super::short_anchor_reference;
 use crate::state::{AppState, Route};
@@ -387,6 +388,14 @@ fn optimistic_pending_turn_with_interleaved_server_turn_bumps_version_and_render
     assert_eq!(rt.paint_keep_mismatches(), 0);
 }
 
+const PNG_1X1: &[u8] = &[
+    0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
+    0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4,
+    0x89, 0x00, 0x00, 0x00, 0x0A, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00,
+    0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE,
+    0x42, 0x60, 0x82,
+];
+
 fn supervisor_runtime() -> (
     Runtime<AppState>,
     tokio::sync::mpsc::UnboundedReceiver<usine_rune_core::commands::AppCommand>,
@@ -434,7 +443,6 @@ fn click(rt: &mut Runtime<AppState>, key: &str) {
 
 #[test]
 fn conversation_displays_attachments_live_reasoning_usage_and_server_unread_count() {
-    use usine_rune_core::commands::{AppCommand, BackendEvent};
     let (mut rt, mut rx) = supervisor_runtime();
     let texts = |rt: &Runtime<AppState>| {
         rt.elements()
@@ -464,6 +472,26 @@ fn conversation_displays_attachments_live_reasoning_usage_and_server_unread_coun
     assert!(
         matches!(rx.try_recv(),Ok(AppCommand::DownloadAttachment {file, destination:None,..}) if file.id=="image")
     );
+    let has_image = |rt: &Runtime<AppState>| {
+        rt.elements().iter().any(|e| {
+            e.key.as_deref() == Some("preview-image") && e.label.as_deref() == Some("graph.png")
+        })
+    };
+    assert!(!has_image(&rt));
+    rt.update(|s, tx| {
+        s.init_avatar_cache(rune::ImageCache::new(std::sync::Arc::new(|| {})));
+        s.apply_backend_event(
+            BackendEvent::AttachmentPreview {
+                conversation_id: "c".into(),
+                id: "image".into(),
+                result: Ok(PNG_1X1.to_vec()),
+            },
+            tx,
+        );
+    });
+    rt.frame(1.0 / 60.0);
+    rt.settle_all();
+    assert!(has_image(&rt));
     click(&mut rt, "download-file");
     let path = PathBuf::from("/tmp/chosen-name.txt");
     rt.resolve_file_dialog(Some(path.clone())).unwrap();
@@ -501,8 +529,6 @@ fn conversation_displays_attachments_live_reasoning_usage_and_server_unread_coun
 
 #[test]
 fn conversation_pasted_files_can_be_removed_and_sent_without_a_caption_during_a_turn() {
-    use usine_rune_core::api::types::AttachmentUpload;
-    use usine_rune_core::commands::{AppCommand, BackendEvent};
     let (mut rt, mut rx) = supervisor_runtime();
     while rx.try_recv().is_ok() {}
     click(&mut rt, "conv-composer-input");
@@ -515,11 +541,12 @@ fn conversation_pasted_files_can_be_removed_and_sent_without_a_caption_during_a_
         s.apply_backend_event(
             BackendEvent::AttachmentsRead {
                 request,
-                result: Ok(vec![AttachmentUpload {
+                result: Uploads::new(vec![AttachmentUpload {
                     name: "log.txt".into(),
                     media_type: "text/plain".into(),
                     data: b"log".to_vec().into(),
-                }]),
+                }])
+                .map_err(str::to_owned),
             },
             tx,
         )
@@ -528,13 +555,6 @@ fn conversation_pasted_files_can_be_removed_and_sent_without_a_caption_during_a_
     click(&mut rt, "remove-file-0");
     assert!(rt.find("conv-stop-btn").is_some());
     click(&mut rt, "conv-composer-input");
-    const PNG_1X1: &[u8] = &[
-        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44,
-        0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F,
-        0x15, 0xC4, 0x89, 0x00, 0x00, 0x00, 0x0A, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00,
-        0x01, 0x00, 0x00, 0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49,
-        0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
-    ];
     rt.paste_content(
         rune::ClipboardContent::new("")
             .with_image(rune::ClipboardImage::from_png(PNG_1X1).unwrap()),
@@ -557,12 +577,25 @@ fn conversation_pasted_files_can_be_removed_and_sent_without_a_caption_during_a_
     });
     rt.frame(1.0 / 60.0);
     assert!(rt.find("remove-file-0").is_some());
+    click(&mut rt, "conv-send-btn");
+    assert!(
+        matches!(rx.try_recv(), Ok(AppCommand::SendConversationMessage { uploads, .. }) if uploads.len() == 1)
+    );
+    rt.update(|s, tx| {
+        s.apply_backend_event(
+            BackendEvent::ConversationMessagePosted {
+                conversation_id: "c".into(),
+            },
+            tx,
+        )
+    });
+    rt.frame(1.0 / 60.0);
+    assert!(rt.find("remove-file-0").is_none());
+    assert!(rt.find("conv-stop-btn").is_some());
 }
 
 #[test]
 fn conversation_picker_keeps_a_new_attachment_out_of_other_threads() {
-    use usine_rune_core::api::types::AttachmentUpload;
-    use usine_rune_core::commands::{AppCommand, BackendEvent};
     let (mut rt, mut rx) = supervisor_runtime();
     rt.update(|state, _| state.start_new_conversation_view(false));
     rt.frame(1.0 / 60.0);
@@ -580,11 +613,12 @@ fn conversation_picker_keeps_a_new_attachment_out_of_other_threads() {
         s.apply_backend_event(
             BackendEvent::AttachmentsRead {
                 request,
-                result: Ok(vec![AttachmentUpload {
+                result: Uploads::new(vec![AttachmentUpload {
                     name: "picked.txt".into(),
                     media_type: "text/plain".into(),
                     data: b"log".to_vec().into(),
-                }]),
+                }])
+                .map_err(str::to_owned),
             },
             tx,
         )
@@ -599,4 +633,143 @@ fn conversation_picker_keeps_a_new_attachment_out_of_other_threads() {
     rt.frame(1.0 / 60.0);
     assert!(rt.find("conv-stop-btn").is_some());
     assert!(rt.find("remove-file-0").is_none());
+}
+
+#[test]
+fn window_focus_refreshes_the_inbox_only_on_activation() {
+    let (mut rt, mut rx) = supervisor_runtime();
+    while rx.try_recv().is_ok() {}
+    rt.update(|s, tx| s.on_window_focus(false, tx));
+    assert!(rx.try_recv().is_err());
+    rt.update(|s, tx| s.on_window_focus(true, tx));
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(AppCommand::RefreshConversations)
+    ));
+}
+
+#[test]
+fn running_turn_hides_unclosed_markdown_delimiters_in_the_latest_text_step() {
+    let (mut rt, _rx) = supervisor_runtime();
+    rt.update(|s, tx| {
+        s.apply_backend_event(
+            BackendEvent::ConversationEventsLoaded {
+                conversation_id: "c".into(),
+                events: serde_json::from_value(json!([{
+                    "conversation":"c","turn":"t","sequence":4,
+                    "event":{"_tag":"TextOutput","text":"Checking **status"}
+                }]))
+                .unwrap(),
+                next: 5,
+            },
+            tx,
+        )
+    });
+    rt.frame(1.0 / 60.0);
+    rt.settle_all();
+    assert!(
+        rt.elements()
+            .iter()
+            .any(|e| e.text.as_deref() == Some("Checking status"))
+    );
+}
+
+#[test]
+fn spreadsheet_paste_keeps_cell_text_instead_of_attaching_the_rendered_image() {
+    let (mut rt, mut rx) = supervisor_runtime();
+    while rx.try_recv().is_ok() {}
+    click(&mut rt, "conv-composer-input");
+    let cells = "Run\tTokens\nr-1\t1200";
+    rt.paste_content(
+        rune::ClipboardContent::new(cells)
+            .with_image(rune::ClipboardImage::from_png(PNG_1X1).unwrap()),
+    );
+    rt.frame(1.0 / 60.0);
+    click(&mut rt, "conv-send-btn");
+    assert!(
+        matches!(rx.try_recv(), Ok(AppCommand::SendConversationMessage { uploads, body, .. })
+        if uploads.is_empty() && body == cells)
+    );
+}
+
+#[test]
+fn html_paste_does_not_attach_the_clipboard_image_when_plain_text_is_missing() {
+    let (mut rt, _rx) = supervisor_runtime();
+    click(&mut rt, "conv-composer-input");
+    rt.paste_content(
+        rune::ClipboardContent::new("")
+            .with_html("<table><tr><td>Run</td></tr></table>")
+            .with_image(rune::ClipboardImage::from_png(PNG_1X1).unwrap()),
+    );
+    rt.frame(1.0 / 60.0);
+    assert!(rt.find("remove-file-0").is_none());
+}
+
+#[test]
+fn composer_rejects_a_ninth_file_before_reading_it_and_keeps_the_first_eight() {
+    let (mut rt, mut rx) = supervisor_runtime();
+    while rx.try_recv().is_ok() {}
+    click(&mut rt, "conv-composer-input");
+    for _ in 0..8 {
+        rt.paste_content(
+            rune::ClipboardContent::new("")
+                .with_image(rune::ClipboardImage::from_png(PNG_1X1).unwrap()),
+        );
+        rt.frame(1.0 / 60.0);
+    }
+    assert!(rt.find("remove-file-7").is_some());
+    rt.paste_content(rune::ClipboardContent::new("").with_files([PathBuf::from("extra.txt")]));
+    rt.frame(1.0 / 60.0);
+    assert!(
+        rt.elements()
+            .iter()
+            .any(|e| e.text.as_deref() == Some(ATTACHMENT_LIMIT))
+    );
+    click(&mut rt, "conv-send-btn");
+    assert!(
+        matches!(rx.try_recv(), Ok(AppCommand::SendConversationMessage { uploads, .. })
+        if uploads.len() == 8)
+    );
+}
+
+#[test]
+fn composer_rejects_a_paste_over_the_combined_byte_limit_without_losing_the_first_file() {
+    let (mut rt, mut rx) = supervisor_runtime();
+    while rx.try_recv().is_ok() {}
+    click(&mut rt, "conv-composer-input");
+    rt.paste_content(rune::ClipboardContent::new("").with_files([PathBuf::from("full.txt")]));
+    rt.frame(1.0 / 60.0);
+    let AppCommand::ReadAttachments { request, .. } = rx.try_recv().unwrap() else {
+        panic!("paste did not request files")
+    };
+    rt.update(|s, tx| {
+        s.apply_backend_event(
+            BackendEvent::AttachmentsRead {
+                request,
+                result: Uploads::new(vec![AttachmentUpload {
+                    name: "full.txt".into(),
+                    media_type: "text/plain".into(),
+                    data: vec![1; MAX_ATTACHMENT_BYTES].into(),
+                }])
+                .map_err(str::to_owned),
+            },
+            tx,
+        )
+    });
+    rt.frame(1.0 / 60.0);
+    rt.paste_content(
+        rune::ClipboardContent::new("")
+            .with_image(rune::ClipboardImage::from_png(PNG_1X1).unwrap()),
+    );
+    rt.frame(1.0 / 60.0);
+    assert!(
+        rt.elements()
+            .iter()
+            .any(|e| e.text.as_deref() == Some(ATTACHMENT_LIMIT))
+    );
+    click(&mut rt, "conv-send-btn");
+    assert!(
+        matches!(rx.try_recv(), Ok(AppCommand::SendConversationMessage { uploads, .. })
+        if uploads.len() == 1 && uploads[0].name == "full.txt")
+    );
 }

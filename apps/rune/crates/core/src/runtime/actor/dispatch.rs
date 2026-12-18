@@ -90,11 +90,6 @@ impl RuntimeActor {
                         error: Some("Local server is not running".to_owned()),
                     });
                 }
-                AppCommand::ReadAttachments { request, .. } => {
-                    self.sink.emit(BackendEvent::AttachmentsRead {
-                        request, result: Err("Server is not running".into()),
-                    });
-                }
                 AppCommand::DownloadAttachment { conversation_id, file, destination: None } => {
                     self.sink.emit(BackendEvent::AttachmentPreview {
                         conversation_id, id: file.id, result: Err("Server is not running".into()),

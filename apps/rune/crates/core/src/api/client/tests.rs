@@ -11,22 +11,22 @@ use super::*;
 use crate::commands::EssentialPermissionAnswer;
 
 #[derive(Clone, Debug)]
-struct RecordedRequest {
-    method: String,
-    target: String,
+pub(crate) struct RecordedRequest {
+    pub(crate) method: String,
+    pub(crate) target: String,
     headers: HashMap<String, String>,
     body: String,
 }
 
 #[derive(Clone)]
-struct MockResponse {
+pub(crate) struct MockResponse {
     status: u16,
     headers: Vec<(String, String)>,
     body: String,
 }
 
 impl MockResponse {
-    fn json(status: u16, value: &Value) -> Self {
+    pub(crate) fn json(status: u16, value: &Value) -> Self {
         Self {
             status,
             headers: vec![("content-type".to_owned(), "application/json".to_owned())],
@@ -35,7 +35,7 @@ impl MockResponse {
     }
 }
 
-async fn spawn_mock_http<F>(handler: F) -> (String, Arc<Mutex<Vec<RecordedRequest>>>)
+pub(crate) async fn spawn_mock_http<F>(handler: F) -> (String, Arc<Mutex<Vec<RecordedRequest>>>)
 where
     F: Fn(&RecordedRequest) -> MockResponse + Send + Sync + 'static,
 {
@@ -923,7 +923,7 @@ async fn agents_task_full_edit_retry_run_again_and_cycle_reset_match_wire_contra
                 reference: "run-1".to_owned(),
             }),
             "Check this run",
-            Vec::new(),
+            Default::default(),
         )
         .await
         .expect("create conversation");

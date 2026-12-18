@@ -51,7 +51,7 @@ pub(crate) enum InternalEvent {
         detail: Option<Box<ConversationView>>,
         events: Option<(Vec<ConversationEventEntry>, u64)>,
     },
-    RefreshUnread { generation: u64 },
+    ConversationsChanged { generation: u64 },
     ConversationSelected {
         generation: u64,
         conversation_id: String,

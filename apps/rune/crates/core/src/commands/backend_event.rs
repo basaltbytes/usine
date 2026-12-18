@@ -209,7 +209,7 @@ pub enum BackendEvent {
     },
     AttachmentsRead {
         request: u64,
-        result: Result<Vec<crate::api::types::AttachmentUpload>, String>,
+        result: Result<crate::api::types::Uploads, String>,
     },
     AttachmentPreview {
         conversation_id: String,
