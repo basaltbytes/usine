@@ -108,6 +108,7 @@ pub fn apply_edit(flow: &FlowLoop, edit: &LoopEdit) -> FlowLoop {
             let mut next = flow.clone();
             let labels = next.labels.get_or_insert_with(FlowLabels::default);
             labels.outcomes.push(FlowOutcome {
+                extra: Default::default(),
                 charge: None,
                 name: name.clone(),
                 when: when.clone(),
@@ -480,11 +481,9 @@ fn rename_label(flow: &FlowLoop, from: &str, to: &str) -> FlowLoop {
                 .outcomes
                 .iter()
                 .map(|o| FlowOutcome {
-                    charge: o.charge,
-                    name: o.name.clone(),
-                    when: o.when.clone(),
                     add: renamed_in(&o.add, from, to),
                     remove: renamed_in(&o.remove, from, to),
+                    ..o.clone()
                 })
                 .collect(),
         });

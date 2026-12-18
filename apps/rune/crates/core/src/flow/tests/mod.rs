@@ -242,6 +242,59 @@ fn round_trips_dogfood_loops_and_preserves_unknown_fields() {
 }
 
 #[test]
+fn loop_edits_preserve_unrecognized_fields_on_options_and_nested_objects() {
+    let name = "usine/start-dev";
+    let mut raw = dogfood_loop_json(name);
+    raw["timeout"] = json!(30);
+    raw["selector"] = json!({"_tag": "Some", "value": {"repos": ["acme/web"], "owner": "acme"}});
+    raw["ci"]["value"]["retries"] = json!(2);
+    raw["labels"]["value"]["onGreen"]["pullRequest"]["notify"] = json!(true);
+    raw["labels"]["value"]["onStart"]["color"] = json!("red");
+    raw["priority"]["extra"] = json!(["low"]);
+    let original = read_flow_loop(name, &raw).expect("loop");
+    let mut edited = original.clone();
+    edited.agent = "other".into();
+    let mut expected = raw.clone();
+    expected["agent"] = json!("other");
+    assert_eq!(write_flow_loop(&edited), expected);
+
+    edited.selector = None;
+    edited.ci.as_mut().expect("ci").timeout_seconds = 900;
+    edited.priority = Some(json!(3));
+    expected["selector"]["value"] = json!({"owner": "acme"});
+    expected["ci"]["value"]["timeoutSeconds"] = json!(900);
+    expected["priority"] = json!({"_tag": "Some", "value": 3, "extra": ["low"]});
+    let patched = crate::flow::model::codec::patch_flow_loop_value(&raw, &raw, &original, &edited);
+    assert_eq!(patched, expected);
+}
+
+#[test]
+fn renaming_an_outcome_moves_its_unknown_fields() {
+    let name = "usine/review-pr";
+    let mut raw = dogfood_loop_json(name);
+    raw["extension"] = json!(17);
+    raw["labels"]["value"]["extra"] = json!(true);
+    raw["labels"]["value"]["outcomes"]["passed"]["policy"] = json!({"notify": true});
+    let original = read_flow_loop(name, &raw).expect("loop");
+    let edited = apply_edit(
+        &original,
+        &LoopEdit::RenameOutcome {
+            name: "passed".into(),
+            to: "approved".into(),
+        },
+    );
+    let saved = write_flow_loop_labels(&raw, &edited);
+    assert_eq!(saved["extension"], 17);
+    assert_eq!(saved["labels"]["value"]["extra"], true);
+    let outcomes = &saved["labels"]["value"]["outcomes"];
+    assert_eq!(
+        outcomes["approved"],
+        raw["labels"]["value"]["outcomes"]["passed"]
+    );
+    assert!(outcomes.get("passed").is_none());
+}
+
+#[test]
 fn renaming_a_label_preserves_refunded_and_charged_outcomes() {
     let name = "usine/review-pr";
     let mut raw = dogfood_loop_json(name);
