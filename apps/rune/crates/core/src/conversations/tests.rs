@@ -563,3 +563,27 @@ fn formats_permission_request_arguments_allowances_outcomes_and_failures() {
     assert!(is_valid_json_text("{\"ok\":true}"));
     assert!(!is_valid_json_text("plain text output"));
 }
+
+#[test]
+fn conversation_usage_skips_unreported_turns_and_never_subtracts_across_a_reset() {
+    let report = |seq, total, price| turn_view("t", seq, "ada", json!({
+        "_tag":"Succeeded", "usage": {
+            "totalTokens":total, "costUsd":price,
+            "breakdown":{"input":10,"cachedInput":8,"cacheWrite":1,"output":4},
+            "context":{"used":70,"window":100}
+        }
+    }));
+    let turns = [
+        report(3, 14, 0.75),
+        turn_view("queued", 4, "ada", json!({"_tag":"Canceled","usage":null})),
+        report(1, 10, 0.25),
+    ];
+    let usage = super::conversation_usage(&turns).unwrap();
+    assert_eq!(usage.total.total_tokens, 14);
+    assert_eq!(usage.last_tokens, Some(4));
+    assert_eq!(usage.last_cost, Some(0.5));
+    assert_eq!(usage.total.breakdown.unwrap().cached_input, 8);
+    assert_eq!(usage.total.context.unwrap().window, 100);
+    let reset = super::conversation_usage(&[report(1, 10, 0.5), report(2, 1, 0.1)]).unwrap();
+    assert_eq!((reset.last_tokens, reset.last_cost), (None, None));
+}

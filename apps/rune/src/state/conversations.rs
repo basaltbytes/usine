@@ -46,6 +46,7 @@ pub struct ConversationUiState {
     /// Explicit user scope choice (`None` = auto default, `Some(None)` = Instance, `Some(Some(project))` = Project).
     pub selected_scope: Option<Option<String>>,
     pub inbox_focused_index: Option<usize>,
+    pub usage_open: Option<String>,
     pub unread: Option<usize>,
     pub inbox_loading: bool,
     pub inbox_error: Option<String>,
@@ -77,6 +78,7 @@ impl Default for ConversationUiState {
             selected_conversation_id: None,
             selected_scope: None,
             inbox_focused_index: None,
+            usage_open: None,
             unread: None,
             inbox_loading: false,
             inbox_error: None,

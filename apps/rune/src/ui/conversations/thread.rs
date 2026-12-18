@@ -349,6 +349,10 @@ fn thread_header(
                 .help(full_time_label(&conv.conversation.created_at)),
         );
 
+    if let Some(trigger) = super::usage::trigger(conv, theme) {
+        facts = facts.child(trigger);
+    }
+
     if let (Some(kind), Some(reference)) = (
         conv.conversation.anchor_kind(),
         conv.conversation.anchor_reference(),

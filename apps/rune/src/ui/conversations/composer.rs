@@ -458,6 +458,9 @@ pub fn thread_composer_footer(
             .color(theme.colors.overlay0),
     );
 
+    if let Some(meter) = super::usage::context_meter(conv, theme) {
+        composer_col = composer_col.child(meter);
+    }
     panel_footer_el(state, None, composer_col, theme)
 }
 

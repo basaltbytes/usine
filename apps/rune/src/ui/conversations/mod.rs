@@ -17,7 +17,12 @@ use crate::state::{AppState, ConversationPanelView, Route};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{empty_state, repository_mark_with_pixels};
 
-pub use panel::mount_overlay;
+mod usage;
+
+pub fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El>) {
+    panel::mount_overlay(state, theme, overlays);
+    usage::mount_overlay(state, theme, overlays);
+}
 
 /// Full-page split view rendered on `Route::Conversations`.
 pub fn view(state: &AppState, theme: &UsineTheme) -> El {
