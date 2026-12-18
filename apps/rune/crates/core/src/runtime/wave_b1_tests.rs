@@ -101,6 +101,14 @@ async fn spawn_mock_server<F>(handler: F) -> (String, Arc<Mutex<Vec<RecordedReq>
 where
     F: Fn(&RecordedReq) -> MockReply + Send + Sync + 'static,
 {
+    spawn_async_mock_server(move |req| std::future::ready(handler(&req))).await
+}
+
+async fn spawn_async_mock_server<F, Fut>(handler: F) -> (String, Arc<Mutex<Vec<RecordedReq>>>)
+where
+    F: Fn(RecordedReq) -> Fut + Send + Sync + 'static,
+    Fut: Future<Output = MockReply> + Send,
+{
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
     let port = listener.local_addr().expect("addr").port();
     let recorded = Arc::new(Mutex::new(Vec::new()));
@@ -116,7 +124,7 @@ where
                     return;
                 };
                 recorded.lock().expect("lock").push(req.clone());
-                match handler(&req) {
+                match handler(req).await {
                     MockReply::Json { status, body } => {
                         let body_str = body.to_string();
                         let resp = format!(
@@ -1647,6 +1655,8 @@ async fn version_gate_blocks_incompatible_before_any_followup_and_allows_compati
     .await;
     handle.shutdown_and_wait();
 }
+
+mod reconnect;
 
 #[tokio::test]
 async fn startup_401_on_stored_remote_token_clears_keychain_and_lands_signed_out() {

@@ -59,7 +59,7 @@ fn conversation_actor(
         pending_sse_plan: None,
         sse_flush_deadline: None,
         overview_loaded: true,
-        initial_load_pending: false,
+        initial_reads: None,
         avatar_client: None,
         in_flight_avatars: HashSet::new(),
         config_save_in_flight: 0,

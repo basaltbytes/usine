@@ -269,12 +269,19 @@ impl RuntimeActor {
             .with_client_version(self.effective_client_version(origin)))
     }
 
-    pub(super) fn build_remote_client(
-        &mut self,
-        origin: &str,
-        token: String,
-    ) -> Result<UsineClient, ApiError> {
-        self.build_public_client(origin)?.with_device_token(token)
+    pub(super) fn saved_remote_token(&mut self, key: &str) -> Option<String> {
+        if self.secret_store.status().is_available() {
+            self.snapshot.phase = ServerPhase::CheckingSavedSignIn;
+            self.emit_snapshot();
+        }
+        match self.read_remote_keychain_token(key) {
+            Ok(token) => token.filter(|token| !token.trim().is_empty()),
+            Err(err) => {
+                warn!(%key, error = %err, "Failed to read remote token from secret store");
+                self.emit_connections_updated();
+                None
+            }
+        }
     }
 
     pub(super) fn build_local_client(

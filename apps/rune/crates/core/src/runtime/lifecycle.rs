@@ -16,11 +16,11 @@ use crate::config::{
     ServerCompatibility, discover_server_entry_for_instance, display_origin_host, normalize_path,
     pick_loopback_port,
 };
-use crate::runtime::actor::{BootOutcome, RuntimeActor};
+use crate::runtime::actor::{BootOutcome, InitialReads, RuntimeActor};
 use crate::runtime::connections::ActiveTarget;
 use crate::runtime::fetch::InternalEvent;
 use crate::runtime::refresh::{RefreshSlot, SlotOptions};
-use crate::runtime::setup_flow::PreflightOutcome;
+use crate::runtime::setup_flow::PreflightError;
 use crate::server::{CrashDecision, ManagedServer, ServerError, ServerLaunchSpec};
 use crate::shell_env::load_runtime_env;
 
@@ -223,8 +223,8 @@ impl RuntimeActor {
                 let base_url = server.base_url().to_owned();
                 let preflight = self.preflight_local_version_and_auth_info(&base_url).await;
                 let preflight_version = match preflight {
-                    PreflightOutcome::Passed { versions, .. } => versions.map(|v| v.release),
-                    PreflightOutcome::Blocked { versions, .. } => {
+                    Ok(versions) => versions.map(|v| v.release),
+                    Err(PreflightError::Blocked { versions }) => {
                         let log_file = server.log_file().to_path_buf();
                         let server_port = server.port();
                         let fallback_ver = server.version().map(ToOwned::to_owned);
@@ -246,12 +246,12 @@ impl RuntimeActor {
                         self.emit_snapshot();
                         return BootOutcome::Failed;
                     }
-                    PreflightOutcome::Error(err) => {
+                    Err(PreflightError::Error(err)) => {
                         server.stop().await;
                         self.enter_terminal_error(err, restart_attempt);
                         return BootOutcome::Failed;
                     }
-                    PreflightOutcome::Interrupted(outcome) => {
+                    Err(PreflightError::Interrupted(outcome)) => {
                         server.stop().await;
                         return outcome;
                     }
@@ -287,7 +287,7 @@ impl RuntimeActor {
                 self.emit_snapshot();
 
                 self.start_sse_stream(gen_id, Arc::clone(&client));
-                self.spawn_initial_load();
+                self.spawn_initial_load(InitialReads::AfterOverview);
                 BootOutcome::Started
             }
             Err(ServerError::Cancelled) => BootOutcome::Failed,
@@ -336,12 +336,19 @@ impl RuntimeActor {
             return BootOutcome::Failed;
         }
 
-        let server_release = match self
-            .preflight_remote_version_and_auth_info(&origin, cmd_rx)
+        let keychain_key = connection_id
+            .filter(|_| cli_token.is_none())
+            .map(|id| format!("connection:{id}"));
+        let saved_token = keychain_key
+            .as_deref()
+            .and_then(|key| self.saved_remote_token(key));
+        let from_keychain = saved_token.is_some();
+        let preflight = match self
+            .preflight_remote(&origin, saved_token, cli_token, cmd_rx)
             .await
         {
-            PreflightOutcome::Passed { versions, .. } => versions.map(|v| v.release),
-            PreflightOutcome::Blocked { versions, .. } => {
+            Ok(preflight) => preflight,
+            Err(PreflightError::Blocked { versions }) => {
                 self.snapshot = ServerSnapshot {
                     phase: ServerPhase::Idle,
                     instance_dir: self.instance_dir.clone(),
@@ -358,65 +365,22 @@ impl RuntimeActor {
                 self.emit_snapshot();
                 return BootOutcome::Failed;
             }
-            PreflightOutcome::Error(err) => {
+            Err(PreflightError::Error(err)) => {
                 self.enter_terminal_error(
                     format!("Could not connect to {origin}: {err}"),
                     restart_attempt,
                 );
                 return BootOutcome::Failed;
             }
-            PreflightOutcome::Interrupted(outcome) => return outcome,
+            Err(PreflightError::Interrupted(outcome)) => return outcome,
         };
 
-        let keychain_key = connection_id
-            .as_deref()
-            .map(|id| format!("connection:{id}"));
-        let (token, from_keychain) = if let Some(tok) = cli_token {
-            (tok, false)
-        } else if let Some(ref key) = keychain_key {
-            if self.secret_store.status().is_available() {
-                self.snapshot.phase = ServerPhase::CheckingSavedSignIn;
-                self.emit_snapshot();
-            }
-            match self.read_remote_keychain_token(key) {
-                Ok(Some(tok)) if !tok.trim().is_empty() => (tok, true),
-                Ok(_) => {
-                    self.emit_remote_signed_out(host_label, origin, server_release, None);
-                    return BootOutcome::Started;
-                }
-                Err(err) => {
-                    warn!(key = %key, error = %err, "Failed to read remote token from secret store");
-                    self.emit_connections_updated();
-                    self.emit_remote_signed_out(host_label, origin, server_release, None);
-                    return BootOutcome::Started;
-                }
-            }
-        } else {
+        let server_release = preflight.release;
+        let Some((client, verify_result)) = preflight.session else {
             self.emit_remote_signed_out(host_label, origin, server_release, None);
             return BootOutcome::Started;
         };
-
-        let client = match self.build_remote_client(&origin, token) {
-            Ok(client) => Arc::new(client),
-            Err(err) => {
-                self.enter_terminal_error(err.to_string(), restart_attempt);
-                return BootOutcome::Failed;
-            }
-        };
-
-        let verify_result = {
-            let mut verify_fut = std::pin::pin!(client.verify_session());
-            loop {
-                tokio::select! {
-                    res = &mut verify_fut => break res,
-                    maybe_cmd = cmd_rx.recv() => {
-                        if let Some(outcome) = self.handle_boot_interrupt(maybe_cmd).await {
-                            return outcome;
-                        }
-                    }
-                }
-            }
-        };
+        let client = Arc::new(client);
 
         match verify_result {
             Ok(session) => {
@@ -446,7 +410,11 @@ impl RuntimeActor {
                 self.sink.emit(BackendEvent::SessionLoaded(session));
 
                 self.start_sse_stream(gen_id, Arc::clone(&client));
-                self.spawn_initial_load();
+                self.spawn_initial_load(if from_keychain {
+                    InitialReads::WithOverview
+                } else {
+                    InitialReads::AfterOverview
+                });
                 self.spawn_current_device_token_fetch();
                 BootOutcome::Started
             }
@@ -516,13 +484,13 @@ impl RuntimeActor {
         ));
     }
 
-    pub(super) fn spawn_initial_load(&mut self) {
+    pub(super) fn spawn_initial_load(&mut self, reads: InitialReads) {
         let Some(client) = self.client.as_ref() else {
             return;
         };
         let is_remote = client.is_remote();
         self.overview_loaded = false;
-        self.initial_load_pending = true;
+        self.initial_reads = Some(reads);
         if !is_remote {
             self.dispatch_refresh_slot(RefreshSlot::Session, SlotOptions::default());
         }
@@ -535,6 +503,9 @@ impl RuntimeActor {
             },
         );
         self.dispatch_refresh_slot(RefreshSlot::Desk, SlotOptions::default());
+        if reads == InitialReads::WithOverview {
+            self.load_instance_details();
+        }
         if self.active_view.board_or_tasks_open
             && let Some(project) = self.active_view.project.clone()
         {
@@ -613,7 +584,9 @@ impl RuntimeActor {
         }
         if self.active_view.is_tokens_active() {
             self.dispatch_refresh_slot(RefreshSlot::Tokens, SlotOptions::default());
-            self.dispatch_refresh_slot(RefreshSlot::PluginOperations, SlotOptions::default());
+            if reads == InitialReads::AfterOverview {
+                self.dispatch_refresh_slot(RefreshSlot::PluginOperations, SlotOptions::default());
+            }
         }
         if self.active_view.is_supervisor_permissions_active() {
             self.dispatch_refresh_slot(RefreshSlot::SupervisorGrants, SlotOptions::default());
