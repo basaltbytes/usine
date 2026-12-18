@@ -97,6 +97,7 @@ pub struct OutcomeFormState {
 pub struct NewLoopModalState {
     pub name_edit: TextEdit,
     pub agent: String,
+    pub item: String,
     pub agent_select: SelectState,
     pub error: Option<String>,
     pub submitting: bool,

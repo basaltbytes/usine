@@ -932,6 +932,27 @@ mod tests {
     }
 
     #[test]
+    fn loop_behind_another_run_stays_in_flight_with_a_pending_status() {
+        let task = make_task("acme/core", 42, "issue-open", None);
+        let stalls = [StalledItemView {
+            repository: task.repository.clone(),
+            loop_name: "core/review".to_owned(),
+            item: task.items[0].clone(),
+            reason: serde_json::from_value(serde_json::json!({
+                "_tag": "BehindRun", "runId": "r1", "loop": "core/implement"
+            })).unwrap(),
+            action: None,
+        }];
+        let status = compute_task_status(&task, &[], &stalls);
+        assert!(matches!(status, TaskStatus::Stalled { .. }));
+        let row = TaskRow { task: &task, lane_name: "Review", last: None, status };
+        let state = AppState::new(PathBuf::from("/tmp/usine-tasks"), None);
+        let display = status_display(&row, &state);
+        assert_eq!(display.state_key, "Pending");
+        assert!(display.words.ends_with("Waiting for core/implement to finish on this item"));
+    }
+
+    #[test]
     fn filters_out_zero_run_tasks_and_orders_nine_statuses_into_four_groups() {
         let (tx, _rx) = mpsc::unbounded_channel();
         let mut state = AppState::new(PathBuf::from("/tmp/tasks-sort"), Some(tx));

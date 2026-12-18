@@ -519,6 +519,8 @@ pub struct LoopFileView {
     pub name: String,
     pub file: String,
     pub stream: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub item: Option<String>,
     pub condition: Option<String>,
     #[serde(default)]
     pub label: Vec<String>,

@@ -490,6 +490,7 @@ fn keeps_in_flight(stall: &StalledItemView) -> bool {
     match &stall.reason {
         StallReasonView::AwaitingApproval { .. }
         | StallReasonView::WaitingForStop { .. }
+        | StallReasonView::BehindRun { .. }
         | StallReasonView::QueuedForWorker { .. }
         | StallReasonView::WaitingForUpgrade { .. }
         | StallReasonView::SuppressedForOperator { .. }
@@ -516,7 +517,7 @@ fn stall_tone(stall: &StalledItemView) -> &str {
         | StallReasonView::WaitingForStop { run, .. }
         | StallReasonView::QueuedForWorker { run, .. } => run.state.as_str(),
         StallReasonView::LoopPaused => "paused",
-        StallReasonView::AwaitingPoll | StallReasonView::Unknown => "Pending",
+        StallReasonView::BehindRun { .. } | StallReasonView::AwaitingPoll | StallReasonView::Unknown => "Pending",
     }
 }
 

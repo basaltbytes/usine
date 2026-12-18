@@ -406,6 +406,12 @@ pub enum StallReasonView {
         #[serde(default)]
         creating: Option<MachineView>,
     },
+    BehindRun {
+        #[serde(rename = "runId")]
+        run_id: String,
+        #[serde(rename = "loop")]
+        loop_name: String,
+    },
     AwaitingPoll,
     #[serde(other)]
     Unknown,
@@ -425,6 +431,7 @@ impl StallReasonView {
             | Self::QueuedForWorker { run, .. } => Some(run),
             Self::CycleBudgetUsedUp { .. }
             | Self::LoopPaused
+            | Self::BehindRun { .. }
             | Self::AwaitingPoll
             | Self::Unknown => None,
         }
@@ -443,6 +450,7 @@ impl StallReasonView {
             Self::LoopPaused => "Loop paused",
             Self::WaitingForStop { .. } => "Waiting for stop",
             Self::QueuedForWorker { .. } => "Queued for worker",
+            Self::BehindRun { .. } => "Pending",
             Self::AwaitingPoll => "Awaiting poll",
             Self::Unknown => "Not moving",
         }
@@ -550,6 +558,9 @@ impl StallReasonView {
                     }
                     parts.join(", ")
                 }
+            }
+            Self::BehindRun { loop_name, .. } => {
+                format!("Waiting for {loop_name} to finish on this item")
             }
             Self::AwaitingPoll => "Waiting for the next poll".to_owned(),
             Self::Unknown => "Not moving".to_owned(),
