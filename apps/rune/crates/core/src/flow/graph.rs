@@ -243,7 +243,7 @@ pub fn label_row(
     let mut lane_entries: Vec<(String, String)> = Vec::new();
     for lane in lanes {
         for source in &lane.sources {
-            if let FlowLaneSource::Label(label) = source {
+            if let FlowLaneSource::Label { label, .. } = source {
                 lane_entries.push((label.clone(), lane.name.clone()));
             }
         }

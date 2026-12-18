@@ -172,8 +172,9 @@ pub(super) fn dogfood_lanes() -> Vec<FlowLane> {
     ]
     .into_iter()
     .map(|(name, label)| FlowLane {
+        extra: Default::default(),
         name: name.to_owned(),
-        sources: vec![FlowLaneSource::Label(label.to_owned())],
+        sources: vec![FlowLaneSource::label(label.to_owned())],
     })
     .collect()
 }
@@ -429,26 +430,53 @@ fn new_loop_template_decodes_cleanly() {
 }
 
 #[test]
+fn moving_a_label_keeps_project_lane_and_source_fields() {
+    let project = json!({
+        "id": "app", "extra": 7,
+        "lanes": [
+            {"name": "Ready", "sources": [{"label": "queued", "priority": 2}]},
+            {"name": "Review", "color": "blue", "sources": [{"state": "pr-open", "filter": true}]}
+        ]
+    });
+    let lanes = read_lanes(&project).expect("project lanes");
+    let moved = with_lane_label(&lanes, "queued", Some("Review"));
+    let saved = lanes_json(&project, &moved);
+    assert_eq!(saved["extra"], 7);
+    assert_eq!(
+        saved["lanes"],
+        json!([
+            {"name": "Review", "color": "blue", "sources": [
+                {"state": "pr-open", "filter": true}, {"label": "queued", "priority": 2}
+            ]}
+        ])
+    );
+}
+
+#[test]
 fn lane_operations_match_board_rules() {
     let lanes = vec![
         FlowLane {
+            extra: Default::default(),
             name: "Ready".to_owned(),
-            sources: vec![FlowLaneSource::Label("ready-for-agent".to_owned())],
+            sources: vec![FlowLaneSource::label("ready-for-agent".to_owned())],
         },
         FlowLane {
+            extra: Default::default(),
             name: "Review".to_owned(),
             sources: vec![
-                FlowLaneSource::Label("ready-for-review".to_owned()),
-                FlowLaneSource::Label("agent-review-findings".to_owned()),
+                FlowLaneSource::label("ready-for-review".to_owned()),
+                FlowLaneSource::label("agent-review-findings".to_owned()),
             ],
         },
         FlowLane {
+            extra: Default::default(),
             name: "Merge".to_owned(),
-            sources: vec![FlowLaneSource::Label("ready-to-merge".to_owned())],
+            sources: vec![FlowLaneSource::label("ready-to-merge".to_owned())],
         },
         FlowLane {
+            extra: Default::default(),
             name: "Done".to_owned(),
-            sources: vec![FlowLaneSource::State("pr-merged".to_owned())],
+            sources: vec![FlowLaneSource::state("pr-merged".to_owned())],
         },
     ];
 
