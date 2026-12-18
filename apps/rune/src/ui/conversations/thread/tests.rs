@@ -784,3 +784,28 @@ fn composer_rejects_a_paste_over_the_combined_byte_limit_without_losing_the_firs
         if uploads.len() == 1 && uploads[0].name == "full.txt")
     );
 }
+
+#[test]
+fn conversations_page_list_and_thread_headers_end_at_the_same_height() {
+    let (rt, _rx) = supervisor_runtime();
+    let rect_of = |key: &str| {
+        rt.elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some(key))
+            .map(|e| e.rect)
+            .unwrap_or_else(|| panic!("element `{key}`"))
+    };
+    let list_header = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.path.ends_with("conv-list-pane/#0"))
+        .expect("list header")
+        .rect;
+    let thread_header = rect_of("page-conv-header-c");
+    assert_eq!(list_header[1], thread_header[1]);
+    assert_eq!(
+        list_header[1] + list_header[3],
+        thread_header[1] + thread_header[3],
+        "the list header and the thread header must end at the same height"
+    );
+}

@@ -20,6 +20,20 @@ use crate::ui::components::{empty_state, repository_mark_with_pixels};
 
 mod usage;
 
+/// Header height of the list pane and of the thread pane. The thread header has a title row and
+/// a facts row, so the page's list header uses the same height and their bottom borders meet.
+/// The panel shows one pane at a time and keeps the shorter header.
+pub(super) const PAGE_HEADER_MIN_H: f32 = 70.0;
+pub(super) const PANEL_HEADER_MIN_H: f32 = 52.0;
+
+pub(super) fn header_min_h(in_panel: bool) -> f32 {
+    if in_panel {
+        PANEL_HEADER_MIN_H
+    } else {
+        PAGE_HEADER_MIN_H
+    }
+}
+
 pub fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El>) {
     panel::mount_overlay(state, theme, overlays);
     usage::mount_overlay(state, theme, overlays);
