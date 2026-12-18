@@ -119,6 +119,8 @@ pub struct AppState {
     pub add_remote_origin: TextEdit,
     pub add_remote_name: TextEdit,
     pub add_remote_error: Option<String>,
+    pub setup_credentials: TextEdit,
+    pub confirm_replace_app: bool,
     pub setup_app_name: TextEdit,
     pub setup_app_org: TextEdit,
     pub last_opened_auth_url: Option<String>,

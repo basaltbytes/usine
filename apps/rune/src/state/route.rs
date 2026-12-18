@@ -365,6 +365,7 @@ impl AppState {
                 self.send(AppCommand::OpenConversations);
             }
             Route::Setup => {
+                self.entity_editor.reset();
                 self.send(AppCommand::OpenSetup);
             }
             Route::NewProject => {
@@ -537,7 +538,6 @@ impl AppState {
             }
             Route::PluginDetail { name } => {
                 self.entity_editor.open_for("plugin", name.clone(), false);
-                self.entity_editor.text_mode = true;
                 self.send(AppCommand::EnterConfigSection {
                     section: ConfigSection::Configuration,
                 });
@@ -575,7 +575,6 @@ impl AppState {
             }
             Route::NewInstanceRule => {
                 self.entity_editor.start_create("rule", None, None);
-                self.entity_editor.create_template = Some(crate::ui::settings::instance::seed_rule);
                 self.send(AppCommand::EnterConfigSection {
                     section: ConfigSection::Configuration,
                 });
@@ -753,9 +752,11 @@ impl AppState {
 
     pub(super) fn sync_route_after_overview(&mut self, was_needs_setup: bool, needs_setup: bool) {
         if needs_setup && self.route == Route::Overview {
+            self.entity_editor.reset();
             self.route = Route::Setup;
             self.send(AppCommand::OpenSetup);
         } else if was_needs_setup && !needs_setup && self.route == Route::Setup {
+            self.entity_editor.reset();
             self.route = Route::Overview;
             self.send(AppCommand::EnterOverview);
             if self.shows_statistics() {

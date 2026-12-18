@@ -11,7 +11,7 @@ use super::helpers::{
     worker_kind_label, worker_location_summary, workers_snapshot,
 };
 use super::serialize::{
-    build_worker_json, seed_new_worker_value, validate_worker_numeric_fields,
+    build_worker_json, validate_worker_numeric_fields,
 };
 use crate::state::{AppState, Route, day_time_label};
 use crate::theme::{UsineTheme, icons};
@@ -315,7 +315,6 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
             .control_size(ControlSize::Regular)
             .on_press(|s: &mut AppState| {
                 s.entity_editor.start_create("worker", None, None);
-                s.entity_editor.form_value = seed_new_worker_value();
             })
             .build(&theme.kit)
             .key("workers-new-button")
@@ -364,7 +363,6 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
                 .control_size(ControlSize::Regular)
                 .on_press(|s: &mut AppState| {
                     s.entity_editor.start_create("worker", None, None);
-                    s.entity_editor.form_value = seed_new_worker_value();
                 })
                 .build(&theme.kit)
                 .key("workers-empty-new-button")

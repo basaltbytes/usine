@@ -33,6 +33,7 @@ impl AppState {
                         self.entity_editor.conflict_latest = Some(entity);
                         self.entity_editor.conflict_deleted = false;
                     } else {
+                        self.entity_editor.reset_check();
                         self.entity_editor.source_input = TextEdit::new(entity.text.clone());
                         self.entity_editor.form_value = entity.value.clone();
                         self.entity_editor.form_inputs.clear();
@@ -64,9 +65,22 @@ impl AppState {
         if self.entity_editor.creating && self.entity_editor.kind == kind {
             self.entity_editor.create_probing = false;
             match result {
-                Ok(ConfigurationEntityProbe::Available { head }) => {
-                    self.entity_editor.identifier = identifier;
-                    self.entity_editor.prepare_create_form();
+                Ok(ConfigurationEntityProbe::Available { head, template }) => {
+                    let ed = &mut self.entity_editor;
+                    ed.reset_check();
+                    if ed.dirty && ed.identifier != identifier && !ed.text_mode {
+                        for field in ["name", "id"] {
+                            if template.value[field] == identifier && ed.form_value[field] == ed.identifier {
+                                ed.form_value[field] = identifier.clone().into();
+                            }
+                        }
+                        ed.changed();
+                    }
+                    ed.identifier = identifier;
+                    ed.create_template = Some(template);
+                    if !ed.dirty {
+                        ed.restore_template();
+                    }
                     self.entity_editor.create_head = Some(head);
                     self.entity_editor.create_probe_error = None;
                     self.entity_editor.write_error = None;

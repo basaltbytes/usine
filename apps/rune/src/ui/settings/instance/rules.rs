@@ -123,18 +123,6 @@ pub(super) fn rules_card(state: &AppState, theme: &UsineTheme) -> Option<El> {
     ))
 }
 
-pub(crate) fn seed_rule(name: &str, draft: &mut Value) {
-    if !draft.is_object() {
-        *draft = json!({
-            "paused": true,
-            "scope": {"_tag": "Instance"},
-            "trigger": {"on": "usine.need", "if": "kind == \"RunFailureNeed\""},
-            "instruction": "Explain why the run failed and suggest a next step."
-        });
-    }
-    draft["name"] = json!(name);
-}
-
 pub(crate) fn rule_view(state: &AppState, theme: &UsineTheme) -> El {
     col()
         .w_full()
@@ -303,7 +291,7 @@ fn update(state: &mut AppState, path: &str, value: Option<Value>) {
     {
         ed.form_value = with_field(&ed.form_value, "selector", None);
     }
-    ed.dirty = true;
+    ed.changed();
 }
 
 fn input(

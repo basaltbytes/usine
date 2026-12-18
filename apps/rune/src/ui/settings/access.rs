@@ -340,7 +340,7 @@ fn write_binding_draft(
     };
     obj.insert("scope".to_owned(), scope_val);
     state.entity_editor.form_value = Value::Object(obj);
-    state.entity_editor.dirty = true;
+    state.entity_editor.changed();
 }
 
 fn role_label(role: &str) -> &'static str {

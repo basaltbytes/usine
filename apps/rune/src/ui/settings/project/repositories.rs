@@ -125,7 +125,7 @@ pub(super) fn identity_and_repos_card(
             let val = s.entity_editor.form_input(&name_key_change).text.clone();
             let obj = ensure_project_object(s, &id_for_name);
             obj.insert("name".to_owned(), Value::String(val));
-            s.entity_editor.dirty = true;
+            s.entity_editor.changed();
         })
         .build(&theme.kit)
         .key(format!("project-name-input-{safe_id}"));
@@ -262,7 +262,7 @@ pub(super) fn identity_and_repos_card(
                                         "repositories".to_owned(),
                                         Value::Array(list.into_iter().map(Value::String).collect()),
                                     );
-                                    s.entity_editor.dirty = true;
+                                    s.entity_editor.changed();
                                 }
                             })
                             .build(&theme.kit)
@@ -283,7 +283,7 @@ pub(super) fn identity_and_repos_card(
                                         "repositories".to_owned(),
                                         Value::Array(list.into_iter().map(Value::String).collect()),
                                     );
-                                    s.entity_editor.dirty = true;
+                                    s.entity_editor.changed();
                                 }
                             })
                             .build(&theme.kit)
@@ -304,7 +304,7 @@ pub(super) fn identity_and_repos_card(
                                         "repositories".to_owned(),
                                         Value::Array(list.into_iter().map(Value::String).collect()),
                                     );
-                                    s.entity_editor.dirty = true;
+                                    s.entity_editor.changed();
                                 }
                             })
                             .build(&theme.kit)
@@ -381,7 +381,7 @@ pub(super) fn identity_and_repos_card(
                                     "repositories".to_owned(),
                                     Value::Array(list.into_iter().map(Value::String).collect()),
                                 );
-                                s.entity_editor.dirty = true;
+                                s.entity_editor.changed();
                             }
                             request_missing_repo_labels(s, std::slice::from_ref(&repo_add));
                         })

@@ -139,15 +139,6 @@ fn suggested_models_for_harness(state: &AppState, harness: &str) -> Vec<String> 
     out
 }
 
-fn seed_new_agent_value(caps: &ConfigurationCapabilitiesView) -> Value {
-    json!({
-        "harness": default_harness_id(caps),
-        "model": "",
-        "effort": default_effort(caps),
-        "persona": STARTER_PERSONA,
-    })
-}
-
 fn ensure_agent_object<'a>(
     state: &'a mut AppState,
     name: &str,

@@ -17,6 +17,8 @@ use crate::ui::components::{
 };
 use crate::ui::stall::render_notice_action_button;
 
+mod recovery;
+
 const MAX_GITHUB_APP_NAME_CHARS: usize = 34;
 
 pub fn view(state: &AppState, theme: &UsineTheme) -> El {
@@ -33,7 +35,7 @@ pub fn view(state: &AppState, theme: &UsineTheme) -> El {
         .icon(&icons::PLAY)
         .variant(ButtonVariant::Contrast)
         .control_size(ControlSize::Large)
-        .disabled(!can_activate)
+        .disabled(!can_activate || state.entity_editor.dirty || state.entity_editor.saving)
         .on_press(|s: &mut AppState| s.send(AppCommand::ActivateSetup))
         .build(&theme.kit)
         .shrink_by(0.0)
@@ -71,6 +73,8 @@ pub fn view(state: &AppState, theme: &UsineTheme) -> El {
         .key("setup-content")
         .child(header)
         .child(github_identity_section(state, setup, theme))
+        .children(setup.and_then(|view| recovery::replace(state, view, theme)))
+        .children(can_activate.then(|| recovery::supervisor(state, theme)))
         .child(providers);
     page_scroll("setup-scroll", content, theme)
 }
@@ -184,7 +188,7 @@ fn github_identity_section(state: &AppState, setup: Option<&SetupStateView>, the
                     theme,
                 ));
             }
-            card = card.child(create_app_card(state, setup_view, theme));
+            card = card.child(create_app_card(state, setup_view, theme)).child(recovery::restore(state, theme));
             append_personal_identity(card, state, setup_view, theme)
         }
         "PersonalReady" | "PersonalUnavailable" => append_personal_identity(card, state, setup_view, theme),
@@ -196,7 +200,7 @@ fn github_identity_section(state: &AppState, setup: Option<&SetupStateView>, the
                 .get("message")
                 .and_then(Value::as_str)
                 .unwrap_or("GitHub App credentials are missing or cannot be loaded.");
-            card.child(callout_box(Callout::danger().role("alert"), "GitHub App credentials missing", msg, "setup-missing-key", theme))
+            card.child(callout_box(Callout::danger().role("alert"), "GitHub App credentials missing", msg, "setup-missing-key", theme)).child(recovery::restore(state, theme)).child(create_app_card(state, setup_view, theme))
         }
         "Ready" => {
             card = card.child(
@@ -839,6 +843,30 @@ mod tests {
             unlabeled.is_empty(),
             "{context}: found unlabeled interactive control(s): {unlabeled:?}"
         );
+    }
+
+    #[test]
+    fn missing_key_restores_file_contents_and_clears_the_secret() {
+        let (mut rt, mut rx) = build_setup_runtime(|s| {
+            s.setup = Some(SetupStateView { raw: json!({"_tag":"MissingKey"}) });
+            s.setup_credentials = TextEdit::new("saved credentials");
+        });
+        click(&mut rt, "setup-restore");
+        assert!(matches!(rx.try_recv().unwrap(), AppCommand::RestoreSetup { credentials }
+            if credentials == "saved credentials"));
+        assert!(rt.state.setup_credentials.text.is_empty());
+    }
+
+    #[test]
+    fn rejected_app_requires_confirmation_before_replacement() {
+        let (mut rt, mut rx) = build_setup_runtime(|s| {
+            s.setup = Some(SetupStateView { raw: json!({"_tag":"NeedsInstallation",
+                "problems":[{"_tag":"AppCredentialsRejected"}]}) });
+        });
+        click(&mut rt, "setup-replace");
+        assert!(rx.try_recv().is_err());
+        click(&mut rt, "setup-confirm-replace");
+        assert!(matches!(rx.try_recv().unwrap(), AppCommand::ReplaceSetupApp));
     }
 
     fn no_app_setup() -> SetupStateView {

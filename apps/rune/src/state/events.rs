@@ -452,6 +452,20 @@ impl AppState {
                 ..
             } => self.on_conversation_events_loaded(conversation_id, events),
             BackendEvent::SetupLoaded { setup, providers } => {
+                if self.route == Route::Setup && setup.can_activate()
+                    && self.entity_editor.kind != "settings"
+                {
+                    self.entity_editor.open_for("settings", "instance", true);
+                    self.send(AppCommand::LoadConfiguration);
+                    self.send(AppCommand::LoadConfigurationEntity {
+                        kind: "settings".into(),
+                        identifier: "instance".into(),
+                    });
+                }
+                if !matches!(setup.tag(), "MissingKey" | "NoApp") {
+                    self.setup_credentials = Default::default();
+                }
+                self.confirm_replace_app = false;
                 self.setup = Some(setup);
                 if providers.is_some() {
                     self.providers = providers;
@@ -530,6 +544,9 @@ impl AppState {
                 identifier,
                 result,
             } => self.on_configuration_entity_loaded(kind, identifier, result),
+            BackendEvent::ConfigurationDraftChecked { request, result } => {
+                crate::ui::settings::editor::apply_draft(self, request, result);
+            }
             BackendEvent::ConfigurationEntityProbed {
                 kind,
                 identifier,

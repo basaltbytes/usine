@@ -671,7 +671,15 @@ fn continue_with_rule_name(
         BackendEvent::ConfigurationEntityProbed {
             kind,
             identifier,
-            result: Ok(ConfigurationEntityProbe::Available { head: 12 }),
+            result: Ok(ConfigurationEntityProbe::Available {
+                head: 12,
+                template: Box::new(usine_rune_core::api::types::ConfigurationDraftView {
+                    key: ConfigurationEntityKey::new("rule", name),
+                    value: json!({"name":name,"paused":true,"trigger":{"on":"usine.need"},"instruction":"Server template","scope":{"_tag":"Instance"}}),
+                    text: "paused: true".into(),
+                    problems: vec![],
+                }),
+            }),
         },
         &mut rune::Tx::at(0.0),
     );
