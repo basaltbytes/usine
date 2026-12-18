@@ -94,7 +94,7 @@ fn pr_merge_control(
     let recorded_head = pr.pull_request.as_ref().map(|m| m.head.clone());
     let recheck_btn = IconButton::new(&icons::REFRESH)
         .variant(IconButtonVariant::GhostMuted)
-        .control_size(ControlSize::Small)
+        .control_size(ControlSize::Regular)
         .label(format!("Re-check merge for #{pr_num}"))
         .help("Re-check merge eligibility")
         .on_press({
@@ -128,7 +128,7 @@ fn pr_merge_control(
                 .child(
                     Button::new(format!("Merge #{pr_num}"))
                         .variant(ButtonVariant::Outline)
-                        .control_size(ControlSize::Small)
+                        .control_size(ControlSize::Regular)
                         .disabled(true)
                         .help("Head not recorded yet")
                         .build(&theme.kit)
@@ -148,7 +148,7 @@ fn pr_merge_control(
                 .child(
                     Button::new("Checking…")
                         .variant(ButtonVariant::Outline)
-                        .control_size(ControlSize::Small)
+                        .control_size(ControlSize::Regular)
                         .disabled(true)
                         .help("Checking pull request merge eligibility")
                         .build(&theme.kit)
@@ -166,7 +166,7 @@ fn pr_merge_control(
             let merge_btn = Button::new(format!("Merge #{pr_num}"))
                 .icon(&icons::CHECK)
                 .variant(ButtonVariant::Contrast)
-                .control_size(ControlSize::Small)
+                .control_size(ControlSize::Regular)
                 .disabled(task_state.merging_pr.is_some())
                 .help(tip)
                 .on_press(move |s: &mut AppState| {
@@ -226,7 +226,7 @@ fn pr_merge_control(
                     .child(
                         Button::new(format!("Merge #{pr_num}"))
                             .variant(ButtonVariant::Outline)
-                            .control_size(ControlSize::Small)
+                            .control_size(ControlSize::Regular)
                             .disabled(true)
                             .help(reason)
                             .build(&theme.kit)

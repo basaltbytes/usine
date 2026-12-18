@@ -1,7 +1,9 @@
 //! Conversations inbox list pane shared by `Route::Conversations` and the slide-over `ConversationPanel`.
 
-use rune::{Color, Cursor, El, ScrollSpec, TextStyle, col, el, icon, row, text};
-use rune_kit::{Button, ButtonVariant, Callout, ControlSize, ScrollBar, Skeleton};
+use rune::{Color, Cursor, El, ScrollSpec, TextStyle, col, el, row, text};
+use rune_kit::{
+    Button, ButtonVariant, Callout, ControlSize, IconButton, IconButtonVariant, ScrollBar, Skeleton,
+};
 use usine_rune_core::api::types::{ConversationListEntry, TurnStateView};
 use usine_rune_core::commands::AppCommand;
 
@@ -36,50 +38,40 @@ pub fn inbox_list_pane(
         .is_none_or(|st| st.state != "setup-required" && st.refusal.is_none());
 
     let new_btn = can_start.then(|| {
-        row()
+        IconButton::new(&icons::PLUS)
+            .variant(IconButtonVariant::Contrast)
+            .control_size(ControlSize::Regular)
+            .help("New conversation")
+            .label("New conversation")
+            .on_press(move |s: &mut AppState| s.start_new_conversation_view(in_panel))
+            .build(&theme.kit)
             .key(if in_panel {
                 "panel-conv-new-btn"
             } else {
                 "conv-new-btn"
             })
-            .size(28.0, 28.0)
-            .center()
-            .radius(theme.kit.radius.sm)
-            .fill(theme.colors.mauve)
-            .hover(theme.colors.mauve.alpha(0.88))
-            .cursor(Cursor::Pointer)
-            .help("New conversation")
-            .label("New conversation")
-            .on_press(move |s: &mut AppState| s.start_new_conversation_view(in_panel))
-            .child(icon(&icons::PLUS, 14.0).color(theme.colors.crust))
     });
 
-    let mut title_group = row().gap(8.0).center_y().shrink().min_w(0.0).child(
-        text("Conversations")
-            .font(theme.heading_lg())
-            .color(theme.colors.text),
-    );
-    if unread > 0 {
-        title_group = title_group.child(
-            row()
-                .key(if in_panel {
-                    "panel-conv-unread-pill"
-                } else {
-                    "conv-unread-pill"
-                })
-                .h(20.0)
-                .px(7.0)
-                .center_y()
-                .radius(999.0)
-                .fill(theme.colors.mauve.alpha(0.14))
-                .border(1.0, theme.colors.mauve.alpha(0.32))
-                .child(
-                    text(format!("{unread} unread"))
-                        .font(theme.tabular_sm())
-                        .color(theme.colors.mauve),
-                ),
-        );
-    }
+    let unread_pill = (unread > 0).then(|| {
+        row()
+            .w_fit()
+            .key(if in_panel {
+                "panel-conv-unread-pill"
+            } else {
+                "conv-unread-pill"
+            })
+            .h(20.0)
+            .px(7.0)
+            .center_y()
+            .radius(999.0)
+            .fill(theme.colors.mauve.alpha(0.14))
+            .border(1.0, theme.colors.mauve.alpha(0.32))
+            .child(
+                text(format!("{unread} unread"))
+                    .font(theme.tabular_sm())
+                    .color(theme.colors.mauve),
+            )
+    });
 
     let mut actions_group = row().gap(6.0).center_y().shrink_by(0.0);
     if let Some(btn) = new_btn {
@@ -89,17 +81,14 @@ pub fn inbox_list_pane(
         actions_group = actions_group.child(ctrl);
     }
 
-    let header = row()
-        .w_full()
-        .min_h(super::header_min_h(in_panel))
-        .px(16.0)
-        .py(11.0)
-        .gap(8.0)
-        .center_y()
-        .justify_between()
-        .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
-        .child(title_group)
-        .child(actions_group);
+    let header = super::pane_header(
+        "Conversations",
+        None,
+        unread_pill,
+        Some(actions_group),
+        in_panel,
+        theme,
+    );
 
     let active_id = if in_panel {
         match &state.conversation_panel.view {

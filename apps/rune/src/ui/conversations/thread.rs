@@ -39,29 +39,19 @@ pub fn loading_thread_view(
     header_controls: Option<El>,
     theme: &UsineTheme,
 ) -> El {
-    let mut left = row().gap(8.0).center_y().grow(1.0).shrink().min_w(0.0);
-    if in_panel {
-        left = left.child(back_to_inbox_button(theme));
-    }
-    left = left.child(usine_mark_running_el(14.0, theme)).child(
-        text("Loading conversation…")
-            .font(theme.heading_lg())
-            .color(theme.colors.text),
-    );
-
-    let mut header = row()
-        .w_full()
-        .min_h(super::header_min_h(in_panel))
-        .px(18.0)
-        .py(11.0)
+    let leading = row()
         .gap(8.0)
         .center_y()
-        .justify_between()
-        .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
-        .child(left);
-    if let Some(ctrl) = header_controls {
-        header = header.child(ctrl);
-    }
+        .children(in_panel.then(|| back_to_inbox_button(theme)))
+        .child(usine_mark_running_el(14.0, theme));
+    let header = super::pane_header(
+        "Loading conversation…",
+        Some(leading),
+        None,
+        header_controls,
+        in_panel,
+        theme,
+    );
 
     col()
         .key(format!(
@@ -299,35 +289,9 @@ fn thread_header(
     let project_scope = conv.conversation.project_scope();
     let scope_name = scope_display_name(state, project_scope);
 
-    let mut title_left = row().gap(8.0).center_y().grow(1.0).shrink().min_w(0.0);
-    if in_panel {
-        title_left = title_left.child(back_to_inbox_button(theme));
-    }
-    title_left = title_left.child(
-        text(conv.conversation.title.clone())
-            .font(theme.heading_lg())
-            .color(theme.colors.text)
-            .truncate()
-            .grow(1.0)
-            .shrink()
-            .min_w(0.0),
-    );
-
-    let mut top_row = row()
-        .w_full()
-        .gap(8.0)
-        .center_y()
-        .justify_between()
-        .child(title_left);
-    if let Some(ctrl) = header_controls {
-        top_row = top_row.child(ctrl);
-    }
-
     let mut facts = row()
-        .w_full()
         .gap(12.0)
         .center_y()
-        .flex_wrap()
         .child(
             row()
                 .gap(5.0)
@@ -335,7 +299,7 @@ fn thread_header(
                 .child(scope_mark_el(state, project_scope, 14.0, theme))
                 .child(
                     text(scope_name)
-                        .font(theme.kit.ty.small)
+                        .font(theme.kit.ty.ui)
                         .color(theme.colors.subtext0),
                 ),
         )
@@ -350,7 +314,7 @@ fn thread_header(
                 )
                 .child(
                     text(conv.conversation.created_by.clone())
-                        .font(theme.kit.ty.small)
+                        .font(theme.kit.ty.ui)
                         .color(theme.colors.subtext0),
                 ),
         )
@@ -402,21 +366,22 @@ fn thread_header(
         facts = facts.child(badge);
     }
 
-    col()
-        .key(format!(
-            "{}-conv-header-{}",
-            if in_panel { "panel" } else { "page" },
-            sanitize_key_segment(&conv.conversation.id)
-        ))
-        .w_full()
-        .shrink_by(0.0)
-        .min_h(super::header_min_h(in_panel))
-        .px(18.0)
-        .py(12.0)
-        .gap(6.0)
-        .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
-        .child(top_row)
-        .child(facts)
+    if in_panel {
+        facts = facts.w_full().flex_wrap();
+    }
+    super::pane_header(
+        &conv.conversation.title,
+        in_panel.then(|| back_to_inbox_button(theme)),
+        Some(facts),
+        header_controls,
+        in_panel,
+        theme,
+    )
+    .key(format!(
+        "{}-conv-header-{}",
+        if in_panel { "panel" } else { "page" },
+        sanitize_key_segment(&conv.conversation.id)
+    ))
 }
 
 /// Truncates an anchor reference to 8 Unicode scalar values + `"…"` when longer than 12 chars.

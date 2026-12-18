@@ -184,6 +184,20 @@ pub fn action_plan(detail: &RunDetailView) -> ActionPlan {
     }
 }
 
+pub struct RunActions {
+    pub bar: El,
+    pub details: Vec<El>,
+}
+
+impl RunTarget {
+    fn action_size(self) -> ControlSize {
+        match self {
+            Self::Page => ControlSize::Regular,
+            Self::Drawer => ControlSize::Small,
+        }
+    }
+}
+
 /// Renders the contextual action bar (`Approve`, `Retry`, `Retry with current agent`, `Edit and
 /// retry`, `Edit and run again`, `Run again`, `Mark answered`/`Mark resolved`, `Cancel run` with
 /// inline confirmation, `Apply CI labels`, `Pick outcome`, overflow `⋯` menu, retry notes, and
@@ -194,7 +208,7 @@ pub fn contextual_actions_el(
     state: &AppState,
     theme: &UsineTheme,
     overlays: Option<&mut Vec<El>>,
-) -> Option<El> {
+) -> Option<RunActions> {
     let run = &detail.run;
     let plan = action_plan(detail);
     let latest_attempt_id = run.attempts.last().map(|a| a.id.clone());
@@ -224,9 +238,9 @@ pub fn contextual_actions_el(
     let busy = target.pending_action(state).is_some();
     let confirm_cancel = target.confirm_cancel(state);
     let more_open = target.actions_more_open(state);
-    let mut block = col().key(format!("{prefix}-actions")).w_full().gap(8.0);
+    let mut details = Vec::new();
 
-    let mut bar = row().w_full().gap(6.0).center_y().flex_wrap();
+    let mut bar = row().gap(6.0).center_y().flex_wrap();
     if confirm_cancel {
         let rid = run.id.clone();
         bar = bar
@@ -234,7 +248,7 @@ pub fn contextual_actions_el(
                 Button::new("Confirm cancel")
                     .icon(&icons::CLOSE)
                     .variant(ButtonVariant::Danger)
-                    .control_size(ControlSize::Small)
+                    .control_size(target.action_size())
                     .disabled(busy)
                     .on_press(move |s: &mut AppState| {
                         target.begin_action(s, "Canceling…");
@@ -249,7 +263,7 @@ pub fn contextual_actions_el(
             .child(
                 Button::new("Keep running")
                     .variant(ButtonVariant::GhostMuted)
-                    .control_size(ControlSize::Small)
+                    .control_size(target.action_size())
                     .disabled(busy)
                     .on_press(move |s: &mut AppState| target.set_confirm_cancel(s, false))
                     .build(&theme.kit)
@@ -281,7 +295,7 @@ pub fn contextual_actions_el(
             bar = bar.child(
                 Button::new("Apply CI labels")
                     .variant(ButtonVariant::Neutral)
-                    .control_size(ControlSize::Small)
+                    .control_size(target.action_size())
                     .disabled(busy)
                     .help("After CI on the same head passes, apply the labels that the CI wait records and mark the failure resolved")
                     .on_press(move |s: &mut AppState| {
@@ -302,7 +316,7 @@ pub fn contextual_actions_el(
             bar = bar.child(
                 IconButton::new(&icons::DOTS_THREE)
                     .variant(IconButtonVariant::GhostMuted)
-                    .control_size(ControlSize::Small)
+                    .control_size(target.action_size())
                     .label("More actions")
                     .help("More actions")
                     .disabled(busy)
@@ -340,8 +354,6 @@ pub fn contextual_actions_el(
         );
     }
 
-    block = block.child(bar);
-
     // Inline overflow menu fallback when rendered without a root overlay layer (RunDetail).
     if !confirm_cancel && more_open && !has_overlays && !plan.more.is_empty() {
         let mut inline_menu = row()
@@ -363,7 +375,7 @@ pub fn contextual_actions_el(
                 action, variant, run, target, busy, theme,
             ));
         }
-        block = block.child(inline_menu);
+        details.push(inline_menu);
     }
 
     // Pickable outcomes row when a run report didn't name a declared outcome.
@@ -382,7 +394,7 @@ pub fn contextual_actions_el(
             pick_row = pick_row.child(
                 Button::new(outcome.clone())
                     .variant(ButtonVariant::Neutral)
-                    .control_size(ControlSize::Small)
+                    .control_size(target.action_size())
                     .disabled(busy)
                     .help(format!(
                         "Apply the label changes of outcome {outcome}, record it, and close the run as succeeded"
@@ -401,7 +413,7 @@ pub fn contextual_actions_el(
                     .key(format!("{prefix}-action-pick-{idx}")),
             );
         }
-        block = block.child(pick_row);
+        details.push(pick_row);
     }
 
     // Retry definition helper notes.
@@ -433,11 +445,11 @@ pub fn contextual_actions_el(
                 .w_full(),
             );
         }
-        block = block.child(notes);
+        details.push(notes);
     }
 
     if cycle_blocked {
-        block = block.child(
+        details.push(
             text(RUN_AGAIN_BLOCKED_NOTE)
                 .font(theme.kit.ty.small)
                 .color(theme.colors.needs_you)
@@ -447,10 +459,10 @@ pub fn contextual_actions_el(
     }
 
     if let Some(err) = action_error {
-        block = block.child(inline_error_el(err, theme));
+        details.push(inline_error_el(err, theme));
     }
 
-    Some(block)
+    Some(RunActions { bar, details })
 }
 
 fn build_planned_button(
@@ -470,7 +482,7 @@ fn build_planned_button(
 
     let mut btn = Button::new(action.label())
         .variant(variant)
-        .control_size(ControlSize::Small)
+        .control_size(target.action_size())
         .disabled(busy)
         .on_press(move |s: &mut AppState| {
             dispatch_planned_action(s, &action_c, &run_id, &task, &agent, target);

@@ -245,7 +245,14 @@ fn loaded_drawer_card(
         theme,
         Some(drawer_overlays),
     ) {
-        header = header.child(actions);
+        header = header.child(
+            col()
+                .key("run-drawer-actions")
+                .w_full()
+                .gap(8.0)
+                .child(actions.bar.w_full())
+                .children(actions.details),
+        );
     }
 
     let tabs_bar = drawer_tabs_bar(drawer.tab, theme);

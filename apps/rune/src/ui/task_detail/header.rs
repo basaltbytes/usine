@@ -14,7 +14,8 @@ use usine_rune_core::commands::AppCommand;
 use crate::state::{AppState, BoardMovePhase, TaskState};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
-    item_mark_el, open_external_url, panel_card, project_label_chip, section_heading, status_badge,
+    item_mark_el, open_external_url, page_header, panel_card, project_label_chip, section_heading,
+    status_badge,
 };
 use crate::ui::run::parts::short_prefix;
 use crate::ui::task_detail::merge;
@@ -127,14 +128,6 @@ pub fn view(
         .collect();
     linked_prs.sort_by_key(|p| p.number);
 
-    let mut title_row = row()
-        .key("task-header-title-row")
-        .gap(10.0)
-        .items_start()
-        .grow(1.0)
-        .shrink()
-        .min_w(360.0);
-
     let mark_el = if let Some(orig) = origin {
         item_mark_el(&orig.kind, &orig.state, orig.number, Some(&orig.url), theme)
     } else {
@@ -142,25 +135,16 @@ pub fn view(
             .font(theme.mono_sm())
             .color(theme.colors.subtext0)
     };
-    title_row = title_row
-        .child(
-            row()
-                .key("task-header-mark")
-                .h(28.0)
-                .center_y()
-                .shrink_by(0.0)
-                .child(mark_el),
-        )
-        .child(
-            text(task.title.clone())
-                .key("task-header-title")
-                .font(theme.heading_xl())
-                .color(theme.colors.text)
-                .wrap()
-                .grow(1.0)
-                .shrink()
-                .min_w(0.0),
-        );
+    let number_width =
+        rune::text::measure(&format!("#{}", origin_number), &[], theme.kit.ty.mono, None)
+            .0
+            .ceil();
+    let mark_width = number_width + if origin.is_some() { 18.0 } else { 0.0 };
+    let mark = row()
+        .key("task-header-mark")
+        .h(20.0)
+        .center_y()
+        .child(mark_el);
 
     // Actions on the right: per-open-PR auto-checked Merge buttons (for maintainers) + Move to
     // dropdown (when the placed card's `can.move` / operate permission allows it).
@@ -256,27 +240,15 @@ pub fn view(
         facts = facts.child(status_badge("needs-you", None, theme));
     }
 
-    let mut top_bar = row()
-        .w_full()
-        .items_start()
-        .justify_between()
-        .gap(14.0)
-        .flex_wrap()
-        .child(title_row);
-    if !action_items.is_empty() {
-        let mut actions = row().gap(8.0).center_y().flex_wrap().shrink_by(0.0);
-        for item in action_items {
-            actions = actions.child(item);
-        }
-        top_bar = top_bar.child(actions);
-    }
-
-    let mut header = col()
-        .key("task-header")
-        .w_full()
-        .gap(10.0)
-        .child(top_bar)
-        .child(facts);
+    let actions = (!action_items.is_empty())
+        .then(|| row().gap(8.0).center_y().flex_wrap().children(action_items));
+    let mut header = page_header(
+        text(task.title.clone()).wrap(),
+        Some((mark, mark_width)),
+        Some(facts),
+        actions,
+        theme,
+    );
 
     if let Some(opened_by) = &task.opened_by {
         header = header.child(opened_by_line(opened_by, theme));
@@ -421,7 +393,7 @@ fn move_to_dropdown(
 
     Button::new("Move to")
         .variant(ButtonVariant::Outline)
-        .control_size(ControlSize::Small)
+        .control_size(ControlSize::Regular)
         .trailing(icon(&icons::CHEVRON_DOWN, 12.0).color(theme.colors.subtext0))
         .on_press(|s: &mut AppState| {
             if let Some(active) = s.active_task.as_mut() {

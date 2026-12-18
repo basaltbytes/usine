@@ -14,7 +14,9 @@ use rune::{
     Align, Cursor, El, GrowthSpec, LiveText, ScrollSpec, Span, TextStyle, col, el, icon, memo, row,
     text,
 };
-use rune_kit::{Placement, Popover, ScrollBar, TextInput};
+use rune_kit::{
+    ControlSize, IconButton, IconButtonVariant, Placement, Popover, ScrollBar, TextInput,
+};
 use usine_rune_core::api::types::{
     BoardItemLink, BoardTaskView, ProjectView, RunSummaryView, StallReasonView, StalledItemView,
     UsageSummary, is_pr_kind, is_settled_item_state,
@@ -25,8 +27,8 @@ use crate::state::{
 };
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
-    empty_state, item_mark_el, item_state_icon, page_scroll, repository_mark_with_pixels,
-    state_dot, usine_mark_running_el,
+    empty_state, item_mark_el, item_state_icon, page_frame, page_header, page_scroll,
+    repository_mark_with_pixels, state_dot, usine_mark_running_el,
 };
 use crate::ui::live_clock::duration_placeholder;
 use crate::ui::run::parts::{format_commas, short_loop_name, short_prefix};
@@ -122,47 +124,36 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &m
     let totals = compute_totals(&filtered, now_ms);
     let heading_counts = task_counts(&filtered);
 
-    let mut title_group = row().gap(10.0).center_y().flex_wrap().child(
-        text("Tasks")
-            .font(theme.heading_xl())
-            .color(theme.colors.text),
-    );
-    if let Some(counts_str) = heading_counts {
-        title_group = title_group.child(
-            text(counts_str)
-                .font(theme.tabular_xs())
-                .color(theme.colors.subtext0),
-        );
-    }
-
-    let header = row()
-        .key("tasks-header")
-        .w_full()
-        .center_y()
-        .justify_between()
-        .gap(12.0)
-        .flex_wrap()
-        .child(title_group)
-        .child(
+    let header = page_header(
+        text("Tasks"),
+        None,
+        heading_counts.map(|counts| {
+            text(counts)
+                .font(theme.kit.ty.ui)
+                .color(theme.colors.subtext0)
+        }),
+        Some(
             TextInput::new(&state.tasks_filter)
                 .placeholder("Filter by title, #number, repo, or status…")
                 .leading_icon(&icons::SEARCH)
-                .clear_button()
-                .width(Some(300.0))
+                .trailing(
+                    IconButton::new(&icons::CLOSE)
+                        .variant(IconButtonVariant::GhostMuted)
+                        .control_size(ControlSize::Regular)
+                        .label("Clear filter")
+                        .on_press(|s: &mut AppState| s.tasks_filter = rune::TextEdit::default())
+                        .build(&theme.kit),
+                )
+                .width(Some(320.0))
                 .on_edit(|s: &mut AppState| &mut s.tasks_filter)
-                .on_action(|s: &mut AppState, _| {
-                    s.tasks_filter = rune::TextEdit::default();
-                })
                 .build(&theme.kit)
                 .key("tasks-filter-input"),
-        );
+        ),
+        theme,
+    );
 
     if filtered.is_empty() {
-        let mut content = col()
-            .key("tasks-page-content")
-            .w_full()
-            .gap(14.0)
-            .child(header);
+        let mut content = col().key("tasks-page-content").w_full().child(header);
         if show_repository {
             content = content.child(repository_filter_strip(
                 state,
@@ -267,14 +258,9 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &m
     let list_version = list_hasher.finish();
     let row_refs = Rc::new(row_refs);
 
-    let mut top_section = col()
-        .key("tasks-page-content")
-        .w_full()
+    let mut top_section = page_frame(col().key("tasks-page-content"))
         .shrink_by(0.0)
-        .px(24.0)
-        .pt(20.0)
         .pb(12.0)
-        .gap(14.0)
         .child(header);
 
     if show_repository {
@@ -293,7 +279,6 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &m
         .key("tasks-table-header-wrap")
         .w_full()
         .shrink_by(0.0)
-        .px(24.0)
         .child(table_header(theme));
 
     let row_count = row_refs.len();
@@ -304,7 +289,6 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &m
     let table_body = col()
         .key("tasks-table")
         .w_full()
-        .px(24.0)
         .pb(20.0)
         .growth(GrowthSpec::default())
         .instant_changes()
@@ -367,7 +351,7 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &m
         .child(table_body)
         .scroll_bar(&theme.kit);
 
-    let table_x_scroll = col()
+    let table_x_scroll = row()
         .key("tasks-table-x-scroll")
         .w_full()
         .grow(1.0)
@@ -376,7 +360,9 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &m
         .scroll_x()
         .child(
             col()
-                .w_full()
+                .grow(1.0)
+                // An automatic width in scroll_x expands to the longest unwrapped task title.
+                .w(0.0)
                 .min_w(TASKS_TABLE_MIN_W)
                 .h_full()
                 .min_h(0.0)
@@ -391,7 +377,14 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &m
         .shrink()
         .min_h(0.0)
         .child(top_section)
-        .child(table_x_scroll)
+        .child(
+            col()
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0)
+                .px(24.0)
+                .child(table_x_scroll),
+        )
 }
 
 fn repository_filter_strip(

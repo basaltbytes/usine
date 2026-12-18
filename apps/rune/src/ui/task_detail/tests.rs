@@ -1306,13 +1306,13 @@ fn task_header_keeps_title_wide_aligns_mark_to_first_line_and_hides_unpermitted_
     let title_el = rt
         .elements()
         .into_iter()
-        .find(|e| e.key.as_deref() == Some("task-header-title"))
-        .expect("task-header-title");
+        .find(|e| e.key.as_deref() == Some("page-title"))
+        .expect("page-title");
     let title_row = rt
         .elements()
         .into_iter()
-        .find(|e| e.key.as_deref() == Some("task-header-title-row"))
-        .expect("task-header-title-row");
+        .find(|e| e.key.as_deref() == Some("page-header"))
+        .expect("page-header");
     let mark_el = rt
         .elements()
         .into_iter()

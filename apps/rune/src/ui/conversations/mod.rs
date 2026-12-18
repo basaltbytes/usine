@@ -11,32 +11,69 @@ pub mod panel;
 pub mod permission;
 pub mod thread;
 
-use rune::{El, Key, KeyEvent, Tx, col, icon, row};
+use rune::{El, Key, KeyEvent, Tx, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 
 use crate::state::{AppState, ConversationPanelView, Route};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{empty_state, repository_mark_with_pixels};
+use crate::ui::components::{empty_state, page_frame, page_header, repository_mark_with_pixels};
 
 mod usage;
-
-/// Header height of the list pane and of the thread pane. The thread header has a title row and
-/// a facts row, so the page's list header uses the same height and their bottom borders meet.
-/// The panel shows one pane at a time and keeps the shorter header.
-pub(super) const PAGE_HEADER_MIN_H: f32 = 70.0;
-pub(super) const PANEL_HEADER_MIN_H: f32 = 52.0;
-
-pub(super) fn header_min_h(in_panel: bool) -> f32 {
-    if in_panel {
-        PANEL_HEADER_MIN_H
-    } else {
-        PAGE_HEADER_MIN_H
-    }
-}
 
 pub fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El>) {
     panel::mount_overlay(state, theme, overlays);
     usage::mount_overlay(state, theme, overlays);
+}
+
+/// The split reserves one line for metadata even when the inbox has no unread messages.
+fn pane_header(
+    title: &str,
+    leading: Option<El>,
+    meta: Option<El>,
+    actions: Option<El>,
+    in_panel: bool,
+    theme: &UsineTheme,
+) -> El {
+    let band = col()
+        .w_full()
+        .shrink_by(0.0)
+        .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle);
+    let title = text(title.to_owned()).truncate();
+    if in_panel {
+        return band
+            .px(18.0)
+            .py(12.0)
+            .gap(6.0)
+            .child(
+                row()
+                    .w_full()
+                    .center_y()
+                    .gap(8.0)
+                    .children(leading)
+                    .child(
+                        title
+                            .font(theme.heading_lg())
+                            .color(theme.colors.text)
+                            .grow(1.0)
+                            .min_w(0.0),
+                    )
+                    .children(actions),
+            )
+            .children(meta);
+    }
+    let subtitle = col()
+        .w_full()
+        .h(20.0)
+        .items_start()
+        .scroll_x()
+        .children(meta);
+    page_frame(band).pb(20.0).child(page_header(
+        title,
+        leading.map(|mark| (mark, 14.0)),
+        Some(subtitle),
+        actions,
+        theme,
+    ))
 }
 
 /// Full-page split view rendered on `Route::Conversations`.

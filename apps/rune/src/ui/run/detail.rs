@@ -11,13 +11,15 @@ use usine_rune_core::transcript::ReaderDocument;
 
 use crate::state::{AppState, OutlineSelection, Route, RunState, day_time_label, full_time_label};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{item_mark_el, loading_skeleton_panel, metric_pill, open_external_url};
+use crate::ui::components::{
+    item_mark_el, loading_skeleton_panel, metric_pill, open_external_url, page_frame, page_header,
+};
 use crate::ui::run::outline;
 use crate::ui::run::parts::{
     RunTarget, contextual_actions_el, duration_fact_el, edit_and_retry_el,
     event_document_for_target, personal_token_badge_el, resolve_run_task_heading,
     result_message_el, run_issues_strip_el, run_item_ref_el, run_markdown_el, run_summary_el,
-    run_verdict_el, run_who_el, short_loop_name, usage_fact_el, verdict_for_run,
+    run_verdict_with_font, run_who_el, short_loop_name, usage_fact_el, verdict_for_run,
 };
 use crate::ui::transcript::{
     ConversationParams, SessionComposerParams, active_composer_session, conversation_view,
@@ -141,45 +143,12 @@ fn workspace_header(
         .unwrap_or(&run.agent_brain);
     let task_heading = resolve_run_task_heading(detail, state);
 
-    let top_row = row()
+    let mut meta = row()
         .w_full()
-        .gap(12.0)
+        .gap(10.0)
         .center_y()
-        .justify_between()
         .flex_wrap()
-        .child(
-            row()
-                .gap(10.0)
-                .center_y()
-                .flex_wrap()
-                .shrink()
-                .min_w(0.0)
-                .child(
-                    text(short_loop_name(&run.loop_name).to_owned())
-                        .font(theme.heading_lg())
-                        .color(theme.colors.text),
-                )
-                .child(run_verdict_el(&verdict, theme)),
-        )
-        .child(
-            text(run.id.clone())
-                .font(theme.mono_sm())
-                .color(theme.colors.overlay0)
-                .truncate()
-                .shrink()
-                .min_w(0.0)
-                .help(run.id.clone()),
-        );
-
-    let mut header = col()
-        .key("run-workspace-header")
-        .w_full()
-        .px(20.0)
-        .py(12.0)
-        .gap(8.0)
-        .fill(theme.colors.base)
-        .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
-        .child(top_row);
+        .child(run_verdict_with_font(&verdict, theme.kit.ty.ui, theme));
 
     let has_task_heading = task_heading.is_some();
     if let Some(task) = task_heading {
@@ -191,9 +160,11 @@ fn workspace_header(
             });
         let repo = task.repository.clone();
         let number = task.number;
-        header = header.child(
+        meta = meta.child(
             row()
                 .key("run-page-task-link")
+                .shrink()
+                .min_w(0.0)
                 .gap(6.0)
                 .center_y()
                 .px(4.0)
@@ -217,7 +188,7 @@ fn workspace_header(
                 ))
                 .children((!task.title.is_empty()).then(|| {
                     text(task.title)
-                        .font(theme.kit.ty.ui_medium)
+                        .font(theme.kit.ty.ui)
                         .color(theme.colors.subtext1)
                         .truncate()
                         .shrink()
@@ -229,8 +200,18 @@ fn workspace_header(
         && (!has_task_heading || item_ref.source != "github")
         && let Some(chip) = run_item_ref_el(item_ref, "run-page-item-ref", theme)
     {
-        header = header.child(row().w_full().child(chip));
+        meta = meta.child(chip);
     }
+
+    meta = meta.child(
+        text(run.id.clone())
+            .font(theme.kit.ty.ui)
+            .color(theme.colors.overlay0)
+            .truncate()
+            .shrink()
+            .min_w(0.0)
+            .help(run.id.clone()),
+    );
 
     let mut facts = row()
         .key("run-workspace-facts")
@@ -279,7 +260,7 @@ fn workspace_header(
     }
 
     if let Some(pr_url) = run.pull_request_url.clone() {
-        facts = facts.child(
+        meta = meta.child(
             Button::new("Open PR")
                 .icon(&icons::EXTERNAL)
                 .variant(ButtonVariant::GhostMuted)
@@ -298,7 +279,22 @@ fn workspace_header(
         ));
     }
 
-    header = header.child(facts);
+    let (actions, details) =
+        contextual_actions_el(detail, RunTarget::Page, state, theme, Some(overlays))
+            .map(|actions| (Some(actions.bar), actions.details))
+            .unwrap_or_default();
+    let mut header = page_frame(col().key("run-workspace-header"))
+        .pb(20.0)
+        .fill(theme.colors.base)
+        .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
+        .child(page_header(
+            text(short_loop_name(&run.loop_name).to_owned()).truncate(),
+            None,
+            Some(col().w_full().gap(8.0).child(meta).child(facts)),
+            actions,
+            theme,
+        ))
+        .children(details);
 
     if let Some(issues_strip) = run_issues_strip_el(&run.issues, "run-page", theme) {
         header = header.child(issues_strip);
@@ -319,12 +315,6 @@ fn workspace_header(
                 .wrap()
                 .w_full(),
         );
-    }
-
-    if let Some(actions) =
-        contextual_actions_el(detail, RunTarget::Page, state, theme, Some(overlays))
-    {
-        header = header.child(actions);
     }
 
     if let Some(form) = &run_state.editing
