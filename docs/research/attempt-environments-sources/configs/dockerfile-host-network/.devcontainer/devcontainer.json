@@ -1,0 +1,4 @@
+{
+  "name": "dockerfile-host-network",
+  "build": { "dockerfile": "Dockerfile", "options": ["--network=host"] }
+}
