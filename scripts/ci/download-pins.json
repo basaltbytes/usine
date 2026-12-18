@@ -12,6 +12,12 @@
   "apps/server/test/upgrade/legacy-health.sh": {
     "http://127.0.0.1:$port/api/version": "The legacy health check queries the local server."
   },
+  "docs/research/attempt-environments-sources/configs/dockerfile-host-network/.devcontainer/Dockerfile": {
+    "https://static.rust-lang.org/rustup/dist/$(uname -m)-unknown-linux-gnu/rustup-init": "The research probe records which hosts an unpinned rustup install contacts; no image is published from it."
+  },
+  "docs/research/attempt-environments-sources/configs/dockerfile-on-attempt-image/.devcontainer/Dockerfile": {
+    "https://static.rust-lang.org/rustup/dist/$(uname -m)-unknown-linux-gnu/rustup-init": "The research probe records which hosts an unpinned rustup install contacts; no image is published from it."
+  },
   "infra/boat/build-snapshot.sh": {
     "https://boat.dev/api/v1$path": "The snapshot builder manages sandboxes through the Boat API.",
     "https://tailscale.com/install.sh": "The snapshot installs Tailscale with its distribution installer."
