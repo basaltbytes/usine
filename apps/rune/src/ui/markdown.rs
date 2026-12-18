@@ -509,7 +509,7 @@ mod tests {
         let (tx, _rx) = mpsc::unbounded_channel();
         let mut state = AppState::new(PathBuf::from("/tmp/usine-md-test"), Some(tx));
         seed_ready_base(&mut state);
-        crate::ui::scenes_detail::scene_loops(&mut state);
+        crate::ui::scenes::detail::scene_loops(&mut state);
         // Add a 32-hex run id on the project board so RunChip resolves directly.
         let sample_runs = vec![crate::ui::scenes::sample_run_summary(
             "0123456789abcdef0123456789abcdef",
@@ -667,7 +667,7 @@ mod tests {
         let (tx, _rx) = mpsc::unbounded_channel();
         let mut state = AppState::new(PathBuf::from("/tmp/usine-md-hardening"), Some(tx));
         seed_ready_base(&mut state);
-        crate::ui::scenes_detail::scene_loops(&mut state);
+        crate::ui::scenes::detail::scene_loops(&mut state);
 
         fn render_hardening_md(s: &AppState, _cx: &mut Cx<AppState>) -> El {
             let scope = ReferenceScope {
@@ -787,7 +787,7 @@ mod tests {
     fn agent_and_worker_references_stay_plain_in_essential_and_link_in_full_mode() {
         let (tx, _rx) = mpsc::unbounded_channel();
         let mut state = AppState::new(PathBuf::from("/tmp/usine-md-dual"), Some(tx));
-        crate::ui::scenes_detail::scene_conversations(&mut state);
+        crate::ui::scenes::detail::scene_conversations(&mut state);
 
         // Essential mode: shows_configuration is false so agent & worker names stay plain code.
         let essential_catalog = state.reference_catalog();

@@ -7,7 +7,7 @@ use usine_rune_core::api::types::{
 };
 use usine_rune_core::commands::{AppCommand, ConfigurationEntityProbe, ConfigurationWriteError};
 
-use super::{AppState, CreateEntityStep, Route};
+use crate::state::{AppState, CreateEntityStep, Route};
 
 impl AppState {
     pub(super) fn on_configuration_entity_loaded(

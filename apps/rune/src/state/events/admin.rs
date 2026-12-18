@@ -7,7 +7,7 @@ use usine_rune_core::api::types::{
     UpgradeView, WorkerPreflightView, WorkersResponse,
 };
 
-use super::AppState;
+use crate::state::AppState;
 
 impl AppState {
     pub(super) fn on_workers_loaded(&mut self, result: Result<WorkersResponse, String>) {

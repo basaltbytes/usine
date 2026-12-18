@@ -11,7 +11,7 @@ use usine_rune_core::walkthrough::{
     reconcile_review_state,
 };
 
-use super::{AppState, Route, TaskState};
+use crate::state::{AppState, Route, TaskState};
 
 impl AppState {
     pub(super) fn on_task_loaded(

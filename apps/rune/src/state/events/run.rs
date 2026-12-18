@@ -3,7 +3,7 @@
 use rune::TextEdit;
 use usine_rune_core::api::types::{RunAgainResult, RunDetailView, RunGitHubChangesView};
 
-use super::{AppState, Route};
+use crate::state::{AppState, Route};
 
 impl AppState {
     pub(super) fn on_run_github_changes_loaded(

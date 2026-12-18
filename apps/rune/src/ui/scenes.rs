@@ -1,5 +1,9 @@
 //! Deterministic headless UI scenes (part 1): registry, shared fixtures, boot, overview, board, tasks.
 
+mod desktop;
+pub(crate) mod detail;
+mod full;
+
 use std::path::PathBuf;
 
 use serde_json::json;
@@ -13,22 +17,19 @@ use usine_rune_core::api::types::{
 };
 use usine_rune_core::commands::{LogLine, LogStream, ServerPhase, ServerSnapshot};
 
-use crate::state::{AppState, Route};
-use crate::ui::scenes_detail::{
+use self::detail::{
     scene_conversations, scene_loops, scene_loops_drawer, scene_loops_label_edit, scene_loops_list,
     scene_notification_tray, scene_run, scene_run_drawer, scene_setup, scene_task,
     scene_task_files, scene_task_walkthrough,
 };
-use crate::ui::scenes_full::{
+use self::full::{
     scene_access, scene_agent_detail, scene_agents, scene_history, scene_instance_settings,
     scene_members, scene_overview_stats, scene_plugins, scene_project_access,
     scene_project_settings, scene_tokens, scene_worker_detail, scene_workers,
 };
+use crate::state::{AppState, Route};
 
-#[path = "scenes_desktop.rs"]
-mod scenes_desktop;
-
-use self::scenes_desktop::{
+use self::desktop::{
     scene_browser_sign_in, scene_connections, scene_desktop_updates, scene_first_launch,
     scene_version_mismatch, scene_version_mismatch_channel, scene_version_mismatch_next_on_stable,
     scene_version_mismatch_server_older,

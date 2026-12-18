@@ -1,5 +1,10 @@
 //! Top-level asynchronous `BackendEvent` reducer dispatching domain events onto `AppState`.
 
+mod admin;
+mod config;
+mod run;
+mod task;
+
 use rune::Tx;
 use tokio::sync::mpsc::UnboundedSender;
 use usine_rune_core::api::types::{FactoryOverview, ProjectView, SetupIdentityOutcome};

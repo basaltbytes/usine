@@ -13,13 +13,15 @@ pub mod notification_tray;
 pub mod overview;
 pub mod overview_needs;
 pub mod palette;
+#[path = "run/detail.rs"]
 pub mod run_detail;
+#[path = "run/drawer/mod.rs"]
 pub mod run_drawer;
+#[path = "run/outline/mod.rs"]
 pub mod run_outline;
+#[path = "run/parts/mod.rs"]
 pub mod run_parts;
 pub mod scenes;
-pub mod scenes_detail;
-pub mod scenes_full;
 pub mod settings;
 pub mod setup;
 pub mod shell;
