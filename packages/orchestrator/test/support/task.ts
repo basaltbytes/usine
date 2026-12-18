@@ -458,6 +458,7 @@ export const taskReads = (
   inspected?: Ref.Ref<number>,
   fixtureRuns: ReadonlyArray<RunSnapshot> = runs,
   mergeRecords: Layer.Layer<PullRequestMerges> = noMergeRecords,
+  fixtureItems: ReadonlyArray<ItemProjection> = items,
 ) => {
   const reader = Layer.succeed(RunReader)({
     issueOrigin: (repo, number) =>
@@ -502,8 +503,8 @@ export const taskReads = (
   });
   const itemReader = Layer.succeed(ItemProjectionReader)({
     get: (key) =>
-      Effect.succeed(Option.fromNullishOr(items.find(({ itemKey }) => itemKey === key))),
-    list: () => Effect.succeed(items),
+      Effect.succeed(Option.fromNullishOr(fixtureItems.find(({ itemKey }) => itemKey === key))),
+    list: () => Effect.succeed(fixtureItems),
     target: (id) => Effect.succeed({ kind: "item", id }),
     unsettled: () => Effect.die("the Task read reads no unsettled items"),
   });
@@ -532,7 +533,7 @@ export const observation = (
   inspected?: Ref.Ref<number>,
   outputs: Layer.Layer<StepOutputStore> = noStepOutputs,
   fixtureRuns: ReadonlyArray<RunSnapshot> = runs,
-  mergeRecords: Layer.Layer<PullRequestMerges> = noMergeRecords,
+  fixtureItems: ReadonlyArray<ItemProjection> = items,
 ) =>
   OperatorObservation.layer.pipe(
     Layer.provide(memoryWalkthroughReviewStoreLayer),
@@ -543,7 +544,9 @@ export const observation = (
         prune: () => Effect.void,
       }),
     ),
-    Layer.provide(taskReads(requested, runEvents, inspected, fixtureRuns, mergeRecords)),
+    Layer.provide(
+      taskReads(requested, runEvents, inspected, fixtureRuns, noMergeRecords, fixtureItems),
+    ),
     Layer.provideMerge(outputs),
   );
 
