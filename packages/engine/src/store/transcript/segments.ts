@@ -5,6 +5,7 @@ import type { RunDatabaseClient } from "../../database/database.ts";
 import { attemptTranscripts, transcriptSegments } from "../../database/schema.ts";
 import { TranscriptEntry, type TranscriptQuery, TranscriptSequence } from "../../transcript.ts";
 import { decodeTranscriptRows, transcriptEntryFromRow } from "../codec.ts";
+import { backgroundEvents, workerNotices } from "./attention.ts";
 import type { TranscriptCodec } from "./codec.ts";
 
 export const StoredTranscriptRow = Schema.Struct({
@@ -16,15 +17,6 @@ export const StoredTranscriptRow = Schema.Struct({
 });
 const StoredRowJson = Schema.fromJsonString(StoredTranscriptRow);
 const Segment = Schema.Struct({ codec: Schema.Literal("brotli"), body: Schema.Uint8Array });
-
-export const backgroundEvents = new Set([
-  "AnswerWaiting",
-  "AnswerWaitEnded",
-  "SessionStarted",
-  "SessionFinished",
-  "SessionIdle",
-  "BackgroundWorkUpdated",
-]);
 
 const bySequence = (left: TranscriptEntry, right: TranscriptEntry) =>
   left.sequence - right.sequence;
@@ -42,9 +34,7 @@ const selectEntries = (entries: Array<TranscriptEntry>, query: TranscriptQuery) 
       return entries
         .filter(
           ({ direction, envelope }) =>
-            direction === "outbound" &&
-            (envelope.payload._tag === "WorkerResponsive" ||
-              envelope.payload._tag === "WorkerUnresponsive"),
+            direction === "outbound" && workerNotices.has(envelope.payload._tag),
         )
         .slice(-1);
     case "TranscriptBackgroundQuery": {

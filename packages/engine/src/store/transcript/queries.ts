@@ -13,7 +13,8 @@ import {
   transcriptSeals,
 } from "../../database/schema.ts";
 
-import { backgroundEvents, sealedTranscript } from "./segments.ts";
+import { backgroundEvents, poolRateLimitsTag, workerNotices } from "./attention.ts";
+import { sealedTranscript } from "./segments.ts";
 import type { TranscriptCodec } from "./codec.ts";
 
 import { TranscriptQuery } from "../../transcript.ts";
@@ -111,7 +112,7 @@ export const transcriptQueries = (
         },
       );
       if (updated.length > 0) return "usageAdvanced" as const;
-    } else if (event._tag === "PoolRateLimitsUpdated") {
+    } else if (event._tag === poolRateLimitsTag) {
       yield* Effect.annotateCurrentSpan({ pool: event.pool });
       const limits = { ...values, sequence: row.sequence };
       const updated = yield* database
@@ -206,10 +207,7 @@ export const transcriptQueries = (
                   and(
                     attempt,
                     eq(attemptTranscripts.direction, "outbound"),
-                    inArray(attemptTranscripts.payloadTag, [
-                      "WorkerUnresponsive",
-                      "WorkerResponsive",
-                    ]),
+                    inArray(attemptTranscripts.payloadTag, [...workerNotices]),
                     isNull(attemptTranscripts.eventTag),
                   ),
                 ),

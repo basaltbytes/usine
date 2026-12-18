@@ -1,3 +1,4 @@
+import { poolRateLimitsTag } from "./transcript/attention.ts";
 import { TranscriptCodec } from "./transcript/codec.ts";
 import { InstanceScope } from "@usine/core/access";
 import { BillingPools } from "@usine/core/agent/pool";
@@ -211,16 +212,10 @@ const makeRunStore = Effect.gen(function* () {
         }
         if (direction === "outbound" && envelope.payload._tag === "InterventionApplied") {
           yield* tx.markIntervened(attemptId);
-        } else if (result === "usageAdvanced" && usageNoticeDue(attemptId, receivedAt)) {
+        } else if (result === "usageAdvanced" && (yield* usageNoticeDue(attemptId, receivedAt))) {
           yield* tx.changedAttempt(attemptId);
         } else {
-          if (result === "usageAdvanced") {
-            yield* Effect.logDebug(
-              "A recent attempt notice limits the usage update to the transcript",
-              { attemptId },
-            );
-          }
-          yield* tx.appendedTranscript(attemptId);
+          yield* tx.appendedTranscript(envelope);
         }
         return true;
       }),
@@ -229,7 +224,7 @@ const makeRunStore = Effect.gen(function* () {
       inserted &&
       direction === "outbound" &&
       envelope.payload._tag === "SessionEvent" &&
-      envelope.payload.event._tag === "PoolRateLimitsUpdated"
+      envelope.payload.event._tag === poolRateLimitsTag
     ) {
       yield* poolResets.schedule(envelope.payload.event);
     }

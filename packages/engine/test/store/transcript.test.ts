@@ -20,6 +20,7 @@ import { RepositoryName, RepositoryRevision } from "@usine/core/repository";
 import { RunId } from "@usine/core/run";
 import { StepName } from "@usine/core/step";
 import { WorkerName } from "@usine/core/worker";
+import { TestClock } from "effect/testing";
 import { eq, sql } from "drizzle-orm";
 import { DateTime, Effect, FileSystem, Logger, Option, References, Schema, Layer } from "effect";
 
@@ -34,7 +35,7 @@ import { lifecycleSubmission, testAgent } from "./support.ts";
 import { undeclaredPools } from "../support.ts";
 
 describe("Attempt transcripts", () => {
-  it.live("matches transcript usage across attempts, out-of-order reports, and redelivery", () =>
+  it.effect("matches transcript usage across attempts, out-of-order reports, and redelivery", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const currentDirectory = yield* fileSystem.makeTempDirectoryScoped({
@@ -103,6 +104,7 @@ describe("Attempt transcripts", () => {
               costUsd: Option.some(UsdAmount.make(2)),
             }),
           ];
+          yield* TestClock.adjust("30 seconds");
           for (const [index, event] of events.entries()) {
             yield* store
               .appendTranscript(
@@ -120,8 +122,8 @@ describe("Attempt transcripts", () => {
                 Effect.provideService(References.MinimumLogLevel, "Debug"),
               );
           }
-          assert.isAtLeast(logLevels.length, 6);
-          assert.deepStrictEqual([...new Set(logLevels)], ["Debug"]);
+          assert.strictEqual(logLevels.filter((level) => level === "Debug").length, 6);
+          assert.strictEqual(logLevels.filter((level) => level === "Info").length, 4);
           yield* store.appendTranscript(
             "outbound",
             AttemptChannel.OutboundEnvelope.make({
