@@ -6,7 +6,8 @@ use crate::api::types::{
     ApiVersions, AuthInfoView, AuthSessionResponse, ConfigProblem, ConfigurationCapabilitiesView,
     ConfigurationEntityView, ConfigurationRevisionPage, ConfigurationRevisionView,
     ConfigurationView, ConfigurationWriteProgress, ConversationEventEntry, ConversationListEntry,
-    ConversationStatusView, ConversationView, CreatedTokenResponse, DeskView, FactoryOverview,
+    ConversationStatusView, ConversationView, CreatedIssue,
+    CreatedTokenResponse, DeskView, FactoryOverview,
     FileChangesScope, FileChangesView, GitHubIdentityView, InstanceTokenView, ItemView,
     LoopPreviewResponse, MemberView, Message, NeedView, PluginOperationView, PluginPreflightView,
     PluginsView, ProjectView, ProviderStatusView, PullRequestMergeCheckView, RepositoryLabelView,
@@ -55,6 +56,10 @@ pub enum BackendEvent {
         project: String,
         lane: String,
         error: String,
+    },
+    IssueCreated {
+        project: String,
+        result: Result<CreatedIssue, String>,
     },
     BoardMoveFinished {
         project: String,

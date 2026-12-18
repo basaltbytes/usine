@@ -35,6 +35,12 @@ impl RuntimeActor {
                         "Local server is not running".to_owned(),
                     )));
                 }
+                AppCommand::CreateIssue { project, .. } => {
+                    self.sink.emit(BackendEvent::IssueCreated {
+                        project,
+                        result: Err("Local server is not running".to_owned()),
+                    });
+                }
                 AppCommand::MoveItemLane {
                     project, item_key, ..
                 } => {

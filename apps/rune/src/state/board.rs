@@ -2,8 +2,9 @@
 
 use std::collections::{HashMap, HashSet};
 
-use rune::Live;
-use usine_rune_core::api::types::{BoardLaneView, BoardTaskView, ProjectView, RunSummaryView};
+use rune::{Live, TextEdit};
+use super::AppState;
+use usine_rune_core::api::types::{BoardLaneView, BoardTaskView, CreatedIssue, ProjectView, RunSummaryView};
 use usine_rune_core::config::lane_fold_key;
 
 /// Phase of an optimistic Board card lane move.
@@ -70,9 +71,58 @@ pub struct FoldedLaneState {
     pub error: Option<String>,
 }
 
+#[derive(Clone, Debug, Default)]
+pub enum IssuePhase {
+    #[default]
+    Editing,
+    Publishing,
+    Failed(String),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IssueMenu {
+    Repository,
+    Lane,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct IssueDraft {
+    pub project: String,
+    pub repository: String,
+    pub title: TextEdit,
+    pub body: TextEdit,
+    pub to_lane: Option<String>,
+    pub menu: Option<IssueMenu>,
+    pub phase: IssuePhase,
+}
+
+impl AppState {
+    pub(super) fn on_issue_created(&mut self, project: String, result: Result<CreatedIssue, String>) {
+        let draft = self.board_ui.issue.as_mut().filter(|draft| {
+            draft.project == project && matches!(draft.phase, IssuePhase::Publishing)
+        });
+        match result {
+            Ok(issue) => {
+                if draft.is_some() {
+                    self.board_ui.issue = None;
+                }
+                self.push_toast(format!("Created {}#{}", issue.repository, issue.number), false);
+            }
+            Err(error) => {
+                if let Some(draft) = draft {
+                    draft.phase = IssuePhase::Failed(error);
+                } else {
+                    self.push_toast(error, true);
+                }
+            }
+        }
+    }
+}
+
 /// UI state dedicated to the Kanban Board (`drag-and-drop`, optimistic moves, lane folds, menus).
 #[derive(Clone, Debug, Default)]
 pub struct BoardUiState {
+    pub issue: Option<IssueDraft>,
     pub drag: Option<BoardDragState>,
     pub viewport_rect: Option<[f32; 4]>,
     pub lane_rects: HashMap<String, [f32; 4]>,
@@ -90,6 +140,7 @@ pub struct BoardUiState {
 
 impl BoardUiState {
     pub fn clear_transient(&mut self) {
+        self.issue = None;
         self.drag = None;
         self.viewport_rect = None;
         self.lane_rects.clear();

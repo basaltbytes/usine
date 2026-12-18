@@ -5,7 +5,8 @@ use std::path::PathBuf;
 use serde_json::{Map, Value};
 
 use crate::api::types::{
-    ConfigurationReplacement, ConfigurationWrite, ConversationAnchorPayload, CreateTokenRequest,
+    ConfigurationReplacement, ConfigurationWrite, ConversationAnchorPayload, CreateIssuePayload,
+    CreateTokenRequest,
     FileChangesScope, InterventionTarget, SetTokenScopesRequest, StatisticsWindow,
 };
 use crate::flow::EntitySave;
@@ -159,6 +160,10 @@ pub enum AppCommand {
     },
     ResetCycleBudget {
         ask_id: String,
+    },
+    CreateIssue {
+        project: String,
+        draft: CreateIssuePayload,
     },
     MoveItemLane {
         project: String,

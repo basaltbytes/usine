@@ -1,6 +1,7 @@
 //! Operator mutation execution and targeted post-mutation refresh helpers.
 
 mod admin;
+mod board;
 mod review;
 mod setup;
 
@@ -71,6 +72,9 @@ impl FetchCtx {
                     self.fetch_task(task_key).await;
                 }
             }
+            AppCommand::CreateIssue { project, draft } => {
+                self.create_issue(project, draft, &view).await;
+            }
             AppCommand::MoveItemLane {
                 project,
                 repository,
@@ -86,15 +90,7 @@ impl FetchCtx {
                         to_lane = %to_lane,
                         "Moved item to lane"
                     );
-                    let use_full =
-                        view.project_full && view.project.as_deref() == Some(project.as_str());
-                    self.fetch_project_for_view(&project, use_full).await;
-                    if !use_full {
-                        for lane in view.unfolded_lanes_for(&project) {
-                            self.fetch_folded_lane(&project, &lane, 0).await;
-                        }
-                    }
-                    self.fetch_overview(false).await;
+                    self.refresh_board(&project, &view).await;
                     if let Some(task_key) = view.task
                         && task_key.repository == repository
                     {

@@ -167,6 +167,7 @@ impl AppState {
                 entry.error = Some(error.clone());
                 self.push_toast(format!("Load lane items: {error}"), true);
             }
+            BackendEvent::IssueCreated { project, result } => self.on_issue_created(project, result),
             BackendEvent::BoardMoveFinished {
                 project,
                 item_key,

@@ -211,6 +211,12 @@ impl std::fmt::Debug for AppCommand {
                 .debug_struct("ResetCycleBudget")
                 .field("ask_id", ask_id)
                 .finish(),
+            Self::CreateIssue { project, draft } => f
+                .debug_struct("CreateIssue")
+                .field("project", project)
+                .field("repository", &draft.repository)
+                .field("to_lane", &draft.to_lane)
+                .finish_non_exhaustive(),
             Self::MoveItemLane {
                 project,
                 repository,
