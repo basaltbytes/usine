@@ -1114,7 +1114,7 @@ jobs:
         run: |
           tar -xf app/resources.tar -C app
           if ($LASTEXITCODE) { throw 'Resource extraction failed' }
-          $options = ${}
+          $options = @{}
           if ($env:SIGNED -eq 'true') { $options.SignedEngineDir = 'engine' }
           ./apps/rune/scripts/package-windows.ps1 -Version $env:VERSION -Arch $env:ARCH -Executable app/usine-rune.exe -ResourcesDir app/resources -OutDir out @options
           ./apps/rune/scripts/test-windows-installer.ps1 -Setup "out/usine-$env:VERSION-windows-$env:ARCH-setup.exe" -Version $env:VERSION

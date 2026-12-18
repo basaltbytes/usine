@@ -45,11 +45,11 @@ Unprivileged jobs (no environment, no custom secrets, contents: read)
                                                                                 ▼
 Privileged environment (`environment: release`, sparse-checkout `.github/release` only)
   sign-macos (Developer ID + notarytool, step-scoped credentials) ──[digests]──┐
-  sign-windows → windows-setup-engine → sign-windows-engine → windows-installers
-    → sign-windows-installers (only the signing jobs have credentials) ─────────┤
+  sign-windows, sign-windows-engine, sign-windows-installers ───────[digests]──┤
   sign-linux (Ed25519 .tar.gz.sig, step-scoped private key) ────────[digests]──┤
                                                                                ▼
 Unprivileged verification & staging
+  windows-setup-engine and windows-installers run between Windows signing jobs.
   verify-macos (codesign, designated requirement, spctl, smoke) ──┐
   verify-windows (Authenticode, install, smoke, uninstall) ───────┤
   verify-linux (Ed25519 signature, tarball and .deb layout) ──────┼──[digests]──┐

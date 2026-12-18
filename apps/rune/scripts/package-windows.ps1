@@ -19,11 +19,18 @@ function Find-Compiler {
 
 function Get-CompilerVersion($Compiler) {
     # Only a compile prints the full engine version. Disable output for this probe.
-    $banner = "[Setup]`nAppName=Probe`nAppVersion=1`nDefaultDirName={tmp}\probe" | & $Compiler /O- -
-    if ($LASTEXITCODE -ne 0 -or ($banner -join "`n") -notmatch 'Compiler engine version: .*?(\d+\.\d+\.\d+)\b') {
-        throw "Cannot identify Inno Setup compiler at $Compiler"
+    $probe = [IO.Directory]::CreateTempSubdirectory('usine-iscc-').FullName
+    try {
+        "[Setup]`nAppName=Probe`nAppVersion=1`nDefaultDirName={tmp}\probe" |
+            Set-Content -LiteralPath "$probe/probe.iss" -Encoding ascii
+        $banner = & $Compiler /O- "$probe/probe.iss"
+        if ($LASTEXITCODE -ne 0 -or ($banner -join "`n") -notmatch 'Compiler engine version: .*?(\d+\.\d+\.\d+)\b') {
+            throw "Cannot identify Inno Setup compiler at $Compiler"
+        }
+        return $Matches[1]
+    } finally {
+        Remove-Item -LiteralPath $probe -Recurse -Force
     }
-    return $Matches[1]
 }
 
 $iscc = Find-Compiler
