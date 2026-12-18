@@ -257,9 +257,7 @@ pub fn new_conversation_view(
         );
     }
     composer_col = composer_col.child(textarea).child(
-        text("Enter to send, Shift+Enter for a new line")
-            .font(theme.kit.ty.small)
-            .color(theme.colors.overlay0),
+        crate::ui::transcript::composer::shortcut_hint(theme),
     );
 
     let mut root = col()
@@ -453,9 +451,7 @@ pub fn thread_composer_footer(
     }
 
     composer_col = composer_col.child(textarea).child(
-        text("Enter to send, Shift+Enter for a new line")
-            .font(theme.kit.ty.small)
-            .color(theme.colors.overlay0),
+        crate::ui::transcript::composer::shortcut_hint(theme),
     );
 
     if let Some(meter) = super::usage::context_meter(conv, theme) {

@@ -587,3 +587,21 @@ fn conversation_usage_skips_unreported_turns_and_never_subtracts_across_a_reset(
     let reset = super::conversation_usage(&[report(1, 10, 0.5), report(2, 1, 0.1)]).unwrap();
     assert_eq!((reset.last_tokens, reset.last_cost), (None, None));
 }
+
+#[test]
+fn reasoning_preserves_tool_order_and_stops_at_text_boundaries() {
+    let conv = base_conversation(vec![], vec![turn_view("t", 1, "ada", json!({"_tag":"Running"}))], vec![]);
+    let events = [
+        turn_event(1,"t",json!({"_tag":"ReasoningOutput","text":"First"})),
+        turn_event(2,"t",json!({"_tag":"ToolStarted","tool":"task","callId":"a","input":{"item":3}})),
+        turn_event(3,"t",json!({"_tag":"ReasoningOutput","text":"Next"})),
+        turn_event(4,"t",json!({"_tag":"TextOutput","text":"Found it"})),
+        turn_event(5,"t",json!({"_tag":"ReasoningOutput","text":"Checks\n  Last line  "})),
+    ];
+    let timeline = build_conversation_timeline(&conv,&events,None,None);
+    assert_eq!(timeline[0].latest_reasoning.as_deref(), Some("Last line"));
+    let [ActivityStep::ToolGroup(first), ActivityStep::Text {..}, ActivityStep::ToolGroup(last)] = timeline[0].activity.as_slice() else { panic!("expected two bursts") };
+    assert_eq!(first.reasoning[0].after_calls, 0);
+    assert_eq!(first.reasoning[1].after_calls, 1);
+    assert_eq!(last.summary, "Reasoning");
+}

@@ -110,6 +110,7 @@ pub(super) fn activity_key(activity: &ToolActivity) -> String {
         },
         ToolActivity::Search => "Search".to_owned(),
         ToolActivity::Delegation => "Delegation".to_owned(),
+        ToolActivity::Operation { title, subject } => format!("op:{title}:{subject}"),
         ToolActivity::Tool => "Tool".to_owned(),
     }
 }
@@ -232,6 +233,15 @@ pub(super) fn activity_summary(
             }
         }
         ToolActivity::Delegation => format!("delegated {count} task{plural}"),
+        ToolActivity::Operation { title, subject } => {
+            let name = field_label(title).to_lowercase();
+            let short = if subject.chars().count() > FILE_SUBJECT_LIMIT {
+                format!("{}…", subject.chars().take(FILE_SUBJECT_LIMIT - 1).collect::<String>())
+            } else {
+                subject.clone()
+            };
+            if count == 1 { format!("{name} {short}") } else { format!("{name} {short} ({count} calls)") }
+        }
         ToolActivity::Tool => format!("{count} tool call{plural}"),
     }
 }

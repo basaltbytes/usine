@@ -257,6 +257,7 @@ pub fn session_composer_view(params: SessionComposerParams<'_>) -> El {
                 })),
         )
         .child(input)
+        .child(shortcut_hint(theme))
         .child(controls)
         .child(
             text(hold_notice)
@@ -328,4 +329,11 @@ fn dispatch_control_action(
         target: Some(target),
         action,
     });
+}
+
+pub(crate) fn shortcut_hint(theme: &UsineTheme) -> El {
+    text("Enter to send, Shift+Enter for a new line")
+        .font(theme.kit.ty.small)
+        .color(theme.colors.overlay0)
+        .wrap()
 }

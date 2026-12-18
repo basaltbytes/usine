@@ -41,6 +41,7 @@ pub enum ToolActivity {
     },
     Search,
     Delegation,
+    Operation { title: String, subject: String },
     Tool,
 }
 
@@ -173,7 +174,7 @@ pub fn tool_category(name: &str) -> ToolCategory {
         "edit" | "file_change" => ToolCategory::Edit,
         "write" => ToolCategory::Write,
         "grep" | "glob" | "find" | "ls" | "web_search" => ToolCategory::Search,
-        "subagent" | "agent" | "task" => ToolCategory::Agent,
+        "subagent" | "agent" => ToolCategory::Agent,
         _ => ToolCategory::Tool,
     }
 }
@@ -198,7 +199,14 @@ pub fn present_tool(
     input: Option<&Value>,
     output: Option<&Value>,
 ) -> ToolPresentation {
-    let category = tool_category(name);
+    let category = if name.eq_ignore_ascii_case("task")
+        && input.is_some_and(|args| args.get("item").is_none()
+            && !matches!(args["type"].as_str(), Some("mcpToolCall" | "dynamicToolCall")))
+    {
+        ToolCategory::Agent
+    } else {
+        tool_category(name)
+    };
     let mut view = match category {
         ToolCategory::Command => present_command(name, input, output),
         ToolCategory::Read => present_file(name, input, output, FileOperation::Read, category),
@@ -475,7 +483,7 @@ fn present_agent(name: &str, input: Option<&Value>, output: Option<&Value>) -> T
     ToolPresentation {
         category: ToolCategory::Agent,
         activity: ToolActivity::Delegation,
-        title: "Delegate".to_owned(),
+        title: "Delegated a task".to_owned(),
         name: name.to_owned(),
         subject,
         input_sections,
@@ -483,6 +491,8 @@ fn present_agent(name: &str, input: Option<&Value>, output: Option<&Value>) -> T
         patch_first: false,
     }
 }
+
+mod operation;
 
 fn mcp_operation(name: &str) -> Option<&str> {
     let after_prefix = name.strip_prefix("mcp__")?;
@@ -522,7 +532,8 @@ fn present_generic_tool(
     let server = opt_str(request.get("server"))
         .or_else(|| opt_str(result.get("server")))
         .or_else(|| opt_str(request.get("namespace")))
-        .or_else(|| opt_str(result.get("namespace")));
+        .or_else(|| opt_str(result.get("namespace")))
+        .or_else(|| name.strip_prefix("mcp__")?.split_once("__").map(|(server, _)| server));
 
     let title = match operation {
         Some(op) if !op.is_empty() => op.to_owned(),
@@ -539,7 +550,12 @@ fn present_generic_tool(
         name.to_owned()
     };
 
-    let subject = match args {
+    let target = operation::subject(server, &title, args);
+    let activity = match &target {
+        Some(subject) => ToolActivity::Operation { title: title.clone(), subject: subject.clone() },
+        None => ToolActivity::Tool,
+    };
+    let subject = target.unwrap_or_else(|| match args {
         Some(Value::Object(obj)) => {
             if obj.len() == 1 {
                 "1 parameter".to_owned()
@@ -549,7 +565,7 @@ fn present_generic_tool(
         }
         Some(Value::String(s)) => s.clone(),
         _ => "Tool details".to_owned(),
-    };
+    });
 
     let input_sections = content_sections(args, "Parameters", "text");
     let output_sections = if wrapped {
@@ -566,7 +582,7 @@ fn present_generic_tool(
 
     ToolPresentation {
         category: ToolCategory::Tool,
-        activity: ToolActivity::Tool,
+        activity,
         title,
         name: display_name,
         subject,

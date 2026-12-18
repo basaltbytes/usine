@@ -554,6 +554,7 @@ impl PermissionRequestView {
 /// Typed session event payload inside a conversation turn event (`@usine/core/agent/session::AgentSessionEvent`).
 #[derive(Clone, Debug, PartialEq)]
 pub enum TurnEventPayload {
+    ReasoningOutput { text: String },
     TextOutput {
         text: String,
     },
@@ -574,6 +575,7 @@ pub enum TurnEventPayload {
 impl TurnEventPayload {
     pub fn from_value(value: &Value) -> Self {
         match value.get("_tag").and_then(Value::as_str) {
+            Some("ReasoningOutput") => Self::ReasoningOutput { text: str_field(value, "text") },
             Some("TextOutput") => Self::TextOutput {
                 text: str_field(value, "text"),
             },

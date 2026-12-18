@@ -673,6 +673,7 @@ fn steer_footer(
         .fill(theme.colors.mantle)
         .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
         .child(composer)
+        .child(crate::ui::transcript::composer::shortcut_hint(theme))
 }
 
 fn submit_drawer_steer(

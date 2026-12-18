@@ -11,13 +11,13 @@ use usine_rune_core::api::types::{
 use usine_rune_core::transcript::{
     AttemptEnd, Chapter, ChapterRow, ConnectivitySignal, GitHubChangeKind, LabelChanges,
     MessageDelivery, MessageFrom, NoticeTone, PoolMeter, QueuedFor, RateLimitWindowView,
-    SessionStatus, TextFormat, ToolCallEntry, ToolSection, ToolState, TranscriptSession,
-    burst_span, call_activity_label, preview_text, retries_label,
+    SessionStatus, TextFormat, ToolCallEntry, ToolSection, TranscriptSession,
+    call_activity_label, retries_label,
 };
 
 use crate::state::{
-    AppState, DisclosureState, OutlineSelection, RunState, clock_label, clock_seconds_label,
-    day_time_label, duration_label_web, full_time_label,
+    AppState, OutlineSelection, clock_label, clock_seconds_label,
+    day_time_label, full_time_label,
 };
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
@@ -29,7 +29,7 @@ use crate::ui::run_parts::{
     harness_label_for, out_of_memory_el, result_message_el, run_again_line_el, run_markdown_el,
     run_verdict_el, salvage_line_el,
 };
-use crate::ui::transcript::tool::{DisclosureScope, tool_details_el};
+use crate::ui::transcript::tool::{DisclosureScope, tool_row_el};
 use crate::ui::transcript::{resolve_label_color, session_display_name};
 
 /// Parameters for rendering a [`ChapterRow::Message`].
@@ -302,21 +302,11 @@ pub fn delegation_row_el(
     tool: &ToolCallEntry,
     speaker: Option<&str>,
     chapter: &Chapter,
-    run_state: &RunState,
     state: &AppState,
     compact: bool,
     theme: &UsineTheme,
 ) -> El {
     let view = tool.present();
-    let disclosure = run_state
-        .disclosures
-        .get(&tool.key)
-        .copied()
-        .unwrap_or(DisclosureState::Closed);
-    let expanded = disclosure != DisclosureState::Closed;
-    let is_selected = run_state.selected_error.as_deref() == Some(key)
-        || run_state.selected_error.as_deref() == Some(tool.key.as_str());
-
     let task_text = view
         .input_sections
         .iter()
@@ -325,16 +315,6 @@ pub fn delegation_row_el(
             _ => None,
         })
         .unwrap_or(view.subject.as_str());
-    let prompt_preview = {
-        let plain = preview_text(task_text);
-        if plain.chars().count() > 140 {
-            let cut: String = plain.chars().take(140).collect();
-            format!("{cut}…")
-        } else {
-            plain
-        }
-    };
-
     let sub_agent = tool
         .input()
         .and_then(Value::as_object)
@@ -347,58 +327,14 @@ pub fn delegation_row_el(
         .filter(|s| !s.is_empty());
 
     let matching_child = find_matching_child_session(chapter, task_text, sub_agent);
-    let span = burst_span(std::slice::from_ref(tool));
-
-    let status_badge = match &tool.state {
-        ToolState::Running => {
-            let since = tool
-                .start
-                .as_ref()
-                .map(|s| s.received_at.as_str())
-                .unwrap_or(tool.received_at.as_str());
-            let handle = state.live_clocks.bind(
-                format!("deleg-elapsed-{}", tool.key),
-                since,
-                LiveClockKind::ToolElapsed,
-                state.deterministic_now_ms,
-            );
-            row()
-                .gap(5.0)
-                .center_y()
-                .child(usine_mark_running_el(12.0, theme))
-                .child(
-                    text(LiveClockKind::ToolElapsed.placeholder())
-                        .align(Align::End)
-                        .font(theme.mono_sm())
-                        .color(theme.colors.run_active)
-                        .live_text(&handle),
-                )
-        }
-        ToolState::Error { .. } => inline_pill("Failed", theme.colors.run_failed, theme),
-        ToolState::Stopped => inline_pill("Stopped", theme.colors.overlay0, theme),
-        ToolState::Finished { .. } => inline_pill("Completed", theme.colors.run_succeeded, theme),
-    };
-
-    let toggle_key = tool.key.clone();
-    let title = match sub_agent {
-        Some(name) => format!("Delegated to {name}"),
-        None => "Delegated task".to_owned(),
-    };
-
-    let mut header_right = row().gap(6.0).center_y();
-    if let Some(ms) = span {
-        header_right = header_right.child(
-            text(duration_label_web(ms))
-                .font(theme.mono_sm())
-                .color(theme.colors.overlay0),
-        );
-    }
-    header_right = header_right.child(status_badge);
-
+    let mut card = col().key(format!("row-delegation-{key}")).w_full().gap(4.0)
+        .children(speaker.map(|name| text(name.to_owned()).font(theme.kit.ty.small_medium)
+            .color(theme.colors.subtext0)))
+        .child(tool_row_el(tool, DisclosureScope::Run, state, theme));
     if !compact && let Some(child_sess) = matching_child {
         let aid = chapter.attempt_id.clone();
         let skey = child_sess.key.clone();
-        header_right = header_right.child(
+        card = card.child(
             Button::new("Open session")
                 .icon(&icons::ARROW_UP_RIGHT)
                 .variant(ButtonVariant::GhostMuted)
@@ -418,127 +354,7 @@ pub fn delegation_row_el(
         );
     }
 
-    let header = row()
-        .key(format!("delegation-toggle-{key}"))
-        .w_full()
-        .px(12.0)
-        .py(9.0)
-        .gap(8.0)
-        .center_y()
-        .justify_between()
-        .hover(theme.colors.surface0.alpha(0.60))
-        .cursor(Cursor::Pointer)
-        .on_press(move |s: &mut AppState| {
-            if let Some(rs) = s.active_run.as_mut() {
-                let current = rs
-                    .disclosures
-                    .get(&toggle_key)
-                    .copied()
-                    .unwrap_or(DisclosureState::Closed);
-                let next = if current == DisclosureState::Closed {
-                    DisclosureState::Open
-                } else {
-                    DisclosureState::Closed
-                };
-                rs.disclosures.insert(toggle_key.clone(), next);
-            }
-        })
-        .child(
-            row()
-                .gap(7.0)
-                .center_y()
-                .grow(1.0)
-                .shrink()
-                .min_w(0.0)
-                .child(
-                    icon(
-                        if expanded {
-                            &icons::CHEVRON_DOWN
-                        } else {
-                            &icons::CHEVRON_RIGHT
-                        },
-                        12.0,
-                    )
-                    .color(theme.colors.subtext0),
-                )
-                .child(icon(&icons::LAYERS, 14.0).color(theme.colors.mauve))
-                .child(
-                    text(title)
-                        .font(theme.kit.ty.small_medium)
-                        .color(theme.colors.text),
-                )
-                .child(
-                    text(clock_label(&tool.received_at))
-                        .font(theme.mono_sm())
-                        .color(theme.colors.overlay0)
-                        .help(full_time_label(&tool.received_at)),
-                ),
-        )
-        .child(header_right);
-
-    let mut card = col()
-        .key(format!("row-delegation-{key}"))
-        .w_full()
-        .radius(theme.kit.radius.md)
-        .fill(if is_selected {
-            theme.colors.run_failed.alpha(0.10)
-        } else {
-            theme.colors.mantle
-        })
-        .border(
-            1.0,
-            if is_selected {
-                theme.colors.run_failed.alpha(0.55)
-            } else {
-                theme.colors.mauve.alpha(0.24)
-            },
-        )
-        .child(header);
-
-    if !prompt_preview.is_empty() && !expanded {
-        card = card.child(
-            col().w_full().px(12.0).pb(9.0).child(
-                text(prompt_preview)
-                    .font(theme.kit.ty.small)
-                    .color(theme.colors.subtext0)
-                    .wrap()
-                    .w_full(),
-            ),
-        );
-    }
-
-    if expanded {
-        card = card.child(
-            col()
-                .w_full()
-                .px(12.0)
-                .pt(8.0)
-                .pb(12.0)
-                .gap(10.0)
-                .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
-                .child(tool_details_el(
-                    tool,
-                    &view,
-                    disclosure,
-                    DisclosureScope::Run,
-                    theme,
-                )),
-        );
-    }
-
-    if let Some(spk) = speaker {
-        col()
-            .w_full()
-            .gap(4.0)
-            .child(
-                text(spk.to_owned())
-                    .font(theme.kit.ty.small_medium)
-                    .color(theme.colors.subtext0),
-            )
-            .child(card)
-    } else {
-        card
-    }
+    card
 }
 
 fn find_matching_child_session<'a>(

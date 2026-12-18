@@ -231,7 +231,7 @@ pub(super) fn render_supervisor_section(
             .unwrap_or(&[]),
     };
 
-    for step in &turn.activity {
+    for (index, step) in turn.activity.iter().enumerate() {
         match step {
             ActivityStep::Text { key, body } => {
                 let safe_step = sanitize_key_segment(key);
@@ -240,7 +240,7 @@ pub(super) fn render_supervisor_section(
                     step_scope,
                     state,
                     &format!("{prefix}-step-{safe_step}"),
-                    false,
+                    turn.state.is_running() && index + 1 == turn.activity.len(),
                     true,
                     theme,
                 ));
@@ -248,11 +248,9 @@ pub(super) fn render_supervisor_section(
             ActivityStep::ToolGroup(group) => {
                 let safe_group = sanitize_key_segment(&group.key);
                 let burst_key = format!("{prefix}-conv-{safe_group}");
-                section = section.child(tool_burst_el(
+                section = section.child(conversation_burst_el(
                     &burst_key,
-                    &group.calls,
-                    None,
-                    DisclosureScope::Conversation,
+                    group,
                     state,
                     theme,
                 ));
@@ -397,7 +395,11 @@ pub(super) fn render_turn_state_footer(
                     text("Running")
                         .font(theme.kit.ty.small_medium)
                         .color(theme.colors.run_active),
-                ),
+                )
+                .children(turn.latest_reasoning.as_ref().map(|line| {
+                    text(line.clone()).truncate().shrink().font(theme.kit.ty.small)
+                        .color(theme.colors.subtext0).help(line.clone())
+                })),
         ),
         TurnStateView::Failed { failure, .. } => {
             let reason = failure_reason(failure);

@@ -61,10 +61,18 @@ pub struct ActiveToolCall {
     pub subject: String,
 }
 
-/// Consecutive non-permission tool calls within a turn collapsed into one expandable burst row.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReasoningStep {
+    pub key: String,
+    pub text: String,
+    /// Number of calls preceding this step in its burst.
+    pub after_calls: usize,
+}
+
+/// Consecutive reasoning and non-permission tool calls in event order.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ToolBurstGroup {
-    /// Stable key anchored to the group's first call (`tools:<first_call_key>`).
+    pub reasoning: Vec<ReasoningStep>,
     pub key: String,
     pub calls: Vec<ToolCallEntry>,
     pub summary: String,
@@ -101,6 +109,7 @@ pub struct ConversationTurn {
     pub member_login: String,
     pub prompt: Option<TurnPrompt>,
     pub activity: Vec<ActivityStep>,
+    pub latest_reasoning: Option<String>,
     pub reply: Option<SupervisorReply>,
     pub state: TurnStateView,
     /// `true` when an earlier turn in the conversation is still queued or running.
@@ -161,6 +170,10 @@ pub fn build_conversation_timeline(
             queued_at: turn.queued_at.clone(),
             member_login: turn.member.login.clone(),
             prompt,
+            latest_reasoning: activity.iter().rev().find_map(|step| {
+                let ActivityStep::ToolGroup(group) = step else { return None };
+                group.reasoning.last()?.text.trim().lines().next_back().map(|line| line.trim().to_owned())
+            }),
             activity,
             reply,
             state,
@@ -193,6 +206,7 @@ pub fn build_conversation_timeline(
                 created_at: pending.created_at.clone(),
             }),
             activity: Vec::new(),
+            latest_reasoning: None,
             reply: None,
             state: TurnStateView::Queued,
             queued_after_earlier: any_prior_active,
@@ -263,6 +277,7 @@ fn is_supervisor_role(role: &str) -> bool {
 }
 
 enum RawStep {
+    Reasoning { key: String, text: String },
     Text { key: String, body: String },
     Tool(ToolCallEntry),
     Request(PermissionRequestView),
@@ -292,6 +307,13 @@ fn build_turn_activity(
 
     for ev in sorted_events {
         match ev.parsed_event() {
+            TurnEventPayload::ReasoningOutput { text } => {
+                if !text.trim().is_empty() {
+                    raw_steps.push(RawStep::Reasoning {
+                        key: format!("reasoning:{}:{}", turn.id, ev.sequence), text
+                    });
+                }
+            }
             TurnEventPayload::TextOutput { text } => {
                 let trimmed = text.trim();
                 if trimmed.is_empty() || answer_trimmed.is_some_and(|ans| trimmed == ans) {
@@ -395,45 +417,40 @@ fn build_turn_activity(
         raw_steps.push(RawStep::Request(req.clone()));
     }
 
-    // Drop blank text steps and any text step that repeats the turn's final supervisor reply,
-    // then collapse consecutive tool calls into burst groups.
-    let mut steps: Vec<ActivityStep> = Vec::new();
-    let mut pending_tools: Vec<ToolCallEntry> = Vec::new();
-
+    let mut steps = Vec::new();
+    let mut calls = Vec::new();
+    let mut reasoning = Vec::new();
     for step in raw_steps {
         match step {
+            RawStep::Tool(call) => calls.push(call),
+            RawStep::Reasoning { key, text } => reasoning.push(ReasoningStep {
+                key, text, after_calls: calls.len(),
+            }),
             RawStep::Text { key, body } => {
-                let trimmed = body.trim();
-                if trimmed.is_empty() || answer_trimmed.is_some_and(|ans| trimmed == ans) {
-                    continue;
-                }
-                flush_tool_group(&mut pending_tools, &mut steps);
+                flush_tool_group(&mut calls, &mut reasoning, &mut steps);
                 steps.push(ActivityStep::Text { key, body });
             }
-            RawStep::Tool(call) => {
-                pending_tools.push(call);
-            }
             RawStep::Request(req) => {
-                flush_tool_group(&mut pending_tools, &mut steps);
+                flush_tool_group(&mut calls, &mut reasoning, &mut steps);
                 steps.push(ActivityStep::Request(req));
             }
         }
     }
-    flush_tool_group(&mut pending_tools, &mut steps);
-
+    flush_tool_group(&mut calls, &mut reasoning, &mut steps);
     steps
 }
 
-fn flush_tool_group(pending: &mut Vec<ToolCallEntry>, steps: &mut Vec<ActivityStep>) {
-    if pending.is_empty() {
-        return;
-    }
+fn flush_tool_group(
+    pending: &mut Vec<ToolCallEntry>,
+    notes: &mut Vec<ReasoningStep>,
+    steps: &mut Vec<ActivityStep>,
+) {
+    let Some(first) = notes.first().filter(|r| r.after_calls == 0).map(|r| &r.key)
+        .or_else(|| pending.first().map(|t| &t.key)) else { return };
+    let key = format!("tools:{first}");
     let calls = std::mem::take(pending);
-    let key = calls
-        .first()
-        .map(|first| format!("tools:{}", first.key))
-        .unwrap_or_else(|| "tools".to_owned());
-    let summary = burst_summary(&calls);
+    let reasoning = std::mem::take(notes);
+    let summary = if calls.is_empty() { "Reasoning".to_owned() } else { burst_summary(&calls) };
     let error_count = calls.iter().filter(|c| c.state.is_error()).count();
     let active_call = calls
         .iter()
@@ -452,6 +469,7 @@ fn flush_tool_group(pending: &mut Vec<ToolCallEntry>, steps: &mut Vec<ActivitySt
     steps.push(ActivityStep::ToolGroup(ToolBurstGroup {
         key,
         calls,
+        reasoning,
         summary,
         error_count,
         active_call,

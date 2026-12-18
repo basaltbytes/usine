@@ -11,7 +11,7 @@ pub use requests::{
 };
 pub use timeline::{
     ActiveToolCall, ActivityStep, ConversationTurn, PendingMessage, SupervisorReply,
-    ToolBurstGroup, TurnPrompt, build_conversation_timeline, summarize_tool_call,
+    ReasoningStep, ToolBurstGroup, TurnPrompt, build_conversation_timeline, summarize_tool_call,
 };
 
 mod usage;
