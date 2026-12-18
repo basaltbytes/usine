@@ -451,8 +451,8 @@ fn clean_cloudflare(worker: &mut Map<String, Value>) {
     }
 }
 
-/// Remove fields specific to inactive worker kinds while keeping shared settings.
-pub(super) fn set_worker_kind(worker: &mut Map<String, Value>, kind: &str) {
+/// Discard only the previous kind's fields when switching. A new form has no previous kind.
+fn remove_inactive_fields(worker: &mut Map<String, Value>, previous: Option<&str>, kind: &str) {
     const SSH: &[&str] = &[
         "destination",
         "port",
@@ -473,20 +473,27 @@ pub(super) fn set_worker_kind(worker: &mut Map<String, Value>, kind: &str) {
         "llm_providers",
     ];
     for (owner, fields) in [("ssh", SSH), ("cloudflare", CLOUDFLARE)] {
-        if kind != owner {
+        if kind != owner && previous.is_none_or(|old| old == owner) {
             for &key in fields {
                 worker.remove(key);
             }
         }
     }
-    worker.insert("kind".into(), Value::from(kind));
 }
 
-pub(crate) fn build_worker_json(form: &Value, name: &str) -> Value {
+pub(super) fn set_worker_kind(worker: &mut Map<String, Value>, kind: &str) {
+    let previous = worker.insert("kind".into(), Value::from(kind));
+    remove_inactive_fields(worker, previous.as_ref().and_then(Value::as_str), kind);
+}
+
+pub(crate) fn build_worker_json(form: &Value, name: &str, creating: bool) -> Value {
     let mut worker = form.as_object().cloned().unwrap_or_default();
     let kind = form.get("kind").and_then(Value::as_str).unwrap_or("local");
     worker.insert("name".into(), Value::from(name.trim()));
-    set_worker_kind(&mut worker, kind);
+    worker.insert("kind".into(), Value::from(kind));
+    if creating {
+        remove_inactive_fields(&mut worker, None, kind);
+    }
     let attempts =
         parse_optional_u64_value(form.get("max_concurrent_attempts")).unwrap_or(json!(1));
     worker.insert("max_concurrent_attempts".into(), attempts);

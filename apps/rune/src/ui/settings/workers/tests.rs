@@ -28,7 +28,7 @@ fn collect_texts(rt: &Runtime<AppState>) -> Vec<String> {
 }
 
 #[test]
-fn build_worker_json_strict_local_ssh_and_cloudflare_omits_false_paused() {
+fn new_workers_omit_inactive_fields_and_false_paused() {
     // 1. Local worker: paused=false omitted, extra keys dropped
     let local = build_worker_json(
         &json!({
@@ -39,6 +39,7 @@ fn build_worker_json_strict_local_ssh_and_cloudflare_omits_false_paused() {
             "worker_url": "https://stale.example"
         }),
         "local",
+        true,
     );
     assert_eq!(
         local,
@@ -53,6 +54,7 @@ fn build_worker_json_strict_local_ssh_and_cloudflare_omits_false_paused() {
     let local_paused = build_worker_json(
         &json!({ "kind": "local", "max_concurrent_attempts": 1, "paused": true }),
         "local",
+        true,
     );
     assert_eq!(local_paused["paused"], json!(true));
 
@@ -87,6 +89,7 @@ fn build_worker_json_strict_local_ssh_and_cloudflare_omits_false_paused() {
             }
         }),
         "eu-1",
+        true,
     );
     let obj = ssh_prov.as_object().expect("ssh obj");
     assert!(obj.get("paused").is_none());
@@ -136,6 +139,7 @@ fn build_worker_json_strict_local_ssh_and_cloudflare_omits_false_paused() {
             "root": "/should-not-exist"
         }),
         "cf-1",
+        true,
     );
     assert_eq!(
         cf,
@@ -157,7 +161,7 @@ fn build_worker_json_strict_local_ssh_and_cloudflare_omits_false_paused() {
 fn ssh_worker_edits_preserve_unrecognized_fields_in_nested_blocks() {
     let mut form = json!({
         "name": "runner", "kind": "ssh", "max_concurrent_attempts": 2,
-        "region": "eu", "root": "/srv", "identity_file": "key",
+        "region": "eu", "image": "custom", "root": "/srv", "identity_file": "key",
         "container": {"memory_mib": 1024, "limits": {"disk": 12}},
         "provisioner": {
             "provider": "boat", "token_env": "TOKEN", "pool": "fast",
@@ -169,14 +173,14 @@ fn ssh_worker_edits_preserve_unrecognized_fields_in_nested_blocks() {
         "gateway": {"domain": "gw.internal", "destination": "gw", "admin_token_env": "ADMIN", "version": 2}
     });
     form["max_concurrent_attempts"] = json!(4);
-    assert_eq!(build_worker_json(&form, "runner"), form);
+    assert_eq!(build_worker_json(&form, "runner", false), form);
 
     let mut cleared = form.clone();
     cleared["identity_file"] = json!(" ");
     form.as_object_mut()
         .expect("worker object")
         .remove("identity_file");
-    assert_eq!(build_worker_json(&cleared, "runner"), form);
+    assert_eq!(build_worker_json(&cleared, "runner", false), form);
 }
 
 #[test]
@@ -189,7 +193,7 @@ fn switching_from_ssh_to_local_keeps_shared_fields_and_drops_ssh_configuration()
     });
     super::serialize::set_worker_kind(form.as_object_mut().expect("worker object"), "local");
     assert_eq!(
-        build_worker_json(&form, "runner"),
+        build_worker_json(&form, "runner", false),
         json!({
             "name": "runner", "kind": "local", "max_concurrent_attempts": 3, "paused": true
         })
@@ -646,7 +650,7 @@ fn workers_toggles_prune_stale_form_inputs_and_invalid_numeric_blocks_save() {
     rt.frame(1.0 / 60.0);
     rt.state.entity_editor.form_value["max_concurrent_attempts"] = json!("not-a-number");
     rt.state.entity_editor.form_value["port"] = json!("abc");
-    let built = build_worker_json(&rt.state.entity_editor.form_value, "ssh-box");
+    let built = build_worker_json(&rt.state.entity_editor.form_value, "ssh-box", false);
     assert_eq!(built["max_concurrent_attempts"], json!("not-a-number"));
     assert_eq!(built["port"], json!("abc"));
 

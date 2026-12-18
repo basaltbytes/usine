@@ -279,7 +279,7 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
                         });
                     return;
                 }
-                let payload = build_worker_json(&s.entity_editor.form_value, &wid);
+                let payload = build_worker_json(&s.entity_editor.form_value, &wid, true);
                 dispatch_entity_save(s, "worker", &wid, Some(payload), None);
             },
             |s: &mut AppState| {

@@ -53,7 +53,7 @@ fn check(state: &mut AppState, switch: bool) {
         let value = match ed.kind.as_str() {
             "settings" => instance::serialize_settings_value(form, &ed.form_inputs),
             "agent" => agents::build_agent_json(form, id, &state.capabilities),
-            "worker" => workers::build_worker_json(form, id),
+            "worker" => workers::build_worker_json(form, id, ed.creating),
             "project" => project::build_project_json(form, id),
             "repository" => repository::build_repository_json(form, id),
             "binding" => {

@@ -83,7 +83,7 @@ pub fn detail_view(
                 });
                 return;
             }
-            let payload = build_worker_json(&s.entity_editor.form_value, &worker_for_save);
+            let payload = build_worker_json(&s.entity_editor.form_value, &worker_for_save, false);
             dispatch_entity_save(s, "worker", &worker_for_save, Some(payload), None);
         },
         theme,
