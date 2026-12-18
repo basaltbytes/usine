@@ -107,6 +107,18 @@ pub(super) fn readonly_settings_body(state: &AppState, theme: &UsineTheme) -> El
         ));
     }
 
+    if let Some(persona) = state.entity_editor.entity.as_ref()
+        .and_then(|entity| value_at(&entity.value, &["settings", "supervisor_persona"]))
+        .and_then(Value::as_str)
+        .filter(|text| !text.trim().is_empty())
+    {
+        body = body.child(field_divider(theme)).child(fact_row(
+            "Supervisor persona",
+            text(persona.to_owned()).font(theme.kit.ty.small).color(theme.colors.text).wrap().shrink(),
+            theme,
+        ));
+    }
+
     settings_card(
         "Instance configuration",
         Some("Effective instance defaults (only instance administrators can edit settings)."),

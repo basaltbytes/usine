@@ -234,6 +234,8 @@ fn settings_serializer_is_strict_omits_unset_optionals_and_preserves_text_only_b
             "web_pages": "all",
             "upgrade_channel": "latest",
             "upgrade_mode": "propose",
+            "supervisor_event_turns_per_day": 17,
+            "max_factory_depth": 5,
             "supervisor_persona": "# Reviews\nAsk the owner before merging.",
             "supervisor_limits": { "memory_mib": 2048 },
             "supervisor_image_pull_timeout_minutes": 10,
@@ -283,6 +285,8 @@ fn settings_serializer_is_strict_omits_unset_optionals_and_preserves_text_only_b
         !settings.contains_key("poll_interval"),
         "legacy poll_interval must never be serialized"
     );
+    assert_eq!(settings["supervisor_event_turns_per_day"], 17);
+    assert_eq!(settings["max_factory_depth"], 5);
     assert_eq!(settings.get("max_children"), Some(&json!(4)));
     assert_eq!(settings.get("max_attempt_minutes"), Some(&json!(45)));
     assert!(!settings.contains_key("max_attempt_tokens"));
@@ -484,4 +488,33 @@ fn instance_settings_provider_actions_cancel_upgrade_and_non_admin_hiding() {
     assert!(rt.find("instance-providers-refresh").is_none());
     assert!(rt.find("instance-upgrade-refresh").is_none());
     assert!(rt.find("instance-runtime-status-body").is_some());
+}
+
+#[test]
+fn disabling_the_supervisor_preserves_edited_instructions_and_event_budget() {
+    let (state, mut rx) = make_instance_state();
+    let mut rt = Runtime::new(state, host_view, (1080.0, 3600.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    let persona = "# Review\nAsk the owner before merging.";
+    rt.click("instance-field-settings.supervisor_persona");
+    rt.paste(persona);
+    rt.click("instance-field-settings.supervisor_event_turns_per_day");
+    rt.paste("25");
+    rt.click("instance-supervisor-enabled");
+    rt.click("entity-save-settings-instance");
+    let AppCommand::SaveConfigurationEntity { replacement, .. } = rx.try_recv().unwrap() else {
+        panic!("expected settings save");
+    };
+    let value = replacement.value.unwrap();
+    assert!(value["settings"].get("supervisor").is_none());
+    assert_eq!(value["settings"]["supervisor_persona"], persona);
+    assert_eq!(value["settings"]["supervisor_event_turns_per_day"], 25);
+
+    let cleared = HashMap::from([
+        ("settings.supervisor_persona".to_owned(), TextEdit::new("   ")),
+        ("settings.supervisor_event_turns_per_day".to_owned(), TextEdit::default()),
+    ]);
+    let result = serialize_settings_value(&value, &cleared);
+    assert!(result["settings"].get("supervisor_persona").is_none());
+    assert!(result["settings"].get("supervisor_event_turns_per_day").is_none());
 }
