@@ -11,8 +11,8 @@ use crate::theme::UsineTheme;
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
     EntityEditorConfig, choice_pills, create_entity_panel, dispatch_entity_save,
-    entity_editor_shell, field_block, field_divider, field_problem, field_row, settings_card,
-    settings_page, status_pill, toggle_switch,
+    entity_editor_shell, field_block, field_divider, field_problem, field_row, scope_value,
+    settings_card, settings_page, status_pill, toggle_switch,
 };
 use crate::ui::settings::tabs::instance_settings_tabs;
 
@@ -241,11 +241,12 @@ fn rule_form(state: &AppState, disabled: bool, theme: &UsineTheme) -> El {
                 disabled,
                 |s, project| {
                     let scope = if project.is_empty() {
-                        json!({"_tag": "Instance"})
+                        PermissionScope::Instance
                     } else {
-                        json!({"_tag": "Project", "project": project})
+                        PermissionScope::Project { project }
                     };
-                    update(s, "scope", Some(scope));
+                    let value = scope_value(&s.entity_editor.form_value["scope"], scope);
+                    update(s, "scope", Some(value));
                 },
                 theme,
             ),

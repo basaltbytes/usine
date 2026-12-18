@@ -10,8 +10,7 @@ use crate::theme::{UsineTheme, icons};
 use crate::ui::components::empty_state;
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
-    ensure_nested_object, set_optional, settings_card, settings_page, settings_page_header,
-    status_pill,
+    scope_value, set_optional, settings_card, settings_page, settings_page_header, status_pill,
 };
 use crate::ui::settings::tabs::{instance_settings_tabs, project_settings_tabs};
 use editor::{binding_create_panel, binding_detail_page};
@@ -326,17 +325,7 @@ fn binding_value(
     obj.insert("name".into(), Value::from(identifier));
     set_optional(&mut obj, "member", member);
     obj.insert("role".into(), Value::String(role));
-    let target = ensure_nested_object(&mut obj, "scope");
-    match scope {
-        PermissionScope::Instance => {
-            target.insert("_tag".into(), Value::from("Instance"));
-            target.remove("project");
-        }
-        PermissionScope::Project { project } => {
-            target.insert("_tag".into(), Value::from("Project"));
-            target.insert("project".into(), Value::String(project));
-        }
-    }
+    obj.insert("scope".into(), scope_value(&form["scope"], scope));
     Value::Object(obj)
 }
 

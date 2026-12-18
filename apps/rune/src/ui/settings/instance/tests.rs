@@ -790,7 +790,8 @@ fn back_keeps_unsaved_rule_edits_and_stay_allows_saving_the_draft() {
     } if kind == "rule" && identifier == "triage")
     );
     let mut value = json!({
-        "name":"triage", "scope":{"_tag":"Project","project":"core"}, "paused":true,
+        "name":"triage", "scope":{"_tag":"Project","project":"core","region":"eu"}, "paused":true,
+        "extra": 7,
         "trigger":{"on":"github.issue","if":"true"}, "instruction":"Review this issue.\nSuggest a label."
     });
     rt.state.apply_backend_event(
@@ -822,6 +823,7 @@ fn back_keeps_unsaved_rule_edits_and_stay_allows_saving_the_draft() {
         ],
     );
     rt.click("rule-paused");
+    rt.click("rule-scope-");
     rt.click("rule-back");
     assert_eq!(
         rt.state.entity_editor.leave_guard,
@@ -839,6 +841,7 @@ fn back_keeps_unsaved_rule_edits_and_stay_allows_saving_the_draft() {
         panic!("expected rule save");
     };
     value["paused"] = json!(false);
+    value["scope"] = json!({"_tag": "Instance", "region": "eu"});
     assert_eq!(replacement.expected, 23);
     assert_eq!(replacement.value.unwrap(), value);
 }
