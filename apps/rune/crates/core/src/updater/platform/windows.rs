@@ -518,6 +518,61 @@ mod tests {
     }
 
     #[test]
+    fn launching_either_version_before_handoff_skips_registration() {
+        let tmp = TempDir::new().unwrap();
+        let data_dir = tmp.path();
+        let obsolete = data_dir.join("versions/0.9.0");
+        let installed = data_dir.join("versions/0.10.0");
+        fs::create_dir_all(&obsolete).unwrap();
+        fs::create_dir_all(&installed).unwrap();
+        save_windows_install_receipt(
+            data_dir,
+            &WindowsInstallReceipt {
+                version: "0.10.0".to_owned(),
+                channel: Some("stable".to_owned()),
+                sha256: None,
+            },
+        )
+        .unwrap();
+        let req = request(&tmp, &[WINDOWS_BINARY_NAME]);
+        let staged = stage_windows_update_in(data_dir, &req).unwrap();
+
+        finish_on_launch_with(data_dir, "0.10.0", &req.updates_dir, |_, _| {
+            panic!("a pending update must not trigger registration on launch")
+        });
+        assert!(!obsolete.exists());
+        assert!(installed.is_dir());
+        assert!(staged.staged_path.is_file());
+        assert_eq!(
+            load_staged_receipt(&req.updates_dir).as_ref(),
+            Some(&staged)
+        );
+
+        finish_on_launch_with(data_dir, &staged.version, &req.updates_dir, |_, _| {
+            panic!("the staged version must not take over registration before handoff")
+        });
+        assert!(installed.is_dir());
+        assert!(staged.staged_path.is_file());
+        assert!(load_staged_receipt(&req.updates_dir).is_none());
+    }
+
+    #[test]
+    fn download_only_launch_cleans_up_without_registering_the_staged_version() {
+        let tmp = TempDir::new().unwrap();
+        let obsolete = tmp.path().join("versions/0.10.0");
+        fs::create_dir_all(&obsolete).unwrap();
+        let req = request(&tmp, &[WINDOWS_BINARY_NAME]);
+        let staged = stage_windows_update_in(tmp.path(), &req).unwrap();
+
+        finish_on_launch_with(tmp.path(), &staged.version, &req.updates_dir, |_, _| {
+            panic!("a download-only copy must not change registration")
+        });
+        assert!(!obsolete.exists());
+        assert!(staged.staged_path.is_file());
+        assert!(load_staged_receipt(&req.updates_dir).is_none());
+    }
+
+    #[test]
     fn stages_windows_payload_and_keeps_previous_version_until_registration_succeeds() {
         let tmp = TempDir::new().expect("temp dir");
         let data_dir = tmp.path().join("data");
