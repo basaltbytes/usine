@@ -39,6 +39,8 @@ Operations without arguments are Effect values: `yield* reader.revision`, `yield
 
 `TranscriptBackgroundQuery` reads the latest wait state and work snapshot for each session, even when newer transcript entries fill a page.
 
+For a new transcript entry, `RunStore` publishes `attempt` and `run` changes with `transcript: true`. An applied intervention always publishes a full change, including the item. A token report does the same if it increases stored session usage and at least 30 seconds have passed since the last full change for that attempt. The store tracks this interval in memory. A full change takes precedence over a transcript change for the same audience and target in one transaction.
+
 Transcript usage reads the stored highest token report for each attempt session. Appending a new outbound token report updates that projection in the transcript transaction only if its token total increases. Duplicate envelopes preserve the first stored report. Pool-limit reads use the latest report per billing pool by global append order. Worker and session-state reads search indexed envelope tags. [Transcript read measurements](../../docs/performance/transcript-reads/report.md) cover migration cost, replay parity, and plans with and without SQLite statistics.
 
 The local adapter applies runtime migrations before exposing the store. Run-state and history indexes support the current readers, and attempt ordering uses a run-and-number index. [Runtime store measurements](../../docs/performance/runtime-store/report.md) include the captured SQL, query plans, and migration timing.

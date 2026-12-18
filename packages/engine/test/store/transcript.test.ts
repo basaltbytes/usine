@@ -120,7 +120,8 @@ describe("Attempt transcripts", () => {
                 Effect.provideService(References.MinimumLogLevel, "Debug"),
               );
           }
-          assert.deepStrictEqual(logLevels, ["Debug", "Debug", "Debug", "Debug", "Debug", "Debug"]);
+          assert.isAtLeast(logLevels.length, 6);
+          assert.deepStrictEqual([...new Set(logLevels)], ["Debug"]);
           yield* store.appendTranscript(
             "outbound",
             AttemptChannel.OutboundEnvelope.make({

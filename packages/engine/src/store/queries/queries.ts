@@ -18,7 +18,7 @@ export const queriesFor = (
   codec: TranscriptCodec["Service"],
   record?: RecordChange,
 ) => ({
-  changedAttempt: changeRecorder(database, record).changedAttempt,
+  ...changeRecorder(database, record),
   cycles: cycleQueries(database, record),
   loopItems: loopItemQueries(database),
   ...transcriptQueries(database, codec),
