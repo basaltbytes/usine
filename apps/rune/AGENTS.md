@@ -20,6 +20,8 @@ cargo test --offline --workspace
 
 On a machine with an empty Cargo cache, such as a fresh worker, run `cargo fetch --locked` first.
 
+Check the Rust file size limit from the repository root with `node scripts/ci/rust-file-size.mjs`.
+
 Run Rune's static pitfall audit against the pinned Cargo checkout (`950ac58`):
 
 ```sh
@@ -46,7 +48,6 @@ rm -rf "$SMOKE_DIR"
 ## Workspace invariants
 
 - `#![forbid(unsafe_code)]` and workspace lints in `apps/rune/Cargo.toml` apply across both crates (`unused_must_use`, `await_holding_lock`, `await_holding_refcell_ref`, `dbg_macro`, `let_underscore_must_use` denied; `unwrap_used` and `expect_used` warned). Keep zero non-test `.unwrap()` and `.expect()` calls.
-- Keep Rust source files under 800 non-test lines (1,500-line hard cap). Split oversized modules before adding new features to them.
 
 ## Pin hygiene
 
