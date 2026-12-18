@@ -4,9 +4,7 @@ use std::collections::HashSet;
 
 use serde_json::Value;
 
-use crate::api::types::{
-    ConfigurationView, DeclaredLabelView, LoopFileView, QuarantinedLoopView,
-};
+use crate::api::types::{ConfigurationView, DeclaredLabelView, LoopFileView, QuarantinedLoopView};
 use crate::flow::lanes::{FlowLane, FlowLaneSource};
 use crate::flow::layout::{LayoutLineInput, LayoutLoopInput, LayoutRowInput, LayoutStartInput};
 use crate::flow::model::{

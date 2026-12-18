@@ -202,7 +202,6 @@ pub struct ChangeTarget {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used)]
 mod tests {
     use serde_json::json;
 
@@ -290,7 +289,10 @@ mod tests {
             "csrf": "csrf-tok"
         }))
         .expect("deserialize session");
-        assert_eq!(session.member.as_ref().map(|m| m.login.as_str()), Some("octocat"));
+        assert_eq!(
+            session.member.as_ref().map(|m| m.login.as_str()),
+            Some("octocat")
+        );
         assert_eq!(session.permissions.len(), 2);
         assert_eq!(
             session.permissions[0].scope,

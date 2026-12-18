@@ -49,25 +49,21 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme) -> El {
     }
 
     if !quarantined.is_empty() {
-        let mut q_section = col()
-            .w_full()
-            .gap(10.0)
-            .pt(8.0)
-            .child(
-                row()
-                    .gap(8.0)
-                    .center_y()
-                    .child(
-                        text("Not loaded")
-                            .font(theme.heading_lg())
-                            .color(theme.colors.text),
-                    )
-                    .child(
-                        text("No runs until the file loads.")
-                            .font(theme.kit.ty.small)
-                            .color(theme.colors.subtext0),
-                    ),
-            );
+        let mut q_section = col().w_full().gap(10.0).pt(8.0).child(
+            row()
+                .gap(8.0)
+                .center_y()
+                .child(
+                    text("Not loaded")
+                        .font(theme.heading_lg())
+                        .color(theme.colors.text),
+                )
+                .child(
+                    text("No runs until the file loads.")
+                        .font(theme.kit.ty.small)
+                        .color(theme.colors.subtext0),
+                ),
+        );
         for q in quarantined {
             q_section = q_section.child(quarantined_card(q, theme));
         }
@@ -80,17 +76,14 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme) -> El {
         .grow(1.0)
         .shrink()
         .min_h(0.0)
-        .scroll(ScrollSpec { stick_bottom: false })
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        })
         .child(content)
         .scroll_bar(&theme.kit)
 }
 
-fn loop_list_row(
-    state: &AppState,
-    project_id: &str,
-    lp: &LoopFileView,
-    theme: &UsineTheme,
-) -> El {
+fn loop_list_row(state: &AppState, project_id: &str, lp: &LoopFileView, theme: &UsineTheme) -> El {
     let stream = FlowStream::from_wire(&lp.stream).unwrap_or(FlowStream::Issue);
     let paused = lp.paused;
     let state_key = if paused { "paused" } else { "live" };
@@ -113,7 +106,9 @@ fn loop_list_row(
 
     let mut triggers = row().w_full().gap(6.0).center_y().flex_wrap();
     for label in &lp.label {
-        let metadata = project_labels.iter().find(|l| l.name.eq_ignore_ascii_case(label));
+        let metadata = project_labels
+            .iter()
+            .find(|l| l.name.eq_ignore_ascii_case(label));
         triggers = triggers.child(described_label_chip(
             label,
             metadata.and_then(|l| l.color.as_deref()),
@@ -368,7 +363,10 @@ fn quarantined_card(q: &QuarantinedLoopView, theme: &UsineTheme) -> El {
                     });
                 })
                 .build(&theme.kit)
-                .key(format!("open-quarantined-{}", crate::ui::markdown::sanitize_key_segment(&q.name))),
+                .key(format!(
+                    "open-quarantined-{}",
+                    crate::ui::markdown::sanitize_key_segment(&q.name)
+                )),
         )
         .child(
             text(q.error.display_message().to_owned())
@@ -402,12 +400,22 @@ pub(super) fn repair(state: &AppState, project: &str, theme: &UsineTheme) -> El 
         .disabled(ed.saving || ed.deleting)
         .on_press(|s: &mut AppState| {
             if s.entity_editor.dirty {
-                s.entity_editor.leave_guard = Some(crate::state::PendingEditorLeave::Route(s.route.clone()));
+                s.entity_editor.leave_guard =
+                    Some(crate::state::PendingEditorLeave::Route(s.route.clone()));
             } else {
                 s.entity_editor.reset();
             }
-        }).build(&theme.kit).key("loop-repair-back");
-    let source = text(ed.source_input.text.clone()).font(theme.mono_sm()).wrap();
+        })
+        .build(&theme.kit)
+        .key("loop-repair-back");
+    let source = text(ed.source_input.text.clone())
+        .font(theme.mono_sm())
+        .wrap();
     let editor = entity_editor_shell(state, &config, None, source, |_| {}, theme);
-    settings_page("loop-repair", 980.0, col().w_full().child(row().child(back)).child(editor), theme)
+    settings_page(
+        "loop-repair",
+        980.0,
+        col().w_full().child(row().child(back)).child(editor),
+        theme,
+    )
 }

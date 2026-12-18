@@ -167,9 +167,13 @@ impl AttemptStartView {
     pub fn label(&self) -> String {
         match self {
             Self::Event => "From the event".to_owned(),
-            Self::OperatorRetry { operator: Some(login) } => format!("Retried by {login}"),
+            Self::OperatorRetry {
+                operator: Some(login),
+            } => format!("Retried by {login}"),
             Self::OperatorRetry { operator: None } => "Retried".to_owned(),
-            Self::EditAndRetry { operator: Some(login) } => {
+            Self::EditAndRetry {
+                operator: Some(login),
+            } => {
                 format!("Edited and retried by {login}")
             }
             Self::EditAndRetry { operator: None } => "Edited and retried".to_owned(),

@@ -13,11 +13,7 @@ use crate::ui::components::open_external_url;
 use crate::ui::task_detail::walkthrough::WalkthroughCtx;
 
 /// Renders a single pinned [`CodeBlock`] excerpt card.
-pub fn render_code_block(
-    ctx: &WalkthroughCtx<'_>,
-    block: &CodeBlock,
-    block_key: &str,
-) -> El {
+pub fn render_code_block(ctx: &WalkthroughCtx<'_>, block: &CodeBlock, block_key: &str) -> El {
     let theme = ctx.theme;
     let collapsed = ctx
         .task_state
@@ -41,7 +37,11 @@ pub fn render_code_block(
         .and_then(|pr| pr.clickable_url())
         .map(|base| {
             let trimmed = base.trim_end_matches('/');
-            format!("{trimmed}/files#diff-{}R{}", sha256_hex(&block.file), block.from)
+            format!(
+                "{trimmed}/files#diff-{}R{}",
+                sha256_hex(&block.file),
+                block.from
+            )
         });
 
     let toggle_key = block_key.to_owned();
@@ -145,12 +145,17 @@ pub fn render_code_block(
                 .on_press(move |s: &mut AppState| {
                     if let Some(active) = s.active_task.as_mut() {
                         active.walkthrough.code_views.insert(bkey.clone(), mode);
-                        active.walkthrough.code_collapsed.insert(bkey.clone(), false);
+                        active
+                            .walkthrough
+                            .code_collapsed
+                            .insert(bkey.clone(), false);
                     }
                 })
                 .child(
                     text(label)
-                        .font(TextStyle::new(11.5, if is_selected { 600.0 } else { 400.0 }).lh(14.0))
+                        .font(
+                            TextStyle::new(11.5, if is_selected { 600.0 } else { 400.0 }).lh(14.0),
+                        )
                         .color(if is_selected {
                             theme.colors.mauve
                         } else {
@@ -256,19 +261,15 @@ fn render_code_lines(
             .gap(6.0)
             .fill(bg)
             .child(
-                row()
-                    .w(52.0)
-                    .pr(8.0)
-                    .justify_end()
-                    .child(
-                        text(abs_line.to_string())
-                            .font(theme.mono_sm())
-                            .color(if is_marked {
-                                theme.colors.mauve
-                            } else {
-                                theme.colors.overlay0
-                            }),
-                    ),
+                row().w(52.0).pr(8.0).justify_end().child(
+                    text(abs_line.to_string())
+                        .font(theme.mono_sm())
+                        .color(if is_marked {
+                            theme.colors.mauve
+                        } else {
+                            theme.colors.overlay0
+                        }),
+                ),
             )
             .child(
                 row().w(14.0).center().child(
@@ -393,9 +394,10 @@ fn render_code_diff(block: &CodeBlock, block_key: &str, ctx: &WalkthroughCtx<'_>
                     ),
                 )
                 .child(
-                    row().w(14.0).center().child(
-                        text(sign).font(theme.kit.ty.mono).color(sign_color),
-                    ),
+                    row()
+                        .w(14.0)
+                        .center()
+                        .child(text(sign).font(theme.kit.ty.mono).color(sign_color)),
                 )
                 .child(
                     text(body.to_owned())

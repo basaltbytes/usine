@@ -340,7 +340,9 @@ impl std::fmt::Debug for AppCommand {
                 .finish(),
             Self::RestoreSetup { .. } => f.write_str("RestoreSetup"),
             Self::ReplaceSetupApp => f.write_str("ReplaceSetupApp"),
-            Self::CheckConfigurationDraft { kind, identifier, .. } => f
+            Self::CheckConfigurationDraft {
+                kind, identifier, ..
+            } => f
                 .debug_struct("CheckConfigurationDraft")
                 .field("kind", kind)
                 .field("identifier", identifier)
@@ -351,9 +353,10 @@ impl std::fmt::Debug for AppCommand {
                 .field("target", target)
                 .field("provider", provider)
                 .finish(),
-            Self::CancelProviderLogin { id } => {
-                f.debug_struct("CancelProviderLogin").field("id", id).finish()
-            }
+            Self::CancelProviderLogin { id } => f
+                .debug_struct("CancelProviderLogin")
+                .field("id", id)
+                .finish(),
             Self::DisconnectProvider { target, provider } => f
                 .debug_struct("DisconnectProvider")
                 .field("target", target)
@@ -498,9 +501,10 @@ impl std::fmt::Debug for AppCommand {
                 .debug_tuple("SetUrlSchemeRegistered")
                 .field(registered)
                 .finish(),
-            Self::HandleIncomingUrl(_) => {
-                f.debug_tuple("HandleIncomingUrl").field(&"[REDACTED]").finish()
-            }
+            Self::HandleIncomingUrl(_) => f
+                .debug_tuple("HandleIncomingUrl")
+                .field(&"[REDACTED]")
+                .finish(),
             Self::AddLocalConnection { instance_dir, name } => f
                 .debug_struct("AddLocalConnection")
                 .field("instance_dir", instance_dir)
@@ -511,19 +515,17 @@ impl std::fmt::Debug for AppCommand {
                 .field("origin", origin)
                 .field("name", name)
                 .finish(),
-            Self::SelectConnection { id } => f
-                .debug_struct("SelectConnection")
-                .field("id", id)
-                .finish(),
+            Self::SelectConnection { id } => {
+                f.debug_struct("SelectConnection").field("id", id).finish()
+            }
             Self::RenameConnection { id, name } => f
                 .debug_struct("RenameConnection")
                 .field("id", id)
                 .field("name", name)
                 .finish(),
-            Self::RemoveConnection { id } => f
-                .debug_struct("RemoveConnection")
-                .field("id", id)
-                .finish(),
+            Self::RemoveConnection { id } => {
+                f.debug_struct("RemoveConnection").field("id", id).finish()
+            }
             Self::StartRemoteBrowserSignIn { connection_id } => f
                 .debug_struct("StartRemoteBrowserSignIn")
                 .field("connection_id", connection_id)

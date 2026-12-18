@@ -75,7 +75,11 @@ pub fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El
         return;
     }
 
-    let needs = state.overview.as_ref().map(|o| o.needs_you()).unwrap_or(&[]);
+    let needs = state
+        .overview
+        .as_ref()
+        .map(|o| o.needs_you())
+        .unwrap_or(&[]);
     let count = needs.len();
 
     let header = row()
@@ -98,11 +102,16 @@ pub fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El
         );
 
     let body_content = if needs.is_empty() {
-        col().key("notification-tray-empty").w_full().px(16.0).py(24.0).child(
-            text("Nothing needs attention")
-                .font(theme.kit.ty.ui)
-                .color(theme.colors.subtext0),
-        )
+        col()
+            .key("notification-tray-empty")
+            .w_full()
+            .px(16.0)
+            .py(24.0)
+            .child(
+                text("Nothing needs attention")
+                    .font(theme.kit.ty.ui)
+                    .color(theme.colors.subtext0),
+            )
     } else {
         let grouped = group_needs_by_tag(needs);
         let mut groups_col = col().key("notification-tray-groups").w_full().pb(8.0);
@@ -216,7 +225,6 @@ fn group_needs_by_tag(needs: &[NeedView]) -> Vec<(&str, Vec<&NeedView>)> {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used)]
 mod tests {
     use std::path::PathBuf;
 
@@ -228,7 +236,7 @@ mod tests {
     use usine_rune_core::commands::{AppCommand, RunActionKind};
 
     use crate::state::{AppState, Route, scenes};
-    use crate::ui::{notification_tray, run_drawer};
+    use crate::ui::{notification_tray, run};
 
     fn test_shell_view(state: &AppState, _cx: &mut Cx<AppState>) -> El {
         let theme = &state.theme;
@@ -242,7 +250,7 @@ mod tests {
             .child(notification_tray::bell_button(state, theme));
 
         let body = col().w_full().h_full().child(topbar);
-        run_drawer::mount_overlay(state, theme, &mut overlays);
+        run::drawer::mount_overlay(state, theme, &mut overlays);
         notification_tray::mount_overlay(state, theme, &mut overlays);
         root(body, overlays)
     }

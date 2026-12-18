@@ -84,7 +84,11 @@ pub fn catppuccin_markdown_style(theme: &UsineTheme, muted: bool) -> MarkdownSty
     let diagram = catppuccin_diagram_style(theme);
     let mut style = MarkdownStyle::from_kit(&theme.kit)
         .diagram(diagram.node_fill, diagram.node_border, diagram.line)
-        .diagram_surface(diagram.surface, diagram.surface_border, diagram.cluster_fill)
+        .diagram_surface(
+            diagram.surface,
+            diagram.surface_border,
+            diagram.cluster_fill,
+        )
         .diagram_note(diagram.note_fill, diagram.note_border)
         .diagram_font(diagram.font)
         .diagram_max_width(diagram.max_width)
@@ -488,7 +492,6 @@ fn activate_loop_link(s: &mut AppState, project_id: &str, name: &str) {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used)]
 mod tests {
     use std::path::PathBuf;
 
@@ -506,7 +509,7 @@ mod tests {
         let (tx, _rx) = mpsc::unbounded_channel();
         let mut state = AppState::new(PathBuf::from("/tmp/usine-md-test"), Some(tx));
         seed_ready_base(&mut state);
-        crate::ui::scenes_detail::scene_loops(&mut state);
+        crate::ui::scenes::detail::scene_loops(&mut state);
         // Add a 32-hex run id on the project board so RunChip resolves directly.
         let sample_runs = vec![crate::ui::scenes::sample_run_summary(
             "0123456789abcdef0123456789abcdef",
@@ -540,13 +543,7 @@ mod tests {
                 .h(520.0)
                 .padding(16.0)
                 .child(usine_markdown_el(
-                    md_body,
-                    scope,
-                    s,
-                    "test-md",
-                    false,
-                    false,
-                    &s.theme,
+                    md_body, scope, s, "test-md", false, false, &s.theme,
                 ))
         }
 
@@ -576,11 +573,7 @@ mod tests {
 
         // Source link (`src/state.rs:42-50`), loop link (`core/implement`), external issue (`#999`),
         // and plain code `coding-agent` must all appear in rendered text.
-        let texts: Vec<String> = rt
-            .elements()
-            .into_iter()
-            .filter_map(|e| e.text)
-            .collect();
+        let texts: Vec<String> = rt.elements().into_iter().filter_map(|e| e.text).collect();
         let joined = texts.join("\n");
         assert!(
             joined.contains("src/state.rs:42-50"),
@@ -674,7 +667,7 @@ mod tests {
         let (tx, _rx) = mpsc::unbounded_channel();
         let mut state = AppState::new(PathBuf::from("/tmp/usine-md-hardening"), Some(tx));
         seed_ready_base(&mut state);
-        crate::ui::scenes_detail::scene_loops(&mut state);
+        crate::ui::scenes::detail::scene_loops(&mut state);
 
         fn render_hardening_md(s: &AppState, _cx: &mut Cx<AppState>) -> El {
             let scope = ReferenceScope {
@@ -701,13 +694,7 @@ mod tests {
                 .h(720.0)
                 .padding(16.0)
                 .child(usine_markdown_el(
-                    body,
-                    scope,
-                    s,
-                    "hard-md",
-                    false,
-                    false,
-                    &s.theme,
+                    body, scope, s, "hard-md", false, false, &s.theme,
                 ))
         }
 
@@ -800,7 +787,7 @@ mod tests {
     fn agent_and_worker_references_stay_plain_in_essential_and_link_in_full_mode() {
         let (tx, _rx) = mpsc::unbounded_channel();
         let mut state = AppState::new(PathBuf::from("/tmp/usine-md-dual"), Some(tx));
-        crate::ui::scenes_detail::scene_conversations(&mut state);
+        crate::ui::scenes::detail::scene_conversations(&mut state);
 
         // Essential mode: shows_configuration is false so agent & worker names stay plain code.
         let essential_catalog = state.reference_catalog();

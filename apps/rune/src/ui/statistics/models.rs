@@ -9,7 +9,9 @@ use crate::theme::UsineTheme;
 use crate::ui::components::brand_mark_el;
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::status_pill;
-use crate::ui::statistics::{count_label, format_int, percent_label, span_label, theme_fingerprint};
+use crate::ui::statistics::{
+    count_label, format_int, percent_label, span_label, theme_fingerprint,
+};
 
 const COMPARISON_MINIMUM_TASKS: u64 = 5;
 
@@ -153,8 +155,8 @@ pub(crate) fn model_comparison_table(
         .child(header);
 
     for (idx, outcome) in models.iter().enumerate() {
-        let is_configured = configured
-            .is_some_and(|(h, m)| h == outcome.harness && m == outcome.model);
+        let is_configured =
+            configured.is_some_and(|(h, m)| h == outcome.harness && m == outcome.model);
         let harness_label = harness_display_label(state, &outcome.harness);
         let brand_mark = state
             .capabilities
@@ -162,43 +164,38 @@ pub(crate) fn model_comparison_table(
             .and_then(|h| h.mark.as_ref())
             .map(brand_mark_el);
 
-        let mut model_cell = row()
-            .grow(1.0)
-            .shrink()
-            .min_w(210.0)
-            .gap(8.0)
-            .center_y();
+        let mut model_cell = row().grow(1.0).shrink().min_w(210.0).gap(8.0).center_y();
         if let Some(mark_el) = brand_mark {
             model_cell = model_cell.child(mark_el);
         }
-        model_cell = model_cell
-            .child(
-                col()
-                    .shrink()
-                    .min_w(0.0)
-                    .gap(2.0)
-                    .child(
-                        row()
-                            .gap(6.0)
-                            .center_y()
-                            .flex_wrap()
-                            .child(
-                                text(outcome.model.clone())
-                                    .font(theme.mono_sm())
-                                    .color(theme.colors.text)
-                                    .truncate(),
-                            )
-                            .children(is_configured.then(|| {
-                                status_pill("Configured", theme.colors.mauve, theme)
-                            })),
-                    )
-                    .child(
-                        text(harness_label.to_owned())
-                            .font(theme.kit.ty.small)
-                            .color(theme.colors.subtext0)
-                            .single_line(),
-                    ),
-            );
+        model_cell = model_cell.child(
+            col()
+                .shrink()
+                .min_w(0.0)
+                .gap(2.0)
+                .child(
+                    row()
+                        .gap(6.0)
+                        .center_y()
+                        .flex_wrap()
+                        .child(
+                            text(outcome.model.clone())
+                                .font(theme.mono_sm())
+                                .color(theme.colors.text)
+                                .truncate(),
+                        )
+                        .children(
+                            is_configured
+                                .then(|| status_pill("Configured", theme.colors.mauve, theme)),
+                        ),
+                )
+                .child(
+                    text(harness_label.to_owned())
+                        .font(theme.kit.ty.small)
+                        .color(theme.colors.subtext0)
+                        .single_line(),
+                ),
+        );
 
         let tasks_text = if outcome.mixed > 0 {
             format!("{} ({} mix)", format_int(outcome.tasks), outcome.mixed)

@@ -43,10 +43,9 @@ impl LiveClockKind {
     /// Default wake interval for this clock kind.
     pub const fn cadence(self) -> Duration {
         match self {
-            Self::RunDuration
-            | Self::ToolElapsed
-            | Self::AgoSeconds
-            | Self::LastActivityPrefix => Duration::from_secs(1),
+            Self::RunDuration | Self::ToolElapsed | Self::AgoSeconds | Self::LastActivityPrefix => {
+                Duration::from_secs(1)
+            }
             Self::OverviewAgo | Self::CheckedPrefix => Duration::from_secs(15),
             Self::BoardElapsed => Duration::from_secs(30),
         }
@@ -95,7 +94,10 @@ impl LiveClockKind {
 /// Worst-case reservation string for a `LiveClockKind::RunDuration` label with optional
 /// `prefix` (such as `"at least "`) and `suffix` (such as `"*"`).
 pub fn duration_placeholder(prefix: &str, suffix: &str) -> String {
-    format!("{prefix}{}{suffix}", LiveClockKind::RunDuration.placeholder())
+    format!(
+        "{prefix}{}{suffix}",
+        LiveClockKind::RunDuration.placeholder()
+    )
 }
 
 fn format_tool_elapsed_secs(seconds: u64) -> String {
@@ -529,9 +531,7 @@ pub fn poll_live_timers(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
                 }
             }
             None => {
-                if !view_committed_after_hint
-                    && let Some(exp) = expected
-                {
+                if !view_committed_after_hint && let Some(exp) = expected {
                     inner.hint_armed_at_view_gen = Some(inner.view_generation);
                     Some(exp.min(Duration::from_secs(1)))
                 } else {
@@ -552,7 +552,6 @@ pub fn poll_live_timers(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used)]
 mod tests {
     use std::path::PathBuf;
 
@@ -651,8 +650,18 @@ mod tests {
             .timestamp_millis();
 
         store.begin_frame();
-        let tool_h = store.bind("tool-1", base_iso, LiveClockKind::ToolElapsed, Some(base_ms + 5_000));
-        let board_h = store.bind("board-1", base_iso, LiveClockKind::BoardElapsed, Some(base_ms + 5_000));
+        let tool_h = store.bind(
+            "tool-1",
+            base_iso,
+            LiveClockKind::ToolElapsed,
+            Some(base_ms + 5_000),
+        );
+        let board_h = store.bind(
+            "board-1",
+            base_iso,
+            LiveClockKind::BoardElapsed,
+            Some(base_ms + 5_000),
+        );
         store.end_frame();
 
         assert_eq!(store.active_count(), 2);
@@ -673,7 +682,12 @@ mod tests {
 
         // Next frame renders only board-1 -> tool-1 is pruned and cadence relaxes to 30s.
         store.begin_frame();
-        let board_h2 = store.bind("board-1", base_iso, LiveClockKind::BoardElapsed, Some(base_ms + 120_000));
+        let board_h2 = store.bind(
+            "board-1",
+            base_iso,
+            LiveClockKind::BoardElapsed,
+            Some(base_ms + 120_000),
+        );
         store.end_frame();
         assert_eq!(store.active_count(), 1);
         assert_eq!(board_h2.get().as_ref(), "2m");
@@ -881,9 +895,8 @@ mod tests {
         stopped_detail.run.state = RunStateView::from("Succeeded");
         stopped_detail.run.closed_at = Some(now_iso.clone());
         stopped_detail.run.can.cancel = Can::denied();
-        stopped_detail.run.attempts[0].outcome = Some(AttemptOutcomeView::Succeeded {
-            outcome: None,
-        });
+        stopped_detail.run.attempts[0].outcome =
+            Some(AttemptOutcomeView::Succeeded { outcome: None });
         stopped_detail.run.attempts[0].ended_at = Some(now_iso);
         stopped_detail.duration.running_since = None;
         stopped_detail.duration.ended_millis = 42_000;
@@ -1246,9 +1259,17 @@ mod tests {
             rt.live_only_warnings()
         );
         rt.frame(6.0);
-        assert_eq!(rt.state.toast_count(), 0, "toast must auto-dismiss after unhover");
+        assert_eq!(
+            rt.state.toast_count(),
+            0,
+            "toast must auto-dismiss after unhover"
+        );
         rt.settle_all();
         rt.frame(1.0 / 60.0);
-        assert_eq!(rt.wake_deadline(), None, "idle app after toast close must cancel wake");
+        assert_eq!(
+            rt.wake_deadline(),
+            None,
+            "idle app after toast close must cancel wake"
+        );
     }
 }

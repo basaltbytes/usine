@@ -14,7 +14,11 @@ use crate::ui::markdown::sanitize_key_segment;
 
 /// Stable DOM key for an inbox row (distinct between full page and slide-over panel).
 pub fn inbox_row_key(conversation_id: &str, in_panel: bool) -> String {
-    let prefix = if in_panel { "panel-conv-row" } else { "conv-thread" };
+    let prefix = if in_panel {
+        "panel-conv-row"
+    } else {
+        "conv-thread"
+    };
     format!("{prefix}-{}", sanitize_key_segment(conversation_id))
 }
 
@@ -116,12 +120,10 @@ pub fn inbox_list_pane(
     if let Some(status) = &state.conversation_status
         && status.state == "setup-required"
     {
-        list = list.child(
-            col().w_full().px(4.0).pb(6.0).child(setup_required_card(
-                status.reason.as_deref().unwrap_or(""),
-                theme,
-            )),
-        );
+        list = list.child(col().w_full().px(4.0).pb(6.0).child(setup_required_card(
+            status.reason.as_deref().unwrap_or(""),
+            theme,
+        )));
     }
 
     if let Some(err) = &state.conversation_ui.inbox_error {
@@ -175,7 +177,9 @@ pub fn inbox_list_pane(
         for (idx, entry) in state.conversations.iter().enumerate() {
             let selected = active_id == Some(entry.conversation.id.as_str());
             let kb_focused = state.conversation_ui.inbox_focused_index == Some(idx);
-            list = list.child(inbox_row(state, entry, idx, selected, kb_focused, in_panel, theme));
+            list = list.child(inbox_row(
+                state, entry, idx, selected, kb_focused, in_panel, theme,
+            ));
         }
     }
 
@@ -238,14 +242,17 @@ fn inbox_row(
         theme.kit.ty.ui
     };
 
-    let dot_slot = row().w(8.0).h(19.0).center().shrink_by(0.0).children(
-        unread.then(|| {
+    let dot_slot = row()
+        .w(8.0)
+        .h(19.0)
+        .center()
+        .shrink_by(0.0)
+        .children(unread.then(|| {
             el().size(7.0, 7.0)
                 .radius(3.5)
                 .fill(theme.colors.mauve)
                 .a11y_hidden()
-        }),
-    );
+        }));
 
     let top_line = row()
         .w_full()
@@ -289,27 +296,22 @@ fn inbox_row(
 
     let state_badge = last_turn_badge(entry, theme);
 
-    let mut footer_line = row()
-        .w_full()
-        .center_y()
-        .justify_between()
-        .gap(8.0)
-        .child(
-            row()
-                .gap(5.0)
-                .center_y()
-                .grow(1.0)
-                .shrink()
-                .min_w(0.0)
-                .child(scope_mark_el(state, project_scope, 14.0, theme))
-                .child(
-                    text(format!("{scope_name} · {}", entry.conversation.created_by))
-                        .font(theme.kit.ty.small)
-                        .color(theme.colors.overlay0)
-                        .truncate()
-                        .shrink(),
-                ),
-        );
+    let mut footer_line = row().w_full().center_y().justify_between().gap(8.0).child(
+        row()
+            .gap(5.0)
+            .center_y()
+            .grow(1.0)
+            .shrink()
+            .min_w(0.0)
+            .child(scope_mark_el(state, project_scope, 14.0, theme))
+            .child(
+                text(format!("{scope_name} · {}", entry.conversation.created_by))
+                    .font(theme.kit.ty.small)
+                    .color(theme.colors.overlay0)
+                    .truncate()
+                    .shrink(),
+            ),
+    );
 
     if let Some(badge) = state_badge {
         footer_line = footer_line.child(badge);

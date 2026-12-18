@@ -14,24 +14,16 @@ use crate::ui::task_detail::walkthrough::WalkthroughCtx;
 /// Renders a `Block::Mermaid` diagram natively on the GPU via `rune-mermaid`, falling back
 /// cleanly to a labeled, copyable monospace source card when `source` is unsupported, empty,
 /// or exceeds layout/item bounds.
-pub fn render_mermaid_block(
-    ctx: &WalkthroughCtx<'_>,
-    source: &str,
-    block_key: &str,
-) -> El {
+pub fn render_mermaid_block(ctx: &WalkthroughCtx<'_>, source: &str, block_key: &str) -> El {
     let theme = ctx.theme;
     let style = catppuccin_diagram_style(theme);
 
     match try_render_with_hover(source, &style, Hover::Edges, theme.colors.mauve) {
-        Ok(card) => col()
-            .key(block_key)
-            .w_full()
-            .min_w(0.0)
-            .child(
-                card.role("figure")
-                    .label(diagram_kind_label(source))
-                    .description(source.trim()),
-            ),
+        Ok(card) => col().key(block_key).w_full().min_w(0.0).child(
+            card.role("figure")
+                .label(diagram_kind_label(source))
+                .description(source.trim()),
+        ),
         Err(err) => render_fallback(source, &err, block_key, ctx),
     }
 }

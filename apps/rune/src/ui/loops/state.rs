@@ -514,7 +514,10 @@ impl LoopsUiState {
         problems: Vec<ConfigProblem>,
         error: Option<String>,
     ) {
-        if self.active_check_id.is_some_and(|active| request_id < active) {
+        if self
+            .active_check_id
+            .is_some_and(|active| request_id < active)
+        {
             return;
         }
         if self.checking_loop.as_deref() == Some(name.as_str()) {

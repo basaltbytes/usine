@@ -94,7 +94,10 @@ pub(crate) async fn fetch_owner_avatar_from_url(
 ) -> Option<Vec<u8>> {
     let mut resp = match client
         .get(url)
-        .header(reqwest::header::ACCEPT, "image/png,image/webp,image/jpeg,image/*;q=0.8")
+        .header(
+            reqwest::header::ACCEPT,
+            "image/png,image/webp,image/jpeg,image/*;q=0.8",
+        )
         .send()
         .await
     {

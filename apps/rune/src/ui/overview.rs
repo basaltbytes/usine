@@ -21,7 +21,7 @@ use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{empty_state, item_mark_el, page_scroll, panel_card, section_heading};
 use crate::ui::live_clock::LiveClockKind;
 use crate::ui::overview_needs::attention_section;
-use crate::ui::run_parts::{short_loop_name, short_prefix};
+use crate::ui::run::parts::{short_loop_name, short_prefix};
 use crate::ui::stall::{StallActionAppearance, resolve_harness_label, stall_action_button};
 use crate::ui::statistics;
 use recent::recent_runs_section;
@@ -116,7 +116,11 @@ fn latest_poll_iso(polls: &[PollStatusView]) -> Option<&str> {
 
 /// Renders the essential-mode Overview screen.
 pub fn view(state: &AppState, theme: &UsineTheme) -> El {
-    let needs = state.overview.as_ref().map(|o| o.needs_you()).unwrap_or(&[]);
+    let needs = state
+        .overview
+        .as_ref()
+        .map(|o| o.needs_you())
+        .unwrap_or(&[]);
     let dismissed = state
         .overview
         .as_ref()
@@ -209,21 +213,24 @@ pub fn view(state: &AppState, theme: &UsineTheme) -> El {
         && state.is_admin()
     {
         content = content.child(
-            col().key("overview-no-projects").w_full().child(empty_state(
-                &icons::BOARD,
-                "No projects yet",
-                "Create a project to connect a repository and start running loops.",
-                Some(
-                    Button::new("New project")
-                        .icon(&icons::PLUS)
-                        .variant(ButtonVariant::Contrast)
-                        .control_size(ControlSize::Regular)
-                        .on_press(|s: &mut AppState| s.request_navigate(Route::NewProject))
-                        .build(&theme.kit)
-                        .key("overview-new-project-btn"),
-                ),
-                theme,
-            )),
+            col()
+                .key("overview-no-projects")
+                .w_full()
+                .child(empty_state(
+                    &icons::BOARD,
+                    "No projects yet",
+                    "Create a project to connect a repository and start running loops.",
+                    Some(
+                        Button::new("New project")
+                            .icon(&icons::PLUS)
+                            .variant(ButtonVariant::Contrast)
+                            .control_size(ControlSize::Regular)
+                            .on_press(|s: &mut AppState| s.request_navigate(Route::NewProject))
+                            .build(&theme.kit)
+                            .key("overview-new-project-btn"),
+                    ),
+                    theme,
+                )),
         );
     }
 
@@ -286,9 +293,13 @@ impl<'a> OriginLookup<'a> {
                 else {
                     continue;
                 };
-                by_item_key.entry(identity.item_key.as_str()).or_insert(origin);
+                by_item_key
+                    .entry(identity.item_key.as_str())
+                    .or_insert(origin);
                 for member in &identity.items {
-                    by_item_key.entry(member.item_key.as_str()).or_insert(origin);
+                    by_item_key
+                        .entry(member.item_key.as_str())
+                        .or_insert(origin);
                 }
             }
         }
@@ -312,7 +323,9 @@ impl<'a> OriginLookup<'a> {
                     };
                     by_item_key.entry(card.item_key.as_str()).or_insert(origin);
                     for member in &card.items {
-                        by_item_key.entry(member.item_key.as_str()).or_insert(origin);
+                        by_item_key
+                            .entry(member.item_key.as_str())
+                            .or_insert(origin);
                     }
                 }
             }
@@ -356,15 +369,12 @@ fn clickable_task_cell(
     theme: &UsineTheme,
 ) -> El {
     let Some(link) = item else {
-        return row()
-            .h(20.0)
-            .center_y()
-            .child(
-                text(format!("Run {}", short_prefix(run_id, 8)))
-                    .font(theme.mono_table())
-                    .color(theme.colors.text)
-                    .truncate(),
-            );
+        return row().h(20.0).center_y().child(
+            text(format!("Run {}", short_prefix(run_id, 8)))
+                .font(theme.mono_table())
+                .color(theme.colors.text)
+                .truncate(),
+        );
     };
     let origin = lookup.resolve(link);
     let project = lookup
@@ -586,12 +596,7 @@ fn stalled_section(
     section.child(table)
 }
 
-fn inline_pill(
-    label: &str,
-    tone: rune::Color,
-    tooltip: Option<String>,
-    theme: &UsineTheme,
-) -> El {
+fn inline_pill(label: &str, tone: rune::Color, tooltip: Option<String>, theme: &UsineTheme) -> El {
     let mut p = row()
         .h(20.0)
         .px(7.0)
@@ -611,7 +616,6 @@ fn inline_pill(
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used)]
 mod tests {
     use std::path::PathBuf;
 
@@ -695,31 +699,29 @@ mod tests {
         let (mut rt, mut rx) = build_overview_runtime();
 
         // Add typed PreflightCheckView and ProvisioningPauseView to WorkersLine.
-        rt.state.desk.workers = vec![
-            WorkerDeskView {
-                name: "local-worker".to_owned(),
-                slots: WorkerSlots {
-                    capacity: 4,
-                    leased: 1,
-                },
-                paused: false,
-                upgrade_wait: None,
-                preflight: Some(PreflightCheckView::Failed {
-                    checked_at: "2026-12-08T21:40:00Z".to_owned(),
-                    capability: Some("git".to_owned()),
-                    message: "git missing on worker".to_owned(),
-                }),
-                machines: Vec::new(),
-                provisioning: Some(ProvisioningPauseView {
-                    reason: "quota".to_owned(),
-                    message: "Cloud quota reached".to_owned(),
-                    failures: 2,
-                    failed_at: "2026-12-08T21:41:00Z".to_owned(),
-                    retry_at: "2026-12-08T21:50:00Z".to_owned(),
-                    blocked: true,
-                }),
+        rt.state.desk.workers = vec![WorkerDeskView {
+            name: "local-worker".to_owned(),
+            slots: WorkerSlots {
+                capacity: 4,
+                leased: 1,
             },
-        ];
+            paused: false,
+            upgrade_wait: None,
+            preflight: Some(PreflightCheckView::Failed {
+                checked_at: "2026-12-08T21:40:00Z".to_owned(),
+                capability: Some("git".to_owned()),
+                message: "git missing on worker".to_owned(),
+            }),
+            machines: Vec::new(),
+            provisioning: Some(ProvisioningPauseView {
+                reason: "quota".to_owned(),
+                message: "Cloud quota reached".to_owned(),
+                failures: 2,
+                failed_at: "2026-12-08T21:41:00Z".to_owned(),
+                retry_at: "2026-12-08T21:50:00Z".to_owned(),
+                blocked: true,
+            }),
+        }];
         rt.invalidate();
         rt.frame(1.0 / 60.0);
 
@@ -732,7 +734,11 @@ mod tests {
         assert!(rt.find("overview-workers-line").is_some());
         assert!(texts.iter().any(|t| t == "1/4"));
         assert!(texts.iter().any(|t| t == "Preflight failed"));
-        assert!(texts.iter().any(|t| t == "Provisioning paused: quota reached"));
+        assert!(
+            texts
+                .iter()
+                .any(|t| t == "Provisioning paused: quota reached")
+        );
 
         // Strictly essential-mode compliant: no Statistics, Settings, Agents, Members, or Tokens pages.
         assert!(
@@ -774,7 +780,16 @@ mod tests {
         assert!(rt.find("overview-recent-runs-header").is_some());
 
         let texts = collect_text(&rt);
-        for heading in ["Item", "Loop", "Elapsed", "Last activity", "Reason", "Outcome", "Duration", "Closed"] {
+        for heading in [
+            "Item",
+            "Loop",
+            "Elapsed",
+            "Last activity",
+            "Reason",
+            "Outcome",
+            "Duration",
+            "Closed",
+        ] {
             assert!(
                 texts.iter().any(|t| t == heading),
                 "expected Overview table header `{heading}` to be rendered"
@@ -1173,7 +1188,9 @@ mod tests {
                     item_key: format!("acme/core#{num}"),
                     kind: "issue".to_owned(),
                     number: num,
-                    title: format!("Implement feature batch #{num} with long descriptive title for truncation check"),
+                    title: format!(
+                        "Implement feature batch #{num} with long descriptive title for truncation check"
+                    ),
                     url: format!("https://github.com/acme/core/issues/{num}"),
                     state: "issue-open".to_owned(),
                     labels: Vec::new(),

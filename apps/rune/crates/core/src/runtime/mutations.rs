@@ -81,7 +81,11 @@ impl FetchCtx {
                 number,
                 item_key,
                 to_lane,
-            } => match self.client.move_item_lane(&repository, number, &to_lane).await {
+            } => match self
+                .client
+                .move_item_lane(&repository, number, &to_lane)
+                .await
+            {
                 Ok(_) => {
                     info!(
                         project = %project,
@@ -143,7 +147,10 @@ impl FetchCtx {
                 pull_number,
                 head,
             } => {
-                let res = self.client.merge_pull(&repository, pull_number, &head).await;
+                let res = self
+                    .client
+                    .merge_pull(&repository, pull_number, &head)
+                    .await;
                 if let Err(ref err) = res {
                     self.observe_api_error(err);
                 }
@@ -335,23 +342,24 @@ impl FetchCtx {
                 };
                 match self.client.configuration_head().await {
                     Ok(head) => {
-                        let mut value = match self.client.configuration_template("loop", &full_name).await {
-                            Ok(draft) if draft.value.is_object() => draft.value,
-                            result => {
-                                let message = result.err().map_or_else(
-                                    || "Server returned an invalid loop template".to_owned(),
-                                    |err| err.to_string(),
-                                );
-                                warn!(
-                                    project = %project,
-                                    loop_name = %full_name,
-                                    error = %message,
-                                    "Failed to load loop template"
-                                );
-                                self.emit(BackendEvent::LoopCreateFailed { project, message });
-                                return;
-                            }
-                        };
+                        let mut value =
+                            match self.client.configuration_template("loop", &full_name).await {
+                                Ok(draft) if draft.value.is_object() => draft.value,
+                                result => {
+                                    let message = result.err().map_or_else(
+                                        || "Server returned an invalid loop template".to_owned(),
+                                        |err| err.to_string(),
+                                    );
+                                    warn!(
+                                        project = %project,
+                                        loop_name = %full_name,
+                                        error = %message,
+                                        "Failed to load loop template"
+                                    );
+                                    self.emit(BackendEvent::LoopCreateFailed { project, message });
+                                    return;
+                                }
+                            };
                         value["agent"] = agent.into();
                         value["item"] = item.into();
                         let replacement = ConfigurationReplacement {
@@ -383,8 +391,7 @@ impl FetchCtx {
                                         );
                                         crate::api::types::ConfigurationEntityView {
                                             key: crate::api::types::ConfigurationEntityKey::new(
-                                                "loop",
-                                                &full_name,
+                                                "loop", &full_name,
                                             ),
                                             value,
                                             text: String::new(),

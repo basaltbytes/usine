@@ -612,9 +612,16 @@ fn need_matches_project(need: &NeedView, project: &ProjectView) -> bool {
     let server_projects = need.projects();
     if !server_projects.is_empty() {
         let project_id = project.project_id();
-        return server_projects.iter().any(|p| p.eq_ignore_ascii_case(project_id.as_ref()));
+        return server_projects
+            .iter()
+            .any(|p| p.eq_ignore_ascii_case(project_id.as_ref()));
     }
-    let Some(repo) = need.repository() else { return false };
+    let Some(repo) = need.repository() else {
+        return false;
+    };
     project.repository.eq_ignore_ascii_case(&repo)
-        || project.repositories.iter().any(|r| r.eq_ignore_ascii_case(&repo))
+        || project
+            .repositories
+            .iter()
+            .any(|r| r.eq_ignore_ascii_case(&repo))
 }

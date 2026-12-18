@@ -75,9 +75,7 @@ async fn run_smoke_test_async(options: LaunchOptions) -> Result<SmokeTestSummary
         let token = options
             .resolve_remote_token()
             .map_err(|err| format!("failed to read remote token: {err}"))?
-            .ok_or_else(|| {
-                "USINE_TOKEN (or --token-file) is required with --origin".to_owned()
-            })?;
+            .ok_or_else(|| "USINE_TOKEN (or --token-file) is required with --origin".to_owned())?;
         let client_version = smoke_version(&origin, options.allow_version_mismatch).await?;
         let client = UsineClient::new_remote(&origin, token)
             .map_err(|err| format!("failed to build remote client: {err}"))?
@@ -170,7 +168,8 @@ async fn run_smoke_test_async(options: LaunchOptions) -> Result<SmokeTestSummary
     let base_url = server.base_url().to_owned();
     let admin_token = server.admin_token().to_owned();
 
-    let probe_result = verify_live_endpoints(&base_url, &admin_token, options.allow_version_mismatch).await;
+    let probe_result =
+        verify_live_endpoints(&base_url, &admin_token, options.allow_version_mismatch).await;
 
     // Always terminate the managed server cleanly before returning.
     let exit_status = server.stop_with_status().await;
@@ -229,7 +228,9 @@ async fn smoke_version(origin: &str, allow_mismatch: bool) -> Result<Option<Stri
     if let Some(message) = gate.detail_message() {
         return Err(message);
     }
-    Ok(Some(version_header(&versions, CLIENT_VERSION, API_CONTRACT).to_owned()))
+    Ok(Some(
+        version_header(&versions, CLIENT_VERSION, API_CONTRACT).to_owned(),
+    ))
 }
 
 async fn verify_live_endpoints(
@@ -300,7 +301,10 @@ async fn verify_live_client(
             .filter(|plugin| plugin.load != "Loaded")
             .map(|plugin| match plugin.reason.as_deref() {
                 Some(reason) => {
-                    format!("{} ({}): {} ({reason})", plugin.name, plugin.package, plugin.load)
+                    format!(
+                        "{} ({}): {} ({reason})",
+                        plugin.name, plugin.package, plugin.load
+                    )
                 }
                 None => format!("{} ({}): {}", plugin.name, plugin.package, plugin.load),
             })

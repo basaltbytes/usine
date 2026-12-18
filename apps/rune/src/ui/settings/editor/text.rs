@@ -29,7 +29,9 @@ fn yaml_scalar(value: &str) -> String {
         || value.contains('\r')
         || value.contains('"')
         || value.contains('\'')
-        || value.starts_with(['-', '?', '[', ']', '{', '}', '&', '*', '!', '|', '>', '%', '@', '`']);
+        || value.starts_with([
+            '-', '?', '[', ']', '{', '}', '&', '*', '!', '|', '>', '%', '@', '`',
+        ]);
     if !needs_quotes {
         return value.to_owned();
     }

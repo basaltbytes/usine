@@ -78,8 +78,10 @@ unused_must_use = "deny"
 await_holding_lock = "deny"
 await_holding_refcell_ref = "deny"
 dbg_macro = "deny"
+disallowed_methods = "deny"
 expect_used = "warn"
 let_underscore_must_use = "deny"
+todo = "warn"
 unwrap_used = "warn"
 
 [lints]

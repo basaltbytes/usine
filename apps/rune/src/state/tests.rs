@@ -1,14 +1,10 @@
 //! Unit tests for `AppState` boot stillness, attention notification batching, and click routing.
 
-#![allow(clippy::expect_used, clippy::unwrap_used)]
-
 use std::path::PathBuf;
 
 use rune::Tx;
 use serde_json::json;
-use usine_rune_core::api::types::{
-    BoardView, DeskView, FactoryOverview, NeedView, ProjectView,
-};
+use usine_rune_core::api::types::{BoardView, DeskView, FactoryOverview, NeedView, ProjectView};
 use usine_rune_core::commands::{BackendEvent, ServerPhase, ServerSnapshot};
 
 use super::toasts_notify::MAX_NOTIFIED_ATTENTION_IDS;
@@ -86,7 +82,10 @@ fn first_second_stillness_sets_tx_instant_only_on_initial_boot_hydration() {
 
     // Repeated Ready snapshot does NOT snap.
     let mut tx_repeat = Tx::at(0.2);
-    state.apply_backend_event(BackendEvent::ServerStatusChanged(ready_snap), &mut tx_repeat);
+    state.apply_backend_event(
+        BackendEvent::ServerStatusChanged(ready_snap),
+        &mut tx_repeat,
+    );
     assert!(
         !tx_repeat.requested().instant(),
         "steady-state ServerPhase::Ready update must not force tx.instant()"
@@ -168,7 +167,10 @@ fn attention_notifications_seed_without_spam_deduplicate_batch_and_cap_memory() 
     // First AttentionLoaded seeds existing needs without emitting any notifications.
     if let Some(ov) = state.overview.as_mut() {
         ov.set_attention(
-            vec![approval_need("need-1", "run-1", 10), budget_need("need-2", 11)],
+            vec![
+                approval_need("need-1", "run-1", 10),
+                budget_need("need-2", 11),
+            ],
             Vec::new(),
         );
     }
@@ -240,11 +242,7 @@ fn attention_notifications_seed_without_spam_deduplicate_batch_and_cap_memory() 
         let chunk: Vec<NeedView> = (0..10)
             .map(|j| {
                 let idx = round * 10 + j;
-                approval_need(
-                    &format!("cap-{idx}"),
-                    &format!("run-cap-{idx}"),
-                    idx as u64,
-                )
+                approval_need(&format!("cap-{idx}"), &format!("run-cap-{idx}"), idx as u64)
             })
             .collect();
         if let Some(ov) = state.overview.as_mut() {
@@ -368,10 +366,7 @@ fn contract_backend_events_update_versions_plugins_operations_and_reset_clears_t
     );
     assert!(!state.plugins_loading);
     assert!(state.plugins_error.is_none());
-    assert_eq!(
-        state.plugins.as_ref().map(|p| p.plugins.len()),
-        Some(1)
-    );
+    assert_eq!(state.plugins.as_ref().map(|p| p.plugins.len()), Some(1));
 
     state.apply_backend_event(
         BackendEvent::PluginPreflightLoaded {
@@ -506,7 +501,9 @@ fn desktop_auth_connection_and_setup_backend_events_update_state_and_open_urls_o
     });
     assert_eq!(rt.state.add_remote_error, None);
     assert_eq!(
-        rt.state.active_connection().and_then(SavedConnection::origin),
+        rt.state
+            .active_connection()
+            .and_then(SavedConnection::origin),
         Some("https://usine.example.com")
     );
 
@@ -561,7 +558,10 @@ fn desktop_auth_connection_and_setup_backend_events_update_state_and_open_urls_o
         );
     });
     assert_eq!(rt.take_url_requests(), vec![auth_url.clone()]);
-    assert_eq!(rt.state.last_opened_auth_url.as_deref(), Some(auth_url.as_str()));
+    assert_eq!(
+        rt.state.last_opened_auth_url.as_deref(),
+        Some(auth_url.as_str())
+    );
     assert_eq!(rt.state.browser_auth, waiting_auth);
 
     // Repeating Waiting with the same URL does NOT re-open the browser.

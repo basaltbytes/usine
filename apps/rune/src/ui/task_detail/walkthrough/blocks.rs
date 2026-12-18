@@ -167,17 +167,12 @@ fn render_fields(ctx: &WalkthroughCtx<'_>, rows: &[FieldRow], block_key: &str) -
         .child(header);
 
     for (idx, field) in rows.iter().enumerate() {
-        let mut name_col = col()
-            .w(176.0)
-            .shrink_by(0.0)
-            .clip_soft(0.0)
-            .gap(4.0)
-            .child(
-                text(field.name.clone())
-                    .font(theme.mono_sm())
-                    .color(theme.colors.text)
-                    .truncate(),
-            );
+        let mut name_col = col().w(176.0).shrink_by(0.0).clip_soft(0.0).gap(4.0).child(
+            text(field.name.clone())
+                .font(theme.mono_sm())
+                .color(theme.colors.text)
+                .truncate(),
+        );
         if !field.badges.is_empty() {
             let mut badges_row = row().gap(5.0).flex_wrap();
             for badge in &field.badges {
@@ -193,17 +188,18 @@ fn render_fields(ctx: &WalkthroughCtx<'_>, rows: &[FieldRow], block_key: &str) -
                 .truncate(),
         );
 
-        let mut note_col = col()
-            .grow(1.0)
-            .shrink()
-            .min_w(220.0)
-            .gap(6.0)
-            .child(inline::render_inlines_styled(
-                &field.note,
-                theme.kit.ty.ui,
-                theme.colors.subtext1,
-                theme,
-            ));
+        let mut note_col =
+            col()
+                .grow(1.0)
+                .shrink()
+                .min_w(220.0)
+                .gap(6.0)
+                .child(inline::render_inlines_styled(
+                    &field.note,
+                    theme.kit.ty.ui,
+                    theme.colors.subtext1,
+                    theme,
+                ));
         if !field.tags.is_empty() {
             let mut tag_row = row().gap(5.0).flex_wrap();
             for tag in &field.tags {
@@ -255,18 +251,13 @@ fn render_method(
         );
     }
 
-    let mut sig_row = row()
-        .w_full()
-        .gap(8.0)
-        .center_y()
-        .flex_wrap()
-        .child(
-            text(sig.to_owned())
-                .font(TextStyle::new(13.0, 600.0).mono().lh(19.0))
-                .color(theme.colors.text)
-                .wrap()
-                .shrink(),
-        );
+    let mut sig_row = row().w_full().gap(8.0).center_y().flex_wrap().child(
+        text(sig.to_owned())
+            .font(TextStyle::new(13.0, 600.0).mono().lh(19.0))
+            .color(theme.colors.text)
+            .wrap()
+            .shrink(),
+    );
     for chip in chips {
         sig_row = sig_row.child(inline::tag_pill(chip, theme));
     }
@@ -352,11 +343,7 @@ fn render_fence(lang: &str, source: &str, block_key: &str, theme: &UsineTheme) -
     card.child(col().w_full().scroll_x().child(rows))
 }
 
-fn render_preset_placeholder(
-    ctx: &WalkthroughCtx<'_>,
-    kind: &str,
-    block_key: &str,
-) -> El {
+fn render_preset_placeholder(ctx: &WalkthroughCtx<'_>, kind: &str, block_key: &str) -> El {
     let theme = ctx.theme;
     row()
         .key(block_key)

@@ -9,8 +9,7 @@ use crate::api::client::{ApiError, UsineClient, validate_remote_base_url};
 use crate::api::types::{ApiVersions, InstanceTokenView};
 use crate::commands::{BackendEvent, BrowserAuthState, ServerPhase, ServerSnapshot};
 use crate::config::{
-    DesktopPaths, LaunchOptions, PersistedConfig, SavedConnection, normalize_origin,
-    normalize_path,
+    DesktopPaths, LaunchOptions, PersistedConfig, SavedConnection, normalize_origin, normalize_path,
 };
 use crate::keychain::SecretStoreError;
 use crate::runtime::actor::{BootOutcome, RuntimeActor};
@@ -602,8 +601,8 @@ impl RuntimeActor {
 
     /// Handles HTTP `401 Unauthorized` from SSE or API calls on an active remote connection.
     pub(super) fn handle_remote_unauthorized(&mut self, message: String) {
-        let is_remote = self.client.as_ref().is_some_and(|c| c.is_remote())
-            || self.active_target.is_remote();
+        let is_remote =
+            self.client.as_ref().is_some_and(|c| c.is_remote()) || self.active_target.is_remote();
         if !is_remote {
             debug!(message = %message, "Ignoring remote-unauthorized handler on non-remote session");
             return;
@@ -623,8 +622,9 @@ impl RuntimeActor {
             error: Some("Session expired. Sign in again.".to_owned()),
             disconnected: true,
         });
-        self.sink
-            .emit(BackendEvent::BrowserAuthStateChanged(BrowserAuthState::Idle));
+        self.sink.emit(BackendEvent::BrowserAuthStateChanged(
+            BrowserAuthState::Idle,
+        ));
         self.emit_connections_updated();
     }
 

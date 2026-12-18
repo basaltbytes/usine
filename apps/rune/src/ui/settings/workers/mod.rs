@@ -41,7 +41,13 @@ pub fn detail_view(
     let is_admin = state.is_admin();
 
     let subtitle = live_worker
-        .map(|w| format!("{} worker · {}", worker_kind_label(&w.kind), worker_location_summary(w)))
+        .map(|w| {
+            format!(
+                "{} worker · {}",
+                worker_kind_label(&w.kind),
+                worker_location_summary(w)
+            )
+        })
         .or_else(|| Some("Worker configuration and runtime diagnostics".to_owned()));
 
     let cfg = EntityEditorConfig {
@@ -83,5 +89,10 @@ pub fn detail_view(
         theme,
     );
 
-    settings_page(&format!("worker-detail-scroll-{worker}"), 980.0, shell, theme)
+    settings_page(
+        &format!("worker-detail-scroll-{worker}"),
+        980.0,
+        shell,
+        theme,
+    )
 }

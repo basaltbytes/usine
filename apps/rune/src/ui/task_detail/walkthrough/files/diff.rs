@@ -10,7 +10,11 @@ use usine_rune_core::walkthrough::{
     FileContentResolution, OmissionReason, WalkthroughFile, WalkthroughFileDiff,
 };
 
-pub(super) fn render_expanded_diff(ctx: &WalkthroughCtx<'_>, file: &WalkthroughFile, file_key: &str) -> El {
+pub(super) fn render_expanded_diff(
+    ctx: &WalkthroughCtx<'_>,
+    file: &WalkthroughFile,
+    file_key: &str,
+) -> El {
     let theme = ctx.theme;
     let Some(diff) = &file.diff else {
         return row()
@@ -184,7 +188,11 @@ fn render_mode_toolbar(
 ) -> El {
     let theme = ctx.theme;
     let modes = [
-        (WalkthroughDiffMode::Unified, ctx.strings.unified(), "unified"),
+        (
+            WalkthroughDiffMode::Unified,
+            ctx.strings.unified(),
+            "unified",
+        ),
         (WalkthroughDiffMode::Split, ctx.strings.split(), "split"),
     ];
 
@@ -218,7 +226,10 @@ fn render_mode_toolbar(
                 .cursor(Cursor::Pointer)
                 .on_press(move |s: &mut AppState| {
                     if let Some(active) = s.active_task.as_mut() {
-                        active.walkthrough.file_diff_modes.insert(fkey.clone(), mode);
+                        active
+                            .walkthrough
+                            .file_diff_modes
+                            .insert(fkey.clone(), mode);
                         if !active.walkthrough.file_diff_cache.contains_key(&fkey) {
                             active.recompute_open_file_diffs();
                         }

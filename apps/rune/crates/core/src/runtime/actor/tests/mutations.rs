@@ -142,7 +142,9 @@ async fn creating_a_loop_preserves_template_fields_and_sets_agent_and_item_acces
     let requests = requests.lock().expect("requests");
     let put = requests
         .iter()
-        .find(|req| req.method == "PUT" && req.target == "/api/configuration/entities/loop/main%2Ftriage")
+        .find(|req| {
+            req.method == "PUT" && req.target == "/api/configuration/entities/loop/main%2Ftriage"
+        })
         .expect("loop replacement");
     let body: serde_json::Value = serde_json::from_str(&put.body).expect("replacement JSON");
     assert_eq!(body["expected"], 17);
@@ -177,9 +179,13 @@ async fn probing_an_available_name_returns_its_server_template_and_current_revis
         .await;
 
     let events = sink.snapshot();
-    let [BackendEvent::ConfigurationEntityProbed {
-        result: Ok(ConfigurationEntityProbe::Available { head, template }), ..
-    }] = events.as_slice() else {
+    let [
+        BackendEvent::ConfigurationEntityProbed {
+            result: Ok(ConfigurationEntityProbe::Available { head, template }),
+            ..
+        },
+    ] = events.as_slice()
+    else {
         panic!("expected an available worker template, got {events:?}");
     };
     assert_eq!(*head, 23);

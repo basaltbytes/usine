@@ -73,8 +73,16 @@ impl LoopsUiState {
             1.0
         };
         let safe_pan = [
-            if pan[0].is_finite() { pan[0].round() } else { 0.0 },
-            if pan[1].is_finite() { pan[1].round() } else { 0.0 },
+            if pan[0].is_finite() {
+                pan[0].round()
+            } else {
+                0.0
+            },
+            if pan[1].is_finite() {
+                pan[1].round()
+            } else {
+                0.0
+            },
         ];
         self.pan = safe_pan;
         self.zoom = clamped_zoom;
@@ -123,8 +131,12 @@ impl LoopsUiState {
         let zx = (avail_w - 2.0 * REVEAL_MARGIN) / content_w;
         let zy = (avail_h - 2.0 * REVEAL_MARGIN) / content_h;
         let zoom = zx.min(zy).clamp(ZOOM_MIN, ZOOM_MAX);
-        let x = ((avail_w - content_w * zoom) * 0.5).round().max(REVEAL_MARGIN);
-        let y = ((avail_h - content_h * zoom) * 0.5).round().max(REVEAL_MARGIN);
+        let x = ((avail_w - content_w * zoom) * 0.5)
+            .round()
+            .max(REVEAL_MARGIN);
+        let y = ((avail_h - content_h * zoom) * 0.5)
+            .round()
+            .max(REVEAL_MARGIN);
         self.set_camera([x, y], zoom);
     }
 
@@ -143,7 +155,11 @@ impl LoopsUiState {
     }
 
     fn available_width(&self, drawer_open: bool) -> f32 {
-        let right_inset = if drawer_open { DRAWER_WIDTH + 24.0 } else { 0.0 };
+        let right_inset = if drawer_open {
+            DRAWER_WIDTH + 24.0
+        } else {
+            0.0
+        };
         (self.viewport_size[0] - right_inset).max(200.0)
     }
 }
@@ -516,7 +532,8 @@ pub fn handle_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
 
 /// Releases the Space-pan shield when the Space key comes up.
 pub fn handle_key_up(state: &mut AppState, ev: &KeyEvent) -> bool {
-    let is_space = matches!(&ev.key, Key::Text(s) if s == " ") || matches!(ev.key, Key::Command(' '));
+    let is_space =
+        matches!(&ev.key, Key::Text(s) if s == " ") || matches!(ev.key, Key::Command(' '));
     if is_space && state.loops_ui.space_held {
         state.loops_ui.space_held = false;
         return true;

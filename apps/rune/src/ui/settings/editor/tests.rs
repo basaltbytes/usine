@@ -1,12 +1,11 @@
-#![allow(clippy::expect_used, clippy::unwrap_used)]
-
 use std::path::PathBuf;
 
 use rune::{Cx, El, Env, Runtime, TextEdit, col, text};
 use serde_json::json;
 use tokio::sync::mpsc;
 use usine_rune_core::api::types::{
-    ConfigurationDraft, ConfigurationDraftView, ConfigurationEntityKey, ConfigurationEntityView, EntityConfigProblem, ReloadPreflightCause,
+    ConfigurationDraft, ConfigurationDraftView, ConfigurationEntityKey, ConfigurationEntityView,
+    EntityConfigProblem, ReloadPreflightCause,
 };
 use usine_rune_core::commands::{AppCommand, ConfigurationWriteError};
 
@@ -72,22 +71,26 @@ fn editor_view(state: &AppState, _cx: &mut Cx<AppState>) -> El {
             .font(theme.kit.ty.ui)
             .color(theme.colors.text),
     );
-    col().w(960.0).h(760.0).padding(16.0).child(entity_editor_shell(
-        state,
-        &cfg,
-        None,
-        form,
-        |s: &mut AppState| {
-            super::dispatch_entity_save(
-                s,
-                "agent",
-                "developer",
-                Some(json!({ "model": "model-2" })),
-                None,
-            );
-        },
-        theme,
-    ))
+    col()
+        .w(960.0)
+        .h(760.0)
+        .padding(16.0)
+        .child(entity_editor_shell(
+            state,
+            &cfg,
+            None,
+            form,
+            |s: &mut AppState| {
+                super::dispatch_entity_save(
+                    s,
+                    "agent",
+                    "developer",
+                    Some(json!({ "model": "model-2" })),
+                    None,
+                );
+            },
+            theme,
+        ))
 }
 
 #[test]
@@ -96,9 +99,18 @@ fn compute_line_diff_produces_hunks_and_counts() {
     let after = "line1\nline2-edited\nline3\nline4\n";
     let diff = compute_line_diff(before, after);
     assert!(diff.iter().any(|l| l.kind == DiffLineKind::HunkHeader));
-    assert!(diff.iter().any(|l| l.kind == DiffLineKind::Removed && l.text == "line2"));
-    assert!(diff.iter().any(|l| l.kind == DiffLineKind::Added && l.text == "line2-edited"));
-    assert!(diff.iter().any(|l| l.kind == DiffLineKind::Added && l.text == "line4"));
+    assert!(
+        diff.iter()
+            .any(|l| l.kind == DiffLineKind::Removed && l.text == "line2")
+    );
+    assert!(
+        diff.iter()
+            .any(|l| l.kind == DiffLineKind::Added && l.text == "line2-edited")
+    );
+    assert!(
+        diff.iter()
+            .any(|l| l.kind == DiffLineKind::Added && l.text == "line4")
+    );
     assert!(compute_line_diff(before, before).is_empty());
 }
 
@@ -162,7 +174,10 @@ fn entity_editor_renders_validation_problems_and_matches_field_problem() {
         }],
     });
 
-    assert_eq!(field_problem(&state, "model"), Some("Model must not be empty"));
+    assert_eq!(
+        field_problem(&state, "model"),
+        Some("Model must not be empty")
+    );
     assert_eq!(field_problem(&state, "effort"), None);
 
     let mut rt = Runtime::new(state, editor_view, (960.0, 760.0), Env::new(true, 1.0));
@@ -170,7 +185,11 @@ fn entity_editor_renders_validation_problems_and_matches_field_problem() {
     rt.settle_all();
 
     let texts = collect_texts(&rt);
-    assert!(texts.iter().any(|t| t.contains("Invalid agent configuration")));
+    assert!(
+        texts
+            .iter()
+            .any(|t| t.contains("Invalid agent configuration"))
+    );
     assert!(texts.iter().any(|t| t.contains("agent:developer.model")));
     assert!(texts.iter().any(|t| t.contains("Model must not be empty")));
 }
@@ -213,7 +232,10 @@ fn entity_editor_conflict_shows_diff_and_reloads_latest() {
 
     assert!(!rt.state.entity_editor.dirty);
     assert!(rt.state.entity_editor.write_error.is_none());
-    assert_eq!(rt.state.entity_editor.entity.as_ref().map(|e| e.number), Some(5));
+    assert_eq!(
+        rt.state.entity_editor.entity.as_ref().map(|e| e.number),
+        Some(5)
+    );
     assert!(rt.state.entity_editor.source_input.text.contains("model-2"));
 }
 
@@ -249,7 +271,11 @@ fn entity_editor_renders_restart_required_and_reload_preflight_banners() {
     assert!(texts.iter().any(|t| t.contains("Preflight check refused")));
     assert!(texts.iter().any(|t| t.contains("agent: developer")));
     assert!(texts.iter().any(|t| t.contains("worker: build-1")));
-    assert!(texts.iter().any(|t| t.contains("Docker daemon unreachable")));
+    assert!(
+        texts
+            .iter()
+            .any(|t| t.contains("Docker daemon unreachable"))
+    );
 }
 
 #[test]
@@ -329,7 +355,9 @@ fn create_entity_panel_probes_name_and_primitives_toggle_and_select() {
                 "Agent name",
                 "e.g. reviewer",
                 "Lowercase letters and hyphens",
-                text("Step 2 body").font(theme.kit.ty.ui).color(theme.colors.text),
+                text("Step 2 body")
+                    .font(theme.kit.ty.ui)
+                    .color(theme.colors.text),
                 |_| {},
                 |_| {},
                 theme,
@@ -374,36 +402,66 @@ fn entity_editor_agent_markdown_mode_toggle_form_conflict_and_readonly_fallback(
         "effort": "high",
         "persona": "Review diffs carefully."
     });
-    state
-        .entity_editor
-        .form_inputs
-        .insert("agent.model".to_owned(), TextEdit::new("stale-widget-value"));
+    state.entity_editor.form_inputs.insert(
+        "agent.model".to_owned(),
+        TextEdit::new("stale-widget-value"),
+    );
 
     let mut rt = Runtime::new(state, editor_view, (960.0, 900.0), Env::new(true, 1.0));
     rt.frame(0.0);
     rt.settle_all();
 
     rt.click("entity-mode-toggle-agent-developer");
-    let AppCommand::CheckConfigurationDraft { request, draft: ConfigurationDraft::Form { value }, .. } = rx.try_recv().unwrap() else { panic!("expected form draft") };
+    let AppCommand::CheckConfigurationDraft {
+        request,
+        draft: ConfigurationDraft::Form { value },
+        ..
+    } = rx.try_recv().unwrap()
+    else {
+        panic!("expected form draft")
+    };
     assert_eq!(value["model"], "primary-model-v2");
     let markdown = "---\nmodel: primary-model-v2\n---\nReview diffs carefully.";
-    rt.update(|s, _| super::apply_draft(s, request, Ok(ConfigurationDraftView {
-        key: ConfigurationEntityKey::new("agent","developer"), value,
-        text: markdown.into(), problems: vec![],
-    })));
+    rt.update(|s, _| {
+        super::apply_draft(
+            s,
+            request,
+            Ok(ConfigurationDraftView {
+                key: ConfigurationEntityKey::new("agent", "developer"),
+                value,
+                text: markdown.into(),
+                problems: vec![],
+            }),
+        )
+    });
     rt.frame(1.0 / 60.0);
     assert_eq!(rt.state.entity_editor.source_input.text, markdown);
     assert!(rt.state.entity_editor.text_mode);
 
-    rt.state.entity_editor.source_input = TextEdit::new("---\nmodel: fast-model-v1\n---\nUpdated persona.");
+    rt.state.entity_editor.source_input =
+        TextEdit::new("---\nmodel: fast-model-v1\n---\nUpdated persona.");
     rt.click("entity-mode-toggle-agent-developer");
-    let AppCommand::CheckConfigurationDraft { request, draft: ConfigurationDraft::Source { text: source }, .. } = rx.try_recv().unwrap() else { panic!("expected source draft") };
+    let AppCommand::CheckConfigurationDraft {
+        request,
+        draft: ConfigurationDraft::Source { text: source },
+        ..
+    } = rx.try_recv().unwrap()
+    else {
+        panic!("expected source draft")
+    };
     assert!(source.contains("fast-model-v1"));
-    rt.update(|s, _| super::apply_draft(s, request, Ok(ConfigurationDraftView {
-        key: ConfigurationEntityKey::new("agent","developer"),
-        value: json!({"model":"fast-model-v1","persona":"Updated persona."}),
-        text: source, problems: vec![],
-    })));
+    rt.update(|s, _| {
+        super::apply_draft(
+            s,
+            request,
+            Ok(ConfigurationDraftView {
+                key: ConfigurationEntityKey::new("agent", "developer"),
+                value: json!({"model":"fast-model-v1","persona":"Updated persona."}),
+                text: source,
+                problems: vec![],
+            }),
+        )
+    });
     rt.frame(1.0 / 60.0);
     assert!(!rt.state.entity_editor.text_mode);
     assert_eq!(rt.state.entity_editor.form_value["model"], "fast-model-v1");
@@ -449,7 +507,10 @@ fn entity_editor_agent_markdown_mode_toggle_form_conflict_and_readonly_fallback(
     });
     rt.invalidate();
     rt.frame(1.0 / 60.0);
-    assert!(rt.find("entity-create-conflict-refresh-agent-developer").is_some());
+    assert!(
+        rt.find("entity-create-conflict-refresh-agent-developer")
+            .is_some()
+    );
     rt.click("entity-create-conflict-refresh-agent-developer");
     rt.frame(1.0 / 60.0);
     assert!(matches!(
@@ -488,7 +549,9 @@ fn entity_editor_agent_markdown_mode_toggle_form_conflict_and_readonly_fallback(
             state,
             &cfg,
             Some(read_body),
-            text("Form body").font(state.theme.kit.ty.ui).color(state.theme.colors.text),
+            text("Form body")
+                .font(state.theme.kit.ty.ui)
+                .color(state.theme.colors.text),
             |_| {},
             &state.theme,
         ))
@@ -508,11 +571,13 @@ fn view_history_requests_revisions_for_the_open_entity() {
     let mut rt = Runtime::new(state, editor_view, (960.0, 760.0), Env::new(true, 1.0));
     rt.frame(0.0);
     rt.click("entity-view-history-agent-developer");
-    assert!(matches!(rx.try_recv().unwrap(), AppCommand::EnterConfigSection {
+    assert!(
+        matches!(rx.try_recv().unwrap(), AppCommand::EnterConfigSection {
         section: usine_rune_core::commands::ConfigSection::History {
             kind: Some(kind), identifier: Some(id), ..
         }
-    } if kind == "agent" && id == "developer"));
+    } if kind == "agent" && id == "developer")
+    );
 }
 
 #[test]
@@ -555,13 +620,19 @@ fn invalid_yaml_stays_editable_and_late_diagnostics_do_not_replace_new_edits() {
     state.entity_editor.source_input = TextEdit::new(&invalid.text);
     state.entity_editor.changed();
     super::draft::toggle(&mut state);
-    let AppCommand::CheckConfigurationDraft { request, .. } = rx.try_recv().unwrap() else { panic!("expected source conversion") };
-    super::apply_draft(&mut state, second, Ok(ConfigurationDraftView {
-        key: ConfigurationEntityKey::new("worker", "developer"),
-        value: json!({"kind": "local"}),
-        text: "kind: local".into(),
-        problems: vec![],
-    }));
+    let AppCommand::CheckConfigurationDraft { request, .. } = rx.try_recv().unwrap() else {
+        panic!("expected source conversion")
+    };
+    super::apply_draft(
+        &mut state,
+        second,
+        Ok(ConfigurationDraftView {
+            key: ConfigurationEntityKey::new("worker", "developer"),
+            value: json!({"kind": "local"}),
+            text: "kind: local".into(),
+            problems: vec![],
+        }),
+    );
     assert_eq!(state.entity_editor.form_value, original_form);
     assert!(state.entity_editor.text_mode);
 

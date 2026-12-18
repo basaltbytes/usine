@@ -2,9 +2,9 @@ use super::{
     Block, CalloutTone, CardItem, CodeBlock, CodeExpect, CodeView, DiagramChange,
     DiagramCompartment, DiagramEdge, DiagramEdgeKind, DiagramNode, FieldRow, FileGroup,
     I18nEntries, I18nRow, Inline, MAX_DIAGRAM_GRID_SIZE, MAX_RECURSION_DEPTH, MatrixRow, MdNode,
-    PatternItem, TestCaseItem, TestKind, decode_file_status, decode_u64_slice,
-    optional_bool, optional_str, optional_string_vec, optional_u64, require_array, require_i64,
-    require_object, require_str, require_string_vec, require_u64,
+    PatternItem, TestCaseItem, TestKind, decode_file_status, decode_u64_slice, optional_bool,
+    optional_str, optional_string_vec, optional_u64, require_array, require_i64, require_object,
+    require_str, require_string_vec, require_u64,
 };
 use serde_json::{Map, Value};
 
@@ -71,9 +71,7 @@ fn decode_inline_rows(arr: &[Value], key: &str) -> Result<Vec<Vec<Inline>>, Stri
         let row_arr = row
             .as_array()
             .ok_or_else(|| format!("`{key}[{idx}]` must be an array"))?;
-        out.push(
-            decode_inlines_slice(row_arr, 0).map_err(|msg| format!("`{key}[{idx}]`{msg}"))?,
-        );
+        out.push(decode_inlines_slice(row_arr, 0).map_err(|msg| format!("`{key}[{idx}]`{msg}"))?);
     }
     Ok(out)
 }

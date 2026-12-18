@@ -6,6 +6,7 @@ pub mod bootstrap;
 pub mod commands;
 pub mod config;
 pub mod conversations;
+pub mod env;
 pub mod flow;
 pub mod keychain;
 pub mod references;

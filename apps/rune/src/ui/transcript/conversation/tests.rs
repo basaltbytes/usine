@@ -1,5 +1,3 @@
-#![allow(clippy::expect_used, clippy::unwrap_used)]
-
 use std::collections::HashSet;
 use std::path::PathBuf;
 
@@ -13,8 +11,7 @@ use usine_rune_core::api::types::{
 use usine_rune_core::transcript::{ChapterRow, build_chapters};
 
 use super::{
-    ConversationParams, chapter_row_memo_version, conversation_view,
-    github_changes_version_hash,
+    ConversationParams, chapter_row_memo_version, conversation_view, github_changes_version_hash,
 };
 use crate::state::{AppState, RunState};
 use crate::ui::transcript::reader_document_for;
@@ -366,8 +363,11 @@ fn conversation_view_renders_effect_applied_tool_action_and_closing_loop_labels(
             return col();
         };
         let doc = reader_document_for(det, rs, s);
-        col().w(900.0).h(640.0).padding(12.0).child(conversation_view(
-            ConversationParams {
+        col()
+            .w(900.0)
+            .h(640.0)
+            .padding(12.0)
+            .child(conversation_view(ConversationParams {
                 state: s,
                 detail: det,
                 run_state: rs,
@@ -376,8 +376,7 @@ fn conversation_view_renders_effect_applied_tool_action_and_closing_loop_labels(
                 filter_attempt_id: None,
                 filter_session_key: None,
                 theme: &s.theme,
-            },
-        ))
+            }))
     }
 
     let mut rt = Runtime::new(state, test_view, (920.0, 660.0), Env::new(true, 1.0));
@@ -387,7 +386,10 @@ fn conversation_view_renders_effect_applied_tool_action_and_closing_loop_labels(
     rt.frame(1.0 / 60.0);
 
     assert_eq!(rt.paint_keep_mismatches(), 0);
-    assert!(rt.find("row-effect-applied-effect-applied:att-1:42").is_some());
+    assert!(
+        rt.find("row-effect-applied-effect-applied:att-1:42")
+            .is_some()
+    );
     assert!(rt.find("row-tool-action-tool-action:att-1:43").is_some());
     assert!(rt.find("row-loop-labels-loop-labels:att-1:44").is_some());
 

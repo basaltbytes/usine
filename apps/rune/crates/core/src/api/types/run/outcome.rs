@@ -419,9 +419,7 @@ fn strip_ci_wait_marker(raw: &str) -> (Option<ResultCiWait>, String) {
                 let next_end = raw[next_start..]
                     .find('\n')
                     .map_or(raw.len(), |rel| next_start + rel);
-                let next_line = raw[next_start..next_end]
-                    .trim_end_matches('\r')
-                    .trim_end();
+                let next_line = raw[next_start..next_end].trim_end_matches('\r').trim_end();
                 if next_line.starts_with('{') && next_line.ends_with('}') {
                     (Some(next_line), next_end)
                 } else {

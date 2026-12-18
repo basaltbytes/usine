@@ -10,8 +10,8 @@ pub use labels::{
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
-pub use link_routing::{open_external_url, open_markdown_link, resolve_in_app_route};
 pub(crate) use link_routing::{is_http_or_https_url, is_root_relative_link};
+pub use link_routing::{open_external_url, open_markdown_link, resolve_in_app_route};
 
 use rune::{
     Area, Color, Cursor, Cycle, El, FillRule, Icon, MotionIntent, Path, ScrollSpec, Shadow, Shape,
@@ -37,12 +37,7 @@ const USINE_MARK_TILES: [(f32, f32); 7] = [
 ];
 
 /// Opacity keyframes for each running mark tile (`0..10%` bright, `10..30%` fade, `30..100%` dim).
-const USINE_MARK_RUNNING_STOPS: &[(f32, f32)] = &[
-    (0.0, 1.0),
-    (0.1, 1.0),
-    (0.3, 0.2),
-    (1.0, 0.2),
-];
+const USINE_MARK_RUNNING_STOPS: &[(f32, f32)] = &[(0.0, 1.0), (0.1, 1.0), (0.3, 0.2), (1.0, 0.2)];
 
 /// Renders the authentic static 7-tile Usine mark at `size` logical points.
 pub fn usine_mark_el(size: f32) -> El {
@@ -230,8 +225,8 @@ fn build_brand_mark_shape(drawing: &MarkDrawing) -> Shape {
     let vh = drawing.view_box[3].max(1.0);
     // Keep Shape's view_box anchored at (0, 0) covering (vx + vw, vy + vh) and shift the canvas
     // inside a clipped 14×14 viewport so non-zero SVG viewBox origins never clip or distort paths.
-    let mut shape = Shape::with_capacity(drawing.paths.len())
-        .view_box((vx + vw).max(1.0), (vy + vh).max(1.0));
+    let mut shape =
+        Shape::with_capacity(drawing.paths.len()).view_box((vx + vw).max(1.0), (vy + vh).max(1.0));
 
     for path in &drawing.paths {
         let rule = if path.fill_rule == "evenodd" {
@@ -545,15 +540,11 @@ pub fn section_heading(
     trailing: Option<El>,
     theme: &UsineTheme,
 ) -> El {
-    let mut left = row()
-        .gap(8.0)
-        .center_y()
-        .shrink()
-        .child(
-            text(title.to_owned())
-                .font(theme.heading_lg())
-                .color(theme.colors.text),
-        );
+    let mut left = row().gap(8.0).center_y().shrink().child(
+        text(title.to_owned())
+            .font(theme.heading_lg())
+            .color(theme.colors.text),
+    );
     if let Some(n) = count {
         left = left.child(
             row()
@@ -582,7 +573,12 @@ pub fn section_heading(
 }
 
 /// Compact key/value metric pill with tabular numerals.
-pub fn metric_pill(label: &str, value: impl Into<String>, tone: Option<Color>, theme: &UsineTheme) -> El {
+pub fn metric_pill(
+    label: &str,
+    value: impl Into<String>,
+    tone: Option<Color>,
+    theme: &UsineTheme,
+) -> El {
     let value_color = tone.unwrap_or(theme.colors.text);
     row()
         .h(26.0)
@@ -597,11 +593,7 @@ pub fn metric_pill(label: &str, value: impl Into<String>, tone: Option<Color>, t
                 .font(theme.kit.ty.small)
                 .color(theme.colors.subtext0),
         )
-        .child(
-            text(value.into())
-                .font(theme.mono_sm())
-                .color(value_color),
-        )
+        .child(text(value.into()).font(theme.mono_sm()).color(value_color))
 }
 
 /// Standard Mantle card with subtle hairline border and clean padding.
@@ -742,7 +734,6 @@ pub fn toast_stack_overlay(state: &AppState, theme: &UsineTheme) -> Option<El> {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used)]
 mod tests {
     use rune::{Cx, El, Env, Runtime, col, row};
 
@@ -760,27 +751,28 @@ mod tests {
             .h(480.0)
             .padding(16.0)
             .gap(12.0)
-            .child(
-                row()
-                    .key("repo-mark-monogram")
-                    .child(repository_mark_el("acme/core", 16.0, &theme)),
-            )
+            .child(row().key("repo-mark-monogram").child(repository_mark_el(
+                "acme/core",
+                16.0,
+                &theme,
+            )))
             .child(
                 row()
                     .key("repo-mark-pixels")
-                    .child(repository_mark_with_pixels("acme/core", 20.0, Some(&px), &theme)),
-            )
-            .child(
-                row()
-                    .key("item-mark-linked")
-                    .child(item_mark_el(
-                        "pr",
-                        "pr-open",
-                        188,
-                        Some("https://github.com/acme/core/pull/188"),
+                    .child(repository_mark_with_pixels(
+                        "acme/core",
+                        20.0,
+                        Some(&px),
                         &theme,
                     )),
             )
+            .child(row().key("item-mark-linked").child(item_mark_el(
+                "pr",
+                "pr-open",
+                188,
+                Some("https://github.com/acme/core/pull/188"),
+                &theme,
+            )))
             .child(
                 row()
                     .key("running-mark-wrap")

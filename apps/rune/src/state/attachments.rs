@@ -133,7 +133,6 @@ impl AppState {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
     use usine_rune_core::commands::BackendEvent;

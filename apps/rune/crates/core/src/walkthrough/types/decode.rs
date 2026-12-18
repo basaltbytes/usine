@@ -91,9 +91,7 @@ pub fn decode_walkthrough(raw: &Value) -> Result<WalkthroughPayload, Walkthrough
     let files_arr = require_array(obj, "files").map_err(|msg| invalid(msg, lang))?;
     let mut files = Vec::with_capacity(files_arr.len());
     for (idx, item) in files_arr.iter().enumerate() {
-        files.push(
-            decode_file(item).map_err(|msg| invalid(format!("files[{idx}]: {msg}"), lang))?,
-        );
+        files.push(decode_file(item).map_err(|msg| invalid(format!("files[{idx}]: {msg}"), lang))?);
     }
 
     let nav_arr = require_array(obj, "nav").map_err(|msg| invalid(msg, lang))?;

@@ -6,10 +6,10 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use rune::TextEdit;
 use crate::ui::settings::editor::DraftCheck;
-use usine_rune_core::api::types::{ConfigProblem, ConfigurationDraftView};
+use rune::TextEdit;
 use serde_json::{Map, Value};
+use usine_rune_core::api::types::{ConfigProblem, ConfigurationDraftView};
 use usine_rune_core::api::types::{
     ConfigurationEntityKey, ConfigurationEntityView, ConfigurationRevisionSummary,
     ConfigurationRevisionView, GitHubIdentityView, InstanceTokenView, MemberView, PermissionGrant,

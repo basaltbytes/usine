@@ -115,7 +115,9 @@ fn parse_task_checkbox(after_marker: &str) -> Option<TaskCheckbox> {
     if gap == 0 || gap > 4 {
         return None;
     }
-    let (kind, rest) = if let Some(r) = tail.strip_prefix("[x]").or_else(|| tail.strip_prefix("[X]"))
+    let (kind, rest) = if let Some(r) = tail
+        .strip_prefix("[x]")
+        .or_else(|| tail.strip_prefix("[X]"))
     {
         (TaskCheckbox::Done, r)
     } else if let Some(r) = tail.strip_prefix("[ ]") {

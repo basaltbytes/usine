@@ -239,10 +239,11 @@ fn build_change_rows(
 
                 if can_join
                     && let Some(PlacedRow {
-                        row: ChapterRow::GitHubChange {
-                            change: GitHubChangeKind::Labels(labels),
-                            ..
-                        },
+                        row:
+                            ChapterRow::GitHubChange {
+                                change: GitHubChangeKind::Labels(labels),
+                                ..
+                            },
                         ..
                     }) = placed.last_mut()
                 {

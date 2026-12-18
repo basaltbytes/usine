@@ -28,10 +28,7 @@ impl InMemoryStore {
         Self {
             state: Mutex::new(StoreState {
                 revision,
-                values: values
-                    .into_iter()
-                    .map(|(k, v)| (k.to_owned(), v))
-                    .collect(),
+                values: values.into_iter().map(|(k, v)| (k.to_owned(), v)).collect(),
                 stale_keys: Vec::new(),
                 invalid_keys: Vec::new(),
                 writes: Vec::new(),
@@ -152,7 +149,10 @@ fn stored_project(rev: u64) -> StoredEntity {
 #[test]
 fn validates_label_name_color_and_description() {
     let others = vec!["ready-for-agent".to_owned(), "needs-design".to_owned()];
-    assert_eq!(name_problem(&others, None, "   "), Some(LabelNameProblem::Blank));
+    assert_eq!(
+        name_problem(&others, None, "   "),
+        Some(LabelNameProblem::Blank)
+    );
     assert_eq!(
         name_problem(&others, None, &"x".repeat(51)),
         Some(LabelNameProblem::Long)
@@ -199,20 +199,14 @@ fn loop_drafts_handle_field_edits_invalid_body_undo_and_reload() {
 
     // Blank body keeps the last valid FlowLoop and subsequent label edits keep body blank.
     drafts.edit_loop_field(&stored, &flow, "body", Some(json!("")));
-    assert_eq!(
-        drafts.loops["usine/review-pr"].value["body"],
-        json!("")
-    );
+    assert_eq!(drafts.loops["usine/review-pr"].value["body"], json!(""));
     assert_eq!(drafts.loops["usine/review-pr"].flow, flow);
     drafts.edit_loop_labels(
         &stored,
         &flow,
         &label_edit(findings_add, "needs-design", true),
     );
-    assert_eq!(
-        drafts.loops["usine/review-pr"].value["body"],
-        json!("")
-    );
+    assert_eq!(drafts.loops["usine/review-pr"].value["body"], json!(""));
 
     // Removing optional field when set to None reverts to stored baseline.
     let mut d2 = FlowDrafts::new("usine");
@@ -296,7 +290,11 @@ fn plans_saves_in_strict_dependency_order_for_renames_case_changes_and_chains() 
 
     let remove_old = saves.last().expect("remove");
     assert!(remove_old.after.contains(&"lanes".to_owned()));
-    assert!(remove_old.after.contains(&"loop:usine/start-dev".to_owned()));
+    assert!(
+        remove_old
+            .after
+            .contains(&"loop:usine/start-dev".to_owned())
+    );
     assert!(remove_old.after.iter().any(|id| id.ends_with(":create")));
 
     // Case-only rename deletes first, then creates.
@@ -398,8 +396,14 @@ async fn execute_flow_saves_auto_retries_unchanged_entities_and_gates_dependents
         },
     ];
     let results = execute_flow_saves_with(&store, saves).await;
-    assert!(matches!(results[0].status, EntitySaveStatus::Saved { revision: 5 }));
-    assert!(matches!(results[1].status, EntitySaveStatus::Saved { revision: 6 }));
+    assert!(matches!(
+        results[0].status,
+        EntitySaveStatus::Saved { revision: 5 }
+    ));
+    assert!(matches!(
+        results[1].status,
+        EntitySaveStatus::Saved { revision: 6 }
+    ));
     assert_eq!(
         store.writes(),
         vec!["loop:usine/review-pr", "loop:usine/rebase-pr"]

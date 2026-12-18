@@ -31,7 +31,10 @@ pub(super) fn hash_json_value(value: &serde_json::Value, hasher: &mut DefaultHas
     }
 }
 
-pub(super) fn hash_github_changes(changes: Option<&RunGitHubChangesView>, hasher: &mut DefaultHasher) {
+pub(super) fn hash_github_changes(
+    changes: Option<&RunGitHubChangesView>,
+    hasher: &mut DefaultHasher,
+) {
     changes.is_some().hash(hasher);
     if let Some(gh) = changes {
         gh.attempts.len().hash(hasher);

@@ -2,7 +2,7 @@
 
 The attempt image for tasks that build the desktop app in `apps/rune`. It adds these to the image of [`../worker-image`](../worker-image/Dockerfile):
 
-- Rust with Clippy and rustfmt.
+- Rust with Clippy, rustfmt, cargo-nextest, and cargo-deny.
 - The app's Linux libraries, and Mesa's software Vulkan driver for the headless UI tests.
 - A clone of `anomalyco/rune` at the revision in `apps/rune/Cargo.toml`. Behind the gateway, an attempt reaches only its own repository on GitHub, so a system Git rule points cargo at this clone. Other crates come from crates.io through the forward proxy.
 

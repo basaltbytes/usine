@@ -1,5 +1,3 @@
-#![allow(clippy::expect_used, clippy::unwrap_used)]
-
 use std::path::PathBuf;
 
 use rune::{Cx, El, Env, Runtime, col};
@@ -200,7 +198,12 @@ fn workers_list_renders_slots_preflight_button_and_removed_workers() {
     assert!(texts.iter().any(|t| t.contains("Removed workers")));
     assert!(texts.iter().any(|t| t.contains("retired-1")));
     for help in ["local", "This machine", "retired-1"] {
-        assert!(rt.elements().iter().any(|el| el.help.as_deref() == Some(help)), "Missing {help}");
+        assert!(
+            rt.elements()
+                .iter()
+                .any(|el| el.help.as_deref() == Some(help)),
+            "Missing {help}"
+        );
     }
 
     // Click Run preflight without navigating away
@@ -334,12 +337,10 @@ fn worker_detail_renders_operational_read_view_machines_and_findings() {
 
     fn view(state: &AppState, _cx: &mut Cx<AppState>) -> El {
         let mut overlays = Vec::new();
-        col().w(1040.0).h(1200.0).child(detail_view(
-            state,
-            "eu-1",
-            &state.theme,
-            &mut overlays,
-        ))
+        col()
+            .w(1040.0)
+            .h(1200.0)
+            .child(detail_view(state, "eu-1", &state.theme, &mut overlays))
     }
 
     let mut rt = Runtime::new(state, view, (1040.0, 1200.0), Env::new(true, 1.0));
@@ -355,7 +356,11 @@ fn worker_detail_renders_operational_read_view_machines_and_findings() {
     assert!(texts.iter().any(|t| t.contains("dmesg unreadable")));
 
     // Clicking active run opens run drawer
-    assert!(rt.elements().iter().any(|el| el.help.as_deref() == Some("2026-12-10T10:00:00Z")));
+    assert!(
+        rt.elements()
+            .iter()
+            .any(|el| el.help.as_deref() == Some("2026-12-10T10:00:00Z"))
+    );
     rt.click("worker-machine-run-eu-1-0");
     rt.frame(1.0 / 60.0);
     assert_eq!(
@@ -436,7 +441,10 @@ fn worker_detail_edit_switches_to_cloudflare_and_suggests_dynamic_providers() {
     // Switch worker kind from Local to Cloudflare
     rt.click("worker-kind-cf-sandbox-cloudflare");
     rt.frame(1.0 / 60.0);
-    assert_eq!(rt.state.entity_editor.form_value["kind"], json!("cloudflare"));
+    assert_eq!(
+        rt.state.entity_editor.form_value["kind"],
+        json!("cloudflare")
+    );
 
     // Dynamic provider from `state.providers` is suggested and clickable
     let texts = collect_texts(&rt);
@@ -446,7 +454,10 @@ fn worker_detail_edit_switches_to_cloudflare_and_suggests_dynamic_providers() {
     rt.click("worker-cf-prov-sug-cf-sandbox-0");
     rt.frame(1.0 / 60.0);
     assert_eq!(
-        rt.state.entity_editor.form_input("worker.cf.new_provider").text,
+        rt.state
+            .entity_editor
+            .form_input("worker.cf.new_provider")
+            .text,
         "vendor-a"
     );
     rt.state.entity_editor.form_inputs.insert(
@@ -539,12 +550,10 @@ fn workers_toggles_prune_stale_form_inputs_and_invalid_numeric_blocks_save() {
 
     fn view(state: &AppState, _cx: &mut Cx<AppState>) -> El {
         let mut overlays = Vec::new();
-        col().w(1040.0).h(2600.0).child(detail_view(
-            state,
-            "ssh-box",
-            &state.theme,
-            &mut overlays,
-        ))
+        col()
+            .w(1040.0)
+            .h(2600.0)
+            .child(detail_view(state, "ssh-box", &state.theme, &mut overlays))
     }
 
     let mut rt = Runtime::new(state, view, (1040.0, 2600.0), Env::new(true, 1.0));
@@ -594,8 +603,15 @@ fn workers_toggles_prune_stale_form_inputs_and_invalid_numeric_blocks_save() {
     assert_eq!(built["port"], json!("abc"));
 
     let problems = validate_worker_numeric_fields(&rt.state.entity_editor.form_value, "ssh-box");
-    assert!(!problems.is_empty(), "invalid numeric fields must produce validation problems");
-    assert!(problems.iter().any(|p| p.path == vec![json!("max_concurrent_attempts")]));
+    assert!(
+        !problems.is_empty(),
+        "invalid numeric fields must produce validation problems"
+    );
+    assert!(
+        problems
+            .iter()
+            .any(|p| p.path == vec![json!("max_concurrent_attempts")])
+    );
     assert!(problems.iter().any(|p| p.path == vec![json!("port")]));
 
     rt.invalidate();

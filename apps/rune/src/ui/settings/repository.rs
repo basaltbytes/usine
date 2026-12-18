@@ -111,12 +111,11 @@ fn find_repo_config<'a>(state: &'a AppState, repository: &str) -> Option<&'a Rep
 }
 
 fn find_owner_project<'a>(state: &'a AppState, repository: &str) -> Option<&'a ConfigProjectView> {
-    state
-        .configuration
-        .as_ref()?
-        .projects
-        .iter()
-        .find(|p| p.repositories.iter().any(|r| r.eq_ignore_ascii_case(repository)))
+    state.configuration.as_ref()?.projects.iter().find(|p| {
+        p.repositories
+            .iter()
+            .any(|r| r.eq_ignore_ascii_case(repository))
+    })
 }
 
 fn loop_project_for_link(loop_name: &str, fallback_project: Option<&str>) -> Option<String> {
@@ -336,9 +335,10 @@ fn label_status_pill(label: &LabelStateView, theme: &UsineTheme) -> El {
     } else {
         match label.on_github {
             Some(true) => ("On GitHub", theme.colors.run_succeeded),
-            Some(false) if label.declared => {
-                ("Missing on GitHub (created at next poll)", theme.colors.warning)
-            }
+            Some(false) if label.declared => (
+                "Missing on GitHub (created at next poll)",
+                theme.colors.warning,
+            ),
             Some(false) => ("Missing on GitHub", theme.colors.warning),
             None => ("Not polled yet", theme.colors.subtext0),
         }
@@ -365,9 +365,7 @@ fn label_status_pill(label: &LabelStateView, theme: &UsineTheme) -> El {
 
 fn hex_swatch_el(hex_opt: Option<&str>, theme: &UsineTheme) -> El {
     let Some(raw) = hex_opt.filter(|s| !s.trim().is_empty()) else {
-        return text("—")
-            .font(theme.mono_sm())
-            .color(theme.colors.overlay0);
+        return text("—").font(theme.mono_sm()).color(theme.colors.overlay0);
     };
     let clean = raw.trim().trim_start_matches('#');
     let dot_color = parse_hex_rgb(clean)
@@ -522,52 +520,44 @@ fn facts_and_labels_section(
         .get(repository)
         .map(Vec::len);
 
-    let aside = live_count.map(|n| {
-        status_pill(
-            &format!("{n} on GitHub"),
-            theme.colors.subtext0,
-            theme,
-        )
-    });
+    let aside =
+        live_count.map(|n| status_pill(&format!("{n} on GitHub"), theme.colors.subtext0, theme));
 
     let labels_body = if declared.is_empty() {
         text("No declared labels for this repository.")
             .font(theme.kit.ty.small)
             .color(theme.colors.subtext0)
     } else {
-        let mut table_inner = col()
-            .w_full()
-            .min_w(540.0)
-            .child(
-                row()
-                    .w_full()
-                    .px(12.0)
-                    .py(8.0)
-                    .gap(12.0)
-                    .fill(theme.colors.surface0.alpha(0.32))
-                    .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
-                    .child(
-                        row().grow(1.2).min_w(140.0).child(
-                            text("Label")
-                                .font(theme.kit.ty.small_medium)
-                                .color(theme.colors.subtext0),
-                        ),
-                    )
-                    .child(
-                        row().w(104.0).shrink_by(0.0).child(
-                            text("Color")
-                                .font(theme.kit.ty.small_medium)
-                                .color(theme.colors.subtext0),
-                        ),
-                    )
-                    .child(
-                        row().grow(1.0).min_w(160.0).justify_end().child(
-                            text("Status")
-                                .font(theme.kit.ty.small_medium)
-                                .color(theme.colors.subtext0),
-                        ),
+        let mut table_inner = col().w_full().min_w(540.0).child(
+            row()
+                .w_full()
+                .px(12.0)
+                .py(8.0)
+                .gap(12.0)
+                .fill(theme.colors.surface0.alpha(0.32))
+                .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
+                .child(
+                    row().grow(1.2).min_w(140.0).child(
+                        text("Label")
+                            .font(theme.kit.ty.small_medium)
+                            .color(theme.colors.subtext0),
                     ),
-            );
+                )
+                .child(
+                    row().w(104.0).shrink_by(0.0).child(
+                        text("Color")
+                            .font(theme.kit.ty.small_medium)
+                            .color(theme.colors.subtext0),
+                    ),
+                )
+                .child(
+                    row().grow(1.0).min_w(160.0).justify_end().child(
+                        text("Status")
+                            .font(theme.kit.ty.small_medium)
+                            .color(theme.colors.subtext0),
+                    ),
+                ),
+        );
 
         for (idx, lbl) in declared.iter().enumerate() {
             let mut r = row()
@@ -655,15 +645,15 @@ fn repository_detail_page(
     let safe_repo = sanitize_key_segment(repository);
     let repo_cfg = find_repo_config(state, repository);
     let owner_project = find_owner_project(state, repository);
-    let canonical_name = repo_cfg
-        .map(|r| r.name.as_str())
-        .unwrap_or(repository);
+    let canonical_name = repo_cfg.map(|r| r.name.as_str()).unwrap_or(repository);
 
     let is_admin = state.is_admin();
     let history_route = match project {
-        Some(proj) if is_admin || state.can("maintain", Some(proj)) => Some(Route::ProjectHistory {
-            project: proj.to_owned(),
-        }),
+        Some(proj) if is_admin || state.can("maintain", Some(proj)) => {
+            Some(Route::ProjectHistory {
+                project: proj.to_owned(),
+            })
+        }
         None if is_admin => Some(Route::InstanceHistory),
         _ => None,
     };
@@ -726,7 +716,10 @@ fn repository_detail_page(
         None => instance_settings_tabs(state, theme),
     };
     let page_key = match project {
-        Some(proj) => format!("project-repo-page-{}-{safe_repo}", sanitize_key_segment(proj)),
+        Some(proj) => format!(
+            "project-repo-page-{}-{safe_repo}",
+            sanitize_key_segment(proj)
+        ),
         None => format!("instance-repo-page-{safe_repo}"),
     };
     let scroll_key = match project {
@@ -773,7 +766,6 @@ pub fn instance_repository_view(
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used)]
 mod tests {
     use std::path::PathBuf;
 
@@ -902,7 +894,10 @@ mod tests {
 
         rt.click("repo-merge-method-acme_web-rebase");
         rt.frame(1.0 / 60.0);
-        assert_eq!(rt.state.entity_editor.form_value["merge_method"], json!("rebase"));
+        assert_eq!(
+            rt.state.entity_editor.form_value["merge_method"],
+            json!("rebase")
+        );
 
         rt.click("entity-save-repository-acme_web");
         rt.frame(1.0 / 60.0);

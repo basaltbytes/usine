@@ -1,9 +1,7 @@
 //! Configuration entity editor shell, save dispatch, mode switching, and draft management.
 
 use rune::{El, TextEdit, col, icon, row, text};
-use rune_kit::{
-    Button, ButtonVariant, Callout, ControlSize, TextArea, TextAreaMetrics, TextInput,
-};
+use rune_kit::{Button, ButtonVariant, Callout, ControlSize, TextArea, TextAreaMetrics, TextInput};
 use serde_json::Value;
 use usine_rune_core::api::types::{ConfigurationReplacement, ConfigurationWrite};
 use usine_rune_core::commands::{AppCommand, ConfigurationWriteError};
@@ -11,8 +9,8 @@ use usine_rune_core::commands::{AppCommand, ConfigurationWriteError};
 use super::diagnostics::render_quarantine_banner;
 use super::text::save_step_label;
 use super::{
-    field_block, generate_save_token,
-    render_write_error_banner, settings_card, settings_page_header, status_pill,
+    field_block, generate_save_token, render_write_error_banner, settings_card,
+    settings_page_header, status_pill,
 };
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
@@ -207,7 +205,10 @@ pub fn entity_editor_shell(
                         .child(
                             Callout::danger()
                                 .role("alert")
-                                .title(format!("Could not load {} {}", config.kind, config.identifier))
+                                .title(format!(
+                                    "Could not load {} {}",
+                                    config.kind, config.identifier
+                                ))
                                 .description(err.clone())
                                 .build(&theme.kit)
                                 .key(format!("entity-load-error-{safe_id}")),
@@ -407,8 +408,12 @@ pub fn entity_editor_shell(
             root = root.child(text(message).wrap().color(theme.colors.run_failed));
         }
         if let Some(err) = &ed.draft_error {
-            root = root.child(Callout::danger().title("Could not check draft")
-                .description(err.clone()).build(&theme.kit));
+            root = root.child(
+                Callout::danger()
+                    .title("Could not check draft")
+                    .description(err.clone())
+                    .build(&theme.kit),
+            );
         }
     }
 

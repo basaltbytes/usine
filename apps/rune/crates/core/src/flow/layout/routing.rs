@@ -125,8 +125,8 @@ pub fn layout_flow_inputs(labels: &[FlowLabel], inputs: &[LayoutLoopInput]) -> F
                 if out.is_empty() {
                     continue;
                 }
-                let spacing = EXIT_SPACING
-                    .min((FLOW_SIZES.row_height - MARGIN) / out.len().max(1) as f32);
+                let spacing =
+                    EXIT_SPACING.min((FLOW_SIZES.row_height - MARGIN) / out.len().max(1) as f32);
                 let count_f = out.len() as f32;
                 for (order, (id, target, _)) in out.iter().enumerate() {
                     let (gutter, edge, corridor) = match kind {
@@ -150,7 +150,10 @@ pub fn layout_flow_inputs(labels: &[FlowLabel], inputs: &[LayoutLoopInput]) -> F
     }
 
     let corridor_of = |exit: &Exit| -> (f32, f32) {
-        corridors.get(&exit.corridor).copied().unwrap_or((exit.y, exit.y))
+        corridors
+            .get(&exit.corridor)
+            .copied()
+            .unwrap_or((exit.y, exit.y))
     };
 
     let mut tracks: BTreeMap<String, f32> = BTreeMap::new();
@@ -188,7 +191,10 @@ pub fn layout_flow_inputs(labels: &[FlowLabel], inputs: &[LayoutLoopInput]) -> F
             .filter(|e| e.kind == ExitKind::Down && e.target == idx)
             .collect();
         incoming.sort_by(|a, b| track_of(a).total_cmp(&track_of(b)));
-        let pts = spread((lb.x + 2.0 * MARGIN, lb.x + lb.width - 2.0 * MARGIN), incoming.len());
+        let pts = spread(
+            (lb.x + 2.0 * MARGIN, lb.x + lb.width - 2.0 * MARGIN),
+            incoming.len(),
+        );
         for (order, exit) in incoming.iter().enumerate() {
             entries.insert(exit.id.clone(), pts.get(order).copied().unwrap_or(lb.x));
         }
@@ -429,12 +435,7 @@ pub fn layout_flow_inputs(labels: &[FlowLabel], inputs: &[LayoutLoopInput]) -> F
         let raw_pts = if start.node.column == 0 {
             vec![[from, bottom], [end, start.node.y]]
         } else {
-            vec![
-                [from, bottom],
-                [from, run],
-                [end, run],
-                [end, start.node.y],
-            ]
+            vec![[from, bottom], [from, run], [end, run], [end, start.node.y]]
         };
         edges.push(LayoutEdge {
             id: start.id.clone(),
@@ -573,7 +574,10 @@ fn loop_height(lp: &LayoutLoopInput) -> f32 {
 
 fn gutter_span(index: usize) -> (f32, f32) {
     let center = index as f32 * FLOW_SIZES.column;
-    (center - FLOW_SIZES.half_gutter, center + FLOW_SIZES.half_gutter)
+    (
+        center - FLOW_SIZES.half_gutter,
+        center + FLOW_SIZES.half_gutter,
+    )
 }
 
 fn spread((from, to): (f32, f32), count: usize) -> Vec<f32> {

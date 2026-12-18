@@ -247,19 +247,15 @@ pub(super) fn build_sidebar(state: &AppState, theme: &UsineTheme) -> El {
         }
     }
 
-    let target_label = state
-        .server
-        .remote_origin
-        .clone()
-        .unwrap_or_else(|| {
-            state
-                .server
-                .instance_dir
-                .file_name()
-                .map(|s| s.to_string_lossy().into_owned())
-                .filter(|s| !s.is_empty())
-                .unwrap_or_else(|| state.server.instance_dir.display().to_string())
-        });
+    let target_label = state.server.remote_origin.clone().unwrap_or_else(|| {
+        state
+            .server
+            .instance_dir
+            .file_name()
+            .map(|s| s.to_string_lossy().into_owned())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| state.server.instance_dir.display().to_string())
+    });
 
     let sse_dot_color = if state.sse_live {
         theme.colors.run_succeeded
@@ -456,7 +452,11 @@ fn append_project_subrows(
         if settings_sel {
             settings_row = settings_row.title_style(k.ty.ui_medium);
         }
-        section = section.row(settings_row.build(k).key(format!("nav-project-settings-{pid}")));
+        section = section.row(
+            settings_row
+                .build(k)
+                .key(format!("nav-project-settings-{pid}")),
+        );
     }
 
     section
@@ -465,15 +465,19 @@ fn append_project_subrows(
 fn overview_summary_badges(state: &AppState, theme: &UsineTheme) -> El {
     let running = state.running_total();
     let needs = state.needs_you_total();
-    let mut box_row = row().gap(6.0).center_y().child(
-        text(running.to_string())
-            .font(theme.tabular_sm())
-            .color(if running > 0 {
-                theme.colors.run_active
-            } else {
-                theme.colors.overlay0
-            }),
-    );
+    let mut box_row =
+        row()
+            .gap(6.0)
+            .center_y()
+            .child(
+                text(running.to_string())
+                    .font(theme.tabular_sm())
+                    .color(if running > 0 {
+                        theme.colors.run_active
+                    } else {
+                        theme.colors.overlay0
+                    }),
+            );
     if needs > 0 {
         box_row = box_row.child(
             text(needs.to_string())

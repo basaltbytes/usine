@@ -17,7 +17,11 @@ use usine_rune_core::api::types::PermissionScope;
 // Binding Detail & Create Editor
 // ---------------------------------------------------------------------------
 
-pub(super) fn binding_create_panel(state: &AppState, project: Option<&str>, theme: &UsineTheme) -> El {
+pub(super) fn binding_create_panel(
+    state: &AppState,
+    project: Option<&str>,
+    theme: &UsineTheme,
+) -> El {
     let identifier = state.entity_editor.identifier.clone();
     let default_proj = project.map(ToOwned::to_owned);
     let save_proj = default_proj.clone();

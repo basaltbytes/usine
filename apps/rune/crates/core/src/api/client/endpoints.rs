@@ -102,10 +102,7 @@ impl UsineClient {
         .await
     }
 
-    pub async fn reset_cycle_budget(
-        &self,
-        ask_id: &str,
-    ) -> Result<CycleBudgetResetView, ApiError> {
+    pub async fn reset_cycle_budget(&self, ask_id: &str) -> Result<CycleBudgetResetView, ApiError> {
         self.send_json(
             Method::POST,
             &["api", "cycle-budgets", "reset"],
@@ -396,11 +393,8 @@ impl UsineClient {
 
     pub async fn run_tail(&self, run_id: &str, after: u64) -> Result<RunDetailView, ApiError> {
         let after_s = after.to_string();
-        self.get_json(
-            &["api", "views", "runs", run_id],
-            &[("after", &after_s)],
-        )
-        .await
+        self.get_json(&["api", "views", "runs", run_id], &[("after", &after_s)])
+            .await
     }
 
     pub async fn run_earlier(
@@ -657,11 +651,8 @@ impl UsineClient {
         identifier: &str,
     ) -> Result<ConfigurationEntityView, ApiError> {
         validate_entity_params(kind, identifier)?;
-        self.get_json(
-            &["api", "configuration", "entities", kind, identifier],
-            &[],
-        )
-        .await
+        self.get_json(&["api", "configuration", "entities", kind, identifier], &[])
+            .await
     }
 
     /// Creates or replaces a configuration entity with strict optimistic revision checking.
@@ -698,8 +689,12 @@ impl UsineClient {
 
     /// Validates a loop draft (form JSON or Markdown text) without creating a revision.
     pub async fn check_loop(&self, req: &LoopDraftRequest) -> Result<LoopCheckResponse, ApiError> {
-        self.send_json(Method::POST, &["api", "configuration", "loops", "check"], req)
-            .await
+        self.send_json(
+            Method::POST,
+            &["api", "configuration", "loops", "check"],
+            req,
+        )
+        .await
     }
 
     /// Evaluates a loop draft against stored GitHub items and renders a preview prompt.
@@ -734,7 +729,6 @@ impl UsineClient {
                 .await
         }
     }
-
 }
 
 mod drafts;

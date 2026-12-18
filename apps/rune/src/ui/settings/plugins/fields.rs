@@ -3,7 +3,7 @@ use rune_kit::TextInput;
 use serde_json::{Value, json};
 use usine_rune_core::api::types::PluginManifestView;
 
-use super::ensure_plugin_object;
+use super::detail::ensure_plugin_object;
 use crate::state::AppState;
 use crate::theme::UsineTheme;
 use crate::ui::markdown::sanitize_key_segment;

@@ -18,7 +18,8 @@ use std::collections::{HashMap, HashSet};
 use rune::{El, ScrollSpec, col, el, icon, row, text};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant, ScrollBar};
 use usine_rune_core::api::types::{
-    BoardLaneView, BoardTaskView, FactoryOverview, LoopView, LabelView, ProjectView, order_board_lanes,
+    BoardLaneView, BoardTaskView, FactoryOverview, LabelView, LoopView, ProjectView,
+    order_board_lanes,
 };
 use usine_rune_core::commands::AppCommand;
 
@@ -493,7 +494,9 @@ pub(crate) fn merge_loaded_lanes(state: &AppState, project: &ProjectView) -> Vec
             else {
                 return lane.clone();
             };
-            if loaded.items.is_empty() && (loaded.loading || loaded.error.is_some() || !lane.items().is_empty()) {
+            if loaded.items.is_empty()
+                && (loaded.loading || loaded.error.is_some() || !lane.items().is_empty())
+            {
                 return lane.clone();
             }
             with_lane_items(lane, loaded.items.clone(), lane.total_items())
@@ -562,7 +565,8 @@ pub(crate) fn apply_move(lanes: Vec<BoardLaneView>, mv: &TrackedBoardMove) -> Ve
     }
 
     let mut card = moved;
-    card.labels.retain(|label| !lane_labels.contains(label.as_str()));
+    card.labels
+        .retain(|label| !lane_labels.contains(label.as_str()));
 
     lanes
         .into_iter()

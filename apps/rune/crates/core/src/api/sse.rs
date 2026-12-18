@@ -169,13 +169,16 @@ pub async fn run_change_stream<F, S>(
     F: FnMut(ChangeNotice) + Send,
     S: FnMut(bool) + Send,
 {
-    run_change_stream_with_events(client, SseConfig::default(), shutdown, move |event| {
-        match event {
+    run_change_stream_with_events(
+        client,
+        SseConfig::default(),
+        shutdown,
+        move |event| match event {
             ChangeStreamEvent::Connected(connected) => on_connection(connected),
             ChangeStreamEvent::Notice(notice) => on_notice(notice),
             ChangeStreamEvent::Unauthorized { .. } | ChangeStreamEvent::VersionMismatch { .. } => {}
-        }
-    })
+        },
+    )
     .await;
 }
 
@@ -224,7 +227,9 @@ pub async fn run_change_stream_with_events<F>(
 
         let response = match response {
             Err(ApiError::Http { status: 401, .. }) if had_local_member => {
-                debug!("SSE /api/changes returned 401 for upgraded local member; refreshing session");
+                debug!(
+                    "SSE /api/changes returned 401 for upgraded local member; refreshing session"
+                );
                 client.clear_member_session();
                 if let Err(err) = client.upgrade_to_member_session().await {
                     debug!(
@@ -287,7 +292,8 @@ pub async fn run_change_stream_with_events<F>(
                                         match decode_change_notice(&event) {
                                             Ok(Some(notice)) => {
                                                 if last_event_id.is_none() {
-                                                    last_event_id = Some(notice.revision.to_string());
+                                                    last_event_id =
+                                                        Some(notice.revision.to_string());
                                                 }
                                                 on_event(ChangeStreamEvent::Notice(notice));
                                             }
@@ -405,7 +411,6 @@ pub async fn wait_for_initial_change_notice(
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used)]
 mod tests {
     use std::sync::Mutex;
 

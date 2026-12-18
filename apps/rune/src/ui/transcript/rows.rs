@@ -24,7 +24,7 @@ use crate::ui::components::{
     with_raised_shadow,
 };
 use crate::ui::live_clock::LiveClockKind;
-use crate::ui::run_parts::{
+use crate::ui::run::parts::{
     harness_label_for, out_of_memory_el, result_message_el, run_again_line_el, run_markdown_el,
     run_verdict_el, salvage_line_el,
 };
@@ -516,7 +516,6 @@ fn delivery_label(delivery: MessageDelivery) -> &'static str {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used)]
 mod tests {
     use std::path::PathBuf;
 

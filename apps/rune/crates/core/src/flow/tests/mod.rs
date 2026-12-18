@@ -1,5 +1,3 @@
-#![allow(clippy::expect_used, clippy::unwrap_used)]
-
 mod drafts_save;
 mod layout;
 
@@ -344,7 +342,11 @@ fn computes_moments_rows_lines_and_problem_places() {
             ("usine/start-dev", "start", "agent-in-progress"),
             ("usine/start-dev", "green-pr", "ready-for-review"),
             ("usine/review-pr", "outcome:passed", "ready-to-merge"),
-            ("usine/review-pr", "outcome:findings", "agent-review-findings"),
+            (
+                "usine/review-pr",
+                "outcome:findings",
+                "agent-review-findings"
+            ),
             ("usine/review-pr", "outcome:head-moved", "ready-for-review"),
             (
                 "usine/act-on-findings",
@@ -453,10 +455,7 @@ fn lane_operations_match_board_rules() {
     let proj = lanes_json(&json!({ "id": "usine" }), &lanes);
     assert_eq!(read_lanes(&proj), Some(lanes.clone()));
     assert_eq!(read_lanes(&json!({ "id": "usine" })), Some(Vec::new()));
-    assert_eq!(
-        read_lanes(&json!({ "lanes": [{ "name": "Ready" }] })),
-        None
-    );
+    assert_eq!(read_lanes(&json!({ "lanes": [{ "name": "Ready" }] })), None);
     assert_eq!(label_lane_names(&lanes), vec!["Ready", "Review", "Merge"]);
     assert_eq!(
         lane_of(&lanes, "Ready-For-Review").as_deref(),
@@ -523,7 +522,10 @@ fn graph_color_lifting_usage_notes_and_trace_linking() {
         label_items("ready-for-review", &all_loops),
         vec![FlowStream::Pr]
     );
-    assert_eq!(label_items("needs-design", &all_loops), Vec::<FlowStream>::new());
+    assert_eq!(
+        label_items("needs-design", &all_loops),
+        Vec::<FlowStream>::new()
+    );
 
     let usage = label_usage("ready-for-review", &all_loops);
     assert_eq!(usage.starts, vec!["usine/review-pr", "usine/rebase-pr"]);
@@ -578,9 +580,15 @@ fn edits_enforce_disjoint_lists_outcome_validation_and_label_renaming() {
         })
     );
     assert!(!can_declare_outcomes(&dogfood_flow_loop("usine/start-dev")));
-    assert!(can_declare_outcomes(&dogfood_flow_loop("usine/act-on-findings")));
-    assert!(!can_remove_start_label(&dogfood_flow_loop("usine/start-dev")));
-    assert!(can_remove_start_label(&dogfood_flow_loop("usine/rebase-pr")));
+    assert!(can_declare_outcomes(&dogfood_flow_loop(
+        "usine/act-on-findings"
+    )));
+    assert!(!can_remove_start_label(&dogfood_flow_loop(
+        "usine/start-dev"
+    )));
+    assert!(can_remove_start_label(&dogfood_flow_loop(
+        "usine/rebase-pr"
+    )));
 
     // Disjoint enforcement across add/remove and label/without.
     let moved = apply_edit(
@@ -596,7 +604,11 @@ fn edits_enforce_disjoint_lists_outcome_validation_and_label_renaming() {
     );
     let moved = apply_edit(
         &moved,
-        &label_edit(LabelSlot::Trigger(TriggerLabelKey::Label), "review-passed", true),
+        &label_edit(
+            LabelSlot::Trigger(TriggerLabelKey::Label),
+            "review-passed",
+            true,
+        ),
     );
     assert!(
         moved.labels.as_ref().expect("labels").outcomes[0]
@@ -628,12 +640,20 @@ fn edits_enforce_disjoint_lists_outcome_validation_and_label_renaming() {
 fn payload_fields_and_configuration_view_deserialization() {
     let issue_fields = payload_fields_for_stream(FlowStream::Issue);
     assert!(issue_fields.iter().any(|f| f.path == "repo.name"));
-    assert!(issue_fields.iter().any(|f| f.path == "item.labels.nodes[0].name"));
+    assert!(
+        issue_fields
+            .iter()
+            .any(|f| f.path == "item.labels.nodes[0].name")
+    );
     assert!(!issue_fields.iter().any(|f| f.path == "item.mergeable"));
 
     let pr_fields = payload_fields_for_stream(FlowStream::Pr);
     assert!(pr_fields.iter().any(|f| f.path == "item.mergeable"));
-    assert!(pr_fields.iter().any(|f| f.path == "item.statusCheckRollup.state"));
+    assert!(
+        pr_fields
+            .iter()
+            .any(|f| f.path == "item.statusCheckRollup.state")
+    );
 
     let sched_fields = payload_fields_for_stream(FlowStream::Schedule);
     assert!(sched_fields.iter().any(|f| f.path == "item.tick.cron"));
@@ -694,9 +714,15 @@ fn payload_fields_and_configuration_view_deserialization() {
     }))
     .expect("deserialize ConfigurationView");
     assert_eq!(config.projects.len(), 1);
-    assert_eq!(config.projects[0].release_branches, vec!["changeset-release/*"]);
+    assert_eq!(
+        config.projects[0].release_branches,
+        vec!["changeset-release/*"]
+    );
     assert_eq!(project_quarantined(&config, "usine").len(), 1);
-    assert_eq!(config.repositories[0].declared_labels[0].on_github, Some(true));
+    assert_eq!(
+        config.repositories[0].declared_labels[0].on_github,
+        Some(true)
+    );
 }
 
 #[test]
@@ -952,7 +978,10 @@ fn plugin_settings_and_explicit_backfill_survive_loop_edits() {
     flow.backfill = Some(true);
     let written = write_flow_loop(&flow);
     assert_eq!(written["item"], "shared");
-    assert_eq!(written["trigger"], json!({"on":"alerts.event","if":"true","depth":3,"backfill":true}));
+    assert_eq!(
+        written["trigger"],
+        json!({"on":"alerts.event","if":"true","depth":3,"backfill":true})
+    );
 }
 
 #[test]
@@ -965,13 +994,18 @@ fn switching_to_schedule_clears_plugin_settings_and_preserves_edited_cron_and_zo
     daily.cron = Some("0 10 * * *".into());
     daily.time_zone = Some("Europe/Paris".into());
     let patched = crate::flow::model::codec::patch_flow_loop_value(&value, &value, &flow, &daily);
-    assert_eq!(patched["trigger"], json!({"on":"schedule","if":"true","cron":"0 10 * * *","tz":"Europe/Paris"}));
+    assert_eq!(
+        patched["trigger"],
+        json!({"on":"schedule","if":"true","cron":"0 10 * * *","tz":"Europe/Paris"})
+    );
     let decoded = read_flow_loop("p/daily", &patched).unwrap();
     assert_eq!(write_flow_loop(&decoded)["trigger"], patched["trigger"]);
     let mut issues = decoded.clone();
     issues.stream = FlowStream::Issue;
-    let switched = crate::flow::model::codec::patch_flow_loop_value(
-        &patched, &patched, &decoded, &issues,
+    let switched =
+        crate::flow::model::codec::patch_flow_loop_value(&patched, &patched, &decoded, &issues);
+    assert_eq!(
+        switched["trigger"],
+        json!({"on":"github.issue","if":"true"})
     );
-    assert_eq!(switched["trigger"], json!({"on":"github.issue","if":"true"}));
 }

@@ -17,14 +17,15 @@ use crate::version_gate::{CLIENT_VERSION, UpdateChannel, default_update_channel}
 mod connections;
 mod server_discovery;
 
+pub use crate::env::{REMOTE_TOKEN_ENV, SERVER_ENTRY_ENV};
 pub use connections::{ConnectionKind, SavedConnection, normalize_origin};
+pub(crate) use server_discovery::bundled_resource_dir_candidates;
+#[cfg(test)]
+use server_discovery::discover_server_entry_in;
 pub use server_discovery::{
     ServerCompatibility, ServerEntry, bundled_resources_dir, discover_server_entry,
     discover_server_entry_for_instance, discover_server_entry_with_env,
 };
-pub(crate) use server_discovery::bundled_resource_dir_candidates;
-#[cfg(test)]
-use server_discovery::discover_server_entry_in;
 
 const DEEP_LINK_SCHEME_PREFIX: &str = "usine-desktop://";
 
@@ -43,12 +44,6 @@ pub const MAX_FOLDED_LANES: usize = 200;
 pub fn lane_fold_key(project: &str, lane_id: &str) -> String {
     format!("{project}/{lane_id}")
 }
-
-/// Environment variable overriding discovery of `@usine/server/dist/main.js`.
-pub const SERVER_ENTRY_ENV: &str = "USINE_SERVER_ENTRY";
-
-/// Environment variable supplying a bearer device token when connecting with `--origin`.
-pub const REMOTE_TOKEN_ENV: &str = "USINE_TOKEN";
 
 const APP_DIR_NAME: &str = "usine-rune";
 
@@ -155,7 +150,10 @@ impl LaunchOptions {
                         continue;
                     }
                     f if f.starts_with("-psn_") => {
-                        debug!(arg, "Ignoring macOS LaunchServices process serial number argument");
+                        debug!(
+                            arg,
+                            "Ignoring macOS LaunchServices process serial number argument"
+                        );
                         continue;
                     }
                     f if is_deep_link_arg(f) => {
@@ -163,31 +161,55 @@ impl LaunchOptions {
                         continue;
                     }
                     "--port" => {
-                        let val = flag_val(inline, &mut iter, "--port requires a numeric port value", None)?;
+                        let val = flag_val(
+                            inline,
+                            &mut iter,
+                            "--port requires a numeric port value",
+                            None,
+                        )?;
                         opts.preferred_port = parse_port(&val)?;
                         continue;
                     }
                     "--origin" => {
-                        let val = flag_val(inline, &mut iter, "--origin requires a server URL (e.g. https://usine.example.com)", None)?;
+                        let val = flag_val(
+                            inline,
+                            &mut iter,
+                            "--origin requires a server URL (e.g. https://usine.example.com)",
+                            None,
+                        )?;
                         let trimmed = val.trim();
                         if trimmed.is_empty() {
-                            return Err(ConfigError::InvalidArgument("--origin requires a non-empty server URL".to_owned()));
+                            return Err(ConfigError::InvalidArgument(
+                                "--origin requires a non-empty server URL".to_owned(),
+                            ));
                         }
                         opts.origin = Some(trimmed.trim_end_matches('/').to_owned());
                         continue;
                     }
                     "--token-file" => {
-                        let val = flag_val(inline, &mut iter, "--token-file requires a file path", Some("--token-file requires a non-empty file path"))?;
+                        let val = flag_val(
+                            inline,
+                            &mut iter,
+                            "--token-file requires a file path",
+                            Some("--token-file requires a non-empty file path"),
+                        )?;
                         opts.token_file = Some(normalize_path(Path::new(&val), cwd));
                         continue;
                     }
                     "--server-entry" => {
-                        let val = flag_val(inline, &mut iter, "--server-entry requires a file path", Some("--server-entry requires a non-empty file path"))?;
+                        let val = flag_val(
+                            inline,
+                            &mut iter,
+                            "--server-entry requires a file path",
+                            Some("--server-entry requires a non-empty file path"),
+                        )?;
                         opts.server_entry = Some(normalize_path(Path::new(&val), cwd));
                         continue;
                     }
                     _ if arg.starts_with('-') => {
-                        return Err(ConfigError::InvalidArgument(format!("unrecognized option `{arg}`")));
+                        return Err(ConfigError::InvalidArgument(format!(
+                            "unrecognized option `{arg}`"
+                        )));
                     }
                     _ => {}
                 }
@@ -220,11 +242,7 @@ impl LaunchOptions {
             let trimmed = raw.trim();
             return Ok((!trimmed.is_empty()).then(|| trimmed.to_owned()));
         }
-        let from_env = std::env::var(REMOTE_TOKEN_ENV)
-            .ok()
-            .map(|v| v.trim().to_owned())
-            .filter(|v| !v.is_empty());
-        Ok(from_env)
+        Ok(crate::env::remote_token())
     }
 }
 
@@ -435,10 +453,7 @@ pub(crate) fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), ConfigError>
             source,
         })?;
     }
-    let file_name = path
-        .file_name()
-        .and_then(OsStr::to_str)
-        .unwrap_or("config");
+    let file_name = path.file_name().and_then(OsStr::to_str).unwrap_or("config");
     let tmp_path = path.with_file_name(format!(".{file_name}.{}.tmp", Uuid::new_v4()));
 
     let write_result = (|| -> io::Result<()> {
@@ -578,11 +593,8 @@ pub fn pick_loopback_port(preferred: u16) -> Result<u16, ConfigError> {
         }
     }
 
-    let listener =
-        TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).map_err(|source| ConfigError::PortBindFailed {
-            preferred,
-            source,
-        })?;
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        .map_err(|source| ConfigError::PortBindFailed { preferred, source })?;
     let port = listener
         .local_addr()
         .map_err(|source| ConfigError::PortBindFailed { preferred, source })?
@@ -596,7 +608,6 @@ pub fn pick_loopback_port(preferred: u16) -> Result<u16, ConfigError> {
 mod tests;
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used)]
 mod launch_options_tests {
     use tempfile::TempDir;
 

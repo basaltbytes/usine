@@ -470,11 +470,19 @@ impl RuntimeActor {
                     });
                 }
             }
-            AppCommand::CheckConfigurationDraft { request, kind, identifier, draft } => {
+            AppCommand::CheckConfigurationDraft {
+                request,
+                kind,
+                identifier,
+                draft,
+            } => {
                 if let Some(ctx) = self.fetch_ctx() {
                     tokio::spawn(async move {
-                        let result = ctx.client.configuration_draft(&kind, &identifier, &draft)
-                            .await.map_err(|err| err.to_string());
+                        let result = ctx
+                            .client
+                            .configuration_draft(&kind, &identifier, &draft)
+                            .await
+                            .map_err(|err| err.to_string());
                         ctx.emit(BackendEvent::ConfigurationDraftChecked { request, result });
                     });
                 } else {
@@ -566,9 +574,10 @@ impl RuntimeActor {
                         SlotOptions::default(),
                     );
                 } else {
-                    self.sink.emit(BackendEvent::ConfigurationRepositoriesLoaded(Err(
-                        "Local server is not running".to_owned(),
-                    )));
+                    self.sink
+                        .emit(BackendEvent::ConfigurationRepositoriesLoaded(Err(
+                            "Local server is not running".to_owned(),
+                        )));
                 }
             }
             AppCommand::LoadRepositoryLabels { repository } => {
@@ -774,5 +783,4 @@ impl RuntimeActor {
         }
         true
     }
-
 }

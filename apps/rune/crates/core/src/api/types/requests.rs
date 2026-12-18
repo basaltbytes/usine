@@ -132,7 +132,9 @@ pub struct InterveneRequest {
 pub enum InterventionTarget {
     Parent,
     #[serde(rename_all = "camelCase")]
-    Child { session_id: String },
+    Child {
+        session_id: String,
+    },
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -262,7 +264,6 @@ pub struct OperationCallRequest {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used)]
 mod tests {
     use super::*;
 

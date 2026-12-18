@@ -133,11 +133,7 @@ impl ProjectView {
             .lanes
             .iter()
             .any(|lane| !lane.items().is_empty());
-        let existing_has_cards = self
-            .board
-            .lanes
-            .iter()
-            .any(|lane| !lane.items().is_empty());
+        let existing_has_cards = self.board.lanes.iter().any(|lane| !lane.items().is_empty());
         if (!shell.board.lanes.is_empty() && (incoming_has_cards || !existing_has_cards))
             || (self.board.lanes.is_empty() && !shell.board.failures.is_empty())
         {
@@ -284,9 +280,9 @@ impl BoardLaneView {
     pub fn is_closed_only(&self) -> bool {
         let sources = self.sources();
         !sources.is_empty()
-            && sources
-                .iter()
-                .all(|s| matches!(s, BoardLaneSource::State { state } if is_settled_item_state(state)))
+            && sources.iter().all(
+                |s| matches!(s, BoardLaneSource::State { state } if is_settled_item_state(state)),
+            )
     }
 
     /// Alias kept for callers checking closed-only history lanes.
@@ -486,7 +482,6 @@ pub struct LaneItemsPage {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used)]
 mod tests {
     use serde_json::json;
 
@@ -614,7 +609,10 @@ mod tests {
             origin: "fallback".to_owned(),
             items: vec![sample_task(
                 "pr-merged",
-                vec![sample_link("issue", 1, "issue-closed"), sample_link("pr", 2, "pr-merged")],
+                vec![
+                    sample_link("issue", 1, "issue-closed"),
+                    sample_link("pr", 2, "pr-merged"),
+                ],
             )],
             total_items: None,
         };
@@ -628,7 +626,10 @@ mod tests {
             origin: "fallback".to_owned(),
             items: vec![sample_task(
                 "pr-merged",
-                vec![sample_link("issue", 1, "issue-open"), sample_link("pr", 2, "pr-merged")],
+                vec![
+                    sample_link("issue", 1, "issue-open"),
+                    sample_link("pr", 2, "pr-merged"),
+                ],
             )],
             total_items: None,
         };
@@ -650,7 +651,9 @@ mod tests {
             BoardLaneView::ReadOnlyBoardLane {
                 id: "done".to_owned(),
                 name: "Done".to_owned(),
-                sources: vec![BoardLaneSource::State { state: "pr-merged".to_owned() }],
+                sources: vec![BoardLaneSource::State {
+                    state: "pr-merged".to_owned(),
+                }],
                 origin: "authored".to_owned(),
                 items: Vec::new(),
                 total_items: None,
@@ -658,7 +661,9 @@ mod tests {
             BoardLaneView::WritableBoardLane {
                 id: "todo".to_owned(),
                 name: "Todo".to_owned(),
-                sources: vec![BoardLaneSource::Label { label: "todo".to_owned() }],
+                sources: vec![BoardLaneSource::Label {
+                    label: "todo".to_owned(),
+                }],
                 origin: "authored".to_owned(),
                 labels: vec!["todo".to_owned()],
                 items: Vec::new(),
@@ -667,7 +672,9 @@ mod tests {
             BoardLaneView::WritableBoardLane {
                 id: "doing".to_owned(),
                 name: "Doing".to_owned(),
-                sources: vec![BoardLaneSource::Label { label: "doing".to_owned() }],
+                sources: vec![BoardLaneSource::Label {
+                    label: "doing".to_owned(),
+                }],
                 origin: "authored".to_owned(),
                 labels: vec!["doing".to_owned()],
                 items: Vec::new(),
@@ -705,7 +712,10 @@ mod tests {
 
         let pr_only = sample_task(
             "pr-open",
-            vec![sample_link("pr", 30, "pr-open"), sample_link("pr", 12, "pr-open")],
+            vec![
+                sample_link("pr", 30, "pr-open"),
+                sample_link("pr", 12, "pr-open"),
+            ],
         );
         assert_eq!(pr_only.origin_item().map(|i| i.number), Some(12));
     }
@@ -762,7 +772,13 @@ mod tests {
         }))
         .expect("file changes");
         assert_eq!(files.files.len(), 2);
-        assert!(matches!(files.files[0].patch, FilePatchView::Text { truncated: false, .. }));
+        assert!(matches!(
+            files.files[0].patch,
+            FilePatchView::Text {
+                truncated: false,
+                ..
+            }
+        ));
         assert_eq!(files.files[1].patch, FilePatchView::Omitted);
 
         let usage: UsageSummary = serde_json::from_value(json!({

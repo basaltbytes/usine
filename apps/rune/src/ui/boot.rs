@@ -109,7 +109,11 @@ pub fn signed_out_view(state: &AppState, theme: &UsineTheme) -> El {
             .radius(theme.kit.radius.md)
             .fill(theme.colors.base)
             .border(1.0, theme.colors.border_subtle)
-            .child(icon(&icons::FOLDER, 15.0).color(theme.colors.mauve).a11y_hidden())
+            .child(
+                icon(&icons::FOLDER, 15.0)
+                    .color(theme.colors.mauve)
+                    .a11y_hidden(),
+            )
             .child(
                 col()
                     .gap(2.0)
@@ -214,16 +218,11 @@ pub fn view(state: &AppState, theme: &UsineTheme) -> El {
         })
     };
 
-    let mut title_col = col()
-        .gap(3.0)
-        .grow(1.0)
-        .shrink()
-        .min_w(0.0)
-        .child(
-            text(heading.to_owned())
-                .font(theme.heading_xl())
-                .color(theme.colors.text),
-        );
+    let mut title_col = col().gap(3.0).grow(1.0).shrink().min_w(0.0).child(
+        text(heading.to_owned())
+            .font(theme.heading_xl())
+            .color(theme.colors.text),
+    );
     if let Some(sub) = subtitle {
         title_col = title_col.child(
             text(sub.to_owned())
@@ -442,15 +441,11 @@ fn boot_log_version(state: &AppState) -> u64 {
 
 fn log_panel(state: &AppState, theme: &UsineTheme) -> El {
     let lines_col = if state.logs.is_empty() {
-        col()
-            .key("boot-log-empty")
-            .w_full()
-            .padding(12.0)
-            .child(
-                text("Waiting for server output…")
-                    .font(theme.kit.ty.mono)
-                    .color(theme.colors.overlay0),
-            )
+        col().key("boot-log-empty").w_full().padding(12.0).child(
+            text("Waiting for server output…")
+                .font(theme.kit.ty.mono)
+                .color(theme.colors.overlay0),
+        )
     } else {
         let version = boot_log_version(state);
         let mut rows_col = col()
@@ -507,14 +502,11 @@ fn log_panel(state: &AppState, theme: &UsineTheme) -> El {
         .child(lines_col)
         .scroll_bar(&theme.kit);
 
-    let mut log_header_actions = row()
-        .gap(6.0)
-        .center_y()
-        .child(
-            text(format!("{} lines", state.logs.len()))
-                .font(theme.tabular_sm())
-                .color(theme.colors.overlay0),
-        );
+    let mut log_header_actions = row().gap(6.0).center_y().child(
+        text(format!("{} lines", state.logs.len()))
+            .font(theme.tabular_sm())
+            .color(theme.colors.overlay0),
+    );
     if let Some(log_file) = state.server.log_file.clone() {
         log_header_actions = log_header_actions.child(
             Button::new("Reveal log")
@@ -551,7 +543,11 @@ fn log_panel(state: &AppState, theme: &UsineTheme) -> El {
                     row()
                         .gap(6.0)
                         .center_y()
-                        .child(icon(&icons::TERMINAL, 14.0).color(theme.colors.subtext0).a11y_hidden())
+                        .child(
+                            icon(&icons::TERMINAL, 14.0)
+                                .color(theme.colors.subtext0)
+                                .a11y_hidden(),
+                        )
                         .child(
                             text("Server logs")
                                 .font(theme.kit.ty.small_medium)
@@ -564,7 +560,6 @@ fn log_panel(state: &AppState, theme: &UsineTheme) -> El {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used)]
 mod tests {
     use std::path::PathBuf;
 
@@ -601,7 +596,9 @@ mod tests {
             .elements()
             .into_iter()
             .filter_map(|e| e.key)
-            .filter(|k| k.starts_with("boot-log-") && k != "boot-log-scroll" && k != "boot-log-rows")
+            .filter(|k| {
+                k.starts_with("boot-log-") && k != "boot-log-scroll" && k != "boot-log-rows"
+            })
             .collect();
         assert!(
             !mounted_logs.is_empty() && mounted_logs.len() < 120,
@@ -650,7 +647,9 @@ mod tests {
             .elements()
             .into_iter()
             .filter_map(|e| e.key)
-            .filter(|k| k.starts_with("boot-log-") && k != "boot-log-scroll" && k != "boot-log-rows")
+            .filter(|k| {
+                k.starts_with("boot-log-") && k != "boot-log-scroll" && k != "boot-log-rows"
+            })
             .collect();
         assert!(
             !scrolled_up_mounted.is_empty() && scrolled_up_mounted.len() < 140,
@@ -663,13 +662,16 @@ mod tests {
             .into_iter()
             .find(|e| {
                 e.visible[3] > 0.0
-                    && e.key
-                        .as_deref()
-                        .is_some_and(|k| k.starts_with("boot-log-") && k != "boot-log-scroll" && k != "boot-log-rows")
+                    && e.key.as_deref().is_some_and(|k| {
+                        k.starts_with("boot-log-") && k != "boot-log-scroll" && k != "boot-log-rows"
+                    })
             })
             .and_then(|e| e.key)
             .expect("should have a visible anchor log line");
-        let before_y = rt.presented(&anchor_key).expect("anchor rect before append").0[1];
+        let before_y = rt
+            .presented(&anchor_key)
+            .expect("anchor rect before append")
+            .0[1];
 
         for i in 310..325 {
             rt.state.logs.push(LogLine {
@@ -687,7 +689,10 @@ mod tests {
             Some(false),
             "appending while scrolled up must keep boot log unpinned"
         );
-        let after_y = rt.presented(&anchor_key).expect("anchor rect after append").0[1];
+        let after_y = rt
+            .presented(&anchor_key)
+            .expect("anchor rect after append")
+            .0[1];
         assert!(
             (before_y - after_y).abs() < 1.0,
             "scroll_anchor must keep visible boot log line `{anchor_key}` stable ({before_y} vs {after_y})"
@@ -778,9 +783,7 @@ mod tests {
             .find(|e| {
                 e.visible[3] > 0.0
                     && e.key.as_deref().is_some_and(|k| {
-                        k.starts_with("boot-log-")
-                            && k != "boot-log-scroll"
-                            && k != "boot-log-rows"
+                        k.starts_with("boot-log-") && k != "boot-log-scroll" && k != "boot-log-rows"
                     })
             })
             .and_then(|e| e.key)

@@ -1,0 +1,44 @@
+//! Runtime environment inputs for the desktop app.
+
+#![allow(clippy::disallowed_methods)]
+
+use std::path::PathBuf;
+
+pub const SERVER_ENTRY_ENV: &str = "USINE_SERVER_ENTRY";
+pub const REMOTE_TOKEN_ENV: &str = "USINE_TOKEN";
+pub const DISABLE_UPDATES_ENV: &str = "USINE_DISABLE_UPDATES";
+pub const UPDATE_BASE_URL_ENV: &str = "USINE_UPDATE_BASE_URL";
+
+pub fn server_entry() -> Option<PathBuf> {
+    std::env::var_os(SERVER_ENTRY_ENV)
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+}
+
+pub fn remote_token() -> Option<String> {
+    std::env::var(REMOTE_TOKEN_ENV)
+        .ok()
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty())
+}
+
+pub fn disable_updates() -> Option<String> {
+    std::env::var(DISABLE_UPDATES_ENV).ok()
+}
+
+pub fn update_base_url() -> Option<String> {
+    std::env::var(UPDATE_BASE_URL_ENV).ok()
+}
+
+pub fn rooted_scratch() -> bool {
+    std::env::var_os("RUNE_DIRS_ROOT").is_some_and(|value| !value.is_empty())
+}
+
+pub fn home() -> Option<String> {
+    std::env::var("HOME").ok()
+}
+
+#[cfg(all(test, target_os = "macos"))]
+pub fn test_keychain() -> Option<PathBuf> {
+    std::env::var_os("USINE_TEST_KEYCHAIN").map(PathBuf::from)
+}

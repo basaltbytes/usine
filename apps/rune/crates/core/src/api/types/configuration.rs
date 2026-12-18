@@ -612,7 +612,6 @@ mod capabilities;
 pub use capabilities::*;
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used)]
 mod tests {
     use serde_json::json;
 
@@ -784,7 +783,10 @@ mod tests {
         let settings = cfg.settings.expect("settings");
         assert_eq!(settings.web_pages, "all");
         assert_eq!(
-            settings.supervisor.as_ref().and_then(|s| s.own_tools.as_deref()),
+            settings
+                .supervisor
+                .as_ref()
+                .and_then(|s| s.own_tools.as_deref()),
             Some("sandbox limits tools")
         );
         assert_eq!(

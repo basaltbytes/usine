@@ -33,10 +33,7 @@ const LANE_ITEM_STATES: &[&str] = &[
 // Form-value helpers & strict JSON serialization
 // ---------------------------------------------------------------------------
 
-fn ensure_project_object<'a>(
-    state: &'a mut AppState,
-    id: &str,
-) -> &'a mut Map<String, Value> {
+fn ensure_project_object<'a>(state: &'a mut AppState, id: &str) -> &'a mut Map<String, Value> {
     if !state.entity_editor.form_value.is_object() {
         state.entity_editor.form_value = json!({
             "id": id,
@@ -128,9 +125,9 @@ fn lane_drafts_to_value(lanes: &[LaneDraft]) -> Value {
                             let trimmed = l.trim();
                             (!trimmed.is_empty()).then(|| json!({ "label": trimmed }))
                         }
-                        LaneSourceDraft::State(st) => {
-                            LANE_ITEM_STATES.contains(&st.as_str()).then(|| json!({ "state": st }))
-                        }
+                        LaneSourceDraft::State(st) => LANE_ITEM_STATES
+                            .contains(&st.as_str())
+                            .then(|| json!({ "state": st })),
                     })
                     .collect();
                 json!({
@@ -432,7 +429,11 @@ pub fn settings_view(
         .as_ref()
         .and_then(|cfg| cfg.projects.iter().find(|p| p.id == project))
         .map(|p| p.name.clone())
-        .or_else(|| state.project_by_id(project).map(|p| p.display_name().to_owned()))
+        .or_else(|| {
+            state
+                .project_by_id(project)
+                .map(|p| p.display_name().to_owned())
+        })
         .unwrap_or_else(|| project.to_owned());
 
     let cfg = EntityEditorConfig {
@@ -496,7 +497,6 @@ pub fn settings_view(
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used)]
 mod tests {
     use std::path::PathBuf;
 
@@ -671,9 +671,11 @@ mod tests {
         rt.settle_all();
 
         let texts = collect_texts(&rt);
-        assert!(texts
-            .iter()
-            .any(|t| t.contains("Only instance administrators can rename projects")));
+        assert!(
+            texts
+                .iter()
+                .any(|t| t.contains("Only instance administrators can rename projects"))
+        );
         assert!(texts.iter().any(|t| t.contains("Core Platform")));
         assert!(texts.iter().any(|t| t.contains("acme/core")));
         assert!(texts.iter().any(|t| t.contains("in-progress")));
@@ -726,7 +728,8 @@ mod tests {
         state.entity_editor.identifier = "mobile".to_owned();
         state.entity_editor.create_head = Some(5);
         state.entity_editor.create_step = crate::state::CreateEntityStep::Form;
-        state.entity_editor.form_value = json!({ "id": "mobile", "name": "Mobile", "repositories": [], "lanes": [] });
+        state.entity_editor.form_value =
+            json!({ "id": "mobile", "name": "Mobile", "repositories": [], "lanes": [] });
 
         fn view(state: &AppState, _cx: &mut Cx<AppState>) -> El {
             let mut overlays = Vec::new();

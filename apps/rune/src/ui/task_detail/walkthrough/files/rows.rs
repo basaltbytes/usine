@@ -8,7 +8,11 @@ use usine_rune_core::walkthrough::{
 const GAP_EXPAND_STEP: usize = 20;
 
 fn render_hunk_gap_row(file_key: &str, gap: &HunkGap, theme: &UsineTheme) -> El {
-    let noun = if gap.hidden_lines == 1 { "line" } else { "lines" };
+    let noun = if gap.hidden_lines == 1 {
+        "line"
+    } else {
+        "lines"
+    };
     let mut bar = row()
         .key(format!("{file_key}-gap-{}", gap.gap_index))
         .w_full()
@@ -32,44 +36,42 @@ fn render_hunk_gap_row(file_key: &str, gap: &HunkGap, theme: &UsineTheme) -> El 
     if gap.can_expand {
         let gap_idx = gap.gap_index;
         let show_step = gap.hidden_lines > GAP_EXPAND_STEP;
-        let show_up = show_step
-            && matches!(gap.position, GapPosition::Leading | GapPosition::Between);
-        let show_down = show_step
-            && matches!(gap.position, GapPosition::Between | GapPosition::Trailing);
+        let show_up =
+            show_step && matches!(gap.position, GapPosition::Leading | GapPosition::Between);
+        let show_down =
+            show_step && matches!(gap.position, GapPosition::Between | GapPosition::Trailing);
 
-        let make_expand_btn = |key: String,
-                               label: &'static str,
-                               fk: String,
-                               action: fn(&mut GapExpansion)| {
-            row()
-                .key(key)
-                .h(22.0)
-                .px(8.0)
-                .center()
-                .radius(4.0)
-                .fill(theme.colors.surface0.alpha(0.75))
-                .border(1.0, theme.colors.border_subtle)
-                .hover(theme.colors.surface1)
-                .cursor(Cursor::Pointer)
-                .on_press(move |s: &mut AppState| {
-                    if let Some(active) = s.active_task.as_mut() {
-                        let exp = active
-                            .walkthrough
-                            .file_gap_expansions
-                            .entry(fk.clone())
-                            .or_default()
-                            .entry(gap_idx)
-                            .or_default();
-                        action(exp);
-                        active.recompute_open_file_diffs();
-                    }
-                })
-                .child(
-                    text(label)
-                        .font(TextStyle::new(11.0, 500.0).lh(14.0))
-                        .color(theme.colors.sapphire),
-                )
-        };
+        let make_expand_btn =
+            |key: String, label: &'static str, fk: String, action: fn(&mut GapExpansion)| {
+                row()
+                    .key(key)
+                    .h(22.0)
+                    .px(8.0)
+                    .center()
+                    .radius(4.0)
+                    .fill(theme.colors.surface0.alpha(0.75))
+                    .border(1.0, theme.colors.border_subtle)
+                    .hover(theme.colors.surface1)
+                    .cursor(Cursor::Pointer)
+                    .on_press(move |s: &mut AppState| {
+                        if let Some(active) = s.active_task.as_mut() {
+                            let exp = active
+                                .walkthrough
+                                .file_gap_expansions
+                                .entry(fk.clone())
+                                .or_default()
+                                .entry(gap_idx)
+                                .or_default();
+                            action(exp);
+                            active.recompute_open_file_diffs();
+                        }
+                    })
+                    .child(
+                        text(label)
+                            .font(TextStyle::new(11.0, 500.0).lh(14.0))
+                            .color(theme.colors.sapphire),
+                    )
+            };
 
         let mut btns = row().gap(6.0).center_y();
         if show_up {
@@ -196,15 +198,11 @@ pub(super) fn render_unified_row(
             theme.colors.text,
             theme,
         ),
-        UnifiedDiffRow::Meta(meta) => row()
-            .w_full()
-            .px(12.0)
-            .py(2.0)
-            .child(
-                text(meta.clone())
-                    .font(theme.kit.ty.mono)
-                    .color(theme.colors.overlay0),
-            ),
+        UnifiedDiffRow::Meta(meta) => row().w_full().px(12.0).py(2.0).child(
+            text(meta.clone())
+                .font(theme.kit.ty.mono)
+                .color(theme.colors.overlay0),
+        ),
     }
 }
 
@@ -244,9 +242,10 @@ fn unified_code_line(
             ),
         )
         .child(
-            row().w(14.0).center().child(
-                text(sign).font(theme.kit.ty.mono).color(sign_color),
-            ),
+            row()
+                .w(14.0)
+                .center()
+                .child(text(sign).font(theme.kit.ty.mono).color(sign_color)),
         )
         .child(render_highlighted_code(
             code, highlights, code_color, hl_bg, theme,
@@ -258,7 +257,11 @@ const SPLIT_ROW_H: f32 = 22.0;
 /// Renders Split diff rows in segments: full-width `HunkGap` / `HunkHeader` / `Meta` bands
 /// alternating with strictly 50/50 side-by-side scrollable columns of fixed-height paired lines,
 /// keeping the center divider dead-straight regardless of line length.
-pub(super) fn render_split_diff(file_key: &str, split_rows: &[SplitDiffRow], theme: &UsineTheme) -> El {
+pub(super) fn render_split_diff(
+    file_key: &str,
+    split_rows: &[SplitDiffRow],
+    theme: &UsineTheme,
+) -> El {
     let mut container = col().key(format!("{file_key}-split")).w_full();
     let mut i = 0;
 
@@ -377,9 +380,11 @@ fn render_split_line(cell: Option<&SplitCell>, theme: &UsineTheme) -> El {
             ),
         )
         .child(
-            row().w(12.0).shrink_by(0.0).center().child(
-                text(sign).font(theme.kit.ty.mono).color(sign_color),
-            ),
+            row()
+                .w(12.0)
+                .shrink_by(0.0)
+                .center()
+                .child(text(sign).font(theme.kit.ty.mono).color(sign_color)),
         )
         .child(render_highlighted_code(
             &cell.text,

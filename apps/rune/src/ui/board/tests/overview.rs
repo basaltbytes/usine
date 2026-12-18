@@ -8,7 +8,9 @@ fn uncarded_runs_banners_multi_repo_and_label_overflow_render_and_open_drawer() 
     if let Some(proj) = rt.state.projects.get_mut("core") {
         proj.status = "needs-you".to_owned();
         proj.labels = Some(vec![usine_rune_core::api::types::LabelView {
-            name: "storage".into(), color: None, description: Some("Storage subsystem".into()),
+            name: "storage".into(),
+            color: None,
+            description: Some("Storage subsystem".into()),
         }]);
         proj.repositories = vec!["acme/core".to_owned(), "acme/sdk".to_owned()];
         proj.board.failures.push(BoardProjectionError {
@@ -57,8 +59,17 @@ fn uncarded_runs_banners_multi_repo_and_label_overflow_render_and_open_drawer() 
     assert!(rt.find("board-proposed-hint").is_some());
     assert!(rt.find("board-projection-failures").is_some());
     assert!(rt.find("card-repo-acme/core#148").is_some());
-    for help in ["Storage subsystem", "acme/core", "An unusually long board title that needs several lines to show the full description"] {
-        assert!(rt.elements().iter().any(|el| el.help.as_deref() == Some(help)), "Missing {help}");
+    for help in [
+        "Storage subsystem",
+        "acme/core",
+        "An unusually long board title that needs several lines to show the full description",
+    ] {
+        assert!(
+            rt.elements()
+                .iter()
+                .any(|el| el.help.as_deref() == Some(help)),
+            "Missing {help}"
+        );
     }
     assert!(rt.find("board-uncarded-runs").is_some());
     assert!(
@@ -72,7 +83,11 @@ fn uncarded_runs_banners_multi_repo_and_label_overflow_render_and_open_drawer() 
     assert!(texts.iter().any(|t| t == "+1"));
     assert!(texts.iter().any(|t| t == "Conflicts with base"));
     assert!(texts.iter().any(|t| t == "Runs without a card"));
-    assert!(texts.iter().any(|t| t == "1 run with no card on this board"));
+    assert!(
+        texts
+            .iter()
+            .any(|t| t == "1 run with no card on this board")
+    );
 
     click_key(&mut rt, "uncarded-open-run-run-sched-1");
     assert_eq!(

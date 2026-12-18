@@ -334,11 +334,8 @@ impl AppState {
         if let Some(rs) = self.active_run.as_ref()
             && let Some(detail) = rs.detail.as_ref()
         {
-            let _ = rs.cached_or_build_document(
-                detail,
-                &self.capabilities,
-                self.capabilities_revision,
-            );
+            let _ =
+                rs.cached_or_build_document(detail, &self.capabilities, self.capabilities_revision);
         }
     }
 
@@ -589,9 +586,8 @@ impl AppState {
         let prev_selected_attempt = prev
             .and_then(|r| r.selected_attempt.clone())
             .filter(|id| detail.run.attempts.iter().any(|a| a.id == *id));
-        let switched_to_new_attempt = prev_following
-            && latest_attempt.is_some()
-            && prev_selected_attempt != latest_attempt;
+        let switched_to_new_attempt =
+            prev_following && latest_attempt.is_some() && prev_selected_attempt != latest_attempt;
         let next_attempt = if prev_following {
             latest_attempt.clone().or(prev_selected_attempt)
         } else {
@@ -600,21 +596,17 @@ impl AppState {
         let next_selection = if switched_to_new_attempt {
             match prev.and_then(|r| r.selection.clone()) {
                 Some(doc @ (OutlineSelection::Task | OutlineSelection::Event)) => Some(doc),
-                _ => next_attempt
-                    .as_ref()
-                    .map(|aid| OutlineSelection::Attempt {
-                        attempt_id: aid.clone(),
-                        anchor: None,
-                    }),
+                _ => next_attempt.as_ref().map(|aid| OutlineSelection::Attempt {
+                    attempt_id: aid.clone(),
+                    anchor: None,
+                }),
             }
         } else {
             prev.and_then(|r| r.selection.clone()).or_else(|| {
-                next_attempt
-                    .as_ref()
-                    .map(|aid| OutlineSelection::Attempt {
-                        attempt_id: aid.clone(),
-                        anchor: None,
-                    })
+                next_attempt.as_ref().map(|aid| OutlineSelection::Attempt {
+                    attempt_id: aid.clone(),
+                    anchor: None,
+                })
             })
         };
         let run_id = detail.run.id.clone();

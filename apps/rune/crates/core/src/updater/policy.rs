@@ -7,8 +7,7 @@ use serde::{Deserialize, Serialize};
 #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 use tracing::debug;
 
-/// Environment variable that disables the desktop updater when set to a truthy value (`1`, `true`).
-pub const DISABLE_UPDATES_ENV: &str = "USINE_DISABLE_UPDATES";
+pub use crate::env::DISABLE_UPDATES_ENV;
 
 /// macOS preference domain checked for managed or user-level update suppression.
 pub const MACOS_POLICY_DOMAIN: &str = "dev.usine.desktop";
@@ -127,7 +126,7 @@ impl InstallSource {
 
 /// Returns whether `USINE_DISABLE_UPDATES` is set to a truthy value.
 pub fn updates_disabled_by_env() -> bool {
-    let raw = std::env::var(DISABLE_UPDATES_ENV).ok();
+    let raw = crate::env::disable_updates();
     parse_env_truthy(raw.as_deref())
 }
 
@@ -286,7 +285,6 @@ fn parse_windows_reg_dword(stdout: &str) -> bool {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used)]
 mod tests {
     use super::*;
 

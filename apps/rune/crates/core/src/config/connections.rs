@@ -359,7 +359,6 @@ fn stable_local_id(dir: &Path) -> String {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used)]
 mod tests {
     use tempfile::TempDir;
 
