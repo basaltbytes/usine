@@ -84,7 +84,11 @@ pub fn catppuccin_markdown_style(theme: &UsineTheme, muted: bool) -> MarkdownSty
     let diagram = catppuccin_diagram_style(theme);
     let mut style = MarkdownStyle::from_kit(&theme.kit)
         .diagram(diagram.node_fill, diagram.node_border, diagram.line)
-        .diagram_surface(diagram.surface, diagram.surface_border, diagram.cluster_fill)
+        .diagram_surface(
+            diagram.surface,
+            diagram.surface_border,
+            diagram.cluster_fill,
+        )
         .diagram_note(diagram.note_fill, diagram.note_border)
         .diagram_font(diagram.font)
         .diagram_max_width(diagram.max_width)
@@ -540,13 +544,7 @@ mod tests {
                 .h(520.0)
                 .padding(16.0)
                 .child(usine_markdown_el(
-                    md_body,
-                    scope,
-                    s,
-                    "test-md",
-                    false,
-                    false,
-                    &s.theme,
+                    md_body, scope, s, "test-md", false, false, &s.theme,
                 ))
         }
 
@@ -576,11 +574,7 @@ mod tests {
 
         // Source link (`src/state.rs:42-50`), loop link (`core/implement`), external issue (`#999`),
         // and plain code `coding-agent` must all appear in rendered text.
-        let texts: Vec<String> = rt
-            .elements()
-            .into_iter()
-            .filter_map(|e| e.text)
-            .collect();
+        let texts: Vec<String> = rt.elements().into_iter().filter_map(|e| e.text).collect();
         let joined = texts.join("\n");
         assert!(
             joined.contains("src/state.rs:42-50"),
@@ -701,13 +695,7 @@ mod tests {
                 .h(720.0)
                 .padding(16.0)
                 .child(usine_markdown_el(
-                    body,
-                    scope,
-                    s,
-                    "hard-md",
-                    false,
-                    false,
-                    &s.theme,
+                    body, scope, s, "hard-md", false, false, &s.theme,
                 ))
         }
 

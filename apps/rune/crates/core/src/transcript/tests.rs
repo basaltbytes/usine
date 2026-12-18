@@ -263,10 +263,7 @@ fn index_sessions_merges_session_state_tracks_controls_and_dedups_interventions(
     assert!(!child_group.earlier_loaded);
     assert_eq!(child_group.prompt.as_deref(), Some("Implement feature X"));
     assert_eq!(
-        child_group
-            .harness_session
-            .as_ref()
-            .map(|h| h.id.as_str()),
+        child_group.harness_session.as_ref().map(|h| h.id.as_str()),
         Some("hs-c")
     );
 
@@ -564,7 +561,10 @@ fn consecutive_provider_retries_merge_and_recovery_clears_connectivity() {
         } => {
             assert_eq!(*sequence, 1);
             assert_eq!(*latest_sequence, 2);
-            assert_eq!(text, "Provider unreachable, 3 retries so far. still limited");
+            assert_eq!(
+                text,
+                "Provider unreachable, 3 retries so far. still limited"
+            );
             assert_eq!(*tone, NoticeTone::Warning);
         }
         other => panic!("expected merged retry note, got {other:?}"),
@@ -723,7 +723,12 @@ fn burst_summary_and_burst_span_follow_web_bucket_and_threshold_rules() {
     let tools = vec![
         make_call(1, "read", json!({ "path": "packages/a/src/index.ts" }), 1),
         make_call(2, "read", json!({ "path": "packages/b/src/index.ts" }), 2),
-        make_call(3, "bash", json!({ "command": "pnpm --filter @usine/web build" }), 3),
+        make_call(
+            3,
+            "bash",
+            json!({ "command": "pnpm --filter @usine/web build" }),
+            3,
+        ),
         make_call(4, "grep", json!({ "pattern": "foo" }), 4),
         make_call(5, "bash", json!({ "command": "git status" }), 5),
     ];
@@ -733,11 +738,27 @@ fn burst_summary_and_burst_span_follow_web_bucket_and_threshold_rules() {
     );
     assert_eq!(burst_span(&tools), Some(4_000));
 
-    let task = make_call(1, "task", json!({"owner":"org","repository":"repo","item":22}), 2);
+    let task = make_call(
+        1,
+        "task",
+        json!({"owner":"org","repository":"repo","item":22}),
+        2,
+    );
     assert_eq!(task.present().category, ToolCategory::Tool);
-    let moved = make_call(2, "mcp__usine__moveProjectItem", json!({"project":"a","item":2,"body":{"toLane":"done"}}), 3);
-    assert_eq!(burst_summary(&[task.clone(),task,moved]), "Task org/repo#22 (2 calls) · move project item a#2 → done");
-    assert_eq!(present_tool("Task", Some(&json!({"prompt":"Review"})), None).category, ToolCategory::Agent);
+    let moved = make_call(
+        2,
+        "mcp__usine__moveProjectItem",
+        json!({"project":"a","item":2,"body":{"toLane":"done"}}),
+        3,
+    );
+    assert_eq!(
+        burst_summary(&[task.clone(), task, moved]),
+        "Task org/repo#22 (2 calls) · move project item a#2 → done"
+    );
+    assert_eq!(
+        present_tool("Task", Some(&json!({"prompt":"Review"})), None).category,
+        ToolCategory::Agent
+    );
     assert_eq!(present_tool("dynamic", Some(&json!({"type":"dynamicToolCall","tool":"runText","namespace":"usine","arguments":{"runId":"r","part":"result"}})), None).subject, "r / result");
 
     // Under 1000ms returns None.
@@ -1002,7 +1023,10 @@ fn with_github_changes_places_effects_and_tool_actions_with_deterministic_applic
     // Without earlier_unloaded, the seq 2 effect is kept at slot 0 before seq 5.
     let base_doc = build_reader_document(&detail, None, &harness_label);
     let full_doc = with_github_changes(base_doc, &gh, &HashSet::new());
-    assert_eq!(full_doc.chapters[0].rows[0].key(), "effect-applied:att-1:100");
+    assert_eq!(
+        full_doc.chapters[0].rows[0].key(),
+        "effect-applied:att-1:100"
+    );
 }
 
 #[test]
@@ -1103,13 +1127,21 @@ fn error_tally_and_outline_entries_classify_errors_recovered_and_folded_turns() 
 
 #[test]
 fn text_helpers_and_unified_diff_parser_handle_edge_cases() {
-    assert_eq!(answer_marker("  [usine:blocked]\nReason"), Some(AnswerMarker::Blocked));
-    assert_eq!(answer_marker("[usine:question] Why?"), Some(AnswerMarker::Question));
+    assert_eq!(
+        answer_marker("  [usine:blocked]\nReason"),
+        Some(AnswerMarker::Blocked)
+    );
+    assert_eq!(
+        answer_marker("[usine:question] Why?"),
+        Some(AnswerMarker::Question)
+    );
     assert_eq!(answer_marker("[usine:failed] Err"), None);
     assert_eq!(comparable_text("[usine:blocked]\n  Foo\n\nbar "), "Foo bar");
 
     assert_eq!(
-        preview_text("# Heading\n```rs\nfn x() {}\n```\nSee [the doc](https://example.com) and `code`."),
+        preview_text(
+            "# Heading\n```rs\nfn x() {}\n```\nSee [the doc](https://example.com) and `code`."
+        ),
         "Heading See the doc and code."
     );
     assert_eq!(
@@ -1122,7 +1154,9 @@ fn text_helpers_and_unified_diff_parser_handle_edge_cases() {
         "Added tests for diff parsing"
     );
     assert_eq!(
-        checkpoint_label("This is a very long sentence without any clause separator inside the window."),
+        checkpoint_label(
+            "This is a very long sentence without any clause separator inside the window."
+        ),
         "This is a very long sentence…"
     );
 

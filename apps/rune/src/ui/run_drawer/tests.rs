@@ -89,8 +89,7 @@ fn sample_detail(id: &str, state_name: &str) -> RunDetailView {
                 operator_intervened: false,
                 started_at: "2026-12-08T21:30:05Z".to_owned(),
                 outcome,
-                ended_at: (state_name != "Running")
-                    .then(|| "2026-12-08T21:40:00Z".to_owned()),
+                ended_at: (state_name != "Running").then(|| "2026-12-08T21:40:00Z".to_owned()),
                 salvage: None,
                 start: None,
                 reattached_at: None,
@@ -405,7 +404,9 @@ fn drawer_switches_all_four_tabs_and_toggles_raw_trigger() {
         Some(RunDrawerTab::Trigger)
     );
     assert!(
-        collect_text(&rt).iter().any(|t| t.contains("core/implement matched")),
+        collect_text(&rt)
+            .iter()
+            .any(|t| t.contains("core/implement matched")),
         "Trigger tab should render decoded GitHub item snapshot"
     );
     assert!(rt.find("run-trigger-raw-payload").is_none());
@@ -429,9 +430,11 @@ fn drawer_opens_and_submits_edit_and_retry_and_usage_popover() {
     assert!(usage_texts.iter().any(|t| t == "Tokens per pool"));
     assert!(usage_texts.iter().any(|t| t == "Tokens per session"));
     assert!(usage_texts.iter().any(|t| t.contains("Default pool")));
-    assert!(usage_texts
-        .iter()
-        .any(|t| t.contains("prices reported by each harness")));
+    assert!(
+        usage_texts
+            .iter()
+            .any(|t| t.contains("prices reported by each harness"))
+    );
 
     // Close UsageFact before interacting with actions
     rt.state.run_drawer.as_mut().unwrap().usage_open = false;
@@ -560,7 +563,10 @@ fn drawer_steer_hides_without_conversations_and_sends_anchored_conversation_when
 fn drawer_cancel_requires_inline_confirmation() {
     let (mut rt, mut rx) = setup_drawer_runtime(sample_detail("run-cancel", "Running"));
     click(&mut rt, "run-drawer-action-cancel");
-    assert!(rx.try_recv().is_err(), "Cancel run must require confirmation");
+    assert!(
+        rx.try_recv().is_err(),
+        "Cancel run must require confirmation"
+    );
     assert!(rt.find("run-drawer-confirm-cancel").is_some());
     assert!(rt.find("run-drawer-keep-running").is_some());
 
@@ -648,7 +654,10 @@ fn action_plan_matches_web_prominence_and_ordering_rules() {
             question: true
         })
     );
-    assert_eq!(p2.primary.as_ref().map(PlannedAction::label), Some("Mark answered"));
+    assert_eq!(
+        p2.primary.as_ref().map(PlannedAction::label),
+        Some("Mark answered")
+    );
     assert_eq!(p2.secondary, Some(PlannedAction::EditRetry));
     assert_eq!(p2.more, vec![PlannedAction::Retry]);
 
@@ -680,8 +689,7 @@ fn action_plan_matches_web_prominence_and_ordering_rules() {
 #[test]
 fn drawer_burst_disclosure_persists_across_tabs_and_expand_to_workspace() {
     let (mut rt, _rx) = setup_drawer_runtime(sample_detail("run-persist", "Running"));
-    let tool_key =
-        serde_json::to_string(&("att-run-persist-1", "sess-1", "call-read-1")).unwrap();
+    let tool_key = serde_json::to_string(&("att-run-persist-1", "sess-1", "call-read-1")).unwrap();
     let burst_key = format!("burst:{tool_key}");
     let burst_toggle = format!("burst-toggle-{burst_key}");
     let tool_toggle = format!("tool-toggle-{tool_key}");
@@ -694,7 +702,10 @@ fn drawer_burst_disclosure_persists_across_tabs_and_expand_to_workspace() {
 
     // Expand burst inside RunDrawer
     click(&mut rt, &burst_toggle);
-    assert!(rt.find(&tool_toggle).is_some(), "Tool row should appear after opening burst");
+    assert!(
+        rt.find(&tool_toggle).is_some(),
+        "Tool row should appear after opening burst"
+    );
 
     // Switch away to Prompt and back to Transcript -> disclosure persists
     click(&mut rt, "run-drawer-tab-prompt");
@@ -707,7 +718,10 @@ fn drawer_burst_disclosure_persists_across_tabs_and_expand_to_workspace() {
     // Expand drawer into full-page RunWorkspace -> disclosure persists
     click(&mut rt, "run-drawer-expand");
     assert!(rt.state.run_drawer.is_none());
-    assert!(rt.find("run-outline").is_some(), "RunWorkspace outline should mount");
+    assert!(
+        rt.find("run-outline").is_some(),
+        "RunWorkspace outline should mount"
+    );
     assert!(
         rt.find(&tool_toggle).is_some(),
         "Burst disclosure must persist when expanding RunDrawer into RunWorkspace"

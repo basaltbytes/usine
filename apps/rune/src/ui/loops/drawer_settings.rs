@@ -156,8 +156,7 @@ pub fn settings_section(
                         })
                         .control_size(ControlSize::Small)
                         .on_press(|s: &mut AppState| {
-                            if s.loops_ui.payload_picker_open
-                                == Some(PayloadPickerTarget::Approval)
+                            if s.loops_ui.payload_picker_open == Some(PayloadPickerTarget::Approval)
                             {
                                 s.loops_ui.payload_picker_open = None;
                             } else {
@@ -499,7 +498,11 @@ pub fn settings_section(
         .as_ref()
         .and_then(|c| c.projects.iter().find(|p| p.id == project_id))
         .map(|p| p.repositories.clone())
-        .or_else(|| state.project_by_id(project_id).map(|p| p.repositories.clone()))
+        .or_else(|| {
+            state
+                .project_by_id(project_id)
+                .map(|p| p.repositories.clone())
+        })
         .unwrap_or_default();
 
     if !project_repos.is_empty()
@@ -530,9 +533,7 @@ pub fn settings_section(
                     .wrap(),
             );
         for repo in project_repos {
-            let checked = selected_repos
-                .iter()
-                .any(|r| r.eq_ignore_ascii_case(&repo));
+            let checked = selected_repos.iter().any(|r| r.eq_ignore_ascii_case(&repo));
             let loop_id_repo = flow.id.clone();
             let repo_c = repo.clone();
             sel_col = sel_col.child(

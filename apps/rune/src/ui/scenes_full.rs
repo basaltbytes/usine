@@ -197,7 +197,15 @@ release_branches:
   - release/*
 "
     .to_owned();
-    load_editor_entity(state, "project", "core", project_val, project_yaml, 18, true);
+    load_editor_entity(
+        state,
+        "project",
+        "core",
+        project_val,
+        project_yaml,
+        18,
+        true,
+    );
     state.config_catalog.available_repos = vec![
         "acme/core".to_owned(),
         "acme/cli".to_owned(),

@@ -421,11 +421,14 @@ fn discover_usine_cli_on_path(
                 debug!(candidate = %candidate.display(), "Skipping PATH entry pointing to current desktop binary");
                 continue;
             }
-            let is_js = resolved.extension().and_then(OsStr::to_str).is_some_and(|e| {
-                e.eq_ignore_ascii_case("js")
-                    || e.eq_ignore_ascii_case("mjs")
-                    || e.eq_ignore_ascii_case("cjs")
-            });
+            let is_js = resolved
+                .extension()
+                .and_then(OsStr::to_str)
+                .is_some_and(|e| {
+                    e.eq_ignore_ascii_case("js")
+                        || e.eq_ignore_ascii_case("mjs")
+                        || e.eq_ignore_ascii_case("cjs")
+                });
             if is_js {
                 info!(candidate = %candidate.display(), entry = %resolved.display(), source = "path_cli_script", "Discovered @usine/server script via usine CLI on PATH");
                 return Some(ServerEntry::NodeScript(resolved));

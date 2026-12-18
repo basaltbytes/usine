@@ -135,13 +135,7 @@ pub fn view(
         .min_w(360.0);
 
     let mark_el = if let Some(orig) = origin {
-        item_mark_el(
-            &orig.kind,
-            &orig.state,
-            orig.number,
-            Some(&orig.url),
-            theme,
-        )
+        item_mark_el(&orig.kind, &orig.state, orig.number, Some(&orig.url), theme)
     } else {
         text(format!("#{}", task.number))
             .font(theme.mono_sm())
@@ -169,7 +163,10 @@ pub fn view(
 
     // Actions on the right: per-open-PR auto-checked Merge buttons (for maintainers) + Move to
     // dropdown (when the placed card's `can.move` / operate permission allows it).
-    let resolved_project_id = project.map_or(std::borrow::Cow::Borrowed(project_id), ProjectView::project_id);
+    let resolved_project_id = project.map_or(
+        std::borrow::Cow::Borrowed(project_id),
+        ProjectView::project_id,
+    );
     let can_maintain = state.can("maintain", Some(resolved_project_id.as_ref()));
     let mut action_items: Vec<El> = if can_maintain {
         merge::merge_controls(task, task_state, disabled, theme, overlays)
@@ -334,13 +331,11 @@ fn move_to_dropdown(
                         if let Some(active) = s.active_task.as_mut() {
                             active.move_menu_open = false;
                         }
-                        let already_busy =
-                            s.board_ui.moves.get(&pid).is_some_and(|list| {
-                                list.iter().any(|mv| {
-                                    mv.item_key == item_key
-                                        || mv.phase == BoardMovePhase::Saving
-                                })
-                            });
+                        let already_busy = s.board_ui.moves.get(&pid).is_some_and(|list| {
+                            list.iter().any(|mv| {
+                                mv.item_key == item_key || mv.phase == BoardMovePhase::Saving
+                            })
+                        });
                         if already_busy {
                             return;
                         }
@@ -380,18 +375,16 @@ fn move_to_dropdown(
                                 ("issue-open".to_owned(), Vec::new(), Vec::new())
                             };
                         s.board_ui.move_errors.remove(&pid);
-                        s.board_ui
-                            .moves
-                            .entry(pid.clone())
-                            .or_default()
-                            .push(crate::state::TrackedBoardMove {
+                        s.board_ui.moves.entry(pid.clone()).or_default().push(
+                            crate::state::TrackedBoardMove {
                                 item_key: item_key.clone(),
                                 to_lane: to_lane.clone(),
                                 phase: BoardMovePhase::Saving,
                                 source_state,
                                 source_lane_labels,
                                 all_lane_labels,
-                            });
+                            },
+                        );
                         s.send(AppCommand::MoveItemLane {
                             project: pid.clone(),
                             repository: repo.clone(),

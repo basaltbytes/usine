@@ -81,7 +81,10 @@ fn parse_cli_args_supports_remote_origin_and_token_file() {
     .expect("parse remote args");
 
     assert_eq!(opts.origin.as_deref(), Some("https://usine.example.com"));
-    assert_eq!(opts.token_file, Some(normalize_path(Path::new("token.txt"), tmp.path())));
+    assert_eq!(
+        opts.token_file,
+        Some(normalize_path(Path::new("token.txt"), tmp.path()))
+    );
     assert_eq!(
         opts.resolve_remote_token().expect("read token").as_deref(),
         Some("usine_secret_token_123")
@@ -505,11 +508,10 @@ fn write_hoisted_instance_server(
 
 fn write_bundled_fixtures(root: &Path) -> (PathBuf, PathBuf, PathBuf, PathBuf) {
     let mac_exe = root.join("Usine.app/Contents/MacOS/usine-rune");
-    let mac_bundled = root
-        .join("Usine.app/Contents/Resources/server/node_modules/@usine/server/dist/main.js");
+    let mac_bundled =
+        root.join("Usine.app/Contents/Resources/server/node_modules/@usine/server/dist/main.js");
     let sibling_exe = root.join("pkg/usine-rune");
-    let sibling_bundled =
-        root.join("pkg/resources/server/node_modules/@usine/server/dist/main.js");
+    let sibling_bundled = root.join("pkg/resources/server/node_modules/@usine/server/dist/main.js");
     for file in [&mac_bundled, &sibling_bundled] {
         fs::create_dir_all(file.parent().expect("parent")).expect("mkdir bundled");
         fs::write(file, "// bundled").expect("write bundled");

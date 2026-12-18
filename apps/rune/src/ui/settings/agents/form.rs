@@ -103,14 +103,14 @@ fn harness_selector(
         } else {
             let next_id = id.clone();
             let name_owned = agent_name.to_owned();
-            pill = pill
-                .cursor(Cursor::Pointer)
-                .focusable(true)
-                .on_press(move |s: &mut AppState| {
-                    let obj = ensure_agent_object(s, &name_owned);
-                    obj.insert("harness".to_owned(), Value::String(next_id.clone()));
-                    s.entity_editor.dirty = true;
-                });
+            pill =
+                pill.cursor(Cursor::Pointer)
+                    .focusable(true)
+                    .on_press(move |s: &mut AppState| {
+                        let obj = ensure_agent_object(s, &name_owned);
+                        obj.insert("harness".to_owned(), Value::String(next_id.clone()));
+                        s.entity_editor.dirty = true;
+                    });
         }
 
         group = group.child(pill);
@@ -197,15 +197,11 @@ pub(super) fn agent_form_body(state: &AppState, agent_name: &str, theme: &UsineT
                         theme.colors.border_subtle
                     },
                 )
-                .child(
-                    text(model_id)
-                        .font(theme.mono_sm())
-                        .color(if active {
-                            theme.colors.mauve
-                        } else {
-                            theme.colors.subtext1
-                        }),
-                );
+                .child(text(model_id).font(theme.mono_sm()).color(if active {
+                    theme.colors.mauve
+                } else {
+                    theme.colors.subtext1
+                }));
             if busy {
                 chip = chip.opacity(0.5);
             } else {

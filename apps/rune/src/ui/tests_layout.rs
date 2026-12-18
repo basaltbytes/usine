@@ -182,11 +182,7 @@ fn find_dialog_rect(rt: &Runtime<AppState>) -> [f32; 4] {
 }
 
 fn is_visible_element(el: &ElementInfo) -> bool {
-    !el.exiting
-        && !el.virtual_extent
-        && el.opacity > 0.01
-        && el.rect[2] > 0.5
-        && el.rect[3] > 0.5
+    !el.exiting && !el.virtual_extent && el.opacity > 0.01 && el.rect[2] > 0.5 && el.rect[3] > 0.5
 }
 
 fn collect_layout_violations(elements: &[ElementInfo], vw: f32, vh: f32) -> Vec<String> {
@@ -346,8 +342,8 @@ fn collect_layout_violations(elements: &[ElementInfo], vw: f32, vh: f32) -> Vec<
                 continue;
             }
             // Only compare adjacent siblings laid out horizontally on the same band.
-            let same_band = (a.rect[1] - b.rect[1]).abs() < 4.0
-                && (a.rect[3] - b.rect[3]).abs() < 16.0;
+            let same_band =
+                (a.rect[1] - b.rect[1]).abs() < 4.0 && (a.rect[3] - b.rect[3]).abs() < 16.0;
             let ordered_lr = b.rect[0] > a.rect[0] + 1.0;
             if same_band && ordered_lr && a.rect[0] + a.rect[2] > b.rect[0] + eps {
                 violations.push(format!(
@@ -425,7 +421,12 @@ fn stress_long_next_versions_in_updates_modal_sidebar_and_version_gate() {
             };
             s.updates_modal_open = true;
         });
-        assert_layout_invariants(&rt, vw, vh, &format!("updates-downloading-min-sidebar@{vw}x{vh}"));
+        assert_layout_invariants(
+            &rt,
+            vw,
+            vh,
+            &format!("updates-downloading-min-sidebar@{vw}x{vh}"),
+        );
         let dialog_rect = find_dialog_rect(&rt);
         let progress_rect = rt
             .presented("updates-download-progress")
@@ -474,7 +475,8 @@ fn stress_narrow_tables_long_names_paths_and_armed_confirmations() {
                 };
                 for item in items {
                     item.title = "Implement deterministic end-to-end orchestration across distributed sandboxes with long suffix".to_owned();
-                    item.repository = "very-long-org-name/extremely-long-repository-service".to_owned();
+                    item.repository =
+                        "very-long-org-name/extremely-long-repository-service".to_owned();
                 }
             }
         }
@@ -585,7 +587,10 @@ fn stress_narrow_tables_long_names_paths_and_armed_confirmations() {
     assert_layout_invariants(&rt, 900.0, 620.0, "stress-remote-sign-out-dialog@900x620");
     let dialog_rect = find_dialog_rect(&rt);
     let cancel_r = rt.presented("sign-out-cancel-btn").expect("cancel btn").0;
-    let local_r = rt.presented("sign-out-local-btn").expect("disconnect btn").0;
+    let local_r = rt
+        .presented("sign-out-local-btn")
+        .expect("disconnect btn")
+        .0;
     let confirm_r = rt.presented("sign-out-confirm-btn").expect("revoke btn").0;
     for (name, r) in [
         ("cancel", cancel_r),
@@ -593,8 +598,7 @@ fn stress_narrow_tables_long_names_paths_and_armed_confirmations() {
         ("revoke", confirm_r),
     ] {
         assert!(
-            r[0] >= dialog_rect[0] - 1.0
-                && r[0] + r[2] <= dialog_rect[0] + dialog_rect[2] + 1.0,
+            r[0] >= dialog_rect[0] - 1.0 && r[0] + r[2] <= dialog_rect[0] + dialog_rect[2] + 1.0,
             "sign-out `{name}` button ({r:?}) clipped outside dialog ({dialog_rect:?})"
         );
     }
@@ -622,7 +626,9 @@ fn boot_remote_and_missing_local_server_use_accurate_primary_actions() {
         "remote boot error must label button Retry connection; got {texts:?}"
     );
     assert!(
-        !texts.iter().any(|t| t == "Retry server" || t == "Start server"),
+        !texts
+            .iter()
+            .any(|t| t == "Retry server" || t == "Start server"),
         "remote boot screen must never say Retry server or Start server"
     );
 
@@ -648,7 +654,10 @@ fn boot_remote_and_missing_local_server_use_accurate_primary_actions() {
         );
     });
     assert_layout_invariants(&rt, 960.0, 620.0, "boot-missing-server@960x620");
-    let conn_rect = rt.presented("boot-connections-btn").expect("connections btn").0;
+    let conn_rect = rt
+        .presented("boot-connections-btn")
+        .expect("connections btn")
+        .0;
     let retry_rect = rt.presented("boot-retry").expect("retry btn").0;
     assert!(
         conn_rect[0] < retry_rect[0],
@@ -692,7 +701,9 @@ fn vertical_containment_catches_button_clipped_below_non_scrollable_dialog() {
                     col()
                         .w_full()
                         .h_full()
-                        .scroll(ScrollSpec { stick_bottom: false })
+                        .scroll(ScrollSpec {
+                            stick_bottom: false,
+                        })
                         .child(el().w_full().h(120.0).shrink_by(0.0))
                         .child(
                             col()
@@ -721,8 +732,12 @@ fn vertical_containment_catches_button_clipped_below_non_scrollable_dialog() {
     );
 
     // Same layout inside a vertically scrollable dialog body must NOT be flagged as clipped.
-    let mut scrollable_rt =
-        Runtime::new((), scrollable_dialog_view, (900.0, 620.0), Env::new(true, 1.0));
+    let mut scrollable_rt = Runtime::new(
+        (),
+        scrollable_dialog_view,
+        (900.0, 620.0),
+        Env::new(true, 1.0),
+    );
     scrollable_rt.frame(0.0);
     let scroll_violations = collect_layout_violations(&scrollable_rt.elements(), 900.0, 620.0);
     assert!(

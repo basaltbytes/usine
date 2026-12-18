@@ -382,7 +382,9 @@ fn unwraps_envelope_decodes_all_blocks_and_preserves_hostile_text_and_meta_order
         } if dec == "@api.model" && chips == &["pure", "strict"]
     ));
     assert!(matches!(&blocks[4], Block::Tests { items } if items.len() == 3));
-    assert!(matches!(&blocks[5], Block::Matrix { head, rows } if head.len() == 2 && rows.len() == 2));
+    assert!(
+        matches!(&blocks[5], Block::Matrix { head, rows } if head.len() == 2 && rows.len() == 2)
+    );
     assert!(matches!(
         &blocks[6],
         Block::Table {
@@ -390,12 +392,16 @@ fn unwraps_envelope_decodes_all_blocks_and_preserves_hostile_text_and_meta_order
             ..
         }
     ));
-    assert!(matches!(&blocks[7], Block::Files { paths, groups } if paths.len() == 2 && groups.len() == 1));
+    assert!(
+        matches!(&blocks[7], Block::Files { paths, groups } if paths.len() == 2 && groups.len() == 1)
+    );
     assert!(matches!(&blocks[8], Block::I18n { rows, note: Some(_) } if rows.len() == 1));
     assert!(matches!(&blocks[9], Block::Cards { cols: 2, items } if items.len() == 1));
     assert!(matches!(&blocks[10], Block::Patterns { items } if items.len() == 1));
     assert!(matches!(&blocks[11], Block::Attrs { items } if items == &["readonly", "required"]));
-    assert!(matches!(&blocks[12], Block::Diagram { nodes, edges, .. } if nodes.len() == 2 && edges.len() == 1));
+    assert!(
+        matches!(&blocks[12], Block::Diagram { nodes, edges, .. } if nodes.len() == 2 && edges.len() == 1)
+    );
     assert!(matches!(&blocks[13], Block::Mermaid { .. }));
     assert!(matches!(&blocks[14], Block::Fence { lang, .. } if lang == "rust"));
     assert!(matches!(
@@ -403,7 +409,10 @@ fn unwraps_envelope_decodes_all_blocks_and_preserves_hostile_text_and_meta_order
         Block::Code(CodeBlock {
             view: CodeView::Diff,
             collapsed: true,
-            expect: Some(CodeExpect { mismatch: false, .. }),
+            expect: Some(CodeExpect {
+                mismatch: false,
+                ..
+            }),
             ..
         })
     ));
@@ -505,10 +514,14 @@ fn decodes_format_1_and_reports_unsupported_format_preserving_french_lang() {
 
 #[test]
 fn validates_safe_http_urls() {
-    assert!(is_safe_http_url("https://github.com/basaltbytes/usine/pull/42"));
+    assert!(is_safe_http_url(
+        "https://github.com/basaltbytes/usine/pull/42"
+    ));
     assert!(is_safe_http_url("http://localhost:3000/pr/1"));
     assert!(!is_safe_http_url("javascript:alert(1)"));
-    assert!(!is_safe_http_url("data:text/html,<script>alert(1)</script>"));
+    assert!(!is_safe_http_url(
+        "data:text/html,<script>alert(1)</script>"
+    ));
     assert!(!is_safe_http_url("https://"));
     assert!(!is_safe_http_url(" https://github.com/a/b"));
     assert!(!is_safe_http_url("https://github.com/a\nb"));
@@ -552,8 +565,14 @@ fn applies_unified_patch_forward_reverse_and_no_newline_cases() {
 +line6
 ";
 
-    assert_eq!(apply_unified_patch(old, unified, false).expect("forward"), new);
-    assert_eq!(apply_unified_patch(new, unified, true).expect("reverse"), old);
+    assert_eq!(
+        apply_unified_patch(old, unified, false).expect("forward"),
+        new
+    );
+    assert_eq!(
+        apply_unified_patch(new, unified, true).expect("reverse"),
+        old
+    );
 
     // Mismatched content is strictly rejected.
     assert!(apply_unified_patch("wrong\ncontent\n", unified, false).is_err());
@@ -943,8 +962,16 @@ fn reconciles_review_marks_computes_progress_and_wraps_next_unreviewed() {
     assert_eq!(reconciled.reset_files, vec!["src/new_name.rs".to_owned()]);
     assert!(is_section_reviewed(&reconciled.state, "sec-all"));
     assert!(!is_section_reviewed(&reconciled.state, "sec-two"));
-    assert!(is_file_reviewed(&reconciled.state, "sec-all", "src/reader.ts"));
-    assert!(!is_file_reviewed(&reconciled.state, "sec-all", "src/new_name.rs"));
+    assert!(is_file_reviewed(
+        &reconciled.state,
+        "sec-all",
+        "src/reader.ts"
+    ));
+    assert!(!is_file_reviewed(
+        &reconciled.state,
+        "sec-all",
+        "src/new_name.rs"
+    ));
 
     assert_eq!(section_progress(&payload, &reconciled.state), (1, 2));
     assert_eq!(
@@ -956,7 +983,12 @@ fn reconciles_review_marks_computes_progress_and_wraps_next_unreviewed() {
         Some("sec-two")
     );
     // Wraps around when starting at the last section and first is unreviewed.
-    let toggled = toggle_section_mark(&payload, &reconciled.state, "sec-all", "2026-12-09T11:00:00Z");
+    let toggled = toggle_section_mark(
+        &payload,
+        &reconciled.state,
+        "sec-all",
+        "2026-12-09T11:00:00Z",
+    );
     let toggled = toggle_section_mark(&payload, &toggled, "sec-two", "2026-12-09T11:01:00Z");
     assert_eq!(
         next_unreviewed_section(&payload, &toggled, Some("sec-two")),

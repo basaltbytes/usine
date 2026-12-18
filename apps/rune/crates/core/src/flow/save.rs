@@ -120,9 +120,9 @@ pub fn plan_flow_saves(drafts: &FlowDrafts) -> Vec<EntitySave> {
             continue;
         }
         if let Some(create) = entry.create.as_mut()
-            && let Some((_, rem_id, _)) = all_removes
-                .iter()
-                .find(|(other_idx, _, ident)| *other_idx != idx && same_label(ident, &create.key.identifier))
+            && let Some((_, rem_id, _)) = all_removes.iter().find(|(other_idx, _, ident)| {
+                *other_idx != idx && same_label(ident, &create.key.identifier)
+            })
         {
             create.after = vec![rem_id.clone()];
         }
@@ -235,7 +235,10 @@ pub fn summarize_save_results(results: &[EntitySaveResult]) -> String {
         parts.push(format!("{saved} saved"));
     }
     if stale > 0 {
-        parts.push(format!("{stale} conflict{}", if stale == 1 { "" } else { "s" }));
+        parts.push(format!(
+            "{stale} conflict{}",
+            if stale == 1 { "" } else { "s" }
+        ));
     }
     if invalid > 0 {
         parts.push(format!("{invalid} invalid"));
@@ -307,12 +310,11 @@ impl FlowSaveBackend for UsineClient {
                 number: entity.number,
             }),
             Err(ApiError::Http {
-                status: 404,
-                code,
-                ..
-            }) if code.as_deref().is_none_or(|c| {
-                c == "configuration.not_found" || c == "ConfigurationNotFound"
-            }) => {
+                status: 404, code, ..
+            }) if code
+                .as_deref()
+                .is_none_or(|c| c == "configuration.not_found" || c == "ConfigurationNotFound") =>
+            {
                 let head = self.configuration_head().await?;
                 Ok(StoreRead {
                     value: None,
@@ -384,10 +386,7 @@ async fn execute_single_save<B: FlowSaveBackend>(
     }
 }
 
-async fn retry_after_read<B: FlowSaveBackend>(
-    backend: &B,
-    save: &EntitySave,
-) -> EntitySaveStatus {
+async fn retry_after_read<B: FlowSaveBackend>(backend: &B, save: &EntitySave) -> EntitySaveStatus {
     let current = match backend.read_entity(&save.key).await {
         Ok(read) => read,
         Err(err) => return map_error(save, err),
@@ -524,20 +523,12 @@ fn label_json(fields: &LabelFields) -> Value {
         map.insert("color".to_owned(), Value::String(color.clone()));
     }
     if let Some(description) = &fields.description {
-        map.insert(
-            "description".to_owned(),
-            Value::String(description.clone()),
-        );
+        map.insert("description".to_owned(), Value::String(description.clone()));
     }
     Value::Object(map)
 }
 
-fn label_writes(
-    project: &str,
-    key: &str,
-    draft: &LabelDraft,
-    carriers: &[String],
-) -> LabelWrites {
+fn label_writes(project: &str, key: &str, draft: &LabelDraft, carriers: &[String]) -> LabelWrites {
     let base = draft.base.as_ref();
     let value = draft.as_fields();
     let renamed = base
@@ -632,11 +623,10 @@ fn order_late_label_writes(mut remaining: Vec<LabelWrites>) -> Vec<EntitySave> {
             .iter()
             .enumerate()
             .filter(|(_, entry)| {
-                entry.create.as_ref().is_none_or(|c| {
-                    c.after
-                        .iter()
-                        .all(|dep| deleted.iter().any(|d| d == dep))
-                })
+                entry
+                    .create
+                    .as_ref()
+                    .is_none_or(|c| c.after.iter().all(|dep| deleted.iter().any(|d| d == dep)))
             })
             .map(|(idx, _)| idx)
             .collect();

@@ -26,15 +26,12 @@ fn find_merge_check(
     task_state: &TaskState,
     pull_number: u64,
 ) -> Option<&PullRequestMergeCheckView> {
-    task_state
-        .merges
-        .get(&pull_number)
-        .or_else(|| {
-            task_state
-                .merge
-                .as_ref()
-                .filter(|m| m.pull_request == pull_number)
-        })
+    task_state.merges.get(&pull_number).or_else(|| {
+        task_state
+            .merge
+            .as_ref()
+            .filter(|m| m.pull_request == pull_number)
+    })
 }
 
 /// Renders one auto-checked `Merge #N` control + `Re-check` icon button for every open PR of `task`,

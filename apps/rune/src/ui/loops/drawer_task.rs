@@ -271,7 +271,9 @@ pub fn task_section(
             .border(1.0, theme.colors.border_subtle)
             .hover(theme.colors.surface0.alpha(0.6))
             .cursor(Cursor::Pointer)
-            .scroll(ScrollSpec { stick_bottom: false })
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            })
             .on_press(|s: &mut AppState| s.loops_ui.prompt_editing = true)
             .child(preview_inner)
             .scroll_bar(&theme.kit)
@@ -312,14 +314,11 @@ pub fn labels_section(
     let expanded_empty = state.loops_ui.labels_section_expanded.contains(&flow.id);
     if flow.labels.is_none() && !expanded_empty {
         let loop_id = flow.id.clone();
-        let mut empty = col()
-            .w_full()
-            .gap(8.0)
-            .child(
-                text("No label changes")
-                    .font(theme.kit.ty.small)
-                    .color(theme.colors.overlay0),
-            );
+        let mut empty = col().w_full().gap(8.0).child(
+            text("No label changes")
+                .font(theme.kit.ty.small)
+                .color(theme.colors.overlay0),
+        );
         if flow.has_top_level_outcomes {
             empty = empty.child(
                 text(
@@ -368,13 +367,27 @@ pub fn labels_section(
 
     sec = sec.child(group_divider("At start", theme));
     if let Some(m) = start_m {
-        sec = sec.child(drawer_moment_row(state, flow, m, &scene.labels, problems, theme));
+        sec = sec.child(drawer_moment_row(
+            state,
+            flow,
+            m,
+            &scene.labels,
+            problems,
+            theme,
+        ));
     }
 
     sec = sec.child(group_divider("Outcomes", theme));
     if flow.has_top_level_outcomes {
         for m in outcome_ms {
-            sec = sec.child(drawer_moment_row(state, flow, m, &scene.labels, problems, theme));
+            sec = sec.child(drawer_moment_row(
+                state,
+                flow,
+                m,
+                &scene.labels,
+                problems,
+                theme,
+            ));
         }
         sec = sec.child(
             text("Outcomes are declared at top level in YAML. Switch to YAML mode to edit them.")
@@ -399,7 +412,14 @@ pub fn labels_section(
         );
     } else {
         for m in outcome_ms {
-            sec = sec.child(drawer_moment_row(state, flow, m, &scene.labels, problems, theme));
+            sec = sec.child(drawer_moment_row(
+                state,
+                flow,
+                m,
+                &scene.labels,
+                problems,
+                theme,
+            ));
         }
     }
 
@@ -443,13 +463,27 @@ pub fn labels_section(
         );
     } else {
         for m in ci_ms {
-            sec = sec.child(drawer_moment_row(state, flow, m, &scene.labels, problems, theme));
+            sec = sec.child(drawer_moment_row(
+                state,
+                flow,
+                m,
+                &scene.labels,
+                problems,
+                theme,
+            ));
         }
     }
 
     sec = sec.child(group_divider("Stops", theme));
     for m in stop_ms {
-        sec = sec.child(drawer_moment_row(state, flow, m, &scene.labels, problems, theme));
+        sec = sec.child(drawer_moment_row(
+            state,
+            flow,
+            m,
+            &scene.labels,
+            problems,
+            theme,
+        ));
     }
 
     sec
@@ -524,7 +558,13 @@ fn drawer_moment_row(
         );
     }
 
-    let mut changes = row().grow(1.0).shrink().min_w(0.0).gap(6.0).flex_wrap().center_y();
+    let mut changes = row()
+        .grow(1.0)
+        .shrink()
+        .min_w(0.0)
+        .gap(6.0)
+        .flex_wrap()
+        .center_y();
     if moment.change.is_empty() {
         changes = changes.child(
             text("No label changes")
@@ -609,10 +649,7 @@ mod tests {
     }
 
     fn collect_text(rt: &Runtime<AppState>) -> Vec<String> {
-        rt.elements()
-            .into_iter()
-            .filter_map(|e| e.text)
-            .collect()
+        rt.elements().into_iter().filter_map(|e| e.text).collect()
     }
 
     #[test]
@@ -642,11 +679,13 @@ mod tests {
         fn test_view(s: &AppState, _cx: &mut Cx<AppState>) -> El {
             let flow = build_flow();
             let scene = s.loops_ui.build_scene_data("core", None);
-            col()
-                .w(440.0)
-                .h(600.0)
-                .padding(16.0)
-                .child(labels_section(s, &flow, &scene, &[], &s.theme))
+            col().w(440.0).h(600.0).padding(16.0).child(labels_section(
+                s,
+                &flow,
+                &scene,
+                &[],
+                &s.theme,
+            ))
         }
 
         assert!(build_flow().has_top_level_outcomes);
@@ -671,9 +710,8 @@ mod tests {
         );
         let texts = collect_text(&rt);
         assert!(
-            texts
-                .iter()
-                .any(|t| t == "Outcomes are declared at top level in YAML. Switch to YAML mode to edit them."),
+            texts.iter().any(|t| t
+                == "Outcomes are declared at top level in YAML. Switch to YAML mode to edit them."),
             "expected YAML mode note; got: {texts:?}"
         );
     }
@@ -700,11 +738,13 @@ mod tests {
         fn test_view(s: &AppState, _cx: &mut Cx<AppState>) -> El {
             let flow = build_flow();
             let scene = s.loops_ui.build_scene_data("core", None);
-            col()
-                .w(440.0)
-                .h(600.0)
-                .padding(16.0)
-                .child(labels_section(s, &flow, &scene, &[], &s.theme))
+            col().w(440.0).h(600.0).padding(16.0).child(labels_section(
+                s,
+                &flow,
+                &scene,
+                &[],
+                &s.theme,
+            ))
         }
 
         let flow = build_flow();
@@ -741,11 +781,13 @@ mod tests {
         fn test_view(s: &AppState, _cx: &mut Cx<AppState>) -> El {
             let flow = build_flow();
             let scene = s.loops_ui.build_scene_data("core", None);
-            col()
-                .w(440.0)
-                .h(600.0)
-                .padding(16.0)
-                .child(labels_section(s, &flow, &scene, &[], &s.theme))
+            col().w(440.0).h(600.0).padding(16.0).child(labels_section(
+                s,
+                &flow,
+                &scene,
+                &[],
+                &s.theme,
+            ))
         }
 
         assert!(!build_flow().has_top_level_outcomes);

@@ -195,85 +195,85 @@ pub(crate) fn scene_conversations(state: &mut AppState) {
     state.conversation_events.insert(
         "conv-1".to_owned(),
         vec![
-        ConversationEventEntry {
-            conversation: "conv-1".to_owned(),
-            sequence: 1,
-            turn: "turn-1".to_owned(),
-            event: json!({
-                "_tag": "ToolStarted",
-                "callId": "call-inspect-1",
-                "tool": "bash",
-                "input": { "command": "git status --short" }
-            }),
-        },
-        ConversationEventEntry {
-            conversation: "conv-1".to_owned(),
-            sequence: 2,
-            turn: "turn-1".to_owned(),
-            event: json!({
-                "_tag": "ToolFinished",
-                "callId": "call-inspect-1",
-                "tool": "bash",
-                "output": "M src/state.rs\n",
-                "isError": false
-            }),
-        },
-        ConversationEventEntry {
-            conversation: "conv-1".to_owned(),
-            sequence: 3,
-            turn: "turn-1".to_owned(),
-            event: json!({
-                "_tag": "ToolStarted",
-                "callId": "call-read-2",
-                "tool": "read",
-                "input": { "path": "src/state.rs", "offset": 35, "limit": 20 }
-            }),
-        },
-        ConversationEventEntry {
-            conversation: "conv-1".to_owned(),
-            sequence: 4,
-            turn: "turn-1".to_owned(),
-            event: json!({
-                "_tag": "ToolFinished",
-                "callId": "call-read-2",
-                "tool": "read",
-                "output": "pub const MAX_CYCLES: u32 = 3;\n",
-                "isError": false
-            }),
-        },
-        ConversationEventEntry {
-            conversation: "conv-1".to_owned(),
-            sequence: 5,
-            turn: "turn-1".to_owned(),
-            event: json!({
-                "_tag": "ToolStarted",
-                "callId": "call-perm-ran",
-                "tool": "reconcile_labels",
-                "input": { "repository": "acme/core", "issue": 139 }
-            }),
-        },
-        ConversationEventEntry {
-            conversation: "conv-1".to_owned(),
-            sequence: 6,
-            turn: "turn-1".to_owned(),
-            event: json!({
-                "_tag": "ToolStarted",
-                "callId": "call-perm-failed",
-                "tool": "rerun_ci",
-                "input": { "pullRequest": 184 }
-            }),
-        },
-        ConversationEventEntry {
-            conversation: "conv-1".to_owned(),
-            sequence: 7,
-            turn: "turn-2".to_owned(),
-            event: json!({
-                "_tag": "ToolStarted",
-                "callId": "call-reset",
-                "tool": "reset_cycle_budget",
-                "input": { "askId": "ask-budget-9", "repository": "acme/core" }
-            }),
-        },
+            ConversationEventEntry {
+                conversation: "conv-1".to_owned(),
+                sequence: 1,
+                turn: "turn-1".to_owned(),
+                event: json!({
+                    "_tag": "ToolStarted",
+                    "callId": "call-inspect-1",
+                    "tool": "bash",
+                    "input": { "command": "git status --short" }
+                }),
+            },
+            ConversationEventEntry {
+                conversation: "conv-1".to_owned(),
+                sequence: 2,
+                turn: "turn-1".to_owned(),
+                event: json!({
+                    "_tag": "ToolFinished",
+                    "callId": "call-inspect-1",
+                    "tool": "bash",
+                    "output": "M src/state.rs\n",
+                    "isError": false
+                }),
+            },
+            ConversationEventEntry {
+                conversation: "conv-1".to_owned(),
+                sequence: 3,
+                turn: "turn-1".to_owned(),
+                event: json!({
+                    "_tag": "ToolStarted",
+                    "callId": "call-read-2",
+                    "tool": "read",
+                    "input": { "path": "src/state.rs", "offset": 35, "limit": 20 }
+                }),
+            },
+            ConversationEventEntry {
+                conversation: "conv-1".to_owned(),
+                sequence: 4,
+                turn: "turn-1".to_owned(),
+                event: json!({
+                    "_tag": "ToolFinished",
+                    "callId": "call-read-2",
+                    "tool": "read",
+                    "output": "pub const MAX_CYCLES: u32 = 3;\n",
+                    "isError": false
+                }),
+            },
+            ConversationEventEntry {
+                conversation: "conv-1".to_owned(),
+                sequence: 5,
+                turn: "turn-1".to_owned(),
+                event: json!({
+                    "_tag": "ToolStarted",
+                    "callId": "call-perm-ran",
+                    "tool": "reconcile_labels",
+                    "input": { "repository": "acme/core", "issue": 139 }
+                }),
+            },
+            ConversationEventEntry {
+                conversation: "conv-1".to_owned(),
+                sequence: 6,
+                turn: "turn-1".to_owned(),
+                event: json!({
+                    "_tag": "ToolStarted",
+                    "callId": "call-perm-failed",
+                    "tool": "rerun_ci",
+                    "input": { "pullRequest": 184 }
+                }),
+            },
+            ConversationEventEntry {
+                conversation: "conv-1".to_owned(),
+                sequence: 7,
+                turn: "turn-2".to_owned(),
+                event: json!({
+                    "_tag": "ToolStarted",
+                    "callId": "call-reset",
+                    "tool": "reset_cycle_budget",
+                    "input": { "askId": "ask-budget-9", "repository": "acme/core" }
+                }),
+            },
         ],
     );
 

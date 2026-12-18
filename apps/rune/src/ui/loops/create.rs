@@ -214,10 +214,11 @@ fn submit_new_loop(state: &mut AppState, project_id: &str) {
 
     let full_name = format!("{project_id}/{short}");
     let duplicate = state.loops_ui.stored_loops.contains_key(&full_name)
-        || state
-            .configuration
-            .as_ref()
-            .is_some_and(|cfg| project_loops(cfg, project_id).iter().any(|l| l.name == full_name));
+        || state.configuration.as_ref().is_some_and(|cfg| {
+            project_loops(cfg, project_id)
+                .iter()
+                .any(|l| l.name == full_name)
+        });
     if duplicate {
         if let Some(m) = state.loops_ui.new_loop.as_mut() {
             m.error = Some("A loop with this name already exists in this project.".to_owned());

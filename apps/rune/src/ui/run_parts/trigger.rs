@@ -65,10 +65,11 @@ fn event_document_inner(
                 ),
         );
 
-        let mut facts = col()
-            .w_full()
-            .gap(4.0)
-            .child(fact_kv_row("State", snapshot.state_label, theme));
+        let mut facts =
+            col()
+                .w_full()
+                .gap(4.0)
+                .child(fact_kv_row("State", snapshot.state_label, theme));
         if !snapshot.labels.is_empty() {
             facts = facts.child(fact_kv_row("Labels", snapshot.labels.join(", "), theme));
         }
@@ -101,13 +102,10 @@ fn event_document_inner(
         doc = doc.child(info);
     } else {
         let mut fallback = col().w_full().gap(8.0).child(
-            text(format!(
-                "Opened by {} on {}",
-                run.loop_name, run.repository
-            ))
-            .font(theme.kit.ty.ui)
-            .color(theme.colors.text)
-            .wrap(),
+            text(format!("Opened by {} on {}", run.loop_name, run.repository))
+                .font(theme.kit.ty.ui)
+                .color(theme.colors.text)
+                .wrap(),
         );
         if let Some(line) = run_again_line_el(run, theme) {
             fallback = fallback.child(line);
@@ -238,14 +236,22 @@ pub fn run_again_line_el(run: &RunView, theme: &UsineTheme) -> Option<El> {
                     .font(theme.kit.ty.small)
                     .color(theme.colors.subtext0),
             )
-            .child(text("·").font(theme.kit.ty.small).color(theme.colors.overlay0))
+            .child(
+                text("·")
+                    .font(theme.kit.ty.small)
+                    .color(theme.colors.overlay0),
+            )
             .child(
                 text(day_time_label(&run.opened_at))
                     .font(theme.mono_sm())
                     .color(theme.colors.subtext0)
                     .help(full_time_label(&run.opened_at)),
             )
-            .child(text("·").font(theme.kit.ty.small).color(theme.colors.overlay0))
+            .child(
+                text("·")
+                    .font(theme.kit.ty.small)
+                    .color(theme.colors.overlay0),
+            )
             .child(
                 text("from run")
                     .font(theme.kit.ty.small)
@@ -298,7 +304,11 @@ pub fn approval_line_el(approval: Option<&ApprovalView>, theme: &UsineTheme) -> 
                 .font(theme.kit.ty.small)
                 .color(theme.colors.subtext0),
         )
-        .child(text("·").font(theme.kit.ty.small).color(theme.colors.overlay0))
+        .child(
+            text("·")
+                .font(theme.kit.ty.small)
+                .color(theme.colors.overlay0),
+        )
         .child(
             text(day_time_label(&ap.approved_at))
                 .font(theme.mono_sm())
@@ -308,7 +318,11 @@ pub fn approval_line_el(approval: Option<&ApprovalView>, theme: &UsineTheme) -> 
 
     if let Some(ch) = channel {
         line = line
-            .child(text("·").font(theme.kit.ty.small).color(theme.colors.overlay0))
+            .child(
+                text("·")
+                    .font(theme.kit.ty.small)
+                    .color(theme.colors.overlay0),
+            )
             .child(
                 text(ch)
                     .font(theme.kit.ty.small)

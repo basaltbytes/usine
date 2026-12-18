@@ -119,7 +119,10 @@ fn split_path_query(tail: &str) -> (&str, Option<&str>) {
     }
 }
 
-fn extract_path_and_query<'a>(url: &'a str, ui_url: Option<&str>) -> Option<(&'a str, Option<&'a str>)> {
+fn extract_path_and_query<'a>(
+    url: &'a str,
+    ui_url: Option<&str>,
+) -> Option<(&'a str, Option<&'a str>)> {
     let trimmed = url.trim();
     if trimmed.is_empty() || trimmed.chars().any(|c| c.is_control() || c.is_whitespace()) {
         return None;
@@ -527,7 +530,11 @@ mod tests {
             None
         );
         assert_eq!(
-            resolve_in_app_route("https://usine.example.com@evil.example/runs/r1", ui, &projects),
+            resolve_in_app_route(
+                "https://usine.example.com@evil.example/runs/r1",
+                ui,
+                &projects
+            ),
             None
         );
         assert_eq!(

@@ -1,9 +1,7 @@
 //! Configuration entity editor shell, save dispatch, mode switching, and draft management.
 
 use rune::{El, TextEdit, col, icon, row, text};
-use rune_kit::{
-    Button, ButtonVariant, Callout, ControlSize, TextArea, TextAreaMetrics, TextInput,
-};
+use rune_kit::{Button, ButtonVariant, Callout, ControlSize, TextArea, TextAreaMetrics, TextInput};
 use serde_json::Value;
 use usine_rune_core::api::types::{ConfigurationReplacement, ConfigurationWrite};
 use usine_rune_core::commands::{AppCommand, ConfigurationWriteError};
@@ -199,7 +197,10 @@ pub fn entity_editor_shell(
                         .child(
                             Callout::danger()
                                 .role("alert")
-                                .title(format!("Could not load {} {}", config.kind, config.identifier))
+                                .title(format!(
+                                    "Could not load {} {}",
+                                    config.kind, config.identifier
+                                ))
                                 .description(err.clone())
                                 .build(&theme.kit)
                                 .key(format!("entity-load-error-{safe_id}")),

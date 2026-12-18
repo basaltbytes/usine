@@ -331,7 +331,10 @@ mod tests {
             plugin_operations: None,
         };
         let keep_str = serde_json::to_string(&keep).expect("keep");
-        assert!(!keep_str.contains("operations"), "Keep must omit operations key: {keep_str}");
+        assert!(
+            !keep_str.contains("operations"),
+            "Keep must omit operations key: {keep_str}"
+        );
         assert!(
             !keep_str.contains("pluginOperations"),
             "None must omit pluginOperations key: {keep_str}"
@@ -363,7 +366,10 @@ mod tests {
             plugin_operations: None,
         };
         let replace_val = serde_json::to_value(&replace).expect("replace");
-        assert_eq!(replace_val.get("operations"), Some(&json!(["operator.retry"])));
+        assert_eq!(
+            replace_val.get("operations"),
+            Some(&json!(["operator.retry"]))
+        );
         assert_eq!(
             serde_json::from_value::<SetTokenScopesRequest>(replace_val)
                 .expect("round-trip replace"),

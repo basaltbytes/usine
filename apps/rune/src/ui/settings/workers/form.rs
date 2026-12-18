@@ -81,7 +81,9 @@ pub(super) fn worker_form_body(
     let w_pause = worker_name.to_owned();
     let core_card = settings_card(
         "Core worker settings",
-        Some("Changes to concurrent attempts and Paused apply live; other changes require a server restart."),
+        Some(
+            "Changes to concurrent attempts and Paused apply live; other changes require a server restart.",
+        ),
         None,
         col()
             .w_full()

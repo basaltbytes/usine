@@ -11,8 +11,8 @@ use std::time::Duration;
 
 use chrono::{DateTime, Utc};
 use rune::{
-    Align, Cursor, El, GrowthSpec, LiveText, ScrollSpec, Span, TextStyle, col, el, icon, memo,
-    row, text,
+    Align, Cursor, El, GrowthSpec, LiveText, ScrollSpec, Span, TextStyle, col, el, icon, memo, row,
+    text,
 };
 use rune_kit::{Placement, Popover, ScrollBar, TextInput};
 use usine_rune_core::api::types::{
@@ -21,14 +21,12 @@ use usine_rune_core::api::types::{
 };
 
 use crate::state::{
-    AppState, Route, duration_label_web, format_cost, format_tokens, full_time_label,
-    relative_time,
+    AppState, Route, duration_label_web, format_cost, format_tokens, full_time_label, relative_time,
 };
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
     empty_state, item_mark_el, item_state_icon, page_scroll, repository_mark_with_pixels,
-    state_dot,
-    usine_mark_running_el,
+    state_dot, usine_mark_running_el,
 };
 use crate::ui::live_clock::duration_placeholder;
 use crate::ui::run_parts::{format_commas, short_loop_name, short_prefix};
@@ -56,12 +54,7 @@ pub use model::{
 };
 
 /// Renders the project's Tasks list page.
-pub fn view(
-    state: &AppState,
-    project_id: &str,
-    theme: &UsineTheme,
-    overlays: &mut Vec<El>,
-) -> El {
+pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &mut Vec<El>) -> El {
     let Some(project) = state.project_tasks_by_id(project_id) else {
         return page_scroll(
             "tasks-loading-scroll",
@@ -129,15 +122,11 @@ pub fn view(
     let totals = compute_totals(&filtered, now_ms);
     let heading_counts = task_counts(&filtered);
 
-    let mut title_group = row()
-        .gap(10.0)
-        .center_y()
-        .flex_wrap()
-        .child(
-            text("Tasks")
-                .font(theme.heading_xl())
-                .color(theme.colors.text),
-        );
+    let mut title_group = row().gap(10.0).center_y().flex_wrap().child(
+        text("Tasks")
+            .font(theme.heading_xl())
+            .color(theme.colors.text),
+    );
     if let Some(counts_str) = heading_counts {
         title_group = title_group.child(
             text(counts_str)
@@ -169,7 +158,11 @@ pub fn view(
         );
 
     if filtered.is_empty() {
-        let mut content = col().key("tasks-page-content").w_full().gap(14.0).child(header);
+        let mut content = col()
+            .key("tasks-page-content")
+            .w_full()
+            .gap(14.0)
+            .child(header);
         if show_repository {
             content = content.child(repository_filter_strip(
                 state,
@@ -554,14 +547,11 @@ fn totals_line(totals: &TaskTotals, theme: &UsineTheme) -> El {
             .font(theme.tabular_xs())
             .color(theme.colors.subtext0)
     };
-    line = line
-        .child(elapsed_el)
-        .child(sep_dot(theme))
-        .child(
-            text(format!("{tokens_fig} tokens"))
-                .font(theme.tabular_xs())
-                .color(theme.colors.subtext0),
-        );
+    line = line.child(elapsed_el).child(sep_dot(theme)).child(
+        text(format!("{tokens_fig} tokens"))
+            .font(theme.tabular_xs())
+            .color(theme.colors.subtext0),
+    );
 
     if let Some(usd) = totals.usd {
         let cost_fig = format_cost(usd, totals.estimate);
@@ -642,28 +632,20 @@ fn mount_pool_popover(
                         .min_w(0.0),
                 )
                 .child(
-                    row()
-                        .w(88.0)
-                        .shrink_by(0.0)
-                        .justify_end()
-                        .child(
-                            text(format_commas(pool.tokens))
-                                .align(Align::End)
-                                .font(theme.mono_sm())
-                                .color(theme.colors.text),
-                        ),
+                    row().w(88.0).shrink_by(0.0).justify_end().child(
+                        text(format_commas(pool.tokens))
+                            .align(Align::End)
+                            .font(theme.mono_sm())
+                            .color(theme.colors.text),
+                    ),
                 )
                 .child(
-                    row()
-                        .w(96.0)
-                        .shrink_by(0.0)
-                        .justify_end()
-                        .child(
-                            text(cost_text)
-                                .align(Align::End)
-                                .font(theme.mono_sm())
-                                .color(theme.colors.subtext0),
-                        ),
+                    row().w(96.0).shrink_by(0.0).justify_end().child(
+                        text(cost_text)
+                            .align(Align::End)
+                            .font(theme.mono_sm())
+                            .color(theme.colors.subtext0),
+                    ),
                 ),
         );
     }
@@ -790,12 +772,7 @@ mod tests {
         }
     }
 
-    fn make_task(
-        repo: &str,
-        num: u64,
-        state: &str,
-        run: Option<RunSummaryView>,
-    ) -> BoardTaskView {
+    fn make_task(repo: &str, num: u64, state: &str, run: Option<RunSummaryView>) -> BoardTaskView {
         let key = format!("{repo}#{num}");
         let has_run = run.is_some();
         BoardTaskView {
@@ -916,56 +893,101 @@ mod tests {
             "acme/core",
             2,
             "issue-open",
-            Some(make_run("r-run", "acme/core#2", "Running", "2026-12-08T10:00:00Z")),
+            Some(make_run(
+                "r-run",
+                "acme/core#2",
+                "Running",
+                "2026-12-08T10:00:00Z",
+            )),
         );
         let approval = make_task(
             "acme/core",
             3,
             "issue-open",
-            Some(make_run("r-wait", "acme/core#3", "Waiting", "2026-12-08T11:00:00Z")),
+            Some(make_run(
+                "r-wait",
+                "acme/core#3",
+                "Waiting",
+                "2026-12-08T11:00:00Z",
+            )),
         );
         let ci = make_task(
             "acme/core",
             4,
             "issue-open",
-            Some(make_run("r-ci", "acme/core#4", "AwaitingCi", "2026-12-08T12:00:00Z")),
+            Some(make_run(
+                "r-ci",
+                "acme/core#4",
+                "AwaitingCi",
+                "2026-12-08T12:00:00Z",
+            )),
         );
         let queued = make_task(
             "acme/core",
             5,
             "issue-open",
-            Some(make_run("r-q", "acme/core#5", "Queued", "2026-12-08T09:00:00Z")),
+            Some(make_run(
+                "r-q",
+                "acme/core#5",
+                "Queued",
+                "2026-12-08T09:00:00Z",
+            )),
         );
         let stalled_task = make_task(
             "acme/core",
             6,
             "issue-open",
-            Some(make_run("r-st", "acme/core#6", "Succeeded", "2026-12-08T11:30:00Z")),
+            Some(make_run(
+                "r-st",
+                "acme/core#6",
+                "Succeeded",
+                "2026-12-08T11:30:00Z",
+            )),
         );
         let idle_task = make_task(
             "acme/core",
             7,
             "issue-open",
-            Some(make_run("r-idle", "acme/core#7", "Succeeded", "2026-12-08T15:00:00Z")),
+            Some(make_run(
+                "r-idle",
+                "acme/core#7",
+                "Succeeded",
+                "2026-12-08T15:00:00Z",
+            )),
         );
         let mut needs_task = make_task(
             "acme/core",
             8,
             "issue-open",
-            Some(make_run("r-need", "acme/core#8", "Failed", "2026-12-08T14:00:00Z")),
+            Some(make_run(
+                "r-need",
+                "acme/core#8",
+                "Failed",
+                "2026-12-08T14:00:00Z",
+            )),
         );
         needs_task.needs_you = true;
         let done_task = make_task(
             "acme/core",
             9,
             "pr-merged",
-            Some(make_run("r-done", "acme/core#9", "Succeeded", "2026-12-08T13:00:00Z")),
+            Some(make_run(
+                "r-done",
+                "acme/core#9",
+                "Succeeded",
+                "2026-12-08T13:00:00Z",
+            )),
         );
         let ended_task = make_task(
             "acme/core",
             10,
             "issue-open",
-            Some(make_run("r-end", "acme/core#10", "Succeeded", "2026-12-08T08:00:00Z")),
+            Some(make_run(
+                "r-end",
+                "acme/core#10",
+                "Succeeded",
+                "2026-12-08T08:00:00Z",
+            )),
         );
 
         state.desk.not_moving = vec![
@@ -1082,7 +1104,12 @@ mod tests {
                     "acme/sdk",
                     201,
                     "issue-open",
-                    Some(make_run("r-sdk", "acme/sdk#201", "Succeeded", "2026-12-08T19:00:00Z")),
+                    Some(make_run(
+                        "r-sdk",
+                        "acme/sdk#201",
+                        "Succeeded",
+                        "2026-12-08T19:00:00Z",
+                    )),
                 );
                 sdk_task.usage.tokens = 5_000;
                 sdk_task.usage.duration_millis = 45_000;
@@ -1145,7 +1172,12 @@ mod tests {
                 "acme/core",
                 199,
                 "issue-open",
-                Some(make_run("r-199", "acme/core#199", "Succeeded", "2026-12-08T18:00:00Z")),
+                Some(make_run(
+                    "r-199",
+                    "acme/core#199",
+                    "Succeeded",
+                    "2026-12-08T18:00:00Z",
+                )),
             );
             sparse.attempt_count = 0;
             sparse.usage = UsageSummary::default();
@@ -1184,12 +1216,7 @@ mod tests {
             && let Some(t) = items.iter_mut().find(|t| t.item_key == "acme/core#142")
         {
             t.loop_states.clear();
-            let mut r1 = make_run(
-                "r-fb-1",
-                "acme/core#142",
-                "Failed",
-                "2026-12-08T18:00:00Z",
-            );
+            let mut r1 = make_run("r-fb-1", "acme/core#142", "Failed", "2026-12-08T18:00:00Z");
             r1.loop_name = "core/implement".to_owned();
             let mut r2 = make_run(
                 "r-fb-2",
@@ -1198,12 +1225,7 @@ mod tests {
                 "2026-12-08T19:00:00Z",
             );
             r2.loop_name = "core/implement".to_owned();
-            let mut r3 = make_run(
-                "r-fb-3",
-                "acme/core#142",
-                "Running",
-                "2026-12-08T20:00:00Z",
-            );
+            let mut r3 = make_run("r-fb-3", "acme/core#142", "Running", "2026-12-08T20:00:00Z");
             r3.loop_name = "core/review".to_owned();
             t.run_context = vec![r1, r2, r3.clone()];
             t.run = Some(r3);
@@ -1212,10 +1234,7 @@ mod tests {
             let derived = cells::effective_loop_states(t);
             assert_eq!(
                 derived,
-                vec![
-                    ("core/implement", "Succeeded"),
-                    ("core/review", "Running"),
-                ],
+                vec![("core/implement", "Succeeded"), ("core/review", "Running"),],
                 "fallback must deduplicate per loop and preserve the latest run state"
             );
         }
@@ -1384,15 +1403,21 @@ mod tests {
             mounted_initial.len()
         );
         assert!(
-            mounted_initial.iter().any(|k| k == "task-row-acme/core#1000"),
+            mounted_initial
+                .iter()
+                .any(|k| k == "task-row-acme/core#1000"),
             "top running task must be mounted initially"
         );
         assert!(
-            mounted_initial.iter().any(|k| k == "task-row-acme/core#1249"),
+            mounted_initial
+                .iter()
+                .any(|k| k == "task-row-acme/core#1249"),
             "highest-numbered settled task #1249 sorts near top and must be mounted initially"
         );
         assert!(
-            !mounted_initial.iter().any(|k| k == "task-row-acme/core#1001"),
+            !mounted_initial
+                .iter()
+                .any(|k| k == "task-row-acme/core#1001"),
             "lowest-numbered settled task #1001 sorts to bottom (index 249) and must stay unmounted initially"
         );
 

@@ -273,7 +273,11 @@ fn trigger_label_chips(
                             label_edit(LabelSlot::Trigger(key), name_c.clone(), false),
                         );
                     })
-                    .child(icon(&icons::CLOSE, 10.0).color(theme.colors.subtext0).a11y_hidden()),
+                    .child(
+                        icon(&icons::CLOSE, 10.0)
+                            .color(theme.colors.subtext0)
+                            .a11y_hidden(),
+                    ),
             );
         }
         chips = chips.child(chip);
@@ -453,7 +457,9 @@ pub fn payload_field_picker(
             col()
                 .w_full()
                 .max_h(180.0)
-                .scroll(ScrollSpec { stick_bottom: false })
+                .scroll(ScrollSpec {
+                    stick_bottom: false,
+                })
                 .child(list)
                 .scroll_bar(&theme.kit),
         )

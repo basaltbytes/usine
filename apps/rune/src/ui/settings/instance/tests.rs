@@ -284,9 +284,7 @@ fn settings_serializer_is_strict_omits_unset_optionals_and_preserves_text_only_b
     assert_eq!(out.get("github"), Some(&json!({ "identity": "app" })));
     assert_eq!(
         out.get("auth"),
-        Some(
-            &json!({ "origins": ["https://app.example"], "trusted_proxies": ["127.0.0.1/32"] })
-        )
+        Some(&json!({ "origins": ["https://app.example"], "trusted_proxies": ["127.0.0.1/32"] }))
     );
 
     let settings = out
@@ -336,9 +334,7 @@ fn settings_serializer_is_strict_omits_unset_optionals_and_preserves_text_only_b
     assert_eq!(full["settings"]["ci_poll_interval"], json!(90));
     assert_eq!(
         full.get("tracing"),
-        Some(
-            &json!({ "otlp_url": "http://127.0.0.1:4318/v1/traces", "service_name": "usine" })
-        )
+        Some(&json!({ "otlp_url": "http://127.0.0.1:4318/v1/traces", "service_name": "usine" }))
     );
     assert_eq!(
         full["settings"]["supervisor"],

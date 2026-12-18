@@ -260,7 +260,11 @@ impl WalkthroughStrings {
     }
 
     pub fn generated_tag(self) -> &'static str {
-        if self.is_fr() { "généré" } else { "generated" }
+        if self.is_fr() {
+            "généré"
+        } else {
+            "generated"
+        }
     }
 
     pub fn binary_notice(self) -> &'static str {

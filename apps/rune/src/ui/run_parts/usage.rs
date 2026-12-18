@@ -2,9 +2,7 @@
 
 use rune::{Align, Color, Cursor, El, col, row, text};
 use rune_kit::{Placement, Popover};
-use usine_rune_core::api::types::{
-    AgentSessionView, AttemptView, RunUsageView, SessionUsageView,
-};
+use usine_rune_core::api::types::{AgentSessionView, AttemptView, RunUsageView, SessionUsageView};
 
 use crate::state::{AppState, format_tokens};
 use crate::theme::UsineTheme;
@@ -115,16 +113,12 @@ pub fn usage_breakdown_el(
                             .min_w(0.0),
                     )
                     .child(
-                        row()
-                            .w(88.0)
-                            .shrink_by(0.0)
-                            .justify_end()
-                            .child(
-                                text(format_commas(pool.tokens))
-                                    .align(Align::End)
-                                    .font(theme.mono_sm())
-                                    .color(theme.colors.text),
-                            ),
+                        row().w(88.0).shrink_by(0.0).justify_end().child(
+                            text(format_commas(pool.tokens))
+                                .align(Align::End)
+                                .font(theme.mono_sm())
+                                .color(theme.colors.text),
+                        ),
                     )
                     .child(cost_cell_el(pool.cost.as_ref(), false, theme)),
             );
@@ -232,16 +226,12 @@ fn session_usage_row_el(sess: &SessionUsageView, theme: &UsineTheme) -> El {
                 })),
         )
         .child(
-            row()
-                .w(88.0)
-                .shrink_by(0.0)
-                .justify_end()
-                .child(
-                    text(format_commas(sess.tokens))
-                        .align(Align::End)
-                        .font(theme.mono_sm())
-                        .color(theme.colors.text),
-                ),
+            row().w(88.0).shrink_by(0.0).justify_end().child(
+                text(format_commas(sess.tokens))
+                    .align(Align::End)
+                    .font(theme.mono_sm())
+                    .color(theme.colors.text),
+            ),
         )
         .child(cost_cell_el(sess.cost.as_ref(), false, theme))
 }

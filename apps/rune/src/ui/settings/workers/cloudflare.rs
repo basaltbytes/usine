@@ -14,11 +14,7 @@ use crate::ui::settings::editor::{
     choice_pills, field_block, field_problem, settings_card, status_pill,
 };
 
-fn cloudflare_llm_providers_editor(
-    state: &AppState,
-    worker_name: &str,
-    theme: &UsineTheme,
-) -> El {
+fn cloudflare_llm_providers_editor(state: &AppState, worker_name: &str, theme: &UsineTheme) -> El {
     let ed = &state.entity_editor;
     let busy = ed.saving;
     let safe_w = sanitize_key_segment(worker_name);
@@ -77,9 +73,8 @@ fn cloudflare_llm_providers_editor(
                             .disabled(busy)
                             .on_press(move |s: &mut AppState| {
                                 let obj = ensure_worker_object(s, &w_rm);
-                                if let Some(arr) = obj
-                                    .get_mut("llm_providers")
-                                    .and_then(Value::as_array_mut)
+                                if let Some(arr) =
+                                    obj.get_mut("llm_providers").and_then(Value::as_array_mut)
                                     && idx < arr.len()
                                 {
                                     arr.remove(idx);
@@ -183,8 +178,18 @@ fn cloudflare_llm_providers_editor(
                     .control_size(ControlSize::Small)
                     .disabled(!can_add)
                     .on_press(move |s: &mut AppState| {
-                        let pid = s.entity_editor.form_input(&pid_k_add).text.trim().to_owned();
-                        let env = s.entity_editor.form_input(&env_k_add).text.trim().to_owned();
+                        let pid = s
+                            .entity_editor
+                            .form_input(&pid_k_add)
+                            .text
+                            .trim()
+                            .to_owned();
+                        let env = s
+                            .entity_editor
+                            .form_input(&env_k_add)
+                            .text
+                            .trim()
+                            .to_owned();
                         if pid.is_empty() || env.is_empty() {
                             return;
                         }
@@ -213,7 +218,9 @@ fn cloudflare_llm_providers_editor(
 
     settings_card(
         "LLM provider env vars",
-        Some("Map provider IDs to orchestrator environment variables injected by the Cloudflare Worker."),
+        Some(
+            "Map provider IDs to orchestrator environment variables injected by the Cloudflare Worker.",
+        ),
         None,
         field_block(
             "Configured providers",

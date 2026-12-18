@@ -633,7 +633,9 @@ mod tests {
         .expect("github changes");
         assert_eq!(changes.attempts.len(), 1);
         assert_eq!(changes.attempts[0].changes.len(), 10);
-        assert!(matches!(changes.attempts[0].changes[4], GitHubChangeView::BoardMoved { ref from_lane, ref to_lane, .. } if from_lane == "Todo" && to_lane == "Doing"));
+        assert!(
+            matches!(changes.attempts[0].changes[4], GitHubChangeView::BoardMoved { ref from_lane, ref to_lane, .. } if from_lane == "Todo" && to_lane == "Doing")
+        );
         assert!(matches!(
             changes.attempts[0].changes[5],
             GitHubChangeView::LoopLabelsChanged {
@@ -676,7 +678,10 @@ mod tests {
                 ..
             } if tool == "slack.post" && args["channel"] == "#eng" && state == "failed" && failure == "HTTP 403"
         ));
-        assert!(matches!(changes.attempts[0].changes[9], GitHubChangeView::Unknown));
+        assert!(matches!(
+            changes.attempts[0].changes[9],
+            GitHubChangeView::Unknown
+        ));
 
         let page: RunTextPageView = serde_json::from_value(json!({
             "runId": "run-1",
@@ -707,7 +712,10 @@ mod tests {
         assert!(!cfg.is_question());
         assert!(!cfg.is_operator_resolvable_tag());
         assert_eq!(cfg.short_reason(), "Agent configuration");
-        assert!(cfg.display_message(Some("Harness A")).contains("Harness A · model-x"));
+        assert!(
+            cfg.display_message(Some("Harness A"))
+                .contains("Harness A · model-x")
+        );
         assert!(cfg.display_message(None).contains("harness-a · model-x"));
 
         let q: FailureView = serde_json::from_value(json!({
@@ -755,7 +763,11 @@ mod tests {
         }))
         .expect("failed outcome");
         assert_eq!(outcome.tag(), "Failed");
-        assert!(outcome.failure().is_some_and(FailureView::is_operator_resolvable_tag));
+        assert!(
+            outcome
+                .failure()
+                .is_some_and(FailureView::is_operator_resolvable_tag)
+        );
 
         let future_outcome: AttemptOutcomeView =
             serde_json::from_value(json!({ "_tag": "FutureOutcome" })).expect("future outcome");
@@ -820,6 +832,8 @@ mod tests {
             "ask": { "id": "ask-1", "limit": 3 }
         }))
         .expect("cycle blocked");
-        assert!(matches!(blocked, RunAgainResult::CycleBlocked { ref event_id, .. } if event_id == "ev-2"));
+        assert!(
+            matches!(blocked, RunAgainResult::CycleBlocked { ref event_id, .. } if event_id == "ev-2")
+        );
     }
 }

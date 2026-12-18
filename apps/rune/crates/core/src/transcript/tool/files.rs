@@ -138,7 +138,11 @@ pub(super) fn present_file(
             let stripped = Value::Object(without_details);
             sections.extend(confirmation_sections(Some(&stripped)));
         }
-        sections.extend(fields_section("Metadata", &result_details, &["patch", "diff"]));
+        sections.extend(fields_section(
+            "Metadata",
+            &result_details,
+            &["patch", "diff"],
+        ));
         sections
     } else if action == FileOperation::Read {
         content_sections(output, path.unwrap_or("Output"), lang)

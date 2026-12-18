@@ -1,9 +1,7 @@
 //! Active desktop shell routes, navigation transitions, `RunDrawer` routing, and permission gates.
 
 use rune::Tx;
-use usine_rune_core::api::types::{
-    ConversationStatusView, FactoryOverview, OperatorView, permits,
-};
+use usine_rune_core::api::types::{ConversationStatusView, FactoryOverview, OperatorView, permits};
 use usine_rune_core::commands::{AppCommand, ConfigSection, TaskKey};
 
 use super::{AppState, HistoryUiState, PendingEditorLeave, RunDrawerState, RunState, TaskState};
@@ -12,32 +10,69 @@ use super::{AppState, HistoryUiState, PendingEditorLeave, RunDrawerState, RunSta
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Route {
     Overview,
-    Board { project: String },
-    Tasks { project: String },
-    TaskDetail { project: String, repository: String, number: u64 },
-    RunDetail { project: Option<String>, run_id: String },
-    Loops { project: String },
+    Board {
+        project: String,
+    },
+    Tasks {
+        project: String,
+    },
+    TaskDetail {
+        project: String,
+        repository: String,
+        number: u64,
+    },
+    RunDetail {
+        project: Option<String>,
+        run_id: String,
+    },
+    Loops {
+        project: String,
+    },
     Conversations,
     Setup,
     NewProject,
-    ProjectSettings { project: String },
-    ProjectRepository { project: String, repository: String },
-    ProjectAccess { project: String },
-    ProjectBinding { project: String, binding: String },
-    ProjectHistory { project: String },
+    ProjectSettings {
+        project: String,
+    },
+    ProjectRepository {
+        project: String,
+        repository: String,
+    },
+    ProjectAccess {
+        project: String,
+    },
+    ProjectBinding {
+        project: String,
+        binding: String,
+    },
+    ProjectHistory {
+        project: String,
+    },
     Agents,
-    AgentDetail { agent: String },
+    AgentDetail {
+        agent: String,
+    },
     Workers,
-    WorkerDetail { worker: String },
+    WorkerDetail {
+        worker: String,
+    },
     Plugins,
-    PluginDetail { name: String },
+    PluginDetail {
+        name: String,
+    },
     Members,
     InstanceSettings,
     NewInstanceRule,
-    InstanceRule { rule: String },
-    InstanceRepository { repository: String },
+    InstanceRule {
+        rule: String,
+    },
+    InstanceRepository {
+        repository: String,
+    },
     InstanceAccess,
-    InstanceBinding { binding: String },
+    InstanceBinding {
+        binding: String,
+    },
     InstanceHistory,
     Tokens,
 }
@@ -192,10 +227,7 @@ impl AppState {
             .as_ref()
             .and_then(|r| r.detail.as_ref())
             .is_some_and(|d| d.run.id == run_id);
-        let same_drawer = self
-            .run_drawer
-            .as_ref()
-            .is_some_and(|d| d.run_id == run_id);
+        let same_drawer = self.run_drawer.as_ref().is_some_and(|d| d.run_id == run_id);
         if !same_drawer {
             self.run_drawer = Some(RunDrawerState::new(run_id.clone()));
         }
@@ -491,7 +523,11 @@ impl AppState {
                     identifier: agent.clone(),
                 });
                 if self.shows_statistics() {
-                    if self.statistics.data_for(self.statistics.agent_window).is_none() {
+                    if self
+                        .statistics
+                        .data_for(self.statistics.agent_window)
+                        .is_none()
+                    {
                         self.statistics.agent_loading = true;
                     }
                     self.send(AppCommand::LoadStatistics {
@@ -693,11 +729,7 @@ impl AppState {
 
     /// Returns whether the UI displays `view` under the instance's `web_pages` setting.
     pub fn shows_view(&self, view: OperatorView) -> bool {
-        usine_rune_core::api::types::shows_view(
-            self.web_pages(),
-            view,
-            self.is_supervisor_ready(),
-        )
+        usine_rune_core::api::types::shows_view(self.web_pages(), view, self.is_supervisor_ready())
     }
 
     /// Returns whether Overview displays Statistics under the instance's `web_pages` setting.
@@ -741,11 +773,7 @@ impl AppState {
     /// Returns whether the current session can edit configuration entity `kind` scoped to `project`.
     pub fn can_edit_entity(&self, kind: &str, project: Option<&str>) -> bool {
         if self.session_loaded {
-            usine_rune_core::api::types::can_edit_entity(
-                &self.session_permissions,
-                kind,
-                project,
-            )
+            usine_rune_core::api::types::can_edit_entity(&self.session_permissions, kind, project)
         } else {
             true
         }

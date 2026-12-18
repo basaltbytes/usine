@@ -157,14 +157,16 @@ pub fn render_inlines_styled(
     let mut content = String::new();
     let mut spans = Vec::new();
     for item in inlines {
-        push_inline_into_rich(item, ActiveStyle::default(), theme, &mut content, &mut spans);
+        push_inline_into_rich(
+            item,
+            ActiveStyle::default(),
+            theme,
+            &mut content,
+            &mut spans,
+        );
     }
     if spans.is_empty() {
-        text(content)
-            .font(font)
-            .color(base_color)
-            .wrap()
-            .shrink()
+        text(content).font(font).color(base_color).wrap().shrink()
     } else {
         rich(content, spans)
             .font(font)
@@ -183,7 +185,12 @@ pub fn render_inlines(inlines: &[Inline], theme: &UsineTheme) -> El {
 /// Renders a single [`Inline`] node in small secondary styling (e.g. file rationale line).
 pub fn render_inline_small(inline: &Inline, theme: &UsineTheme) -> El {
     let small = TextStyle::new(12.5, 400.0).lh(18.0);
-    render_inlines_styled(std::slice::from_ref(inline), small, theme.colors.subtext0, theme)
+    render_inlines_styled(
+        std::slice::from_ref(inline),
+        small,
+        theme.colors.subtext0,
+        theme,
+    )
 }
 
 /// Renders a sequence of structured [`MdNode`] elements (`Paragraph`, `Heading`, `List`).
@@ -239,18 +246,9 @@ pub fn render_md_nodes(nodes: &[MdNode], key_prefix: &str, theme: &UsineTheme) -
                                             .color(theme.colors.overlay0),
                                     ),
                             )
-                            .child(
-                                col()
-                                    .grow(1.0)
-                                    .shrink()
-                                    .min_w(0.0)
-                                    .child(render_inlines_styled(
-                                        entry,
-                                        prose,
-                                        theme.colors.subtext1,
-                                        theme,
-                                    )),
-                            ),
+                            .child(col().grow(1.0).shrink().min_w(0.0).child(
+                                render_inlines_styled(entry, prose, theme.colors.subtext1, theme),
+                            )),
                     );
                 }
                 list

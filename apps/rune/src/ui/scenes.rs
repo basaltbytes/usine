@@ -16,8 +16,8 @@ use usine_rune_core::commands::{LogLine, LogStream, ServerPhase, ServerSnapshot}
 use crate::state::{AppState, Route};
 use crate::ui::scenes_detail::{
     scene_conversations, scene_loops, scene_loops_drawer, scene_loops_label_edit, scene_loops_list,
-    scene_notification_tray, scene_run, scene_run_drawer, scene_setup, scene_task, scene_task_files,
-    scene_task_walkthrough,
+    scene_notification_tray, scene_run, scene_run_drawer, scene_setup, scene_task,
+    scene_task_files, scene_task_walkthrough,
 };
 use crate::ui::scenes_full::{
     scene_access, scene_agent_detail, scene_agents, scene_history, scene_instance_settings,
@@ -72,8 +72,14 @@ static SCENES: &[SceneEntry] = &[
     ("version-mismatch", scene_version_mismatch),
     ("desktop-updates", scene_desktop_updates),
     ("version-mismatch-channel", scene_version_mismatch_channel),
-    ("version-mismatch-server-older", scene_version_mismatch_server_older),
-    ("version-mismatch-next-on-stable", scene_version_mismatch_next_on_stable),
+    (
+        "version-mismatch-server-older",
+        scene_version_mismatch_server_older,
+    ),
+    (
+        "version-mismatch-next-on-stable",
+        scene_version_mismatch_next_on_stable,
+    ),
     ("first-launch", scene_first_launch),
 ];
 
@@ -302,7 +308,9 @@ fn sample_project() -> ProjectView {
         BoardLaneView::WritableBoardLane {
             id: "ready".to_owned(),
             name: "Ready".to_owned(),
-            sources: vec![BoardLaneSource::Label { label: "ready".to_owned() }],
+            sources: vec![BoardLaneSource::Label {
+                label: "ready".to_owned(),
+            }],
             origin: "authored".to_owned(),
             labels: vec!["ready".to_owned()],
             items: vec![
@@ -336,7 +344,9 @@ fn sample_project() -> ProjectView {
         BoardLaneView::WritableBoardLane {
             id: "working".to_owned(),
             name: "Working".to_owned(),
-            sources: vec![BoardLaneSource::Label { label: "working".to_owned() }],
+            sources: vec![BoardLaneSource::Label {
+                label: "working".to_owned(),
+            }],
             origin: "authored".to_owned(),
             labels: vec!["working".to_owned()],
             items: vec![build_task_card(TaskCardSeed {
@@ -360,7 +370,9 @@ fn sample_project() -> ProjectView {
         BoardLaneView::WritableBoardLane {
             id: "reviewing".to_owned(),
             name: "Reviewing".to_owned(),
-            sources: vec![BoardLaneSource::Label { label: "review".to_owned() }],
+            sources: vec![BoardLaneSource::Label {
+                label: "review".to_owned(),
+            }],
             origin: "authored".to_owned(),
             labels: vec!["review".to_owned()],
             items: vec![build_task_card(TaskCardSeed {
@@ -383,7 +395,9 @@ fn sample_project() -> ProjectView {
         BoardLaneView::WritableBoardLane {
             id: "changes-requested".to_owned(),
             name: "Changes requested".to_owned(),
-            sources: vec![BoardLaneSource::Label { label: "changes-requested".to_owned() }],
+            sources: vec![BoardLaneSource::Label {
+                label: "changes-requested".to_owned(),
+            }],
             origin: "authored".to_owned(),
             labels: vec!["changes-requested".to_owned()],
             items: vec![build_task_card(TaskCardSeed {
@@ -403,7 +417,9 @@ fn sample_project() -> ProjectView {
         BoardLaneView::ReadOnlyBoardLane {
             id: "closed".to_owned(),
             name: "Closed".to_owned(),
-            sources: vec![BoardLaneSource::State { state: "issue-closed".to_owned() }],
+            sources: vec![BoardLaneSource::State {
+                state: "issue-closed".to_owned(),
+            }],
             origin: "authored".to_owned(),
             items: vec![build_task_card(TaskCardSeed {
                 num: 129,
@@ -434,7 +450,11 @@ fn sample_project() -> ProjectView {
         repository: "acme/core".to_owned(),
         status: "active".to_owned(),
         runs: None,
-        board: BoardView { lanes, carded_item_keys: None, failures: Vec::new() },
+        board: BoardView {
+            lanes,
+            carded_item_keys: None,
+            failures: Vec::new(),
+        },
         labels: Some(vec![
             label("ready", "a6e3a1"),
             label("working", "89b4fa"),
@@ -592,7 +612,10 @@ pub(crate) fn seed_ready_base(state: &mut AppState) {
         workers: vec![
             WorkerDeskView {
                 name: "local-worker".to_owned(),
-                slots: WorkerSlots { capacity: 4, leased: 1 },
+                slots: WorkerSlots {
+                    capacity: 4,
+                    leased: 1,
+                },
                 paused: false,
                 upgrade_wait: None,
                 preflight: Some(PreflightCheckView::Passed {
@@ -603,7 +626,10 @@ pub(crate) fn seed_ready_base(state: &mut AppState) {
             },
             WorkerDeskView {
                 name: "build-arm64".to_owned(),
-                slots: WorkerSlots { capacity: 2, leased: 0 },
+                slots: WorkerSlots {
+                    capacity: 2,
+                    leased: 0,
+                },
                 paused: false,
                 upgrade_wait: None,
                 preflight: Some(PreflightCheckView::Degraded {
@@ -715,10 +741,14 @@ fn scene_overview(state: &mut AppState) {
 
 fn scene_board(state: &mut AppState) {
     seed_ready_base(state);
-    state.route = Route::Board { project: "core".to_owned() };
+    state.route = Route::Board {
+        project: "core".to_owned(),
+    };
 }
 
 fn scene_tasks(state: &mut AppState) {
     seed_ready_base(state);
-    state.route = Route::Tasks { project: "core".to_owned() };
+    state.route = Route::Tasks {
+        project: "core".to_owned(),
+    };
 }

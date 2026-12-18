@@ -5,10 +5,9 @@ use crate::ui::scenes::{sample_run_summary, seed_ready_base};
 use serde_json::json;
 use std::collections::BTreeMap;
 use usine_rune_core::api::types::{
-    Can, ChangedFileView, FileChangesScope, FileChangesView,
-    FilePatchView, ItemEntryView, ItemView, MergeCan, PullRequestMergeCheckView,
-    TaskAttemptChangesView, TaskCommentView, TaskItemView, TaskLaneRef, TaskOutputView,
-    TaskPullRequestMeta, TaskRunLaneView, TaskView,
+    Can, ChangedFileView, FileChangesScope, FileChangesView, FilePatchView, ItemEntryView,
+    ItemView, MergeCan, PullRequestMergeCheckView, TaskAttemptChangesView, TaskCommentView,
+    TaskItemView, TaskLaneRef, TaskOutputView, TaskPullRequestMeta, TaskRunLaneView, TaskView,
 };
 use usine_rune_core::commands::TaskKey;
 use usine_rune_core::walkthrough::{ReviewMark, WalkthroughReviewState};

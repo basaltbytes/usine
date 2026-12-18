@@ -82,7 +82,10 @@ fn flow_scene_renders_nodes_schedule_strip_hud_with_zero_live_only_warnings() {
     }
 
     // NewLabelNode, Schedule strip, and HUD controls
-    assert!(rt.find("flow-new-label").is_some(), "NewLabelNode should render");
+    assert!(
+        rt.find("flow-new-label").is_some(),
+        "NewLabelNode should render"
+    );
     assert!(
         rt.find("flow-schedule-strip").is_some(),
         "Schedule strip should render below the canvas"
@@ -92,7 +95,10 @@ fn flow_scene_renders_nodes_schedule_strip_hud_with_zero_live_only_warnings() {
         "nightly-audit schedule loop should render in the Schedule strip"
     );
     for hud_key in ["flow-zoom-out", "flow-zoom-in", "flow-zoom-fit"] {
-        assert!(rt.find(hud_key).is_some(), "HUD control `{hud_key}` should render");
+        assert!(
+            rt.find(hud_key).is_some(),
+            "HUD control `{hud_key}` should render"
+        );
     }
 }
 
@@ -112,7 +118,10 @@ fn camera_hud_drag_wheel_magnify_and_fit_update_camera_with_zero_live_only_warni
     );
     let zoomed_in = rt.state.loops_ui.zoom;
     let expected_label = format!("{}%", (zoomed_in * 100.0).round() as i32);
-    assert_eq!(rt.state.loops_ui.live_zoom_label.get().as_ref(), expected_label);
+    assert_eq!(
+        rt.state.loops_ui.live_zoom_label.get().as_ref(),
+        expected_label
+    );
 
     // 2. Zoom Out HUD button
     click_key(&mut rt, "flow-zoom-out");
@@ -196,7 +205,10 @@ fn camera_hud_drag_wheel_magnify_and_fit_update_camera_with_zero_live_only_warni
     rt.frame(1.0 / 60.0);
     rt.key(KeyEvent::from(Key::Text(" ".to_owned())));
     rt.frame(1.0 / 60.0);
-    assert!(rt.state.loops_ui.space_held, "Space should activate pan shield");
+    assert!(
+        rt.state.loops_ui.space_held,
+        "Space should activate pan shield"
+    );
     assert!(
         rt.find("flow-space-shield").is_some(),
         "Space pan shield overlay should mount while Space is held"
@@ -632,7 +644,10 @@ fn hovering_flow_labels_loops_and_edges_triggers_zero_rebuilds_and_preserves_sel
     let pan = rt.state.loops_ui.pan;
     let Some((edge_x, edge_y, edge_id)) = scene.layout.edges.iter().find_map(|edge| {
         for pair in edge.points.windows(2) {
-            let mid = [(pair[0][0] + pair[1][0]) * 0.5, (pair[0][1] + pair[1][1]) * 0.5];
+            let mid = [
+                (pair[0][0] + pair[1][0]) * 0.5,
+                (pair[0][1] + pair[1][1]) * 0.5,
+            ];
             let sx = vp_rect[0] + pan[0] + mid[0] * zoom;
             let sy = vp_rect[1] + pan[1] + mid[1] * zoom;
             if sx > vp_rect[0] + 60.0
@@ -642,7 +657,10 @@ fn hovering_flow_labels_loops_and_edges_triggers_zero_rebuilds_and_preserves_sel
             {
                 let hits_node = scene.layout.nodes.iter().any(|n| {
                     let r = n.rect();
-                    mid[0] >= r[0] && mid[0] <= r[0] + r[2] && mid[1] >= r[1] && mid[1] <= r[1] + r[3]
+                    mid[0] >= r[0]
+                        && mid[0] <= r[0] + r[2]
+                        && mid[1] >= r[1]
+                        && mid[1] <= r[1] + r[3]
                 });
                 if !hits_node {
                     return Some((sx, sy, edge.id.clone()));

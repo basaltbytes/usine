@@ -121,10 +121,7 @@ pub(super) fn recent_runs_section(
             .map(duration_label_web)
             .unwrap_or_else(|| "—".to_owned());
 
-        let origin_num = entry
-            .item
-            .as_ref()
-            .map(|it| lookup.resolve(it).number);
+        let origin_num = entry.item.as_ref().map(|it| lookup.resolve(it).number);
         let pr_badge = run.pull_request_url.as_deref().and_then(|url| {
             let num = pull_request_number_from_url(url)?;
             if Some(num) == origin_num {

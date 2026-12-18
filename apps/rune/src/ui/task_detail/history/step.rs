@@ -33,18 +33,14 @@ pub(super) fn render_step(params: StepParams<'_>) -> El {
     } = params;
 
     let text_cache = task_state.run_texts.get(&run.id);
-    let parsed_result = text_cache
-        .and_then(|c| c.text.as_deref())
-        .map(result_parts);
+    let parsed_result = text_cache.and_then(|c| c.text.as_deref()).map(result_parts);
 
     let ended_outcome = run
         .attempts
         .last()
         .and_then(|att| att.outcome.as_ref())
         .and_then(AttemptOutcomeView::succeeded_outcome);
-    let parsed_outcome = parsed_result
-        .as_ref()
-        .and_then(|p| p.outcome.as_deref());
+    let parsed_outcome = parsed_result.as_ref().and_then(|p| p.outcome.as_deref());
     let verdict = run_verdict_view(&run.state, ended_outcome.or(parsed_outcome));
 
     let latest_brain = run
@@ -106,14 +102,8 @@ pub(super) fn render_step(params: StepParams<'_>) -> El {
 
     header_left = header_left.child(run_who_el(&run.agent, latest_brain, state, theme));
 
-    let menu_btn = step_menu_trigger_and_popover(
-        state,
-        task_state,
-        run,
-        project_id,
-        theme,
-        overlays,
-    );
+    let menu_btn =
+        step_menu_trigger_and_popover(state, task_state, run, project_id, theme, overlays);
 
     let header_right = row()
         .gap(8.0)
@@ -367,12 +357,7 @@ pub(super) fn render_step(params: StepParams<'_>) -> El {
 
     if !pushes.is_empty() || !comments.is_empty() || opened_pr.is_some() {
         card = card.child(run_effects_row(
-            task,
-            project_id,
-            &pushes,
-            &comments,
-            opened_pr,
-            theme,
+            task, project_id, &pushes, &comments, opened_pr, theme,
         ));
     }
 
@@ -585,9 +570,8 @@ fn live_or_static_step_duration_el(
             let end = DateTime::parse_from_rfc3339(att.ended_at.as_deref()?)
                 .ok()?
                 .with_timezone(&Utc);
-            ended_ms = ended_ms.saturating_add(
-                end.signed_duration_since(start).num_milliseconds().max(0) as u64,
-            );
+            ended_ms = ended_ms
+                .saturating_add(end.signed_duration_since(start).num_milliseconds().max(0) as u64);
         }
     }
 

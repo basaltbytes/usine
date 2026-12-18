@@ -49,8 +49,7 @@ async fn serializes_and_coalesces_walkthrough_review_saves_per_key_in_order() {
     let sink_dyn: Arc<dyn EventSink> = sink.clone();
     let (internal_tx, mut internal_rx) = mpsc::unbounded_channel();
 
-    let started_order: Arc<Mutex<Vec<(String, String, String)>>> =
-        Arc::new(Mutex::new(Vec::new()));
+    let started_order: Arc<Mutex<Vec<(String, String, String)>>> = Arc::new(Mutex::new(Vec::new()));
     let active_per_key: Arc<Mutex<HashMap<(String, String), usize>>> =
         Arc::new(Mutex::new(HashMap::new()));
     let max_concurrency_per_key: Arc<Mutex<HashMap<(String, String), usize>>> =
@@ -187,8 +186,14 @@ async fn serializes_and_coalesces_walkthrough_review_saves_per_key_in_order() {
 
     // Verify per-key max concurrency was strictly 1 (never overlapping saves for same key).
     let max_map = max_concurrency_per_key.lock().expect("lock");
-    assert_eq!(max_map.get(&("run-1".to_owned(), "wt".to_owned())), Some(&1));
-    assert_eq!(max_map.get(&("run-2".to_owned(), "wt".to_owned())), Some(&1));
+    assert_eq!(
+        max_map.get(&("run-1".to_owned(), "wt".to_owned())),
+        Some(&1)
+    );
+    assert_eq!(
+        max_map.get(&("run-2".to_owned(), "wt".to_owned())),
+        Some(&1)
+    );
 
     // Verify run-1 executed ONLY seq 1 then seq 4 (2 and 3 were coalesced, stale 2 ignored).
     let run1_stamps: Vec<String> = started_order
@@ -206,10 +211,7 @@ async fn serializes_and_coalesces_walkthrough_review_saves_per_key_in_order() {
         .into_iter()
         .filter_map(|ev| match ev {
             BackendEvent::WalkthroughReviewSaved {
-                run_id,
-                seq,
-                error,
-                ..
+                run_id, seq, error, ..
             } if run_id == "run-1" => {
                 assert!(error.is_none());
                 Some(seq)
@@ -539,9 +541,19 @@ async fn full_mode_sections_offline_errors_and_sse_reconnect_session_refresh_wor
         },
     });
     assert!(actor.active_view.is_history_active());
-    assert_eq!(actor.active_view.revisions_filter.project.as_deref(), Some("core"));
-    assert_eq!(actor.active_view.revisions_filter.kind.as_deref(), Some("loop"));
-    assert!(actor.active_view.is_slot_relevant(&RefreshSlot::ConfigRevisions));
+    assert_eq!(
+        actor.active_view.revisions_filter.project.as_deref(),
+        Some("core")
+    );
+    assert_eq!(
+        actor.active_view.revisions_filter.kind.as_deref(),
+        Some("loop")
+    );
+    assert!(
+        actor
+            .active_view
+            .is_slot_relevant(&RefreshSlot::ConfigRevisions)
+    );
 
     actor.record_view_intent(&AppCommand::EnterOverview);
     assert!(actor.active_view.overview_open);
@@ -793,15 +805,24 @@ async fn sign_out_error_preserves_client_and_providers_and_config_write_tracking
 
     // m3: ConfigWriteDone decrements `config_save_in_flight` saturating at 0.
     actor
-        .handle_internal(InternalEvent::ConfigWriteDone { generation: 1 }, &mut cmd_rx)
+        .handle_internal(
+            InternalEvent::ConfigWriteDone { generation: 1 },
+            &mut cmd_rx,
+        )
         .await;
     assert_eq!(actor.config_save_in_flight, 1);
     actor
-        .handle_internal(InternalEvent::ConfigWriteDone { generation: 1 }, &mut cmd_rx)
+        .handle_internal(
+            InternalEvent::ConfigWriteDone { generation: 1 },
+            &mut cmd_rx,
+        )
         .await;
     assert_eq!(actor.config_save_in_flight, 0);
     actor
-        .handle_internal(InternalEvent::ConfigWriteDone { generation: 1 }, &mut cmd_rx)
+        .handle_internal(
+            InternalEvent::ConfigWriteDone { generation: 1 },
+            &mut cmd_rx,
+        )
         .await;
     assert_eq!(actor.config_save_in_flight, 0);
 
@@ -864,8 +885,9 @@ async fn sign_out_error_preserves_client_and_providers_and_config_write_tracking
             disconnected: true
         }
     )));
-    assert!(events.iter().any(|ev| matches!(
-        ev,
-        BackendEvent::ProvidersLoaded(Err(_))
-    )));
+    assert!(
+        events
+            .iter()
+            .any(|ev| matches!(ev, BackendEvent::ProvidersLoaded(Err(_))))
+    );
 }

@@ -81,7 +81,11 @@ impl FetchCtx {
                 number,
                 item_key,
                 to_lane,
-            } => match self.client.move_item_lane(&repository, number, &to_lane).await {
+            } => match self
+                .client
+                .move_item_lane(&repository, number, &to_lane)
+                .await
+            {
                 Ok(_) => {
                     info!(
                         project = %project,
@@ -143,7 +147,10 @@ impl FetchCtx {
                 pull_number,
                 head,
             } => {
-                let res = self.client.merge_pull(&repository, pull_number, &head).await;
+                let res = self
+                    .client
+                    .merge_pull(&repository, pull_number, &head)
+                    .await;
                 if let Err(ref err) = res {
                     self.observe_api_error(err);
                 }
@@ -363,8 +370,7 @@ impl FetchCtx {
                                         );
                                         crate::api::types::ConfigurationEntityView {
                                             key: crate::api::types::ConfigurationEntityKey::new(
-                                                "loop",
-                                                &full_name,
+                                                "loop", &full_name,
                                             ),
                                             value,
                                             text: String::new(),

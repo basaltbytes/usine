@@ -70,11 +70,7 @@ impl TaskFetcher for FakeTaskFetcher {
         }
     }
 
-    async fn fetch_item_view(
-        &self,
-        repository: String,
-        number: u64,
-    ) -> Result<ItemView, ApiError> {
+    async fn fetch_item_view(&self, repository: String, number: u64) -> Result<ItemView, ApiError> {
         self.secondary_calls.fetch_add(1, Ordering::SeqCst);
         if let Some(barrier) = &self.parallel_barrier {
             barrier.wait().await;
@@ -427,11 +423,7 @@ impl RunFetcher for FakeRunFetcher {
         })
     }
 
-    async fn fetch_run_tail(
-        &self,
-        _run_id: &str,
-        after: u64,
-    ) -> Result<RunDetailView, ApiError> {
+    async fn fetch_run_tail(&self, _run_id: &str, after: u64) -> Result<RunDetailView, ApiError> {
         self.tail_cursors.lock().expect("lock").push(after);
         let next = self
             .tail_pages
@@ -577,7 +569,10 @@ async fn fetch_run_does_not_drain_while_running_or_on_cold_open_and_survives_dra
         Some(200),
     )
     .await;
-    assert_eq!(*err_fetcher.tail_cursors.lock().expect("lock"), vec![200, 202]);
+    assert_eq!(
+        *err_fetcher.tail_cursors.lock().expect("lock"),
+        vec![200, 202]
+    );
     assert!(matches!(
         err_rx.try_recv().expect("RunSeqObserved"),
         InternalEvent::RunSeqObserved { max_seq: 202, .. }
@@ -741,7 +736,10 @@ async fn conversation_events_drain_multiple_full_pages_and_guard_against_loops()
     let (capped, capped_next) = drain_conversation_events_with(&inf, "c-1", 0)
         .await
         .expect("capped drain");
-    assert_eq!(inf.calls.load(Ordering::SeqCst), MAX_CONVERSATION_EVENT_PAGES);
+    assert_eq!(
+        inf.calls.load(Ordering::SeqCst),
+        MAX_CONVERSATION_EVENT_PAGES
+    );
     assert_eq!(
         capped.len(),
         MAX_CONVERSATION_EVENT_PAGES * CONVERSATION_EVENTS_PAGE_SIZE
@@ -768,7 +766,13 @@ async fn conversation_events_drain_multiple_full_pages_and_guard_against_loops()
 
 #[test]
 fn validates_github_owner_handles_and_avatar_payloads() {
-    for valid in ["a", "octocat", "basaltbytes", "Acme-Org-42", &"a".repeat(39)] {
+    for valid in [
+        "a",
+        "octocat",
+        "basaltbytes",
+        "Acme-Org-42",
+        &"a".repeat(39),
+    ] {
         assert!(is_valid_github_owner(valid), "expected `{valid}` valid");
     }
     for invalid in [
@@ -784,7 +788,10 @@ fn validates_github_owner_handles_and_avatar_payloads() {
         "user name",
         &"a".repeat(40),
     ] {
-        assert!(!is_valid_github_owner(invalid), "expected `{invalid}` invalid");
+        assert!(
+            !is_valid_github_owner(invalid),
+            "expected `{invalid}` invalid"
+        );
     }
 
     let png = b"\x89PNG\r\n\x1a\nfake-png-body";
@@ -801,9 +808,15 @@ fn validates_github_owner_handles_and_avatar_payloads() {
     // Rejects empty, SVG, spoofed MIME headers without raster magic, HTML, and oversized payloads.
     assert!(!is_valid_avatar_payload(Some("image/png"), &[]));
     assert!(!is_valid_avatar_payload(Some("image/svg+xml"), b"<svg/>"));
-    assert!(!is_valid_avatar_payload(Some("image/png"), b"<svg xmlns='http://www.w3.org/2000/svg'/>"));
+    assert!(!is_valid_avatar_payload(
+        Some("image/png"),
+        b"<svg xmlns='http://www.w3.org/2000/svg'/>"
+    ));
     assert!(!is_valid_avatar_payload(Some("image/svg+xml"), png));
-    assert!(!is_valid_avatar_payload(Some("text/html"), b"<html>404</html>"));
+    assert!(!is_valid_avatar_payload(
+        Some("text/html"),
+        b"<html>404</html>"
+    ));
     let too_big = vec![0x89u8; MAX_AVATAR_BYTES + 1];
     assert!(!is_valid_avatar_payload(Some("image/png"), &too_big));
 

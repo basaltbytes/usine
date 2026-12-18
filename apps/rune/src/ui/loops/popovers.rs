@@ -13,9 +13,7 @@ use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::loops::label_form::mount_label_form;
 use crate::ui::loops::nodes::{lifted_accent_color, moment_title_and_phrase};
-use crate::ui::loops::state::{
-    FlowSceneData, OutcomeFormState, edit_loop_labels_and_check,
-};
+use crate::ui::loops::state::{FlowSceneData, OutcomeFormState, edit_loop_labels_and_check};
 
 /// Mounts the active `ChangeEditor` or `LabelForm` popover into `overlays`, if one is open.
 pub fn mount_popovers(
@@ -66,27 +64,23 @@ fn mount_change_editor(
         .map(|p| p.message)
         .collect();
 
-    let mut body = col()
-        .key("change-editor-body")
-        .w_full()
-        .gap(10.0)
-        .child(
-            row()
-                .w_full()
-                .gap(6.0)
-                .center_y()
-                .flex_wrap()
-                .child(
-                    text(flow.short_name.clone())
-                        .font(theme.kit.ty.mono)
-                        .color(theme.colors.text),
-                )
-                .child(
-                    text(phrase)
-                        .font(theme.kit.ty.small)
-                        .color(theme.colors.subtext0),
-                ),
-        );
+    let mut body = col().key("change-editor-body").w_full().gap(10.0).child(
+        row()
+            .w_full()
+            .gap(6.0)
+            .center_y()
+            .flex_wrap()
+            .child(
+                text(flow.short_name.clone())
+                    .font(theme.kit.ty.mono)
+                    .color(theme.colors.text),
+            )
+            .child(
+                text(phrase)
+                    .font(theme.kit.ty.small)
+                    .color(theme.colors.subtext0),
+            ),
+    );
 
     if let Some(outcome) = &moment.outcome {
         let editing_this = state

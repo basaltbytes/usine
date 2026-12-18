@@ -248,11 +248,7 @@ pub fn default_device_token_name() -> String {
 /// Formats and sanitizes a device token name for `host` within the server's `1..=100` character
 /// `TokenName` limit.
 pub fn device_token_name_for_host(host: &str) -> String {
-    let cleaned: String = host
-        .trim()
-        .chars()
-        .filter(|ch| !ch.is_control())
-        .collect();
+    let cleaned: String = host.trim().chars().filter(|ch| !ch.is_control()).collect();
     let trimmed = cleaned.trim();
     let raw = if trimmed.is_empty() {
         "usine desktop".to_owned()
@@ -616,7 +612,9 @@ async fn read_request_line(stream: &mut TcpStream) -> Option<(String, String)> {
     }
 
     let line_end = buf.iter().position(|&b| b == b'\n').unwrap_or(buf.len());
-    let line_bytes = buf[..line_end].strip_suffix(b"\r").unwrap_or(&buf[..line_end]);
+    let line_bytes = buf[..line_end]
+        .strip_suffix(b"\r")
+        .unwrap_or(&buf[..line_end]);
     let line = std::str::from_utf8(line_bytes).ok()?;
     let mut parts = line.split_whitespace();
     let method = parts.next()?.to_owned();
@@ -627,7 +625,8 @@ async fn read_request_line(stream: &mut TcpStream) -> Option<(String, String)> {
     Some((method, target))
 }
 
-const PLAIN_CSP: &str = "default-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'";
+const PLAIN_CSP: &str =
+    "default-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'";
 
 async fn write_http_response(
     stream: &mut TcpStream,
@@ -768,10 +767,7 @@ mod tests {
             parse_auth_callback("http://127.0.0.1/return?request=req-1&code=abc"),
             None
         );
-        assert_eq!(
-            parse_auth_callback("usine-desktop://auth?code=abc"),
-            None
-        );
+        assert_eq!(parse_auth_callback("usine-desktop://auth?code=abc"), None);
         assert_eq!(
             parse_auth_callback("usine-desktop://auth?request=req-1"),
             None
@@ -850,7 +846,10 @@ mod tests {
     fn assert_strict_html_response(raw: &str, expected_heading: &str) -> String {
         let (headers, body) = split_http_response(raw);
         assert!(headers.starts_with("HTTP/1.1 200 OK\r\n"));
-        assert_eq!(header_value(headers, "Content-Type"), "text/html; charset=utf-8");
+        assert_eq!(
+            header_value(headers, "Content-Type"),
+            "text/html; charset=utf-8"
+        );
         assert_eq!(header_value(headers, "Cache-Control"), "no-store");
         assert_eq!(header_value(headers, "Referrer-Policy"), "no-referrer");
         assert_eq!(header_value(headers, "X-Content-Type-Options"), "nosniff");
@@ -896,14 +895,13 @@ mod tests {
         let req = format!("GET {target} HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
         conn.write_all(req.as_bytes()).await.expect("write request");
         let mut resp = String::new();
-        conn.read_to_string(&mut resp)
-            .await
-            .expect("read response");
+        conn.read_to_string(&mut resp).await.expect("read response");
         resp
     }
 
     #[tokio::test]
-    async fn loopback_callback_server_ignores_favicon_and_malformed_queries_then_delivers_styled_approved_page() {
+    async fn loopback_callback_server_ignores_favicon_and_malformed_queries_then_delivers_styled_approved_page()
+     {
         let server = LoopbackCallbackServer::bind("/return", LoopbackCallbackKind::Auth)
             .await
             .expect("bind loopback server");
@@ -926,7 +924,10 @@ mod tests {
         let bad_resp = send_loopback_get(port, "/return?foo=bar").await;
         let (bad_headers, _) = split_http_response(&bad_resp);
         assert!(bad_headers.starts_with("HTTP/1.1 400 Bad Request\r\n"));
-        assert_eq!(header_value(bad_headers, "X-Content-Type-Options"), "nosniff");
+        assert_eq!(
+            header_value(bad_headers, "X-Content-Type-Options"),
+            "nosniff"
+        );
 
         // 3. Setup callback query sent to an auth listener returns 400 and keeps listening.
         let wrong_flow_resp = send_loopback_get(port, "/return?result=created").await;
@@ -956,7 +957,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn loopback_callback_server_distinguishes_denied_sign_in_and_setup_outcomes_without_reflecting_errors() {
+    async fn loopback_callback_server_distinguishes_denied_sign_in_and_setup_outcomes_without_reflecting_errors()
+     {
         // Denied sign-in.
         let denied_server = LoopbackCallbackServer::bind("/return", LoopbackCallbackKind::Auth)
             .await
@@ -966,7 +968,8 @@ mod tests {
             .port()
             .expect("port");
         let denied_wait = tokio::spawn(denied_server.wait());
-        let denied_resp = send_loopback_get(denied_port, "/return?request=req-2&error=denied").await;
+        let denied_resp =
+            send_loopback_get(denied_port, "/return?request=req-2&error=denied").await;
         assert_strict_html_response(&denied_resp, "Sign-in denied");
         let delivered = tokio::time::timeout(Duration::from_secs(5), denied_wait)
             .await
@@ -982,9 +985,10 @@ mod tests {
         );
 
         // Setup created (also verifies auth query on setup listener is rejected with 400 and listener stays alive).
-        let created_server = LoopbackCallbackServer::bind("/setup-return", LoopbackCallbackKind::Setup)
-            .await
-            .expect("bind setup created server");
+        let created_server =
+            LoopbackCallbackServer::bind("/setup-return", LoopbackCallbackKind::Setup)
+                .await
+                .expect("bind setup created server");
         let created_port = Url::parse(created_server.return_url())
             .expect("parse url")
             .port()
@@ -1001,12 +1005,16 @@ mod tests {
             .expect("wait timeout")
             .expect("join")
             .expect("url");
-        assert_eq!(parse_setup_callback(&delivered), Some(SetupCallback::Created));
+        assert_eq!(
+            parse_setup_callback(&delivered),
+            Some(SetupCallback::Created)
+        );
 
         // Setup failed: untrusted error query parameter must not be reflected into the HTML.
-        let failed_server = LoopbackCallbackServer::bind("/setup-return", LoopbackCallbackKind::Setup)
-            .await
-            .expect("bind setup failed server");
+        let failed_server =
+            LoopbackCallbackServer::bind("/setup-return", LoopbackCallbackKind::Setup)
+                .await
+                .expect("bind setup failed server");
         let failed_port = Url::parse(failed_server.return_url())
             .expect("parse url")
             .port()

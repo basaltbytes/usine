@@ -19,7 +19,11 @@ struct BreakdownEntry<'a> {
     usage: &'a UsageSummaryView,
 }
 
-pub(super) fn render_breakdown_card(state: &AppState, runs: &RunStatisticsView, theme: &UsineTheme) -> El {
+pub(super) fn render_breakdown_card(
+    state: &AppState,
+    runs: &RunStatisticsView,
+    theme: &UsineTheme,
+) -> El {
     let tab = state.statistics.breakdown_tab;
     let selected = match tab {
         StatisticsBreakdownTab::Loop => "loop",
@@ -144,12 +148,7 @@ pub(super) fn render_breakdown_card(state: &AppState, runs: &RunStatisticsView, 
                 .and_then(|h| h.mark.as_ref())
                 .map(brand_mark_el);
 
-            let mut name_cell = row()
-                .grow(1.0)
-                .shrink()
-                .min_w(180.0)
-                .gap(6.0)
-                .center_y();
+            let mut name_cell = row().grow(1.0).shrink().min_w(180.0).gap(6.0).center_y();
             if let Some(mark) = brand_mark {
                 name_cell = name_cell.child(mark);
             }
@@ -186,7 +185,12 @@ pub(super) fn render_breakdown_card(state: &AppState, runs: &RunStatisticsView, 
                 .gap(10.0)
                 .center_y()
                 .child(name_cell)
-                .child(right_cell(format_int(total), 72.0, theme.colors.text, theme))
+                .child(right_cell(
+                    format_int(total),
+                    72.0,
+                    theme.colors.text,
+                    theme,
+                ))
                 .child(right_cell(
                     percent_label(entry.outcomes.succeeded, total),
                     82.0,
@@ -209,12 +213,7 @@ pub(super) fn render_breakdown_card(state: &AppState, runs: &RunStatisticsView, 
                     theme.colors.subtext1,
                     theme,
                 ))
-                .child(right_cell(
-                    tokens_str,
-                    86.0,
-                    theme.colors.subtext1,
-                    theme,
-                ))
+                .child(right_cell(tokens_str, 86.0, theme.colors.subtext1, theme))
                 .child(right_cell(
                     cost_str,
                     84.0,

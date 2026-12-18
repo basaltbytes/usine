@@ -263,11 +263,7 @@ pub(super) fn session_row_el(
                         .shrink()
                 })),
         )
-        .children(live_status.map(|(lbl, tone)| {
-            text(lbl)
-                .font(theme.kit.ty.small)
-                .color(tone)
-        }));
+        .children(live_status.map(|(lbl, tone)| text(lbl).font(theme.kit.ty.small).color(tone)));
 
     let mut line = row().w_full().gap(2.0).center_y().child(btn);
 
@@ -277,8 +273,8 @@ pub(super) fn session_row_el(
         && let Some((resume, saved)) = session_resume_info(session, attempt, state)
     {
         let trigger_key = format!("outline-resume-trigger-{}", session.key);
-        let popover_open = run_state.resume_popover_session.as_deref()
-            == Some(session.key.as_str());
+        let popover_open =
+            run_state.resume_popover_session.as_deref() == Some(session.key.as_str());
         let skey_toggle = session.key.clone();
 
         line = line.child(
@@ -301,13 +297,7 @@ pub(super) fn session_row_el(
         );
 
         if popover_open {
-            let pop_content = resume_popover_body(
-                session,
-                attempt,
-                resume,
-                saved,
-                theme,
-            );
+            let pop_content = resume_popover_body(session, attempt, resume, saved, theme);
             Popover::new(format!("outline-resume-popover-{}", session.key))
                 .anchor_key(trigger_key)
                 .placement(Placement::RightStart)
@@ -404,11 +394,14 @@ fn resume_popover_body(
 
     if attempt.worker_access.is_none() {
         body = body.child(
-            text(format!("Worker {} is no longer configured.", attempt.worker))
-                .font(theme.kit.ty.small)
-                .color(theme.colors.warning)
-                .wrap()
-                .w_full(),
+            text(format!(
+                "Worker {} is no longer configured.",
+                attempt.worker
+            ))
+            .font(theme.kit.ty.small)
+            .color(theme.colors.warning)
+            .wrap()
+            .w_full(),
         );
     }
 

@@ -309,11 +309,7 @@ fn apply_sgr(params: &str, style: &mut AnsiStyle) {
 
 /// Consumes `38`/`48`/`58` semicolon-separated extended color arguments (`;5;N` or `;2;R;G;B`),
 /// writing into `target_fg` when `Some` and skipping background/underline color arguments cleanly.
-fn consume_extended_color(
-    tokens: &[&str],
-    idx: usize,
-    target_fg: Option<&mut AnsiColor>,
-) -> usize {
+fn consume_extended_color(tokens: &[&str], idx: usize, target_fg: Option<&mut AnsiColor>) -> usize {
     let mode = tokens.get(idx + 1).and_then(|t| parse_sgr_u16(t));
     match mode {
         Some(5) => {
@@ -671,12 +667,7 @@ mod tests {
             let stripped = strip_ansi(tricky);
             let rejoined: String = lines
                 .iter()
-                .map(|l| {
-                    l.spans
-                        .iter()
-                        .map(|s| s.text.as_str())
-                        .collect::<String>()
-                })
+                .map(|l| l.spans.iter().map(|s| s.text.as_str()).collect::<String>())
                 .collect::<Vec<_>>()
                 .join("\n");
             assert_eq!(stripped, rejoined);

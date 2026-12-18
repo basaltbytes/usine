@@ -168,7 +168,9 @@ pub fn overlay(state: &AppState, theme: &UsineTheme) -> El {
                 .shrink()
                 .min_h(0.0)
                 .max_h(340.0)
-                .scroll(ScrollSpec { stick_bottom: false })
+                .scroll(ScrollSpec {
+                    stick_bottom: false,
+                })
                 .child(list)
                 .scroll_bar(&theme.kit),
         )
@@ -182,11 +184,23 @@ pub fn overlay(state: &AppState, theme: &UsineTheme) -> El {
                 .fill(theme.colors.crust)
                 .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
                 .child(keycap("↑↓", theme))
-                .child(text("Navigate").font(theme.kit.ty.small).color(theme.colors.subtext0))
+                .child(
+                    text("Navigate")
+                        .font(theme.kit.ty.small)
+                        .color(theme.colors.subtext0),
+                )
                 .child(keycap("↵", theme))
-                .child(text("Open").font(theme.kit.ty.small).color(theme.colors.subtext0))
+                .child(
+                    text("Open")
+                        .font(theme.kit.ty.small)
+                        .color(theme.colors.subtext0),
+                )
                 .child(keycap("Esc", theme))
-                .child(text("Close").font(theme.kit.ty.small).color(theme.colors.subtext0)),
+                .child(
+                    text("Close")
+                        .font(theme.kit.ty.small)
+                        .color(theme.colors.subtext0),
+                ),
         );
 
     el().key("command-palette-layer")
@@ -426,11 +440,7 @@ fn append_matching_tasks(state: &AppState, q: &str, out: &mut Vec<PaletteEntry>)
         });
     };
 
-    for project in state
-        .projects_full
-        .values()
-        .chain(state.projects.values())
-    {
+    for project in state.projects_full.values().chain(state.projects.values()) {
         let pid = project.project_id();
         for lane in &project.board.lanes {
             let folded = state
@@ -493,7 +503,11 @@ fn append_matching_runs(state: &AppState, q: &str, out: &mut Vec<PaletteEntry>) 
         added += 1;
         out.push(PaletteEntry {
             id: format!("run-{run_id}"),
-            title: format!("Run {} · {}", short_prefix(run_id, 8), short_loop_name(loop_name)),
+            title: format!(
+                "Run {} · {}",
+                short_prefix(run_id, 8),
+                short_loop_name(loop_name)
+            ),
             subtitle: format!("{repository} · {item_key}"),
             action: PaletteAction::OpenRun(run_id.to_owned()),
         });
@@ -515,11 +529,7 @@ fn append_matching_runs(state: &AppState, q: &str, out: &mut Vec<PaletteEntry>) 
             &entry.run.item_key,
         );
     }
-    for project in state
-        .projects_full
-        .values()
-        .chain(state.projects.values())
-    {
+    for project in state.projects_full.values().chain(state.projects.values()) {
         for run in project.runs.as_deref().unwrap_or(&[]) {
             consider(&run.id, &run.loop_name, &run.repository, &run.item_key);
         }

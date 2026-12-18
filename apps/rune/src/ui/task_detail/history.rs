@@ -56,13 +56,7 @@ pub fn history_stages<'a>(
     project: Option<&ProjectView>,
 ) -> Vec<HistoryStage<'a>> {
     let lane_names_by_id: HashMap<&str, &str> = project
-        .map(|p| {
-            p.board
-                .lanes
-                .iter()
-                .map(|l| (l.id(), l.name()))
-                .collect()
-        })
+        .map(|p| p.board.lanes.iter().map(|l| (l.id(), l.name())).collect())
         .unwrap_or_default();
 
     let run_lane_map: HashMap<&str, Option<&str>> = run_lanes
@@ -77,13 +71,7 @@ pub fn history_stages<'a>(
         let name = run_lane_map
             .get(run.id.as_str())
             .and_then(|opt| *opt)
-            .map(|raw| {
-                lane_names_by_id
-                    .get(raw)
-                    .copied()
-                    .unwrap_or(raw)
-                    .to_owned()
-            })
+            .map(|raw| lane_names_by_id.get(raw).copied().unwrap_or(raw).to_owned())
             .unwrap_or_else(|| short_loop_name(&run.loop_name).to_owned());
 
         if let Some(last) = stages.last_mut()
@@ -268,9 +256,12 @@ fn merges_rail(task: &TaskView, theme: &UsineTheme) -> El {
             .items
             .iter()
             .find(|i| i.is_pull_request() && i.number == m.pull_request);
-        let pr_url = pr_item
-            .map(|i| i.url.clone())
-            .unwrap_or_else(|| format!("https://github.com/{}/pull/{}", task.repository, m.pull_request));
+        let pr_url = pr_item.map(|i| i.url.clone()).unwrap_or_else(|| {
+            format!(
+                "https://github.com/{}/pull/{}",
+                task.repository, m.pull_request
+            )
+        });
         let pr_state = pr_item.map(|i| i.state.as_str()).unwrap_or("pr-merged");
         let commit_url = format!("https://github.com/{}/commit/{}", task.repository, m.commit);
         let short_commit = short_prefix(&m.commit, 7);

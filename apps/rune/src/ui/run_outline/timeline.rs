@@ -43,8 +43,8 @@ pub(super) fn timeline_el(
                 ..
             } => {
                 let open = run_state.opened_turns.contains(key);
-                let contains_active = active_anchor
-                    .is_some_and(|a| turns.iter().any(|t| t.key == a));
+                let contains_active =
+                    active_anchor.is_some_and(|a| turns.iter().any(|t| t.key == a));
                 let count = if turns.len() == 1 {
                     "1 msg".to_owned()
                 } else {
@@ -184,13 +184,11 @@ fn checkpoint_button_el(
                 }
             }
         })
-        .children(
-            (show_speaker && cp.speaker.is_some()).then(|| {
-                text(cp.speaker.clone().unwrap_or_default())
-                    .font(theme.kit.ty.small)
-                    .color(theme.colors.subtext1)
-            }),
-        )
+        .children((show_speaker && cp.speaker.is_some()).then(|| {
+            text(cp.speaker.clone().unwrap_or_default())
+                .font(theme.kit.ty.small)
+                .color(theme.colors.subtext1)
+        }))
         .child(
             text(cp.label.clone())
                 .font(if is_active {

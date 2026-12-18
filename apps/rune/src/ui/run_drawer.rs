@@ -2,9 +2,7 @@
 //! supervisor `Steer` footer).
 
 use rune::{Color, Cursor, El, ScrollSpec, Spring, SpringPair, Transition, Tx, col, row, text};
-use rune_kit::{
-    ControlSize, IconButton, IconButtonVariant, ScrollBar, TextArea,
-};
+use rune_kit::{ControlSize, IconButton, IconButtonVariant, ScrollBar, TextArea};
 use usine_rune_core::api::types::{ConversationAnchorPayload, RunDetailView};
 use usine_rune_core::commands::{AppCommand, ConversationCreateOrigin};
 
@@ -209,7 +207,11 @@ fn loaded_drawer_card(
         ));
     }
     if let Some(pt) = &detail.personal_token {
-        facts = facts.child(personal_token_badge_el(pt, "run-drawer-personal-token", theme));
+        facts = facts.child(personal_token_badge_el(
+            pt,
+            "run-drawer-personal-token",
+            theme,
+        ));
     }
     header = header.child(facts);
 
@@ -305,11 +307,7 @@ fn drawer_window_controls(theme: &UsineTheme) -> El {
         )
 }
 
-fn clickable_task_heading(
-    task: &ResolvedTaskHeading,
-    state: &AppState,
-    theme: &UsineTheme,
-) -> El {
+fn clickable_task_heading(task: &ResolvedTaskHeading, state: &AppState, theme: &UsineTheme) -> El {
     let project = state
         .project_for_repository(&task.repository)
         .or_else(|| state.route.active_project().map(ToOwned::to_owned))
@@ -335,7 +333,13 @@ fn clickable_task_heading(
                 number,
             });
         })
-        .child(item_mark_el(&task.kind, &task.state, task.number, None, theme))
+        .child(item_mark_el(
+            &task.kind,
+            &task.state,
+            task.number,
+            None,
+            theme,
+        ))
         .children((!task.title.is_empty()).then(|| {
             text(task.title.clone())
                 .font(theme.kit.ty.ui)
@@ -458,10 +462,7 @@ fn result_tab_body(
             state,
             theme,
         ));
-    } else if run.state == "Running"
-        && run.upgrade_wait.is_none()
-        && run.machine_wait.is_none()
-    {
+    } else if run.state == "Running" && run.upgrade_wait.is_none() && run.machine_wait.is_none() {
         let document = reader_document_for(detail, run_state, state);
         if let Some(live_chapter) = document
             .chapters
@@ -578,7 +579,14 @@ fn transcript_tab_body(
 }
 
 fn prompt_tab_body(task: &str, repository: &str, state: &AppState, theme: &UsineTheme) -> El {
-    let md = run_markdown_el(task, repository, state, "run-drawer-prompt-md", false, theme);
+    let md = run_markdown_el(
+        task,
+        repository,
+        state,
+        "run-drawer-prompt-md",
+        false,
+        theme,
+    );
 
     col()
         .key("run-drawer-prompt-scroll")
@@ -677,7 +685,13 @@ fn steer_footer(
         .py(10.0)
         .fill(theme.colors.mantle)
         .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
-        .child(with_files(composer, target, &drawer.steer_files, sending, theme))
+        .child(with_files(
+            composer,
+            target,
+            &drawer.steer_files,
+            sending,
+            theme,
+        ))
         .child(crate::ui::transcript::composer::shortcut_hint(theme))
 }
 

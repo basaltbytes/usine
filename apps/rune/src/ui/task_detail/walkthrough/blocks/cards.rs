@@ -102,18 +102,14 @@ fn render_test_card(item: &TestCaseItem, key: &str, theme: &UsineTheme) -> El {
                             .pt(2.0)
                             .child(icon(&icons::CHECK, 12.0).color(theme.colors.run_succeeded)),
                     )
-                    .child(
-                        col()
-                            .grow(1.0)
-                            .shrink()
-                            .min_w(0.0)
-                            .child(inline::render_inlines_styled(
-                                assertion,
-                                theme.kit.ty.small,
-                                theme.colors.subtext1,
-                                theme,
-                            )),
-                    ),
+                    .child(col().grow(1.0).shrink().min_w(0.0).child(
+                        inline::render_inlines_styled(
+                            assertion,
+                            theme.kit.ty.small,
+                            theme.colors.subtext1,
+                            theme,
+                        ),
+                    )),
             );
         }
         card = card.child(asserts);
@@ -131,7 +127,12 @@ fn render_test_card(item: &TestCaseItem, key: &str, theme: &UsineTheme) -> El {
     card
 }
 
-pub(super) fn render_cards(cols: u8, items: &[CardItem], block_key: &str, theme: &UsineTheme) -> El {
+pub(super) fn render_cards(
+    cols: u8,
+    items: &[CardItem],
+    block_key: &str,
+    theme: &UsineTheme,
+) -> El {
     let per_row = usize::from(cols.clamp(1, 3));
     let mut grid = col().key(block_key).w_full().gap(12.0);
 

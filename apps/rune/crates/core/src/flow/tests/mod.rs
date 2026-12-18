@@ -344,7 +344,11 @@ fn computes_moments_rows_lines_and_problem_places() {
             ("usine/start-dev", "start", "agent-in-progress"),
             ("usine/start-dev", "green-pr", "ready-for-review"),
             ("usine/review-pr", "outcome:passed", "ready-to-merge"),
-            ("usine/review-pr", "outcome:findings", "agent-review-findings"),
+            (
+                "usine/review-pr",
+                "outcome:findings",
+                "agent-review-findings"
+            ),
             ("usine/review-pr", "outcome:head-moved", "ready-for-review"),
             (
                 "usine/act-on-findings",
@@ -453,10 +457,7 @@ fn lane_operations_match_board_rules() {
     let proj = lanes_json(&json!({ "id": "usine" }), &lanes);
     assert_eq!(read_lanes(&proj), Some(lanes.clone()));
     assert_eq!(read_lanes(&json!({ "id": "usine" })), Some(Vec::new()));
-    assert_eq!(
-        read_lanes(&json!({ "lanes": [{ "name": "Ready" }] })),
-        None
-    );
+    assert_eq!(read_lanes(&json!({ "lanes": [{ "name": "Ready" }] })), None);
     assert_eq!(label_lane_names(&lanes), vec!["Ready", "Review", "Merge"]);
     assert_eq!(
         lane_of(&lanes, "Ready-For-Review").as_deref(),
@@ -523,7 +524,10 @@ fn graph_color_lifting_usage_notes_and_trace_linking() {
         label_items("ready-for-review", &all_loops),
         vec![FlowStream::Pr]
     );
-    assert_eq!(label_items("needs-design", &all_loops), Vec::<FlowStream>::new());
+    assert_eq!(
+        label_items("needs-design", &all_loops),
+        Vec::<FlowStream>::new()
+    );
 
     let usage = label_usage("ready-for-review", &all_loops);
     assert_eq!(usage.starts, vec!["usine/review-pr", "usine/rebase-pr"]);
@@ -578,9 +582,15 @@ fn edits_enforce_disjoint_lists_outcome_validation_and_label_renaming() {
         })
     );
     assert!(!can_declare_outcomes(&dogfood_flow_loop("usine/start-dev")));
-    assert!(can_declare_outcomes(&dogfood_flow_loop("usine/act-on-findings")));
-    assert!(!can_remove_start_label(&dogfood_flow_loop("usine/start-dev")));
-    assert!(can_remove_start_label(&dogfood_flow_loop("usine/rebase-pr")));
+    assert!(can_declare_outcomes(&dogfood_flow_loop(
+        "usine/act-on-findings"
+    )));
+    assert!(!can_remove_start_label(&dogfood_flow_loop(
+        "usine/start-dev"
+    )));
+    assert!(can_remove_start_label(&dogfood_flow_loop(
+        "usine/rebase-pr"
+    )));
 
     // Disjoint enforcement across add/remove and label/without.
     let moved = apply_edit(
@@ -596,7 +606,11 @@ fn edits_enforce_disjoint_lists_outcome_validation_and_label_renaming() {
     );
     let moved = apply_edit(
         &moved,
-        &label_edit(LabelSlot::Trigger(TriggerLabelKey::Label), "review-passed", true),
+        &label_edit(
+            LabelSlot::Trigger(TriggerLabelKey::Label),
+            "review-passed",
+            true,
+        ),
     );
     assert!(
         moved.labels.as_ref().expect("labels").outcomes[0]
@@ -628,12 +642,20 @@ fn edits_enforce_disjoint_lists_outcome_validation_and_label_renaming() {
 fn payload_fields_and_configuration_view_deserialization() {
     let issue_fields = payload_fields_for_stream(FlowStream::Issue);
     assert!(issue_fields.iter().any(|f| f.path == "repo.name"));
-    assert!(issue_fields.iter().any(|f| f.path == "item.labels.nodes[0].name"));
+    assert!(
+        issue_fields
+            .iter()
+            .any(|f| f.path == "item.labels.nodes[0].name")
+    );
     assert!(!issue_fields.iter().any(|f| f.path == "item.mergeable"));
 
     let pr_fields = payload_fields_for_stream(FlowStream::Pr);
     assert!(pr_fields.iter().any(|f| f.path == "item.mergeable"));
-    assert!(pr_fields.iter().any(|f| f.path == "item.statusCheckRollup.state"));
+    assert!(
+        pr_fields
+            .iter()
+            .any(|f| f.path == "item.statusCheckRollup.state")
+    );
 
     let sched_fields = payload_fields_for_stream(FlowStream::Schedule);
     assert!(sched_fields.iter().any(|f| f.path == "item.tick.cron"));
@@ -694,9 +716,15 @@ fn payload_fields_and_configuration_view_deserialization() {
     }))
     .expect("deserialize ConfigurationView");
     assert_eq!(config.projects.len(), 1);
-    assert_eq!(config.projects[0].release_branches, vec!["changeset-release/*"]);
+    assert_eq!(
+        config.projects[0].release_branches,
+        vec!["changeset-release/*"]
+    );
     assert_eq!(project_quarantined(&config, "usine").len(), 1);
-    assert_eq!(config.repositories[0].declared_labels[0].on_github, Some(true));
+    assert_eq!(
+        config.repositories[0].declared_labels[0].on_github,
+        Some(true)
+    );
 }
 
 #[test]

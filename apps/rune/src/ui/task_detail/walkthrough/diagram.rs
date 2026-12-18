@@ -81,18 +81,12 @@ impl DiagramLiveHover {
 
     #[cfg(test)]
     pub fn node_opacity_value(&self, node_id: &str) -> Option<f32> {
-        self.node_opacities
-            .borrow()
-            .get(node_id)
-            .map(Live::get)
+        self.node_opacities.borrow().get(node_id).map(Live::get)
     }
 
     #[cfg(test)]
     pub fn edge_label_opacity_value(&self, idx: usize) -> Option<f32> {
-        self.edge_label_opacities
-            .borrow()
-            .get(idx)
-            .map(Live::get)
+        self.edge_label_opacities.borrow().get(idx).map(Live::get)
     }
 
     pub fn set_hovered_for(&self, node_id: &str, entering: bool) {
@@ -508,7 +502,11 @@ pub fn render_diagram_block(
         }
     }
 
-    let hover = ctx.task_state.walkthrough.diagram_hover.for_diagram(diagram_key);
+    let hover = ctx
+        .task_state
+        .walkthrough
+        .diagram_hover
+        .for_diagram(diagram_key);
     hover.sync_diagram(DiagramHoverGraph {
         canvas_w,
         total_h,
@@ -594,14 +592,12 @@ pub fn render_diagram_block(
     if let Some(hint_inlines) = hint
         && !hint_inlines.is_empty()
     {
-        outer = outer.child(
-            col().w_full().child(inline::render_inlines_styled(
-                hint_inlines,
-                theme.kit.ty.small,
-                theme.colors.subtext0,
-                theme,
-            )),
-        );
+        outer = outer.child(col().w_full().child(inline::render_inlines_styled(
+            hint_inlines,
+            theme.kit.ty.small,
+            theme.colors.subtext0,
+            theme,
+        )));
     }
 
     outer
@@ -623,20 +619,15 @@ fn render_node_card(
         DiagramChange::Ctx => theme.colors.border_input,
     };
 
-    let mut header = row()
-        .w_full()
-        .gap(6.0)
-        .center_y()
-        .justify_between()
-        .child(
-            text(node.model.clone())
-                .font(TextStyle::new(12.0, 600.0).mono().lh(16.0))
-                .color(theme.colors.text)
-                .truncate()
-                .grow(1.0)
-                .shrink()
-                .min_w(0.0),
-        );
+    let mut header = row().w_full().gap(6.0).center_y().justify_between().child(
+        text(node.model.clone())
+            .font(TextStyle::new(12.0, 600.0).mono().lh(16.0))
+            .color(theme.colors.text)
+            .truncate()
+            .grow(1.0)
+            .shrink()
+            .min_w(0.0),
+    );
 
     if let Some(badge) = &node.badge {
         header = header.child(

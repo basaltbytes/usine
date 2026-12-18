@@ -264,25 +264,16 @@ pub fn run_verdict_el(verdict: &RunVerdict, theme: &UsineTheme) -> El {
         state_dot(verdict.state, theme)
     };
 
-    row()
-        .gap(6.0)
-        .center_y()
-        .child(glyph)
-        .child(
-            text(verdict.label.clone())
-                .font(theme.kit.ty.small_medium)
-                .color(theme.colors.text),
-        )
+    row().gap(6.0).center_y().child(glyph).child(
+        text(verdict.label.clone())
+            .font(theme.kit.ty.small_medium)
+            .color(theme.colors.text),
+    )
 }
 
 /// Renders the dynamic harness brand mark (from `state.capabilities`), agent name, and mono
 /// model + effort summary.
-pub fn run_who_el(
-    agent: &str,
-    brain: &AgentBrain,
-    state: &AppState,
-    theme: &UsineTheme,
-) -> El {
+pub fn run_who_el(agent: &str, brain: &AgentBrain, state: &AppState, theme: &UsineTheme) -> El {
     let harness_pres = state.capabilities.harness(&brain.harness);
     let label = harness_label_for(state, &brain.harness);
 
@@ -304,7 +295,10 @@ pub fn run_who_el(
         None
     };
 
-    let spec = match (brain.model.trim().is_empty(), brain.effort.trim().is_empty()) {
+    let spec = match (
+        brain.model.trim().is_empty(),
+        brain.effort.trim().is_empty(),
+    ) {
         (false, false) => Some(format!("– {} {}", brain.model, brain.effort)),
         (false, true) => Some(format!("– {}", brain.model)),
         (true, false) => Some(format!("– {}", brain.effort)),
@@ -413,11 +407,7 @@ pub fn run_item_ref_el(item: &ItemRef, key: &str, theme: &UsineTheme) -> Option<
         .border(1.0, theme.colors.border_subtle);
 
     if let Some(src) = source_prefix {
-        chip = chip.child(
-            text(src)
-                .font(theme.mono_sm())
-                .color(theme.colors.overlay0),
-        );
+        chip = chip.child(text(src).font(theme.mono_sm()).color(theme.colors.overlay0));
     }
     chip = chip.child(
         text(label.to_owned())

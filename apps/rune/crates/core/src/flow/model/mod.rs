@@ -308,9 +308,7 @@ pub fn moments(flow: &FlowLoop) -> Vec<Moment> {
         kind: MomentRef::Start,
         id: MomentRef::Start.id(),
         outcome: None,
-        change: labels
-            .and_then(|l| l.on_start.clone())
-            .unwrap_or_default(),
+        change: labels.and_then(|l| l.on_start.clone()).unwrap_or_default(),
     });
 
     if let Some(labels) = labels {

@@ -360,11 +360,7 @@ fn update_change(
     next
 }
 
-fn update_outcome(
-    flow: &FlowLoop,
-    name: &str,
-    update: impl FnOnce(&mut FlowOutcome),
-) -> FlowLoop {
+fn update_outcome(flow: &FlowLoop, name: &str, update: impl FnOnce(&mut FlowOutcome)) -> FlowLoop {
     let mut next = flow.clone();
     let labels = next.labels.get_or_insert_with(FlowLabels::default);
     if let Some(outcome) = labels.outcomes.iter_mut().find(|o| o.name == name) {

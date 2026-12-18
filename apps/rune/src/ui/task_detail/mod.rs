@@ -116,15 +116,13 @@ pub fn view(
 
             return page_scroll(
                 "task-detail-scroll",
-                col()
-                    .key("task-load-error-panel")
-                    .child(empty_state(
-                        &icons::ALERT,
-                        "Could not load task",
-                        err,
-                        Some(retry_btn),
-                        theme,
-                    )),
+                col().key("task-load-error-panel").child(empty_state(
+                    &icons::ALERT,
+                    "Could not load task",
+                    err,
+                    Some(retry_btn),
+                    theme,
+                )),
                 theme,
             );
         }
@@ -158,13 +156,7 @@ pub fn view(
             .gap(14.0)
             .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
             .child(header::view(
-                state,
-                task,
-                task_state,
-                project_id,
-                project,
-                theme,
-                overlays,
+                state, task, task_state, project_id, project, theme, overlays,
             ));
         if !tabs.is_empty() {
             header_col = header_col.child(tab_strip(
@@ -214,13 +206,7 @@ pub fn view(
         .w_full()
         .gap(18.0)
         .child(header::view(
-            state,
-            task,
-            task_state,
-            project_id,
-            project,
-            theme,
-            overlays,
+            state, task, task_state, project_id, project, theme, overlays,
         ));
 
     if !tabs.is_empty() {
@@ -242,13 +228,7 @@ pub fn view(
         }
         TaskTab::Issue => issue_tab_view(task_state.item.as_ref(), theme),
         TaskTab::Result => result_tab_view(
-            state,
-            task,
-            task_state,
-            project_id,
-            project,
-            theme,
-            overlays,
+            state, task, task_state, project_id, project, theme, overlays,
         ),
     };
 
@@ -369,9 +349,9 @@ fn tab_strip(
                                             .iter()
                                             .find(|i| i.is_pull_request() && i.number == num)
                                             .and_then(|pr| {
-                                                pr.pull_request.as_ref().map(|m| {
-                                                    (num, m.base.clone(), m.head.clone())
-                                                })
+                                                pr.pull_request
+                                                    .as_ref()
+                                                    .map(|m| (num, m.base.clone(), m.head.clone()))
                                             })
                                     })
                                     .or_else(|| {
@@ -397,17 +377,9 @@ fn tab_strip(
                                     base: ab,
                                     head: ah,
                                     ..
-                                } => (
-                                    FileChangesScope::CommitRangeFiles,
-                                    ab.clone(),
-                                    ah.clone(),
-                                ),
+                                } => (FileChangesScope::CommitRangeFiles, ab.clone(), ah.clone()),
                             })
-                            .unwrap_or((
-                                FileChangesScope::PullRequestFiles,
-                                base,
-                                head,
-                            ));
+                            .unwrap_or((FileChangesScope::PullRequestFiles, base, head));
                         files::dispatch_pr_files(
                             s,
                             &proj,
@@ -491,7 +463,12 @@ fn result_tab_view(
             .as_ref()
             .filter(|i| i.number == pr.number)
             .or_else(|| task_state.item.as_ref().filter(|i| i.number == pr.number));
-        stack = stack.child(task_result_card(pr, pr_item, task_state.body_expanded, theme));
+        stack = stack.child(task_result_card(
+            pr,
+            pr_item,
+            task_state.body_expanded,
+            theme,
+        ));
     } else if let Some(item) = &task_state.item {
         stack = stack.child(folded_item_body(
             item,
@@ -510,13 +487,7 @@ fn result_tab_view(
     }
 
     stack.child(history::view(
-        state,
-        task,
-        task_state,
-        project_id,
-        project,
-        theme,
-        overlays,
+        state, task, task_state, project_id, project, theme, overlays,
     ))
 }
 
@@ -648,9 +619,12 @@ fn find_body_entry(item: &ItemView) -> Option<&ItemEntryView> {
 }
 
 fn folded_item_body(item: &ItemView, expanded: bool, key: &str, theme: &UsineTheme) -> El {
-    panel_card(theme)
-        .key(key)
-        .child(folded_markdown_body(item, expanded, &format!("{key}-md"), theme))
+    panel_card(theme).key(key).child(folded_markdown_body(
+        item,
+        expanded,
+        &format!("{key}-md"),
+        theme,
+    ))
 }
 
 fn folded_markdown_body(item: &ItemView, expanded: bool, key: &str, theme: &UsineTheme) -> El {
@@ -760,25 +734,34 @@ fn entry_card(entry: &ItemEntryView, theme: &UsineTheme) -> El {
                 .gap(8.0)
                 .center_y()
                 .flex_wrap()
-                .child(text(format!("@{author}")).font(theme.kit.ty.ui_medium).color(theme.colors.text))
-                .child(text(entry.kind.clone()).font(theme.kit.ty.small).color(theme.colors.subtext0))
+                .child(
+                    text(format!("@{author}"))
+                        .font(theme.kit.ty.ui_medium)
+                        .color(theme.colors.text),
+                )
+                .child(
+                    text(entry.kind.clone())
+                        .font(theme.kit.ty.small)
+                        .color(theme.colors.subtext0),
+                )
                 .children(entry.state.as_ref().map(|st| status_badge(st, None, theme))),
         )
-        .child(text(when).font(theme.tabular_sm()).color(theme.colors.overlay0).shrink_by(0.0));
+        .child(
+            text(when)
+                .font(theme.tabular_sm())
+                .color(theme.colors.overlay0)
+                .shrink_by(0.0),
+        );
 
     if let Some(path) = &entry.path {
-        header = col()
-            .w_full()
-            .gap(4.0)
-            .child(header)
-            .child(
-                text(path.clone())
-                    .font(theme.mono_sm())
-                    .color(theme.colors.mauve)
-                    .truncate()
-                    .w_full()
-                    .help(path.clone()),
-            );
+        header = col().w_full().gap(4.0).child(header).child(
+            text(path.clone())
+                .font(theme.mono_sm())
+                .color(theme.colors.mauve)
+                .truncate()
+                .w_full()
+                .help(path.clone()),
+        );
     }
 
     let md = crate::ui::markdown::plain_markdown_el(

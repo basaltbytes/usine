@@ -109,10 +109,7 @@ pub fn render_files_block(
             .cursor(Cursor::Pointer)
             .on_press(move |s: &mut AppState| {
                 if let Some(active) = s.active_task.as_mut()
-                    && !active
-                        .walkthrough
-                        .expanded_file_groups
-                        .remove(&toggle_key)
+                    && !active.walkthrough.expanded_file_groups.remove(&toggle_key)
                 {
                     active
                         .walkthrough
@@ -293,11 +290,7 @@ fn render_entry_row(
     file_key: &str,
 ) -> El {
     let theme = ctx.theme;
-    let is_open = ctx
-        .task_state
-        .walkthrough
-        .expanded_files
-        .contains(file_key);
+    let is_open = ctx.task_state.walkthrough.expanded_files.contains(file_key);
     let viewed = is_file_reviewed(ctx.review, section_id, &file.path);
     let tone = file_status_tone(file.status, theme);
     let (dir, filename) = split_dir_and_name(&file.path);

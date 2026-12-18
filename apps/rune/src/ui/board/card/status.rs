@@ -50,7 +50,11 @@ pub(super) fn card_error<'a>(
     {
         return Some(msg.as_str());
     }
-    state.board_ui.card_errors.get(&item.item_key).map(String::as_str)
+    state
+        .board_ui
+        .card_errors
+        .get(&item.item_key)
+        .map(String::as_str)
 }
 
 pub(super) fn run_line(
@@ -69,19 +73,14 @@ pub(super) fn run_line(
             .a11y_hidden()
     };
 
-    let mut main = row()
-        .w_full()
-        .gap(6.0)
-        .center_y()
-        .child(indicator)
-        .child(
-            text(run.loop_name.clone())
-                .font(theme.kit.ty.small)
-                .color(theme.colors.text)
-                .truncate()
-                .shrink()
-                .min_w(0.0),
-        );
+    let mut main = row().w_full().gap(6.0).center_y().child(indicator).child(
+        text(run.loop_name.clone())
+            .font(theme.kit.ty.small)
+            .color(theme.colors.text)
+            .truncate()
+            .shrink()
+            .min_w(0.0),
+    );
 
     if run.state != "AwaitingCi" {
         main = main.child(
@@ -132,13 +131,11 @@ pub(super) fn run_line(
             "https://github.com/{}/pull/{}/checks",
             run.repository, ci_wait.pull_request
         );
-        let mut wait_el = row()
-            .key(format!("card-ci-wait-{}", run.id))
-            .child(
-                text("Waiting for CI")
-                    .font(theme.kit.ty.small_medium)
-                    .color(theme.colors.mauve),
-            );
+        let mut wait_el = row().key(format!("card-ci-wait-{}", run.id)).child(
+            text("Waiting for CI")
+                .font(theme.kit.ty.small_medium)
+                .color(theme.colors.mauve),
+        );
         if !is_drag_overlay {
             wait_el = wait_el
                 .radius(4.0)

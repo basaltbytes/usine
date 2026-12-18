@@ -683,7 +683,10 @@ mod tests {
             "Open https://example.com and www.example.com"
         );
         assert_eq!(plain_text(r"literal \\*star"), r"literal \*star");
-        assert_eq!(plain_text(r"keep \n and \q intact"), r"keep \n and \q intact");
+        assert_eq!(
+            plain_text(r"keep \n and \q intact"),
+            r"keep \n and \q intact"
+        );
         assert_eq!(plain_text(r"trailing \"), r"trailing \");
     }
 
@@ -692,7 +695,10 @@ mod tests {
         let allowed = Can::default();
         assert!(allowed.allowed);
         assert_eq!(allowed.reason_plain(), None);
-        assert_eq!(serde_json::to_value(&allowed).expect("ser"), json!({ "allowed": true }));
+        assert_eq!(
+            serde_json::to_value(&allowed).expect("ser"),
+            json!({ "allowed": true })
+        );
 
         let refused: Can = serde_json::from_value(json!({
             "allowed": false,

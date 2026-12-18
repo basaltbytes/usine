@@ -153,7 +153,10 @@ impl UpdaterSnapshot {
             ..
         } = &self.install_source
         {
-            return match update_command.as_deref().filter(|cmd| !cmd.trim().is_empty()) {
+            return match update_command
+                .as_deref()
+                .filter(|cmd| !cmd.trim().is_empty())
+            {
                 Some(cmd) => format!(
                     "This app is managed by {display_name}, so in-app channel switching is \
                      disabled. Install a compatible {target} package through {display_name} \

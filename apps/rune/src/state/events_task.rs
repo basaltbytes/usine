@@ -533,9 +533,8 @@ impl AppState {
                         );
                     } else if merge.method.is_none() {
                         active.confirm_merge_pr = None;
-                        active.merge_error = Some(
-                            "Pull request cannot be merged right now.".to_owned(),
-                        );
+                        active.merge_error =
+                            Some("Pull request cannot be merged right now.".to_owned());
                     }
                 }
                 active.merges.insert(pull_number, merge.clone());

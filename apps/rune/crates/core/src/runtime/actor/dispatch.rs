@@ -86,10 +86,8 @@ impl RuntimeActor {
                     action,
                     ..
                 } => {
-                    let clear_draft = matches!(
-                        action,
-                        crate::commands::InterveneKind::OperatorMessage(_)
-                    );
+                    let clear_draft =
+                        matches!(action, crate::commands::InterveneKind::OperatorMessage(_));
                     self.sink.emit(BackendEvent::InterveneFinished {
                         run_id,
                         attempt_id,
@@ -101,9 +99,15 @@ impl RuntimeActor {
                         error: Some("Local server is not running".to_owned()),
                     });
                 }
-                AppCommand::DownloadAttachment { conversation_id, file, destination: None } => {
+                AppCommand::DownloadAttachment {
+                    conversation_id,
+                    file,
+                    destination: None,
+                } => {
                     self.sink.emit(BackendEvent::AttachmentPreview {
-                        conversation_id, id: file.id, result: Err("Server is not running".into()),
+                        conversation_id,
+                        id: file.id,
+                        result: Err("Server is not running".into()),
                     });
                 }
                 AppCommand::CreateConversation { origin, .. } => {

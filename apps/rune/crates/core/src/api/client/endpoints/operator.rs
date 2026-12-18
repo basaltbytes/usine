@@ -365,7 +365,8 @@ impl UsineClient {
 
     /// Checks the configured registry channel without scheduling an installation.
     pub async fn check_upgrade(&self) -> Result<UpgradeView, ApiError> {
-        self.send_empty(Method::POST, &["api", "upgrade", "check"]).await
+        self.send_empty(Method::POST, &["api", "upgrade", "check"])
+            .await
     }
 
     /// Requests a server upgrade (`timing: "idle" | "now"`, optional `version`).

@@ -14,7 +14,9 @@ use usine_rune_core::flow::same_label;
 
 pub(crate) fn scene_loops(state: &mut AppState) {
     seed_ready_base(state);
-    state.route = Route::Loops { project: "core".to_owned() };
+    state.route = Route::Loops {
+        project: "core".to_owned(),
+    };
     state.selected_loop = Some("core/implement".to_owned());
     state.last_updated = Some("21:22:57".to_owned());
     state.capabilities = usine_rune_core::api::types::ConfigurationCapabilitiesView {

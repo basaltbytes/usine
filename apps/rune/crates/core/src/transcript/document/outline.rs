@@ -145,9 +145,7 @@ pub fn fold_outline_entries(checkpoints: &[Checkpoint]) -> Vec<OutlineEntry> {
             entries.last(),
             Some(OutlineEntry::Turns { session_key, .. }) if *session_key == checkpoint.session_key
         );
-        if same_session_turns
-            && let Some(OutlineEntry::Turns { turns, .. }) = entries.last_mut()
-        {
+        if same_session_turns && let Some(OutlineEntry::Turns { turns, .. }) = entries.last_mut() {
             turns.push(checkpoint.clone());
         } else {
             entries.push(OutlineEntry::Turns {

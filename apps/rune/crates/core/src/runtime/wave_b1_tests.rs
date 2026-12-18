@@ -247,8 +247,9 @@ fn default_remote_state(release: &str, token: &str) -> Arc<Mutex<RemoteServerSta
         last_return_to: None,
         last_token_name: None,
         request_counter: 0,
-        sse_frames: "id: 1\nevent: change\ndata: {\"revision\":1,\"reset\":true,\"changes\":[]}\n\n"
-            .to_owned(),
+        sse_frames:
+            "id: 1\nevent: change\ndata: {\"revision\":1,\"reset\":true,\"changes\":[]}\n\n"
+                .to_owned(),
         force_426_mid_session: false,
         sign_out_calls: 0,
     }))
@@ -287,7 +288,10 @@ fn handle_remote_request(state: &Arc<Mutex<RemoteServerState>>, req: &RecordedRe
                 .and_then(Value::as_str)
                 .map(ToOwned::to_owned);
             st.request_counter += 1;
-            MockReply::json(200, json!({ "request": format!("req-{}", st.request_counter) }))
+            MockReply::json(
+                200,
+                json!({ "request": format!("req-{}", st.request_counter) }),
+            )
         }
         ("POST", "/api/auth/app/token") => {
             let parsed: Value = serde_json::from_str(&req.body).expect("app token json");
@@ -872,12 +876,25 @@ async fn remote_browser_signin_handles_pkce_guards_loopback_noweb_sse_signout_an
     })
     .await;
     let keychain_key = format!("connection:{remote_id}");
-    assert_eq!(store.get(&keychain_key).expect("get").as_deref(), Some(token));
-    for path in ["/api/auth/app/requests", "/api/auth/app/token", "/api/changes"] {
+    assert_eq!(
+        store.get(&keychain_key).expect("get").as_deref(),
+        Some(token)
+    );
+    for path in [
+        "/api/auth/app/requests",
+        "/api/auth/app/token",
+        "/api/changes",
+    ] {
         let reqs = recorded.lock().expect("lock");
-        let request = reqs.iter().find(|r| r.target == path).expect("recorded request");
+        let request = reqs
+            .iter()
+            .find(|r| r.target == path)
+            .expect("recorded request");
         assert_eq!(
-            request.headers.get("x-usine-api-version").map(String::as_str),
+            request
+                .headers
+                .get("x-usine-api-version")
+                .map(String::as_str),
             Some("0123456789abcdef"),
             "{path} must use the negotiated API fingerprint"
         );
@@ -900,7 +917,10 @@ async fn remote_browser_signin_handles_pkce_guards_loopback_noweb_sse_signout_an
     })
     .await;
     assert_eq!(state.lock().expect("lock").sign_out_calls, 1);
-    assert_eq!(store.get(&keychain_key).expect("cleared after signout"), None);
+    assert_eq!(
+        store.get(&keychain_key).expect("cleared after signout"),
+        None
+    );
 
     // 4. Mid-session HTTP 401 deletes keychain token and lands signed out.
     state.lock().expect("lock").valid_token = Some("usine_tok_revoked_mid".to_owned());
@@ -1194,7 +1214,9 @@ async fn local_setup_manifest_polling_personal_cutover_and_first_member_enrolmen
             .last_manifest_return_to
             .clone()
             .expect("loopback setup returnTo");
-        assert!(poll_return.starts_with("http://127.0.0.1:") && poll_return.ends_with("/setup-return"));
+        assert!(
+            poll_return.starts_with("http://127.0.0.1:") && poll_return.ends_with("/setup-return")
+        );
 
         st.lock().expect("lock").setup_tag = "NeedsInstallation".to_owned();
         let idx = sink.len();
@@ -1235,7 +1257,8 @@ async fn local_setup_manifest_polling_personal_cutover_and_first_member_enrolmen
         })
         .await;
 
-        let post_reqs: Vec<RecordedReq> = recorded.lock().expect("lock")[req_count_before..].to_vec();
+        let post_reqs: Vec<RecordedReq> =
+            recorded.lock().expect("lock")[req_count_before..].to_vec();
         let upgraded_setup_call = post_reqs.iter().any(|r| {
             r.target == "/api/setup"
                 && r.headers.get("authorization").map(String::as_str)
@@ -1322,12 +1345,17 @@ async fn local_setup_manifest_polling_personal_cutover_and_first_member_enrolmen
             matches!(ev, BackendEvent::OverviewLoaded(_)).then_some(())
         })
         .await;
-        let enrol_reqs: Vec<RecordedReq> = recorded.lock().expect("lock")[before_enrol_cb..].to_vec();
+        let enrol_reqs: Vec<RecordedReq> =
+            recorded.lock().expect("lock")[before_enrol_cb..].to_vec();
         for request in &enrol_reqs {
             assert_eq!(
-                request.headers.get("x-usine-api-version").map(String::as_str),
+                request
+                    .headers
+                    .get("x-usine-api-version")
+                    .map(String::as_str),
                 Some("0123456789abcdef"),
-                "{} must retain the local API fingerprint after enrolment", request.target
+                "{} must retain the local API fingerprint after enrolment",
+                request.target
             );
         }
         assert!(
@@ -1449,9 +1477,13 @@ async fn version_gate_blocks_incompatible_before_any_followup_and_allows_compati
     assert!(reqs.iter().any(|r| r.target == "/api/auth/session"));
     for request in reqs.iter().filter(|r| r.target != "/api/versions") {
         assert_eq!(
-            request.headers.get("x-usine-api-version").map(String::as_str),
+            request
+                .headers
+                .get("x-usine-api-version")
+                .map(String::as_str),
             Some("0123456789abcdef"),
-            "{} must use the negotiated API fingerprint", request.target
+            "{} must use the negotiated API fingerprint",
+            request.target
         );
     }
 
@@ -1491,7 +1523,10 @@ async fn version_gate_blocks_incompatible_before_any_followup_and_allows_compati
         "blocked pre-v1 mismatch must send ZERO subsequent requests"
     );
     assert_eq!(
-        reqs[0].headers.get("x-usine-api-version").map(String::as_str),
+        reqs[0]
+            .headers
+            .get("x-usine-api-version")
+            .map(String::as_str),
         Some("0.14.0")
     );
 
@@ -1510,8 +1545,17 @@ async fn version_gate_blocks_incompatible_before_any_followup_and_allows_compati
         ev,
         BackendEvent::ServerStatusChanged(snap) if snap.phase == ServerPhase::Ready
     )));
-    let session = reqs.iter().find(|r| r.target == "/api/auth/session").expect("session");
-    assert_eq!(session.headers.get("x-usine-api-version").map(String::as_str), Some("0.14.0"));
+    let session = reqs
+        .iter()
+        .find(|r| r.target == "/api/auth/session")
+        .expect("session");
+    assert_eq!(
+        session
+            .headers
+            .get("x-usine-api-version")
+            .map(String::as_str),
+        Some("0.14.0")
+    );
 
     // 3. Post-v1 server one major behind -> emits OneMajorBehind and connects!
     let (events, _reqs) = run_case(
@@ -1652,20 +1696,21 @@ fn matches_current_device_token_and_redacts_incoming_url_debug() {
     use crate::api::types::InstanceTokenView;
     use crate::runtime::connections::match_current_device_token;
 
-    let make_tok = |id: &str, name: &str, kind: &str, created_at: i64, last_used_at: Option<i64>| {
-        InstanceTokenView {
-            id: id.to_owned(),
-            name: name.to_owned(),
-            created_at,
-            last_used_at,
-            kind: kind.to_owned(),
-            scopes: Vec::new(),
-            operations: None,
-            plugin_operations: Vec::new(),
-            unknown_operations: None,
-            expires_at: None,
-        }
-    };
+    let make_tok =
+        |id: &str, name: &str, kind: &str, created_at: i64, last_used_at: Option<i64>| {
+            InstanceTokenView {
+                id: id.to_owned(),
+                name: name.to_owned(),
+                created_at,
+                last_used_at,
+                kind: kind.to_owned(),
+                scopes: Vec::new(),
+                operations: None,
+                plugin_operations: Vec::new(),
+                unknown_operations: None,
+                expires_at: None,
+            }
+        };
 
     // Single token always matches.
     let single = vec![make_tok("t1", "any", "device", 10, None)];
@@ -1900,10 +1945,8 @@ async fn switching_from_mismatched_remote_to_failing_local_bootstrap_clears_vers
     std::fs::write(&failing_local_path, b"not a directory").expect("create blocking file");
 
     let mut persisted = crate::config::PersistedConfig::default();
-    let local_id = persisted.upsert_local_connection(
-        failing_local_path.clone(),
-        Some("Broken Local".to_owned()),
-    );
+    let local_id = persisted
+        .upsert_local_connection(failing_local_path.clone(), Some("Broken Local".to_owned()));
     let expected_local_dir = persisted
         .connection_by_id(&local_id)
         .and_then(|conn| conn.instance_dir())
@@ -1985,4 +2028,3 @@ async fn switching_from_mismatched_remote_to_failing_local_bootstrap_clears_vers
 
     handle.shutdown_and_wait();
 }
-

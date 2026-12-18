@@ -9,9 +9,7 @@ use std::time::Duration;
 
 use rune::{Cursor, Cx, El, Key, KeyEvent, Spring, Tx, col, icon, row, text};
 use rune_kit::shell::{self, PaneMotion, SidebarPeek, SidebarToggle, SplitView, Toolbar};
-use rune_kit::{
-    Button, ButtonVariant, Callout, ControlSize, IconButton, IconButtonVariant, root,
-};
+use rune_kit::{Button, ButtonVariant, Callout, ControlSize, IconButton, IconButtonVariant, root};
 use usine_rune_core::api::types::OperatorView;
 use usine_rune_core::commands::{AppCommand, ServerPhase};
 
@@ -40,8 +38,8 @@ pub fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
         if let Some(toasts) = toast_stack_overlay(state, theme) {
             overlays.push(toasts);
         }
-        let tree = root(body, overlays)
-            .hover_motion_within(rune::Anim::INSTANT, rune::Anim::INSTANT);
+        let tree =
+            root(body, overlays).hover_motion_within(rune::Anim::INSTANT, rune::Anim::INSTANT);
         state.live_clocks.end_frame();
         return tree;
     }
@@ -62,8 +60,8 @@ pub fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
         if let Some(toasts) = toast_stack_overlay(state, theme) {
             overlays.push(toasts);
         }
-        let tree = root(body, overlays)
-            .hover_motion_within(rune::Anim::INSTANT, rune::Anim::INSTANT);
+        let tree =
+            root(body, overlays).hover_motion_within(rune::Anim::INSTANT, rune::Anim::INSTANT);
         state.live_clocks.end_frame();
         return tree;
     }
@@ -129,8 +127,7 @@ pub fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
         .reduced_motion(cx.is_reduced_motion())
         .build(&theme.kit);
 
-    let tree = root(shell, overlays)
-        .hover_motion_within(rune::Anim::INSTANT, rune::Anim::INSTANT);
+    let tree = root(shell, overlays).hover_motion_within(rune::Anim::INSTANT, rune::Anim::INSTANT);
     state.live_clocks.end_frame();
     tree
 }
@@ -515,13 +512,11 @@ fn build_toolbar(state: &AppState, theme: &UsineTheme) -> Toolbar {
             .label(label.clone())
             .help(label)
             .on_press(|s: &mut AppState| s.toggle_conversation_panel())
-            .child(
-                icon(&icons::CONVERSATIONS, 15.0).color(if active {
-                    theme.colors.text
-                } else {
-                    theme.colors.subtext1
-                }),
-            );
+            .child(icon(&icons::CONVERSATIONS, 15.0).color(if active {
+                theme.colors.text
+            } else {
+                theme.colors.subtext1
+            }));
         if unread_count > 0 {
             conv_btn = conv_btn.child(
                 row()
@@ -887,11 +882,8 @@ mod tests {
                 .iter()
                 .any(|t| !t.options.is_error && t.options.title == "Cursor reset for acme/core.")
         );
-        assert!(
-            rt.state.toast_stack.entries().iter().any(|t| {
-                t.options.is_error
-                    && t.options.title == "Reset source cursor failed: upstream timeout"
-            })
-        );
+        assert!(rt.state.toast_stack.entries().iter().any(|t| {
+            t.options.is_error && t.options.title == "Reset source cursor failed: upstream timeout"
+        }));
     }
 }

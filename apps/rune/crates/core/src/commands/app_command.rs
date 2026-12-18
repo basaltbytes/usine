@@ -6,8 +6,8 @@ use serde_json::{Map, Value};
 
 use crate::api::types::{
     Attachment, ConfigurationReplacement, ConfigurationWrite, ConversationAnchorPayload,
-    CreateIssuePayload, CreateTokenRequest, FileChangesScope, InterventionTarget, SetTokenScopesRequest,
-    StatisticsWindow, Uploads,
+    CreateIssuePayload, CreateTokenRequest, FileChangesScope, InterventionTarget,
+    SetTokenScopesRequest, StatisticsWindow, Uploads,
 };
 use crate::flow::EntitySave;
 use crate::version_gate::UpdateChannel;

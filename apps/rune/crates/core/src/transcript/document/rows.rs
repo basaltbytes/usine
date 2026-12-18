@@ -463,7 +463,8 @@ pub(super) fn extract_pool_meters(events: &[&TranscriptEventView]) -> Vec<PoolMe
             for field in ["primary", "secondary"] {
                 if let Some(win_val) = rl.get(field)
                     && !win_val.is_null()
-                    && let Ok(window) = serde_json::from_value::<RateLimitWindowView>(win_val.clone())
+                    && let Ok(window) =
+                        serde_json::from_value::<RateLimitWindowView>(win_val.clone())
                 {
                     windows.push(window);
                 }

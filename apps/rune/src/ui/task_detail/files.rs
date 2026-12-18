@@ -196,7 +196,12 @@ pub fn view(
             theme,
         ));
 
-        let cache_key = (pr_num, active_scope, active_base.clone(), active_head.clone());
+        let cache_key = (
+            pr_num,
+            active_scope,
+            active_base.clone(),
+            active_head.clone(),
+        );
         let cache = task_state.pr_files.get(&cache_key);
 
         if cache.is_some_and(|c| c.stale_head) {

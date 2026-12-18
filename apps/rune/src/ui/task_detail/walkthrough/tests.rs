@@ -335,10 +335,16 @@ fn all_sixteen_blocks_preset_placeholder_and_hostile_xss_render_safely() {
     assert!(texts.iter().any(|t| t == "zero-unsafe"));
     assert!(texts.iter().any(|t| t == "let x = 42;"));
     assert!(texts.iter().any(|t| t == "Alpha"));
-    assert!(texts.iter().any(|t| t == "No renderer for “custom/widget” blocks."));
+    assert!(
+        texts
+            .iter()
+            .any(|t| t == "No renderer for “custom/widget” blocks.")
+    );
     assert!(texts.iter().any(|t| t == "E_REF"));
     assert!(
-        texts.iter().any(|t| t.contains("<script>alert(1)</script>")),
+        texts
+            .iter()
+            .any(|t| t.contains("<script>alert(1)</script>")),
         "hostile HTML/XSS string must render literally as safe text"
     );
 }
@@ -654,7 +660,11 @@ fn diagram_node_jump_and_mermaid_flowchart_sequence_and_unsupported_fallback() {
     assert!(texts.iter().any(|t| t == "Unit"));
     assert!(rt.find("wt-block-0-3-unsupported-header").is_none());
     assert!(rt.find("wt-block-0-4-unsupported-header").is_some());
-    assert!(texts.iter().any(|t| t == "This diagram could not be drawn; its source is shown instead."));
+    assert!(
+        texts
+            .iter()
+            .any(|t| t == "This diagram could not be drawn; its source is shown instead.")
+    );
     assert!(texts.iter().any(|t| t.contains("kanban")));
 
     // Clicking diagram node with `ref: "sec-target"` jumps active section.
@@ -855,9 +865,7 @@ fn switching_walkthroughs_clears_transient_state_and_preserves_review_settings()
             .review_save_seqs
             .insert(("run-2".to_owned(), "walkthrough".to_owned()), 7);
         ts.walkthrough.active_section = Some("sec-1".to_owned());
-        ts.walkthrough
-            .revealed_sections
-            .insert("sec-1".to_owned());
+        ts.walkthrough.revealed_sections.insert("sec-1".to_owned());
         ts.walkthrough
             .expanded_file_groups
             .insert("grp-0".to_owned());
@@ -896,7 +904,10 @@ fn switching_walkthroughs_clears_transient_state_and_preserves_review_settings()
     assert!(wt.code_views.is_empty());
     assert!(wt.code_collapsed.is_empty());
     assert!(!wt.diagram_hover.has_any_hover());
-    assert!(wt.hide_reviewed, "hide_reviewed preference must be preserved");
+    assert!(
+        wt.hide_reviewed,
+        "hide_reviewed preference must be preserved"
+    );
     assert_eq!(
         wt.review_save_seqs
             .get(&("run-2".to_owned(), "walkthrough".to_owned()))
@@ -1000,12 +1011,12 @@ fn section_dom_key_escapes_slashes_and_jump_reveals_hidden_reviewed_section() {
     use crate::ui::task_detail::walkthrough::section_dom_key;
 
     let key_slash = section_dom_key("src/auth");
-    assert!(!key_slash.contains('/'), "section_dom_key must never contain '/'");
-    assert_eq!(key_slash, "walkthrough-section-src~2Fauth");
-    assert_eq!(
-        section_dom_key("a~b/c"),
-        "walkthrough-section-a~7Eb~2Fc"
+    assert!(
+        !key_slash.contains('/'),
+        "section_dom_key must never contain '/'"
     );
+    assert_eq!(key_slash, "walkthrough-section-src~2Fauth");
+    assert_eq!(section_dom_key("a~b/c"), "walkthrough-section-a~7Eb~2Fc");
 
     let payload = json!({
         "format": 2,
@@ -1044,7 +1055,10 @@ fn section_dom_key_escapes_slashes_and_jump_reveals_hidden_reviewed_section() {
     click_key(&mut rt, "walkthrough-mark-reviewed-src~2Fauth");
     click_key(&mut rt, "walkthrough-nav-hide-reviewed");
     assert!(rt.find("walkthrough-section-body-src~2Fauth").is_none());
-    assert!(rt.find("walkthrough-section-collapsed-src~2Fauth").is_some());
+    assert!(
+        rt.find("walkthrough-section-collapsed-src~2Fauth")
+            .is_some()
+    );
 
     // Jump to `src/auth` via Nav -> reveals `src/auth` without disabling `hide_reviewed` globally!
     click_key(&mut rt, "walkthrough-nav-item-src~2Fauth-0");
@@ -1466,7 +1480,8 @@ fn pinned_split_layout_timeline_rail_split_diff_columns_and_diagram_hardening() 
 }
 
 #[test]
-fn walkthrough_diagram_hover_isolates_neighbourhood_with_zero_rebuilds_and_zero_live_only_warnings() {
+fn walkthrough_diagram_hover_isolates_neighbourhood_with_zero_rebuilds_and_zero_live_only_warnings()
+{
     let payload = json!({
         "format": 2,
         "walkthrough": 1,
@@ -1499,12 +1514,8 @@ fn walkthrough_diagram_hover_isolates_neighbourhood_with_zero_rebuilds_and_zero_
     });
 
     let (mut rt, _rx) = build_with_payload(payload, true);
-    let (ax, ay) = rt
-        .find("wt-block-0-0-node-0-a")
-        .expect("node A mounted");
-    let (cx, cy) = rt
-        .find("wt-block-0-0-node-2-c")
-        .expect("node C mounted");
+    let (ax, ay) = rt.find("wt-block-0-0-node-0-a").expect("node A mounted");
+    let (cx, cy) = rt.find("wt-block-0-0-node-2-c").expect("node C mounted");
 
     // 1. Verify exact zero view rebuilds on hover/unhover and live neighbourhood dimming.
     rt.check_live_only(false);
@@ -1618,9 +1629,7 @@ fn walkthrough_diagram_hover_clears_stale_hovered_node_on_refresh() {
     });
 
     let (mut rt, _rx) = build_with_payload(initial_payload, true);
-    let (ax, ay) = rt
-        .find("wt-block-0-0-node-0-a")
-        .expect("node A mounted");
+    let (ax, ay) = rt.find("wt-block-0-0-node-0-a").expect("node A mounted");
     rt.pointer_move(ax, ay);
     rt.frame(1.0 / 60.0);
 
@@ -1759,25 +1768,49 @@ fn mermaid_renders_all_major_families_natively_and_falls_back_on_kanban() {
     // All 7 native families render without falling back.
     for idx in 0..7 {
         assert!(
-            rt.find(&format!("wt-block-0-{idx}-unsupported-header")).is_none(),
+            rt.find(&format!("wt-block-0-{idx}-unsupported-header"))
+                .is_none(),
             "native mermaid block {idx} must render natively, not fallback"
         );
     }
 
-    assert!(texts.iter().any(|t| t == "SSE Stream"), "flowchart label missing");
-    assert!(texts.iter().any(|t| t == "GET /api/tasks"), "sequence label missing");
-    assert!(texts.iter().any(|t| t == "Queued"), "state diagram label missing");
-    assert!(texts.iter().any(|t| t == "TaskState"), "class diagram label missing");
-    assert!(texts.iter().any(|t| t == "PROJECT"), "ER diagram entity missing");
-    assert!(texts.iter().any(|t| t == "Test Suite Split"), "pie title missing");
-    assert!(texts.iter().any(|t| t == "diff-view"), "gitGraph commit missing");
+    assert!(
+        texts.iter().any(|t| t == "SSE Stream"),
+        "flowchart label missing"
+    );
+    assert!(
+        texts.iter().any(|t| t == "GET /api/tasks"),
+        "sequence label missing"
+    );
+    assert!(
+        texts.iter().any(|t| t == "Queued"),
+        "state diagram label missing"
+    );
+    assert!(
+        texts.iter().any(|t| t == "TaskState"),
+        "class diagram label missing"
+    );
+    assert!(
+        texts.iter().any(|t| t == "PROJECT"),
+        "ER diagram entity missing"
+    );
+    assert!(
+        texts.iter().any(|t| t == "Test Suite Split"),
+        "pie title missing"
+    );
+    assert!(
+        texts.iter().any(|t| t == "diff-view"),
+        "gitGraph commit missing"
+    );
 
     // Unsupported `kanban` falls back cleanly with badge, copy button, and safe literal source.
     assert!(rt.find("wt-block-0-7-unsupported-header").is_some());
     assert!(rt.find("wt-block-0-7-fallback-badge").is_some());
     assert!(texts.iter().any(|t| t == "kanban"));
     assert!(
-        texts.iter().any(|t| t.contains("<script>alert(1)</script>")),
+        texts
+            .iter()
+            .any(|t| t.contains("<script>alert(1)</script>")),
         "hostile fallback source must render literally as safe text"
     );
 
@@ -1829,7 +1862,13 @@ fn markdown_mermaid_fences_render_natively_in_plain_and_rich_markdown() {
             .h(960.0)
             .padding(16.0)
             .gap(16.0)
-            .child(plain_markdown_el(plain_src, "plain-mermaid", false, false, &s.theme))
+            .child(plain_markdown_el(
+                plain_src,
+                "plain-mermaid",
+                false,
+                false,
+                &s.theme,
+            ))
             .child(usine_markdown_el(
                 rich_src,
                 scope,
@@ -1846,11 +1885,7 @@ fn markdown_mermaid_fences_render_natively_in_plain_and_rich_markdown() {
     rt.settle_all();
     rt.frame(1.0 / 60.0);
 
-    let keys: Vec<String> = rt
-        .elements()
-        .into_iter()
-        .filter_map(|e| e.key)
-        .collect();
+    let keys: Vec<String> = rt.elements().into_iter().filter_map(|e| e.key).collect();
     let texts = collect_text(&rt);
 
     // Valid mermaid fences mount `diagram` cards in BOTH plain and rich markdown.

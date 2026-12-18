@@ -64,8 +64,7 @@ pub(crate) fn scene_connections(state: &mut AppState) {
     state.server = remote_server_snapshot(ServerPhase::Ready, Some("0.10.0"));
     state.connections = demo_saved_connections();
     state.active_connection_id = Some(REMOTE_CONN_ID.to_owned());
-    state.keychain_status =
-        KeychainStatus::Unavailable("No OS keychain service found".to_owned());
+    state.keychain_status = KeychainStatus::Unavailable("No OS keychain service found".to_owned());
     state.current_device_token = Some(TokenView {
         id: "tok-device-macbook".to_owned(),
         name: DEVICE_TOKEN_NAME.to_owned(),
@@ -91,8 +90,7 @@ pub(crate) fn scene_browser_sign_in(state: &mut AppState) {
     state.connections = demo_saved_connections();
     state.active_connection_id = Some(REMOTE_CONN_ID.to_owned());
     state.signed_out = true;
-    state.keychain_status =
-        KeychainStatus::Unavailable("No OS keychain service found".to_owned());
+    state.keychain_status = KeychainStatus::Unavailable("No OS keychain service found".to_owned());
     state.browser_auth = BrowserAuthState::Waiting {
         connection_id: REMOTE_CONN_ID.to_owned(),
         origin: REMOTE_ORIGIN.to_owned(),
@@ -127,9 +125,7 @@ pub(crate) fn scene_desktop_updates(state: &mut AppState) {
         install_source: InstallSource::DirectAutoUpdate,
         status: UpdaterStatus::ReadyToRestart {
             version: "0.11.0".to_owned(),
-            notes_url: Some(
-                "https://github.com/basaltbytes/usine/releases/tag/v0.11.0".to_owned(),
-            ),
+            notes_url: Some("https://github.com/basaltbytes/usine/releases/tag/v0.11.0".to_owned()),
             is_channel_switch: false,
         },
         last_checked_at: Some("2026-12-10T17:55:00Z".to_owned()),
@@ -141,8 +137,7 @@ pub(crate) fn scene_desktop_updates(state: &mut AppState) {
 pub(crate) fn scene_version_mismatch_channel(state: &mut AppState) {
     state.mark_scene_fixture();
     state.deterministic_now_ms = Some(SCENE_NOW_MS);
-    state.server =
-        remote_server_snapshot(ServerPhase::Idle, Some("0.10.1-next.42.g1a2b3c4.1.1"));
+    state.server = remote_server_snapshot(ServerPhase::Idle, Some("0.10.1-next.42.g1a2b3c4.1.1"));
     state.overview = None;
     state.connections = demo_saved_connections();
     state.active_connection_id = Some(REMOTE_CONN_ID.to_owned());
@@ -164,8 +159,7 @@ pub(crate) fn scene_version_mismatch_channel(state: &mut AppState) {
 pub(crate) fn scene_version_mismatch_server_older(state: &mut AppState) {
     state.mark_scene_fixture();
     state.deterministic_now_ms = Some(SCENE_NOW_MS);
-    state.server =
-        remote_server_snapshot(ServerPhase::Idle, Some("0.10.1-next.901.gcfdb0ee.1.1"));
+    state.server = remote_server_snapshot(ServerPhase::Idle, Some("0.10.1-next.901.gcfdb0ee.1.1"));
     state.overview = None;
     state.connections = demo_saved_connections();
     state.active_connection_id = Some(REMOTE_CONN_ID.to_owned());

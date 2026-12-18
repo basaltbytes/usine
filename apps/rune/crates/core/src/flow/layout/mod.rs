@@ -3,9 +3,7 @@
 mod geometry;
 mod routing;
 
-pub use geometry::{
-    arrowhead_triangle, hit_test_edges, sample_rounded_polyline, split_dashed,
-};
+pub use geometry::{arrowhead_triangle, hit_test_edges, sample_rounded_polyline, split_dashed};
 pub use routing::layout_flow_inputs;
 
 use crate::flow::graph::{FlowLabel, layout_loops};

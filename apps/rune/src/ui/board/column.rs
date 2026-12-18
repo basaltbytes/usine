@@ -6,9 +6,7 @@ use std::collections::HashMap;
 use std::f32::consts::FRAC_PI_2;
 
 use rune::{Cursor, El, ScrollSpec, TextStyle, col, el, row, text};
-use rune_kit::{
-    Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, ScrollBar,
-};
+use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, ScrollBar};
 use usine_rune_core::api::types::{BoardLaneSource, BoardLaneView, ProjectView};
 use usine_rune_core::commands::AppCommand;
 use usine_rune_core::config::lane_fold_key;

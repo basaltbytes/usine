@@ -22,7 +22,6 @@ use crate::keychain::SecretStore;
 use crate::runtime::ActorStartConfig;
 use crate::runtime::browser_auth::PendingBrowserAuth;
 use crate::runtime::connections::{ActiveTarget, VerifiedVersion, resolve_initial_target};
-use crate::runtime::setup_flow::PendingSetupManifest;
 use crate::runtime::fetch::{
     ActiveView, FetchCtx, InternalEvent, RevisionsFilter, build_avatar_http_client,
     fetch_owner_avatar, is_valid_github_owner,
@@ -30,6 +29,7 @@ use crate::runtime::fetch::{
 use crate::runtime::invalidation::{RefreshPlan, plan_invalidation};
 use crate::runtime::mutations::run_action_label;
 use crate::runtime::refresh::{RefreshCoordinator, RefreshSlot, SlotOptions};
+use crate::runtime::setup_flow::PendingSetupManifest;
 use crate::runtime::updates::UpdaterHandle;
 #[cfg(test)]
 use crate::runtime::updates::UpdaterTestOverride;
@@ -251,9 +251,7 @@ pub(crate) async fn run_actor(
 
     let mut initial_view = ActiveView::default();
     for (key, folded) in &persisted.folded_lanes {
-        if !*folded
-            && let Some((proj, lane_id)) = key.split_once('/')
-        {
+        if !*folded && let Some((proj, lane_id)) = key.split_once('/') {
             initial_view
                 .unfolded_lanes
                 .insert((proj.to_owned(), lane_id.to_owned()));
@@ -328,8 +326,7 @@ pub(crate) async fn run_actor(
 
     let mut setup_poll_tick = tokio::time::interval(setup_poll_interval);
     setup_poll_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-    let mut config_write_poll_tick =
-        tokio::time::interval(std::time::Duration::from_millis(750));
+    let mut config_write_poll_tick = tokio::time::interval(std::time::Duration::from_millis(750));
     config_write_poll_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
 
     loop {
@@ -638,13 +635,12 @@ impl RuntimeActor {
                 .remove(&(project.to_owned(), lane_id.to_owned()));
         }
     }
-
 }
 
 mod commands;
 mod dispatch;
-mod refresh;
 mod events;
+mod refresh;
 
 #[cfg(test)]
 mod tests;

@@ -65,28 +65,14 @@ impl UsineColors {
     /// Maps a Run, Attempt, Project, Loop, or GitHub item state key to its Mocha semantic tone.
     pub fn state_tone(&self, state: &str) -> Color {
         match state {
-            "Succeeded"
-            | "clear"
-            | "live"
-            | "ready"
-            | "open"
-            | "issue-open"
-            | "pr-open"
-            | "pr-merged"
-            | "MERGED"
-            | "merged" => self.run_succeeded,
+            "Succeeded" | "clear" | "live" | "ready" | "open" | "issue-open" | "pr-open"
+            | "pr-merged" | "MERGED" | "merged" => self.run_succeeded,
             "Running" | "Pending" | "Queued" | "active" | "Working" => self.run_active,
             "AwaitingCi" | "Waiting" | "needs-you" | "needs_you" => self.run_waiting,
             "HandedOff" => self.subtext0,
             "Failed" | "Error" | "error" | "conflicting" => self.run_failed,
-            "Canceled"
-            | "Cancelled"
-            | "paused"
-            | "closed"
-            | "CLOSED"
-            | "issue-closed"
-            | "pr-closed"
-            | "Stopped" => self.run_canceled,
+            "Canceled" | "Cancelled" | "paused" | "closed" | "CLOSED" | "issue-closed"
+            | "pr-closed" | "Stopped" => self.run_canceled,
             _ => self.subtext0,
         }
     }
@@ -227,7 +213,10 @@ impl UsineTheme {
     }
 
     pub fn mono_sm(&self) -> TextStyle {
-        TextStyle::new(11.5, 500.0).mono().lh(16.0).features("'tnum' 1")
+        TextStyle::new(11.5, 500.0)
+            .mono()
+            .lh(16.0)
+            .features("'tnum' 1")
     }
 
     pub fn tabular_sm(&self) -> TextStyle {
@@ -239,7 +228,10 @@ impl UsineTheme {
     }
 
     pub fn mono_table(&self) -> TextStyle {
-        TextStyle::new(12.0, 400.0).mono().lh(20.0).features("'tnum' 1")
+        TextStyle::new(12.0, 400.0)
+            .mono()
+            .lh(20.0)
+            .features("'tnum' 1")
     }
 }
 

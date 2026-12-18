@@ -14,7 +14,11 @@ const TABLE_MIN_COL_WIDTH: f32 = 88.0;
 const TABLE_MAX_COL_WIDTH: f32 = 320.0;
 
 pub(super) fn render_blocks(blocks: &[Block], key_prefix: &str, ctx: &mut RenderCtx<'_>) -> El {
-    let mut stack = col().key(key_prefix.to_owned()).w_full().min_w(0.0).gap(10.0);
+    let mut stack = col()
+        .key(key_prefix.to_owned())
+        .w_full()
+        .min_w(0.0)
+        .gap(10.0);
     for (idx, block) in blocks.iter().enumerate() {
         let bkey = format!("{key_prefix}-b{idx}");
         stack = stack.child(render_block(block, &bkey, ctx));
@@ -122,19 +126,13 @@ fn render_block(block: &Block, block_key: &str, ctx: &mut RenderCtx<'_>) -> El {
                                 .color(ctx.theme.colors.overlay0),
                         )
                 } else {
-                    row()
-                        .w(14.0)
-                        .shrink_by(0.0)
-                        .justify_end()
-                        .pt(2.0)
-                        .child(
-                            text("•")
-                                .font(ctx.theme.tabular_sm())
-                                .color(ctx.theme.colors.overlay0),
-                        )
+                    row().w(14.0).shrink_by(0.0).justify_end().pt(2.0).child(
+                        text("•")
+                            .font(ctx.theme.tabular_sm())
+                            .color(ctx.theme.colors.overlay0),
+                    )
                 };
-                let item_body =
-                    render_blocks(item_blocks, &format!("{block_key}-i{idx}"), ctx);
+                let item_body = render_blocks(item_blocks, &format!("{block_key}-i{idx}"), ctx);
                 list = list.child(
                     row()
                         .key(format!("{block_key}-li{idx}"))
@@ -162,7 +160,11 @@ fn render_task_checkbox(state: TaskCheckbox, key: &str, theme: &UsineTheme) -> E
             .fill(theme.colors.mauve)
             .border(1.0, theme.colors.mauve)
             .label("Checked")
-            .child(icon(&icons::CHECK, 10.0).color(theme.colors.crust).a11y_hidden()),
+            .child(
+                icon(&icons::CHECK, 10.0)
+                    .color(theme.colors.crust)
+                    .a11y_hidden(),
+            ),
         TaskCheckbox::Open => row()
             .key(key)
             .size(14.0, 14.0)
@@ -208,9 +210,7 @@ fn estimate_cell_width(inl: &Inline, font: TextStyle, ctx: &RenderCtx<'_>) -> f3
             ResolvedReference::Task(task_ref) => {
                 build_task_chip(task_ref, ReferencePlace::Cell, "est", 0, ctx.theme).1
             }
-            ResolvedReference::Run(run_ref) => {
-                build_run_chip(run_ref, "est", 0, ctx.theme).1
-            }
+            ResolvedReference::Run(run_ref) => build_run_chip(run_ref, "est", 0, ctx.theme).1,
             ResolvedReference::Label(label_ref) => {
                 build_label_chip(label_ref, "est", 0, ctx.theme).1
             }

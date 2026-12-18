@@ -36,7 +36,10 @@ pub(crate) struct RunFailure<'a> {
 
 /// Returns whether a run state is open (active, queued, waiting for approval, or awaiting CI).
 pub(crate) fn is_open_run_state(state: &str) -> bool {
-    matches!(state, "Pending" | "Waiting" | "Queued" | "Running" | "AwaitingCi")
+    matches!(
+        state,
+        "Pending" | "Waiting" | "Queued" | "Running" | "AwaitingCi"
+    )
 }
 
 /// Returns whether the operator must resolve `run`'s failure: unresolved and not on a settled item.
@@ -213,7 +216,15 @@ pub fn board_card(params: BoardCardParams<'_>) -> El {
         let source_lane_id = lane.id().to_owned();
         let item_snapshot = item.clone();
         frame = frame.on_drag(move |s: &mut AppState, d: &mut Drag, tx: &mut Tx| {
-            handle_card_drag(s, d, tx, &project_id, &source_lane_id, &item_snapshot, orig_num);
+            handle_card_drag(
+                s,
+                d,
+                tx,
+                &project_id,
+                &source_lane_id,
+                &item_snapshot,
+                orig_num,
+            );
         });
     } else {
         let repo = item.repository.clone();
@@ -412,8 +423,8 @@ fn handle_card_drag(
             }
 
             if !d.cancelled() {
-                let target = hit_test_writable_lane(s, project_id, d.window_point())
-                    .or(drag.over_lane_id);
+                let target =
+                    hit_test_writable_lane(s, project_id, d.window_point()).or(drag.over_lane_id);
                 if let Some(to_lane) = target
                     && to_lane != drag.source_lane_id
                 {
@@ -470,9 +481,7 @@ fn card_face(params: CardFaceParams<'_>) -> El {
     let on_failure = stall_on_failure
         && matches!(
             stall.map(|s| &s.reason),
-            Some(
-                StallReasonView::RunFailed { .. } | StallReasonView::SuppressedForOperator { .. }
-            )
+            Some(StallReasonView::RunFailed { .. } | StallReasonView::SuppressedForOperator { .. })
         );
 
     let effective_read_only = read_only || is_drag_overlay;
@@ -480,7 +489,8 @@ fn card_face(params: CardFaceParams<'_>) -> El {
     let retry_btn = failure
         .as_ref()
         .and_then(|f| retry_button(state, f, effective_read_only, theme));
-    let stall_btn = stall.and_then(|s| stall_action_button(state, item, s, effective_read_only, theme));
+    let stall_btn =
+        stall.and_then(|s| stall_action_button(state, item, s, effective_read_only, theme));
 
     let failure_action = if !stall_on_failure {
         retry_btn
@@ -584,9 +594,7 @@ fn card_face(params: CardFaceParams<'_>) -> El {
     }
 
     // 7. Progress status line.
-    if !is_drag_overlay
-        && let Some(progress) = progress_message(state, item, run, phase)
-    {
+    if !is_drag_overlay && let Some(progress) = progress_message(state, item, run, phase) {
         body = body.child(
             text(progress)
                 .key(format!("card-progress-{}", item.item_key))
@@ -606,7 +614,14 @@ fn card_face(params: CardFaceParams<'_>) -> El {
     {
         let named = run.map(|r| r.id.as_str()) != stalled.run_id()
             && !matches!(stalled.reason, StallReasonView::LoopPaused);
-        body = body.child(stall_note(state, item, stalled, named, stall_note_action, theme));
+        body = body.child(stall_note(
+            state,
+            item,
+            stalled,
+            named,
+            stall_note_action,
+            theme,
+        ));
     }
 
     // 10. Cycle-blocked notice.
@@ -622,9 +637,7 @@ fn card_face(params: CardFaceParams<'_>) -> El {
     }
 
     // 11. Inline card error.
-    if !is_drag_overlay
-        && let Some(err) = card_error(state, item, run)
-    {
+    if !is_drag_overlay && let Some(err) = card_error(state, item, run) {
         body = body.child(
             text(err.to_owned())
                 .key(format!("card-error-{}", item.item_key))
@@ -656,11 +669,7 @@ fn card_face(params: CardFaceParams<'_>) -> El {
     body
 }
 
-fn card_labels_row(
-    labels: &[&str],
-    label_colors: &HashMap<&str, &str>,
-    theme: &UsineTheme,
-) -> El {
+fn card_labels_row(labels: &[&str], label_colors: &HashMap<&str, &str>, theme: &UsineTheme) -> El {
     let mut wrap = row().w_full().gap(4.0).flex_wrap();
     for &label in labels.iter().take(VISIBLE_LABELS) {
         let hex = label_colors.get(label).copied();

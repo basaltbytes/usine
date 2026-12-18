@@ -198,7 +198,10 @@ fn push_numeric_problem(
     if let Some(msg) = message {
         problems.push(EntityConfigProblem {
             entity: ConfigurationEntityKey::new("worker", worker_name),
-            path: path.iter().map(|s| Value::String((*s).to_owned())).collect(),
+            path: path
+                .iter()
+                .map(|s| Value::String((*s).to_owned()))
+                .collect(),
             message: msg.to_owned(),
             expression: None,
             position: None,
@@ -377,9 +380,7 @@ fn build_provisioner_json(prov: &Value) -> Option<Value> {
                 let mut clean_tn = Map::new();
                 clean_tn.insert(
                     "gateway_address".to_owned(),
-                    Value::String(
-                        clean_opt_string(tn.get("gateway_address")).unwrap_or_default(),
-                    ),
+                    Value::String(clean_opt_string(tn.get("gateway_address")).unwrap_or_default()),
                 );
                 clean_tn.insert(
                     "client_id_env".to_owned(),
@@ -422,9 +423,7 @@ fn build_provisioner_json(prov: &Value) -> Option<Value> {
                 let mut clean_tn = Map::new();
                 clean_tn.insert(
                     "gateway_address".to_owned(),
-                    Value::String(
-                        clean_opt_string(tn.get("gateway_address")).unwrap_or_default(),
-                    ),
+                    Value::String(clean_opt_string(tn.get("gateway_address")).unwrap_or_default()),
                 );
                 clean_tn.insert(
                     "client_id_env".to_owned(),
@@ -499,21 +498,15 @@ fn build_provisioner_json(prov: &Value) -> Option<Value> {
 ///   `gateway`, `provisioner.timings`, `provisioner.api_keys`, `llm_providers`, etc.) are omitted
 ///   so strict `onExcessProperty: "error"` validation accepts the payload.
 pub(crate) fn build_worker_json(form: &Value, name: &str) -> Value {
-    let raw_kind = form
-        .get("kind")
-        .and_then(Value::as_str)
-        .unwrap_or("local");
+    let raw_kind = form.get("kind").and_then(Value::as_str).unwrap_or("local");
     let kind = match raw_kind {
         "ssh" | "cloudflare" | "local" => raw_kind,
         _ => "local",
     };
 
-    let max_attempts = parse_optional_u64_value(form.get("max_concurrent_attempts"))
-        .unwrap_or_else(|| json!(1));
-    let paused = form
-        .get("paused")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
+    let max_attempts =
+        parse_optional_u64_value(form.get("max_concurrent_attempts")).unwrap_or_else(|| json!(1));
+    let paused = form.get("paused").and_then(Value::as_bool).unwrap_or(false);
 
     let mut out = Map::new();
     out.insert("name".to_owned(), Value::String(name.trim().to_owned()));
@@ -546,10 +539,7 @@ pub(crate) fn build_worker_json(form: &Value, name: &str) -> Value {
                     && let Some(gw_addr) =
                         clean_opt_string(get_path(form, &["tailnet", "gateway_address"]))
                 {
-                    out.insert(
-                        "tailnet".to_owned(),
-                        json!({ "gateway_address": gw_addr }),
-                    );
+                    out.insert("tailnet".to_owned(), json!({ "gateway_address": gw_addr }));
                 }
             }
 

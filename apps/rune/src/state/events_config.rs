@@ -108,8 +108,8 @@ impl AppState {
         }
         match result {
             Ok(rev) => {
-                let matches_editor = self.entity_editor.kind == kind
-                    && self.entity_editor.identifier == identifier;
+                let matches_editor =
+                    self.entity_editor.kind == kind && self.entity_editor.identifier == identifier;
                 let was_creating = matches_editor && self.entity_editor.creating;
                 if matches_editor {
                     self.entity_editor.saving = false;
@@ -241,13 +241,15 @@ impl AppState {
                     (Route::ProjectSettings { project }, "project") if project == &identifier => {
                         Some(Route::Overview)
                     }
-                    (Route::ProjectRepository { project, repository }, "repository")
-                        if repository == &identifier =>
-                    {
-                        Some(Route::ProjectSettings {
-                            project: project.clone(),
-                        })
-                    }
+                    (
+                        Route::ProjectRepository {
+                            project,
+                            repository,
+                        },
+                        "repository",
+                    ) if repository == &identifier => Some(Route::ProjectSettings {
+                        project: project.clone(),
+                    }),
                     (Route::InstanceRepository { repository }, "repository")
                         if repository == &identifier =>
                     {
@@ -286,7 +288,10 @@ impl AppState {
         }
     }
 
-    pub(super) fn on_configuration_writes_loaded(&mut self, writes: Vec<ConfigurationWriteProgress>) {
+    pub(super) fn on_configuration_writes_loaded(
+        &mut self,
+        writes: Vec<ConfigurationWriteProgress>,
+    ) {
         if self.entity_editor.saving {
             let matched = match self.entity_editor.save_id.as_deref() {
                 Some(sid) => writes

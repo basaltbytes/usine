@@ -371,9 +371,7 @@ pub fn loop_node(props: LoopNodeProps<'_>, theme: &UsineTheme) -> El {
         ));
     }
 
-    let open_ref = props
-        .open_moment
-        .map(|(lp, moment)| (lp.as_str(), moment));
+    let open_ref = props.open_moment.map(|(lp, moment)| (lp.as_str(), moment));
     let visible_rows = node_rows(flow, open_ref);
 
     let mut rows_col = col()
@@ -487,7 +485,13 @@ fn moment_row(
         .gap(6.0)
         .clip_soft(0.0)
         .child(icon(moment_icon(&moment.kind), 13.0).color(moment_icon_tone(&moment.kind, theme)))
-        .child(text(title).font(title_font).color(title_color).truncate().shrink());
+        .child(
+            text(title)
+                .font(title_font)
+                .color(title_color)
+                .truncate()
+                .shrink(),
+        );
 
     if item_stream != flow.stream {
         lead = lead.child(

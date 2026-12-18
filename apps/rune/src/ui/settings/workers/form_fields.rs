@@ -249,8 +249,18 @@ pub(super) fn provisioner_api_keys_editor(
                     .control_size(ControlSize::Small)
                     .disabled(!can_add)
                     .on_press(move |s: &mut AppState| {
-                        let pid = s.entity_editor.form_input(&pid_k_add).text.trim().to_owned();
-                        let env = s.entity_editor.form_input(&env_k_add).text.trim().to_owned();
+                        let pid = s
+                            .entity_editor
+                            .form_input(&pid_k_add)
+                            .text
+                            .trim()
+                            .to_owned();
+                        let env = s
+                            .entity_editor
+                            .form_input(&env_k_add)
+                            .text
+                            .trim()
+                            .to_owned();
                         if pid.is_empty() || env.is_empty() {
                             return;
                         }

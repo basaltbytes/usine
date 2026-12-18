@@ -29,7 +29,9 @@ fn yaml_scalar(value: &str) -> String {
         || value.contains('\r')
         || value.contains('"')
         || value.contains('\'')
-        || value.starts_with(['-', '?', '[', ']', '{', '}', '&', '*', '!', '|', '>', '%', '@', '`']);
+        || value.starts_with([
+            '-', '?', '[', ']', '{', '}', '&', '*', '!', '|', '>', '%', '@', '`',
+        ]);
     if !needs_quotes {
         return value.to_owned();
     }
@@ -142,7 +144,10 @@ pub(crate) fn parse_agent_markdown(raw: &str, existing: &Value) -> Option<Value>
         };
         match key.trim() {
             "harness" => {
-                out.insert("harness".to_owned(), Value::String(unquote_yaml_scalar(val)));
+                out.insert(
+                    "harness".to_owned(),
+                    Value::String(unquote_yaml_scalar(val)),
+                );
             }
             "model" => {
                 out.insert("model".to_owned(), Value::String(unquote_yaml_scalar(val)));

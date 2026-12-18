@@ -34,7 +34,12 @@ pub fn active_composer_session<'a>(
     };
 
     let live_chapter = selected_attempt_id
-        .and_then(|aid| document.chapters.iter().find(|c| c.attempt_id == aid && c.live))
+        .and_then(|aid| {
+            document
+                .chapters
+                .iter()
+                .find(|c| c.attempt_id == aid && c.live)
+        })
         .or_else(|| document.chapters.iter().rev().find(|c| c.live))?;
 
     let live_sessions: Vec<&TranscriptSession> = live_chapter
@@ -52,7 +57,10 @@ pub fn active_composer_session<'a>(
         ..
     } = selection
         && attempt_id == &live_chapter.attempt_id
-        && let Some(chosen) = live_sessions.iter().copied().find(|s| s.key == *session_key)
+        && let Some(chosen) = live_sessions
+            .iter()
+            .copied()
+            .find(|s| s.key == *session_key)
     {
         return Some(chosen);
     }

@@ -566,10 +566,7 @@ pub fn overview_section(state: &AppState, theme: &UsineTheme) -> El {
         );
     }
 
-    if current_data.is_some()
-        || stats.details_open
-        || stats.runs_data_for(stats.window).is_some()
-    {
+    if current_data.is_some() || stats.details_open || stats.runs_data_for(stats.window).is_some() {
         section = section.child(run_details_disclosure(state, theme));
     }
     section
@@ -901,7 +898,11 @@ mod tests {
         assert!(texts.iter().any(|t| t == "Harness Alpha"));
         assert!(texts.iter().any(|t| t == "model-alpha"));
         assert!(texts.iter().any(|t| t.contains("3 memory kills")));
-        assert!(texts.iter().any(|t| t.contains("1 task before 12 Nov lacks timing")));
+        assert!(
+            texts
+                .iter()
+                .any(|t| t.contains("1 task before 12 Nov lacks timing"))
+        );
 
         // Switch window to 7d -> updates window & dispatches LoadStatistics { window: Days7 }.
         rt.click("stats-window-7d");
@@ -1305,9 +1306,9 @@ mod tests {
             "AttemptsChart row should carry percentage share tooltip, got: {helps:?}"
         );
         assert!(
-            helps.iter().any(|h| {
-                h == "model-alpha (Harness Alpha): 50% passed first review (1 of 2)"
-            }),
+            helps
+                .iter()
+                .any(|h| { h == "model-alpha (Harness Alpha): 50% passed first review (1 of 2)" }),
             "ModelComparison row should carry rich pass-rate tooltip, got: {helps:?}"
         );
 
@@ -1318,7 +1319,10 @@ mod tests {
         let (weekly_rect, _) = rt
             .presented("stats-weekly-plot-wrap")
             .expect("weekly plot presented");
-        rt.pointer_move(weekly_rect[0] + weekly_rect[2] * 0.25, weekly_rect[1] + 60.0);
+        rt.pointer_move(
+            weekly_rect[0] + weekly_rect[2] * 0.25,
+            weekly_rect[1] + 60.0,
+        );
         rt.frame(1.0 / 60.0);
         assert_eq!(rt.state.statistics.weekly_hover.hovered.get(), Some(0));
         assert_eq!(rt.state.statistics.weekly_hover.tip_opacity.get(), 1.0);
@@ -1355,7 +1359,10 @@ mod tests {
         let (act_rect, _) = rt
             .presented("stats-spark-actions")
             .expect("actions sparkline presented");
-        rt.pointer_move(act_rect[0] + act_rect[2] - 10.0, act_rect[1] + act_rect[3] * 0.5);
+        rt.pointer_move(
+            act_rect[0] + act_rect[2] - 10.0,
+            act_rect[1] + act_rect[3] * 0.5,
+        );
         rt.frame(1.0 / 60.0);
         assert_eq!(rt.state.statistics.ftr_spark_hover.hovered.get(), None);
         assert_eq!(
@@ -1471,15 +1478,30 @@ mod tests {
         assert_eq!(rt.state.statistics.throughput_hover.hovered.get(), Some(0));
         assert_eq!(rt.state.statistics.throughput_hover.tip_opacity.get(), 1.0);
         assert_eq!(
-            rt.state.statistics.throughput_hover.tip_line1.get().as_ref(),
+            rt.state
+                .statistics
+                .throughput_hover
+                .tip_line1
+                .get()
+                .as_ref(),
             "8 Dec"
         );
         assert_eq!(
-            rt.state.statistics.throughput_hover.tip_line2.get().as_ref(),
+            rt.state
+                .statistics
+                .throughput_hover
+                .tip_line2
+                .get()
+                .as_ref(),
             "14 succeeded · 2 failed · 1 canceled"
         );
         assert_eq!(
-            rt.state.statistics.throughput_hover.tip_line3.get().as_ref(),
+            rt.state
+                .statistics
+                .throughput_hover
+                .tip_line3
+                .get()
+                .as_ref(),
             "17 runs · 82% succeeded"
         );
         rt.pointer_move(2.0, 2.0);
@@ -1521,7 +1543,10 @@ mod tests {
         // Re-enable live_only debug checker across >250ms steps and assert 0 warnings!
         rt.check_live_only(true);
         for &(x, y) in &[
-            (weekly_rect[0] + weekly_rect[2] * 0.25, weekly_rect[1] + 60.0),
+            (
+                weekly_rect[0] + weekly_rect[2] * 0.25,
+                weekly_rect[1] + 60.0,
+            ),
             (ftr_rect[0] + 10.0, ftr_rect[1] + ftr_rect[3] * 0.5),
             (seg0_x, seg0_y),
             (tp_rect[0] + tp_rect[2] * 0.25, tp_rect[1] + 40.0),
@@ -1543,7 +1568,10 @@ mod tests {
         );
 
         // Switching window while hovered clears all active chart hover states cleanly.
-        rt.pointer_move(weekly_rect[0] + weekly_rect[2] * 0.25, weekly_rect[1] + 60.0);
+        rt.pointer_move(
+            weekly_rect[0] + weekly_rect[2] * 0.25,
+            weekly_rect[1] + 60.0,
+        );
         rt.frame(1.0 / 60.0);
         assert_eq!(rt.state.statistics.weekly_hover.hovered.get(), Some(0));
         rt.click("stats-window-7d");

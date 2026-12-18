@@ -552,9 +552,10 @@ impl RuntimeActor {
                         SlotOptions::default(),
                     );
                 } else {
-                    self.sink.emit(BackendEvent::ConfigurationRepositoriesLoaded(Err(
-                        "Local server is not running".to_owned(),
-                    )));
+                    self.sink
+                        .emit(BackendEvent::ConfigurationRepositoriesLoaded(Err(
+                            "Local server is not running".to_owned(),
+                        )));
                 }
             }
             AppCommand::LoadRepositoryLabels { repository } => {
@@ -760,5 +761,4 @@ impl RuntimeActor {
         }
         true
     }
-
 }

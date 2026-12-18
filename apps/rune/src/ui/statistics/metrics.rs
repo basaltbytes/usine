@@ -5,13 +5,17 @@ use super::{
 use crate::state::{format_cost, format_tokens};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::statistics::charts::{
-    ChartHoverState, ShareBarHoverState, SparkReadoutKind, SparklineSpec, compute_spark_buckets, loop_share_parts, share_bar,
-    sparkline_canvas, waiting_share_part,
+    ChartHoverState, ShareBarHoverState, SparkReadoutKind, SparklineSpec, compute_spark_buckets,
+    loop_share_parts, share_bar, sparkline_canvas, waiting_share_part,
 };
 use rune::{Align, El, TextStyle, col, el, icon, memo, row, text};
 use usine_rune_core::api::types::{StatisticsView, TaskTimeView};
 
-pub(super) fn kpi_tasks_done_card(data_revision: u64, data: &StatisticsView, theme: &UsineTheme) -> El {
+pub(super) fn kpi_tasks_done_card(
+    data_revision: u64,
+    data: &StatisticsView,
+    theme: &UsineTheme,
+) -> El {
     let cost = data.tokens.as_ref().and_then(|t| t.cost.as_ref());
     let version = (
         data_revision,
@@ -195,9 +199,7 @@ pub(super) fn kpi_first_time_right_card(
                             .items_end()
                             .child(
                                 text(ftr_pct)
-                                    .font(
-                                        TextStyle::new(22.0, 600.0).lh(26.0).features("'tnum' 1"),
-                                    )
+                                    .font(TextStyle::new(22.0, 600.0).lh(26.0).features("'tnum' 1"))
                                     .color(theme.colors.text),
                             )
                             .child(
@@ -232,9 +234,7 @@ pub(super) fn kpi_first_time_right_card(
                             .items_end()
                             .child(
                                 text(actions_rate)
-                                    .font(
-                                        TextStyle::new(16.0, 600.0).lh(20.0).features("'tnum' 1"),
-                                    )
+                                    .font(TextStyle::new(16.0, 600.0).lh(20.0).features("'tnum' 1"))
                                     .color(theme.colors.subtext1),
                             )
                             .child(

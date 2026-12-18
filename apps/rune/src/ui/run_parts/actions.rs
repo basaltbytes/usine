@@ -273,17 +273,10 @@ pub fn contextual_actions_el(
                 ButtonVariant::Neutral
             };
             bar = bar.child(build_planned_button(
-                secondary,
-                variant,
-                run,
-                target,
-                busy,
-                theme,
+                secondary, variant, run, target, busy, theme,
             ));
         }
-        if has_ci_labels
-            && let Some(aid) = latest_attempt_id.clone()
-        {
+        if has_ci_labels && let Some(aid) = latest_attempt_id.clone() {
             let rid = run.id.clone();
             bar = bar.child(
                 Button::new("Apply CI labels")
@@ -526,7 +519,11 @@ fn build_overflow_menu_item(
         } else {
             Cursor::Pointer
         })
-        .child(text(action.label()).font(theme.kit.ty.small_medium).color(ink));
+        .child(
+            text(action.label())
+                .font(theme.kit.ty.small_medium)
+                .color(ink),
+        );
 
     if !busy {
         item = item.on_press(move |s: &mut AppState| {

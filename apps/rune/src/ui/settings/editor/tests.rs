@@ -72,22 +72,26 @@ fn editor_view(state: &AppState, _cx: &mut Cx<AppState>) -> El {
             .font(theme.kit.ty.ui)
             .color(theme.colors.text),
     );
-    col().w(960.0).h(760.0).padding(16.0).child(entity_editor_shell(
-        state,
-        &cfg,
-        None,
-        form,
-        |s: &mut AppState| {
-            super::dispatch_entity_save(
-                s,
-                "agent",
-                "developer",
-                Some(json!({ "model": "model-2" })),
-                None,
-            );
-        },
-        theme,
-    ))
+    col()
+        .w(960.0)
+        .h(760.0)
+        .padding(16.0)
+        .child(entity_editor_shell(
+            state,
+            &cfg,
+            None,
+            form,
+            |s: &mut AppState| {
+                super::dispatch_entity_save(
+                    s,
+                    "agent",
+                    "developer",
+                    Some(json!({ "model": "model-2" })),
+                    None,
+                );
+            },
+            theme,
+        ))
 }
 
 #[test]
@@ -96,9 +100,18 @@ fn compute_line_diff_produces_hunks_and_counts() {
     let after = "line1\nline2-edited\nline3\nline4\n";
     let diff = compute_line_diff(before, after);
     assert!(diff.iter().any(|l| l.kind == DiffLineKind::HunkHeader));
-    assert!(diff.iter().any(|l| l.kind == DiffLineKind::Removed && l.text == "line2"));
-    assert!(diff.iter().any(|l| l.kind == DiffLineKind::Added && l.text == "line2-edited"));
-    assert!(diff.iter().any(|l| l.kind == DiffLineKind::Added && l.text == "line4"));
+    assert!(
+        diff.iter()
+            .any(|l| l.kind == DiffLineKind::Removed && l.text == "line2")
+    );
+    assert!(
+        diff.iter()
+            .any(|l| l.kind == DiffLineKind::Added && l.text == "line2-edited")
+    );
+    assert!(
+        diff.iter()
+            .any(|l| l.kind == DiffLineKind::Added && l.text == "line4")
+    );
     assert!(compute_line_diff(before, before).is_empty());
 }
 
@@ -162,7 +175,10 @@ fn entity_editor_renders_validation_problems_and_matches_field_problem() {
         }],
     });
 
-    assert_eq!(field_problem(&state, "model"), Some("Model must not be empty"));
+    assert_eq!(
+        field_problem(&state, "model"),
+        Some("Model must not be empty")
+    );
     assert_eq!(field_problem(&state, "effort"), None);
 
     let mut rt = Runtime::new(state, editor_view, (960.0, 760.0), Env::new(true, 1.0));
@@ -170,7 +186,11 @@ fn entity_editor_renders_validation_problems_and_matches_field_problem() {
     rt.settle_all();
 
     let texts = collect_texts(&rt);
-    assert!(texts.iter().any(|t| t.contains("Invalid agent configuration")));
+    assert!(
+        texts
+            .iter()
+            .any(|t| t.contains("Invalid agent configuration"))
+    );
     assert!(texts.iter().any(|t| t.contains("agent:developer.model")));
     assert!(texts.iter().any(|t| t.contains("Model must not be empty")));
 }
@@ -213,7 +233,10 @@ fn entity_editor_conflict_shows_diff_and_reloads_latest() {
 
     assert!(!rt.state.entity_editor.dirty);
     assert!(rt.state.entity_editor.write_error.is_none());
-    assert_eq!(rt.state.entity_editor.entity.as_ref().map(|e| e.number), Some(5));
+    assert_eq!(
+        rt.state.entity_editor.entity.as_ref().map(|e| e.number),
+        Some(5)
+    );
     assert!(rt.state.entity_editor.source_input.text.contains("model-2"));
 }
 
@@ -249,7 +272,11 @@ fn entity_editor_renders_restart_required_and_reload_preflight_banners() {
     assert!(texts.iter().any(|t| t.contains("Preflight check refused")));
     assert!(texts.iter().any(|t| t.contains("agent: developer")));
     assert!(texts.iter().any(|t| t.contains("worker: build-1")));
-    assert!(texts.iter().any(|t| t.contains("Docker daemon unreachable")));
+    assert!(
+        texts
+            .iter()
+            .any(|t| t.contains("Docker daemon unreachable"))
+    );
 }
 
 #[test]
@@ -329,7 +356,9 @@ fn create_entity_panel_probes_name_and_primitives_toggle_and_select() {
                 "Agent name",
                 "e.g. reviewer",
                 "Lowercase letters and hyphens",
-                text("Step 2 body").font(theme.kit.ty.ui).color(theme.colors.text),
+                text("Step 2 body")
+                    .font(theme.kit.ty.ui)
+                    .color(theme.colors.text),
                 |_| {},
                 |_| {},
                 theme,
@@ -374,10 +403,10 @@ fn entity_editor_agent_markdown_mode_toggle_form_conflict_and_readonly_fallback(
         "effort": "high",
         "persona": "Review diffs carefully."
     });
-    state
-        .entity_editor
-        .form_inputs
-        .insert("agent.model".to_owned(), TextEdit::new("stale-widget-value"));
+    state.entity_editor.form_inputs.insert(
+        "agent.model".to_owned(),
+        TextEdit::new("stale-widget-value"),
+    );
 
     let mut rt = Runtime::new(state, editor_view, (960.0, 900.0), Env::new(true, 1.0));
     rt.frame(0.0);
@@ -388,7 +417,10 @@ fn entity_editor_agent_markdown_mode_toggle_form_conflict_and_readonly_fallback(
     rt.frame(1.0 / 60.0);
     assert!(rt.state.entity_editor.text_mode);
     let md = rt.state.entity_editor.source_input.text.clone();
-    assert!(md.starts_with("---\n"), "agent text mode must use YAML frontmatter: {md}");
+    assert!(
+        md.starts_with("---\n"),
+        "agent text mode must use YAML frontmatter: {md}"
+    );
     assert!(md.contains("harness: primary-harness"));
     assert!(md.contains("model: primary-model-v2"));
     assert!(md.contains("effort: high"));
@@ -403,8 +435,14 @@ fn entity_editor_agent_markdown_mode_toggle_form_conflict_and_readonly_fallback(
     rt.click("entity-mode-toggle-agent-developer");
     rt.frame(1.0 / 60.0);
     assert!(!rt.state.entity_editor.text_mode);
-    assert_eq!(rt.state.entity_editor.form_value["harness"], json!("fast-harness"));
-    assert_eq!(rt.state.entity_editor.form_value["model"], json!("fast-model-v1"));
+    assert_eq!(
+        rt.state.entity_editor.form_value["harness"],
+        json!("fast-harness")
+    );
+    assert_eq!(
+        rt.state.entity_editor.form_value["model"],
+        json!("fast-model-v1")
+    );
     assert_eq!(rt.state.entity_editor.form_value["effort"], json!("low"));
     assert_eq!(
         rt.state.entity_editor.form_value["persona"],
@@ -455,7 +493,10 @@ fn entity_editor_agent_markdown_mode_toggle_form_conflict_and_readonly_fallback(
     });
     rt.invalidate();
     rt.frame(1.0 / 60.0);
-    assert!(rt.find("entity-create-conflict-refresh-agent-developer").is_some());
+    assert!(
+        rt.find("entity-create-conflict-refresh-agent-developer")
+            .is_some()
+    );
     rt.click("entity-create-conflict-refresh-agent-developer");
     rt.frame(1.0 / 60.0);
     assert!(matches!(
@@ -494,7 +535,9 @@ fn entity_editor_agent_markdown_mode_toggle_form_conflict_and_readonly_fallback(
             state,
             &cfg,
             Some(read_body),
-            text("Form body").font(state.theme.kit.ty.ui).color(state.theme.colors.text),
+            text("Form body")
+                .font(state.theme.kit.ty.ui)
+                .color(state.theme.colors.text),
             |_| {},
             &state.theme,
         ))

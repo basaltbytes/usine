@@ -14,14 +14,14 @@ pub mod trace;
 mod tests;
 
 pub use drafts::{
-    DirtyCounts, FlowDrafts, LabelDraft, LabelNameProblem, LabelRename, LanesDraft,
-    LoopDraftEntry, SaveSummary, StoredEntity, color_problem, description_problem, field_value,
-    name_problem, same_json, same_opt_json, with_field,
+    DirtyCounts, FlowDrafts, LabelDraft, LabelNameProblem, LabelRename, LanesDraft, LoopDraftEntry,
+    SaveSummary, StoredEntity, color_problem, description_problem, field_value, name_problem,
+    same_json, same_opt_json, with_field,
 };
 pub use edits::{
     LabelSlot, LoopEdit, MomentLabelKey, OutcomeProblem, ParsedOutcome, TriggerLabelKey,
-    apply_edit, can_declare_outcomes, can_remove_start_label, is_valid_outcome_name,
-    label_choices, label_edit, outcome_edits, parse_outcome,
+    apply_edit, can_declare_outcomes, can_remove_start_label, is_valid_outcome_name, label_choices,
+    label_edit, outcome_edits, parse_outcome,
 };
 pub use graph::{
     ACCENT_PALETTE, DEFAULT_LABEL_COLOR, FlowLabel, GITHUB_LABEL_SWATCHES, LabelEffectUse,
@@ -31,8 +31,8 @@ pub use graph::{
     project_quarantined, same_label, usage_loops,
 };
 pub use lanes::{
-    FlowLane, FlowLaneSource, label_lane_names, lane_labels, lane_of, lanes_array_json,
-    lanes_json, read_lanes, rename_lane_label, with_lane_label, without_lane_label,
+    FlowLane, FlowLaneSource, label_lane_names, lane_labels, lane_of, lanes_array_json, lanes_json,
+    read_lanes, rename_lane_label, with_lane_label, without_lane_label,
 };
 pub use layout::{
     EdgeKind, FLOW_SIZES, FlowLayout, FlowSizes, LayoutEdge, LayoutLineInput, LayoutLoopInput,

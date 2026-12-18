@@ -26,8 +26,8 @@ pub use heading::{
     run_verdict_el, run_who_el, verdict_for_run,
 };
 pub use result::{out_of_memory_el, result_message_el, salvage_line_el};
-pub(crate) use summary::{latest_run_message_el, provider_retry_banner_el};
 pub use summary::run_summary_el;
+pub(crate) use summary::{latest_run_message_el, provider_retry_banner_el};
 pub use trigger::{
     approval_line_el, event_document_el, event_document_for_target, run_again_line_el,
 };

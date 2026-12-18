@@ -189,9 +189,8 @@ fn render_section(
         );
     }
     if reviewed {
-        header_right = header_right.child(
-            icon(&icons::GREEN_CHECK, 15.0).color(theme.colors.run_succeeded),
-        );
+        header_right =
+            header_right.child(icon(&icons::GREEN_CHECK, 15.0).color(theme.colors.run_succeeded));
     }
 
     let mut header_block = col()
@@ -362,12 +361,7 @@ fn render_section(
                     .hover(theme.colors.run_succeeded.alpha(0.20))
                     .cursor(Cursor::Pointer)
                     .on_press(move |s: &mut AppState| {
-                        toggle_section_reviewed(
-                            s,
-                            rid.clone(),
-                            out_name.clone(),
-                            sec_id.clone(),
-                        );
+                        toggle_section_reviewed(s, rid.clone(), out_name.clone(), sec_id.clone());
                     });
             } else {
                 pill = pill.opacity(0.50);

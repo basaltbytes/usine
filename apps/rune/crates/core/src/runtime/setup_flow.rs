@@ -74,7 +74,8 @@ impl RuntimeActor {
             VersionEvalOutcome::Error(msg) => return PreflightOutcome::Error(msg),
         };
 
-        let public_client = public_client.with_client_version(self.effective_client_version(origin));
+        let public_client =
+            public_client.with_client_version(self.effective_client_version(origin));
         let auth_info_res = {
             let mut fut = std::pin::pin!(public_client.auth_info());
             loop {
@@ -117,10 +118,13 @@ impl RuntimeActor {
             VersionEvalOutcome::Error(msg) => return PreflightOutcome::Error(msg),
         };
 
-        let public_client = public_client.with_client_version(self.effective_client_version(base_url));
+        let public_client =
+            public_client.with_client_version(self.effective_client_version(base_url));
         match public_client.auth_info().await {
             Ok(info) => self.sink.emit(BackendEvent::AuthInfoLoaded(info)),
-            Err(err) => debug!(base_url = %base_url, error = %err, "Failed to fetch local /api/auth/info"),
+            Err(err) => {
+                debug!(base_url = %base_url, error = %err, "Failed to fetch local /api/auth/info")
+            }
         }
 
         PreflightOutcome::Passed { versions }
@@ -161,7 +165,8 @@ impl RuntimeActor {
                     gate = ?gate,
                     "Evaluated server /api/versions pre-flight gate"
                 );
-                self.sink.emit(BackendEvent::VersionsLoaded(versions.clone()));
+                self.sink
+                    .emit(BackendEvent::VersionsLoaded(versions.clone()));
                 self.set_version_gate(gate.clone());
                 if gate.blocks_connection() {
                     VersionEvalOutcome::Blocked {
@@ -227,7 +232,9 @@ impl RuntimeActor {
             let (return_to, loopback) = if url_scheme_registered {
                 (DESKTOP_APP_SETUP_RETURN.to_owned(), None)
             } else {
-                match LoopbackCallbackServer::bind("/setup-return", LoopbackCallbackKind::Setup).await {
+                match LoopbackCallbackServer::bind("/setup-return", LoopbackCallbackKind::Setup)
+                    .await
+                {
                     Ok(server) => {
                         let url = server.return_url().to_owned();
                         (url, Some(server))

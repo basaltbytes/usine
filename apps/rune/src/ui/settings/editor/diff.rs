@@ -273,17 +273,12 @@ pub fn unified_diff_view(
         .build(&theme.kit)
         .key(format!("{safe_key}-copy"));
 
-    let mut header_left = row()
-        .gap(8.0)
-        .center_y()
-        .shrink()
-        .min_w(0.0)
-        .child(
-            text(title.to_owned())
-                .font(theme.mono_sm())
-                .color(theme.colors.text)
-                .truncate(),
-        );
+    let mut header_left = row().gap(8.0).center_y().shrink().min_w(0.0).child(
+        text(title.to_owned())
+            .font(theme.mono_sm())
+            .color(theme.colors.text)
+            .truncate(),
+    );
     if added > 0 {
         header_left = header_left.child(
             text(format!("+{added}"))

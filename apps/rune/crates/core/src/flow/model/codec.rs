@@ -223,7 +223,10 @@ pub fn write_flow_loop(flow: &FlowLoop) -> Value {
         .and_then(Value::as_object)
         .cloned()
         .unwrap_or_default();
-    let prev_on = trigger.get("on").and_then(Value::as_str).map(ToOwned::to_owned);
+    let prev_on = trigger
+        .get("on")
+        .and_then(Value::as_str)
+        .map(ToOwned::to_owned);
     trigger.remove("on");
     trigger.remove("if");
     trigger.remove("label");

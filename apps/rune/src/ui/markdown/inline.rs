@@ -43,14 +43,14 @@ pub(super) fn render_inline_el(
     let mut next_chip_id = 0usize;
 
     let push_unreplaced = |seg_start: usize,
-                               seg_end: usize,
-                               out_text: &mut String,
-                               out_spans: &mut Vec<Span>,
-                               out_strikes: &mut Vec<(usize, usize)>,
-                               out_uncopied: &mut Vec<(usize, usize)>,
-                               out_links: &mut Vec<Link>,
-                               link_actions: &mut HashMap<String, LinkAction>,
-                               next_link_id: &mut usize| {
+                           seg_end: usize,
+                           out_text: &mut String,
+                           out_spans: &mut Vec<Span>,
+                           out_strikes: &mut Vec<(usize, usize)>,
+                           out_uncopied: &mut Vec<(usize, usize)>,
+                           out_links: &mut Vec<Link>,
+                           link_actions: &mut HashMap<String, LinkAction>,
+                           next_link_id: &mut usize| {
         if seg_start >= seg_end {
             return;
         }
@@ -79,8 +79,11 @@ pub(super) fn render_inline_el(
                     .color(theme.colors.mauve)
                     .underline(theme.colors.mauve.alpha(0.45)),
             );
-            let mut link = Link::new(oa..ob, lid)
-                .hover(LinkPaint::default().color(theme.colors.mauve).underline(theme.colors.mauve));
+            let mut link = Link::new(oa..ob, lid).hover(
+                LinkPaint::default()
+                    .color(theme.colors.mauve)
+                    .underline(theme.colors.mauve),
+            );
             if is_http_or_https_url(url) {
                 link = link.href(url.clone()).help(url.clone());
             } else if is_root_relative_link(url) {
@@ -192,7 +195,11 @@ pub(super) fn render_inline_el(
                     Link::new(start..end, lid)
                         .href(src_ref.url.clone())
                         .help(src_ref.url)
-                        .hover(LinkPaint::default().color(theme.colors.mauve).underline(theme.colors.mauve)),
+                        .hover(
+                            LinkPaint::default()
+                                .color(theme.colors.mauve)
+                                .underline(theme.colors.mauve),
+                        ),
                 );
             }
             ResolvedReference::ExternalIssue(ext_ref) => {
@@ -211,7 +218,11 @@ pub(super) fn render_inline_el(
                     Link::new(start..end, lid)
                         .href(ext_ref.url.clone())
                         .help(ext_ref.url)
-                        .hover(LinkPaint::default().color(theme.colors.mauve).underline(theme.colors.mauve)),
+                        .hover(
+                            LinkPaint::default()
+                                .color(theme.colors.mauve)
+                                .underline(theme.colors.mauve),
+                        ),
                 );
             }
             ResolvedReference::Loop(loop_ref) => {
@@ -236,9 +247,11 @@ pub(super) fn render_inline_el(
                         .underline(theme.colors.mauve.alpha(0.45)),
                 );
                 out_links.push(
-                    Link::new(start..end, lid)
-                        .help(help)
-                        .hover(LinkPaint::default().color(theme.colors.mauve).underline(theme.colors.mauve)),
+                    Link::new(start..end, lid).help(help).hover(
+                        LinkPaint::default()
+                            .color(theme.colors.mauve)
+                            .underline(theme.colors.mauve),
+                    ),
                 );
             }
             ResolvedReference::Agent(name) => {
@@ -257,9 +270,11 @@ pub(super) fn render_inline_el(
                         .underline(theme.colors.mauve.alpha(0.45)),
                 );
                 out_links.push(
-                    Link::new(start..end, lid)
-                        .help(help)
-                        .hover(LinkPaint::default().color(theme.colors.mauve).underline(theme.colors.mauve)),
+                    Link::new(start..end, lid).help(help).hover(
+                        LinkPaint::default()
+                            .color(theme.colors.mauve)
+                            .underline(theme.colors.mauve),
+                    ),
                 );
             }
             ResolvedReference::Worker(name) => {
@@ -278,9 +293,11 @@ pub(super) fn render_inline_el(
                         .underline(theme.colors.mauve.alpha(0.45)),
                 );
                 out_links.push(
-                    Link::new(start..end, lid)
-                        .help(help)
-                        .hover(LinkPaint::default().color(theme.colors.mauve).underline(theme.colors.mauve)),
+                    Link::new(start..end, lid).help(help).hover(
+                        LinkPaint::default()
+                            .color(theme.colors.mauve)
+                            .underline(theme.colors.mauve),
+                    ),
                 );
             }
         }
@@ -349,6 +366,5 @@ pub(super) fn render_inline_el(
         elem = elem.inline(at, slot, child);
     }
 
-    elem.selectable(true)
-        .selection_color(theme.kit.selection())
+    elem.selectable(true).selection_color(theme.kit.selection())
 }

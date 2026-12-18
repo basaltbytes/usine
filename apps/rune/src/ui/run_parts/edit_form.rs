@@ -153,15 +153,13 @@ pub fn edit_and_retry_el(
                     } else {
                         Color::TRANSPARENT
                     })
-                    .child(
-                        text(opt.label().to_owned())
-                            .font(theme.kit.ty.small)
-                            .color(if opt_disabled {
-                                theme.colors.overlay0
-                            } else {
-                                theme.colors.text
-                            }),
-                    );
+                    .child(text(opt.label().to_owned()).font(theme.kit.ty.small).color(
+                        if opt_disabled {
+                            theme.colors.overlay0
+                        } else {
+                            theme.colors.text
+                        },
+                    ));
                 if !opt_disabled {
                     opt_row = opt_row
                         .hover(theme.colors.surface0)

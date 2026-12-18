@@ -30,229 +30,232 @@ pub(crate) fn scene_run(state: &mut AppState) {
     expanded_tools.insert("tool-att-142-2-call-1".to_owned());
 
     let mut run_state = RunState::from_detail(RunDetailView {
-            run: RunView {
-                id: "run-142".to_owned(),
-                item_key: "acme/core#142".to_owned(),
-                item: None,
-                issues: Vec::new(),
-                loop_name: "core/implement".to_owned(),
-                repository: "acme/core".to_owned(),
-                agent: "coding-agent".to_owned(),
-                agent_brain: demo_brain(),
-                state: RunStateView::from("Running"),
-                ci_wait: None,
-                handoff: None,
-                upgrade_wait: None,
-                provider_retry: None,
-                machine_wait: None,
-                loop_paused: false,
-                opened_at: "2026-12-08T21:30:00Z".to_owned(),
-                closed_at: None,
-                task: "Implement SSE delta tailing for run transcripts.".to_owned(),
-                attempts: vec![
-                    AttemptView {
-                        id: "att-142-1".to_owned(),
-                        number: 1,
-                        worker: "local-worker".to_owned(),
-                        worker_access: None,
-                        brain: demo_brain(),
-                        task: "Initial attempt".to_owned(),
-                        agent: "coding-agent".to_owned(),
-                        operator_intervened: false,
-                        started_at: "2026-12-08T21:30:02Z".to_owned(),
-                        outcome: Some(AttemptOutcomeView::Failed {
-                            failure: FailureView::AgentFailure {
-                                message: "Initial attempt failed".to_owned(),
-                            },
-                            report: None,
-                            outcome: None,
-                        }),
-                        ended_at: Some("2026-12-08T21:35:00Z".to_owned()),
-                        salvage: None,
-                        start: None,
-                        reattached_at: None,
-                        out_of_memory: None,
-                    },
-                    AttemptView {
-                        id: "att-142-2".to_owned(),
-                        number: 2,
-                        worker: "local-worker".to_owned(),
-                        worker_access: None,
-                        brain: demo_brain(),
-                        task: "Retry with dedup guard".to_owned(),
-                        agent: "coding-agent".to_owned(),
-                        operator_intervened: true,
-                        started_at: "2026-12-08T21:36:00Z".to_owned(),
+        run: RunView {
+            id: "run-142".to_owned(),
+            item_key: "acme/core#142".to_owned(),
+            item: None,
+            issues: Vec::new(),
+            loop_name: "core/implement".to_owned(),
+            repository: "acme/core".to_owned(),
+            agent: "coding-agent".to_owned(),
+            agent_brain: demo_brain(),
+            state: RunStateView::from("Running"),
+            ci_wait: None,
+            handoff: None,
+            upgrade_wait: None,
+            provider_retry: None,
+            machine_wait: None,
+            loop_paused: false,
+            opened_at: "2026-12-08T21:30:00Z".to_owned(),
+            closed_at: None,
+            task: "Implement SSE delta tailing for run transcripts.".to_owned(),
+            attempts: vec![
+                AttemptView {
+                    id: "att-142-1".to_owned(),
+                    number: 1,
+                    worker: "local-worker".to_owned(),
+                    worker_access: None,
+                    brain: demo_brain(),
+                    task: "Initial attempt".to_owned(),
+                    agent: "coding-agent".to_owned(),
+                    operator_intervened: false,
+                    started_at: "2026-12-08T21:30:02Z".to_owned(),
+                    outcome: Some(AttemptOutcomeView::Failed {
+                        failure: FailureView::AgentFailure {
+                            message: "Initial attempt failed".to_owned(),
+                        },
+                        report: None,
                         outcome: None,
-                        ended_at: None,
-                        salvage: None,
-                        start: None,
-                        reattached_at: None,
-                        out_of_memory: None,
-                    },
-                ],
-                approval: None,
-                approval_reason: None,
-                run_again: None,
-                result_message: None,
-                pull_request_url: Some("https://github.com/acme/core/pull/188".to_owned()),
-                failure_unresolved: false,
-                can: RunCan {
-                    cancel: Can::allowed(),
-                    intervene: Can::allowed(),
-                    ..RunCan::default()
-                },
-                pickable_outcomes: None,
-                incomplete_workflow_run_ids: None,
-            },
-            agent_definition_changed: false,
-            personal_token: None,
-            event_dedup_key: "run-142:att-142-2:4".to_owned(),
-            event_payload: serde_json::Value::Null,
-            transcript: vec![
-                TranscriptEventView {
-                    sequence: 1,
-                    attempt_id: "att-142-2".to_owned(),
-                    received_at: "2026-12-08T21:36:01Z".to_owned(),
-                    direction: "outbound".to_owned(),
-                    target: None,
-                    operator: None,
-                    payload: json!({ "_tag": "Started" }),
-                },
-                TranscriptEventView {
-                    sequence: 2,
-                    attempt_id: "att-142-2".to_owned(),
-                    received_at: "2026-12-08T21:36:14Z".to_owned(),
-                    direction: "outbound".to_owned(),
-                    target: None,
-                    operator: None,
-                    payload: json!({
-                        "_tag": "SessionEvent",
-                        "event": {
-                            "_tag": "TextOutput",
-                            "session": { "_tag": "ParentSession", "id": "sess-1", "agent": "coding-agent" },
-                            "text": "Updated the transcript reducer to merge incremental tail pages without duplicating sequence IDs:\n\n```rust\nmerged.sort_by_key(|ev| (ev.sequence, ev.attempt_id.clone()));\nmerged.dedup_by(|a, b| a.sequence == b.sequence && a.attempt_id == b.attempt_id);\n```\n\nRunning the targeted unit suite now."
-                        }
                     }),
+                    ended_at: Some("2026-12-08T21:35:00Z".to_owned()),
+                    salvage: None,
+                    start: None,
+                    reattached_at: None,
+                    out_of_memory: None,
                 },
-                TranscriptEventView {
-                    sequence: 3,
-                    attempt_id: "att-142-2".to_owned(),
-                    received_at: "2026-12-08T21:36:20Z".to_owned(),
-                    direction: "outbound".to_owned(),
-                    target: None,
-                    operator: None,
-                    payload: json!({
-                        "_tag": "SessionEvent",
-                        "event": {
-                            "_tag": "ToolStarted",
-                            "callId": "call-edit",
-                            "tool": "edit_file",
-                            "input": { "path": "src/state.rs", "old_string": "self.events = incoming;", "new_string": "self.events.extend(incoming);" },
-                            "session": { "_tag": "ParentSession", "id": "sess-1", "agent": "coding-agent" }
-                        }
-                    }),
-                },
-                TranscriptEventView {
-                    sequence: 4,
-                    attempt_id: "att-142-2".to_owned(),
-                    received_at: "2026-12-08T21:36:21Z".to_owned(),
-                    direction: "outbound".to_owned(),
-                    target: None,
-                    operator: None,
-                    payload: json!({
-                        "_tag": "SessionEvent",
-                        "event": {
-                            "_tag": "ToolFinished",
-                            "callId": "call-edit",
-                            "tool": "edit_file",
-                            "isError": false,
-                            "output": "@@ -114,3 +114,5 @@\n-self.events = incoming;\n+self.events.extend(incoming);\n+self.events.dedup_by(|a, b| a.sequence == b.sequence);",
-                            "session": { "_tag": "ParentSession", "id": "sess-1", "agent": "coding-agent" }
-                        }
-                    }),
-                },
-                TranscriptEventView {
-                    sequence: 5,
-                    attempt_id: "att-142-2".to_owned(),
-                    received_at: "2026-12-08T21:36:22Z".to_owned(),
-                    direction: "outbound".to_owned(),
-                    target: None,
-                    operator: None,
-                    payload: json!({
-                        "_tag": "SessionEvent",
-                        "event": {
-                            "_tag": "ToolStarted",
-                            "callId": "call-1",
-                            "tool": "bash",
-                            "input": { "command": "cargo test -p usine-rune transcript" },
-                            "session": { "_tag": "ParentSession", "id": "sess-1", "agent": "coding-agent" }
-                        }
-                    }),
-                },
-                TranscriptEventView {
-                    sequence: 6,
-                    attempt_id: "att-142-2".to_owned(),
-                    received_at: "2026-12-08T21:36:24Z".to_owned(),
-                    direction: "outbound".to_owned(),
-                    target: None,
-                    operator: None,
-                    payload: json!({
-                        "_tag": "SessionEvent",
-                        "event": {
-                            "_tag": "ToolFinished",
-                            "callId": "call-1",
-                            "tool": "bash",
-                            "isError": false,
-                            "output": "test result: ok. 12 passed; 0 failed; 0 ignored",
-                            "session": { "_tag": "ParentSession", "id": "sess-1", "agent": "coding-agent" }
-                        }
-                    }),
+                AttemptView {
+                    id: "att-142-2".to_owned(),
+                    number: 2,
+                    worker: "local-worker".to_owned(),
+                    worker_access: None,
+                    brain: demo_brain(),
+                    task: "Retry with dedup guard".to_owned(),
+                    agent: "coding-agent".to_owned(),
+                    operator_intervened: true,
+                    started_at: "2026-12-08T21:36:00Z".to_owned(),
+                    outcome: None,
+                    ended_at: None,
+                    salvage: None,
+                    start: None,
+                    reattached_at: None,
+                    out_of_memory: None,
                 },
             ],
-            session_state: vec![TranscriptEventView {
+            approval: None,
+            approval_reason: None,
+            run_again: None,
+            result_message: None,
+            pull_request_url: Some("https://github.com/acme/core/pull/188".to_owned()),
+            failure_unresolved: false,
+            can: RunCan {
+                cancel: Can::allowed(),
+                intervene: Can::allowed(),
+                ..RunCan::default()
+            },
+            pickable_outcomes: None,
+            incomplete_workflow_run_ids: None,
+        },
+        agent_definition_changed: false,
+        personal_token: None,
+        event_dedup_key: "run-142:att-142-2:4".to_owned(),
+        event_payload: serde_json::Value::Null,
+        transcript: vec![
+            TranscriptEventView {
                 sequence: 1,
                 attempt_id: "att-142-2".to_owned(),
                 received_at: "2026-12-08T21:36:01Z".to_owned(),
                 direction: "outbound".to_owned(),
                 target: None,
                 operator: None,
+                payload: json!({ "_tag": "Started" }),
+            },
+            TranscriptEventView {
+                sequence: 2,
+                attempt_id: "att-142-2".to_owned(),
+                received_at: "2026-12-08T21:36:14Z".to_owned(),
+                direction: "outbound".to_owned(),
+                target: None,
+                operator: None,
                 payload: json!({
-                    "_tag": "SessionState",
-                    "session": AgentSessionView::ParentSession {
-                        id: "sess-1".to_owned(),
-                        agent: "coding-agent".to_owned(),
-                        brain: demo_brain(),
-                        pool: Some("default".to_owned()),
-                        endpoint: None,
-                    },
-                    "state": "Working"
+                    "_tag": "SessionEvent",
+                    "event": {
+                        "_tag": "TextOutput",
+                        "session": { "_tag": "ParentSession", "id": "sess-1", "agent": "coding-agent" },
+                        "text": "Updated the transcript reducer to merge incremental tail pages without duplicating sequence IDs:\n\n```rust\nmerged.sort_by_key(|ev| (ev.sequence, ev.attempt_id.clone()));\nmerged.dedup_by(|a, b| a.sequence == b.sequence && a.attempt_id == b.attempt_id);\n```\n\nRunning the targeted unit suite now."
+                    }
+                }),
+            },
+            TranscriptEventView {
+                sequence: 3,
+                attempt_id: "att-142-2".to_owned(),
+                received_at: "2026-12-08T21:36:20Z".to_owned(),
+                direction: "outbound".to_owned(),
+                target: None,
+                operator: None,
+                payload: json!({
+                    "_tag": "SessionEvent",
+                    "event": {
+                        "_tag": "ToolStarted",
+                        "callId": "call-edit",
+                        "tool": "edit_file",
+                        "input": { "path": "src/state.rs", "old_string": "self.events = incoming;", "new_string": "self.events.extend(incoming);" },
+                        "session": { "_tag": "ParentSession", "id": "sess-1", "agent": "coding-agent" }
+                    }
+                }),
+            },
+            TranscriptEventView {
+                sequence: 4,
+                attempt_id: "att-142-2".to_owned(),
+                received_at: "2026-12-08T21:36:21Z".to_owned(),
+                direction: "outbound".to_owned(),
+                target: None,
+                operator: None,
+                payload: json!({
+                    "_tag": "SessionEvent",
+                    "event": {
+                        "_tag": "ToolFinished",
+                        "callId": "call-edit",
+                        "tool": "edit_file",
+                        "isError": false,
+                        "output": "@@ -114,3 +114,5 @@\n-self.events = incoming;\n+self.events.extend(incoming);\n+self.events.dedup_by(|a, b| a.sequence == b.sequence);",
+                        "session": { "_tag": "ParentSession", "id": "sess-1", "agent": "coding-agent" }
+                    }
+                }),
+            },
+            TranscriptEventView {
+                sequence: 5,
+                attempt_id: "att-142-2".to_owned(),
+                received_at: "2026-12-08T21:36:22Z".to_owned(),
+                direction: "outbound".to_owned(),
+                target: None,
+                operator: None,
+                payload: json!({
+                    "_tag": "SessionEvent",
+                    "event": {
+                        "_tag": "ToolStarted",
+                        "callId": "call-1",
+                        "tool": "bash",
+                        "input": { "command": "cargo test -p usine-rune transcript" },
+                        "session": { "_tag": "ParentSession", "id": "sess-1", "agent": "coding-agent" }
+                    }
+                }),
+            },
+            TranscriptEventView {
+                sequence: 6,
+                attempt_id: "att-142-2".to_owned(),
+                received_at: "2026-12-08T21:36:24Z".to_owned(),
+                direction: "outbound".to_owned(),
+                target: None,
+                operator: None,
+                payload: json!({
+                    "_tag": "SessionEvent",
+                    "event": {
+                        "_tag": "ToolFinished",
+                        "callId": "call-1",
+                        "tool": "bash",
+                        "isError": false,
+                        "output": "test result: ok. 12 passed; 0 failed; 0 ignored",
+                        "session": { "_tag": "ParentSession", "id": "sess-1", "agent": "coding-agent" }
+                    }
+                }),
+            },
+        ],
+        session_state: vec![TranscriptEventView {
+            sequence: 1,
+            attempt_id: "att-142-2".to_owned(),
+            received_at: "2026-12-08T21:36:01Z".to_owned(),
+            direction: "outbound".to_owned(),
+            target: None,
+            operator: None,
+            payload: json!({
+                "_tag": "SessionState",
+                "session": AgentSessionView::ParentSession {
+                    id: "sess-1".to_owned(),
+                    agent: "coding-agent".to_owned(),
+                    brain: demo_brain(),
+                    pool: Some("default".to_owned()),
+                    endpoint: None,
+                },
+                "state": "Working"
+            }),
+        }],
+        earlier_transcript: vec![EarlierTranscriptCursor {
+            attempt_id: "att-142-2".to_owned(),
+            before: 1,
+        }],
+        worker: Some("local-worker".to_owned()),
+        settled_item_state: None,
+        duration: RunDurationView {
+            ended_millis: 184_000,
+            running_since: Some("2026-12-08T21:36:00Z".to_owned()),
+            unmeasured: 0,
+        },
+        usage: RunUsageView {
+            tokens: 42_800,
+            pools: vec![RunPoolUsageView {
+                pool: "default".to_owned(),
+                label: "Default".to_owned(),
+                tokens: 42_800,
+                cost: Some(CostView {
+                    usd: 0.38,
+                    estimate: false,
                 }),
             }],
-            earlier_transcript: vec![EarlierTranscriptCursor {
-                attempt_id: "att-142-2".to_owned(),
-                before: 1,
-            }],
-            worker: Some("local-worker".to_owned()),
-            settled_item_state: None,
-            duration: RunDurationView {
-                ended_millis: 184_000,
-                running_since: Some("2026-12-08T21:36:00Z".to_owned()),
-                unmeasured: 0,
-            },
-            usage: RunUsageView {
-                tokens: 42_800,
-                pools: vec![RunPoolUsageView {
-                    pool: "default".to_owned(),
-                    label: "Default".to_owned(),
-                    tokens: 42_800,
-                    cost: Some(CostView { usd: 0.38, estimate: false }),
-                }],
-                sessions: Vec::new(),
-            },
-            unconfirmed_stop: None,
-            machine: None,
-        });
+            sessions: Vec::new(),
+        },
+        unconfirmed_stop: None,
+        machine: None,
+    });
     run_state.selected_attempt = Some("att-142-2".to_owned());
     run_state.expanded_tools = expanded_tools;
     run_state.github_changes = Some(RunGitHubChangesView {

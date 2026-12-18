@@ -4,7 +4,10 @@ use crate::ui::statistics::{count_label, format_int, span_label};
 use rune::{El, col, el, row, text};
 use usine_rune_core::api::types::{RunStatisticsView, WorkerUtilizationView};
 
-pub(super) fn render_utilization_meters(workers: &[WorkerUtilizationView], theme: &UsineTheme) -> El {
+pub(super) fn render_utilization_meters(
+    workers: &[WorkerUtilizationView],
+    theme: &UsineTheme,
+) -> El {
     let mut list = col().key("stats-worker-utilization").w_full().gap(10.0);
     for w in workers {
         let share = w.share.clamp(0.0, 1.0) as f32;
@@ -153,16 +156,12 @@ pub(super) fn render_machine_starts_card(runs: &RunStatisticsView, theme: &Usine
         } else {
             format!("+{} earlier entries", format_int(omitted as u64))
         };
-        col()
-            .w_full()
-            .gap(6.0)
-            .child(table)
-            .child(
-                text(note)
-                    .key("stats-machine-starts-omitted")
-                    .font(theme.kit.ty.small)
-                    .color(theme.colors.overlay0),
-            )
+        col().w_full().gap(6.0).child(table).child(
+            text(note)
+                .key("stats-machine-starts-omitted")
+                .font(theme.kit.ty.small)
+                .color(theme.colors.overlay0),
+        )
     } else {
         table
     };

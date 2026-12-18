@@ -12,9 +12,7 @@ use usine_rune_core::commands::AppCommand;
 
 use crate::state::{AppState, clock_label, full_time_label, relative_time};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{
-    empty_state, loading_skeleton_panel, usine_mark_running_el,
-};
+use crate::ui::components::{empty_state, loading_skeleton_panel, usine_mark_running_el};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
     choice_pills, field_block, format_revision_value, generate_save_token, settings_page,
@@ -46,11 +44,7 @@ const INSTANCE_KIND_OPTIONS: &[(&str, &str)] = &[
     ("settings", "Settings"),
 ];
 
-fn dispatch_load_revisions(
-    state: &mut AppState,
-    project: Option<String>,
-    before: Option<u64>,
-) {
+fn dispatch_load_revisions(state: &mut AppState, project: Option<String>, before: Option<u64>) {
     let kind = state.history_ui.kind_filter.clone();
     let identifier = {
         let trimmed = state.history_ui.identifier_filter.text.trim();
@@ -71,9 +65,9 @@ fn dispatch_load_revisions(
 }
 
 mod dates;
-use dates::{group_revisions_by_day, reference_today};
 #[cfg(test)]
 use dates::revision_day_label;
+use dates::{group_revisions_by_day, reference_today};
 
 /// Checks whether the current operator can revert `detail` (admin for any revision, or project
 /// maintainer for a single-entity revision touching only that project or one of its loops).
@@ -579,21 +573,17 @@ fn history_page(state: &AppState, project: Option<&str>, theme: &UsineTheme) -> 
         .build(&theme.kit)
         .key(format!("history-id-filter-{scope_slug}"));
 
-    let mut filter_actions = row()
-        .gap(8.0)
-        .center_y()
-        .shrink_by(0.0)
-        .child(
-            Button::new("Apply")
-                .variant(ButtonVariant::Outline)
-                .control_size(ControlSize::Regular)
-                .disabled(ui.loading)
-                .on_press(move |s: &mut AppState| {
-                    dispatch_load_revisions(s, apply_proj_btn.clone(), None);
-                })
-                .build(&theme.kit)
-                .key(format!("history-apply-{scope_slug}")),
-        );
+    let mut filter_actions = row().gap(8.0).center_y().shrink_by(0.0).child(
+        Button::new("Apply")
+            .variant(ButtonVariant::Outline)
+            .control_size(ControlSize::Regular)
+            .disabled(ui.loading)
+            .on_press(move |s: &mut AppState| {
+                dispatch_load_revisions(s, apply_proj_btn.clone(), None);
+            })
+            .build(&theme.kit)
+            .key(format!("history-apply-{scope_slug}")),
+    );
     if has_active_filter {
         filter_actions = filter_actions.child(
             Button::new("Clear")
@@ -905,7 +895,9 @@ mod tests {
         rt.frame(1.0 / 60.0);
         rt.click("history-load-more");
         rt.frame(1.0 / 60.0);
-        let cmd = rx.try_recv().expect("expected paginated LoadConfigurationRevisions");
+        let cmd = rx
+            .try_recv()
+            .expect("expected paginated LoadConfigurationRevisions");
         assert!(matches!(
             cmd,
             AppCommand::LoadConfigurationRevisions {
@@ -927,7 +919,10 @@ mod tests {
         rt.frame(1.0 / 60.0);
         assert!(rt.state.history_ui.expanded.contains(&12));
         let cmd = rx.try_recv().expect("expected LoadConfigurationRevision");
-        assert!(matches!(cmd, AppCommand::LoadConfigurationRevision { number: 12 }));
+        assert!(matches!(
+            cmd,
+            AppCommand::LoadConfigurationRevision { number: 12 }
+        ));
 
         // Populate revision detail -> diff renders before/after lines.
         rt.state.history_ui.loading_details.remove(&12);
@@ -1000,10 +995,12 @@ mod tests {
         state.history_ui.project = Some("core".to_owned());
         fn proj_view(state: &AppState, _cx: &mut Cx<AppState>) -> El {
             let mut overlays = Vec::new();
-            col()
-                .w(1160.0)
-                .h(820.0)
-                .child(project_history_view(state, "core", &state.theme, &mut overlays))
+            col().w(1160.0).h(820.0).child(project_history_view(
+                state,
+                "core",
+                &state.theme,
+                &mut overlays,
+            ))
         }
         let mut rt = Runtime::new(state, proj_view, (1160.0, 820.0), Env::new(true, 1.0));
         rt.frame(0.0);

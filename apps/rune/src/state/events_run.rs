@@ -13,10 +13,7 @@ impl AppState {
     ) {
         let matches_active = self.active_run.as_ref().is_some_and(|rs| {
             rs.detail.as_ref().is_some_and(|d| d.run.id == run_id)
-                || self
-                    .run_drawer
-                    .as_ref()
-                    .is_some_and(|d| d.run_id == run_id)
+                || self.run_drawer.as_ref().is_some_and(|d| d.run_id == run_id)
                 || matches!(&self.route, Route::RunDetail { run_id: r, .. } if *r == run_id)
         });
         if matches_active && let Some(rs) = self.active_run.as_mut() {

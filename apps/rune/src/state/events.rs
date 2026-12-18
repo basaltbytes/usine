@@ -24,8 +24,8 @@ impl AppState {
                 if server_target_changed(&self.server, &snapshot) {
                     self.reset_instance_state();
                 }
-                let became_ready = self.server.phase != ServerPhase::Ready
-                    && snapshot.phase == ServerPhase::Ready;
+                let became_ready =
+                    self.server.phase != ServerPhase::Ready && snapshot.phase == ServerPhase::Ready;
                 if snapshot.phase == ServerPhase::Ready {
                     self.signed_out = false;
                 }
@@ -141,10 +141,8 @@ impl AppState {
                     entry.items = items;
                 } else {
                     for item in items {
-                        if let Some(slot) = entry
-                            .items
-                            .iter_mut()
-                            .find(|e| e.item_key == item.item_key)
+                        if let Some(slot) =
+                            entry.items.iter_mut().find(|e| e.item_key == item.item_key)
                         {
                             *slot = item;
                         } else {
@@ -332,11 +330,8 @@ impl AppState {
                 }
             }
             BackendEvent::FlowEntityReloaded { project, entity } => {
-                self.loops_ui.handle_entity_reloaded(
-                    &project,
-                    entity,
-                    self.configuration.as_ref(),
-                );
+                self.loops_ui
+                    .handle_entity_reloaded(&project, entity, self.configuration.as_ref());
             }
             BackendEvent::LoopCheckLoaded {
                 request_id,
@@ -379,11 +374,8 @@ impl AppState {
                 self.push_toast(format!("Create loop: {message}"), true);
             }
             BackendEvent::LoopTextSaved { project, entity } => {
-                self.loops_ui.handle_entity_reloaded(
-                    &project,
-                    entity,
-                    self.configuration.as_ref(),
-                );
+                self.loops_ui
+                    .handle_entity_reloaded(&project, entity, self.configuration.as_ref());
             }
             BackendEvent::LoopDeleted { project, name } => {
                 let short = usine_rune_core::flow::short_name(&name).to_owned();
@@ -393,11 +385,19 @@ impl AppState {
             BackendEvent::ConversationStatusLoaded(status) => {
                 self.on_conversation_status_loaded(status);
             }
-            BackendEvent::AttachmentsRead { request, result } => self.attachments_read(request, result),
-            BackendEvent::AttachmentPreview { conversation_id, id, result } => {
+            BackendEvent::AttachmentsRead { request, result } => {
+                self.attachments_read(request, result)
+            }
+            BackendEvent::AttachmentPreview {
+                conversation_id,
+                id,
+                result,
+            } => {
                 self.attachment_preview(conversation_id, id, result);
             }
-            BackendEvent::UnreadConversationsLoaded(count) => self.conversation_ui.unread = Some(count),
+            BackendEvent::UnreadConversationsLoaded(count) => {
+                self.conversation_ui.unread = Some(count)
+            }
             BackendEvent::ConversationsLoaded(list) => self.on_conversations_loaded(list),
             BackendEvent::ConversationLoaded(conv) => self.on_conversation_loaded(conv),
             BackendEvent::ConversationCreated {
@@ -469,8 +469,10 @@ impl AppState {
             },
             BackendEvent::SseConnectionChanged(live) => self.sse_live = live,
             BackendEvent::SessionLoaded(session) => {
-                self.upgrade_ui.can_check =
-                    session.can.as_ref().is_some_and(|can| can.check_upgrade.allowed);
+                self.upgrade_ui.can_check = session
+                    .can
+                    .as_ref()
+                    .is_some_and(|can| can.check_upgrade.allowed);
                 self.session_can = session.can;
                 self.session_permissions = session.permissions;
                 self.session_operations = session.operations;
@@ -656,8 +658,7 @@ impl AppState {
             BackendEvent::BrowserAuthStateChanged(state) => {
                 match &state {
                     BrowserAuthState::Waiting { authorize_url, .. }
-                        if self.last_opened_auth_url.as_deref()
-                            != Some(authorize_url.as_str()) =>
+                        if self.last_opened_auth_url.as_deref() != Some(authorize_url.as_str()) =>
                     {
                         let url = authorize_url.clone();
                         self.last_opened_auth_url = Some(url.clone());

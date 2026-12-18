@@ -15,17 +15,17 @@ async fn remote_client_verifies_session_and_never_calls_local_bootstrap_link() {
             401,
             &json!({ "code": "auth.unauthorized", "data": {}, "message": "Token expired" }),
         ),
-        other => MockResponse::json(
-            500,
-            &json!({ "error": "UnexpectedPath", "message": other }),
-        ),
+        other => MockResponse::json(500, &json!({ "error": "UnexpectedPath", "message": other })),
     })
     .await;
     let client = UsineClient::new_remote(&base_url, "dev_token_xyz").expect("remote client");
     assert!(client.is_remote());
 
     let session = client.verify_session().await.expect("verify session");
-    assert_eq!(session.member.as_ref().map(|m| m.login.as_str()), Some("remote-op"));
+    assert_eq!(
+        session.member.as_ref().map(|m| m.login.as_str()),
+        Some("remote-op")
+    );
     assert_eq!(client.member_login().as_deref(), Some("remote-op"));
 
     // A 401 on a device-token client must NOT attempt `/api/auth/link` upgrade.
@@ -51,7 +51,8 @@ async fn project_blob_reads_plain_text_percent_encodes_repo_and_validates_sha() 
     let sha1 = "c".repeat(40);
     let sha256 = "0123456789abcdef".repeat(4);
     let expected_path_sha1 = format!("/api/projects/workspace/basaltbytes%2Fusine/blobs/{sha1}");
-    let expected_path_sha256 = format!("/api/projects/workspace/basaltbytes%2Fusine/blobs/{sha256}");
+    let expected_path_sha256 =
+        format!("/api/projects/workspace/basaltbytes%2Fusine/blobs/{sha256}");
     let not_found_sha = "f".repeat(40);
     let expected_path_404 =
         format!("/api/projects/workspace/basaltbytes%2Fusine/blobs/{not_found_sha}");
@@ -147,47 +148,47 @@ async fn project_blob_reads_plain_text_percent_encodes_repo_and_validates_sha() 
 
 #[tokio::test]
 async fn walkthrough_review_reads_null_and_populated_and_saves_strict_json() {
-    use std::collections::BTreeMap;
     use crate::walkthrough::{ReviewMark, WalkthroughReviewState};
+    use std::collections::BTreeMap;
 
     let saved_body: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
     let saved_body_clone = Arc::clone(&saved_body);
 
-    let (base_url, recorded) = spawn_mock_http(move |req| {
-        match (req.method.as_str(), req.target.as_str()) {
-            ("GET", "/api/runs/run-empty/outputs/walkthrough/review") => MockResponse {
-                status: 200,
-                headers: vec![("content-type".to_owned(), "application/json".to_owned())],
-                body: "null".to_owned(),
-            },
-            ("GET", "/api/runs/run-review/outputs/walkthrough/review") => {
-                let stored = saved_body_clone.lock().expect("lock").clone();
-                MockResponse {
+    let (base_url, recorded) =
+        spawn_mock_http(
+            move |req| match (req.method.as_str(), req.target.as_str()) {
+                ("GET", "/api/runs/run-empty/outputs/walkthrough/review") => MockResponse {
                     status: 200,
                     headers: vec![("content-type".to_owned(), "application/json".to_owned())],
-                    body: stored.unwrap_or_else(|| "null".to_owned()),
+                    body: "null".to_owned(),
+                },
+                ("GET", "/api/runs/run-review/outputs/walkthrough/review") => {
+                    let stored = saved_body_clone.lock().expect("lock").clone();
+                    MockResponse {
+                        status: 200,
+                        headers: vec![("content-type".to_owned(), "application/json".to_owned())],
+                        body: stored.unwrap_or_else(|| "null".to_owned()),
+                    }
                 }
-            }
-            ("PUT", "/api/runs/run-review/outputs/walkthrough/review") => {
-                if req.body.contains(&"b".repeat(40)) {
-                    return MockResponse::json(
-                        409,
-                        &json!({
-                            "error": "WalkthroughStampMismatchError",
-                            "message": "Stamp does not match walkthrough commit"
-                        }),
-                    );
+                ("PUT", "/api/runs/run-review/outputs/walkthrough/review") => {
+                    if req.body.contains(&"b".repeat(40)) {
+                        return MockResponse::json(
+                            409,
+                            &json!({
+                                "error": "WalkthroughStampMismatchError",
+                                "message": "Stamp does not match walkthrough commit"
+                            }),
+                        );
+                    }
+                    *saved_body_clone.lock().expect("lock") = Some(req.body.clone());
+                    MockResponse::json(200, &json!({ "ok": true }))
                 }
-                *saved_body_clone.lock().expect("lock") = Some(req.body.clone());
-                MockResponse::json(200, &json!({ "ok": true }))
-            }
-            _ => MockResponse::json(
-                404,
-                &json!({ "error": "NotFound", "message": req.target }),
-            ),
-        }
-    })
-    .await;
+                _ => {
+                    MockResponse::json(404, &json!({ "error": "NotFound", "message": req.target }))
+                }
+            },
+        )
+        .await;
 
     let client = UsineClient::new(&base_url, "tok").expect("client");
 
@@ -398,7 +399,10 @@ fn decodes_restart_required_reload_preflight_and_factory_config_refusals() {
     );
     assert_eq!(
         client
-            .endpoint_url(&["api", "configuration", "labels", "basaltbytes/usine"], &[])
+            .endpoint_url(
+                &["api", "configuration", "labels", "basaltbytes/usine"],
+                &[]
+            )
             .expect("labels url")
             .path(),
         "/api/configuration/labels/basaltbytes%2Fusine"
@@ -678,7 +682,10 @@ async fn full_mode_endpoints_match_exact_wire_paths_queries_and_payloads() {
 
     let client = UsineClient::new(&base_url, "admin-tok").expect("client");
 
-    let stats = client.statistics(StatisticsWindow::Days7).await.expect("stats");
+    let stats = client
+        .statistics(StatisticsWindow::Days7)
+        .await
+        .expect("stats");
     assert_eq!(stats.window, StatisticsWindow::Days7);
     let run_stats = client
         .run_statistics(StatisticsWindow::All)
@@ -690,7 +697,10 @@ async fn full_mode_endpoints_match_exact_wire_paths_queries_and_payloads() {
         client.configuration_repositories().await.expect("repos"),
         vec!["acme/core".to_owned(), "acme/web".to_owned()]
     );
-    let labels = client.configuration_labels("acme/core").await.expect("labels");
+    let labels = client
+        .configuration_labels("acme/core")
+        .await
+        .expect("labels");
     assert_eq!(labels.len(), 1);
     let revs = client
         .configuration_revisions(Some("core"), Some("loop"), None, Some(10), Some(25))
@@ -730,9 +740,18 @@ async fn full_mode_endpoints_match_exact_wire_paths_queries_and_payloads() {
     let workers = client.workers().await.expect("workers");
     assert_eq!(workers.workers.len(), 1);
     assert_eq!(workers.removed_workers.len(), 1);
-    let pf = client.run_worker_preflight("local").await.expect("preflight");
+    let pf = client
+        .run_worker_preflight("local")
+        .await
+        .expect("preflight");
     assert_eq!(pf.worker, "local");
-    assert!(client.discard_worker_leftovers("old").await.expect("discard").ok);
+    assert!(
+        client
+            .discard_worker_leftovers("old")
+            .await
+            .expect("discard")
+            .ok
+    );
 
     let upg = client.upgrade().await.expect("upgrade");
     assert_eq!(upg.available.as_deref(), Some("0.8.0"));
@@ -748,10 +767,27 @@ async fn full_mode_endpoints_match_exact_wire_paths_queries_and_payloads() {
     );
     assert!(client.cancel_upgrade().await.expect("cancel upgrade").ok);
 
-    assert!(client.supervisor_grants().await.expect("grants").grants.is_empty());
-    let revoked = client.revoke_standing_grant("g-1").await.expect("revoke grant");
+    assert!(
+        client
+            .supervisor_grants()
+            .await
+            .expect("grants")
+            .grants
+            .is_empty()
+    );
+    let revoked = client
+        .revoke_standing_grant("g-1")
+        .await
+        .expect("revoke grant");
     assert!(!revoked.applies);
-    assert!(client.supervisor_actions().await.expect("actions").actions.is_empty());
+    assert!(
+        client
+            .supervisor_actions()
+            .await
+            .expect("actions")
+            .actions
+            .is_empty()
+    );
 
     let members = client.members().await.expect("members");
     assert_eq!(members[0].login, "ada");
@@ -820,7 +856,11 @@ async fn full_mode_endpoints_match_exact_wire_paths_queries_and_payloads() {
         .find(|r| r.method == "PUT" && r.target == "/api/tokens/tok-1/scopes")
         .expect("scopes req");
     assert!(scopes_req.body.contains(r#""operations":null"#));
-    assert!(scopes_req.body.contains(r#""pluginOperations":["linear.sync"]"#));
+    assert!(
+        scopes_req
+            .body
+            .contains(r#""pluginOperations":["linear.sync"]"#)
+    );
     let answer_req = reqs
         .iter()
         .find(|r| r.target == "/api/conversations/c1/requests/r1/answer")
@@ -1039,65 +1079,66 @@ async fn desktop_auth_info_pkce_setup_manifest_and_identity_endpoints_match_1645
     let info_with_ui = Arc::new(Mutex::new(true));
     let info_with_ui_clone = Arc::clone(&info_with_ui);
 
-    let (base_url, recorded) = spawn_mock_http(move |req| {
-        match (req.method.as_str(), req.target.as_str()) {
-            ("GET", "/api/auth/info") => {
-                if *info_with_ui_clone.lock().expect("lock") {
-                    MockResponse::json(
-                        200,
-                        &json!({ "github": true, "uiUrl": "https://ui.example.com" }),
-                    )
-                } else {
-                    MockResponse::json(200, &json!({ "github": false, "uiUrl": null }))
+    let (base_url, recorded) =
+        spawn_mock_http(
+            move |req| match (req.method.as_str(), req.target.as_str()) {
+                ("GET", "/api/auth/info") => {
+                    if *info_with_ui_clone.lock().expect("lock") {
+                        MockResponse::json(
+                            200,
+                            &json!({ "github": true, "uiUrl": "https://ui.example.com" }),
+                        )
+                    } else {
+                        MockResponse::json(200, &json!({ "github": false, "uiUrl": null }))
+                    }
                 }
-            }
-            ("POST", "/api/auth/app/requests") => {
-                MockResponse::json(200, &json!({ "request": "app-req-42" }))
-            }
-            ("POST", "/api/auth/app/token") => {
-                if req.body.contains("bad-code") {
-                    MockResponse::json(
-                        401,
-                        &json!({
-                            "code": "auth.app_code_refused",
-                            "data": {},
-                            "message": "Authorization code refused"
-                        }),
-                    )
-                } else {
-                    MockResponse::json(200, &json!({ "token": "issued-device-token" }))
+                ("POST", "/api/auth/app/requests") => {
+                    MockResponse::json(200, &json!({ "request": "app-req-42" }))
                 }
-            }
-            ("POST", "/api/setup/manifest") => MockResponse::json(
-                200,
-                &json!({
-                    "action": "https://github.com/settings/apps/new",
-                    "manifest": "{\"name\":\"usine\"}",
-                    "start": "http://127.0.0.1:7331/api/setup/app/start?state=st-1"
-                }),
-            ),
-            ("POST", "/api/setup/identity") => {
-                if req.body.contains("personal") {
-                    MockResponse::json(
-                        200,
-                        &json!({
-                            "_tag": "AccessRefused",
-                            "repositories": [
-                                { "repository": "acme/private", "message": "Grant push access" }
-                            ]
-                        }),
-                    )
-                } else {
-                    MockResponse::json(200, &json!({ "_tag": "Saved" }))
+                ("POST", "/api/auth/app/token") => {
+                    if req.body.contains("bad-code") {
+                        MockResponse::json(
+                            401,
+                            &json!({
+                                "code": "auth.app_code_refused",
+                                "data": {},
+                                "message": "Authorization code refused"
+                            }),
+                        )
+                    } else {
+                        MockResponse::json(200, &json!({ "token": "issued-device-token" }))
+                    }
                 }
-            }
-            _ => MockResponse::json(
-                404,
-                &json!({ "code": "http.not_found", "data": {}, "message": req.target }),
-            ),
-        }
-    })
-    .await;
+                ("POST", "/api/setup/manifest") => MockResponse::json(
+                    200,
+                    &json!({
+                        "action": "https://github.com/settings/apps/new",
+                        "manifest": "{\"name\":\"usine\"}",
+                        "start": "http://127.0.0.1:7331/api/setup/app/start?state=st-1"
+                    }),
+                ),
+                ("POST", "/api/setup/identity") => {
+                    if req.body.contains("personal") {
+                        MockResponse::json(
+                            200,
+                            &json!({
+                                "_tag": "AccessRefused",
+                                "repositories": [
+                                    { "repository": "acme/private", "message": "Grant push access" }
+                                ]
+                            }),
+                        )
+                    } else {
+                        MockResponse::json(200, &json!({ "_tag": "Saved" }))
+                    }
+                }
+                _ => MockResponse::json(
+                    404,
+                    &json!({ "code": "http.not_found", "data": {}, "message": req.target }),
+                ),
+            },
+        )
+        .await;
 
     // 1. Public client: GET /api/auth/info (uiUrl present and null), no Authorization header.
     let public = UsineClient::new_public(&base_url).expect("public client");
@@ -1226,7 +1267,10 @@ async fn sends_api_version_header_decodes_426_and_never_follows_redirects() {
             headers: vec![("location".to_owned(), redirect_target.clone())],
             body: String::new(),
         },
-        _ => MockResponse::json(404, &json!({ "code": "http.not_found", "data": {}, "message": "not found" })),
+        _ => MockResponse::json(
+            404,
+            &json!({ "code": "http.not_found", "data": {}, "message": "not found" }),
+        ),
     })
     .await;
 
@@ -1256,11 +1300,17 @@ async fn sends_api_version_header_decodes_426_and_never_follows_redirects() {
 
     let reqs = recorded.lock().expect("lock").clone();
     assert_eq!(
-        reqs[0].headers.get("x-usine-api-version").map(String::as_str),
+        reqs[0]
+            .headers
+            .get("x-usine-api-version")
+            .map(String::as_str),
         Some("0.14.0")
     );
     assert_eq!(
-        reqs[1].headers.get("x-usine-api-version").map(String::as_str),
+        reqs[1]
+            .headers
+            .get("x-usine-api-version")
+            .map(String::as_str),
         Some("0.14.0")
     );
 }

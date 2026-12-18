@@ -61,7 +61,11 @@ fn resolve_contract() -> Result<Option<String>, String> {
         Err(err) => return Err(format!("Could not read USINE_API_CONTRACT_HASH: {err}")),
     };
     let contract = raw.trim();
-    if contract.len() != 16 || !contract.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+    if contract.len() != 16
+        || !contract
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    {
         return Err("The API fingerprint must contain 16 lowercase hex digits.".to_owned());
     }
     Ok(Some(contract.to_owned()))

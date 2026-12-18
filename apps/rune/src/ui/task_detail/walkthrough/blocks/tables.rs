@@ -54,15 +54,11 @@ pub(super) fn render_matrix(
             );
 
         for &val in &mrow.cells {
-            r = r.child(
-                row().grow(1.0).shrink().min_w(54.0).center().child(
-                    if val {
-                        icon(&icons::CHECK, 14.0).color(theme.colors.run_succeeded)
-                    } else {
-                        icon(&icons::MINUS, 13.0).color(theme.colors.overlay0)
-                    },
-                ),
-            );
+            r = r.child(row().grow(1.0).shrink().min_w(54.0).center().child(if val {
+                icon(&icons::CHECK, 14.0).color(theme.colors.run_succeeded)
+            } else {
+                icon(&icons::MINUS, 13.0).color(theme.colors.overlay0)
+            }));
         }
 
         table = table.child(r);
@@ -94,18 +90,14 @@ pub(super) fn render_table(
             .gap(12.0)
             .fill(theme.colors.mantle);
         for cell in head {
-            hdr = hdr.child(
-                col()
-                    .grow(1.0)
-                    .shrink()
-                    .min_w(90.0)
-                    .child(inline::render_inlines_styled(
-                        cell,
-                        theme.kit.ty.small_medium,
-                        theme.colors.subtext0,
-                        theme,
-                    )),
-            );
+            hdr = hdr.child(col().grow(1.0).shrink().min_w(90.0).child(
+                inline::render_inlines_styled(
+                    cell,
+                    theme.kit.ty.small_medium,
+                    theme.colors.subtext0,
+                    theme,
+                ),
+            ));
         }
         table = table.child(hdr);
     }
@@ -195,36 +187,31 @@ pub(super) fn render_i18n(
 
     for (idx, item) in rows.iter().enumerate() {
         let tone = file_status_tone(item.status, theme);
-        let mut file_cell = col()
-            .grow(2.0)
-            .shrink()
-            .min_w(160.0)
-            .gap(3.0)
-            .child(
-                row()
-                    .gap(7.0)
-                    .center_y()
-                    .child(
-                        row()
-                            .size(18.0, 18.0)
-                            .center()
-                            .radius(4.0)
-                            .fill(tone.alpha(0.14))
-                            .border(1.0, tone.alpha(0.35))
-                            .child(
-                                text(item.status.as_str())
-                                    .font(TextStyle::new(10.5, 600.0).mono().lh(13.0))
-                                    .color(tone),
-                            ),
-                    )
-                    .child(
-                        text(item.path.clone())
-                            .font(theme.mono_sm())
-                            .color(theme.colors.text)
-                            .truncate()
-                            .shrink(),
-                    ),
-            );
+        let mut file_cell = col().grow(2.0).shrink().min_w(160.0).gap(3.0).child(
+            row()
+                .gap(7.0)
+                .center_y()
+                .child(
+                    row()
+                        .size(18.0, 18.0)
+                        .center()
+                        .radius(4.0)
+                        .fill(tone.alpha(0.14))
+                        .border(1.0, tone.alpha(0.35))
+                        .child(
+                            text(item.status.as_str())
+                                .font(TextStyle::new(10.5, 600.0).mono().lh(13.0))
+                                .color(tone),
+                        ),
+                )
+                .child(
+                    text(item.path.clone())
+                        .font(theme.mono_sm())
+                        .color(theme.colors.text)
+                        .truncate()
+                        .shrink(),
+                ),
+        );
         if let Some(row_note) = &item.note {
             file_cell = file_cell.child(
                 text(row_note.clone())

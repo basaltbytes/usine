@@ -132,18 +132,28 @@ impl fmt::Debug for UsineClient {
 
 impl UsineClient {
     /// Creates a loopback-only client targeting `http://127.0.0.1:<port>` or `http://localhost:<port>`.
-    pub fn new(base_url: impl AsRef<str>, admin_token: impl Into<String>) -> Result<Self, ApiError> {
+    pub fn new(
+        base_url: impl AsRef<str>,
+        admin_token: impl Into<String>,
+    ) -> Result<Self, ApiError> {
         let validated = validate_origin_url(base_url.as_ref(), false)?;
         let token = admin_token.into();
         if token.trim().is_empty() {
-            return Err(ApiError::InvalidParameter("admin token must be non-empty".to_owned()));
+            return Err(ApiError::InvalidParameter(
+                "admin token must be non-empty".to_owned(),
+            ));
         }
         let http = reqwest::Client::builder()
             .no_proxy()
             .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(CONNECT_TIMEOUT)
             .build()?;
-        Ok(Self::from_parts(http, validated, token, AuthMode::LocalAdmin))
+        Ok(Self::from_parts(
+            http,
+            validated,
+            token,
+            AuthMode::LocalAdmin,
+        ))
     }
 
     /// Creates a client targeting an external `https://...` usine instance or an already-running
@@ -155,10 +165,17 @@ impl UsineClient {
         let validated = validate_origin_url(base_url.as_ref(), true)?;
         let token = bearer_token.into().trim().to_owned();
         if token.is_empty() {
-            return Err(ApiError::InvalidParameter("bearer token must be non-empty".to_owned()));
+            return Err(ApiError::InvalidParameter(
+                "bearer token must be non-empty".to_owned(),
+            ));
         }
         let http = build_remote_http_client(&validated)?;
-        Ok(Self::from_parts(http, validated, token, AuthMode::DeviceToken))
+        Ok(Self::from_parts(
+            http,
+            validated,
+            token,
+            AuthMode::DeviceToken,
+        ))
     }
 
     /// Creates an unauthenticated client targeting an `https://...` or loopback `http://...`
@@ -168,7 +185,12 @@ impl UsineClient {
     pub fn new_public(base_url: impl AsRef<str>) -> Result<Self, ApiError> {
         let validated = validate_origin_url(base_url.as_ref(), true)?;
         let http = build_remote_http_client(&validated)?;
-        Ok(Self::from_parts(http, validated, String::new(), AuthMode::Public))
+        Ok(Self::from_parts(
+            http,
+            validated,
+            String::new(),
+            AuthMode::Public,
+        ))
     }
 
     fn from_parts(
@@ -196,20 +218,38 @@ impl UsineClient {
         self
     }
 
-    pub fn client_version(&self) -> Option<&str> { self.client_version.as_deref() }
-    pub fn auth_mode(&self) -> AuthMode { self.auth_mode }
-    pub fn is_local_admin_mode(&self) -> bool { self.auth_mode == AuthMode::LocalAdmin }
-    pub fn is_public(&self) -> bool { self.auth_mode == AuthMode::Public }
-    pub fn is_remote(&self) -> bool { self.auth_mode == AuthMode::DeviceToken }
-    pub fn base_url(&self) -> &str { self.base_url.as_str() }
-    pub fn origin_url(&self) -> &Url { &self.base_url }
+    pub fn client_version(&self) -> Option<&str> {
+        self.client_version.as_deref()
+    }
+    pub fn auth_mode(&self) -> AuthMode {
+        self.auth_mode
+    }
+    pub fn is_local_admin_mode(&self) -> bool {
+        self.auth_mode == AuthMode::LocalAdmin
+    }
+    pub fn is_public(&self) -> bool {
+        self.auth_mode == AuthMode::Public
+    }
+    pub fn is_remote(&self) -> bool {
+        self.auth_mode == AuthMode::DeviceToken
+    }
+    pub fn base_url(&self) -> &str {
+        self.base_url.as_str()
+    }
+    pub fn origin_url(&self) -> &Url {
+        &self.base_url
+    }
 
     fn read_session(&self) -> RwLockReadGuard<'_, Option<MemberSession>> {
-        self.member_session.read().unwrap_or_else(|e| e.into_inner())
+        self.member_session
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
     }
 
     fn write_session(&self) -> RwLockWriteGuard<'_, Option<MemberSession>> {
-        self.member_session.write().unwrap_or_else(|e| e.into_inner())
+        self.member_session
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
     }
 
     /// Verifies the active bearer token against `GET /api/auth/session` and caches the member login.
@@ -227,10 +267,18 @@ impl UsineClient {
         Ok(session)
     }
 
-    pub fn active_bearer(&self) -> String { self.optional_bearer().unwrap_or_default() }
-    pub fn member_login(&self) -> Option<String> { self.read_session().as_ref().map(|s| s.login.clone()) }
-    pub fn clear_member_session(&self) { *self.write_session() = None; }
-    pub fn clear_session(&self) { self.clear_member_session(); }
+    pub fn active_bearer(&self) -> String {
+        self.optional_bearer().unwrap_or_default()
+    }
+    pub fn member_login(&self) -> Option<String> {
+        self.read_session().as_ref().map(|s| s.login.clone())
+    }
+    pub fn clear_member_session(&self) {
+        *self.write_session() = None;
+    }
+    pub fn clear_session(&self) {
+        self.clear_member_session();
+    }
 
     fn optional_bearer(&self) -> Option<String> {
         if self.auth_mode == AuthMode::Public {
@@ -279,7 +327,8 @@ impl UsineClient {
         let status = consume_resp.status();
         if !status.is_success() {
             let err = decode_http_error(status, consume_resp).await;
-            if matches!(&err, ApiError::Http { status: 403, code: Some(c), .. } if c == "auth.not_a_member") {
+            if matches!(&err, ApiError::Http { status: 403, code: Some(c), .. } if c == "auth.not_a_member")
+            {
                 debug!("Sign-in link returned auth.not_a_member; keeping local admin token");
                 return Ok(None);
             }
@@ -309,7 +358,9 @@ impl UsineClient {
     pub async fn adopt_member_token(&self, token: String) -> Result<AuthSessionResponse, ApiError> {
         let token = token.trim().to_owned();
         if token.is_empty() {
-            return Err(ApiError::InvalidParameter("member token must be non-empty".to_owned()));
+            return Err(ApiError::InvalidParameter(
+                "member token must be non-empty".to_owned(),
+            ));
         }
         let url = self.endpoint_url(&["api", "auth", "session"], &[])?;
         let resp = self
@@ -319,7 +370,10 @@ impl UsineClient {
             .await?;
         let session: AuthSessionResponse = decode_json_response(resp).await?;
         if let Some(member) = &session.member {
-            *self.write_session() = Some(MemberSession { token, login: member.login.clone() });
+            *self.write_session() = Some(MemberSession {
+                token,
+                login: member.login.clone(),
+            });
             info!(login = %member.login, "Adopted member device token session");
         }
         Ok(session)
@@ -370,9 +424,9 @@ impl UsineClient {
     ) -> Result<Url, ApiError> {
         let mut url = self.base_url.clone();
         {
-            let mut path_segments = url
-                .path_segments_mut()
-                .map_err(|()| ApiError::Protocol("base URL cannot have path segments".to_owned()))?;
+            let mut path_segments = url.path_segments_mut().map_err(|()| {
+                ApiError::Protocol("base URL cannot have path segments".to_owned())
+            })?;
             path_segments.clear();
             for segment in segments {
                 path_segments.push(segment);
@@ -466,7 +520,13 @@ impl UsineClient {
         body: &B,
     ) -> Result<T, ApiError> {
         let url = self.endpoint_url(segments, &[])?;
-        decode_json_response(self.req(Method::POST, url, false)?.json(body).send().await?).await
+        decode_json_response(
+            self.req(Method::POST, url, false)?
+                .json(body)
+                .send()
+                .await?,
+        )
+        .await
     }
 
     pub(super) async fn send_json_optional_auth<B: Serialize, T: DeserializeOwned>(
@@ -572,7 +632,9 @@ fn validate_origin_url(raw: &str, allow_remote_https: bool) -> Result<Url, ApiEr
         .map_err(|err| invalid_url(raw, err.to_string()))?;
     match parsed.scheme() {
         "https" if allow_remote_https && parsed.host_str().is_some() => {}
-        "https" if allow_remote_https => return Err(invalid_url(raw, "URL must include a hostname")),
+        "https" if allow_remote_https => {
+            return Err(invalid_url(raw, "URL must include a hostname"));
+        }
         "http" => {
             let ok_host = if allow_remote_https {
                 is_loopback_host(parsed.host_str())
@@ -580,10 +642,16 @@ fn validate_origin_url(raw: &str, allow_remote_https: bool) -> Result<Url, ApiEr
                 matches!(parsed.host_str(), Some("127.0.0.1" | "localhost"))
             };
             if !ok_host {
-                return Err(invalid_url(raw, "cleartext http:// is only allowed on loopback"));
+                return Err(invalid_url(
+                    raw,
+                    "cleartext http:// is only allowed on loopback",
+                ));
             }
             if parsed.port().is_none() {
-                return Err(invalid_url(raw, "explicit port is required for http:// URLs"));
+                return Err(invalid_url(
+                    raw,
+                    "explicit port is required for http:// URLs",
+                ));
             }
         }
         _ => {
@@ -702,13 +770,22 @@ pub(crate) fn decode_http_error_body(status: reqwest::StatusCode, text: &str) ->
         if code.as_deref() == Some("conversation.invalid_attachment")
             && let Some(detail) = parsed.data.as_ref().and_then(|d| d["detail"].as_str())
         {
-            return ApiError::Http { status: status_code, code, message: plain_text(detail) };
+            return ApiError::Http {
+                status: status_code,
+                code,
+                message: plain_text(detail),
+            };
         }
         let raw_message = parsed
             .message
             .filter(|m| !m.trim().is_empty())
             .or_else(|| code.clone())
-            .unwrap_or_else(|| status.canonical_reason().unwrap_or("request failed").to_owned());
+            .unwrap_or_else(|| {
+                status
+                    .canonical_reason()
+                    .unwrap_or("request failed")
+                    .to_owned()
+            });
         let message = plain_text(&raw_message);
         let data = parsed.data.unwrap_or(Value::Null);
         if let Some(code_str) = code.as_deref()
@@ -716,12 +793,19 @@ pub(crate) fn decode_http_error_body(status: reqwest::StatusCode, text: &str) ->
         {
             return structured;
         }
-        return ApiError::Http { status: status_code, code, message };
+        return ApiError::Http {
+            status: status_code,
+            code,
+            message,
+        };
     }
 
     let trimmed = text.trim();
     let message = if trimmed.is_empty() {
-        status.canonical_reason().unwrap_or("request failed").to_owned()
+        status
+            .canonical_reason()
+            .unwrap_or("request failed")
+            .to_owned()
     } else if trimmed.len() > 300 {
         let mut end = 300;
         while !trimmed.is_char_boundary(end) {
@@ -731,7 +815,11 @@ pub(crate) fn decode_http_error_body(status: reqwest::StatusCode, text: &str) ->
     } else {
         trimmed.to_owned()
     };
-    ApiError::Http { status: status_code, code: None, message }
+    ApiError::Http {
+        status: status_code,
+        code: None,
+        message,
+    }
 }
 
 fn decode_structured_error(
@@ -741,44 +829,87 @@ fn decode_structured_error(
     message: &str,
 ) -> Option<ApiError> {
     #[derive(Deserialize)]
-    struct VersionMismatchData { server: String, client: String }
-    #[derive(Deserialize)]
-    struct StaleRevisionData { expected: u64, current: u64 }
-    #[derive(Deserialize)]
-    struct ConfigurationInvalidData { #[serde(default)] problems: Vec<EntityConfigProblem> }
-    #[derive(Deserialize)]
-    struct ConfigurationRevertBlockedData { #[serde(default)] entities: Vec<ConfigurationEntityKey> }
-    #[derive(Deserialize)]
-    struct RestartRequiredData { #[serde(default)] blocks: Vec<String>, #[serde(default)] fields: Vec<String> }
-    #[derive(Deserialize)]
-    struct ReloadPreflightData {
-        #[serde(default)] agents: Vec<String>,
-        #[serde(default)] workers: Vec<String>,
-        #[serde(default)] cause: ReloadPreflightCause,
+    struct VersionMismatchData {
+        server: String,
+        client: String,
     }
     #[derive(Deserialize)]
-    struct FactoryConfigData { #[serde(default)] file: String, #[serde(default)] stage: String }
+    struct StaleRevisionData {
+        expected: u64,
+        current: u64,
+    }
+    #[derive(Deserialize)]
+    struct ConfigurationInvalidData {
+        #[serde(default)]
+        problems: Vec<EntityConfigProblem>,
+    }
+    #[derive(Deserialize)]
+    struct ConfigurationRevertBlockedData {
+        #[serde(default)]
+        entities: Vec<ConfigurationEntityKey>,
+    }
+    #[derive(Deserialize)]
+    struct RestartRequiredData {
+        #[serde(default)]
+        blocks: Vec<String>,
+        #[serde(default)]
+        fields: Vec<String>,
+    }
+    #[derive(Deserialize)]
+    struct ReloadPreflightData {
+        #[serde(default)]
+        agents: Vec<String>,
+        #[serde(default)]
+        workers: Vec<String>,
+        #[serde(default)]
+        cause: ReloadPreflightCause,
+    }
+    #[derive(Deserialize)]
+    struct FactoryConfigData {
+        #[serde(default)]
+        file: String,
+        #[serde(default)]
+        stage: String,
+    }
 
     match (status_code, code) {
         (426, "api.version_mismatch") => {
             let d: VersionMismatchData = serde_json::from_value(data).ok()?;
-            Some(ApiError::VersionMismatch { server: d.server, client: d.client, message: message.to_owned() })
+            Some(ApiError::VersionMismatch {
+                server: d.server,
+                client: d.client,
+                message: message.to_owned(),
+            })
         }
         (409, "configuration.stale_revision") => {
             let d: StaleRevisionData = serde_json::from_value(data).ok()?;
-            Some(ApiError::StaleRevision { expected: d.expected, current: d.current, message: message.to_owned() })
+            Some(ApiError::StaleRevision {
+                expected: d.expected,
+                current: d.current,
+                message: message.to_owned(),
+            })
         }
         (422, "configuration.invalid") => {
             let d: ConfigurationInvalidData = serde_json::from_value(data).ok()?;
-            Some(ApiError::ConfigurationInvalid { message: message.to_owned(), problems: d.problems })
+            Some(ApiError::ConfigurationInvalid {
+                message: message.to_owned(),
+                problems: d.problems,
+            })
         }
         (409, "configuration.revert_blocked") => {
             let d: ConfigurationRevertBlockedData = serde_json::from_value(data).ok()?;
-            Some(ApiError::ConfigurationRevertBlocked { message: message.to_owned(), entities: d.entities })
+            Some(ApiError::ConfigurationRevertBlocked {
+                message: message.to_owned(),
+                entities: d.entities,
+            })
         }
         (409, "configuration.restart_required") => {
             let d: RestartRequiredData = serde_json::from_value(data).ok()?;
-            Some(ApiError::RestartRequired { message: message.to_owned(), blocks: d.blocks, fields: d.fields })
+            Some(ApiError::RestartRequired {
+                message: message.to_owned(),
+                blocks: d.blocks,
+                fields: d.fields,
+            })
         }
         (409, "configuration.reload_preflight_failed") => {
             let d: ReloadPreflightData = serde_json::from_value(data).ok()?;
@@ -791,7 +922,11 @@ fn decode_structured_error(
         }
         (422, "configuration.load_failed") => {
             let d: FactoryConfigData = serde_json::from_value(data).ok()?;
-            Some(ApiError::FactoryConfig { message: message.to_owned(), file: d.file, stage: d.stage })
+            Some(ApiError::FactoryConfig {
+                message: message.to_owned(),
+                file: d.file,
+                stage: d.stage,
+            })
         }
         _ => None,
     }

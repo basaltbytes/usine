@@ -84,15 +84,31 @@ fn action_row() -> El {
 }
 
 fn title_text(label: impl Into<String>, theme: &UsineTheme) -> El {
-    text(label.into()).font(theme.kit.ty.ui_medium).color(theme.colors.text)
+    text(label.into())
+        .font(theme.kit.ty.ui_medium)
+        .color(theme.colors.text)
 }
 
 fn muted_small(msg: impl Into<String>, theme: &UsineTheme) -> El {
-    text(msg.into()).font(theme.kit.ty.small).color(theme.colors.subtext0).wrap().w_full()
+    text(msg.into())
+        .font(theme.kit.ty.small)
+        .color(theme.colors.subtext0)
+        .wrap()
+        .w_full()
 }
 
-fn callout_box(callout: Callout, title: &str, desc: impl Into<String>, key: impl Into<String>, theme: &UsineTheme) -> El {
-    callout.title(title).description(desc).build(&theme.kit).key(key.into())
+fn callout_box(
+    callout: Callout,
+    title: &str,
+    desc: impl Into<String>,
+    key: impl Into<String>,
+    theme: &UsineTheme,
+) -> El {
+    callout
+        .title(title)
+        .description(desc)
+        .build(&theme.kit)
+        .key(key.into())
 }
 
 fn primary_btn(
@@ -156,24 +172,49 @@ fn inline_submit_row(
         .build(&theme.kit)
         .shrink_by(0.0)
         .key(btn_key);
-    row().w_full().gap(8.0).center_y().child(col().grow(1.0).shrink().min_w(0.0).child(input)).child(btn)
+    row()
+        .w_full()
+        .gap(8.0)
+        .center_y()
+        .child(col().grow(1.0).shrink().min_w(0.0).child(input))
+        .child(btn)
 }
 
-fn github_identity_section(state: &AppState, setup: Option<&SetupStateView>, theme: &UsineTheme) -> El {
+fn github_identity_section(
+    state: &AppState,
+    setup: Option<&SetupStateView>,
+    theme: &UsineTheme,
+) -> El {
     let badge = setup
         .filter(|s| s.can_activate())
         .map(|_| status_badge("live", Some("Configured"), theme));
     let heading = row()
         .gap(8.0)
         .center_y()
-        .child(icon(&icons::SHIELD, 16.0).color(theme.colors.mauve).a11y_hidden())
-        .child(text("GitHub identity").font(theme.heading_lg()).color(theme.colors.text));
-    let mut card = panel_card(theme)
-        .key("setup-github-card")
-        .child(spread_row().gap(8.0).flex_wrap().child(heading).children(badge));
+        .child(
+            icon(&icons::SHIELD, 16.0)
+                .color(theme.colors.mauve)
+                .a11y_hidden(),
+        )
+        .child(
+            text("GitHub identity")
+                .font(theme.heading_lg())
+                .color(theme.colors.text),
+        );
+    let mut card = panel_card(theme).key("setup-github-card").child(
+        spread_row()
+            .gap(8.0)
+            .flex_wrap()
+            .child(heading)
+            .children(badge),
+    );
 
     let Some(setup_view) = setup else {
-        return card.child(text("Checking local GitHub credentials…").font(theme.kit.ty.ui).color(theme.colors.subtext0));
+        return card.child(
+            text("Checking local GitHub credentials…")
+                .font(theme.kit.ty.ui)
+                .color(theme.colors.subtext0),
+        );
     };
 
     match setup_view.tag() {
@@ -187,7 +228,9 @@ fn github_identity_section(state: &AppState, setup: Option<&SetupStateView>, the
             card = card.child(create_app_card(state, setup_view, theme));
             append_personal_identity(card, state, setup_view, theme)
         }
-        "PersonalReady" | "PersonalUnavailable" => append_personal_identity(card, state, setup_view, theme),
+        "PersonalReady" | "PersonalUnavailable" => {
+            append_personal_identity(card, state, setup_view, theme)
+        }
         "NeedsInstallation" => append_needs_installation(card, setup_view, theme),
         "Repositories" => append_repositories_state(card, state, setup_view, theme),
         "MissingKey" => {
@@ -196,20 +239,46 @@ fn github_identity_section(state: &AppState, setup: Option<&SetupStateView>, the
                 .get("message")
                 .and_then(Value::as_str)
                 .unwrap_or("GitHub App credentials are missing or cannot be loaded.");
-            card.child(callout_box(Callout::danger().role("alert"), "GitHub App credentials missing", msg, "setup-missing-key", theme))
+            card.child(callout_box(
+                Callout::danger().role("alert"),
+                "GitHub App credentials missing",
+                msg,
+                "setup-missing-key",
+                theme,
+            ))
         }
         "Ready" => {
             card = card.child(
-                muted_small("Click Activate factory above to start running loops.", theme)
-                    .key("setup-identity-ready"),
+                muted_small(
+                    "Click Activate factory above to start running loops.",
+                    theme,
+                )
+                .key("setup-identity-ready"),
             );
-            append_problem_warning(card, setup_view, "GitHub App access", "setup-ready-problems", ControlSize::Small, theme)
+            append_problem_warning(
+                card,
+                setup_view,
+                "GitHub App access",
+                "setup-ready-problems",
+                ControlSize::Small,
+                theme,
+            )
         }
         _ if setup_view.can_activate() => card.child(
-            muted_small("Click Activate factory above to start running loops.", theme)
-                .key("setup-identity-ready"),
+            muted_small(
+                "Click Activate factory above to start running loops.",
+                theme,
+            )
+            .key("setup-identity-ready"),
         ),
-        _ => append_problem_warning(card, setup_view, "GitHub setup", "setup-unknown-problems", ControlSize::Small, theme),
+        _ => append_problem_warning(
+            card,
+            setup_view,
+            "GitHub setup",
+            "setup-unknown-problems",
+            ControlSize::Small,
+            theme,
+        ),
     }
 }
 
@@ -218,21 +287,46 @@ fn submit_setup_manifest(state: &mut AppState) {
     if raw_name.chars().count() > MAX_GITHUB_APP_NAME_CHARS {
         return;
     }
-    let name = if raw_name.is_empty() { "usine" } else { raw_name }.to_owned();
+    let name = if raw_name.is_empty() {
+        "usine"
+    } else {
+        raw_name
+    }
+    .to_owned();
     let raw_org = state.setup_app_org.text.trim();
     let organization = (!raw_org.is_empty()).then(|| raw_org.to_owned());
     state.send(AppCommand::StartSetupManifest { name, organization });
 }
 
-fn labeled_input(label: &str, hint: Option<&str>, is_error: bool, input: El, theme: &UsineTheme) -> El {
+fn labeled_input(
+    label: &str,
+    hint: Option<&str>,
+    is_error: bool,
+    input: El,
+    theme: &UsineTheme,
+) -> El {
     let mut block = col()
         .w_full()
         .gap(4.0)
-        .child(text(label.to_owned()).font(theme.kit.ty.small_medium).color(theme.colors.subtext1))
+        .child(
+            text(label.to_owned())
+                .font(theme.kit.ty.small_medium)
+                .color(theme.colors.subtext1),
+        )
         .child(input);
     if let Some(msg) = hint {
-        let color = if is_error { theme.colors.run_failed } else { theme.colors.subtext0 };
-        block = block.child(text(msg.to_owned()).font(theme.kit.ty.small).color(color).wrap().w_full());
+        let color = if is_error {
+            theme.colors.run_failed
+        } else {
+            theme.colors.subtext0
+        };
+        block = block.child(
+            text(msg.to_owned())
+                .font(theme.kit.ty.small)
+                .color(color)
+                .wrap()
+                .w_full(),
+        );
     }
     block
 }
@@ -332,36 +426,73 @@ fn create_app_card(state: &AppState, setup_view: &SetupStateView, theme: &UsineT
     }
 }
 
-fn append_personal_identity(mut card: El, state: &AppState, setup_view: &SetupStateView, theme: &UsineTheme) -> El {
+fn append_personal_identity(
+    mut card: El,
+    state: &AppState,
+    setup_view: &SetupStateView,
+    theme: &UsineTheme,
+) -> El {
     if let Some(login) = setup_view.personal_login() {
         let source = setup_view.personal_source().unwrap_or("local credential");
         let summary = col()
             .gap(2.0)
-            .child(title_text(format!("Personal GitHub account @{login}"), theme))
-            .child(text(format!("Detected from {source}")).font(theme.kit.ty.small).color(theme.colors.subtext0));
+            .child(title_text(
+                format!("Personal GitHub account @{login}"),
+                theme,
+            ))
+            .child(
+                text(format!("Detected from {source}"))
+                    .font(theme.kit.ty.small)
+                    .color(theme.colors.subtext0),
+            );
         let use_btn = primary_btn(
             "Use personal GitHub account",
             &icons::CHECK,
             "setup-use-personal-btn",
             !setup_view.can_use_personal(),
-            |s: &mut AppState| s.send(AppCommand::SaveSetupIdentity { identity: "personal".to_owned() }),
+            |s: &mut AppState| {
+                s.send(AppCommand::SaveSetupIdentity {
+                    identity: "personal".to_owned(),
+                })
+            },
             theme,
         );
         card = card.child(
-            nested_card(theme)
-                .key("setup-personal-detected")
-                .child(spread_row().gap(12.0).flex_wrap().child(summary).child(use_btn)),
+            nested_card(theme).key("setup-personal-detected").child(
+                spread_row()
+                    .gap(12.0)
+                    .flex_wrap()
+                    .child(summary)
+                    .child(use_btn),
+            ),
         );
     } else if let Some(msg) = setup_view.personal_unavailable_message() {
-        card = card.child(callout_box(Callout::warning(), "Personal GitHub account unavailable", msg, "setup-personal-unavailable", theme));
+        card = card.child(callout_box(
+            Callout::warning(),
+            "Personal GitHub account unavailable",
+            msg,
+            "setup-personal-unavailable",
+            theme,
+        ));
     } else if let Some(personal) = setup_view.personal()
         && personal.get("_tag").and_then(Value::as_str) == Some("PersonalNotLocal")
     {
-        let detail = match (personal.get("worker").and_then(Value::as_str), personal.get("kind").and_then(Value::as_str)) {
-            (Some(w), Some(k)) => format!("Personal GitHub identity requires all workers to be local. Worker {w} is {k}."),
+        let detail = match (
+            personal.get("worker").and_then(Value::as_str),
+            personal.get("kind").and_then(Value::as_str),
+        ) {
+            (Some(w), Some(k)) => format!(
+                "Personal GitHub identity requires all workers to be local. Worker {w} is {k}."
+            ),
             _ => "Personal GitHub identity requires all workers to be local.".to_owned(),
         };
-        card = card.child(callout_box(Callout::neutral(), "Personal GitHub account unavailable", detail, "setup-personal-not-local", theme));
+        card = card.child(callout_box(
+            Callout::neutral(),
+            "Personal GitHub account unavailable",
+            detail,
+            "setup-personal-not-local",
+            theme,
+        ));
     }
 
     if let Some(refused) = state.setup_identity_refusal.as_deref()
@@ -395,18 +526,39 @@ fn append_needs_installation(mut card: El, setup_view: &SetupStateView, theme: &
         problems.join(" · ")
     };
     card = card
-        .child(callout_box(Callout::warning(), "Install your GitHub App", description, "setup-needs-installation", theme))
-        .children(render_problem_actions(setup_view, ControlSize::Regular, theme));
+        .child(callout_box(
+            Callout::warning(),
+            "Install your GitHub App",
+            description,
+            "setup-needs-installation",
+            theme,
+        ))
+        .children(render_problem_actions(
+            setup_view,
+            ControlSize::Regular,
+            theme,
+        ));
     card.child(
-        title_text("After you install the App on GitHub, return to this window.", theme)
-            .wrap()
-            .w_full()
-            .key("setup-install-return-hint"),
+        title_text(
+            "After you install the App on GitHub, return to this window.",
+            theme,
+        )
+        .wrap()
+        .w_full()
+        .key("setup-install-return-hint"),
     )
-    .child(muted_small("Checking installation status automatically…", theme).key("setup-install-polling-status"))
+    .child(
+        muted_small("Checking installation status automatically…", theme)
+            .key("setup-install-polling-status"),
+    )
 }
 
-fn append_repositories_state(mut card: El, state: &AppState, setup_view: &SetupStateView, theme: &UsineTheme) -> El {
+fn append_repositories_state(
+    mut card: El,
+    state: &AppState,
+    setup_view: &SetupStateView,
+    theme: &UsineTheme,
+) -> El {
     if setup_view.needs_sign_in() {
         card = card.child(first_member_card(state, setup_view, theme));
     } else if setup_view.can_activate() && setup_view.problem_messages().is_empty() {
@@ -420,14 +572,24 @@ fn append_repositories_state(mut card: El, state: &AppState, setup_view: &SetupS
             ))
             .children(render_problem_actions(setup_view, ControlSize::Small, theme));
     }
-    append_problem_warning(card, setup_view, "Repository setup", "setup-repositories-warning", ControlSize::Small, theme)
+    append_problem_warning(
+        card,
+        setup_view,
+        "Repository setup",
+        "setup-repositories-warning",
+        ControlSize::Small,
+        theme,
+    )
 }
 
 fn first_member_card(state: &AppState, setup_view: &SetupStateView, theme: &UsineTheme) -> El {
     let mut card = nested_card(theme)
         .key("setup-first-member-card")
         .child(title_text("Enroll first member", theme))
-        .child(muted_small("Sign in with GitHub through this App to become the instance's first admin.", theme));
+        .child(muted_small(
+            "Sign in with GitHub through this App to become the instance's first admin.",
+            theme,
+        ));
     if setup_view.raw.get("github").and_then(Value::as_bool) == Some(false) {
         card = card.child(callout_box(
             Callout::warning(),
@@ -449,18 +611,45 @@ fn first_member_card(state: &AppState, setup_view: &SetupStateView, theme: &Usin
     };
 
     match &state.browser_auth {
-        BrowserAuthState::Waiting { authorize_url, enrolling_first_member: true, .. } => card
+        BrowserAuthState::Waiting {
+            authorize_url,
+            enrolling_first_member: true,
+            ..
+        } => card
             .child(title_text("Waiting for the browser", theme))
             .child(
                 action_row()
-                    .child(open_url_btn("Open again", authorize_url.clone(), "setup-member-signin-open-again-btn", theme))
-                    .child(cancel_btn(AppCommand::CancelBrowserSignIn, "setup-member-signin-cancel-btn", theme)),
+                    .child(open_url_btn(
+                        "Open again",
+                        authorize_url.clone(),
+                        "setup-member-signin-open-again-btn",
+                        theme,
+                    ))
+                    .child(cancel_btn(
+                        AppCommand::CancelBrowserSignIn,
+                        "setup-member-signin-cancel-btn",
+                        theme,
+                    )),
             ),
         BrowserAuthState::Starting { .. } | BrowserAuthState::Exchanging { .. } => card
-            .child(text("Signing in with GitHub…").font(theme.kit.ty.ui).color(theme.colors.subtext0))
-            .child(row().child(cancel_btn(AppCommand::CancelBrowserSignIn, "setup-member-signin-cancel-btn", theme))),
+            .child(
+                text("Signing in with GitHub…")
+                    .font(theme.kit.ty.ui)
+                    .color(theme.colors.subtext0),
+            )
+            .child(row().child(cancel_btn(
+                AppCommand::CancelBrowserSignIn,
+                "setup-member-signin-cancel-btn",
+                theme,
+            ))),
         BrowserAuthState::Failed { message, .. } => card
-            .child(callout_box(Callout::danger().role("alert"), "Sign-in failed", message.clone(), "setup-member-signin-error", theme))
+            .child(callout_box(
+                Callout::danger().role("alert"),
+                "Sign-in failed",
+                message.clone(),
+                "setup-member-signin-error",
+                theme,
+            ))
             .child(start_signin()),
         _ => card.child(start_signin()),
     }
@@ -476,19 +665,35 @@ fn append_problem_warning(
 ) -> El {
     let problems = setup_view.problem_messages();
     if !problems.is_empty() {
-        card = card.child(callout_box(Callout::warning(), title, problems.join(" · "), callout_key, theme));
+        card = card.child(callout_box(
+            Callout::warning(),
+            title,
+            problems.join(" · "),
+            callout_key,
+            theme,
+        ));
     }
     card.children(render_problem_actions(setup_view, action_size, theme))
 }
 
-fn render_problem_actions(setup_view: &SetupStateView, size: ControlSize, theme: &UsineTheme) -> Option<El> {
-    let actions: Vec<_> = setup_view.problem_notices().into_iter().flat_map(|n| n.actions).collect();
+fn render_problem_actions(
+    setup_view: &SetupStateView,
+    size: ControlSize,
+    theme: &UsineTheme,
+) -> Option<El> {
+    let actions: Vec<_> = setup_view
+        .problem_notices()
+        .into_iter()
+        .flat_map(|n| n.actions)
+        .collect();
     if actions.is_empty() {
         return None;
     }
     let mut row_el = action_row();
     for (idx, action) in actions.into_iter().enumerate() {
-        if let Some(btn) = render_notice_action_button(action, format!("setup-problem-action-{idx}"), size, theme) {
+        if let Some(btn) =
+            render_notice_action_button(action, format!("setup-problem-action-{idx}"), size, theme)
+        {
             row_el = row_el.child(btn);
         }
     }
@@ -501,7 +706,12 @@ fn providers_section(state: &AppState, providers: &ProviderStatusView, theme: &U
         .key("setup-providers-section")
         .w_full()
         .gap(14.0)
-        .child(section_heading("Model connections", Some(total), None, theme));
+        .child(section_heading(
+            "Model connections",
+            Some(total),
+            None,
+            theme,
+        ));
 
     for login in &providers.logins {
         section = section.child(active_login_card(state, login, theme));
@@ -522,11 +732,21 @@ fn providers_section(state: &AppState, providers: &ProviderStatusView, theme: &U
 }
 
 fn target_card(state: &AppState, target: &ProviderTargetView, theme: &UsineTheme) -> El {
-    let mut card = panel_card(theme).key(format!("provider-target-{}", target.target)).child(
-        spread_row()
-            .child(text(target.label.clone()).font(theme.kit.ty.body_medium).color(theme.colors.text))
-            .child(text(target.target.clone()).font(theme.mono_sm()).color(theme.colors.overlay0)),
-    );
+    let mut card = panel_card(theme)
+        .key(format!("provider-target-{}", target.target))
+        .child(
+            spread_row()
+                .child(
+                    text(target.label.clone())
+                        .font(theme.kit.ty.body_medium)
+                        .color(theme.colors.text),
+                )
+                .child(
+                    text(target.target.clone())
+                        .font(theme.mono_sm())
+                        .color(theme.colors.overlay0),
+                ),
+        );
     if let Some(err) = &target.error {
         card = card.child(callout_box(
             Callout::danger(),
@@ -558,7 +778,10 @@ fn submit_provider_code(state: &mut AppState, login_id: &str) {
     let code = state.provider_code_input.text.trim().to_owned();
     if !code.is_empty() {
         state.provider_code_input = TextEdit::default();
-        state.send(AppCommand::SubmitProviderCode { id: login_id.to_owned(), code });
+        state.send(AppCommand::SubmitProviderCode {
+            id: login_id.to_owned(),
+            code,
+        });
     }
 }
 
@@ -581,7 +804,10 @@ fn provider_entry_card(
                 .variant(ButtonVariant::Neutral)
                 .control_size(ControlSize::Small)
                 .on_press(move |s: &mut AppState| {
-                    s.send(AppCommand::StartProviderLogin { target: tgt.clone(), provider: login_provider.clone() });
+                    s.send(AppCommand::StartProviderLogin {
+                        target: tgt.clone(),
+                        provider: login_provider.clone(),
+                    });
                 })
                 .build(&theme.kit)
                 .key(format!("prov-login-{input_key}")),
@@ -594,7 +820,10 @@ fn provider_entry_card(
                 .variant(ButtonVariant::GhostMuted)
                 .control_size(ControlSize::Small)
                 .on_press(move |s: &mut AppState| {
-                    s.send(AppCommand::DisconnectProvider { target: tgt.clone(), provider: prov.clone() });
+                    s.send(AppCommand::DisconnectProvider {
+                        target: tgt.clone(),
+                        provider: prov.clone(),
+                    });
                 })
                 .build(&theme.kit)
                 .key(format!("prov-disconnect-{input_key}")),
@@ -614,7 +843,9 @@ fn provider_entry_card(
         )
         .child(header_actions);
 
-    let mut card = nested_card(theme).key(format!("provider-entry-{input_key}")).child(header);
+    let mut card = nested_card(theme)
+        .key(format!("provider-entry-{input_key}"))
+        .child(header);
     if let Some(cred) = &entry.credential {
         let detail = match &entry.expires_at {
             Some(exp) => format!("Credential: {cred} · expires {exp}"),
@@ -629,7 +860,13 @@ fn provider_entry_card(
         );
     }
     if let Some(err) = &entry.error {
-        card = card.child(text(err.clone()).font(theme.kit.ty.small).color(theme.colors.run_failed).wrap().w_full());
+        card = card.child(
+            text(err.clone())
+                .font(theme.kit.ty.small)
+                .color(theme.colors.run_failed)
+                .wrap()
+                .w_full(),
+        );
     }
     if entry.accepts.api_key {
         let (k_edit, k_submit, k_save) = (input_key.clone(), input_key.clone(), input_key.clone());
@@ -641,7 +878,9 @@ fn provider_entry_card(
             .secure()
             .width(None)
             .on_edit(move |s: &mut AppState| s.api_key_input_mut(k_edit.clone()))
-            .on_submit(move |s: &mut AppState, _| submit_provider_key(s, &k_submit, &t_submit, &p_submit))
+            .on_submit(move |s: &mut AppState, _| {
+                submit_provider_key(s, &k_submit, &t_submit, &p_submit)
+            })
             .build(&theme.kit)
             .key(format!("prov-key-input-{input_key}"));
         card = card.child(inline_submit_row(
@@ -684,7 +923,11 @@ fn active_login_card(state: &AppState, login: &ProviderLoginView, theme: &UsineT
         ));
     }
     if let Some(code) = login.code() {
-        card = card.child(text(format!("Verification code: {code}")).font(theme.mono_sm()).color(theme.colors.mauve));
+        card = card.child(
+            text(format!("Verification code: {code}"))
+                .font(theme.mono_sm())
+                .color(theme.colors.mauve),
+        );
     }
 
     let mut actions = action_row();
@@ -697,7 +940,9 @@ fn active_login_card(state: &AppState, login: &ProviderLoginView, theme: &UsineT
         ));
     }
     actions = actions.child(cancel_btn(
-        AppCommand::CancelProviderLogin { id: login.id.clone() },
+        AppCommand::CancelProviderLogin {
+            id: login.id.clone(),
+        },
         format!("prov-login-cancel-{}", login.id),
         theme,
     ));
@@ -765,7 +1010,12 @@ mod tests {
         state.mark_scene_fixture();
         configure(&mut state);
 
-        let mut rt = Runtime::new(state, setup_harness_view, (1200.0, 960.0), Env::new(true, 1.0));
+        let mut rt = Runtime::new(
+            state,
+            setup_harness_view,
+            (1200.0, 960.0),
+            Env::new(true, 1.0),
+        );
         rt.set_paint_keep_strict(true);
         rt.frame(0.0);
         rt.settle_all();
@@ -826,7 +1076,11 @@ mod tests {
     }
 
     fn assert_setup_invariants(rt: &Runtime<AppState>, context: &str) {
-        assert_eq!(rt.paint_keep_mismatches(), 0, "{context}: PaintKeep mismatches");
+        assert_eq!(
+            rt.paint_keep_mismatches(),
+            0,
+            "{context}: PaintKeep mismatches"
+        );
         assert!(
             rt.live_only_warnings().is_empty(),
             "{context}: live_only warnings: {:?}",
@@ -967,7 +1221,11 @@ mod tests {
         let err_node = find_a11y(&tree, "setup-manifest-error").expect("error alert node");
         assert_eq!(err_node.get("role").and_then(Value::as_str), Some("alert"));
         let texts = visible_texts(&rt);
-        assert!(texts.iter().any(|t| t == "Manifest state expired on GitHub."));
+        assert!(
+            texts
+                .iter()
+                .any(|t| t == "Manifest state expired on GitHub.")
+        );
         assert!(rt.find("setup-app-name-input").is_some());
         assert_setup_invariants(&rt, "Manifest Failed");
 
@@ -1011,9 +1269,16 @@ mod tests {
         assert!(rt.find("setup-identity-refusal").is_some());
         let tree = rt.accessibility_json();
         let refusal_node = find_a11y(&tree, "setup-identity-refusal").expect("refusal alert node");
-        assert_eq!(refusal_node.get("role").and_then(Value::as_str), Some("alert"));
+        assert_eq!(
+            refusal_node.get("role").and_then(Value::as_str),
+            Some("alert")
+        );
         let texts = visible_texts(&rt);
-        assert!(texts.iter().any(|t| t == "acme/core: Missing push permission"));
+        assert!(
+            texts
+                .iter()
+                .any(|t| t == "acme/core: Missing push permission")
+        );
         assert!(texts.iter().any(|t| t == "acme/web: Repository not found"));
         assert_setup_invariants(&rt, "Identity Refusal");
 

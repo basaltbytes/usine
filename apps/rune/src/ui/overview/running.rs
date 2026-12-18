@@ -162,7 +162,12 @@ fn render_running_row(
 
     let mut pills: Vec<El> = Vec::new();
     if run.ci_wait.is_some() {
-        pills.push(inline_pill("Waiting for CI", theme.colors.run_waiting, None, theme));
+        pills.push(inline_pill(
+            "Waiting for CI",
+            theme.colors.run_waiting,
+            None,
+            theme,
+        ));
     }
     if let Some(pr) = &run.provider_retry {
         pills.push(inline_pill(
@@ -209,10 +214,7 @@ fn render_running_row(
             } => {
                 let noun = if *retries == 1 { "retry" } else { "retries" };
                 pills.push(inline_pill(
-                    &format!(
-                        "{agent}: {retries} {noun} since {}",
-                        clock_label(since)
-                    ),
+                    &format!("{agent}: {retries} {noun} since {}", clock_label(since)),
                     theme.colors.warning,
                     Some(message.clone()),
                     theme,
@@ -239,7 +241,12 @@ fn render_running_row(
                 .gap(10.0)
                 .center_y()
                 .flex_wrap()
-                .child(run_who_el(&entry.attempt.agent, &entry.attempt.brain, state, theme))
+                .child(run_who_el(
+                    &entry.attempt.agent,
+                    &entry.attempt.brain,
+                    state,
+                    theme,
+                ))
                 .child(
                     text(entry.attempt.worker.clone())
                         .font(theme.mono_sm())

@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use super::{
-    Action, AttentionRef, AttemptOutcomeView, AttemptSummaryView, BoardItemLink, Can, FailureView,
+    Action, AttemptOutcomeView, AttemptSummaryView, AttentionRef, BoardItemLink, Can, FailureView,
     LoopCan, Notice, ProjectView, RunSummaryView, UnconfirmedStopView, plain_text,
 };
 
@@ -133,9 +133,12 @@ impl FactoryOverview {
 
     pub fn dismissed_needs(&self) -> &[NeedView] {
         match self {
-            Self::Ready { dismissed_needs, .. } | Self::NeedsSetup { dismissed_needs, .. } => {
-                dismissed_needs
+            Self::Ready {
+                dismissed_needs, ..
             }
+            | Self::NeedsSetup {
+                dismissed_needs, ..
+            } => dismissed_needs,
         }
     }
 
@@ -546,10 +549,7 @@ impl StallReasonView {
                     if machine.state == "preparing" {
                         format!("Preparing the attempt image, machine started {ago}")
                     } else {
-                        format!(
-                            "Creating a {} machine, started {ago}",
-                            machine.provider
-                        )
+                        format!("Creating a {} machine, started {ago}", machine.provider)
                     }
                 } else {
                     let mut parts = vec!["Waiting for a free worker slot".to_owned()];
@@ -888,7 +888,10 @@ mod tests {
                 "loop": "main/work"
             }]
         }));
-        assert_eq!(unresponsive.last_answered_at(), Some("2026-12-08T10:00:00Z"));
+        assert_eq!(
+            unresponsive.last_answered_at(),
+            Some("2026-12-08T10:00:00Z")
+        );
         let attempts = unresponsive.affected_attempts();
         assert_eq!(attempts.len(), 1);
         assert_eq!(attempts[0].attempt_number, 2);
@@ -1022,7 +1025,10 @@ mod tests {
 
         let paused: StallReasonView =
             serde_json::from_value(json!({ "_tag": "LoopPaused" })).expect("paused");
-        assert_eq!(paused.stall_sentence("main/review", None), "main/review paused");
+        assert_eq!(
+            paused.stall_sentence("main/review", None),
+            "main/review paused"
+        );
 
         let unknown: StallReasonView =
             serde_json::from_value(json!({ "_tag": "FutureStall" })).expect("unknown stall");
@@ -1322,7 +1328,11 @@ mod tests {
         assert_eq!(effect_need.effect_failure(), Some(expected_failure.clone()));
         assert!(effect_need.run_effect_failures().is_empty());
         assert_eq!(effect_need.effect_failures(), vec![expected_failure]);
-        assert!(effect_need.can_entry("retryEffect").is_some_and(|c| c.allowed));
+        assert!(
+            effect_need
+                .can_entry("retryEffect")
+                .is_some_and(|c| c.allowed)
+        );
 
         let label_effect_need = NeedView::from_raw(json!({
             "_tag": "EffectFailureNeed",
@@ -1347,7 +1357,10 @@ mod tests {
             "retryable": true
         }));
         assert_eq!(label_effect_need.title(), "Label change failed");
-        assert_eq!(label_effect_need.label_change_failure(), Some("Label missing"));
+        assert_eq!(
+            label_effect_need.label_change_failure(),
+            Some("Label missing")
+        );
 
         let fallback_effect_need = NeedView::from_raw(json!({
             "_tag": "EffectFailureNeed",

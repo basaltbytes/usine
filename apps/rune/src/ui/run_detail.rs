@@ -9,13 +9,9 @@ use rune_kit::{Button, ButtonVariant, ControlSize, ScrollBar};
 use usine_rune_core::api::types::RunDetailView;
 use usine_rune_core::transcript::ReaderDocument;
 
-use crate::state::{
-    AppState, OutlineSelection, Route, RunState, day_time_label, full_time_label,
-};
+use crate::state::{AppState, OutlineSelection, Route, RunState, day_time_label, full_time_label};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{
-    item_mark_el, loading_skeleton_panel, metric_pill, open_external_url,
-};
+use crate::ui::components::{item_mark_el, loading_skeleton_panel, metric_pill, open_external_url};
 use crate::ui::run_outline;
 use crate::ui::run_parts::{
     RunTarget, contextual_actions_el, duration_fact_el, edit_and_retry_el,
@@ -212,7 +208,13 @@ fn workspace_header(
                         number,
                     });
                 })
-                .child(item_mark_el(&task.kind, &task.state, task.number, None, theme))
+                .child(item_mark_el(
+                    &task.kind,
+                    &task.state,
+                    task.number,
+                    None,
+                    theme,
+                ))
                 .children((!task.title.is_empty()).then(|| {
                     text(task.title)
                         .font(theme.kit.ty.ui_medium)
@@ -289,7 +291,11 @@ fn workspace_header(
     }
 
     if let Some(pt) = &detail.personal_token {
-        facts = facts.child(personal_token_badge_el(pt, "run-page-personal-token", theme));
+        facts = facts.child(personal_token_badge_el(
+            pt,
+            "run-page-personal-token",
+            theme,
+        ));
     }
 
     header = header.child(facts);
@@ -342,9 +348,16 @@ fn workspace_reader_pane(
     let pane_content = match selection {
         OutlineSelection::Task => task_document_pane(state, detail, run_state, theme),
         OutlineSelection::Event => event_document_pane(state, detail, run_state, theme),
-        OutlineSelection::Attempt { attempt_id, .. } => {
-            transcript_reader_pane(state, detail, run_state, document, selection, Some(attempt_id), None, theme)
-        }
+        OutlineSelection::Attempt { attempt_id, .. } => transcript_reader_pane(
+            state,
+            detail,
+            run_state,
+            document,
+            selection,
+            Some(attempt_id),
+            None,
+            theme,
+        ),
         OutlineSelection::Session {
             attempt_id,
             session_key,
@@ -660,9 +673,7 @@ mod tests {
     use usine_rune_core::transcript::session_key;
 
     use super::READER_MAX_WIDTH;
-    use crate::state::{
-        AppState, DisclosureState, OutlineSelection, Route, RunState, scenes,
-    };
+    use crate::state::{AppState, DisclosureState, OutlineSelection, Route, RunState, scenes};
     use crate::ui::view;
 
     fn collect_text(rt: &Runtime<AppState>) -> Vec<String> {
@@ -985,7 +996,10 @@ mod tests {
         // Switch to Task document
         click(&mut rt, "outline-doc-task");
         assert_eq!(
-            rt.state.active_run.as_ref().and_then(|r| r.selection.clone()),
+            rt.state
+                .active_run
+                .as_ref()
+                .and_then(|r| r.selection.clone()),
             Some(OutlineSelection::Task)
         );
         assert_eq!(
@@ -1004,13 +1018,19 @@ mod tests {
         // Switch to Trigger/Event document and toggle Raw payload on Page
         click(&mut rt, "outline-doc-event");
         assert_eq!(
-            rt.state.active_run.as_ref().and_then(|r| r.selection.clone()),
+            rt.state
+                .active_run
+                .as_ref()
+                .and_then(|r| r.selection.clone()),
             Some(OutlineSelection::Event)
         );
         assert!(rt.find("run-trigger-raw-payload").is_none());
         click(&mut rt, "run-trigger-raw-toggle");
         assert!(
-            rt.state.active_run.as_ref().is_some_and(|r| r.raw_trigger_open),
+            rt.state
+                .active_run
+                .as_ref()
+                .is_some_and(|r| r.raw_trigger_open),
             "Raw trigger toggle on Page must mutate active_run.raw_trigger_open"
         );
         assert!(rt.find("run-trigger-raw-payload").is_some());
@@ -1018,7 +1038,10 @@ mod tests {
         // Click "Back to transcript" -> returns to att-2
         click(&mut rt, "run-back-to-transcript");
         assert_eq!(
-            rt.state.active_run.as_ref().and_then(|r| r.selection.clone()),
+            rt.state
+                .active_run
+                .as_ref()
+                .and_then(|r| r.selection.clone()),
             Some(OutlineSelection::Attempt {
                 attempt_id: "att-2".to_owned(),
                 anchor: None,
@@ -1038,8 +1061,14 @@ mod tests {
         let raw_panel = format!("tool-raw-panel-{tool_key}");
 
         // Initially collapsed
-        assert!(rt.find(&burst_toggle).is_some(), "burst toggle should render");
-        assert!(rt.find(&tool_toggle).is_none(), "tool row should stay hidden until burst opens");
+        assert!(
+            rt.find(&burst_toggle).is_some(),
+            "burst toggle should render"
+        );
+        assert!(
+            rt.find(&tool_toggle).is_none(),
+            "tool row should stay hidden until burst opens"
+        );
 
         // Expand burst
         click(&mut rt, &burst_toggle);
@@ -1050,7 +1079,10 @@ mod tests {
                 .and_then(|r| r.disclosures.get(&burst_key).copied()),
             Some(DisclosureState::Open)
         );
-        assert!(rt.find(&tool_toggle).is_some(), "tool row should appear once burst opens");
+        assert!(
+            rt.find(&tool_toggle).is_some(),
+            "tool row should appear once burst opens"
+        );
 
         // Expand individual tool
         click(&mut rt, &tool_toggle);
@@ -1061,7 +1093,10 @@ mod tests {
                 .and_then(|r| r.disclosures.get(&tool_key).copied()),
             Some(DisclosureState::Open)
         );
-        assert!(rt.find(&raw_toggle).is_some(), "Raw toggle should appear inside expanded tool");
+        assert!(
+            rt.find(&raw_toggle).is_some(),
+            "Raw toggle should appear inside expanded tool"
+        );
         assert!(rt.find(&raw_panel).is_none());
 
         // Toggle Raw JSON panel
@@ -1073,7 +1108,10 @@ mod tests {
                 .and_then(|r| r.disclosures.get(&tool_key).copied()),
             Some(DisclosureState::Raw)
         );
-        assert!(rt.find(&raw_panel).is_some(), "Raw JSON payload panel should mount");
+        assert!(
+            rt.find(&raw_panel).is_some(),
+            "Raw JSON payload panel should mount"
+        );
         let texts = collect_text(&rt);
         assert!(texts.iter().any(|t| t == "Input payload"));
         assert!(texts.iter().any(|t| t == "Output payload"));
@@ -1135,8 +1173,14 @@ mod tests {
         let rs = rt.state.active_run.as_ref().unwrap();
         assert_eq!(rs.selected_error.as_deref(), Some(tool_key.as_str()));
         assert_eq!(rs.selected_attempt.as_deref(), Some("att-2"));
-        assert_eq!(rs.disclosures.get(&burst_key).copied(), Some(DisclosureState::Open));
-        assert_eq!(rs.disclosures.get(&tool_key).copied(), Some(DisclosureState::Open));
+        assert_eq!(
+            rs.disclosures.get(&burst_key).copied(),
+            Some(DisclosureState::Open)
+        );
+        assert_eq!(
+            rs.disclosures.get(&tool_key).copied(),
+            Some(DisclosureState::Open)
+        );
     }
 
     #[test]
@@ -1150,7 +1194,9 @@ mod tests {
         rt.frame(1.0 / 60.0);
 
         click(&mut rt, "session-composer-send");
-        let cmd = rx.try_recv().expect("OperatorMessage dispatched for Parent");
+        let cmd = rx
+            .try_recv()
+            .expect("OperatorMessage dispatched for Parent");
         assert!(
             matches!(
                 cmd,
@@ -1184,7 +1230,11 @@ mod tests {
             "Focus on unit test coverage",
             "Draft must be preserved on InterveneFinished error"
         );
-        assert!(collect_text(&rt).iter().any(|t| t.contains("Session is busy")));
+        assert!(
+            collect_text(&rt)
+                .iter()
+                .any(|t| t.contains("Session is busy"))
+        );
 
         // Select the child session in the outline -> composer targets Child { session_id: "child-1" }
         let child_skey = session_key("att-2", "child-1");
@@ -1694,11 +1744,23 @@ mod tests {
             rt.find("current-activity-att-1").is_none(),
             "finished Attempt 1 must not render live activity bar"
         );
-        assert!(!rt.state.active_run.as_ref().expect("active run").following_latest_attempt);
+        assert!(
+            !rt.state
+                .active_run
+                .as_ref()
+                .expect("active run")
+                .following_latest_attempt
+        );
 
         // Re-enable following_latest_attempt on Attempt 2, then press an Attempt 1 checkpoint to verify M2.
         click(&mut rt, "outline-attempt-att-2");
-        assert!(rt.state.active_run.as_ref().expect("active run").following_latest_attempt);
+        assert!(
+            rt.state
+                .active_run
+                .as_ref()
+                .expect("active run")
+                .following_latest_attempt
+        );
         click(&mut rt, "outline-attempt-att-1");
         let cp_key = rt
             .elements()
@@ -1711,7 +1773,11 @@ mod tests {
             }
             click(&mut rt, &key);
             assert!(
-                !rt.state.active_run.as_ref().expect("active run").following_latest_attempt,
+                !rt.state
+                    .active_run
+                    .as_ref()
+                    .expect("active run")
+                    .following_latest_attempt,
                 "pressing a checkpoint on an older attempt must clear following_latest_attempt"
             );
         }
@@ -1766,7 +1832,7 @@ mod tests {
 
     #[test]
     fn transcript_virtualizes_100_items_keeps_centered_column_and_scroll_anchor_with_zero_paint_keep_mismatches()
-    {
+     {
         let (mut rt, _rx) = setup_workspace_runtime();
         let child_session_json = json!({
             "_tag": "ChildSession",
@@ -1861,7 +1927,11 @@ mod tests {
             .into_iter()
             .filter_map(|e| e.key)
             .filter(|k| k.starts_with("row-msg-") || k.starts_with("burst-"))
-            .filter(|k| !k.starts_with("burst-toggle-") && !k.starts_with("burst-body-") && !k.starts_with("burst-live-"))
+            .filter(|k| {
+                !k.starts_with("burst-toggle-")
+                    && !k.starts_with("burst-body-")
+                    && !k.starts_with("burst-live-")
+            })
             .collect();
         assert!(
             !mounted_rows.is_empty() && mounted_rows.len() < 80,
@@ -1912,10 +1982,7 @@ mod tests {
             .elements()
             .into_iter()
             .find(|e| {
-                e.visible[3] > 0.0
-                    && e.key
-                        .as_deref()
-                        .is_some_and(|k| k.starts_with("row-msg-"))
+                e.visible[3] > 0.0 && e.key.as_deref().is_some_and(|k| k.starts_with("row-msg-"))
             })
             .and_then(|e| e.key)
             .expect("visible message row to anchor after scrolling up");
@@ -2048,11 +2115,7 @@ mod tests {
         rt.settle_all();
         rt.frame(1.0 / 60.0);
 
-        let mounted_keys: Vec<String> = rt
-            .elements()
-            .into_iter()
-            .filter_map(|e| e.key)
-            .collect();
+        let mounted_keys: Vec<String> = rt.elements().into_iter().filter_map(|e| e.key).collect();
         assert!(
             mounted_keys.iter().any(|k| k.starts_with("row-gh-")),
             "interleaved GitHub change row must mount cleanly after version bump; keys={mounted_keys:?}"
@@ -2216,10 +2279,6 @@ mod tests {
         );
         assert!(texts.iter().any(|t| t == "#309"));
         assert!(texts.iter().any(|t| t == "Follow up on snapshot pruning"));
-        assert!(
-            texts
-                .iter()
-                .any(|t| t == "Personal token @alice · write")
-        );
+        assert!(texts.iter().any(|t| t == "Personal token @alice · write"));
     }
 }

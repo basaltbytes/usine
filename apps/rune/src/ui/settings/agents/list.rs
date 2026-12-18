@@ -210,13 +210,11 @@ fn agents_table_card(state: &AppState, agents: &[AgentConfigSummary], theme: &Us
                         .min_w(0.0),
                 ),
             )
-            .child(
-                row().w(92.0).shrink_by(0.0).center_y().child(status_pill(
-                    &agent.effort,
-                    effort_tone(&agent.effort, theme),
-                    theme,
-                )),
-            )
+            .child(row().w(92.0).shrink_by(0.0).center_y().child(status_pill(
+                &agent.effort,
+                effort_tone(&agent.effort, theme),
+                theme,
+            )))
             .child(
                 row().grow(1.0).shrink().min_w(120.0).child(
                     text(loops_text)
@@ -299,16 +297,17 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
             .key("agents-new-button")
     });
 
-    let mut content = col()
-        .key("agents-list-content")
-        .w_full()
-        .gap(16.0)
-        .child(settings_page_header(
-            "Agents",
-            Some(&subtitle),
-            new_btn,
-            theme,
-        ));
+    let mut content =
+        col()
+            .key("agents-list-content")
+            .w_full()
+            .gap(16.0)
+            .child(settings_page_header(
+                "Agents",
+                Some(&subtitle),
+                new_btn,
+                theme,
+            ));
 
     if !invalid_agents.is_empty() {
         content = content.child(invalid_agents_alert_card(invalid_agents, theme));

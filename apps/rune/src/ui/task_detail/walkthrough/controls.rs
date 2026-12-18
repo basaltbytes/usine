@@ -126,8 +126,7 @@ pub fn picker_el(
                             .truncate(),
                     )
                     .children(
-                        is_active
-                            .then(|| icon(&icons::CHECK, 12.0).color(theme.colors.mauve)),
+                        is_active.then(|| icon(&icons::CHECK, 12.0).color(theme.colors.mauve)),
                     ),
             );
         }

@@ -3,8 +3,8 @@
 use rune::TextEdit;
 use usine_rune_core::api::types::{
     CreatedTokenResponse, GitHubIdentityView, InstanceTokenView, MemberView, Message,
-    PluginPreflightView, PluginsView, StandingGrantView, StandingGrantsView,
-    SupervisorActionsView, UpgradeView, WorkerPreflightView, WorkersResponse,
+    PluginPreflightView, PluginsView, StandingGrantView, StandingGrantsView, SupervisorActionsView,
+    UpgradeView, WorkerPreflightView, WorkersResponse,
 };
 
 use super::AppState;
@@ -52,11 +52,7 @@ impl AppState {
         }
     }
 
-    pub(super) fn on_worker_leftovers_discarded(
-        &mut self,
-        worker: String,
-        error: Option<String>,
-    ) {
+    pub(super) fn on_worker_leftovers_discarded(&mut self, worker: String, error: Option<String>) {
         self.workers_ui.discarding.remove(&worker);
         match error {
             None => {

@@ -8,9 +8,7 @@ use rune_kit::{
 };
 use serde_json::Value;
 use usine_rune_core::commands::AppCommand;
-use usine_rune_core::flow::{
-    EntitySaveStatus, FlowLoop, ProblemPlace, problem_place,
-};
+use usine_rune_core::flow::{EntitySaveStatus, FlowLoop, ProblemPlace, problem_place};
 
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
@@ -271,7 +269,9 @@ pub fn loop_drawer(
         .grow(1.0)
         .shrink()
         .min_h(0.0)
-        .scroll(ScrollSpec { stick_bottom: false })
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        })
         .child(body.pb(24.0))
         .scroll_bar(&theme.kit);
 
@@ -628,11 +628,7 @@ fn yaml_mode_panel(
 }
 
 /// Full-canvas `WritingSheet` overlay positioned over the canvas pane to the left of `LoopDrawer`.
-pub fn writing_sheet_overlay(
-    state: &AppState,
-    loop_id: &str,
-    theme: &UsineTheme,
-) -> Option<El> {
+pub fn writing_sheet_overlay(state: &AppState, loop_id: &str, theme: &UsineTheme) -> Option<El> {
     if !state.loops_ui.writing_sheet_open {
         return None;
     }

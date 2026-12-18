@@ -72,15 +72,12 @@ pub fn run_summary_el(detail: &RunDetailView, state: &AppState, theme: &UsineThe
         "HandedOff" => ci_handoff_line_el(run, theme),
         "Running" => live_summary_el(detail, state, theme),
         "Succeeded" => {
-            let mut body = col()
-                .w_full()
-                .gap(10.0)
-                .child(result_message_el(
-                    run.result_message.as_deref().unwrap_or(""),
-                    &run.repository,
-                    state,
-                    theme,
-                ));
+            let mut body = col().w_full().gap(10.0).child(result_message_el(
+                run.result_message.as_deref().unwrap_or(""),
+                &run.repository,
+                state,
+                theme,
+            ));
             if let Some(oom) = run.attempts.last().and_then(|a| a.out_of_memory.as_ref()) {
                 body = body.child(out_of_memory_el(oom, theme));
             }
@@ -348,10 +345,7 @@ pub(crate) fn latest_run_message_el(
             && let Some(body) = ev.payload.get("message").and_then(Value::as_str)
             && !body.trim().is_empty()
         {
-            let speaker = ev
-                .operator
-                .clone()
-                .unwrap_or_else(|| "Operator".to_owned());
+            let speaker = ev.operator.clone().unwrap_or_else(|| "Operator".to_owned());
             return Some((speaker, body.trim().to_owned(), ev.received_at.clone()));
         }
         None
