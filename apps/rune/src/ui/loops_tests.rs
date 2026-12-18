@@ -467,6 +467,9 @@ fn switching_flow_to_list_or_leaving_route_while_dirty_triggers_leave_guard() {
         rt.find("loops-list-view").is_some(),
         "confirming Discard should switch workspace to List view"
     );
+    assert!(rt.elements().iter().any(|el| {
+        el.help.as_deref() == Some("Ready for an automated coding attempt")
+    }));
 }
 
 #[test]
@@ -793,7 +796,10 @@ fn flow_edge_hover_clears_on_viewport_leave_and_view_mode_switch_with_zero_live_
 
 #[test]
 fn quarantined_loop_repairs_and_deletes_use_the_loaded_revision() {
-    use usine_rune_core::api::types::{ConfigurationEntityKey, ConfigurationEntityView, QuarantinedLoopView};
+    use usine_rune_core::api::types::{
+        Can, ConfigurationEntityCan, ConfigurationEntityKey, ConfigurationEntityView,
+        ConfigurationRevisionView, QuarantinedLoopView,
+    };
     use usine_rune_core::commands::BackendEvent;
 
     for delete in [false, true] {
@@ -820,7 +826,11 @@ fn quarantined_loop_repairs_and_deletes_use_the_loaded_revision() {
                 value: serde_json::Value::Null,
                 text: "---\nagent: dev\n---\n".into(),
                 quarantine: Some(serde_json::json!({"message":"Missing prompt"})),
-                number: 42, can: None,
+                number: 42,
+                can: (!delete).then(|| ConfigurationEntityCan {
+                    replace_configuration_entity: Can::allowed(),
+                    delete_configuration_entity: Can::denied(),
+                }),
             })
         }, tx));
         rt.frame(0.1);
@@ -831,6 +841,26 @@ fn quarantined_loop_repairs_and_deletes_use_the_loaded_revision() {
                 identifier, write, ..
             }) if identifier == name && write.expected == 42));
         } else {
+            assert!(rt.find("entity-delete-arm-loop-core_broken").is_none());
+            rt.update(|s, tx| {
+                s.apply_backend_event(
+                    BackendEvent::ConfigurationEntityDeleted {
+                        kind: "loop".into(),
+                        identifier: "core/other".into(),
+                        result: Ok(ConfigurationRevisionView {
+                            number: 43,
+                            actor: None,
+                            time: "2026-12-10T10:00:00Z".into(),
+                            message: None,
+                            entities: vec![ConfigurationEntityKey::new("loop", "core/other")],
+                            changes: Vec::new(),
+                            can: None,
+                        }),
+                    },
+                    tx,
+                );
+            });
+            rt.frame(0.1);
             click_key(&mut rt, "entity-source-textarea-loop-core_broken");
             rt.paste("Inspect this issue");
             click_key(&mut rt, "entity-save-loop-core_broken");
@@ -852,6 +882,12 @@ fn drawer_switches_to_schedule_and_edits_a_registered_plugin_stream() {
         setting_fields: vec![StreamSettingField { key:"depth".into(), label:"Depth".into(), default:1.into() }],
         ..Default::default()
     });
+    rt.state.capabilities.streams.push(StreamCapabilityView {
+        name: "alerts.tick".into(),
+        label: "Tick".into(),
+        subject: "none".into(),
+        ..Default::default()
+    });
     rt.invalidate();
     rt.frame(0.1);
     click_key(&mut rt, "drawer-stream-schedule");
@@ -859,10 +895,20 @@ fn drawer_switches_to_schedule_and_edits_a_registered_plugin_stream() {
     assert!(rt.find("drawer-trigger-tz").is_some());
     click_key(&mut rt, "drawer-stream-alerts.event");
     click_key(&mut rt, "drawer-backfill/segment1");
-    let Some(id) = &rt.state.loops_ui.drawer_loop else { panic!("missing drawer") };
-    let value = &rt.state.loops_ui.drafts.loops[id].value;
+    let Some(id) = rt.state.loops_ui.drawer_loop.clone() else { panic!("missing drawer") };
+    crate::ui::loops::state::edit_loop_field_and_check(
+        &mut rt.state, &id, "item", Some("shared".into()),
+    );
+    let value = &rt.state.loops_ui.drafts.loops[&id].value;
+    assert_eq!(value["item"], "shared");
     assert_eq!(value["trigger"]["on"], "alerts.event");
     assert_eq!(value["trigger"]["depth"], 1);
     assert_eq!(value["trigger"]["backfill"], true);
     assert!(value["trigger"].get("cron").is_none());
+
+    click_key(&mut rt, "drawer-stream-alerts.tick");
+    let value = &rt.state.loops_ui.drafts.loops[&id].value;
+    assert_eq!(value["trigger"]["on"], "alerts.tick");
+    assert!(value.get("item").is_none());
+    assert!(value["trigger"].get("backfill").is_none());
 }

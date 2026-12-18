@@ -97,12 +97,7 @@ pub(super) fn supervisor(state: &AppState, theme: &UsineTheme) -> El {
         instance::supervisor_fields(state, ed.saving || ed.entity.is_none(), theme),
         |s| {
             let ed = &s.entity_editor;
-            let mut value = ed.form_value.clone();
-            if let Some(brain) = value.pointer_mut("/settings/supervisor")
-                && let Some(model) = ed.form_inputs.get("settings.supervisor.model")
-            {
-                brain["model"] = model.text.trim().into();
-            }
+            let value = instance::serialize_settings_value(&ed.form_value, &ed.form_inputs);
             editor::dispatch_entity_save(s, "settings", "instance", Some(value), None);
         },
         theme,

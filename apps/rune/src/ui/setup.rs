@@ -737,7 +737,7 @@ mod tests {
     use serde_json::{Value, json};
     use tokio::sync::mpsc;
     use usine_rune_core::api::types::{SetupIdentityRefusedRepo, SetupStateView};
-    use usine_rune_core::commands::{AppCommand, BrowserAuthState, SetupManifestState};
+    use usine_rune_core::commands::{AppCommand, BackendEvent, BrowserAuthState, SetupManifestState};
 
     use super::view;
     use crate::state::AppState;
@@ -870,13 +870,16 @@ mod tests {
         assert_eq!(rt.state.entity_editor.form_value["settings"]["supervisor"]["harness"], "remote");
         click(&mut rt, "instance-supervisor-effort-high");
         click(&mut rt, "instance-field-settings.supervisor.model");
-        rt.paste("model-a");
+        rt.paste("  model-a  ");
+        click(&mut rt, "setup-activate-btn");
+        assert!(rx.try_recv().is_err(), "unsaved supervisor settings must block activation");
         click(&mut rt, "entity-save-settings-instance");
         let AppCommand::SaveConfigurationEntity { replacement, .. } = rx.try_recv().unwrap() else {
             panic!("expected supervisor settings save");
         };
         assert_eq!(replacement.expected, 9);
-        assert_eq!(replacement.value.unwrap(), json!({"settings":{
+        assert_eq!(replacement.value.unwrap(), json!({"version": 2, "settings":{
+            "web_pages":"all", "upgrade_channel":"latest", "upgrade_mode":"propose",
             "ci_poll_interval":90,
             "supervisor":{"harness":"remote","model":"model-a","effort":"high"}
         }}));
@@ -891,6 +894,24 @@ mod tests {
         click(&mut rt, "setup-restore");
         assert!(matches!(rx.try_recv().unwrap(), AppCommand::RestoreSetup { credentials }
             if credentials == "saved credentials"));
+        assert!(rt.state.setup_credentials.text.is_empty());
+    }
+
+    #[test]
+    fn leaving_recovery_clears_credentials_even_when_they_were_never_submitted() {
+        let (mut rt, _rx) = build_setup_runtime(|s| {
+            s.setup = Some(no_app_setup());
+            s.setup_credentials = TextEdit::new("unsent private key");
+        });
+        rt.update(|s, tx| {
+            s.apply_backend_event(
+                BackendEvent::SetupLoaded {
+                    setup: SetupStateView { raw: json!({"_tag": "Ready"}) },
+                    providers: None,
+                },
+                tx,
+            );
+        });
         assert!(rt.state.setup_credentials.text.is_empty());
     }
 

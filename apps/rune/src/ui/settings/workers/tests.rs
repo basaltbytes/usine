@@ -199,6 +199,9 @@ fn workers_list_renders_slots_preflight_button_and_removed_workers() {
     assert!(texts.iter().any(|t| t.contains("Passed")));
     assert!(texts.iter().any(|t| t.contains("Removed workers")));
     assert!(texts.iter().any(|t| t.contains("retired-1")));
+    for help in ["local", "This machine", "retired-1"] {
+        assert!(rt.elements().iter().any(|el| el.help.as_deref() == Some(help)), "Missing {help}");
+    }
 
     // Click Run preflight without navigating away
     rt.click("list-preflight-btn-local");

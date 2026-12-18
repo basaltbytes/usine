@@ -11,7 +11,7 @@ import { CommandButton } from "~/components/command-palette/button";
 import { ErrorAlert } from "~/components/error-alert";
 import { Input } from "~/components/ui/input";
 import { Label } from "~/components/ui/label";
-import { EntityFields } from "~/features/configuration/components/forms/entity";
+import { EntityFields, hasEntityFields } from "~/features/configuration/components/forms/entity";
 import {
   type EditorDraft,
   draftPayload,
@@ -84,9 +84,8 @@ export const ConfigurationEditorForm = (props: ConfigurationEditorFormProps) => 
   const capabilities = useQuery(capabilitiesQuery());
   if (capabilities.isError) return <ErrorAlert message={capabilities.error.message} />;
   if (capabilities.data === undefined) return <p role="status">{editorCopy.loading}</p>;
-  // The plugin page owns its settings form. Edit and Add entry open the full YAML here.
   const hasForm =
-    props.entity.kind !== "plugin" && capabilities.data.formKinds.includes(props.entity.kind);
+    capabilities.data.formKinds.includes(props.entity.kind) && hasEntityFields(props.entity.kind);
   return <EditorForm {...props} hasForm={hasForm} />;
 };
 

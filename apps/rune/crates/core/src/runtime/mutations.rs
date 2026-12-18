@@ -342,6 +342,12 @@ impl FetchCtx {
                                     || "Server returned an invalid loop template".to_owned(),
                                     |err| err.to_string(),
                                 );
+                                warn!(
+                                    project = %project,
+                                    loop_name = %full_name,
+                                    error = %message,
+                                    "Failed to load loop template"
+                                );
                                 self.emit(BackendEvent::LoopCreateFailed { project, message });
                                 return;
                             }

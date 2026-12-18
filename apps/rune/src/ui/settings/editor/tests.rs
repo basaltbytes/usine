@@ -521,13 +521,25 @@ fn invalid_yaml_stays_editable_and_late_diagnostics_do_not_replace_new_edits() {
     let ed = &mut state.entity_editor;
     ed.kind = "worker".into();
     ed.text_mode = true;
-    ed.source_input = TextEdit::new("kind: [");
+    ed.source_input = TextEdit::new("kind: local");
+    let original_form = ed.form_value.clone();
     ed.changed();
     super::poll_draft(&mut state, 0.0, &mut rune::Tx::at(0.0));
     super::poll_draft(&mut state, 0.4, &mut rune::Tx::at(0.4));
     let AppCommand::CheckConfigurationDraft { request: old, .. } = rx.try_recv().unwrap() else { panic!("expected live validation") };
+    state.entity_editor.source_input = TextEdit::new("kind: [");
+    state.entity_editor.changed();
     super::draft::toggle(&mut state);
     let AppCommand::CheckConfigurationDraft { request, .. } = rx.try_recv().unwrap() else { panic!("expected source conversion") };
+    super::apply_draft(&mut state, old, Ok(ConfigurationDraftView {
+        key: ConfigurationEntityKey::new("worker", "developer"),
+        value: json!({"kind": "local"}),
+        text: "kind: local".into(),
+        problems: vec![],
+    }));
+    assert_eq!(state.entity_editor.form_value, original_form);
+    assert!(state.entity_editor.text_mode);
+
     super::apply_draft(&mut state, request, Ok(ConfigurationDraftView {
         key: ConfigurationEntityKey::new("worker", "developer"),
         value: serde_json::Value::Null,
@@ -536,7 +548,6 @@ fn invalid_yaml_stays_editable_and_late_diagnostics_do_not_replace_new_edits() {
             path: vec![json!("kind")], message: "Incomplete sequence".into(), ..Default::default()
         }],
     }));
-    super::apply_draft(&mut state, old, Err("stale".into()));
     assert_eq!(field_problem(&state, "kind"), Some("Incomplete sequence"));
     assert!(state.entity_editor.draft_error.is_none());
     assert!(state.entity_editor.text_mode);
