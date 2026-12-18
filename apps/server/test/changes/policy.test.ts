@@ -57,21 +57,29 @@ it("requires read access at the resolved scope and allows shared notices for any
 
 it("expands entity targets after authorization while preserving narrow activity and worker updates", () => {
   const run = { kind: "run", id: "run" } as const;
+  const change = { audience: scope, target: run };
+  expect(expandTarget({ ...change, transcript: true }, Option.some(project))).toEqual([
+    run,
+    { kind: "activity", id: "instance" },
+  ]);
   const dependencies = [
     { kind: "attention", id: "instance" },
     { kind: "activity", id: "instance" },
     { kind: "navigation", id: "instance" },
   ];
-  expect(expandTarget(run, Option.some(project))).toEqual([
+  expect(expandTarget(change, Option.some(project))).toEqual([
     run,
     { kind: "project", id: project },
     ...dependencies,
   ]);
-  expect(expandTarget(run, Option.none())).toEqual([run, ...dependencies]);
+  expect(expandTarget(change, Option.none())).toEqual([run, ...dependencies]);
   const worker = { kind: "worker", id: "worker" } as const;
-  expect(expandTarget(worker, Option.none())).toEqual([worker, ...dependencies.slice(0, 2)]);
+  expect(expandTarget({ audience: scope, target: worker }, Option.none())).toEqual([
+    worker,
+    ...dependencies.slice(0, 2),
+  ]);
   for (const kind of ["activity", "navigation"] as const) {
     const target = { kind, id: "instance" };
-    expect(expandTarget(target, Option.some(project))).toEqual([target]);
+    expect(expandTarget({ audience: scope, target }, Option.some(project))).toEqual([target]);
   }
 });

@@ -1,21 +1,22 @@
 //! Triggers section and shared CEL payload field picker for `LoopDrawer`.
 
+mod streams;
+
 use rune::{Cursor, El, ScrollSpec, TextEdit, col, el, icon, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, ScrollBar, SegmentedControl, TextInput};
+use rune_kit::{Button, ButtonVariant, ControlSize, ScrollBar, TextInput};
 use serde_json::Value;
 use usine_rune_core::api::types::ConfigProblem;
 use usine_rune_core::flow::{
-    FlowLabel, FlowLoop, FlowStream, LabelSlot, ProblemPlace, TriggerLabelKey,
-    can_remove_start_label, insert_payload_field, label_choices, label_edit,
-    payload_fields_for_stream, problem_place, same_label,
+    FlowLabel, FlowLoop, LabelSlot, ProblemPlace, TriggerLabelKey, can_remove_start_label,
+    insert_payload_field, label_choices, label_edit, payload_fields_for_stream, problem_place,
+    same_label,
 };
 
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::loops::nodes::lifted_accent_color;
 use crate::ui::loops::state::{
-    FlowSceneData, PayloadPickerTarget, edit_loop_field_and_check, edit_loop_full_and_check,
-    edit_loop_labels_and_check,
+    FlowSceneData, PayloadPickerTarget, edit_loop_field_and_check, edit_loop_labels_and_check,
 };
 
 pub fn field_problems(problems: &[ConfigProblem], field: &str) -> Vec<String> {
@@ -57,38 +58,7 @@ pub fn triggers_section(
     problems: &[ConfigProblem],
     theme: &UsineTheme,
 ) -> El {
-    let loop_id_stream = flow.id.clone();
-    let stream_idx = match flow.stream {
-        FlowStream::Pr => 1,
-        _ => 0,
-    };
-    let stream_seg = SegmentedControl::new(&["Issues", "Pull requests"], Some(stream_idx))
-        .icons(&[Some(&icons::ISSUE), Some(&icons::PULL_REQUEST)])
-        .label("Runs on")
-        .width(None)
-        .on_pick(move |s: &mut AppState, idx, _| {
-            let next_stream = if idx == 1 {
-                FlowStream::Pr
-            } else {
-                FlowStream::Issue
-            };
-            if let Some((mut lp, _, _)) = s.loops_ui.effective_loop_pair(&loop_id_stream)
-                && lp.stream != next_stream
-            {
-                lp.stream = next_stream;
-                if next_stream != FlowStream::Pr {
-                    lp.check = None;
-                    s.loops_ui.check_edit = TextEdit::default();
-                } else if let Some(labels) = lp.labels.as_mut() {
-                    // PR loops cannot declare `labels.onGreen.pullRequest`.
-                    labels.on_green_pr = None;
-                }
-                edit_loop_full_and_check(s, &loop_id_stream, lp);
-            }
-        })
-        .build(&theme.kit)
-        .key("drawer-stream-seg");
-
+    let (stream_seg, labels) = streams::controls(state, flow, theme);
     let choices = label_choices(
         &scene.effective_declared_names,
         &[&flow.label, &flow.without],
@@ -203,8 +173,8 @@ pub fn triggers_section(
                 )
                 .child(stream_seg),
         )
-        .child(starts_el)
-        .child(skips_el)
+        .children(labels.then_some(starts_el))
+        .children(labels.then_some(skips_el))
         .child(cond_block);
 
     if let Some(err) = problems_list_el(&trig_probs, theme) {
@@ -380,7 +350,7 @@ pub fn payload_field_picker(
         .text
         .trim()
         .to_ascii_lowercase();
-    let fields = payload_fields_for_stream(flow.stream);
+    let fields = payload_fields_for_stream(flow.stream.clone());
     let filtered: Vec<_> = fields
         .into_iter()
         .filter(|f| {

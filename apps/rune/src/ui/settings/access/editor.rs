@@ -325,7 +325,7 @@ fn binding_form_body(
                 .or_insert_with(|| TextEdit::new(seed_member.clone()))
         })
         .on_change(|s: &mut AppState, _| {
-            s.entity_editor.dirty = true;
+            s.entity_editor.changed();
         })
         .build(&theme.kit)
         .key("binding-member-id-input");

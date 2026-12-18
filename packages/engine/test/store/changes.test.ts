@@ -4,7 +4,12 @@ import { jsonKey } from "@usine/core/json-key";
 import { InstanceScope } from "@usine/core/access";
 import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { assert, it } from "@effect/vitest";
-import { ChangeBus, changeBusLayer, type ChangeTarget } from "@usine/core/changes";
+import {
+  ChangeBus,
+  changeBusLayer,
+  type ChangeTarget,
+  type ScopedChange,
+} from "@usine/core/changes";
 import { CycleLimit } from "@usine/core/cycle-budget";
 import { Event, EventId, DedupKey } from "@usine/core/event";
 import { InstanceDirectory } from "@usine/core/instance";
@@ -12,21 +17,33 @@ import { ItemKey, PullRequestNumber } from "@usine/core/item";
 import { BillingPool, BillingPools, PoolDescriptor } from "@usine/core/agent/pool";
 import {
   AgentSessionId,
+  AnswerWaiting,
+  AnswerWaitEnded,
   ParentSession,
   PoolRateLimitsUpdated,
   RateLimitsSnapshot,
   RateLimitWindow,
+  SessionTokensUpdated,
+  TokenCount,
 } from "@usine/core/agent/session";
 import { TestClock } from "effect/testing";
 import { RunId } from "@usine/core/run";
 import { StepResult } from "@usine/core/step/result";
 import { WorkerName } from "@usine/core/worker";
 import {
+  Intervention,
+  InterventionApplied,
+  InterventionState,
+  OperatorMessage,
+  ParentTarget,
   OutboundEnvelope,
   PROTOCOL_VERSION,
   Sequence,
   Started,
   SessionEvent,
+  WorkerResponsive,
+  WorkerUnresponsive,
+  WORKER_UNRESPONSIVE_PROBES,
 } from "@usine/core/attempt/channel";
 import { DateTime, Effect, FileSystem, Layer, Option, Result } from "effect";
 import { sqliteTempDirectory } from "../../../../tooling/test/sqlite.mts";
@@ -47,7 +64,7 @@ import {
 import { RunDatabase } from "../../src/database/database.ts";
 import { changeTransaction } from "../../src/store/changes.ts";
 import { RunStore } from "../../src/store/store.ts";
-import { lifecycleSubmission } from "./support.ts";
+import { lifecycleSubmission, withRunStore } from "./support.ts";
 import { undeclaredPools } from "../support.ts";
 import { noGreenLabels } from "./fixtures.ts";
 
@@ -158,9 +175,22 @@ it.effect(
           sentAt: yield* DateTime.now,
           payload: Started.make({}),
         });
-        yield* expectWrite(store.appendTranscript("outbound", envelope), [
-          { kind: "attempt", id: attempt.id },
-        ]);
+        const expectTranscript = (
+          entry: OutboundEnvelope,
+          ...additional: ReadonlyArray<ScopedChange>
+        ) =>
+          Effect.gen(function* () {
+            const before = (yield* bus.open).revision;
+            yield* store.appendTranscript("outbound", entry);
+            const after = yield* bus.open;
+            assert.strictEqual(after.revision, before + 1);
+            assert.deepStrictEqual(after.history.at(-1)?.changes, [
+              { audience, target: { kind: "attempt", id: attempt.id }, transcript: true },
+              { audience, target: { kind: "run", id: run }, transcript: true },
+              ...additional,
+            ]);
+          });
+        yield* expectTranscript(envelope);
         yield* expectUnchanged(store.appendTranscript("outbound", envelope));
         const currentNow = yield* DateTime.now;
         const report = PoolRateLimitsUpdated.make({
@@ -198,16 +228,17 @@ it.effect(
           }),
         ]);
         for (const [index, event] of reports.entries()) {
-          yield* expectWrite(
-            store.appendTranscript(
-              "outbound",
-              OutboundEnvelope.make({
-                ...envelope,
-                sequence: Sequence.make(index + 2),
-                payload: SessionEvent.make({ event }),
-              }),
-            ),
-            [{ kind: "attempt", id: attempt.id }],
+          yield* expectTranscript(
+            OutboundEnvelope.make({
+              ...envelope,
+              sequence: Sequence.make(index + 2),
+              payload: SessionEvent.make({ event }),
+            }),
+            {
+              audience: InstanceScope.make(),
+              target: { kind: "attention", id: "instance" },
+              transcript: true,
+            },
           );
         }
         const beforeReset = (yield* bus.open).revision;
@@ -339,6 +370,189 @@ it.effect(
       ]),
       Effect.scoped,
     ),
+);
+
+it.effect("keeps a full run change when the same transaction also appends a transcript", () =>
+  withRunStore(
+    Effect.gen(function* () {
+      const bus = yield* ChangeBus;
+      const database = yield* RunDatabase;
+      const transaction = changeTransaction(database, bus);
+      const full = {
+        audience: { _tag: "Repository", repository: lifecycleSubmission.repository },
+        target: { kind: "run", id: "run" },
+      } as const;
+      const narrow = { ...full, transcript: true } as const;
+      for (const changes of [
+        [full, narrow],
+        [narrow, full],
+      ]) {
+        yield* transaction((_database, record) => Effect.forEach(changes, record));
+        const journal = yield* Effect.scoped(bus.open);
+        assert.deepStrictEqual(journal.history.at(-1)?.changes, [full]);
+      }
+    }),
+  ).pipe(Effect.provide(changeBusLayer)),
+);
+
+const startTranscript = (id: string) =>
+  Effect.gen(function* () {
+    const store = yield* RunStore;
+    const bus = yield* ChangeBus;
+    const worker = WorkerName.make("local");
+    const run = RunId.make(id);
+    const submission = Submission.make({
+      ...lifecycleSubmission,
+      itemKey: ItemKey.make(id),
+      event: Event.make({
+        ...lifecycleSubmission.event,
+        id: EventId.make(id),
+        dedupKey: DedupKey.make(id),
+      }),
+    });
+    yield* store.recordAndClaim(submission, run);
+    const started = yield* store.beginAttempt(run, worker, "local", Option.none());
+    assert(started._tag === "AttemptStarted");
+    const attempt = started.execution.attempt;
+    const session = ParentSession.make({
+      id: AgentSessionId.make(id),
+      agent: attempt.agent,
+      brain: attempt.brain,
+    });
+    const audience = {
+      _tag: "Repository",
+      repository: submission.repository,
+    } as const;
+    const attemptChange = {
+      audience,
+      target: { kind: "attempt", id: attempt.id },
+    } as const;
+    const runChange = { audience, target: { kind: "run", id: run } } as const;
+    const full: ReadonlyArray<ScopedChange> = [
+      attemptChange,
+      runChange,
+      { audience, target: { kind: "item", id: submission.itemKey } },
+    ];
+    const narrow: ReadonlyArray<ScopedChange> = [
+      { ...attemptChange, transcript: true },
+      { ...runChange, transcript: true },
+    ];
+    const expectAppend = (
+      sequence: number,
+      payload: OutboundEnvelope["payload"],
+      expected: ReadonlyArray<ScopedChange>,
+    ) =>
+      Effect.gen(function* () {
+        const before = yield* Effect.scoped(bus.open);
+        yield* store.appendTranscript(
+          "outbound",
+          OutboundEnvelope.make({
+            version: PROTOCOL_VERSION,
+            attemptId: attempt.id,
+            sequence: Sequence.make(sequence),
+            sentAt: yield* DateTime.now,
+            payload,
+          }),
+        );
+        const after = yield* Effect.scoped(bus.open);
+        assert.strictEqual(after.revision, before.revision + 1);
+        assert.deepStrictEqual(after.history.at(-1)?.changes, expected);
+      });
+    const expectUsage = (sequence: number, total: number, expected: ReadonlyArray<ScopedChange>) =>
+      expectAppend(
+        sequence,
+        SessionEvent.make({
+          event: SessionTokensUpdated.make({
+            session,
+            totalTokens: TokenCount.make(total),
+          }),
+        }),
+        expected,
+      );
+
+    const attention: ReadonlyArray<ScopedChange> = [
+      ...narrow,
+      { audience, target: { kind: "attention", id: "instance" }, transcript: true },
+    ];
+    return { worker, session, expectAppend, expectUsage, narrow, full, attention };
+  });
+
+it.effect("refreshes attention when a worker stops responding and when it recovers", () =>
+  withRunStore(
+    Effect.gen(function* () {
+      const { worker, expectAppend, attention } = yield* startTranscript("worker-notices");
+      const lastAnsweredAt = yield* DateTime.now;
+      yield* expectAppend(
+        1,
+        WorkerUnresponsive.make({
+          worker,
+          lastAnsweredAt,
+          reason: "Probe timed out",
+          unansweredProbes: WORKER_UNRESPONSIVE_PROBES,
+        }),
+        attention,
+      );
+      yield* expectAppend(2, WorkerResponsive.make({ worker, lastAnsweredAt }), attention);
+    }),
+  ).pipe(Effect.provide(changeBusLayer)),
+);
+
+it.effect("refreshes attention when a background wait starts and ends", () =>
+  withRunStore(
+    Effect.gen(function* () {
+      const { session, expectAppend, attention } = yield* startTranscript("background-notices");
+      yield* expectAppend(
+        1,
+        SessionEvent.make({
+          event: AnswerWaiting.make({ session, since: yield* DateTime.now }),
+        }),
+        attention,
+      );
+      yield* expectAppend(
+        2,
+        SessionEvent.make({ event: AnswerWaitEnded.make({ session }) }),
+        attention,
+      );
+    }),
+  ).pipe(Effect.provide(changeBusLayer)),
+);
+
+it.effect(
+  "limits usage notices independently for 30 seconds per attempt and always reports interventions",
+  () =>
+    withRunStore(
+      Effect.gen(function* () {
+        const a = yield* startTranscript("attempt-a");
+        yield* a.expectUsage(1, 10, a.narrow);
+        yield* TestClock.adjust("5 seconds");
+        const b = yield* startTranscript("attempt-b");
+        yield* TestClock.adjust("25 seconds");
+        yield* a.expectUsage(2, 20, a.full);
+        yield* b.expectUsage(1, 10, b.narrow);
+        yield* TestClock.adjust("5 seconds");
+        yield* a.expectUsage(3, 30, a.narrow);
+        yield* b.expectUsage(2, 20, b.full);
+        yield* TestClock.adjust("26 seconds");
+        yield* a.expectUsage(4, 40, a.full);
+        yield* TestClock.adjust("30 seconds");
+        yield* a.expectUsage(5, 40, a.narrow);
+        yield* a.expectUsage(6, 50, a.full);
+
+        yield* TestClock.adjust("20 seconds");
+        const applied = InterventionApplied.make({
+          inputSequence: Sequence.make(1),
+          intervention: Intervention.make({
+            operator: "Alex",
+            target: ParentTarget.make(),
+            action: OperatorMessage.make({ message: "Check the logs" }),
+          }),
+          state: InterventionState.make({ held: true, paused: false }),
+        });
+        yield* a.expectAppend(7, applied, a.full);
+        yield* TestClock.adjust("10 seconds");
+        yield* a.expectUsage(8, 60, a.narrow);
+      }),
+    ).pipe(Effect.provide(changeBusLayer)),
 );
 
 it.effect("restores only the latest future pool reset deadlines after a store restart", () =>

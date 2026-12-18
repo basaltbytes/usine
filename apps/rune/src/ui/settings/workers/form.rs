@@ -73,7 +73,7 @@ pub(super) fn worker_form_body(
             }
             s.entity_editor.form_value = Value::Object(next);
             s.entity_editor.form_inputs.clear();
-            s.entity_editor.dirty = true;
+            s.entity_editor.changed();
         },
         theme,
     );
@@ -137,7 +137,7 @@ pub(super) fn worker_form_body(
                         } else {
                             obj.insert("paused".to_owned(), Value::Bool(true));
                         }
-                        s.entity_editor.dirty = true;
+                        s.entity_editor.changed();
                     },
                     theme,
                 ),
@@ -184,7 +184,7 @@ pub(super) fn worker_form_body(
                         && k != "worker.destination"
                         && k != "worker.port"
                 });
-                s.entity_editor.dirty = true;
+                s.entity_editor.changed();
             },
             theme,
         );
@@ -376,7 +376,7 @@ pub(super) fn worker_form_body(
                 s.entity_editor.form_inputs.retain(|k, _| {
                     !k.starts_with("worker.gateway.") && !k.starts_with("worker.tailnet.")
                 });
-                s.entity_editor.dirty = true;
+                s.entity_editor.changed();
             },
             theme,
         );
@@ -429,7 +429,7 @@ pub(super) fn worker_form_body(
                         let val = (!list.is_empty())
                             .then(|| Value::Array(list.into_iter().map(Value::String).collect()));
                         set_nested_value(obj, &["gateway", "llm_providers"], val);
-                        s.entity_editor.dirty = true;
+                        s.entity_editor.changed();
                     })
                     .build(&theme.kit)
                     .key(format!("worker-gw-providers-{safe_w}")),
@@ -483,7 +483,7 @@ pub(super) fn worker_form_body(
                                     s.entity_editor
                                         .form_inputs
                                         .insert(k_sync.clone(), TextEdit::new(joined));
-                                    s.entity_editor.dirty = true;
+                                    s.entity_editor.changed();
                                 }
                             })
                             .child(

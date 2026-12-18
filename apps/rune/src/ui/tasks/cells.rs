@@ -241,6 +241,7 @@ pub(super) fn render_task_row(
                 ))
                 .child(
                     text(t.repository.clone())
+                        .help(t.repository.clone())
                         .font(theme.kit.ty.small)
                         .color(theme.colors.subtext0)
                         .truncate()
@@ -481,6 +482,7 @@ fn runs_cell(task: &BoardTaskView, theme: &UsineTheme) -> El {
                     .child(compact_loop_dot(state, theme))
                     .child(
                         text(short_loop_name(loop_name).to_owned())
+                            .help(loop_name.to_owned())
                             .font(loop_font)
                             .color(theme.colors.subtext1)
                             .truncate()
@@ -502,6 +504,7 @@ fn runs_cell(task: &BoardTaskView, theme: &UsineTheme) -> El {
                         .child(compact_loop_dot(first_state, theme))
                         .child(
                             text(short_loop_name(first_name).to_owned())
+                                .help(first_name.to_owned())
                                 .font(loop_font)
                                 .color(theme.colors.subtext1)
                                 .truncate()
@@ -525,6 +528,7 @@ fn runs_cell(task: &BoardTaskView, theme: &UsineTheme) -> El {
                         .child(compact_loop_dot(second_state, theme))
                         .child(
                             text(short_loop_name(second_name).to_owned())
+                                .help(second_name.to_owned())
                                 .font(loop_font)
                                 .color(theme.colors.subtext1)
                                 .truncate()

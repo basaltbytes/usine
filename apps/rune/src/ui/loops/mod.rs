@@ -39,6 +39,9 @@ pub fn view(
     cx: &mut Cx<AppState>,
     overlays: &mut Vec<El>,
 ) -> El {
+    if state.entity_editor.kind == "loop" {
+        return list::repair(state, project_id, theme);
+    }
     let scene = state
         .loops_ui
         .build_scene_data(project_id, state.configuration.as_ref());

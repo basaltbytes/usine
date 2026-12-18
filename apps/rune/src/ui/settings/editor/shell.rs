@@ -9,8 +9,8 @@ use usine_rune_core::commands::{AppCommand, ConfigurationWriteError};
 use super::diagnostics::render_quarantine_banner;
 use super::text::save_step_label;
 use super::{
-    field_block, format_agent_markdown, generate_save_token, parse_agent_markdown,
-    render_write_error_banner, settings_card, settings_page_header, status_pill,
+    field_block, generate_save_token, render_write_error_banner, settings_card,
+    settings_page_header, status_pill,
 };
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
@@ -37,6 +37,13 @@ pub struct EntityEditorConfig {
 /// dot-joined path matches or starts with `path_prefix`, so structured forms can highlight invalid
 /// inputs inline.
 pub fn field_problem<'a>(state: &'a AppState, path_prefix: &str) -> Option<&'a str> {
+    let dotted = format!("{path_prefix}.");
+    for problem in &state.entity_editor.draft_problems {
+        let path = problem.path_strings().join(".");
+        if path == path_prefix || path.starts_with(&dotted) {
+            return Some(&problem.message);
+        }
+    }
     let ConfigurationWriteError::ConfigurationInvalid { problems, .. } =
         state.entity_editor.write_error.as_ref()?
     else {
@@ -72,6 +79,7 @@ pub fn dispatch_entity_save(
         (!trimmed.is_empty()).then(|| trimmed.to_owned())
     };
     let save_token = generate_save_token();
+    state.entity_editor.reset_check();
     state.entity_editor.saving = true;
     state.entity_editor.save_id = Some(save_token.clone());
     state.entity_editor.save_progress = None;
@@ -92,6 +100,7 @@ pub fn dispatch_entity_save(
 }
 
 pub(super) fn reload_entity_from_latest(state: &mut AppState, kind: &str, identifier: &str) {
+    state.entity_editor.reset_check();
     if let Some(latest) = state.entity_editor.conflict_latest.take() {
         state.entity_editor.source_input = TextEdit::new(latest.text.clone());
         state.entity_editor.form_value = latest.value.clone();
@@ -114,13 +123,12 @@ pub(super) fn reload_entity_from_latest(state: &mut AppState, kind: &str, identi
 }
 
 fn discard_entity_draft(state: &mut AppState, direct_edit: bool) {
+    state.entity_editor.reset_check();
     if let Some(entity) = state.entity_editor.entity.clone() {
         state.entity_editor.source_input = TextEdit::new(entity.text);
         state.entity_editor.form_value = entity.value;
     } else {
-        state.entity_editor.source_input = TextEdit::default();
-        state.entity_editor.form_value = Value::Null;
-        state.entity_editor.prepare_create_form();
+        state.entity_editor.restore_template();
     }
     state.entity_editor.form_inputs.clear();
     state.entity_editor.commit_message = TextEdit::default();
@@ -234,12 +242,25 @@ pub fn entity_editor_shell(
     if let Some(history_route) = config.history_route.clone()
         && !ed.creating
     {
+        let kind = config.kind.clone();
+        let identifier = config.identifier.clone();
         actions = actions.child(
             Button::new("View history")
                 .icon(&icons::HISTORY)
                 .variant(ButtonVariant::Ghost)
                 .control_size(ControlSize::Regular)
-                .on_press(move |s: &mut AppState| s.request_navigate(history_route.clone()))
+                .on_press(move |s: &mut AppState| {
+                    s.history_ui = crate::state::HistoryUiState {
+                        project: match &history_route {
+                            Route::ProjectHistory { project } => Some(project.clone()),
+                            _ => None,
+                        },
+                        kind_filter: Some(kind.clone()),
+                        identifier_filter: TextEdit::new(identifier.clone()),
+                        ..Default::default()
+                    };
+                    s.request_navigate(history_route.clone());
+                })
                 .build(&theme.kit)
                 .key(format!("entity-view-history-{safe_id}")),
         );
@@ -261,65 +282,8 @@ pub fn entity_editor_shell(
                 .icon(toggle_icon)
                 .variant(ButtonVariant::Outline)
                 .control_size(ControlSize::Regular)
-                .disabled(ed.saving)
-                .on_press(|s: &mut AppState| {
-                    let next_text_mode = !s.entity_editor.text_mode;
-                    if next_text_mode {
-                        let is_agent = s.entity_editor.kind == "agent";
-                        if s.entity_editor.kind == "settings"
-                            && s.entity_editor.identifier == "instance"
-                            && s.entity_editor.dirty
-                        {
-                            s.entity_editor.form_value =
-                                crate::ui::settings::instance::serialize_settings_value(
-                                    &s.entity_editor.form_value,
-                                    &s.entity_editor.form_inputs,
-                                );
-                        }
-                        if s.entity_editor.creating
-                            || s.entity_editor.dirty
-                            || s.entity_editor.source_input.text.is_empty()
-                        {
-                            if is_agent {
-                                if !s.entity_editor.form_value.is_null() {
-                                    let md = format_agent_markdown(&s.entity_editor.form_value);
-                                    s.entity_editor.source_input = TextEdit::new(md);
-                                } else if let Some(entity) = &s.entity_editor.entity {
-                                    s.entity_editor.source_input =
-                                        TextEdit::new(entity.text.clone());
-                                }
-                            } else if !s.entity_editor.creating
-                                && !s.entity_editor.dirty
-                                && let Some(entity) = &s.entity_editor.entity
-                            {
-                                s.entity_editor.source_input = TextEdit::new(entity.text.clone());
-                            } else if !s.entity_editor.form_value.is_null()
-                                && let Ok(pretty) =
-                                    serde_json::to_string_pretty(&s.entity_editor.form_value)
-                            {
-                                s.entity_editor.source_input = TextEdit::new(pretty);
-                            }
-                        }
-                    } else {
-                        let parsed = if s.entity_editor.kind == "agent" {
-                            parse_agent_markdown(
-                                &s.entity_editor.source_input.text,
-                                &s.entity_editor.form_value,
-                            )
-                            .or_else(|| {
-                                serde_json::from_str::<Value>(&s.entity_editor.source_input.text)
-                                    .ok()
-                            })
-                        } else {
-                            serde_json::from_str::<Value>(&s.entity_editor.source_input.text).ok()
-                        };
-                        if let Some(value) = parsed {
-                            s.entity_editor.form_value = value;
-                            s.entity_editor.form_inputs.clear();
-                        }
-                    }
-                    s.entity_editor.text_mode = next_text_mode;
-                })
+                .disabled(ed.saving || matches!(ed.draft_check, super::DraftCheck::Switching(_)))
+                .on_press(super::draft::toggle)
                 .build(&theme.kit)
                 .key(format!("entity-mode-toggle-{safe_id}")),
         );
@@ -433,6 +397,26 @@ pub fn entity_editor_shell(
         ));
     }
 
+    if show_editor {
+        for problem in &ed.draft_problems {
+            let path = problem.path_strings().join(".");
+            let message = if path.is_empty() {
+                problem.message.clone()
+            } else {
+                format!("{path} · {}", problem.message)
+            };
+            root = root.child(text(message).wrap().color(theme.colors.run_failed));
+        }
+        if let Some(err) = &ed.draft_error {
+            root = root.child(
+                Callout::danger()
+                    .title("Could not check draft")
+                    .description(err.clone())
+                    .build(&theme.kit),
+            );
+        }
+    }
+
     // 5. Inline Delete confirmation card.
     if ed.confirm_delete && !ed.creating {
         let refs_text = if config.references.is_empty() {
@@ -542,7 +526,7 @@ pub fn entity_editor_shell(
             });
             settings_card(
                 "Configuration source",
-                Some("Edit the raw stored configuration text directly. Validation runs on save."),
+                Some("Edit YAML or Markdown. The server checks your draft as you type."),
                 None,
                 TextArea::new(&ed.source_input)
                     .placeholder("Paste or edit configuration text…")
@@ -554,7 +538,7 @@ pub fn entity_editor_shell(
                     .read_only(ed.saving)
                     .on_edit(|s: &mut AppState| &mut s.entity_editor.source_input)
                     .on_change(|s: &mut AppState, _| {
-                        s.entity_editor.dirty = true;
+                        s.entity_editor.changed();
                     })
                     .build(&mono_kit)
                     .key(format!("entity-source-textarea-{safe_id}")),

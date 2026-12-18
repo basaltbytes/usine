@@ -7,7 +7,7 @@ use std::f32::consts::FRAC_PI_2;
 
 use rune::{Cursor, El, ScrollSpec, TextStyle, col, el, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, ScrollBar};
-use usine_rune_core::api::types::{BoardLaneSource, BoardLaneView, ProjectView};
+use usine_rune_core::api::types::{BoardLaneSource, BoardLaneView, LabelView, ProjectView};
 use usine_rune_core::commands::AppCommand;
 use usine_rune_core::config::lane_fold_key;
 
@@ -15,7 +15,7 @@ use crate::state::{AppState, TrackedBoardMove};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::board::card::{BoardCardParams, board_card, task_stall};
 use crate::ui::board::flow::{LaneFlow, flow_arrow};
-use crate::ui::components::github_label_chip;
+use crate::ui::components::project_label_chip;
 
 /// Fixed logical width of an expanded Kanban column (`w-68` = 272px).
 pub const COLUMN_WIDTH: f32 = 272.0;
@@ -29,7 +29,7 @@ pub struct BoardColumnParams<'a> {
     pub lane: &'a BoardLaneView,
     pub all_lanes: &'a [BoardLaneView],
     pub flow: Option<&'a LaneFlow>,
-    pub label_colors: &'a HashMap<&'a str, &'a str>,
+    pub project_labels: &'a HashMap<&'a str, &'a LabelView>,
     pub active_moves: &'a [TrackedBoardMove],
     pub pending: bool,
     pub read_only: bool,
@@ -44,7 +44,7 @@ pub fn board_column(params: BoardColumnParams<'_>) -> El {
         lane,
         all_lanes,
         flow,
-        label_colors,
+        project_labels,
         active_moves,
         pending,
         read_only,
@@ -124,7 +124,7 @@ pub fn board_column(params: BoardColumnParams<'_>) -> El {
         );
     }
 
-    let sources_row = lane_sources(lane.sources(), label_colors, theme);
+    let sources_row = lane_sources(lane.sources(), project_labels, theme);
 
     let header = col()
         .w_full()
@@ -170,7 +170,7 @@ pub fn board_column(params: BoardColumnParams<'_>) -> El {
             project,
             lane,
             item,
-            label_colors,
+            project_labels,
             draggable: !move_disabled && has_other_writable_targets,
             phase,
             stall,
@@ -286,15 +286,15 @@ pub fn board_column(params: BoardColumnParams<'_>) -> El {
 
 fn lane_sources(
     sources: &[BoardLaneSource],
-    label_colors: &HashMap<&str, &str>,
+    project_labels: &HashMap<&str, &LabelView>,
     theme: &UsineTheme,
 ) -> El {
     let mut list = row().w_full().min_h(20.0).gap(4.0).flex_wrap().center_y();
     for source in sources {
         match source {
             BoardLaneSource::Label { label } => {
-                let hex = label_colors.get(label.as_str()).copied();
-                list = list.child(github_label_chip(label, hex, theme));
+                let metadata = project_labels.get(label.as_str()).copied();
+                list = list.child(project_label_chip(label, metadata, theme));
             }
             BoardLaneSource::State { state } => {
                 list = list.child(

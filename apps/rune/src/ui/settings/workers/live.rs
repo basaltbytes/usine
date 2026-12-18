@@ -185,6 +185,7 @@ fn machine_row(
 ) -> El {
     let id_el = match machine.id.as_deref() {
         Some(id) if !id.trim().is_empty() => text(id.to_owned())
+            .help(id.to_owned())
             .font(theme.mono_sm())
             .color(theme.colors.text)
             .truncate(),
@@ -252,6 +253,7 @@ fn machine_row(
         .child(
             row().w(64.0).shrink_by(0.0).justify_end().child(
                 text(elapsed_label(&machine.since))
+                    .help(machine.since.clone())
                     .font(theme.tabular_xs())
                     .color(theme.colors.subtext0),
             ),
@@ -439,6 +441,7 @@ fn preflight_and_findings_card(
             }
             subj = subj.child(
                 text(h_label.to_owned())
+                    .help(h_label.to_owned())
                     .font(theme.kit.ty.ui_medium)
                     .color(theme.colors.text)
                     .truncate()

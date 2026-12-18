@@ -540,52 +540,53 @@ export const testLayer = (
     states: Effect.succeed([LoopRuntimeState.make({ loop: loopName, paused: true })]),
     unpause: (loop) => Effect.succeed(LoopRuntimeState.make({ loop, paused: false })),
   });
+  const boardItems = [
+    ItemProjection.make({
+      itemKey,
+      repository: Option.some(repository),
+      source: PluginName.make("github"),
+      stream: StreamName.make("github.issue"),
+      ordinal: GitHubItemNumber.make(31),
+      contentHash: ItemContentHash.make("issue-31"),
+      payload: {
+        number: 31,
+        title: "Board lanes",
+        body: "Build the Board.",
+        url: "https://github.com/basaltbytes/usine/issues/31",
+        state: "OPEN",
+        stateReason: null,
+        createdAt: "2026-08-31T10:00:00Z",
+        updatedAt: "2026-08-31T12:00:00Z",
+        closedAt: null,
+        author: { login: "PhilDL" },
+        issueType: null,
+        milestone: null,
+        labels: {
+          totalCount: 3,
+          nodes: [{ name: "ready" }, { name: "bug" }, { name: "documentation" }],
+        },
+        assignees: { totalCount: 0, nodes: [] },
+        comments: { totalCount: 0, nodes: [] },
+        closedByPullRequestsReferences: { totalCount: 0, nodes: [] },
+      },
+    }),
+    ItemProjection.make({
+      itemKey: ItemKey.make("github:basaltbytes/usine:32"),
+      repository: Option.some(repository),
+      source: PluginName.make("github"),
+      stream: StreamName.make("github.issue"),
+      ordinal: GitHubItemNumber.make(32),
+      contentHash: ItemContentHash.make("malformed-issue-32"),
+      payload: { number: 32 },
+    }),
+    ...moreItems,
+  ];
+  const projections = new Map([alertProjection, ...boardItems].map((item) => [item.itemKey, item]));
   const itemReader = Layer.succeed(ItemProjectionReader)({
     target: (id) => Effect.succeed({ kind: "item", id }),
     unsettled: () => Effect.die("the operator reads no unsettled items"),
-    get: (key) => Effect.succeed(key === alertKey ? Option.some(alertProjection) : Option.none()),
-    list: () =>
-      Effect.succeed([
-        ItemProjection.make({
-          itemKey,
-          repository: Option.some(repository),
-          source: PluginName.make("github"),
-          stream: StreamName.make("github.issue"),
-          ordinal: GitHubItemNumber.make(31),
-          contentHash: ItemContentHash.make("issue-31"),
-          payload: {
-            number: 31,
-            title: "Board lanes",
-            body: "Build the Board.",
-            url: "https://github.com/basaltbytes/usine/issues/31",
-            state: "OPEN",
-            stateReason: null,
-            createdAt: "2026-08-31T10:00:00Z",
-            updatedAt: "2026-08-31T12:00:00Z",
-            closedAt: null,
-            author: { login: "PhilDL" },
-            issueType: null,
-            milestone: null,
-            labels: {
-              totalCount: 3,
-              nodes: [{ name: "ready" }, { name: "bug" }, { name: "documentation" }],
-            },
-            assignees: { totalCount: 0, nodes: [] },
-            comments: { totalCount: 0, nodes: [] },
-            closedByPullRequestsReferences: { totalCount: 0, nodes: [] },
-          },
-        }),
-        ItemProjection.make({
-          itemKey: ItemKey.make("github:basaltbytes/usine:32"),
-          repository: Option.some(repository),
-          source: PluginName.make("github"),
-          stream: StreamName.make("github.issue"),
-          ordinal: GitHubItemNumber.make(32),
-          contentHash: ItemContentHash.make("malformed-issue-32"),
-          payload: { number: 32 },
-        }),
-        ...moreItems,
-      ]),
+    get: (key) => Effect.succeed(Option.fromUndefinedOr(projections.get(key))),
+    list: () => Effect.succeed(boardItems),
   });
   const repositoryLabelReader = Layer.succeed(RepositoryLabelProjectionReader)({
     get: () =>

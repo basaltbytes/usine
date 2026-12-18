@@ -196,7 +196,7 @@ fn repository_form_card(state: &AppState, repository: &str, theme: &UsineTheme) 
                 "tags".to_owned(),
                 Value::Array(parsed.into_iter().map(Value::String).collect()),
             );
-            s.entity_editor.dirty = true;
+            s.entity_editor.changed();
         })
         .build(&theme.kit)
         .key(format!("repo-tags-input-{safe_repo}"));
@@ -230,7 +230,7 @@ fn repository_form_card(state: &AppState, repository: &str, theme: &UsineTheme) 
             } else {
                 obj.insert("merge_method".to_owned(), Value::String(val));
             }
-            s.entity_editor.dirty = true;
+            s.entity_editor.changed();
         },
         theme,
     );

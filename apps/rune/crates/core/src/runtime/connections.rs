@@ -584,6 +584,8 @@ impl RuntimeActor {
                 | AppCommand::StartSetupManifest { .. }
                 | AppCommand::CancelSetupManifest
                 | AppCommand::SaveSetupIdentity { .. }
+                | AppCommand::RestoreSetup { .. }
+                | AppCommand::ReplaceSetupApp
                 | AppCommand::ActivateSetup
                 | AppCommand::SignOut { .. }),
             ) => {

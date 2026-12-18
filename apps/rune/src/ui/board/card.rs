@@ -8,14 +8,15 @@ use rune::{Cursor, Drag, El, Live, Phase, Tx, col, el, row, text};
 use std::collections::{HashMap, HashSet};
 use usine_rune_core::api::types::{
     AgentBrain, AttemptOutcomeView, BoardLaneSource, BoardLaneView, BoardTaskView, FailureView,
-    ProjectView, RunSummaryView, StallReasonView, StalledItemView, is_settled_item_state,
+    LabelView, ProjectView, RunSummaryView, StallReasonView, StalledItemView,
+    is_settled_item_state,
 };
 
 use crate::state::{AppState, BoardDragState, BoardMovePhase, Route, full_time_label};
 use crate::theme::UsineTheme;
 use crate::ui::board::{commit_board_move, menu::card_menu_trigger};
 use crate::ui::components::{
-    github_label_chip, item_mark_el, repository_mark_with_pixels, with_raised_shadow,
+    item_mark_el, project_label_chip, repository_mark_with_pixels, with_raised_shadow,
 };
 use crate::ui::stall;
 use status::{
@@ -155,7 +156,7 @@ pub struct BoardCardParams<'a> {
     pub project: &'a ProjectView,
     pub lane: &'a BoardLaneView,
     pub item: &'a BoardTaskView,
-    pub label_colors: &'a HashMap<&'a str, &'a str>,
+    pub project_labels: &'a HashMap<&'a str, &'a LabelView>,
     pub draggable: bool,
     pub phase: Option<BoardMovePhase>,
     pub stall: Option<&'a StalledItemView>,
@@ -170,7 +171,7 @@ pub fn board_card(params: BoardCardParams<'_>) -> El {
         project,
         lane,
         item,
-        label_colors,
+        project_labels,
         draggable,
         phase,
         stall,
@@ -192,7 +193,7 @@ pub fn board_card(params: BoardCardParams<'_>) -> El {
         show_repository,
         item,
         lane,
-        label_colors,
+        project_labels,
         stall,
         read_only,
         phase,
@@ -254,7 +255,7 @@ pub fn dragged_card_overlay(
     project: &ProjectView,
     lane: &BoardLaneView,
     item: &BoardTaskView,
-    label_colors: &HashMap<&str, &str>,
+    project_labels: &HashMap<&str, &LabelView>,
     stall: Option<&StalledItemView>,
     drag: &BoardDragState,
     theme: &UsineTheme,
@@ -264,7 +265,7 @@ pub fn dragged_card_overlay(
         show_repository: project.repositories.len() > 1,
         item,
         lane,
-        label_colors,
+        project_labels,
         stall,
         read_only: true,
         phase: None,
@@ -441,7 +442,7 @@ struct CardFaceParams<'a> {
     show_repository: bool,
     item: &'a BoardTaskView,
     lane: &'a BoardLaneView,
-    label_colors: &'a HashMap<&'a str, &'a str>,
+    project_labels: &'a HashMap<&'a str, &'a LabelView>,
     stall: Option<&'a StalledItemView>,
     read_only: bool,
     phase: Option<BoardMovePhase>,
@@ -455,7 +456,7 @@ fn card_face(params: CardFaceParams<'_>) -> El {
         show_repository,
         item,
         lane,
-        label_colors,
+        project_labels,
         stall,
         read_only,
         phase,
@@ -558,6 +559,7 @@ fn card_face(params: CardFaceParams<'_>) -> El {
                 ))
                 .child(
                     text(item.repository.clone())
+                        .help(item.repository.clone())
                         .font(theme.kit.ty.small)
                         .color(theme.colors.subtext0)
                         .truncate()
@@ -569,6 +571,7 @@ fn card_face(params: CardFaceParams<'_>) -> El {
     // 3. Title (13px medium `#cdd6f4`, 2-line clamp).
     body = body.child(
         text(item.title.clone())
+            .help(item.title.clone())
             .font(theme.kit.ty.ui_medium)
             .color(theme.colors.text)
             .max_lines(2)
@@ -578,7 +581,7 @@ fn card_face(params: CardFaceParams<'_>) -> El {
     // 4. Card labels (lane labels subtracted, max 3 + `+N`).
     let labels = card_labels(item, lane);
     if !labels.is_empty() {
-        body = body.child(card_labels_row(&labels, label_colors, theme));
+        body = body.child(card_labels_row(&labels, project_labels, theme));
     }
 
     // 5. RunLine (+ CiWaitLine + machine_wait).
@@ -669,11 +672,15 @@ fn card_face(params: CardFaceParams<'_>) -> El {
     body
 }
 
-fn card_labels_row(labels: &[&str], label_colors: &HashMap<&str, &str>, theme: &UsineTheme) -> El {
+fn card_labels_row(
+    labels: &[&str],
+    project_labels: &HashMap<&str, &LabelView>,
+    theme: &UsineTheme,
+) -> El {
     let mut wrap = row().w_full().gap(4.0).flex_wrap();
     for &label in labels.iter().take(VISIBLE_LABELS) {
-        let hex = label_colors.get(label).copied();
-        wrap = wrap.child(github_label_chip(label, hex, theme));
+        let metadata = project_labels.get(label).copied();
+        wrap = wrap.child(project_label_chip(label, metadata, theme));
     }
     if labels.len() > VISIBLE_LABELS {
         let hidden = &labels[VISIBLE_LABELS..];

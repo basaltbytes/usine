@@ -27,10 +27,10 @@ use crate::ui::settings::editor::{
 use crate::ui::settings::tabs::instance_settings_tabs;
 
 #[allow(unused_imports)]
-pub(crate) use self::general::{effort_options, supervisor_harness_options};
+pub(crate) use self::general::{effort_options, supervisor_fields, supervisor_harness_options};
 #[allow(unused_imports)]
 pub(crate) use self::repos::unassigned_repositories;
-pub(crate) use self::rules::{rule_view, seed_rule};
+pub(crate) use self::rules::rule_view;
 pub(crate) use self::serialize::serialize_settings_value;
 #[allow(unused_imports)]
 pub(crate) use self::upgrades::{release_ref, upgrade_compare_url};

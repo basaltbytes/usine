@@ -1,11 +1,11 @@
 //! Instance Plugins list (`Route::Plugins`) and Plugin detail (`Route::PluginDetail`).
 
 mod detail;
+mod fields;
 
 use chrono::{DateTime, Local, Utc};
-use rune::{Color, El, TextEdit, Tx, col, row, text};
+use rune::{Color, El, Tx, col, row, text};
 use rune_kit::{Button, ButtonVariant, Callout, ControlSize};
-use serde_json::json;
 use usine_rune_core::api::types::{
     PluginManifestView, PluginPreflightView, PluginView, plain_text,
 };
@@ -285,9 +285,6 @@ fn add_plugin_button(key: &str, theme: &UsineTheme) -> El {
         .control_size(ControlSize::Regular)
         .on_press(|s: &mut AppState| {
             s.entity_editor.start_create("plugin", None, None);
-            s.entity_editor.text_mode = true;
-            s.entity_editor.form_value = json!({});
-            s.entity_editor.source_input = TextEdit::new("package: \"\"\n");
         })
         .build(&theme.kit)
         .key(key.to_owned())
@@ -708,7 +705,6 @@ pub fn detail_view(
                     .on_press(move |s: &mut AppState| {
                         s.entity_editor
                             .open_for("plugin", cancel_name.clone(), false);
-                        s.entity_editor.text_mode = true;
                         s.send(AppCommand::LoadConfigurationEntity {
                             kind: "plugin".to_owned(),
                             identifier: cancel_name.clone(),
@@ -719,7 +715,16 @@ pub fn detail_view(
             ),
         );
     }
-    page_body = page_body.child(shell);
+    if ed.creating && ed.create_head.is_none() {
+        page_body = page_body.child(muted_small(
+            ed.create_probe_error
+                .as_deref()
+                .unwrap_or("Loading plugin template…"),
+            theme,
+        ));
+    } else {
+        page_body = page_body.child(shell);
+    }
     if ed.creating || ed.editing {
         page_body = page_body.child(plugin_summary_section(
             state, name, plugin, &agent_ops, theme,
@@ -741,10 +746,10 @@ mod tests {
     use serde_json::json;
     use tokio::sync::mpsc;
     use usine_rune_core::api::types::{
-        Can, ConfigurationEntityKey, ConfigurationEntityView, Message, PluginCan,
-        PluginFactoryEventView, PluginManifestView, PluginOperationView,
-        PluginPreflightFindingView, PluginPreflightView, PluginSecretView, PluginStreamView,
-        PluginView, PluginsView,
+        Can, ConfigurationDraft, ConfigurationDraftView, ConfigurationEntityKey,
+        ConfigurationEntityView, Message, PluginCan, PluginFactoryEventView, PluginManifestView,
+        PluginOperationView, PluginPreflightFindingView, PluginPreflightView, PluginSecretView,
+        PluginStreamView, PluginView, PluginsView,
     };
     use usine_rune_core::commands::{AppCommand, BackendEvent, ConfigurationEntityProbe};
 
@@ -1002,6 +1007,91 @@ mod tests {
     }
 
     #[test]
+    fn plugin_form_saves_numeric_settings_and_maps_environment_names_without_losing_other_keys() {
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let mut state = AppState::new(PathBuf::from("/tmp/usine-plugin-settings"), Some(tx));
+        state.route = Route::PluginDetail {
+            name: "source-sync".into(),
+        };
+        state.plugins = Some(sample_plugins_view());
+        state.entity_editor.open_for("plugin", "source-sync", true);
+        let value = json!({"secrets":{"other":"KEEP"}, "nested":{"enabled":true}});
+        state.entity_editor.loading = false;
+        state.entity_editor.form_value = value.clone();
+        state.entity_editor.entity = Some(ConfigurationEntityView {
+            key: ConfigurationEntityKey::new("plugin", "source-sync"),
+            value,
+            text: String::new(),
+            number: 7,
+            quarantine: None,
+            can: None,
+        });
+        let mut rt = Runtime::new(state, host_detail, (1080.0, 1200.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.click("plugin-setting-poll_interval");
+        rt.paste("45");
+        rt.click("plugin-secret-webhook_secret");
+        rt.paste("SYNC_SECRET");
+        rt.click("entity-mode-toggle-plugin-source-sync");
+        let AppCommand::CheckConfigurationDraft {
+            request,
+            draft: ConfigurationDraft::Form { mut value },
+            ..
+        } = rx.try_recv().unwrap()
+        else {
+            panic!("expected plugin form draft");
+        };
+        assert_eq!(
+            value,
+            json!({
+                "poll_interval":45, "nested":{"enabled":true},
+                "secrets":{"other":"KEEP","webhook_secret":"SYNC_SECRET"}
+            })
+        );
+        let yaml = "poll_interval: 45\nnested: {enabled: true}\nsecrets: {other: KEEP, webhook_secret: SYNC_SECRET}\n";
+        let reply = |request, value, text| BackendEvent::ConfigurationDraftChecked {
+            request,
+            result: Ok(ConfigurationDraftView {
+                key: ConfigurationEntityKey::new("plugin", "source-sync"),
+                value,
+                text,
+                problems: vec![],
+            }),
+        };
+        rt.update(|s, tx| s.apply_backend_event(reply(request, value.clone(), yaml.into()), tx));
+        rt.frame(1.0 / 60.0);
+        assert!(
+            rt.find("entity-source-textarea-plugin-source-sync")
+                .is_some()
+        );
+        assert_eq!(rt.state.entity_editor.source_input.text, yaml);
+
+        rt.update(|s, _| {
+            s.entity_editor.source_input = TextEdit::new(yaml.replace("45", "60"));
+            s.entity_editor.changed();
+        });
+        rt.click("entity-mode-toggle-plugin-source-sync");
+        let AppCommand::CheckConfigurationDraft {
+            request,
+            draft: ConfigurationDraft::Source { text },
+            ..
+        } = rx.try_recv().unwrap()
+        else {
+            panic!("expected plugin YAML draft");
+        };
+        assert_eq!(text, yaml.replace("45", "60"));
+        value["poll_interval"] = json!(60);
+        rt.update(|s, tx| s.apply_backend_event(reply(request, value.clone(), text), tx));
+        rt.frame(1.0 / 60.0);
+        assert!(rt.find("plugin-setting-poll_interval").is_some());
+        rt.click("entity-save-plugin-source-sync");
+        let AppCommand::SaveConfigurationEntity { replacement, .. } = rx.try_recv().unwrap() else {
+            panic!("expected plugin save");
+        };
+        assert_eq!(replacement.value.unwrap(), value);
+    }
+
+    #[test]
     fn plugin_detail_renders_summary_yaml_editor_and_missing_entry_add_flow() {
         let (tx, mut rx) = mpsc::unbounded_channel();
         let mut state = AppState::new(PathBuf::from("/tmp/usine-plugin-detail"), Some(tx));
@@ -1114,7 +1204,15 @@ mod tests {
                 BackendEvent::ConfigurationEntityProbed {
                     kind: "plugin".to_owned(),
                     identifier: "alerts".to_owned(),
-                    result: Ok(ConfigurationEntityProbe::Available { head: 12 }),
+                    result: Ok(ConfigurationEntityProbe::Available {
+                        head: 12,
+                        template: Box::new(ConfigurationDraftView {
+                            key: ConfigurationEntityKey::new("plugin", "alerts"),
+                            value: json!({}),
+                            text: "{}".into(),
+                            problems: vec![],
+                        }),
+                    }),
                 },
                 rtx,
             );
@@ -1122,6 +1220,8 @@ mod tests {
         rt.frame(1.0 / 60.0);
         assert_eq!(rt.state.entity_editor.create_step, CreateEntityStep::Form);
 
+        rt.click("entity-mode-toggle-plugin-alerts");
+        rt.frame(1.0 / 60.0);
         rt.state.entity_editor.source_input = TextEdit::new("package: \"@acme/usine-alerts\"\n");
         rt.invalidate();
         rt.frame(1.0 / 60.0);

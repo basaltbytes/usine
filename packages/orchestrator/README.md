@@ -116,7 +116,11 @@ A `FailedAttemptView` in a run detail read has `report`, the final report that t
 
 ### Task
 
-`Operator.task(repository, item)` returns the `TaskView` containing `item`, found from any member and named by its originating item (the earliest issue, else the earliest PR). It uses the board projection over the repo's 500 newest items, and `RunReader.forItems` for every saved run, outside the overview's window. It has the lane and current item; each item's state, labels, and base conflict; runs newest first; and the runs' comments and reviews, newest first per run: a succeeded attempt's `Comment` facts and a failed or canceled attempt's recorded comments, each with GitHub's post time (if recorded) and the attempt's end. An item outside the window fails with `BoardItemNotFoundError`. `Operator.taskSummary(repository, item)` returns the same task as a `TaskSummaryView`, without the comments, attempt changes, run lanes, and outputs, and without reading them. API: `GET /api/projects/:owner/:repository/tasks/:item` serves the summary, and `GET /api/views/tasks/:owner/:repository/:item/history` the full task.
+`Operator.task(repository, item)` accepts any issue or pull request on a task card. It returns a `TaskView` named for the earliest issue, or the earliest pull request if the task has no issue. Task reads and merge checks find the card in the same cached overview as the board. The card supplies the lane, title, current item, and member order. The reader loads the stored items and complete run history for those members, including runs outside the overview's recent window. An item absent from the board fails with `BoardItemNotFoundError`.
+
+Each item includes its state, labels, and base conflict. Runs appear newest first. Each run lists its comments and reviews newest first, with GitHub's post time when available and the attempt's end time. These include a succeeded attempt's `Comment` facts and a failed or canceled attempt's recorded comments.
+
+`Operator.taskSummary(repository, item)` returns a `TaskSummaryView` and skips reading comments, attempt changes, run lanes, and outputs. `GET /api/projects/:owner/:repository/tasks/:item` serves the summary. `GET /api/views/tasks/:owner/:repository/:item/history` serves the full task.
 
 A task lists in `merges` the pull requests that members merged through usine, oldest first, and an open pull request with a recorded merge reads as `pr-merged` until polling stores the merge.
 

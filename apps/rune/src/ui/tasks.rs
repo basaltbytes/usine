@@ -624,6 +624,7 @@ fn mount_pool_popover(
                 .center_y()
                 .child(
                     text(pool.label.clone())
+                        .help(pool.label.clone())
                         .font(theme.kit.ty.small)
                         .color(theme.colors.text)
                         .truncate()
@@ -1124,11 +1125,22 @@ mod tests {
         assert!(rt.find("tasks-repo-filter").is_some());
         assert!(rt.find("task-row-acme/sdk#201").is_some());
 
+        assert!(
+            rt.elements()
+                .iter()
+                .any(|el| el.help.as_deref() == Some("acme/sdk"))
+        );
+
         // Click PoolBreakdown trigger -> mounts popover showing pool name & breakdown.
         click_key(&mut rt, "task-pool-tokens-acme/core#142");
         assert!(rt.find("tasks-pool-breakdown-body").is_some());
         let texts = collect_text(&rt);
         assert!(texts.iter().any(|t| t == "Primary Pool"));
+        assert!(
+            rt.elements()
+                .iter()
+                .any(|el| el.help.as_deref() == Some("Primary Pool"))
+        );
         assert!(texts.iter().any(|t| t == "42,800"));
 
         // Dismiss popover before clicking the RepositoryFilter pill.
@@ -1141,6 +1153,12 @@ mod tests {
         click_key(&mut rt, "tasks-repo-pill-acme/sdk");
         assert!(rt.find("task-row-acme/sdk#201").is_some());
         assert!(rt.find("task-row-acme/core#142").is_none());
+        let loop_name = rt
+            .elements()
+            .into_iter()
+            .find(|el| el.text.as_deref() == Some("implement"))
+            .expect("single loop on the SDK task");
+        assert_eq!(loop_name.help.as_deref(), Some("core/implement"));
     }
 
     #[test]
@@ -1185,6 +1203,14 @@ mod tests {
         rt.invalidate();
         rt.frame(1.0 / 60.0);
 
+        for help in ["core/start", "core/rebase"] {
+            assert!(
+                rt.elements()
+                    .iter()
+                    .any(|el| el.help.as_deref() == Some(help)),
+                "Missing {help}"
+            );
+        }
         let texts = collect_text(&rt);
         assert!(
             texts.iter().any(|t| t == "start"),

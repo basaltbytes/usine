@@ -6,14 +6,15 @@ use std::collections::{HashMap, HashSet};
 use rune::{Cursor, El, Tx, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Placement, Popover};
 use usine_rune_core::api::types::{
-    BoardLaneSource, FactoryOverview, ProjectView, TaskItemView, TaskOpenedByView, TaskView,
+    BoardLaneSource, FactoryOverview, LabelView, ProjectView, TaskItemView, TaskOpenedByView,
+    TaskView,
 };
 use usine_rune_core::commands::AppCommand;
 
 use crate::state::{AppState, BoardMovePhase, TaskState};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
-    github_label_chip, item_mark_el, open_external_url, panel_card, section_heading, status_badge,
+    item_mark_el, open_external_url, panel_card, project_label_chip, section_heading, status_badge,
 };
 use crate::ui::run::parts::short_prefix;
 use crate::ui::task_detail::merge;
@@ -58,11 +59,11 @@ pub fn view(
         .as_ref()
         .is_some_and(FactoryOverview::is_needs_setup);
 
-    let label_colors: HashMap<&str, &str> = project
+    let project_labels: HashMap<&str, &LabelView> = project
         .and_then(|p| p.labels.as_deref())
         .unwrap_or(&[])
         .iter()
-        .filter_map(|l| Some((l.name.as_str(), l.color.as_deref()?)))
+        .map(|l| (l.name.as_str(), l))
         .collect();
 
     // Respect any optimistic pending move for this task's current item.
@@ -248,8 +249,8 @@ pub fn view(
         );
     }
     for label in visible_labels {
-        let hex = label_colors.get(label).copied();
-        facts = facts.child(github_label_chip(label, hex, theme));
+        let metadata = project_labels.get(label).copied();
+        facts = facts.child(project_label_chip(label, metadata, theme));
     }
     if task.needs_you {
         facts = facts.child(status_badge("needs-you", None, theme));

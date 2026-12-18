@@ -1,8 +1,8 @@
-//! Save idempotency tokens, agent Markdown frontmatter formatting/parsing, and save progress labels.
+//! Save idempotency tokens, agent Markdown frontmatter formatting, and save progress labels.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use serde_json::{Map, Value};
+use serde_json::Value;
 
 static SAVE_TOKEN_COUNTER: AtomicU64 = AtomicU64::new(1);
 
@@ -92,84 +92,6 @@ pub(crate) fn format_agent_markdown(form: &Value) -> String {
     out
 }
 
-fn unquote_yaml_scalar(raw: &str) -> String {
-    let trimmed = raw.trim();
-    if trimmed.len() >= 2 && trimmed.starts_with('"') && trimmed.ends_with('"') {
-        let inner = &trimmed[1..trimmed.len() - 1];
-        return inner
-            .replace("\\n", "\n")
-            .replace("\\r", "\r")
-            .replace("\\\"", "\"")
-            .replace("\\\\", "\\");
-    }
-    if trimmed.len() >= 2 && trimmed.starts_with('\'') && trimmed.ends_with('\'') {
-        return trimmed[1..trimmed.len() - 1].replace("''", "'");
-    }
-    trimmed.to_owned()
-}
-
-/// Parses an agent Markdown document with YAML frontmatter back into an agent JSON object,
-/// preserving `name` and `decision` from `existing` when omitted from frontmatter.
-pub(crate) fn parse_agent_markdown(raw: &str, existing: &Value) -> Option<Value> {
-    let normalized = raw.replace("\r\n", "\n");
-    let rest = normalized.strip_prefix("---\n")?;
-    let (frontmatter, body) = if let Some(idx) = rest.find("\n---\n") {
-        (&rest[..idx], &rest[idx + 5..])
-    } else {
-        let stripped = rest.strip_suffix("\n---")?;
-        (stripped, "")
-    };
-
-    let mut out = existing.as_object().cloned().unwrap_or_else(Map::new);
-    let mut in_decision = false;
-    let mut decision_map = Map::new();
-
-    for line in frontmatter.lines() {
-        let trimmed = line.trim();
-        if trimmed.is_empty() || trimmed.starts_with('#') {
-            continue;
-        }
-        if in_decision && (line.starts_with("  ") || line.starts_with('\t')) {
-            if let Some((k, v)) = trimmed.split_once(':') {
-                let key = k.trim();
-                if !key.is_empty() {
-                    decision_map.insert(key.to_owned(), Value::String(unquote_yaml_scalar(v)));
-                }
-            }
-            continue;
-        }
-        in_decision = false;
-        let Some((key, val)) = line.split_once(':') else {
-            continue;
-        };
-        match key.trim() {
-            "harness" => {
-                out.insert(
-                    "harness".to_owned(),
-                    Value::String(unquote_yaml_scalar(val)),
-                );
-            }
-            "model" => {
-                out.insert("model".to_owned(), Value::String(unquote_yaml_scalar(val)));
-            }
-            "effort" => {
-                out.insert("effort".to_owned(), Value::String(unquote_yaml_scalar(val)));
-            }
-            "decision" if val.trim().is_empty() => {
-                in_decision = true;
-            }
-            _ => {}
-        }
-    }
-    if !decision_map.is_empty() {
-        out.insert("decision".to_owned(), Value::Object(decision_map));
-    }
-    let persona = body.strip_prefix('\n').unwrap_or(body);
-    out.insert("persona".to_owned(), Value::String(persona.to_owned()));
-    Some(Value::Object(out))
-}
-
-/// Maps a server `RevisionStep` key to a human-readable save progress label.
 pub(super) fn save_step_label(step: &str) -> String {
     let phrase = match step {
         "wait" => "waiting for another configuration change to finish",

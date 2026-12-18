@@ -177,6 +177,40 @@ it.effect(
     }),
 );
 
+it.effect("sends and replays only the attempt, run and activity for a transcript entry", () =>
+  Effect.gen(function* () {
+    return yield* Effect.gen(function* () {
+      const bus = yield* ChangeBus;
+      const { revision } = yield* bus.open;
+      const audience = { _tag: "Repository", repository } as const;
+      const attempt = { kind: "attempt", id: "attempt" } as const;
+      const run = { kind: "run", id: "run" } as const;
+      const append = bus.publish([
+        { audience, target: attempt, transcript: true },
+        { audience, target: run, transcript: true },
+      ]);
+      const [, delivered] = yield* (yield* open()).pipe(
+        Stream.tap((frame) => (frame.includes('"reset":true') ? append : Effect.void)),
+        Stream.take(2),
+        Stream.runCollect,
+      );
+      const [replay] = yield* (yield* open(revision)).pipe(Stream.take(1), Stream.runCollect);
+      for (const frame of [delivered, replay]) {
+        const data = frame?.split("\n").find((line) => line.startsWith("data: "));
+        assert.isDefined(data);
+        const notice = yield* Schema.decodeEffect(Schema.fromJsonString(Schema.Json))(
+          data.slice(6),
+        );
+        assert.deepStrictEqual(notice, {
+          revision: revision + 1,
+          reset: false,
+          changes: [attempt, { kind: "activity", id: "instance" }, run],
+        });
+      }
+    }).pipe(Effect.provide((yield* live).pipe(Layer.provideMerge(changeBusLayer))), Effect.scoped);
+  }),
+);
+
 it.effect("resets expired and future cursors and slow subscribers after a bounded replay gap", () =>
   Effect.gen(function* () {
     return yield* Effect.gen(function* () {

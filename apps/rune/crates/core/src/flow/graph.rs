@@ -449,17 +449,17 @@ pub fn label_items(name: &str, loops: &[FlowLoop]) -> Vec<FlowStream> {
             match flow.stream {
                 FlowStream::Issue => has_issue = true,
                 FlowStream::Pr => has_pr = true,
-                FlowStream::Schedule => {}
+                FlowStream::Schedule | FlowStream::Plugin(_) => {}
             }
         }
         for moment in moments(flow) {
             if includes_label(&moment.change.add, name)
                 || includes_label(&moment.change.remove, name)
             {
-                match moment.item_stream(flow.stream) {
+                match moment.item_stream(flow.stream.clone()) {
                     FlowStream::Issue => has_issue = true,
                     FlowStream::Pr => has_pr = true,
-                    FlowStream::Schedule => {}
+                    FlowStream::Schedule | FlowStream::Plugin(_) => {}
                 }
             }
         }
@@ -470,12 +470,12 @@ pub fn label_items(name: &str, loops: &[FlowLoop]) -> Vec<FlowStream> {
                 let stream = if effect.target.as_deref() == Some("pull_request") {
                     FlowStream::Pr
                 } else {
-                    flow.stream
+                    flow.stream.clone()
                 };
                 match stream {
                     FlowStream::Issue => has_issue = true,
                     FlowStream::Pr => has_pr = true,
-                    FlowStream::Schedule => {}
+                    FlowStream::Schedule | FlowStream::Plugin(_) => {}
                 }
             }
         }

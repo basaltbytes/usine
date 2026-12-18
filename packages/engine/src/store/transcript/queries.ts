@@ -13,7 +13,8 @@ import {
   transcriptSeals,
 } from "../../database/schema.ts";
 
-import { backgroundEvents, sealedTranscript } from "./segments.ts";
+import { backgroundEvents, poolRateLimitsTag, workerNotices } from "./attention.ts";
+import { sealedTranscript } from "./segments.ts";
 import type { TranscriptCodec } from "./codec.ts";
 
 import { TranscriptQuery } from "../../transcript.ts";
@@ -36,9 +37,9 @@ export const transcriptQueries = (
   codec: TranscriptCodec["Service"],
 ) => {
   /**
-   * Appends an envelope and returns whether it was new. A redelivered envelope with the same
-   * direction and sequence keeps the first stored copy. The latest windows of a pool in `pools`
-   * that reports its windows separately keep each window that a report omits.
+   * Reports whether the envelope was new and whether it advanced session usage. Redelivery
+   * with the same direction and sequence keeps the first copy. For pools that report their
+   * windows separately, each omitted window keeps its last reading.
    */
   const appendTranscript = Effect.fn("RunStoreQueries.appendTranscript")(function* (
     direction: AttemptChannel.Direction,
@@ -66,7 +67,7 @@ export const transcriptQueries = (
         channelSequence: envelope.sequence,
         highWater,
       });
-      return false;
+      return "duplicate" as const;
     }
     const values = {
       attemptId: envelope.attemptId,
@@ -80,8 +81,9 @@ export const transcriptQueries = (
       .returning({ sequence: attemptTranscripts.sequence })
       .execute();
     const row = inserted[0];
-    if (row === undefined) return false;
-    if (direction !== "outbound" || envelope.payload._tag !== "SessionEvent") return true;
+    if (row === undefined) return "duplicate" as const;
+    if (direction !== "outbound" || envelope.payload._tag !== "SessionEvent")
+      return "appended" as const;
 
     const event = envelope.payload.event;
     if (event._tag === "SessionTokensUpdated") {
@@ -109,7 +111,8 @@ export const transcriptQueries = (
           updated: updated.length > 0,
         },
       );
-    } else if (event._tag === "PoolRateLimitsUpdated") {
+      if (updated.length > 0) return "usageAdvanced" as const;
+    } else if (event._tag === poolRateLimitsTag) {
       yield* Effect.annotateCurrentSpan({ pool: event.pool });
       const limits = { ...values, sequence: row.sequence };
       const updated = yield* database
@@ -151,7 +154,7 @@ export const transcriptQueries = (
         },
       );
     }
-    return true;
+    return "appended" as const;
   });
 
   const transcript = Effect.fn("RunStoreQueries.transcript")(function* (query: TranscriptQuery) {
@@ -204,10 +207,7 @@ export const transcriptQueries = (
                   and(
                     attempt,
                     eq(attemptTranscripts.direction, "outbound"),
-                    inArray(attemptTranscripts.payloadTag, [
-                      "WorkerUnresponsive",
-                      "WorkerResponsive",
-                    ]),
+                    inArray(attemptTranscripts.payloadTag, [...workerNotices]),
                     isNull(attemptTranscripts.eventTag),
                   ),
                 ),

@@ -731,6 +731,7 @@ impl UsineClient {
     }
 }
 
+mod drafts;
 mod operator;
 
 fn validate_non_empty(label: &str, value: &str) -> Result<(), ApiError> {

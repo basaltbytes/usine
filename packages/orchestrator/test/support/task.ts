@@ -458,6 +458,7 @@ export const taskReads = (
   inspected?: Ref.Ref<number>,
   fixtureRuns: ReadonlyArray<RunSnapshot> = runs,
   mergeRecords: Layer.Layer<PullRequestMerges> = noMergeRecords,
+  fixtureItems: ReadonlyArray<ItemProjection> = items,
 ) => {
   const reader = Layer.succeed(RunReader)({
     issueOrigin: (repo, number) =>
@@ -502,8 +503,8 @@ export const taskReads = (
   });
   const itemReader = Layer.succeed(ItemProjectionReader)({
     get: (key) =>
-      Effect.succeed(Option.fromNullishOr(items.find(({ itemKey }) => itemKey === key))),
-    list: () => Effect.succeed(items),
+      Effect.succeed(Option.fromNullishOr(fixtureItems.find(({ itemKey }) => itemKey === key))),
+    list: () => Effect.succeed(fixtureItems),
     target: (id) => Effect.succeed({ kind: "item", id }),
     unsettled: () => Effect.die("the Task read reads no unsettled items"),
   });
@@ -511,6 +512,10 @@ export const taskReads = (
     get: () => Effect.succeedNone,
   });
   return Layer.mergeAll(
+    Layer.mock(AttentionAcknowledgements)({
+      list: Effect.succeed([]),
+      prune: () => Effect.void,
+    }),
     noCycleBudgets,
     noEffectApplications,
     reader,
@@ -526,24 +531,23 @@ export const taskReads = (
   );
 };
 
+export const taskObservation = OperatorObservation.layer.pipe(
+  Layer.provide(memoryWalkthroughReviewStoreLayer),
+  Layer.provide(configurationLayer),
+);
+
 export const observation = (
   requested: Ref.Ref<ReadonlyArray<string>>,
   runEvents: ReadonlyArray<RunEvent> = [],
   inspected?: Ref.Ref<number>,
   outputs: Layer.Layer<StepOutputStore> = noStepOutputs,
   fixtureRuns: ReadonlyArray<RunSnapshot> = runs,
-  mergeRecords: Layer.Layer<PullRequestMerges> = noMergeRecords,
+  fixtureItems: ReadonlyArray<ItemProjection> = items,
 ) =>
-  OperatorObservation.layer.pipe(
-    Layer.provide(memoryWalkthroughReviewStoreLayer),
-    Layer.provide(configurationLayer),
+  taskObservation.pipe(
     Layer.provide(
-      Layer.mock(AttentionAcknowledgements)({
-        list: Effect.succeed([]),
-        prune: () => Effect.void,
-      }),
+      taskReads(requested, runEvents, inspected, fixtureRuns, noMergeRecords, fixtureItems),
     ),
-    Layer.provide(taskReads(requested, runEvents, inspected, fixtureRuns, mergeRecords)),
     Layer.provideMerge(outputs),
   );
 
@@ -575,7 +579,7 @@ const readTaskWith =
           ),
         ),
       );
-      return { task, requested: yield* Ref.get(requested), inspected: yield* Ref.get(inspected) };
+      return { task, inspected: yield* Ref.get(inspected) };
     });
 
 /** Reads the task of item `number` with every run's results. */

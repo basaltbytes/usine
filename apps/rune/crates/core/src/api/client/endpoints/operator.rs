@@ -521,6 +521,20 @@ impl UsineClient {
             .await
     }
 
+    pub async fn restore_setup(&self, credentials: &str) -> Result<OkResponse, ApiError> {
+        self.send_json(
+            Method::POST,
+            &["api", "setup", "restore"],
+            &serde_json::json!({ "credentials": credentials }),
+        )
+        .await
+    }
+
+    pub async fn replace_setup_app(&self) -> Result<OkResponse, ApiError> {
+        self.send_empty(Method::POST, &["api", "setup", "replace-app"])
+            .await
+    }
+
     pub async fn activate_setup(&self) -> Result<OkResponse, ApiError> {
         self.send_empty(Method::POST, &["api", "setup", "activate"])
             .await

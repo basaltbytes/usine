@@ -106,3 +106,90 @@ async fn check_upgrade_loads_fresh_registry_status_instead_of_the_cached_version
         BackendEvent::UpgradeLoaded(Ok(status)) if status.available.as_deref() == Some("1.1")
     )));
 }
+
+#[tokio::test]
+async fn creating_a_loop_preserves_template_fields_and_sets_agent_and_item_access() {
+    let (url, requests) = spawn_mock_http(|req| match (req.method.as_str(), req.target.as_str()) {
+        ("GET", "/api/configuration/head") => MockResponse::json(200, &json!({"number": 17})),
+        ("GET", "/api/configuration/templates/loop/main%2Ftriage") => MockResponse::json(
+            200,
+            &json!({
+                "key": {"kind": "loop", "identifier": "main/triage"},
+                "value": {
+                    "trigger": {"on": "github.issue", "label": ["incoming"]},
+                    "prompt": "Classify the issue", "agent": "default", "item": "exclusive"
+                },
+                "text": "---\n---\nClassify the issue", "problems": []
+            }),
+        ),
+        ("PUT", "/api/configuration/entities/loop/main%2Ftriage") => {
+            MockResponse::json(200, &json!({"number": 18}))
+        }
+        _ => MockResponse::json(404, &json!({})),
+    })
+    .await;
+    let command = AppCommand::CreateLoop {
+        project: "main".into(),
+        short_name: "triage".into(),
+        agent: "reviewer".into(),
+        item: "shared".into(),
+        message: None,
+    };
+    mutation_context(&url, Arc::new(RecordingSink::new()))
+        .execute_mutation(command, ActiveView::default())
+        .await;
+
+    let requests = requests.lock().expect("requests");
+    let put = requests
+        .iter()
+        .find(|req| {
+            req.method == "PUT" && req.target == "/api/configuration/entities/loop/main%2Ftriage"
+        })
+        .expect("loop replacement");
+    let body: serde_json::Value = serde_json::from_str(&put.body).expect("replacement JSON");
+    assert_eq!(body["expected"], 17);
+    assert_eq!(
+        body["value"],
+        json!({
+            "trigger": {"on": "github.issue", "label": ["incoming"]},
+            "prompt": "Classify the issue", "agent": "reviewer", "item": "shared"
+        })
+    );
+}
+
+#[tokio::test]
+async fn probing_an_available_name_returns_its_server_template_and_current_revision() {
+    use crate::commands::ConfigurationEntityProbe;
+
+    let (url, _) = spawn_mock_http(|req| match (req.method.as_str(), req.target.as_str()) {
+        ("GET", "/api/configuration/head") => MockResponse::json(200, &json!({"number": 23})),
+        ("GET", "/api/configuration/templates/worker/runner") => MockResponse::json(
+            200,
+            &json!({
+                "key": {"kind": "worker", "identifier": "runner"},
+                "value": {"kind": "local"}, "text": "kind: local\n", "problems": []
+            }),
+        ),
+        _ => MockResponse::json(404, &json!({})),
+    })
+    .await;
+    let sink = Arc::new(RecordingSink::new());
+    mutation_context(&url, sink.clone())
+        .probe_configuration_entity("worker".into(), "runner".into())
+        .await;
+
+    let events = sink.snapshot();
+    let [
+        BackendEvent::ConfigurationEntityProbed {
+            result: Ok(ConfigurationEntityProbe::Available { head, template }),
+            ..
+        },
+    ] = events.as_slice()
+    else {
+        panic!("expected an available worker template, got {events:?}");
+    };
+    assert_eq!(*head, 23);
+    assert_eq!(template.key.identifier, "runner");
+    assert_eq!(template.value, json!({"kind": "local"}));
+    assert_eq!(template.text, "kind: local\n");
+}

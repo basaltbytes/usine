@@ -6,8 +6,10 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use crate::ui::settings::editor::DraftCheck;
 use rune::TextEdit;
 use serde_json::{Map, Value};
+use usine_rune_core::api::types::{ConfigProblem, ConfigurationDraftView};
 use usine_rune_core::api::types::{
     ConfigurationEntityKey, ConfigurationEntityView, ConfigurationRevisionSummary,
     ConfigurationRevisionView, GitHubIdentityView, InstanceTokenView, MemberView, PermissionGrant,
@@ -186,7 +188,10 @@ pub struct EntityEditorState {
     pub persona_preview: bool,
     pub create_kind: Option<String>,
     pub create_step: CreateEntityStep,
-    pub create_template: Option<fn(&str, &mut Value)>,
+    pub create_template: Option<Box<ConfigurationDraftView>>,
+    pub draft_check: DraftCheck,
+    pub draft_error: Option<String>,
+    pub draft_problems: Vec<ConfigProblem>,
     pub create_name_input: TextEdit,
     pub create_probing: bool,
     pub create_probe_error: Option<String>,
@@ -225,6 +230,9 @@ impl Default for EntityEditorState {
             create_kind: None,
             create_step: CreateEntityStep::Name,
             create_template: None,
+            draft_check: DraftCheck::Idle,
+            draft_error: None,
+            draft_problems: Vec::new(),
             create_name_input: TextEdit::default(),
             create_probing: false,
             create_probe_error: None,
@@ -241,9 +249,25 @@ impl EntityEditorState {
         self.dirty && !self.saving
     }
 
-    pub fn prepare_create_form(&mut self) {
-        if let Some(seed) = self.create_template {
-            seed(&self.identifier, &mut self.form_value);
+    pub fn reset_check(&mut self) {
+        self.draft_check = DraftCheck::Idle;
+        self.draft_error = None;
+        self.draft_problems.clear();
+    }
+
+    pub fn changed(&mut self) {
+        self.dirty = true;
+        self.reset_check();
+        self.draft_check = DraftCheck::Changed;
+    }
+
+    pub fn restore_template(&mut self) {
+        if let Some(template) = &self.create_template {
+            self.form_value = template.value.clone();
+            self.source_input = TextEdit::new(template.text.clone());
+            self.draft_problems = template.problems.clone();
+            self.text_mode = template.value.is_null();
+            self.form_inputs.clear();
         }
     }
 

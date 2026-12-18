@@ -3,6 +3,7 @@
 //! from `ProviderStatusView` (zero hardcoded provider names).
 
 mod providers;
+mod recovery;
 
 use rune::{El, Icon, Tx, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, Callout, ControlSize, TextInput};
@@ -35,7 +36,7 @@ pub fn view(state: &AppState, theme: &UsineTheme) -> El {
         .icon(&icons::PLAY)
         .variant(ButtonVariant::Contrast)
         .control_size(ControlSize::Large)
-        .disabled(!can_activate)
+        .disabled(!can_activate || state.entity_editor.dirty || state.entity_editor.saving)
         .on_press(|s: &mut AppState| s.send(AppCommand::ActivateSetup))
         .build(&theme.kit)
         .shrink_by(0.0)
@@ -73,6 +74,8 @@ pub fn view(state: &AppState, theme: &UsineTheme) -> El {
         .key("setup-content")
         .child(header)
         .child(github_identity_section(state, setup, theme))
+        .children(setup.and_then(|view| recovery::replace(state, view, theme)))
+        .children(can_activate.then(|| recovery::supervisor(state, theme)))
         .child(providers);
     page_scroll("setup-scroll", content, theme)
 }
@@ -227,7 +230,9 @@ fn github_identity_section(
                     theme,
                 ));
             }
-            card = card.child(create_app_card(state, setup_view, theme));
+            card = card
+                .child(create_app_card(state, setup_view, theme))
+                .child(recovery::restore(state, theme));
             append_personal_identity(card, state, setup_view, theme)
         }
         "PersonalReady" | "PersonalUnavailable" => {
@@ -248,6 +253,8 @@ fn github_identity_section(
                 "setup-missing-key",
                 theme,
             ))
+            .child(recovery::restore(state, theme))
+            .child(create_app_card(state, setup_view, theme))
         }
         "Ready" => {
             card = card.child(
@@ -710,7 +717,9 @@ mod tests {
     use serde_json::{Value, json};
     use tokio::sync::mpsc;
     use usine_rune_core::api::types::{SetupIdentityRefusedRepo, SetupStateView};
-    use usine_rune_core::commands::{AppCommand, BrowserAuthState, SetupManifestState};
+    use usine_rune_core::commands::{
+        AppCommand, BackendEvent, BrowserAuthState, SetupManifestState,
+    };
 
     use super::view;
     use crate::state::AppState;
@@ -825,6 +834,113 @@ mod tests {
             unlabeled.is_empty(),
             "{context}: found unlabeled interactive control(s): {unlabeled:?}"
         );
+    }
+
+    #[test]
+    fn supervisor_setup_saves_the_chosen_brain_without_changing_other_settings() {
+        use usine_rune_core::api::types::{ConfigurationEntityKey, ConfigurationEntityView};
+        let (mut rt, mut rx) = build_setup_runtime(|s| {
+            s.setup = Some(SetupStateView {
+                raw: json!({"_tag":"Ready"}),
+            });
+            s.capabilities.supervisor_harnesses = vec!["local".into(), "remote".into()];
+            s.capabilities.efforts = vec!["medium".into(), "high".into()];
+            let ed = &mut s.entity_editor;
+            ed.open_for("settings", "instance", true);
+            ed.loading = false;
+            ed.form_value = json!({"settings":{"ci_poll_interval":90}});
+            ed.entity = Some(ConfigurationEntityView {
+                key: ConfigurationEntityKey::new("settings", "instance"),
+                number: 9,
+                value: ed.form_value.clone(),
+                text: String::new(),
+                quarantine: None,
+                can: None,
+            });
+        });
+        click(&mut rt, "instance-supervisor-enabled");
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        rt.click("instance-supervisor-harness-remote");
+        rt.frame(1.0 / 60.0);
+        assert_eq!(
+            rt.state.entity_editor.form_value["settings"]["supervisor"]["harness"],
+            "remote"
+        );
+        click(&mut rt, "instance-supervisor-effort-high");
+        click(&mut rt, "instance-field-settings.supervisor.model");
+        rt.paste("  model-a  ");
+        click(&mut rt, "setup-activate-btn");
+        assert!(
+            rx.try_recv().is_err(),
+            "unsaved supervisor settings must block activation"
+        );
+        click(&mut rt, "entity-save-settings-instance");
+        let AppCommand::SaveConfigurationEntity { replacement, .. } = rx.try_recv().unwrap() else {
+            panic!("expected supervisor settings save");
+        };
+        assert_eq!(replacement.expected, 9);
+        assert_eq!(
+            replacement.value.unwrap(),
+            json!({"version": 2, "settings":{
+                "web_pages":"all", "upgrade_channel":"latest", "upgrade_mode":"propose",
+                "ci_poll_interval":90,
+                "supervisor":{"harness":"remote","model":"model-a","effort":"high"}
+            }})
+        );
+    }
+
+    #[test]
+    fn missing_key_restores_file_contents_and_clears_the_secret() {
+        let (mut rt, mut rx) = build_setup_runtime(|s| {
+            s.setup = Some(SetupStateView {
+                raw: json!({"_tag":"MissingKey"}),
+            });
+            s.setup_credentials = TextEdit::new("saved credentials");
+        });
+        click(&mut rt, "setup-restore");
+        assert!(
+            matches!(rx.try_recv().unwrap(), AppCommand::RestoreSetup { credentials }
+            if credentials == "saved credentials")
+        );
+        assert!(rt.state.setup_credentials.text.is_empty());
+    }
+
+    #[test]
+    fn leaving_recovery_clears_credentials_even_when_they_were_never_submitted() {
+        let (mut rt, _rx) = build_setup_runtime(|s| {
+            s.setup = Some(no_app_setup());
+            s.setup_credentials = TextEdit::new("unsent private key");
+        });
+        rt.update(|s, tx| {
+            s.apply_backend_event(
+                BackendEvent::SetupLoaded {
+                    setup: SetupStateView {
+                        raw: json!({"_tag": "Ready"}),
+                    },
+                    providers: None,
+                },
+                tx,
+            );
+        });
+        assert!(rt.state.setup_credentials.text.is_empty());
+    }
+
+    #[test]
+    fn rejected_app_requires_confirmation_before_replacement() {
+        let (mut rt, mut rx) = build_setup_runtime(|s| {
+            s.setup = Some(SetupStateView {
+                raw: json!({"_tag":"NeedsInstallation",
+                "problems":[{"_tag":"AppCredentialsRejected"}]}),
+            });
+        });
+        click(&mut rt, "setup-replace");
+        assert!(rx.try_recv().is_err());
+        click(&mut rt, "setup-confirm-replace");
+        assert!(matches!(
+            rx.try_recv().unwrap(),
+            AppCommand::ReplaceSetupApp
+        ));
     }
 
     fn no_app_setup() -> SetupStateView {

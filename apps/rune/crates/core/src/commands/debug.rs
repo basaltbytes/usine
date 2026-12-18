@@ -338,6 +338,15 @@ impl std::fmt::Debug for AppCommand {
                 .debug_struct("SaveSetupIdentity")
                 .field("identity", identity)
                 .finish(),
+            Self::RestoreSetup { .. } => f.write_str("RestoreSetup"),
+            Self::ReplaceSetupApp => f.write_str("ReplaceSetupApp"),
+            Self::CheckConfigurationDraft {
+                kind, identifier, ..
+            } => f
+                .debug_struct("CheckConfigurationDraft")
+                .field("kind", kind)
+                .field("identifier", identifier)
+                .finish(),
             Self::ActivateSetup => f.write_str("ActivateSetup"),
             Self::StartProviderLogin { target, provider } => f
                 .debug_struct("StartProviderLogin")

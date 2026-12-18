@@ -9,7 +9,7 @@ use usine_rune_core::flow::{FlowStream, project_loops, project_quarantined, shor
 
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{empty_state, github_label_chip, panel_card, status_badge};
+use crate::ui::components::{described_label_chip, empty_state, panel_card, status_badge};
 use crate::ui::loops::nodes::{stream_icon, stream_short_label};
 use crate::ui::loops::state::{
     LoopsViewMode, open_loop_drawer, open_new_loop_modal, open_preview_modal,
@@ -87,19 +87,12 @@ fn loop_list_row(state: &AppState, project_id: &str, lp: &LoopFileView, theme: &
     let stream = FlowStream::from_wire(&lp.stream).unwrap_or(FlowStream::Issue);
     let paused = lp.paused;
     let state_key = if paused { "paused" } else { "live" };
-    let label_colors = state
+    let project_labels = state
         .configuration
         .as_ref()
         .and_then(|cfg| cfg.projects.iter().find(|p| p.id == project_id))
         .map(|p| p.labels.as_slice())
         .unwrap_or(&[]);
-
-    let color_of = |name: &str| -> Option<&str> {
-        label_colors
-            .iter()
-            .find(|l| l.name.eq_ignore_ascii_case(name))
-            .and_then(|l| l.color.as_deref())
-    };
 
     let agent_summary = state
         .configuration
@@ -113,7 +106,15 @@ fn loop_list_row(state: &AppState, project_id: &str, lp: &LoopFileView, theme: &
 
     let mut triggers = row().w_full().gap(6.0).center_y().flex_wrap();
     for label in &lp.label {
-        triggers = triggers.child(github_label_chip(label, color_of(label), theme));
+        let metadata = project_labels
+            .iter()
+            .find(|l| l.name.eq_ignore_ascii_case(label));
+        triggers = triggers.child(described_label_chip(
+            label,
+            metadata.and_then(|l| l.color.as_deref()),
+            metadata.and_then(|l| l.description.as_deref()),
+            theme,
+        ));
     }
     for skip in &lp.without {
         triggers = triggers.child(
@@ -246,9 +247,9 @@ fn loop_list_row(state: &AppState, project_id: &str, lp: &LoopFileView, theme: &
             row()
                 .gap(4.0)
                 .center_y()
-                .child(icon(stream_icon(stream), 12.0).color(theme.colors.mauve))
+                .child(icon(stream_icon(&stream), 12.0).color(theme.colors.mauve))
                 .child(
-                    text(stream_short_label(stream))
+                    text(stream_short_label(&stream))
                         .font(theme.mono_sm())
                         .color(theme.colors.mauve),
                 ),
@@ -311,6 +312,7 @@ fn loop_list_row(state: &AppState, project_id: &str, lp: &LoopFileView, theme: &
 }
 
 fn quarantined_card(q: &QuarantinedLoopView, theme: &UsineTheme) -> El {
+    let name = q.name.clone();
     col()
         .key(format!("list-quarantined-{}", q.name))
         .w_full()
@@ -350,9 +352,70 @@ fn quarantined_card(q: &QuarantinedLoopView, theme: &UsineTheme) -> El {
                 ),
         )
         .child(
+            Button::new("Open loop")
+                .variant(ButtonVariant::Outline)
+                .on_press(move |s: &mut AppState| {
+                    s.entity_editor.open_for("loop", name.clone(), true);
+                    s.entity_editor.text_mode = true;
+                    s.send(AppCommand::LoadConfigurationEntity {
+                        kind: "loop".into(),
+                        identifier: name.clone(),
+                    });
+                })
+                .build(&theme.kit)
+                .key(format!(
+                    "open-quarantined-{}",
+                    crate::ui::markdown::sanitize_key_segment(&q.name)
+                )),
+        )
+        .child(
             text(q.error.display_message().to_owned())
                 .font(theme.kit.ty.small)
                 .color(theme.colors.run_failed)
                 .wrap(),
         )
+}
+
+pub(super) fn repair(state: &AppState, project: &str, theme: &UsineTheme) -> El {
+    use crate::ui::settings::editor::{EntityEditorConfig, entity_editor_shell, settings_page};
+
+    let ed = &state.entity_editor;
+    let permissions = ed.entity.as_ref().and_then(|entity| entity.can.as_ref());
+    let writable = state.can_edit_entity("loop", Some(project));
+    let config = EntityEditorConfig {
+        title: format!("Repair {}", ed.identifier),
+        subtitle: Some("Edit the YAML frontmatter and Markdown prompt.".into()),
+        file_path: None,
+        kind: "loop".into(),
+        identifier: ed.identifier.clone(),
+        can_edit: permissions.map_or(writable, |p| p.replace_configuration_entity.allowed),
+        can_delete: permissions.map_or(writable, |p| p.delete_configuration_entity.allowed),
+        direct_edit: true,
+        history_route: None,
+        references: Vec::new(),
+        allow_text_toggle: false,
+    };
+    let back = Button::new("Back to loops")
+        .icon(&icons::ARROW_LEFT)
+        .disabled(ed.saving || ed.deleting)
+        .on_press(|s: &mut AppState| {
+            if s.entity_editor.dirty {
+                s.entity_editor.leave_guard =
+                    Some(crate::state::PendingEditorLeave::Route(s.route.clone()));
+            } else {
+                s.entity_editor.reset();
+            }
+        })
+        .build(&theme.kit)
+        .key("loop-repair-back");
+    let source = text(ed.source_input.text.clone())
+        .font(theme.mono_sm())
+        .wrap();
+    let editor = entity_editor_shell(state, &config, None, source, |_| {}, theme);
+    settings_page(
+        "loop-repair",
+        980.0,
+        col().w_full().child(row().child(back)).child(editor),
+        theme,
+    )
 }

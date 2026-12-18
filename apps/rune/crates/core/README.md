@@ -3,3 +3,5 @@
 This crate runs the [desktop client's](../../README.md) HTTP client, event stream, and background actor without a GUI dependency.
 
 The conversation client sends uploads with a new conversation and posts attachment references in replies. The actor reads selected files and saves downloads off the UI thread. The conversation timeline pairs tool events, groups reasoning and calls between messages and permission requests, and exposes the latest reasoning line. The usage projection compares the latest two cumulative reports in message order.
+
+The client restores GitHub App credentials and requests a backup before replacing an App. The configuration client reads server templates and checks drafts without saving them. The loop codec preserves registered stream names, trigger settings, and explicit backfill choices.

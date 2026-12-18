@@ -1,11 +1,11 @@
 use rune::{El, TextEdit, col, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, TextInput};
+use rune_kit::TextInput;
 use serde_json::{Map, Value, json};
 use usine_rune_core::api::types::{PluginManifestView, PluginView};
 use usine_rune_core::commands::AppCommand;
 
 use crate::state::AppState;
-use crate::theme::{UsineTheme, icons};
+use crate::theme::UsineTheme;
 
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
@@ -303,7 +303,7 @@ pub(super) fn plugin_summary_section(
     ))
 }
 
-fn ensure_plugin_object(state: &mut AppState) -> &mut Map<String, Value> {
+pub(super) fn ensure_plugin_object(state: &mut AppState) -> &mut Map<String, Value> {
     if !state.entity_editor.form_value.is_object() {
         state.entity_editor.form_value = Value::Object(Map::new());
     }
@@ -361,7 +361,7 @@ pub(super) fn plugin_form_body(
                     } else {
                         obj.insert("package".to_owned(), Value::String(val));
                     }
-                    s.entity_editor.dirty = true;
+                    s.entity_editor.changed();
                 })
                 .build(&theme.kit)
                 .key(format!("plugin-form-package-{safe}")),
@@ -369,79 +369,10 @@ pub(super) fn plugin_form_body(
         ));
     }
 
-    if let Some(props) = plugin
-        .and_then(|p| p.manifest.as_ref())
-        .and_then(|m| m.settings.get("properties"))
-        .and_then(Value::as_object)
-        && !props.is_empty()
-    {
-        let mut keys: Vec<&String> = props.keys().collect();
-        keys.sort();
-        let mut schema_col = col().w_full().gap(6.0);
-        for key in keys {
-            let desc = props
-                .get(key)
-                .and_then(|v| v.get("description"))
-                .and_then(Value::as_str)
-                .unwrap_or("");
-            let mut item = row()
-                .w_full()
-                .gap(8.0)
-                .center_y()
-                .flex_wrap()
-                .child(mono_sm(key, theme.colors.text, theme));
-            if !desc.trim().is_empty() {
-                item = item.child(muted_small(desc, theme));
-            }
-            schema_col = schema_col.child(item);
-        }
-        body = body.child(field_block(
-            "Declared setting keys",
-            None,
-            None,
-            schema_col,
-            theme,
-        ));
+    if let Some(manifest) = plugin.and_then(|p| p.manifest.as_ref()) {
+        body = super::fields::append(body, state, manifest, theme);
     }
-
-    body = body.child(
-        row()
-            .w_full()
-            .justify_between()
-            .center_y()
-            .flex_wrap()
-            .gap(8.0)
-            .child(muted_small(
-                "Edit plugin settings, nested blocks, and secret mappings in YAML text mode.",
-                theme,
-            ))
-            .child(
-                Button::new("Edit as text")
-                    .icon(&icons::CODE)
-                    .variant(ButtonVariant::Outline)
-                    .control_size(ControlSize::Small)
-                    .disabled(busy)
-                    .on_press(|s: &mut AppState| {
-                        if s.entity_editor.source_input.text.trim().is_empty()
-                            && !s.entity_editor.form_value.is_null()
-                            && let Ok(pretty) =
-                                serde_json::to_string_pretty(&s.entity_editor.form_value)
-                        {
-                            s.entity_editor.source_input = TextEdit::new(pretty);
-                        }
-                        s.entity_editor.text_mode = true;
-                    })
-                    .build(&theme.kit)
-                    .key(format!("plugin-switch-text-{safe}")),
-            ),
-    );
-    settings_card(
-        "Plugin configuration",
-        Some("Edit YAML directly to configure any plugin schema and secret mappings."),
-        None,
-        body,
-        theme,
-    )
+    settings_card("Plugin configuration", None, None, body, theme)
 }
 
 pub(super) fn save_plugin_form(state: &mut AppState, identifier: &str) {
@@ -459,9 +390,6 @@ pub(super) fn start_add_existing_plugin_entry(state: &mut AppState, name: &str) 
     state.entity_editor.identifier = name.to_owned();
     state.entity_editor.creating = true;
     state.entity_editor.editing = true;
-    state.entity_editor.text_mode = true;
-    state.entity_editor.form_value = json!({});
-    state.entity_editor.source_input = TextEdit::new("# Plugin settings (YAML)\n");
     state.entity_editor.create_probing = true;
     state.send(AppCommand::ProbeConfigurationEntity {
         kind: "plugin".to_owned(),

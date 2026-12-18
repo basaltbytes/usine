@@ -79,7 +79,7 @@ fn cloudflare_llm_providers_editor(state: &AppState, worker_name: &str, theme: &
                                 {
                                     arr.remove(idx);
                                 }
-                                s.entity_editor.dirty = true;
+                                s.entity_editor.changed();
                             })
                             .build(&theme.kit)
                             .key(format!("worker-cf-prov-rm-{safe_w}-{idx}")),
@@ -209,7 +209,7 @@ fn cloudflare_llm_providers_editor(state: &AppState, worker_name: &str, theme: &
                         s.entity_editor
                             .form_inputs
                             .insert(env_k_add.clone(), TextEdit::default());
-                        s.entity_editor.dirty = true;
+                        s.entity_editor.changed();
                     })
                     .build(&theme.kit)
                     .key(format!("worker-cf-prov-add-{safe_w}")),
@@ -260,7 +260,7 @@ pub(super) fn cloudflare_cards(
         move |s: &mut AppState, val: String| {
             let obj = ensure_worker_object(s, &w_it);
             obj.insert("instance_type".to_owned(), Value::String(val));
-            s.entity_editor.dirty = true;
+            s.entity_editor.changed();
         },
         theme,
     );
