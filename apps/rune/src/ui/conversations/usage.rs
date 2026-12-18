@@ -5,7 +5,7 @@ use usine_rune_core::conversations::{ConversationUsage, conversation_usage};
 
 use crate::state::{AppState, format_cost, format_tokens};
 use crate::theme::UsineTheme;
-use crate::ui::run_parts::format_commas;
+use crate::ui::run::parts::format_commas;
 
 const TRIGGER: &str = "conversation-usage";
 

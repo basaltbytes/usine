@@ -10,9 +10,7 @@ use super::helpers::{
     creation_failure_title, preflight_summary_pill, run_preflight_button, slot_cells_el,
     worker_kind_label, worker_location_summary, workers_snapshot,
 };
-use super::serialize::{
-    build_worker_json, seed_new_worker_value, validate_worker_numeric_fields,
-};
+use super::serialize::{build_worker_json, validate_worker_numeric_fields};
 use crate::state::{AppState, Route, day_time_label};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::empty_state;
@@ -31,21 +29,18 @@ fn worker_list_row(
     let safe_name = sanitize_key_segment(&worker.name);
     let nav_name = worker.name.clone();
 
-    let mut name_col = row()
-        .w(160.0)
-        .shrink_by(0.0)
-        .gap(6.0)
-        .center_y()
-        .child(
-            text(worker.name.clone())
-                .font(theme.kit.ty.ui_medium)
-                .color(theme.colors.text)
-                .truncate()
-                .shrink()
-                .min_w(0.0),
-        );
+    let mut name_col = row().w(160.0).shrink_by(0.0).gap(6.0).center_y().child(
+        text(worker.name.clone())
+            .help(worker.name.clone())
+            .font(theme.kit.ty.ui_medium)
+            .color(theme.colors.text)
+            .truncate()
+            .shrink()
+            .min_w(0.0),
+    );
     if worker.paused {
-        name_col = name_col.child(status_pill("Paused", theme.colors.warning, theme).shrink_by(0.0));
+        name_col =
+            name_col.child(status_pill("Paused", theme.colors.warning, theme).shrink_by(0.0));
     }
 
     let slots_el = if let Some(slots) = worker.slots.as_ref() {
@@ -85,16 +80,15 @@ fn worker_list_row(
             });
         })
         .child(name_col)
-        .child(
-            row().w(96.0).shrink_by(0.0).child(status_pill(
-                worker_kind_label(&worker.kind),
-                theme.colors.subtext1,
-                theme,
-            )),
-        )
+        .child(row().w(96.0).shrink_by(0.0).child(status_pill(
+            worker_kind_label(&worker.kind),
+            theme.colors.subtext1,
+            theme,
+        )))
         .child(
             row().grow(1.2).shrink().min_w(140.0).child(
                 text(worker_location_summary(worker))
+                    .help(worker_location_summary(worker))
                     .font(theme.mono_sm())
                     .color(theme.colors.subtext0)
                     .truncate(),
@@ -112,16 +106,13 @@ fn worker_list_row(
         .child(preflight_summary_pill(worker, theme))
         .child(run_preflight_button(state, worker, "list", theme));
 
-    let mut wrapper = col()
-        .key(format!("worker-row-{safe_name}"))
-        .w_full()
-        .child(
-            row()
-                .w_full()
-                .items_start()
-                .child(clickable_left)
-                .child(preflight_col),
-        );
+    let mut wrapper = col().key(format!("worker-row-{safe_name}")).w_full().child(
+        row()
+            .w_full()
+            .items_start()
+            .child(clickable_left)
+            .child(preflight_col),
+    );
 
     if let Some(prov) = worker.provisioning.as_ref()
         && prov.blocked
@@ -158,11 +149,7 @@ fn worker_list_row(
     wrapper
 }
 
-fn removed_workers_card(
-    state: &AppState,
-    removed: &[RemovedWorkerView],
-    theme: &UsineTheme,
-) -> El {
+fn removed_workers_card(state: &AppState, removed: &[RemovedWorkerView], theme: &UsineTheme) -> El {
     let mut rows = col().w_full().gap(6.0);
     for (idx, rem) in removed.iter().enumerate() {
         let safe_name = sanitize_key_segment(&rem.name);
@@ -187,6 +174,7 @@ fn removed_workers_card(
                     .flex_wrap()
                     .child(
                         text(rem.name.clone())
+                            .help(rem.name.clone())
                             .font(theme.mono_md())
                             .color(theme.colors.text)
                             .truncate()
@@ -284,10 +272,11 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
                 let wid = s.entity_editor.identifier.clone();
                 let problems = validate_worker_numeric_fields(&s.entity_editor.form_value, &wid);
                 if !problems.is_empty() {
-                    s.entity_editor.write_error = Some(ConfigurationWriteError::ConfigurationInvalid {
-                        message: "Fix invalid numeric values before saving.".to_owned(),
-                        problems,
-                    });
+                    s.entity_editor.write_error =
+                        Some(ConfigurationWriteError::ConfigurationInvalid {
+                            message: "Fix invalid numeric values before saving.".to_owned(),
+                            problems,
+                        });
                     return;
                 }
                 let payload = build_worker_json(&s.entity_editor.form_value, &wid);
@@ -315,22 +304,22 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
             .control_size(ControlSize::Regular)
             .on_press(|s: &mut AppState| {
                 s.entity_editor.start_create("worker", None, None);
-                s.entity_editor.form_value = seed_new_worker_value();
             })
             .build(&theme.kit)
             .key("workers-new-button")
     });
 
-    let mut content = col()
-        .key("workers-list-content")
-        .w_full()
-        .gap(16.0)
-        .child(settings_page_header(
-            "Workers",
-            Some(&subtitle),
-            new_btn,
-            theme,
-        ));
+    let mut content =
+        col()
+            .key("workers-list-content")
+            .w_full()
+            .gap(16.0)
+            .child(settings_page_header(
+                "Workers",
+                Some(&subtitle),
+                new_btn,
+                theme,
+            ));
 
     if let Some(err) = state.workers_ui.error.as_deref()
         && workers.is_empty()
@@ -364,7 +353,6 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
                 .control_size(ControlSize::Regular)
                 .on_press(|s: &mut AppState| {
                     s.entity_editor.start_create("worker", None, None);
-                    s.entity_editor.form_value = seed_new_worker_value();
                 })
                 .build(&theme.kit)
                 .key("workers-empty-new-button")
@@ -423,7 +411,8 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
 
         let mut table_inner = col().w_full().min_w(836.0).child(header);
         for (idx, w) in workers.iter().enumerate() {
-            table_inner = table_inner.child(worker_list_row(state, w, idx + 1 < workers.len(), theme));
+            table_inner =
+                table_inner.child(worker_list_row(state, w, idx + 1 < workers.len(), theme));
         }
         let table = col()
             .key("workers-list-table")

@@ -53,7 +53,10 @@ pub fn github_change_row_el(
                     .color(theme.colors.subtext0),
             )
             .child(github_url_chip(url, theme)),
-        GitHubChangeKind::Reviewed { url, state: rev_state } => {
+        GitHubChangeKind::Reviewed {
+            url,
+            state: rev_state,
+        } => {
             let (prefix, suffix) = match rev_state.as_str() {
                 "APPROVED" => ("Approved", None),
                 "CHANGES_REQUESTED" => ("Requested changes on", None),
@@ -361,8 +364,8 @@ pub fn effect_applied_row_el(p: EffectAppliedRowParams<'_>) -> El {
     let state_label = effect_state_label(p.state);
     let moment_label = effect_moment_label(p.moment);
     let tone = effect_state_tone(p.state, theme);
-    let is_failure = matches!(p.state, "failed" | "unbound")
-        || p.failure.is_some_and(|f| !f.trim().is_empty());
+    let is_failure =
+        matches!(p.state, "failed" | "unbound") || p.failure.is_some_and(|f| !f.trim().is_empty());
 
     let mut line = String::new();
     let mut spans = Vec::new();
@@ -466,8 +469,8 @@ pub fn tool_action_row_el(p: ToolActionRowParams<'_>) -> El {
     let theme = p.theme;
     let state_label = effect_state_label(p.state);
     let tone = effect_state_tone(p.state, theme);
-    let is_failure = matches!(p.state, "failed" | "unbound")
-        || p.failure.is_some_and(|f| !f.trim().is_empty());
+    let is_failure =
+        matches!(p.state, "failed" | "unbound") || p.failure.is_some_and(|f| !f.trim().is_empty());
 
     let headline = format!("{state_label} · {}", p.tool);
     let mut state_span = Span::new(0, state_label.len());
@@ -613,10 +616,18 @@ pub fn ending_row_el(
                 .padding(14.0)
                 .gap(8.0)
                 .radius(theme.kit.radius.md)
-                .fill(theme.colors.run_failed.alpha(if is_selected { 0.14 } else { 0.08 }))
+                .fill(
+                    theme
+                        .colors
+                        .run_failed
+                        .alpha(if is_selected { 0.14 } else { 0.08 }),
+                )
                 .border(
                     1.0,
-                    theme.colors.run_failed.alpha(if is_selected { 0.60 } else { 0.30 }),
+                    theme
+                        .colors
+                        .run_failed
+                        .alpha(if is_selected { 0.60 } else { 0.30 }),
                 )
                 .child(
                     row()

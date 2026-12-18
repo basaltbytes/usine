@@ -61,8 +61,7 @@ pub fn lane_flows(lanes: &[BoardLaneView], loops: &[LoopView]) -> HashMap<String
         let mut has_open = false;
         for task in lane.items() {
             for run in task.board_task_runs() {
-                if is_at_work_state(run.state.as_str())
-                    && watching.contains(run.loop_name.as_str())
+                if is_at_work_state(run.state.as_str()) && watching.contains(run.loop_name.as_str())
                 {
                     has_open = true;
                     if run.state != "Waiting" {
@@ -123,14 +122,12 @@ pub fn flow_arrow(lane_id: &str, flow: &LaneFlow, theme: &UsineTheme) -> El {
         FlowTone::Idle => (theme.colors.subtext0, theme.colors.overlay0),
     };
 
-    let arrow_shape = Shape::new()
-        .view_box(22.0, 8.0)
-        .stroke_svg(
-            "M0.5 4 L18.5 4 M15.5 1 L18.5 4 L15.5 7",
-            1.1,
-            LineCap::Round,
-            arrow_tone,
-        );
+    let arrow_shape = Shape::new().view_box(22.0, 8.0).stroke_svg(
+        "M0.5 4 L18.5 4 M15.5 1 L18.5 4 L15.5 7",
+        1.1,
+        LineCap::Round,
+        arrow_tone,
+    );
     let arrow_canvas = canvas(arrow_shape).size(22.0, 8.0).a11y_hidden();
 
     let mut container = row()
@@ -146,11 +143,7 @@ pub fn flow_arrow(lane_id: &str, flow: &LaneFlow, theme: &UsineTheme) -> El {
         let mut names = row().center_y().shrink().min_w(0.0);
         for (idx, lp) in flow.loops.iter().enumerate() {
             if idx > 0 {
-                names = names.child(
-                    text(", ")
-                        .font(theme.kit.ty.small)
-                        .color(text_tone),
-                );
+                names = names.child(text(", ").font(theme.kit.ty.small).color(text_tone));
             }
             names = names.child(
                 text(lp.name.clone())

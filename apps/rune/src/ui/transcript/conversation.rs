@@ -22,15 +22,15 @@ use crate::state::{
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{empty_state, open_external_url, state_dot};
 use crate::ui::live_clock::LiveClockKind;
-use crate::ui::run_parts::harness_label_for;
+use crate::ui::run::parts::harness_label_for;
 use crate::ui::transcript::burst::tool_burst_el;
-use crate::ui::transcript::tool::DisclosureScope;
 use crate::ui::transcript::rows::{
     EffectAppliedRowParams, LoopLabelsRowParams, MessageRowParams, ToolActionRowParams,
     board_move_row_el, current_activity_el, delegation_row_el, effect_applied_row_el,
     ending_row_el, github_change_row_el, loop_labels_row_el, message_row_el, note_row_el,
     prebind_current_activity_clocks, tool_action_row_el,
 };
+use crate::ui::transcript::tool::DisclosureScope;
 use crate::ui::transcript::{chapter_state_key, row_session_key, session_display_name};
 
 /// Input parameters for rendering the shared [`conversation_view`].
@@ -147,7 +147,10 @@ pub fn conversation_view(params: ConversationParams<'_>) -> El {
         .github_changes_error
         .is_some()
         .hash(&mut version_hasher);
-    hash_github_changes(params.run_state.github_changes.as_ref(), &mut version_hasher);
+    hash_github_changes(
+        params.run_state.github_changes.as_ref(),
+        &mut version_hasher,
+    );
     chapters.len().hash(&mut version_hasher);
     params.run_state.selected_error.hash(&mut version_hasher);
     params.run_state.disclosures.len().hash(&mut version_hasher);
@@ -230,7 +233,10 @@ pub fn conversation_view(params: ConversationParams<'_>) -> El {
         // stays strictly valid on tail appends while prepends/resets always bump `version`.
         chapter.attempt_id.hash(&mut version_hasher);
         has_header.hash(&mut version_hasher);
-        params.filter_session_key.is_some().hash(&mut version_hasher);
+        params
+            .filter_session_key
+            .is_some()
+            .hash(&mut version_hasher);
         cursor.map(|c| c.before).hash(&mut version_hasher);
         is_empty_placeholder.hash(&mut version_hasher);
         visible_rows
@@ -354,9 +360,9 @@ pub fn conversation_view(params: ConversationParams<'_>) -> El {
 }
 
 mod fingerprint;
-use fingerprint::*;
 #[cfg(test)]
 pub(crate) use fingerprint::github_changes_version_hash;
+use fingerprint::*;
 fn virtual_row_key_for_chapter_row(row_item: &ChapterRow) -> String {
     match row_item {
         ChapterRow::Message { key, .. } => format!("row-msg-{key}"),

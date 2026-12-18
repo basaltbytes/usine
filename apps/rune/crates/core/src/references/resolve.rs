@@ -157,9 +157,14 @@ pub fn resolve_reference(
 
     match raw {
         RawReference::Source { .. } => None,
-        RawReference::Task { repository, number } => {
-            resolve_task(&pid, repository.as_deref(), *number, scope, board, catalog.desk)
-        }
+        RawReference::Task { repository, number } => resolve_task(
+            &pid,
+            repository.as_deref(),
+            *number,
+            scope,
+            board,
+            catalog.desk,
+        ),
         RawReference::Run { id } => {
             if let Some(run) = find_board_run(board, id) {
                 Some(ResolvedReference::Run(ResolvedRunRef {
@@ -289,7 +294,11 @@ fn resolve_board<'a>(
 }
 
 fn board_tasks(board: &ProjectView) -> impl Iterator<Item = &BoardTaskView> {
-    board.board.lanes.iter().flat_map(|lane| lane.items().iter())
+    board
+        .board
+        .lanes
+        .iter()
+        .flat_map(|lane| lane.items().iter())
 }
 
 fn board_repositories(board: &ProjectView) -> Vec<&str> {
@@ -550,7 +559,10 @@ fn find_board_run<'a>(board: &'a ProjectView, id: &str) -> Option<&'a RunSummary
     None
 }
 
-fn find_board_run_or_prefix<'a>(board: &'a ProjectView, candidate: &str) -> Option<&'a RunSummaryView> {
+fn find_board_run_or_prefix<'a>(
+    board: &'a ProjectView,
+    candidate: &str,
+) -> Option<&'a RunSummaryView> {
     if let Some(exact) = find_board_run(board, candidate) {
         return Some(exact);
     }
@@ -657,7 +669,10 @@ fn percent_encode_segment(segment: &str) -> String {
     let mut out = String::with_capacity(segment.len());
     for byte in segment.bytes() {
         if byte.is_ascii_alphanumeric()
-            || matches!(byte, b'-' | b'_' | b'.' | b'!' | b'~' | b'*' | b'\'' | b'(' | b')')
+            || matches!(
+                byte,
+                b'-' | b'_' | b'.' | b'!' | b'~' | b'*' | b'\'' | b'(' | b')'
+            )
         {
             out.push(char::from(byte));
         } else {

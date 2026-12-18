@@ -1,7 +1,5 @@
 //! Executable-level CLI dispatch tests for detached desktop update helpers.
 
-#![allow(clippy::expect_used, clippy::unwrap_used)]
-
 use std::fs;
 use std::path::PathBuf;
 use std::process::Command;

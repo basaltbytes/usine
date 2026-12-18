@@ -224,11 +224,9 @@ pub fn tool_row_el(
             row()
                 .gap(8.0)
                 .center_y()
-                .children(duration.map(|d| {
-                    text(d)
-                        .font(theme.mono_sm())
-                        .color(theme.colors.overlay0)
-                }))
+                .children(
+                    duration.map(|d| text(d).font(theme.mono_sm()).color(theme.colors.overlay0)),
+                )
                 .children(status_el),
         );
 
@@ -338,15 +336,13 @@ pub fn tool_details_el(
                 col()
                     .w_full()
                     .gap(3.0)
-                    .child(
-                        text(label)
-                            .font(theme.kit.ty.small_medium)
-                            .color(if entry.state.is_error() {
-                                theme.colors.run_failed
-                            } else {
-                                theme.colors.subtext0
-                            }),
-                    )
+                    .child(text(label).font(theme.kit.ty.small_medium).color(
+                        if entry.state.is_error() {
+                            theme.colors.run_failed
+                        } else {
+                            theme.colors.subtext0
+                        },
+                    ))
                     .child(
                         text(msg)
                             .font(theme.kit.ty.small)
@@ -406,8 +402,7 @@ pub fn tool_details_el(
             .child(field_row("Name", &Value::String(view.name.clone()), theme));
 
         if let Some(inp) = entry.input() {
-            let pretty =
-                serde_json::to_string_pretty(inp).unwrap_or_else(|_| "null".to_owned());
+            let pretty = serde_json::to_string_pretty(inp).unwrap_or_else(|_| "null".to_owned());
             raw_panel = raw_panel.child(code_panel_el(
                 "Input payload",
                 &pretty,
@@ -418,8 +413,7 @@ pub fn tool_details_el(
             ));
         }
         if let Some(out) = entry.output() {
-            let pretty =
-                serde_json::to_string_pretty(out).unwrap_or_else(|_| "null".to_owned());
+            let pretty = serde_json::to_string_pretty(out).unwrap_or_else(|_| "null".to_owned());
             raw_panel = raw_panel.child(code_panel_el(
                 "Output payload",
                 &pretty,
@@ -459,7 +453,11 @@ pub fn render_tool_sections(
                     let is_terminal = language == "terminal"
                         || (language == "text"
                             && (category == ToolCategory::Command || body.contains('\x1b')));
-                    let lang = if is_terminal { "terminal" } else { language.as_str() };
+                    let lang = if is_terminal {
+                        "terminal"
+                    } else {
+                        language.as_str()
+                    };
                     stack = stack.child(code_panel_el(title, body, lang, is_error, &sec_id, theme));
                 }
             }
@@ -560,7 +558,6 @@ fn tool_duration_label(entry: &ToolCallEntry) -> Option<String> {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used)]
 mod tests {
     use rune::{Cx, El, Env, Runtime, col};
     use usine_rune_core::transcript::{ToolCategory, ToolSection};
@@ -607,7 +604,11 @@ mod tests {
             !plain.contains('\x1b'),
             "ANSI parser must strip all raw escape bytes"
         );
-        assert_eq!(spans.len(), 3, "expected 3 styled Catppuccin Mocha ANSI spans");
+        assert_eq!(
+            spans.len(),
+            3,
+            "expected 3 styled Catppuccin Mocha ANSI spans"
+        );
 
         let mut rt = Runtime::new((), ansi_and_code_view, (800.0, 700.0), Env::new(true, 1.0));
         rt.frame(0.0);
@@ -624,11 +625,7 @@ mod tests {
             "non-terminal code output must mount inside syntax-highlighted CodeView"
         );
 
-        let texts: Vec<String> = rt
-            .elements()
-            .into_iter()
-            .filter_map(|e| e.text)
-            .collect();
+        let texts: Vec<String> = rt.elements().into_iter().filter_map(|e| e.text).collect();
         assert!(
             texts.iter().all(|t| !t.contains('\x1b')),
             "rendered UI must contain zero raw ANSI escape sequences: {texts:?}"

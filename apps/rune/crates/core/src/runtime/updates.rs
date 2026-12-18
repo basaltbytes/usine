@@ -320,9 +320,19 @@ async fn resolve_runtime_updater(
     client_version: String,
     headless: bool,
     smoke_test: bool,
-) -> Option<(UpdaterConfig, Arc<dyn UpdaterStageBackend>, Option<Duration>)> {
+) -> Option<(
+    UpdaterConfig,
+    Arc<dyn UpdaterStageBackend>,
+    Option<Duration>,
+)> {
     let built = tokio::task::spawn_blocking(move || {
-        build_runtime_updater_config(&paths, persisted_channel, client_version, headless, smoke_test)
+        build_runtime_updater_config(
+            &paths,
+            persisted_channel,
+            client_version,
+            headless,
+            smoke_test,
+        )
     })
     .await;
 
@@ -349,14 +359,14 @@ fn build_runtime_updater_config(
     // Suppress real GitHub/network checks by default in Rust unit tests so existing runtime tests
     // stay offline and deterministic unless they explicitly inject `UpdaterTestOverride`.
     let effective_headless = headless || cfg!(test);
-    let rooted_scratch = std::env::var_os("RUNE_DIRS_ROOT").is_some_and(|v| !v.is_empty());
+    let rooted_scratch = crate::env::rooted_scratch();
     let disabled_by_env = updates_disabled_by_env();
-    let disabled_by_os_policy = if effective_headless || smoke_test || rooted_scratch || disabled_by_env
-    {
-        false
-    } else {
-        updates_disabled_by_os_policy()
-    };
+    let disabled_by_os_policy =
+        if effective_headless || smoke_test || rooted_scratch || disabled_by_env {
+            false
+        } else {
+            updates_disabled_by_os_policy()
+        };
 
     let start_inputs = StartInputs {
         headless: effective_headless,
@@ -436,7 +446,6 @@ async fn sleep_until_optional(deadline: Option<tokio::time::Instant>) {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used)]
 mod tests {
     use std::path::PathBuf;
     use std::sync::Mutex;
@@ -447,7 +456,9 @@ mod tests {
     use crate::config::SavedConnection;
     use crate::keychain::MemorySecretStore;
     use crate::runtime::{ActorStartConfig, start_runtime_with_config};
-    use crate::updater::platform::{PlatformError, StageRequest, StagedUpdate, save_staged_receipt};
+    use crate::updater::platform::{
+        PlatformError, StageRequest, StagedUpdate, save_staged_receipt,
+    };
     use crate::updater::policy::PolicyDecision;
 
     use super::*;
@@ -665,7 +676,9 @@ mod tests {
         let saw_canceled = sink
             .wait_for(Duration::from_secs(5), |events| {
                 events.iter().rev().find_map(|ev| match ev {
-                    BackendEvent::UpdaterChanged(snap) => Some(snap.pending_channel_switch.is_none()),
+                    BackendEvent::UpdaterChanged(snap) => {
+                        Some(snap.pending_channel_switch.is_none())
+                    }
                     _ => None,
                 }) == Some(true)
             })
@@ -748,17 +761,18 @@ mod tests {
 
         let handle = start_runtime_with_config(start_cfg);
 
-        assert!(sink
-            .wait_for(Duration::from_secs(5), |events| {
+        assert!(
+            sink.wait_for(Duration::from_secs(5), |events| {
                 events
                     .iter()
                     .any(|ev| matches!(ev, BackendEvent::UpdaterChanged(_)))
             })
-            .await);
+            .await
+        );
 
         assert!(handle.send(AppCommand::RequestUpdateChannelSwitch(UpdateChannel::Next)));
-        assert!(sink
-            .wait_for(Duration::from_secs(5), |events| {
+        assert!(
+            sink.wait_for(Duration::from_secs(5), |events| {
                 events.iter().any(|ev| {
                     matches!(
                         ev,
@@ -767,11 +781,12 @@ mod tests {
                     )
                 })
             })
-            .await);
+            .await
+        );
 
         assert!(handle.send(AppCommand::ConfirmUpdateChannelSwitch));
-        assert!(sink
-            .wait_for(Duration::from_secs(5), |events| {
+        assert!(
+            sink.wait_for(Duration::from_secs(5), |events| {
                 events.iter().any(|ev| {
                     matches!(
                         ev,
@@ -781,7 +796,8 @@ mod tests {
                     )
                 })
             })
-            .await);
+            .await
+        );
 
         let persisted = PersistedConfig::load(&paths.config_file).expect("reload config");
         assert_eq!(persisted.update_channel, Some(UpdateChannel::Next));

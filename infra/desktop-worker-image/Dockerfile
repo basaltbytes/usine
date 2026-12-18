@@ -7,6 +7,9 @@ ARG BASE_IMAGE
 ARG RUST_VERSION=1.99.1
 FROM rust:${RUST_VERSION}-slim-trixie AS rust
 RUN rustup component add clippy rustfmt
+ARG CARGO_NEXTEST_VERSION=0.9.154
+ARG CARGO_DENY_VERSION=0.22.3
+RUN cargo install --locked cargo-nextest@${CARGO_NEXTEST_VERSION} cargo-deny@${CARGO_DENY_VERSION}
 
 FROM ${BASE_IMAGE}
 USER root

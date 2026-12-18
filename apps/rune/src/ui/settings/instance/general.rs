@@ -82,7 +82,7 @@ fn settings_text_field(
                 .or_insert_with(|| TextEdit::new(seed.clone()))
         })
         .on_change(|s: &mut AppState, _| {
-            s.entity_editor.dirty = true;
+            s.entity_editor.changed();
         })
         .build(&theme.kit)
         .key(format!("instance-field-{safe_key}"));
@@ -264,7 +264,7 @@ pub(super) fn settings_form_body(state: &AppState, theme: &UsineTheme) -> El {
                     } else {
                         settings.insert("allow_usage_credits".to_owned(), Value::Bool(true));
                     }
-                    s.entity_editor.dirty = true;
+                    s.entity_editor.changed();
                 },
                 theme,
             ),
@@ -319,7 +319,7 @@ pub(super) fn settings_form_body(state: &AppState, theme: &UsineTheme) -> El {
                     let root = ensure_root_object(s);
                     let settings = ensure_nested_object(root, "settings");
                     settings.insert("web_pages".to_owned(), Value::String(next));
-                    s.entity_editor.dirty = true;
+                    s.entity_editor.changed();
                 },
                 theme,
             ),
@@ -341,7 +341,7 @@ pub(super) fn settings_form_body(state: &AppState, theme: &UsineTheme) -> El {
                     let root = ensure_root_object(s);
                     let settings = ensure_nested_object(root, "settings");
                     settings.insert("upgrade_channel".to_owned(), Value::String(next));
-                    s.entity_editor.dirty = true;
+                    s.entity_editor.changed();
                 },
                 theme,
             ),
@@ -364,7 +364,7 @@ pub(super) fn settings_form_body(state: &AppState, theme: &UsineTheme) -> El {
                     let root = ensure_root_object(s);
                     let settings = ensure_nested_object(root, "settings");
                     settings.insert("upgrade_mode".to_owned(), Value::String(next));
-                    s.entity_editor.dirty = true;
+                    s.entity_editor.changed();
                 },
                 theme,
             ),
@@ -380,187 +380,7 @@ pub(super) fn settings_form_body(state: &AppState, theme: &UsineTheme) -> El {
     );
 
     // 3. Supervisor Brain
-    let supervisor_enabled =
-        value_at(val, &["settings", "supervisor"]).is_some_and(Value::is_object);
-    let default_harness = state
-        .capabilities
-        .supervisor_harnesses
-        .first()
-        .cloned()
-        .unwrap_or_default();
-    let default_effort = if state.capabilities.efforts.iter().any(|e| e == "medium") {
-        "medium".to_owned()
-    } else {
-        state
-            .capabilities
-            .efforts
-            .first()
-            .cloned()
-            .unwrap_or_else(|| "medium".to_owned())
-    };
-
-    let mut supervisor_body = col().w_full().gap(12.0).child(field_row(
-        "Enable supervisor",
-        Some(
-            "Run an interactive supervisor that observes runs and answers operator conversations.",
-        ),
-        toggle_switch(
-            "instance-supervisor-enabled",
-            supervisor_enabled,
-            disabled,
-            move |s: &mut AppState| {
-                let root = ensure_root_object(s);
-                let settings = ensure_nested_object(root, "settings");
-                if supervisor_enabled {
-                    settings.remove("supervisor");
-                } else {
-                    settings.insert(
-                        "supervisor".to_owned(),
-                        json!({
-                            "harness": default_harness,
-                            "model": "",
-                            "effort": default_effort,
-                        }),
-                    );
-                }
-                s.entity_editor
-                    .form_inputs
-                    .remove("settings.supervisor.model");
-                s.entity_editor.dirty = true;
-            },
-            theme,
-        ),
-        theme,
-    ));
-
-    if supervisor_enabled {
-        let selected_harness = string_field_from_value(val, &["settings", "supervisor", "harness"]);
-        let selected_effort_raw =
-            string_field_from_value(val, &["settings", "supervisor", "effort"]);
-        let selected_effort = if selected_effort_raw.trim().is_empty() {
-            "medium".to_owned()
-        } else {
-            selected_effort_raw
-        };
-
-        let harness_opts = supervisor_harness_options(&state.capabilities, &selected_harness);
-        let effort_opts = effort_options(&state.capabilities, &selected_effort);
-
-        let placement = state
-            .configuration
-            .as_ref()
-            .and_then(|c| c.settings.as_ref())
-            .and_then(|s| s.supervisor_placement.as_deref());
-
-        let harness_hint = match placement {
-            Some("host") => {
-                "Runs on this host with the harness's own login and tools. Only instance admins can ask it."
-            }
-            Some("container") => {
-                "Runs in a read-only container on the orchestrator using the instance's credentials."
-            }
-            _ => "Harnesses capable of serving the supervisor role.",
-        };
-
-        let harness_control = if harness_opts.is_empty() {
-            text("No supervisor-capable harnesses reported by server capabilities.")
-                .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0)
-        } else {
-            choice_pills(
-                "instance-supervisor-harness",
-                &harness_opts,
-                &selected_harness,
-                disabled,
-                |s: &mut AppState, next: String| {
-                    let root = ensure_root_object(s);
-                    let settings = ensure_nested_object(root, "settings");
-                    let sup = ensure_nested_object(settings, "supervisor");
-                    sup.insert("harness".to_owned(), Value::String(next));
-                    s.entity_editor.dirty = true;
-                },
-                theme,
-            )
-        };
-
-        supervisor_body = supervisor_body
-            .child(field_divider(theme))
-            .child(field_block(
-                "Harness",
-                Some(harness_hint),
-                field_problem(state, "settings.supervisor.harness"),
-                harness_control,
-                theme,
-            ))
-            .child(
-                row()
-                    .w_full()
-                    .gap(14.0)
-                    .flex_wrap()
-                    .child(
-                        col()
-                            .grow(1.0)
-                            .shrink()
-                            .min_w(240.0)
-                            .child(settings_text_field(
-                                state,
-                                "settings.supervisor.model",
-                                &["settings", "supervisor", "model"],
-                                "Model",
-                                "Model identifier",
-                                Some("Any model ID accepted by the selected harness."),
-                                disabled,
-                                theme,
-                            )),
-                    )
-                    .child(col().grow(1.0).shrink().min_w(240.0).child(field_block(
-                        "Effort",
-                        Some("Reasoning effort passed to supervisor turns."),
-                        field_problem(state, "settings.supervisor.effort"),
-                        choice_pills(
-                            "instance-supervisor-effort",
-                            &effort_opts,
-                            &selected_effort,
-                            disabled,
-                            |s: &mut AppState, next: String| {
-                                let root = ensure_root_object(s);
-                                let settings = ensure_nested_object(root, "settings");
-                                let sup = ensure_nested_object(settings, "supervisor");
-                                sup.insert("effort".to_owned(), Value::String(next));
-                                s.entity_editor.dirty = true;
-                            },
-                            theme,
-                        ),
-                        theme,
-                    ))),
-            );
-
-        if let Some(own_tools_reason) = state
-            .capabilities
-            .harness(&selected_harness)
-            .and_then(|h| h.own_tools.as_deref())
-            .filter(|reason| !reason.trim().is_empty())
-        {
-            let description = match placement {
-                Some("host") => format!(
-                    "Supervisor runs on the host with this harness's own tools (admin-only): {own_tools_reason}"
-                ),
-                Some("container") => format!(
-                    "This harness keeps its own tools; the read-only container limits what they reach: {own_tools_reason}"
-                ),
-                _ => format!(
-                    "This harness keeps its own tools alongside supervisor placement: {own_tools_reason}"
-                ),
-            };
-            supervisor_body = supervisor_body.child(
-                Callout::warning()
-                    .title("Harness keeps its own tools")
-                    .description(description)
-                    .build(&theme.kit)
-                    .key("instance-supervisor-own-tools-warning"),
-            );
-        }
-    }
+    let mut supervisor_body = supervisor_fields(state, disabled, theme);
 
     let persona_key = "settings.supervisor_persona";
     let persona_label = "Supervisor persona";
@@ -586,7 +406,7 @@ pub(super) fn settings_form_body(state: &AppState, theme: &UsineTheme) -> El {
                         .entry(persona_key.to_owned())
                         .or_insert_with(|| TextEdit::new(seed.clone()))
                 })
-                .on_change(|s: &mut AppState, _| s.entity_editor.dirty = true)
+                .on_change(|s: &mut AppState, _| s.entity_editor.changed())
                 .build(&theme.kit)
                 .key("instance-field-settings.supervisor_persona"),
             theme,
@@ -672,7 +492,7 @@ pub(super) fn settings_form_body(state: &AppState, theme: &UsineTheme) -> El {
                     }
                     s.entity_editor.form_inputs.remove("tracing.otlp_url");
                     s.entity_editor.form_inputs.remove("tracing.service_name");
-                    s.entity_editor.dirty = true;
+                    s.entity_editor.changed();
                 },
                 theme,
             ),
@@ -749,4 +569,191 @@ pub(super) fn settings_form_body(state: &AppState, theme: &UsineTheme) -> El {
         .child(interface_card)
         .child(supervisor_card)
         .child(telemetry_card)
+}
+
+pub(crate) fn supervisor_fields(state: &AppState, disabled: bool, theme: &UsineTheme) -> El {
+    let val = &state.entity_editor.form_value;
+    let supervisor_enabled =
+        value_at(val, &["settings", "supervisor"]).is_some_and(Value::is_object);
+    let default_harness = state
+        .capabilities
+        .supervisor_harnesses
+        .first()
+        .cloned()
+        .unwrap_or_default();
+    let default_effort = if state.capabilities.efforts.iter().any(|e| e == "medium") {
+        "medium".to_owned()
+    } else {
+        state
+            .capabilities
+            .efforts
+            .first()
+            .cloned()
+            .unwrap_or_else(|| "medium".to_owned())
+    };
+
+    let mut supervisor_body = col().w_full().gap(12.0).child(field_row(
+        "Enable supervisor",
+        Some(
+            "Run an interactive supervisor that observes runs and answers operator conversations.",
+        ),
+        toggle_switch(
+            "instance-supervisor-enabled",
+            supervisor_enabled,
+            disabled,
+            move |s: &mut AppState| {
+                let root = ensure_root_object(s);
+                let settings = ensure_nested_object(root, "settings");
+                if supervisor_enabled {
+                    settings.remove("supervisor");
+                } else {
+                    settings.insert(
+                        "supervisor".to_owned(),
+                        json!({
+                            "harness": default_harness,
+                            "model": "",
+                            "effort": default_effort,
+                        }),
+                    );
+                }
+                s.entity_editor
+                    .form_inputs
+                    .remove("settings.supervisor.model");
+                s.entity_editor.changed();
+            },
+            theme,
+        ),
+        theme,
+    ));
+
+    if supervisor_enabled {
+        let selected_harness = string_field_from_value(val, &["settings", "supervisor", "harness"]);
+        let selected_effort_raw =
+            string_field_from_value(val, &["settings", "supervisor", "effort"]);
+        let selected_effort = if selected_effort_raw.trim().is_empty() {
+            "medium".to_owned()
+        } else {
+            selected_effort_raw
+        };
+
+        let harness_opts = supervisor_harness_options(&state.capabilities, &selected_harness);
+        let effort_opts = effort_options(&state.capabilities, &selected_effort);
+
+        let placement = state
+            .configuration
+            .as_ref()
+            .and_then(|c| c.settings.as_ref())
+            .and_then(|s| s.supervisor_placement.as_deref());
+
+        let harness_hint = match placement {
+            Some("host") => {
+                "Runs on this host with the harness's own login and tools. Only instance admins can ask it."
+            }
+            Some("container") => {
+                "Runs in a read-only container on the orchestrator using the instance's credentials."
+            }
+            _ => "Harnesses capable of serving the supervisor role.",
+        };
+
+        let harness_control = if harness_opts.is_empty() {
+            text("No supervisor-capable harnesses reported by server capabilities.")
+                .font(theme.kit.ty.small)
+                .color(theme.colors.subtext0)
+        } else {
+            choice_pills(
+                "instance-supervisor-harness",
+                &harness_opts,
+                &selected_harness,
+                disabled,
+                |s: &mut AppState, next: String| {
+                    let root = ensure_root_object(s);
+                    let settings = ensure_nested_object(root, "settings");
+                    let sup = ensure_nested_object(settings, "supervisor");
+                    sup.insert("harness".to_owned(), Value::String(next));
+                    s.entity_editor.changed();
+                },
+                theme,
+            )
+        };
+
+        supervisor_body = supervisor_body
+            .child(field_divider(theme))
+            .child(field_block(
+                "Harness",
+                Some(harness_hint),
+                field_problem(state, "settings.supervisor.harness"),
+                harness_control,
+                theme,
+            ))
+            .child(
+                row()
+                    .w_full()
+                    .gap(14.0)
+                    .flex_wrap()
+                    .child(
+                        col()
+                            .grow(1.0)
+                            .shrink()
+                            .min_w(240.0)
+                            .child(settings_text_field(
+                                state,
+                                "settings.supervisor.model",
+                                &["settings", "supervisor", "model"],
+                                "Model",
+                                "Model identifier",
+                                Some("Any model ID accepted by the selected harness."),
+                                disabled,
+                                theme,
+                            )),
+                    )
+                    .child(col().grow(1.0).shrink().min_w(240.0).child(field_block(
+                        "Effort",
+                        Some("Reasoning effort passed to supervisor turns."),
+                        field_problem(state, "settings.supervisor.effort"),
+                        choice_pills(
+                            "instance-supervisor-effort",
+                            &effort_opts,
+                            &selected_effort,
+                            disabled,
+                            |s: &mut AppState, next: String| {
+                                let root = ensure_root_object(s);
+                                let settings = ensure_nested_object(root, "settings");
+                                let sup = ensure_nested_object(settings, "supervisor");
+                                sup.insert("effort".to_owned(), Value::String(next));
+                                s.entity_editor.changed();
+                            },
+                            theme,
+                        ),
+                        theme,
+                    ))),
+            );
+
+        if let Some(own_tools_reason) = state
+            .capabilities
+            .harness(&selected_harness)
+            .and_then(|h| h.own_tools.as_deref())
+            .filter(|reason| !reason.trim().is_empty())
+        {
+            let description = match placement {
+                Some("host") => format!(
+                    "Supervisor runs on the host with this harness's own tools (admin-only): {own_tools_reason}"
+                ),
+                Some("container") => format!(
+                    "This harness keeps its own tools; the read-only container limits what they reach: {own_tools_reason}"
+                ),
+                _ => format!(
+                    "This harness keeps its own tools alongside supervisor placement: {own_tools_reason}"
+                ),
+            };
+            supervisor_body = supervisor_body.child(
+                Callout::warning()
+                    .title("Harness keeps its own tools")
+                    .description(description)
+                    .build(&theme.kit)
+                    .key("instance-supervisor-own-tools-warning"),
+            );
+        }
+    }
+
+    supervisor_body
 }

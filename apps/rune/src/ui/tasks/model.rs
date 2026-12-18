@@ -122,7 +122,10 @@ pub fn compute_task_status<'a>(
         return TaskStatus::AwaitingApproval(run);
     }
     if let Some(queued) = newest_in(runs, &["Pending", "Queued"]) {
-        if let Some(own) = stalled.iter().find(|s| s.run_id() == Some(queued.id.as_str())) {
+        if let Some(own) = stalled
+            .iter()
+            .find(|s| s.run_id() == Some(queued.id.as_str()))
+        {
             return TaskStatus::Stalled {
                 stall: own,
                 run: Some(queued),
@@ -169,7 +172,8 @@ pub fn row_place(row: &TaskRow<'_>) -> (u8, i64) {
         TaskStatus::AwaitingCi(run) | TaskStatus::Queued(run) => (2, parse_iso_ms(&run.opened_at)),
         TaskStatus::Stalled { run, .. } => (
             2,
-            run.map(|r| parse_iso_ms(&r.opened_at)).unwrap_or(fallback_at),
+            run.map(|r| parse_iso_ms(&r.opened_at))
+                .unwrap_or(fallback_at),
         ),
         TaskStatus::Idle(_)
         | TaskStatus::NeedsAttention
@@ -288,10 +292,7 @@ pub(super) fn resolve_task_row<'a>(
 
 /// Collects unique tasks across board lanes and loaded folded lanes that usine ran at least once,
 /// ordered by `row_place` (ties broken by higher item number).
-pub fn collect_task_rows<'a>(
-    state: &'a AppState,
-    project: &'a ProjectView,
-) -> Vec<TaskRow<'a>> {
+pub fn collect_task_rows<'a>(state: &'a AppState, project: &'a ProjectView) -> Vec<TaskRow<'a>> {
     collect_located_task_rows(state, project)
         .into_iter()
         .map(|(row, _)| row)
@@ -488,7 +489,9 @@ pub(super) fn status_display<'a>(row: &TaskRow<'a>, state: &AppState) -> StatusD
             is_done: true,
         },
         TaskStatus::Ended(run) => {
-            let state_key = run.map(|r| r.state.as_str()).unwrap_or(row.task.state.as_str());
+            let state_key = run
+                .map(|r| r.state.as_str())
+                .unwrap_or(row.task.state.as_str());
             let words = if state_key == "HandedOff" {
                 "Handed off".to_owned()
             } else {

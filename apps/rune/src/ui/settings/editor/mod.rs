@@ -5,6 +5,8 @@
 mod create;
 mod diagnostics;
 mod diff;
+mod draft;
+pub(crate) use draft::{DraftCheck, apply_draft, poll_draft};
 mod primitives;
 mod shell;
 mod text;
@@ -24,5 +26,5 @@ pub use self::primitives::{
 pub use self::shell::{
     EntityEditorConfig, dispatch_entity_save, entity_editor_shell, field_problem,
 };
+pub(crate) use self::text::format_agent_markdown;
 pub use self::text::generate_save_token;
-pub(crate) use self::text::{format_agent_markdown, parse_agent_markdown};

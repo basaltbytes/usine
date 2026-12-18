@@ -364,7 +364,10 @@ impl FetchCtx {
             .collect();
 
         let fetched = join_all(loop_names.iter().map(|name| async {
-            (name.as_str(), self.client.configuration_entity("loop", name).await)
+            (
+                name.as_str(),
+                self.client.configuration_entity("loop", name).await,
+            )
         }))
         .await;
 
@@ -433,10 +436,8 @@ impl FetchCtx {
                 error: None,
             }),
             Err(ApiError::ConfigurationInvalid { message, problems }) => {
-                let converted: Vec<ConfigProblem> = problems
-                    .iter()
-                    .map(|p| p.to_config_problem())
-                    .collect();
+                let converted: Vec<ConfigProblem> =
+                    problems.iter().map(|p| p.to_config_problem()).collect();
                 self.emit(BackendEvent::LoopCheckLoaded {
                     request_id,
                     name,
@@ -486,5 +487,4 @@ impl FetchCtx {
             .map_err(|err| err.to_string());
         self.emit(BackendEvent::LoopPreviewLoaded { name, preview });
     }
-
 }

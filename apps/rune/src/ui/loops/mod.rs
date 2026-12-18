@@ -5,9 +5,6 @@ pub mod actions;
 pub mod canvas;
 pub mod create;
 pub mod drawer;
-pub mod drawer_settings;
-pub mod drawer_task;
-pub mod drawer_triggers;
 pub mod label_form;
 pub mod list;
 pub mod nodes;
@@ -42,6 +39,9 @@ pub fn view(
     cx: &mut Cx<AppState>,
     overlays: &mut Vec<El>,
 ) -> El {
+    if state.entity_editor.kind == "loop" {
+        return list::repair(state, project_id, theme);
+    }
     let scene = state
         .loops_ui
         .build_scene_data(project_id, state.configuration.as_ref());
@@ -136,8 +136,8 @@ fn header_bar(state: &AppState, project_id: &str, theme: &UsineTheme) -> El {
     );
 
     let dirty = state.loops_ui.has_unsaved_changes();
-    let dirty_total = state.loops_ui.drafts.dirty_counts().total()
-        + usize::from(state.loops_ui.is_yaml_dirty());
+    let dirty_total =
+        state.loops_ui.drafts.dirty_counts().total() + usize::from(state.loops_ui.is_yaml_dirty());
     let saving = state.loops_ui.saving;
 
     let mut right = row()
@@ -187,17 +187,15 @@ fn header_bar(state: &AppState, project_id: &str, theme: &UsineTheme) -> El {
         );
     }
 
-    right = right
-        .child(mode_switch)
-        .child(
-            Button::new("New loop")
-                .variant(ButtonVariant::Contrast)
-                .control_size(ControlSize::Small)
-                .on_press(|s: &mut AppState| open_new_loop_modal(s))
-                .build(&theme.kit)
-                .key("loops-new-btn")
-                .motion(rune::Spring::NONE),
-        );
+    right = right.child(mode_switch).child(
+        Button::new("New loop")
+            .variant(ButtonVariant::Contrast)
+            .control_size(ControlSize::Small)
+            .on_press(|s: &mut AppState| open_new_loop_modal(s))
+            .build(&theme.kit)
+            .key("loops-new-btn")
+            .motion(rune::Spring::NONE),
+    );
 
     row()
         .key("loops-header")

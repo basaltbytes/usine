@@ -4,7 +4,10 @@ impl RuntimeActor {
     pub(super) fn handle_change_notice(&mut self, notice: ChangeNotice) {
         if notice.reset && !self.seen_initial_sse_reset {
             self.seen_initial_sse_reset = true;
-            debug!(revision = notice.revision, "Consumed initial SSE reset frame");
+            debug!(
+                revision = notice.revision,
+                "Consumed initial SSE reset frame"
+            );
             return;
         }
         if self.client.is_none() {
@@ -52,7 +55,11 @@ impl RuntimeActor {
         self.dispatch_refresh_slot(RefreshSlot::UnreadConversations, SlotOptions::default());
     }
 
-    pub(in crate::runtime) fn dispatch_refresh_slot(&mut self, slot: RefreshSlot, options: SlotOptions) {
+    pub(in crate::runtime) fn dispatch_refresh_slot(
+        &mut self,
+        slot: RefreshSlot,
+        options: SlotOptions,
+    ) {
         let Some(ctx) = self.fetch_ctx() else {
             return;
         };
@@ -77,7 +84,12 @@ impl RuntimeActor {
         }
     }
 
-    pub(super) fn spawn_refresh_slot(&self, ctx: FetchCtx, slot: RefreshSlot, options: SlotOptions) {
+    pub(super) fn spawn_refresh_slot(
+        &self,
+        ctx: FetchCtx,
+        slot: RefreshSlot,
+        options: SlotOptions,
+    ) {
         let run_tail_after = match &slot {
             RefreshSlot::Run(run_id)
                 if !options.full_reload
@@ -271,8 +283,7 @@ impl RuntimeActor {
         }
         if plan.statistics
             && (!respect_route_focus
-                || ((self.active_view.overview_open
-                    || self.active_view.is_configuration_active())
+                || ((self.active_view.overview_open || self.active_view.is_configuration_active())
                     && self.active_view.statistics_active))
         {
             self.dispatch_refresh_slot(RefreshSlot::Statistics, SlotOptions::default());
@@ -410,7 +421,8 @@ impl RuntimeActor {
             statistics: (self.active_view.overview_open
                 || self.active_view.is_configuration_active())
                 && self.active_view.statistics_active,
-            run_statistics: self.active_view.overview_open && self.active_view.run_statistics_active,
+            run_statistics: self.active_view.overview_open
+                && self.active_view.run_statistics_active,
             project: (self.active_view.board_or_tasks_open || self.active_view.task.is_some())
                 && self.active_view.project.is_some(),
             unfolded_lanes: has_unfolded,

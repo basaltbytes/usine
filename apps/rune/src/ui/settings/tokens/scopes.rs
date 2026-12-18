@@ -58,7 +58,10 @@ fn toggle_string_in(list: &mut Vec<String>, value: String) {
     }
 }
 
-pub(super) fn plugin_operation_display_label(name: &str, catalog: &[PluginOperationView]) -> String {
+pub(super) fn plugin_operation_display_label(
+    name: &str,
+    catalog: &[PluginOperationView],
+) -> String {
     if catalog.is_empty() {
         return name.to_owned();
     }
@@ -408,7 +411,12 @@ fn plugin_operation_checkbox(
         );
     }
 
-    let mut info = col().grow(1.0).shrink().min_w(0.0).gap(2.0).child(label_row);
+    let mut info = col()
+        .grow(1.0)
+        .shrink()
+        .min_w(0.0)
+        .gap(2.0)
+        .child(label_row);
     if !spec.meta.is_empty() {
         info = info.child(
             text(spec.meta)
@@ -475,10 +483,7 @@ pub(super) fn plugin_operations_selector_el(
         let op_name = op.name.clone();
         list = list.child(plugin_operation_checkbox(
             PluginOpCheckbox {
-                key: format!(
-                    "{safe_prefix}-plugin-op-{}",
-                    sanitize_key_segment(&op.name)
-                ),
+                key: format!("{safe_prefix}-plugin-op-{}", sanitize_key_segment(&op.name)),
                 a11y_label,
                 title,
                 code_name: op.name.clone(),

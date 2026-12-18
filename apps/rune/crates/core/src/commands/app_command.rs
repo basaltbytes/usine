@@ -6,8 +6,8 @@ use serde_json::{Map, Value};
 
 use crate::api::types::{
     Attachment, ConfigurationReplacement, ConfigurationWrite, ConversationAnchorPayload,
-    CreateIssuePayload, CreateTokenRequest, FileChangesScope, InterventionTarget, SetTokenScopesRequest,
-    StatisticsWindow, Uploads,
+    CreateIssuePayload, CreateTokenRequest, FileChangesScope, InterventionTarget,
+    SetTokenScopesRequest, StatisticsWindow, Uploads,
 };
 use crate::flow::EntitySave;
 use crate::version_gate::UpdateChannel;
@@ -129,7 +129,8 @@ pub enum AppCommand {
     CreateLoop {
         project: String,
         short_name: String,
-        value: Value,
+        agent: String,
+        item: String,
         message: Option<String>,
     },
     SaveLoopText {
@@ -242,6 +243,10 @@ pub enum AppCommand {
     SaveSetupIdentity {
         identity: String,
     },
+    RestoreSetup {
+        credentials: String,
+    },
+    ReplaceSetupApp,
     ActivateSetup,
     SaveProviderKey {
         target: String,
@@ -276,6 +281,12 @@ pub enum AppCommand {
     LoadConfigurationEntity {
         kind: String,
         identifier: String,
+    },
+    CheckConfigurationDraft {
+        request: String,
+        kind: String,
+        identifier: String,
+        draft: crate::api::types::ConfigurationDraft,
     },
     ProbeConfigurationEntity {
         kind: String,

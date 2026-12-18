@@ -9,7 +9,7 @@ use usine_rune_core::commands::AppCommand;
 use crate::state::{AppState, TaskState, full_time_label};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{open_external_url, panel_card, section_heading};
-use crate::ui::run_parts::{short_loop_name, short_prefix};
+use crate::ui::run::parts::{short_loop_name, short_prefix};
 
 /// Returns whether `output` is a compiled Balade walkthrough (`type == "balade.walkthrough"`).
 pub fn is_walkthrough_output(output: &TaskOutputView) -> bool {
@@ -45,12 +45,20 @@ pub fn selected_walkthrough<'a>(
     task_state
         .selected_walkthrough
         .as_deref()
-        .and_then(|sel| walkthroughs.iter().copied().find(|w| walkthrough_key(w) == sel))
+        .and_then(|sel| {
+            walkthroughs
+                .iter()
+                .copied()
+                .find(|w| walkthrough_key(w) == sel)
+        })
         .or_else(|| walkthroughs.first().copied())
 }
 
 /// Resolves the `(run_id, name)` of the currently selected unpruned walkthrough output, if any.
-pub fn active_walkthrough_target(task: &TaskView, task_state: &TaskState) -> Option<(String, String)> {
+pub fn active_walkthrough_target(
+    task: &TaskView,
+    task_state: &TaskState,
+) -> Option<(String, String)> {
     let wts = walkthroughs_of(task);
     let chosen = selected_walkthrough(&wts, task_state)?;
     if chosen.pruned_at.is_some() {
@@ -91,7 +99,12 @@ pub fn dispatch_step_output(state: &mut AppState, run_id: String, name: String, 
 }
 
 /// Dispatches `AppCommand::LoadWalkthroughReview` if not yet ready/loading (or when `force` is true).
-pub fn dispatch_walkthrough_review(state: &mut AppState, run_id: String, name: String, force: bool) {
+pub fn dispatch_walkthrough_review(
+    state: &mut AppState,
+    run_id: String,
+    name: String,
+    force: bool,
+) {
     let key = (run_id.clone(), name.clone());
     let should_fetch = if let Some(active) = state.active_task.as_mut() {
         let entry = active.walkthrough.reviews.entry(key).or_default();
@@ -130,7 +143,11 @@ pub fn dispatch_project_blob(
     force: bool,
 ) {
     let should_fetch = if let Some(active) = state.active_task.as_mut() {
-        let entry = active.walkthrough.file_blobs.entry(sha.clone()).or_default();
+        let entry = active
+            .walkthrough
+            .file_blobs
+            .entry(sha.clone())
+            .or_default();
         if entry.loading || entry.text.is_some() || (!force && entry.failed) {
             false
         } else {
@@ -291,12 +308,7 @@ pub fn other_outputs_section(
                             opening = true;
                         }
                         if opening {
-                            dispatch_step_output(
-                                s,
-                                run_id_load.clone(),
-                                name_load.clone(),
-                                false,
-                            );
+                            dispatch_step_output(s, run_id_load.clone(), name_load.clone(), false);
                         }
                     })
                     .build(&theme.kit)
@@ -380,7 +392,10 @@ fn output_preview_body(
                         dispatch_step_output(s, rid.clone(), name.clone(), true);
                     })
                     .build(&theme.kit)
-                    .key(format!("task-output-retry-{}-{}", output.run_id, output.name)),
+                    .key(format!(
+                        "task-output-retry-{}-{}",
+                        output.run_id, output.name
+                    )),
             );
     }
     let Some(val) = &c.value else {

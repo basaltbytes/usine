@@ -149,7 +149,7 @@ pub(super) fn ssh_provisioner_fields_section(
                 move |s: &mut AppState, val: String| {
                     let obj = ensure_worker_object(s, &w_sz);
                     set_nested_value(obj, &["provisioner", "size"], Some(Value::String(val)));
-                    s.entity_editor.dirty = true;
+                    s.entity_editor.changed();
                 },
                 theme,
             );
@@ -225,7 +225,7 @@ pub(super) fn ssh_provisioner_fields_section(
                     let val = (!list.is_empty())
                         .then(|| Value::Array(list.into_iter().map(Value::String).collect()));
                     set_nested_value(obj, &["provisioner", "egress"], val);
-                    s.entity_editor.dirty = true;
+                    s.entity_editor.changed();
                 })
                 .build(&theme.kit)
                 .key(format!("worker-boxd-egress-{safe_w}"));
@@ -297,7 +297,7 @@ pub(super) fn ssh_provisioner_fields_section(
                                 &["provisioner", "isolated"],
                                 Some(Value::Bool(!cur)),
                             );
-                            s.entity_editor.dirty = true;
+                            s.entity_editor.changed();
                         },
                         theme,
                     ),
@@ -337,7 +337,7 @@ pub(super) fn ssh_provisioner_fields_section(
                     s.entity_editor
                         .form_inputs
                         .retain(|k, _| !k.starts_with("worker.provisioner.tailnet."));
-                    s.entity_editor.dirty = true;
+                    s.entity_editor.changed();
                 },
                 theme,
             ),
@@ -447,7 +447,7 @@ fn hetzner_labels_editor(state: &AppState, worker_name: &str, theme: &UsineTheme
                             {
                                 map.remove(&rm_key);
                             }
-                            s.entity_editor.dirty = true;
+                            s.entity_editor.changed();
                         })
                         .build(&theme.kit)
                         .key(format!("worker-hetzner-lbl-rm-{safe_w}-{idx}")),
@@ -528,7 +528,7 @@ fn hetzner_labels_editor(state: &AppState, worker_name: &str, theme: &UsineTheme
                         s.entity_editor
                             .form_inputs
                             .insert(v_k_add.clone(), TextEdit::default());
-                        s.entity_editor.dirty = true;
+                        s.entity_editor.changed();
                     })
                     .build(&theme.kit)
                     .key(format!("worker-hetzner-lbl-add-{safe_w}")),

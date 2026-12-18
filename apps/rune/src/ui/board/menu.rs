@@ -127,9 +127,8 @@ pub fn mount_card_menu(
             .pending_run_actions
             .contains_key(&item.item_key);
     let offered = ended.is_some()
-        || run.is_some_and(|r| {
-            r.can.approve.allowed || r.can.retry.allowed || r.can.cancel.allowed
-        });
+        || run
+            .is_some_and(|r| r.can.approve.allowed || r.can.retry.allowed || r.can.cancel.allowed);
 
     if !read_only && !sending && offered {
         let mut actions_col = col().w_full().gap(1.0);
@@ -307,17 +306,9 @@ fn github_link_row(
                 .grow(1.0)
                 .shrink()
                 .min_w(0.0)
-                .child(
-                    text("Open")
-                        .font(theme.kit.ty.ui)
-                        .color(theme.colors.text),
-                )
+                .child(text("Open").font(theme.kit.ty.ui).color(theme.colors.text))
                 .child(icon(glyph, 13.0).color(tone))
-                .child(
-                    text(format!("#{number}"))
-                        .font(theme.mono_sm())
-                        .color(tone),
-                )
+                .child(text(format!("#{number}")).font(theme.mono_sm()).color(tone))
                 .child(
                     text("on GitHub")
                         .font(theme.kit.ty.ui)
@@ -648,8 +639,7 @@ pub fn mount_cancel_dialog(
     let run_id = confirm.run_id.clone();
     let title = format!("Cancel {}?", confirm.loop_name);
     let subject = item_subject(&confirm.item_kind, confirm.item_number);
-    let description =
-        format!("The run on {subject} stops, including any attempt in progress.");
+    let description = format!("The run on {subject} stops, including any attempt in progress.");
 
     let footer = row()
         .gap(8.0)

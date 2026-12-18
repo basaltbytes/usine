@@ -42,7 +42,11 @@ fn build_invariant_runtime(
 #[test]
 fn all_debug_scenes_satisfy_strict_paint_keep_and_live_only_invariants() {
     let list = scenes();
-    assert_eq!(list.len(), 38, "expected exactly 38 registered debug scenes");
+    assert_eq!(
+        list.len(),
+        38,
+        "expected exactly 38 registered debug scenes"
+    );
 
     for &(name, _) in list {
         let (mut rt, _rx) = build_invariant_runtime(name, true);
@@ -451,11 +455,7 @@ fn route_switch_recording() -> motion_gate::Recording {
 }
 
 fn deliver_live_transcript_append(state: &mut AppState, _dt: f64, tx: &mut Tx) -> bool {
-    let Some(mut detail) = state
-        .active_run
-        .as_ref()
-        .and_then(|r| r.detail.clone())
-    else {
+    let Some(mut detail) = state.active_run.as_ref().and_then(|r| r.detail.clone()) else {
         return false;
     };
     let next_seq = detail

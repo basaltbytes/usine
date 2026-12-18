@@ -14,7 +14,10 @@ pub(super) fn render_virtual_item(
 
     match item {
         TranscriptVirtualItem::ErrorBanner { row_key } => {
-            let err_text = run_state.github_changes_error.as_deref().unwrap_or_default();
+            let err_text = run_state
+                .github_changes_error
+                .as_deref()
+                .unwrap_or_default();
             let memo_id = format!("tx-{scope_tag}-{run_id}-{row_key}");
             memo(memo_id, err_text, || {
                 col().w_full().child(

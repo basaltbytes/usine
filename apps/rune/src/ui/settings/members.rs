@@ -421,39 +421,36 @@ fn members_table_card(state: &AppState, theme: &UsineTheme) -> El {
             .map_or(&[], |cfg| cfg.bindings.as_slice());
         let is_last_member = ui.members.len() <= 1;
 
-        let mut table_inner = col()
-            .w_full()
-            .min_w(640.0)
-            .child(
-                row()
-                    .w_full()
-                    .px(12.0)
-                    .py(8.0)
-                    .gap(14.0)
-                    .fill(theme.colors.surface0.alpha(0.32))
-                    .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
-                    .child(
-                        col().grow(1.7).shrink().min_w(160.0).child(
-                            text("Member")
-                                .font(theme.kit.ty.small_medium)
-                                .color(theme.colors.subtext0),
-                        ),
-                    )
-                    .child(
-                        col().grow(1.5).shrink().min_w(140.0).child(
-                            text("Bindings")
-                                .font(theme.kit.ty.small_medium)
-                                .color(theme.colors.subtext0),
-                        ),
-                    )
-                    .child(
-                        row().w(248.0).shrink_by(0.0).justify_end().child(
-                            text("Actions")
-                                .font(theme.kit.ty.small_medium)
-                                .color(theme.colors.subtext0),
-                        ),
+        let mut table_inner = col().w_full().min_w(640.0).child(
+            row()
+                .w_full()
+                .px(12.0)
+                .py(8.0)
+                .gap(14.0)
+                .fill(theme.colors.surface0.alpha(0.32))
+                .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
+                .child(
+                    col().grow(1.7).shrink().min_w(160.0).child(
+                        text("Member")
+                            .font(theme.kit.ty.small_medium)
+                            .color(theme.colors.subtext0),
                     ),
-            );
+                )
+                .child(
+                    col().grow(1.5).shrink().min_w(140.0).child(
+                        text("Bindings")
+                            .font(theme.kit.ty.small_medium)
+                            .color(theme.colors.subtext0),
+                    ),
+                )
+                .child(
+                    row().w(248.0).shrink_by(0.0).justify_end().child(
+                        text("Actions")
+                            .font(theme.kit.ty.small_medium)
+                            .color(theme.colors.subtext0),
+                    ),
+                ),
+        );
 
         for (idx, member) in ui.members.iter().enumerate() {
             let member_bindings: Vec<&RoleBindingView> = all_bindings
@@ -481,17 +478,10 @@ fn members_table_card(state: &AppState, theme: &UsineTheme) -> El {
         body = body.child(table);
     }
 
-    settings_card(
-        "Enrolled members",
-        None,
-        Some(count_pill),
-        body,
-        theme,
-    )
+    settings_card("Enrolled members", None, Some(count_pill), body, theme)
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used)]
 mod tests {
     use std::path::PathBuf;
 

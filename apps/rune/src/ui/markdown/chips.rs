@@ -89,11 +89,11 @@ pub(super) fn build_task_chip(
                 .min(MAX_STATUS_TEXT_WIDTH)
                 .ceil()
         };
-        let mut st_row = row()
-            .gap(4.0)
-            .center_y()
-            .shrink_by(0.0)
-            .child(icon(&icons::PR_MERGED, 12.0).color(theme.colors.mauve).a11y_hidden());
+        let mut st_row = row().gap(4.0).center_y().shrink_by(0.0).child(
+            icon(&icons::PR_MERGED, 12.0)
+                .color(theme.colors.mauve)
+                .a11y_hidden(),
+        );
         let w = if cell {
             12.0
         } else {

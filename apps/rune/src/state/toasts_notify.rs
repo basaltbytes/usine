@@ -39,13 +39,7 @@ impl AppState {
         crate::ui::live_clock::sync_toast_wake(self, tx);
     }
 
-    fn push_toast_inner(
-        &mut self,
-        title: String,
-        is_error: bool,
-        now: f64,
-        clock_anchored: bool,
-    ) {
+    fn push_toast_inner(&mut self, title: String, is_error: bool, now: f64, clock_anchored: bool) {
         let secs = if is_error {
             TOAST_ERROR_SECS
         } else {
@@ -81,10 +75,10 @@ impl AppState {
 
     pub fn dismiss_toast(&mut self, id: u64) {
         let now = self.last_clock;
-        drop(self.toast_stack.step(ToastEvent::Dismissed {
-            id: Some(id),
-            now,
-        }));
+        drop(
+            self.toast_stack
+                .step(ToastEvent::Dismissed { id: Some(id), now }),
+        );
         self.toast_hovered_ids.remove(&id);
         self.toast_focused_ids.remove(&id);
         self.toast_wake_dirty = true;
@@ -93,10 +87,10 @@ impl AppState {
     pub fn dismiss_toast_tx(&mut self, id: u64, tx: &mut Tx) {
         let now = tx.clock();
         self.last_clock = now;
-        drop(self.toast_stack.step(ToastEvent::Dismissed {
-            id: Some(id),
-            now,
-        }));
+        drop(
+            self.toast_stack
+                .step(ToastEvent::Dismissed { id: Some(id), now }),
+        );
         self.toast_hovered_ids.remove(&id);
         self.toast_focused_ids.remove(&id);
         self.prune_toast_interaction_ids(now);
@@ -156,8 +150,7 @@ impl AppState {
         self.toast_hovered_ids.retain(|id| live_ids.contains(id));
         self.toast_focused_ids.retain(|id| live_ids.contains(id));
 
-        let should_pause =
-            !self.toast_hovered_ids.is_empty() || !self.toast_focused_ids.is_empty();
+        let should_pause = !self.toast_hovered_ids.is_empty() || !self.toast_focused_ids.is_empty();
         let is_paused = self.toast_stack.stack().expanded();
         if should_pause && !is_paused {
             drop(self.toast_stack.step(ToastEvent::PointerOver { now }));
@@ -295,9 +288,7 @@ impl AppState {
         let mut notif = rune_notify::Notification::new(need.attention_id(), title).body(body);
 
         let repo = need.repository();
-        let project = repo
-            .as_deref()
-            .and_then(|r| self.project_for_repository(r));
+        let project = repo.as_deref().and_then(|r| self.project_for_repository(r));
         let item_number = need_item_number(need);
 
         if let Some(run_id) = need.run_id() {
@@ -343,9 +334,8 @@ impl AppState {
         let target = match kind {
             Some("task") => match (project.clone(), number) {
                 (Some(proj), Some(num)) => {
-                    let repo = repository.or_else(|| {
-                        self.project_by_id(&proj).map(|p| p.repository.clone())
-                    });
+                    let repo = repository
+                        .or_else(|| self.project_by_id(&proj).map(|p| p.repository.clone()));
                     match repo {
                         Some(r) => Route::TaskDetail {
                             project: proj,
@@ -371,9 +361,8 @@ impl AppState {
                         run_id: rid,
                     }
                 } else if let (Some(proj), Some(num)) = (project.clone(), number) {
-                    let repo = repository.or_else(|| {
-                        self.project_by_id(&proj).map(|p| p.repository.clone())
-                    });
+                    let repo = repository
+                        .or_else(|| self.project_by_id(&proj).map(|p| p.repository.clone()));
                     match repo {
                         Some(r) => Route::TaskDetail {
                             project: proj,

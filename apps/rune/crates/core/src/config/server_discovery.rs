@@ -125,11 +125,7 @@ pub fn discover_server_entry_for_instance(
         .get(SERVER_ENTRY_ENV)
         .filter(|v| !v.trim().is_empty())
         .map(PathBuf::from)
-        .or_else(|| {
-            std::env::var_os(SERVER_ENTRY_ENV)
-                .filter(|v| !v.is_empty())
-                .map(PathBuf::from)
-        });
+        .or_else(crate::env::server_entry);
     let exe_path = std::env::current_exe()
         .ok()
         .map(|exe| fs::canonicalize(&exe).unwrap_or(exe));
@@ -421,11 +417,14 @@ fn discover_usine_cli_on_path(
                 debug!(candidate = %candidate.display(), "Skipping PATH entry pointing to current desktop binary");
                 continue;
             }
-            let is_js = resolved.extension().and_then(OsStr::to_str).is_some_and(|e| {
-                e.eq_ignore_ascii_case("js")
-                    || e.eq_ignore_ascii_case("mjs")
-                    || e.eq_ignore_ascii_case("cjs")
-            });
+            let is_js = resolved
+                .extension()
+                .and_then(OsStr::to_str)
+                .is_some_and(|e| {
+                    e.eq_ignore_ascii_case("js")
+                        || e.eq_ignore_ascii_case("mjs")
+                        || e.eq_ignore_ascii_case("cjs")
+                });
             if is_js {
                 info!(candidate = %candidate.display(), entry = %resolved.display(), source = "path_cli_script", "Discovered @usine/server script via usine CLI on PATH");
                 return Some(ServerEntry::NodeScript(resolved));

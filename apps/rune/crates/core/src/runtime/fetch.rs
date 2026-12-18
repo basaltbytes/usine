@@ -17,9 +17,7 @@ use crate::api::types::{
     is_open_item_state, is_pr_kind,
 };
 use crate::auth_flow::LoopbackCallbackServer;
-use crate::commands::{
-    BackendEvent, ConfigSection, ConfigurationEntityProbe, EventSink, TaskKey,
-};
+use crate::commands::{BackendEvent, ConfigSection, ConfigurationEntityProbe, EventSink, TaskKey};
 use crate::runtime::browser_auth::{
     BrowserAuthExchangedEvent, BrowserAuthPreparedEvent, RedactedUrl,
 };
@@ -51,7 +49,9 @@ pub(crate) enum InternalEvent {
         detail: Option<Box<ConversationView>>,
         events: Option<(Vec<ConversationEventEntry>, u64)>,
     },
-    ConversationsChanged { generation: u64 },
+    ConversationsChanged {
+        generation: u64,
+    },
     ConversationSelected {
         generation: u64,
         conversation_id: String,
@@ -390,7 +390,9 @@ impl ActiveView {
             RefreshSlot::FlowProject(project) => {
                 self.loops_open && self.project.as_deref() == Some(project.as_str())
             }
-            RefreshSlot::ConversationStatus | RefreshSlot::Conversations | RefreshSlot::UnreadConversations => true,
+            RefreshSlot::ConversationStatus
+            | RefreshSlot::Conversations
+            | RefreshSlot::UnreadConversations => true,
             RefreshSlot::ActiveConversation => self.conversation_id.is_some(),
             RefreshSlot::Setup => self.setup_open,
             RefreshSlot::Providers => {
@@ -634,7 +636,6 @@ impl FetchCtx {
             });
         }
     }
-
 }
 
 pub(crate) fn notify_terminal_api_error(
@@ -675,8 +676,8 @@ pub(crate) const CONVERSATION_EVENTS_PAGE_SIZE: usize = 200;
 pub(crate) const MAX_CONVERSATION_EVENT_PAGES: usize = 100;
 mod avatars;
 pub use avatars::*;
-mod settings;
 mod projects;
+mod settings;
 trait ConversationEventsFetcher: Send + Sync {
     fn fetch_conversation_events_page(
         &self,

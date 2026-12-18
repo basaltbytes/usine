@@ -149,9 +149,9 @@ pub fn outcome_label(state: &RequestStateView) -> Option<&'static str> {
         RequestStateView::Ran { .. } => Some("Ran"),
         RequestStateView::Failed { .. } => Some("Failed"),
         RequestStateView::Interrupted { .. } => Some("Interrupted by a restart, outcome unknown"),
-        RequestStateView::Waiting | RequestStateView::Denied { .. } | RequestStateView::Unknown(_) => {
-            None
-        }
+        RequestStateView::Waiting
+        | RequestStateView::Denied { .. }
+        | RequestStateView::Unknown(_) => None,
     }
 }
 

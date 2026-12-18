@@ -37,15 +37,11 @@ pub fn mount_preview_dialog(state: &AppState, theme: &UsineTheme, overlays: &mut
 
     if modal.loading {
         body = body.child(
-            row()
-                .w_full()
-                .py(28.0)
-                .center()
-                .child(
-                    text("Loading preview…")
-                        .font(theme.kit.ty.ui)
-                        .color(theme.colors.subtext0),
-                ),
+            row().w_full().py(28.0).center().child(
+                text("Loading preview…")
+                    .font(theme.kit.ty.ui)
+                    .color(theme.colors.subtext0),
+            ),
         );
     } else if let Some(err) = &modal.error {
         body = body.child(
@@ -208,7 +204,9 @@ fn preview_loaded_body(
                     col()
                         .w_full()
                         .max_h(220.0)
-                        .scroll(ScrollSpec { stick_bottom: false })
+                        .scroll(ScrollSpec {
+                            stick_bottom: false,
+                        })
                         .child(
                             Markdown::new(&prompt.text)
                                 .scroll_wide(false)
@@ -293,9 +291,9 @@ fn preview_item_row(
             .center_y()
             .radius(4.0)
             .fill(theme.colors.surface0)
-            .child(icon(stream_icon(stream), 11.0).color(theme.colors.mauve))
+            .child(icon(stream_icon(&stream), 11.0).color(theme.colors.mauve))
             .child(
-                text(stream_short_label(stream))
+                text(stream_short_label(&stream))
                     .font(theme.mono_sm())
                     .color(theme.colors.subtext1),
             ),

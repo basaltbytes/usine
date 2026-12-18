@@ -216,10 +216,10 @@ fn new_loop_submits_shared_item_access() {
     rt.click("loop-item-access/segment1");
     rt.click("new-loop-submit-btn");
     let created = std::iter::from_fn(|| rx.try_recv().ok()).find_map(|cmd| match cmd {
-        AppCommand::CreateLoop { value, .. } => Some(value),
+        AppCommand::CreateLoop { item, .. } => Some(item),
         _ => None,
     });
-    assert!(created.is_some_and(|value| value["item"] == "shared"));
+    assert_eq!(created.as_deref(), Some("shared"));
 }
 
 #[test]
@@ -264,7 +264,10 @@ fn keyboard_shortcuts_toggle_palette_sidebar_and_dispatch_commands() {
     // Escape closes command palette
     rt.key(KeyEvent::from(Key::Escape));
     rt.frame(1.0 / 60.0);
-    assert!(!rt.state.palette_open, "Escape should close command palette");
+    assert!(
+        !rt.state.palette_open,
+        "Escape should close command palette"
+    );
 
     // Re-open ⌘K, press Down -> Enter to navigate to the second item (Core Engine — Board)
     rt.key(KeyEvent {
@@ -278,10 +281,16 @@ fn keyboard_shortcuts_toggle_palette_sidebar_and_dispatch_commands() {
     assert!(rt.state.palette_open);
     rt.key(KeyEvent::from(Key::Down));
     rt.frame(1.0 / 60.0);
-    assert_eq!(rt.state.palette_index, 1, "Down should advance palette selection");
+    assert_eq!(
+        rt.state.palette_index, 1,
+        "Down should advance palette selection"
+    );
     rt.key(KeyEvent::from(Key::Enter));
     rt.frame(1.0 / 60.0);
-    assert!(!rt.state.palette_open, "Enter should close palette after executing");
+    assert!(
+        !rt.state.palette_open,
+        "Enter should close palette after executing"
+    );
     assert_eq!(
         rt.state.route,
         Route::Board {
@@ -302,7 +311,10 @@ fn keyboard_shortcuts_toggle_palette_sidebar_and_dispatch_commands() {
         },
     });
     rt.frame(1.0 / 60.0);
-    assert!(!rt.state.sidebar.is_open(), "Shift+Cmd+B should close sidebar");
+    assert!(
+        !rt.state.sidebar.is_open(),
+        "Shift+Cmd+B should close sidebar"
+    );
 
     // ⌘R dispatches RefreshAll
     rt.key(KeyEvent {
@@ -399,7 +411,9 @@ fn switch_instance_clears_stale_overview_so_boot_error_renders() {
     assert!(rt.state.overview.is_none());
     let texts = collect_visible_text(&rt);
     assert!(
-        texts.iter().any(|t| t.contains("Local server failed to start")),
+        texts
+            .iter()
+            .any(|t| t.contains("Local server failed to start")),
         "boot error view should appear after switching to a failing instance"
     );
 }
@@ -445,11 +459,7 @@ fn merge_check_preserves_issue_task_key_and_renders_merge_action() {
 }
 
 fn deliver_live_tail_event(state: &mut AppState, _dt: f64, tx: &mut Tx) -> bool {
-    let Some(mut detail) = state
-        .active_run
-        .as_ref()
-        .and_then(|r| r.detail.clone())
-    else {
+    let Some(mut detail) = state.active_run.as_ref().and_then(|r| r.detail.clone()) else {
         return false;
     };
     detail.earlier_transcript.clear();
@@ -536,7 +546,10 @@ fn conversation_panel_opens_steps_back_on_escape_and_pops_out_to_page() {
     rt.settle_all();
     rt.frame(1.0 / 60.0);
     assert!(rt.state.conversation_panel.open);
-    assert_eq!(rt.state.conversation_panel.view, ConversationPanelView::Inbox);
+    assert_eq!(
+        rt.state.conversation_panel.view,
+        ConversationPanelView::Inbox
+    );
     assert_eq!(
         rt.state.route,
         Route::Board {
@@ -561,7 +574,10 @@ fn conversation_panel_opens_steps_back_on_escape_and_pops_out_to_page() {
     rt.key(KeyEvent::from(Key::Escape));
     rt.frame(1.0 / 60.0);
     assert!(rt.state.conversation_panel.open);
-    assert_eq!(rt.state.conversation_panel.view, ConversationPanelView::Inbox);
+    assert_eq!(
+        rt.state.conversation_panel.view,
+        ConversationPanelView::Inbox
+    );
 
     // Clicking + enters New conversation view inside the panel; Escape steps New -> Inbox -> Close.
     let Some((nx, ny)) = rt.find("panel-conv-new-btn") else {
@@ -575,7 +591,10 @@ fn conversation_panel_opens_steps_back_on_escape_and_pops_out_to_page() {
     rt.key(KeyEvent::from(Key::Escape));
     rt.frame(1.0 / 60.0);
     assert!(rt.state.conversation_panel.open);
-    assert_eq!(rt.state.conversation_panel.view, ConversationPanelView::Inbox);
+    assert_eq!(
+        rt.state.conversation_panel.view,
+        ConversationPanelView::Inbox
+    );
 
     rt.key(KeyEvent::from(Key::Escape));
     rt.frame(1.0 / 60.0);
@@ -649,7 +668,10 @@ fn conversations_auto_marks_read_on_load_and_optimistically_clears_unread() {
             duplicate = true;
         }
     }
-    assert!(!duplicate, "identical sequence should not re-dispatch MarkConversationRead");
+    assert!(
+        !duplicate,
+        "identical sequence should not re-dispatch MarkConversationRead"
+    );
 
     // A newer message sequence DOES dispatch an updated MarkConversationRead.
     fn deliver_newer_message(state: &mut AppState, _dt: f64, tx: &mut Tx) -> bool {
@@ -687,7 +709,10 @@ fn conversations_auto_marks_read_on_load_and_optimistically_clears_unread() {
             saw_seq_4 = true;
         }
     }
-    assert!(saw_seq_4, "new message sequence 4 must advance MarkConversationRead");
+    assert!(
+        saw_seq_4,
+        "new message sequence 4 must advance MarkConversationRead"
+    );
 }
 
 #[test]
@@ -875,7 +900,8 @@ fn stale_conversation_load_and_events_do_not_clobber_active_thread_or_mark_read(
         .conversation_events
         .get("conv-1")
         .map_or(0, Vec::len);
-    rt.state.open_conversation_thread("conv-2".to_owned(), false);
+    rt.state
+        .open_conversation_thread("conv-2".to_owned(), false);
     rt.state.conversation_ui.cancel_errors.insert(
         "turn-settled-1".to_owned(),
         "Temporary cancel error".to_owned(),
@@ -918,10 +944,7 @@ fn stale_conversation_load_and_events_do_not_clobber_active_thread_or_mark_read(
     rt.poll = None;
 
     assert_eq!(
-        rt.state
-            .conversation_ui
-            .selected_conversation_id
-            .as_deref(),
+        rt.state.conversation_ui.selected_conversation_id.as_deref(),
         Some("conv-2")
     );
     assert_eq!(
@@ -974,8 +997,7 @@ fn panel_create_does_not_hijack_route_and_post_failures_stay_scoped_per_thread()
         refusal: None,
     });
     // Start creating in panel, then close panel before ConversationCreated arrives.
-    rt.state
-        .open_conversation_panel(ConversationPanelView::New);
+    rt.state.open_conversation_panel(ConversationPanelView::New);
     rt.state.close_conversation_panel();
     assert!(!rt.state.conversation_panel.open);
     assert_eq!(rt.state.route, Route::Overview);
@@ -1002,7 +1024,8 @@ fn panel_create_does_not_hijack_route_and_post_failures_stay_scoped_per_thread()
     assert!(!rt.state.conversation_panel.open);
 
     // Per-conversation draft preservation and scoped post failures + explicit ConversationMessagePosted.
-    rt.state.open_conversation_thread("conv-1".to_owned(), false);
+    rt.state
+        .open_conversation_thread("conv-1".to_owned(), false);
     rt.state.composer_input = TextEdit::new("Draft for conv-1".to_owned());
     rt.state.conversation_ui.posting_pending.insert(
         "conv-1".to_owned(),
@@ -1018,7 +1041,8 @@ fn panel_create_does_not_hijack_route_and_post_failures_stay_scoped_per_thread()
         .insert("conv-1".to_owned(), "Sent on conv-1".to_owned());
 
     // Switch to conv-2 and start typing.
-    rt.state.open_conversation_thread("conv-2".to_owned(), false);
+    rt.state
+        .open_conversation_thread("conv-2".to_owned(), false);
     rt.state.composer_input = TextEdit::new("Draft for conv-2".to_owned());
     while rx.try_recv().is_ok() {}
 
@@ -1071,7 +1095,12 @@ fn panel_create_does_not_hijack_route_and_post_failures_stay_scoped_per_thread()
     rt.poll = Some(deliver_conv2_posted);
     rt.frame(1.0 / 60.0);
     rt.poll = None;
-    assert!(!rt.state.conversation_ui.posting_pending.contains_key("conv-2"));
+    assert!(
+        !rt.state
+            .conversation_ui
+            .posting_pending
+            .contains_key("conv-2")
+    );
 }
 
 #[test]
@@ -1537,7 +1566,10 @@ fn full_mode_sidebar_permissions_breadcrumbs_and_page_not_shown_guard() {
                         section: ConfigSection::Tokens
                     }
                 )));
-                assert!(cmds.iter().any(|c| matches!(c, AppCommand::LoadPluginOperations)));
+                assert!(
+                    cmds.iter()
+                        .any(|c| matches!(c, AppCommand::LoadPluginOperations))
+                );
             }
             Route::InstanceHistory => {
                 assert!(cmds.iter().any(|c| matches!(
@@ -2076,10 +2108,7 @@ fn c1_signed_out_screen_hides_stale_data_preserves_session_on_error_and_signs_ba
     assert!(!rt.state.signed_out);
     assert!(rt.state.overview.is_some());
     assert!(rt.find("signed-out-screen").is_none());
-    assert!(
-        rt.state
-            .has_error_toast("Remote revocation timed out")
-    );
+    assert!(rt.state.has_error_toast("Remote revocation timed out"));
 
     // Successful sign-out renders dedicated Signed out screen and revokes privileges.
     fn deliver_ok_sign_out(state: &mut AppState, _dt: f64, tx: &mut Tx) -> bool {
@@ -2150,8 +2179,16 @@ fn c2_c3_instance_settings_navigation_providers_refresh_and_repo_head_sync() {
             section: ConfigSection::InstanceSettings
         }
     ));
-    assert!(nav_cmds.iter().any(|c| matches!(c, AppCommand::LoadProviders)));
-    assert!(nav_cmds.iter().any(|c| matches!(c, AppCommand::LoadUpgrade)));
+    assert!(
+        nav_cmds
+            .iter()
+            .any(|c| matches!(c, AppCommand::LoadProviders))
+    );
+    assert!(
+        nav_cmds
+            .iter()
+            .any(|c| matches!(c, AppCommand::LoadUpgrade))
+    );
     assert!(
         nav_cmds
             .iter()
@@ -2166,7 +2203,10 @@ fn c2_c3_instance_settings_navigation_providers_refresh_and_repo_head_sync() {
     // C2: Provider Connections "Refresh" dispatches LoadProviders (not EnterConfigSection) and surfaces errors.
     let (tx2, mut rx2) = mpsc::unbounded_channel();
     let mut state2 = AppState::new(PathBuf::from("/tmp/usine-test-inst"), Some(tx2));
-    if let Some((_, setup_fn)) = scenes().iter().find(|(name, _)| *name == "instance-settings") {
+    if let Some((_, setup_fn)) = scenes()
+        .iter()
+        .find(|(name, _)| *name == "instance-settings")
+    {
         setup_fn(&mut state2);
     }
     let mut rt2 = Runtime::new(state2, view, (1360.0, 3200.0), Env::new(true, 1.0));
@@ -2363,7 +2403,9 @@ fn c5_non_admin_route_guards_palette_visibility_and_hidden_admin_links() {
     rt.frame(1.0 / 60.0);
     let maintainer_texts = collect_visible_text(&rt);
     assert!(
-        maintainer_texts.iter().any(|t| t.contains("Core · History")),
+        maintainer_texts
+            .iter()
+            .any(|t| t.contains("Core · History")),
         "project maintainer must see ProjectHistory in command palette"
     );
 }
@@ -2414,7 +2456,11 @@ fn m2_m2_statistics_windows_cache_independently_and_workers_preload_providers() 
     while let Ok(cmd) = rx.try_recv() {
         worker_cmds.push(cmd);
     }
-    assert!(worker_cmds.iter().any(|c| matches!(c, AppCommand::LoadProviders)));
+    assert!(
+        worker_cmds
+            .iter()
+            .any(|c| matches!(c, AppCommand::LoadProviders))
+    );
 
     rt.state.providers = None;
     rt.state.navigate(Route::WorkerDetail {
@@ -2424,7 +2470,11 @@ fn m2_m2_statistics_windows_cache_independently_and_workers_preload_providers() 
     while let Ok(cmd) = rx.try_recv() {
         detail_cmds.push(cmd);
     }
-    assert!(detail_cmds.iter().any(|c| matches!(c, AppCommand::LoadProviders)));
+    assert!(
+        detail_cmds
+            .iter()
+            .any(|c| matches!(c, AppCommand::LoadProviders))
+    );
 }
 
 #[test]
@@ -2593,9 +2643,7 @@ fn desktop_connection_browser_sign_in_and_version_gate_scenes_audit() {
         "connections scene must display the active device token expiry"
     );
     assert!(
-        conn_texts
-            .iter()
-            .any(|t| t == "https://usine.example.com"),
+        conn_texts.iter().any(|t| t == "https://usine.example.com"),
         "connections scene must list the remote origin URL"
     );
 

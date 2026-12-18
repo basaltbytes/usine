@@ -258,7 +258,11 @@ pub fn index_sessions(
             target
                 .and_then(|t| t.get("sessionId"))
                 .and_then(Value::as_str)
-                .and_then(|sid| group_indices.get(&session_key(&record.attempt_id, sid)).copied())
+                .and_then(|sid| {
+                    group_indices
+                        .get(&session_key(&record.attempt_id, sid))
+                        .copied()
+                })
         };
 
         let is_first = loaded.contains(&record.sequence) && !shown.contains(&input_key);

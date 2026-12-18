@@ -13,9 +13,7 @@ use serde_json::{Map, Value};
 use crate::api::types::ConfigurationEntityView;
 use crate::flow::drafts::label::{label_after_save, same_opt_fields};
 use crate::flow::edits::{LoopEdit, apply_edit};
-use crate::flow::graph::{
-    LabelFields, canonical_label_name, label_usage, same_label, usage_loops,
-};
+use crate::flow::graph::{LabelFields, canonical_label_name, label_usage, same_label, usage_loops};
 use crate::flow::lanes::{
     FlowLane, lane_of, lanes_array_json, read_lanes, rename_lane_label, with_lane_label,
     without_lane_label,
@@ -191,7 +189,10 @@ impl FlowDrafts {
 
     /// Returns all active label renames across pending label drafts.
     pub fn active_renames(&self) -> Vec<LabelRename> {
-        self.labels.values().filter_map(LabelDraft::rename).collect()
+        self.labels
+            .values()
+            .filter_map(LabelDraft::rename)
+            .collect()
     }
 
     /// Returns the effective [`FlowLoop`] for `loop_id`, preferring an active draft over `stored_loop`.
@@ -203,7 +204,11 @@ impl FlowDrafts {
     }
 
     /// Returns the effective form JSON for `loop_id`, preferring an active draft over `stored`.
-    pub fn effective_loop_value<'a>(&'a self, loop_id: &str, stored: &'a StoredEntity) -> &'a Value {
+    pub fn effective_loop_value<'a>(
+        &'a self,
+        loop_id: &str,
+        stored: &'a StoredEntity,
+    ) -> &'a Value {
         self.loops
             .get(loop_id)
             .map(|draft| &draft.value)
@@ -231,7 +236,9 @@ impl FlowDrafts {
         }
         for draft in self.labels.values() {
             if let Some(fields) = draft.as_fields() {
-                let already_kept = kept.iter().any(|entry| same_label(&entry.name, &fields.name));
+                let already_kept = kept
+                    .iter()
+                    .any(|entry| same_label(&entry.name, &fields.name));
                 let from_read = draft.base.as_ref().is_some_and(|base| {
                     stored_labels
                         .iter()
@@ -261,13 +268,17 @@ impl FlowDrafts {
         edit: &LoopEdit,
     ) {
         let id = stored_loop.id.clone();
-        let current = self.loops.get(&id).cloned().unwrap_or_else(|| LoopDraftEntry {
-            stored: stored.clone(),
-            stored_loop: stored_loop.clone(),
-            value: stored.value.clone(),
-            flow: stored_loop.clone(),
-            failure: None,
-        });
+        let current = self
+            .loops
+            .get(&id)
+            .cloned()
+            .unwrap_or_else(|| LoopDraftEntry {
+                stored: stored.clone(),
+                stored_loop: stored_loop.clone(),
+                value: stored.value.clone(),
+                flow: stored_loop.clone(),
+                failure: None,
+            });
         let stale = stale_failure(&current.failure);
         let next_flow = apply_edit(&current.flow, edit);
         let sync_effects = current.flow.raw.get("effects") != next_flow.raw.get("effects");
@@ -303,18 +314,21 @@ impl FlowDrafts {
         value: Option<Value>,
     ) {
         let id = stored_loop.id.clone();
-        let current = self.loops.get(&id).cloned().unwrap_or_else(|| LoopDraftEntry {
-            stored: stored.clone(),
-            stored_loop: stored_loop.clone(),
-            value: stored.value.clone(),
-            flow: stored_loop.clone(),
-            failure: None,
-        });
+        let current = self
+            .loops
+            .get(&id)
+            .cloned()
+            .unwrap_or_else(|| LoopDraftEntry {
+                stored: stored.clone(),
+                stored_loop: stored_loop.clone(),
+                value: stored.value.clone(),
+                flow: stored_loop.clone(),
+                failure: None,
+            });
         let stale = stale_failure(&current.failure);
         let next_value = with_field(&current.value, path, value);
         let next_flow = read_flow_loop(&id, &next_value)
             .ok()
-            .filter(|lp| lp.stream.is_item_stream())
             .unwrap_or(current.flow);
         let next_entry = LoopDraftEntry {
             stored: current.stored,
@@ -339,13 +353,17 @@ impl FlowDrafts {
         next_flow: FlowLoop,
     ) {
         let id = stored_loop.id.clone();
-        let current = self.loops.get(&id).cloned().unwrap_or_else(|| LoopDraftEntry {
-            stored: stored.clone(),
-            stored_loop: stored_loop.clone(),
-            value: stored.value.clone(),
-            flow: stored_loop.clone(),
-            failure: None,
-        });
+        let current = self
+            .loops
+            .get(&id)
+            .cloned()
+            .unwrap_or_else(|| LoopDraftEntry {
+                stored: stored.clone(),
+                stored_loop: stored_loop.clone(),
+                value: stored.value.clone(),
+                flow: stored_loop.clone(),
+                failure: None,
+            });
         let current_stale = stale_failure(&current.failure);
         let next_value = crate::flow::model::codec::patch_flow_loop_value(
             &current.value,
@@ -548,10 +566,7 @@ impl FlowDrafts {
             .as_ref()
             .map(|d| d.stored.clone())
             .unwrap_or_else(|| stored_project.clone());
-        let stale = self
-            .lanes
-            .as_ref()
-            .and_then(|d| stale_failure(&d.failure));
+        let stale = self.lanes.as_ref().and_then(|d| stale_failure(&d.failure));
         let stored_lanes_val = base_stored
             .value
             .get("lanes")
@@ -654,12 +669,12 @@ impl FlowDrafts {
         for key in label_keys {
             let create_id = format!("label:{key}:create");
             let remove_id = format!("label:{key}:remove");
-            let create_res = results
-                .iter()
-                .find(|r| r.id == create_id && !matches!(r.status, EntitySaveStatus::Skipped { .. }));
-            let remove_res = results
-                .iter()
-                .find(|r| r.id == remove_id && !matches!(r.status, EntitySaveStatus::Skipped { .. }));
+            let create_res = results.iter().find(|r| {
+                r.id == create_id && !matches!(r.status, EntitySaveStatus::Skipped { .. })
+            });
+            let remove_res = results.iter().find(|r| {
+                r.id == remove_id && !matches!(r.status, EntitySaveStatus::Skipped { .. })
+            });
             if create_res.is_none() && remove_res.is_none() {
                 continue;
             }
@@ -710,8 +725,7 @@ impl FlowDrafts {
 
 /// Checks if a project entity's stored lanes include `label_name`.
 pub(crate) fn stored_lanes_use_label(lanes_draft: &LanesDraft, label_name: &str) -> bool {
-    read_lanes(&lanes_draft.stored.value)
-        .is_some_and(|lanes| lane_of(&lanes, label_name).is_some())
+    read_lanes(&lanes_draft.stored.value).is_some_and(|lanes| lane_of(&lanes, label_name).is_some())
 }
 
 fn stale_failure(failure: &Option<EntitySaveStatus>) -> Option<EntitySaveStatus> {

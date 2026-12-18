@@ -48,7 +48,10 @@ pub(super) fn render_file_header(
             WireStatus::Deleted => changes.base.as_str(),
             _ => changes.head.as_str(),
         };
-        let url = format!("https://github.com/{repository}/blob/{blob_ref}/{}", file.path);
+        let url = format!(
+            "https://github.com/{repository}/blob/{blob_ref}/{}",
+            file.path
+        );
         let (is_truncated, has_text_patch) = match &file.patch {
             FilePatchView::Text { truncated, .. } => (*truncated, true),
             FilePatchView::Omitted => (false, false),
@@ -110,11 +113,7 @@ pub(super) fn render_file_header(
         .radius(4.0)
         .fill(badge_tone.alpha(0.14))
         .border(1.0, badge_tone.alpha(0.35))
-        .child(
-            text(badge_letter)
-                .font(theme.mono_sm())
-                .color(badge_tone),
-        );
+        .child(text(badge_letter).font(theme.mono_sm()).color(badge_tone));
 
     let mut left = row()
         .key(format!("diff-file-header-{pull_number}-{file_idx}"))
@@ -252,9 +251,5 @@ fn tag_pill(label: &str, tone: Color, theme: &UsineTheme) -> El {
         .center_y()
         .radius(999.0)
         .fill(tone.alpha(0.14))
-        .child(
-            text(label.to_owned())
-                .font(theme.kit.ty.small)
-                .color(tone),
-        )
+        .child(text(label.to_owned()).font(theme.kit.ty.small).color(tone))
 }

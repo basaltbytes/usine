@@ -336,11 +336,8 @@ impl TaskState {
             return;
         };
 
-        let by_path: HashMap<&str, &WalkthroughFile> = payload
-            .files
-            .iter()
-            .map(|f| (f.path.as_str(), f))
-            .collect();
+        let by_path: HashMap<&str, &WalkthroughFile> =
+            payload.files.iter().map(|f| (f.path.as_str(), f)).collect();
         let empty_expansions = HashMap::new();
 
         for (s_idx, section) in payload.sections.iter().enumerate() {
@@ -432,11 +429,8 @@ impl AppState {
             }
             TaskTab::Files => {
                 let prs: Vec<(u64, FileChangesScope, String, String)> = {
-                    let all_prs: Vec<&TaskItemView> = task
-                        .items
-                        .iter()
-                        .filter(|i| i.is_pull_request())
-                        .collect();
+                    let all_prs: Vec<&TaskItemView> =
+                        task.items.iter().filter(|i| i.is_pull_request()).collect();
                     let single_pr = all_prs.len() == 1;
                     all_prs
                         .into_iter()

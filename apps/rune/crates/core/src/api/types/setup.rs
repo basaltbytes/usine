@@ -14,7 +14,7 @@ pub struct AccessProblemEntry {
     pub notice: Notice,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(transparent)]
 pub struct SetupStateView {
     pub raw: Value,

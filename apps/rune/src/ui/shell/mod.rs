@@ -9,9 +9,7 @@ use std::time::Duration;
 
 use rune::{Cursor, Cx, El, Key, KeyEvent, Spring, Tx, col, icon, row, text};
 use rune_kit::shell::{self, PaneMotion, SidebarPeek, SidebarToggle, SplitView, Toolbar};
-use rune_kit::{
-    Button, ButtonVariant, Callout, ControlSize, IconButton, IconButtonVariant, root,
-};
+use rune_kit::{Button, ButtonVariant, Callout, ControlSize, IconButton, IconButtonVariant, root};
 use usine_rune_core::api::types::OperatorView;
 use usine_rune_core::commands::{AppCommand, ServerPhase};
 
@@ -20,8 +18,8 @@ use crate::theme::{UsineTheme, icons};
 use crate::ui::{
     board, boot,
     components::{empty_state, keycap, open_external_url, toast_stack_overlay},
-    connections, conversations, first_launch, loops, notification_tray, overview, palette,
-    run_detail, run_drawer, settings, setup, task_detail, tasks, updates,
+    connections, conversations, first_launch, loops, notification_tray, overview, palette, run,
+    settings, setup, task_detail, tasks, updates,
 };
 
 /// Main Rune view entry point for `usine-rune`.
@@ -40,8 +38,8 @@ pub fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
         if let Some(toasts) = toast_stack_overlay(state, theme) {
             overlays.push(toasts);
         }
-        let tree = root(body, overlays)
-            .hover_motion_within(rune::Anim::INSTANT, rune::Anim::INSTANT);
+        let tree =
+            root(body, overlays).hover_motion_within(rune::Anim::INSTANT, rune::Anim::INSTANT);
         state.live_clocks.end_frame();
         return tree;
     }
@@ -62,8 +60,8 @@ pub fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
         if let Some(toasts) = toast_stack_overlay(state, theme) {
             overlays.push(toasts);
         }
-        let tree = root(body, overlays)
-            .hover_motion_within(rune::Anim::INSTANT, rune::Anim::INSTANT);
+        let tree =
+            root(body, overlays).hover_motion_within(rune::Anim::INSTANT, rune::Anim::INSTANT);
         state.live_clocks.end_frame();
         return tree;
     }
@@ -76,7 +74,7 @@ pub fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     // page overlays -> ConversationPanel -> RunDrawer -> Board overlays (card menu, cancel dialog,
     // DraggedCard) -> NotificationTray -> CommandPalette -> modal dialogs -> ToastRegion.
     conversations::mount_overlay(state, theme, &mut overlays);
-    run_drawer::mount_overlay(state, theme, &mut overlays);
+    run::drawer::mount_overlay(state, theme, &mut overlays);
     if let Route::Board { project } = &state.route {
         board::mount_overlays(state, project, theme, &mut overlays);
     }
@@ -129,8 +127,7 @@ pub fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
         .reduced_motion(cx.is_reduced_motion())
         .build(&theme.kit);
 
-    let tree = root(shell, overlays)
-        .hover_motion_within(rune::Anim::INSTANT, rune::Anim::INSTANT);
+    let tree = root(shell, overlays).hover_motion_within(rune::Anim::INSTANT, rune::Anim::INSTANT);
     state.live_clocks.end_frame();
     tree
 }
@@ -372,7 +369,7 @@ fn main_content(
                 number,
             } => task_detail::view(state, project, repository, *number, theme, overlays),
             Route::RunDetail { project, run_id } => {
-                run_detail::view(state, project.as_deref(), run_id, theme, overlays)
+                run::detail::view(state, project.as_deref(), run_id, theme, overlays)
             }
             Route::Loops { project } => loops::view(state, project, theme, cx, overlays),
             Route::Conversations => conversations::view(state, theme),
@@ -520,13 +517,11 @@ fn build_toolbar(state: &AppState, theme: &UsineTheme) -> Toolbar {
             .label(label.clone())
             .help(label)
             .on_press(|s: &mut AppState| s.toggle_conversation_panel())
-            .child(
-                icon(&icons::CONVERSATIONS, 15.0).color(if active {
-                    theme.colors.text
-                } else {
-                    theme.colors.subtext1
-                }),
-            );
+            .child(icon(&icons::CONVERSATIONS, 15.0).color(if active {
+                theme.colors.text
+            } else {
+                theme.colors.subtext1
+            }));
         if unread_count > 0 {
             conv_btn = conv_btn.child(
                 row()
@@ -638,7 +633,6 @@ fn access_restricted_view(theme: &UsineTheme) -> El {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used)]
 mod tests {
     use std::path::PathBuf;
 
@@ -892,11 +886,8 @@ mod tests {
                 .iter()
                 .any(|t| !t.options.is_error && t.options.title == "Cursor reset for acme/core.")
         );
-        assert!(
-            rt.state.toast_stack.entries().iter().any(|t| {
-                t.options.is_error
-                    && t.options.title == "Reset source cursor failed: upstream timeout"
-            })
-        );
+        assert!(rt.state.toast_stack.entries().iter().any(|t| {
+            t.options.is_error && t.options.title == "Reset source cursor failed: upstream timeout"
+        }));
     }
 }

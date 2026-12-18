@@ -35,7 +35,9 @@ pub fn mount_label_form(
     let scrollable = col()
         .w_full()
         .max_h(520.0)
-        .scroll(ScrollSpec { stick_bottom: false })
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        })
         .child(body)
         .scroll_bar(&theme.kit);
 
@@ -469,17 +471,19 @@ fn label_lane_section(form: &LabelFormState, scene: &FlowSceneData, theme: &Usin
     ));
     for lane_name in lane_names {
         let active = form.lane.as_deref() == Some(lane_name.as_str());
-        pills = pills.child(lane_pill(&lane_name, active, Some(lane_name.clone()), theme));
+        pills = pills.child(lane_pill(
+            &lane_name,
+            active,
+            Some(lane_name.clone()),
+            theme,
+        ));
     }
 
     let new_lane_input = TextInput::new(&form.new_lane_edit)
         .placeholder("New lane…")
         .width(None)
         .on_edit_opt(|s: &mut AppState| {
-            s.loops_ui
-                .open_label
-                .as_mut()
-                .map(|f| &mut f.new_lane_edit)
+            s.loops_ui.open_label.as_mut().map(|f| &mut f.new_lane_edit)
         })
         .on_submit(|s: &mut AppState, _| {
             if let Some(f) = s.loops_ui.open_label.as_mut() {

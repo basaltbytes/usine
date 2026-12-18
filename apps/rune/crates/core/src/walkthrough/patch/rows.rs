@@ -372,48 +372,47 @@ fn emit_gap(
 
     let exp = expansions.get(&gap_index).copied().unwrap_or_default();
 
-    let push_context = |offset: usize,
-                        u_rows: &mut Vec<UnifiedDiffRow>,
-                        s_rows: &mut Vec<SplitDiffRow>| {
-        let old_line = old_start.saturating_add(offset as u64);
-        let new_line = new_start.saturating_add(offset as u64);
-        let text = whole_new
-            .and_then(|lines| {
-                new_line
-                    .checked_sub(1)
-                    .and_then(|idx| usize::try_from(idx).ok())
-                    .and_then(|idx| lines.get(idx).copied())
-            })
-            .or_else(|| {
-                whole_old.and_then(|lines| {
-                    old_line
+    let push_context =
+        |offset: usize, u_rows: &mut Vec<UnifiedDiffRow>, s_rows: &mut Vec<SplitDiffRow>| {
+            let old_line = old_start.saturating_add(offset as u64);
+            let new_line = new_start.saturating_add(offset as u64);
+            let text = whole_new
+                .and_then(|lines| {
+                    new_line
                         .checked_sub(1)
                         .and_then(|idx| usize::try_from(idx).ok())
                         .and_then(|idx| lines.get(idx).copied())
                 })
-            })
-            .unwrap_or("")
-            .to_owned();
-        u_rows.push(UnifiedDiffRow::Context {
-            old_line,
-            new_line,
-            text: text.clone(),
-        });
-        s_rows.push(SplitDiffRow::Pair {
-            left: Some(SplitCell {
-                line: old_line,
-                kind: SplitCellKind::Context,
+                .or_else(|| {
+                    whole_old.and_then(|lines| {
+                        old_line
+                            .checked_sub(1)
+                            .and_then(|idx| usize::try_from(idx).ok())
+                            .and_then(|idx| lines.get(idx).copied())
+                    })
+                })
+                .unwrap_or("")
+                .to_owned();
+            u_rows.push(UnifiedDiffRow::Context {
+                old_line,
+                new_line,
                 text: text.clone(),
-                highlights: Vec::new(),
-            }),
-            right: Some(SplitCell {
-                line: new_line,
-                kind: SplitCellKind::Context,
-                text,
-                highlights: Vec::new(),
-            }),
-        });
-    };
+            });
+            s_rows.push(SplitDiffRow::Pair {
+                left: Some(SplitCell {
+                    line: old_line,
+                    kind: SplitCellKind::Context,
+                    text: text.clone(),
+                    highlights: Vec::new(),
+                }),
+                right: Some(SplitCell {
+                    line: new_line,
+                    kind: SplitCellKind::Context,
+                    text,
+                    highlights: Vec::new(),
+                }),
+            });
+        };
 
     if !can_expand {
         let gap = HunkGap {

@@ -28,20 +28,23 @@ pub fn lifted_accent_color(accent_hex: &str) -> Color {
     rgb(r, g, b)
 }
 
-pub fn stream_icon(stream: FlowStream) -> &'static Icon {
+pub fn stream_icon(stream: &FlowStream) -> &'static Icon {
     match stream {
         FlowStream::Pr => &icons::PULL_REQUEST,
         FlowStream::Issue => &icons::ISSUE,
         FlowStream::Schedule => &icons::CLOCK,
+        FlowStream::Plugin(_) => &icons::LOOPS,
     }
 }
 
-pub fn stream_short_label(stream: FlowStream) -> &'static str {
+pub fn stream_short_label(stream: &FlowStream) -> String {
     match stream {
         FlowStream::Issue => "Issue",
         FlowStream::Pr => "PR",
         FlowStream::Schedule => "Schedule",
+        FlowStream::Plugin(name) => name,
     }
+    .to_owned()
 }
 
 pub fn moment_icon(kind: &MomentRef) -> &'static Icon {
@@ -154,7 +157,7 @@ pub fn label_node(
     if !label.items.is_empty() {
         let mut kind_icons = row().gap(4.0).center_y();
         for kind in &label.items {
-            kind_icons = kind_icons.child(icon(stream_icon(*kind), 12.0).color(accent.alpha(0.70)));
+            kind_icons = kind_icons.child(icon(stream_icon(kind), 12.0).color(accent.alpha(0.70)));
         }
         top_row = top_row.child(kind_icons);
     }
@@ -283,15 +286,16 @@ pub fn loop_node(props: LoopNodeProps<'_>, theme: &UsineTheme) -> El {
         FlowStream::Pr => "Runs on pull requests",
         FlowStream::Issue => "Runs on issues",
         FlowStream::Schedule => "Runs on a schedule",
+        FlowStream::Plugin(_) => "Runs on plugin events",
     };
     header_row_1 = header_row_1.child(el().grow(1.0)).child(
         row()
             .gap(4.0)
             .center_y()
             .help(runs_on_tip)
-            .child(icon(stream_icon(flow.stream), 12.0).color(theme.colors.subtext0))
+            .child(icon(stream_icon(&flow.stream), 12.0).color(theme.colors.subtext0))
             .child(
-                text(stream_short_label(flow.stream))
+                text(stream_short_label(&flow.stream))
                     .font(theme.kit.ty.small)
                     .color(theme.colors.subtext0),
             ),
@@ -371,9 +375,7 @@ pub fn loop_node(props: LoopNodeProps<'_>, theme: &UsineTheme) -> El {
         ));
     }
 
-    let open_ref = props
-        .open_moment
-        .map(|(lp, moment)| (lp.as_str(), moment));
+    let open_ref = props.open_moment.map(|(lp, moment)| (lp.as_str(), moment));
     let visible_rows = node_rows(flow, open_ref);
 
     let mut rows_col = col()
@@ -464,7 +466,7 @@ fn moment_row(
     theme: &UsineTheme,
 ) -> El {
     let (title, phrase) = moment_title_and_phrase(moment);
-    let item_stream = moment.item_stream(flow.stream);
+    let item_stream = moment.item_stream(flow.stream.clone());
     let anchor = row_anchor_key(&flow.id, &moment.id);
     let loop_id_click = flow.id.clone();
     let kind_click = moment.kind.clone();
@@ -487,16 +489,22 @@ fn moment_row(
         .gap(6.0)
         .clip_soft(0.0)
         .child(icon(moment_icon(&moment.kind), 13.0).color(moment_icon_tone(&moment.kind, theme)))
-        .child(text(title).font(title_font).color(title_color).truncate().shrink());
+        .child(
+            text(title)
+                .font(title_font)
+                .color(title_color)
+                .truncate()
+                .shrink(),
+        );
 
     if item_stream != flow.stream {
         lead = lead.child(
             row()
                 .gap(3.0)
                 .center_y()
-                .child(icon(stream_icon(item_stream), 12.0).color(theme.colors.subtext0))
+                .child(icon(stream_icon(&item_stream), 12.0).color(theme.colors.subtext0))
                 .child(
-                    text(stream_short_label(item_stream))
+                    text(stream_short_label(&item_stream))
                         .font(theme.kit.ty.small)
                         .color(theme.colors.subtext0),
                 ),

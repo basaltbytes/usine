@@ -294,7 +294,10 @@ pub fn retries_label(retries: u64) -> String {
 }
 
 /// Formats a brain specification using `harness_label_fn`.
-pub(crate) fn brain_line(brain: &BrainSpecView, harness_label_fn: &dyn Fn(&str) -> String) -> String {
+pub(crate) fn brain_line(
+    brain: &BrainSpecView,
+    harness_label_fn: &dyn Fn(&str) -> String,
+) -> String {
     let harness = harness_label_fn(&brain.harness);
     format!("{harness} · {} · {}", brain.model, brain.effort)
 }
@@ -486,7 +489,10 @@ fn strip_single_asterisk_emphasis(input: &str) -> String {
                 .next_back()
                 .is_some_and(|c| c.is_whitespace() || c == '(');
         let after_open = &input[open + 1..];
-        let starts_non_ws = after_open.chars().next().is_some_and(|c| !c.is_whitespace());
+        let starts_non_ws = after_open
+            .chars()
+            .next()
+            .is_some_and(|c| !c.is_whitespace());
         if prev_ok && starts_non_ws {
             // Find the earliest closing `*` preceded by non-ws and followed by boundary.
             let mut search_from = 0usize;
@@ -494,7 +500,10 @@ fn strip_single_asterisk_emphasis(input: &str) -> String {
             while let Some(close_rel) = after_open[search_from..].find('*') {
                 let close = search_from + close_rel;
                 let inner = &after_open[..close];
-                let ends_non_ws = inner.chars().next_back().is_some_and(|c| !c.is_whitespace());
+                let ends_non_ws = inner
+                    .chars()
+                    .next_back()
+                    .is_some_and(|c| !c.is_whitespace());
                 let after_close = &after_open[close + 1..];
                 let next_ok = after_close.chars().next().is_none_or(|c| {
                     c.is_whitespace() || matches!(c, ')' | '.' | ',' | ';' | ':' | '!' | '?')
@@ -537,7 +546,9 @@ fn first_clause(sentence: &str) -> Option<&str> {
         let (byte_idx, ch) = chars[i];
         // [,;:]\s
         if matches!(ch, ',' | ';' | ':')
-            && chars.get(i + 1).is_some_and(|(_, next)| next.is_whitespace())
+            && chars
+                .get(i + 1)
+                .is_some_and(|(_, next)| next.is_whitespace())
         {
             return Some(&sentence[..byte_idx]);
         }

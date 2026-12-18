@@ -288,7 +288,11 @@ pub(crate) fn throughput_chart(
             .w_full()
             .gap(12.0)
             .center_y()
-            .child(legend_swatch("Succeeded", theme.colors.run_succeeded, theme))
+            .child(legend_swatch(
+                "Succeeded",
+                theme.colors.run_succeeded,
+                theme,
+            ))
             .child(legend_swatch("Failed", theme.colors.run_failed, theme))
             .child(legend_swatch("Canceled", theme.colors.run_canceled, theme));
 

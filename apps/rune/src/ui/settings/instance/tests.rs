@@ -1,5 +1,3 @@
-#![allow(clippy::expect_used, clippy::unwrap_used)]
-
 use std::collections::HashMap;
 use std::path::PathBuf;
 
@@ -284,9 +282,7 @@ fn settings_serializer_is_strict_omits_unset_optionals_and_preserves_text_only_b
     assert_eq!(out.get("github"), Some(&json!({ "identity": "app" })));
     assert_eq!(
         out.get("auth"),
-        Some(
-            &json!({ "origins": ["https://app.example"], "trusted_proxies": ["127.0.0.1/32"] })
-        )
+        Some(&json!({ "origins": ["https://app.example"], "trusted_proxies": ["127.0.0.1/32"] }))
     );
 
     let settings = out
@@ -336,9 +332,7 @@ fn settings_serializer_is_strict_omits_unset_optionals_and_preserves_text_only_b
     assert_eq!(full["settings"]["ci_poll_interval"], json!(90));
     assert_eq!(
         full.get("tracing"),
-        Some(
-            &json!({ "otlp_url": "http://127.0.0.1:4318/v1/traces", "service_name": "usine" })
-        )
+        Some(&json!({ "otlp_url": "http://127.0.0.1:4318/v1/traces", "service_name": "usine" }))
     );
     assert_eq!(
         full["settings"]["supervisor"],
@@ -671,7 +665,15 @@ fn continue_with_rule_name(
         BackendEvent::ConfigurationEntityProbed {
             kind,
             identifier,
-            result: Ok(ConfigurationEntityProbe::Available { head: 12 }),
+            result: Ok(ConfigurationEntityProbe::Available {
+                head: 12,
+                template: Box::new(usine_rune_core::api::types::ConfigurationDraftView {
+                    key: ConfigurationEntityKey::new("rule", name),
+                    value: json!({"name":name,"paused":true,"trigger":{"on":"usine.need"},"instruction":"Server template","scope":{"_tag":"Instance"}}),
+                    text: "paused: true".into(),
+                    problems: vec![],
+                }),
+            }),
         },
         &mut rune::Tx::at(0.0),
     );

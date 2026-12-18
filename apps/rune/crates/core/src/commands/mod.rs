@@ -214,7 +214,10 @@ pub enum ConfigSection {
 #[derive(Clone, Debug, PartialEq)]
 pub enum ConfigurationEntityProbe {
     Exists(Box<ConfigurationEntityView>),
-    Available { head: u64 },
+    Available {
+        head: u64,
+        template: Box<crate::api::types::ConfigurationDraftView>,
+    },
 }
 
 /// Structured failure returned by configuration entity save, delete, and revision revert writes.

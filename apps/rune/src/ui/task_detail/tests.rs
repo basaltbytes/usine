@@ -3,8 +3,6 @@
 //! `Files` tab compare picker + native GPU unified diff viewer, `TaskHistory` lane grouping +
 //! lazy `Details` + `Load more runs`, and `Outputs` / `Walkthrough`.
 
-#![allow(clippy::expect_used, clippy::unwrap_used)]
-
 use std::path::PathBuf;
 
 use rune::{Env, Runtime, Tx};
@@ -89,7 +87,14 @@ fn tab_visibility_and_default_selection_match_pr_and_walkthrough_presence() {
 
     // Scene has 1 PR and no walkthrough -> Result, Files, Issue tabs; defaults to Result.
     {
-        let task = rt.state.active_task.as_ref().unwrap().task.as_ref().unwrap();
+        let task = rt
+            .state
+            .active_task
+            .as_ref()
+            .unwrap()
+            .task
+            .as_ref()
+            .unwrap();
         assert_eq!(
             available_tabs(task),
             vec![TaskTab::Result, TaskTab::Files, TaskTab::Issue]
@@ -305,7 +310,11 @@ fn auto_checked_merge_modal_and_refusal_state() {
         },
     );
     let refused_texts = collect_text(&rt);
-    assert!(refused_texts.iter().any(|t| t == "A check on the head failed."));
+    assert!(
+        refused_texts
+            .iter()
+            .any(|t| t == "A check on the head failed.")
+    );
     click_key(&mut rt, "task-merge-btn-188");
     assert!(
         rt.find("task-merge-confirm-body").is_none(),
@@ -460,7 +469,11 @@ fn files_tab_compare_picker_and_unified_diff_viewer() {
     assert!(texts.iter().any(|t| t == "R"));
     assert!(texts.iter().any(|t| t == "src/old_name.rs → src/moved.rs"));
     assert!(texts.iter().any(|t| t == "new_call();"));
-    assert!(texts.iter().any(|t| t == "Patch omitted (binary or too large)."));
+    assert!(
+        texts
+            .iter()
+            .any(|t| t == "Patch omitted (binary or too large).")
+    );
     // Generated file starts collapsed; clicking its header expands it.
     assert!(rt.find("diff-patch-188-4").is_none());
     click_key(&mut rt, "diff-file-header-188-4");
@@ -532,13 +545,29 @@ fn history_lane_grouping_load_more_runs_details_and_push_jump() {
 
     // Pure stage grouping checks pass ordinals (run-1 oldest Working 1st pass -> Reviewing -> Working 2nd pass).
     {
-        let task = rt.state.active_task.as_ref().unwrap().task.as_ref().unwrap();
+        let task = rt
+            .state
+            .active_task
+            .as_ref()
+            .unwrap()
+            .task
+            .as_ref()
+            .unwrap();
         let proj = rt.state.project_by_id("core");
         let stages = history::history_stages(&task.runs, &task.run_lanes, proj);
         assert_eq!(stages.len(), 3);
-        assert_eq!(history::stage_heading(&stages[0].name, stages[0].pass), "Working · 2nd pass");
-        assert_eq!(history::stage_heading(&stages[1].name, stages[1].pass), "Reviewing");
-        assert_eq!(history::stage_heading(&stages[2].name, stages[2].pass), "Working");
+        assert_eq!(
+            history::stage_heading(&stages[0].name, stages[0].pass),
+            "Working · 2nd pass"
+        );
+        assert_eq!(
+            history::stage_heading(&stages[1].name, stages[1].pass),
+            "Reviewing"
+        );
+        assert_eq!(
+            history::stage_heading(&stages[2].name, stages[2].pass),
+            "Working"
+        );
     }
 
     let texts = collect_text(&rt);
@@ -577,12 +606,23 @@ fn history_lane_grouping_load_more_runs_details_and_push_jump() {
         BackendEvent::RunTextLoaded {
             run_id: "run-3".to_owned(),
             part: "result".to_owned(),
-            result: Ok("[usine:outcome ready-to-merge]\nImplemented delta tailing.\n\nAll tests verified.".to_owned()),
+            result: Ok(
+                "[usine:outcome ready-to-merge]\nImplemented delta tailing.\n\nAll tests verified."
+                    .to_owned(),
+            ),
         },
     );
     let after_texts = collect_text(&rt);
-    assert!(after_texts.iter().any(|t| t.contains("Implemented delta tailing.")));
-    assert!(after_texts.iter().any(|t| t.contains("All tests verified.")));
+    assert!(
+        after_texts
+            .iter()
+            .any(|t| t.contains("Implemented delta tailing."))
+    );
+    assert!(
+        after_texts
+            .iter()
+            .any(|t| t.contains("All tests verified."))
+    );
 
     // Clicking attempt push pill jumps directly to Files tab with attempt selected.
     click_key(&mut rt, "task-step-push-att-jump-1");
@@ -972,9 +1012,10 @@ fn navigation_avoids_select_project_full_on_task_detail_and_uses_enter_overview(
     });
     let cached_cmds = drain_commands(&mut rx);
     assert!(
-        !cached_cmds
-            .iter()
-            .any(|c| matches!(c, AppCommand::SelectProjectFull(_) | AppCommand::SelectProject(_))),
+        !cached_cmds.iter().any(|c| matches!(
+            c,
+            AppCommand::SelectProjectFull(_) | AppCommand::SelectProject(_)
+        )),
         "cached project must not trigger SelectProject or SelectProjectFull, got: {cached_cmds:?}"
     );
     assert!(cached_cmds.iter().any(|c| matches!(
@@ -1021,11 +1062,7 @@ fn navigation_avoids_select_project_full_on_task_detail_and_uses_enter_overview(
     );
 
     // AttentionLoaded updates needs_you & dismissed_needs in place without wiping overview projects.
-    let project_count_before = rt
-        .state
-        .overview
-        .as_ref()
-        .map_or(0, |o| o.projects().len());
+    let project_count_before = rt.state.overview.as_ref().map_or(0, |o| o.projects().len());
     assert!(project_count_before > 0);
     let need = usine_rune_core::api::types::NeedView::from_raw(json!({
         "_tag": "GitHubTokenNeed",
@@ -1106,14 +1143,7 @@ fn multi_pr_files_selection_survives_background_sse_refresh_and_tab_reclick() {
 
     // Background SSE TaskLoaded refreshes PR #20 with a new head SHA (causing
     // `ensure_active_task_tab_loaded` to call `dispatch_pr_files` for #20).
-    let mut refreshed_task = rt
-        .state
-        .active_task
-        .as_ref()
-        .unwrap()
-        .task
-        .clone()
-        .unwrap();
+    let mut refreshed_task = rt.state.active_task.as_ref().unwrap().task.clone().unwrap();
     for item in &mut refreshed_task.items {
         if item.number == 20
             && let Some(meta) = item.pull_request.as_mut()

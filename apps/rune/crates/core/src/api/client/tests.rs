@@ -1,5 +1,3 @@
-#![allow(clippy::expect_used, clippy::unwrap_used)]
-
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
@@ -15,7 +13,7 @@ pub(crate) struct RecordedRequest {
     pub(crate) method: String,
     pub(crate) target: String,
     headers: HashMap<String, String>,
-    body: String,
+    pub(crate) body: String,
 }
 
 #[derive(Clone)]
@@ -264,7 +262,10 @@ async fn sends_views_routes_without_view_header_strict_json_and_splits_loop_path
     assert_eq!(tail.run.state, "Running");
     assert!(tail.run.can.cancel.allowed);
     assert!(!tail.run.can.retry.allowed);
-    let _ = client.toggle_loop_pause("main/work", true).await.expect("pause");
+    let _ = client
+        .toggle_loop_pause("main/work", true)
+        .await
+        .expect("pause");
     let _ = client
         .answer_permission_request("c1", "r1", EssentialPermissionAnswer::Once)
         .await
@@ -479,13 +480,7 @@ fn percent_encodes_slashed_entity_identifiers_as_single_segment() {
 
     let label_url = client
         .endpoint_url(
-            &[
-                "api",
-                "configuration",
-                "entities",
-                "label",
-                "usine/area/ui",
-            ],
+            &["api", "configuration", "entities", "label", "usine/area/ui"],
             &[],
         )
         .expect("label url");
@@ -618,7 +613,10 @@ fn configuration_request_payloads_omit_unset_optional_fields() {
         position: None,
     };
     let rep_json = serde_json::to_value(&rep).expect("serialize replacement");
-    assert_eq!(rep_json, json!({ "expected": 3, "value": { "name": "ready" } }));
+    assert_eq!(
+        rep_json,
+        json!({ "expected": 3, "value": { "name": "ready" } })
+    );
 
     let write = ConfigurationWrite {
         expected: 5,
@@ -634,7 +632,10 @@ fn configuration_request_payloads_omit_unset_optional_fields() {
         text: None,
     };
     let draft_json = serde_json::to_value(&draft).expect("serialize draft");
-    assert_eq!(draft_json, json!({ "name": "usine/start-dev", "value": {} }));
+    assert_eq!(
+        draft_json,
+        json!({ "name": "usine/start-dev", "value": {} })
+    );
 
     let preview = LoopPreviewRequest {
         name: "usine/start-dev".to_owned(),
@@ -642,7 +643,10 @@ fn configuration_request_payloads_omit_unset_optional_fields() {
         item_key: None,
     };
     let preview_json = serde_json::to_value(&preview).expect("serialize preview");
-    assert_eq!(preview_json, json!({ "name": "usine/start-dev", "value": {} }));
+    assert_eq!(
+        preview_json,
+        json!({ "name": "usine/start-dev", "value": {} })
+    );
 }
 
 #[tokio::test]
@@ -912,7 +916,10 @@ async fn agents_task_full_edit_retry_run_again_and_cycle_reset_match_wire_contra
         .reset_cycle_budget("ask-1")
         .await
         .expect("reset cycle budget");
-    assert_eq!(reset.replayed_ci_fix_event_ids, vec!["ev-fix-1", "ev-fix-2"]);
+    assert_eq!(
+        reset.replayed_ci_fix_event_ids,
+        vec!["ev-fix-1", "ev-fix-2"]
+    );
 
     let conv = client
         .create_conversation(
@@ -936,7 +943,11 @@ async fn agents_task_full_edit_retry_run_again_and_cycle_reset_match_wire_contra
         reqs[2].body,
         r#"{"task":"Revised prompt","agent":"reviewer"}"#
     );
-    assert!(reqs[6].body.contains(r#""anchor":{"kind":"run","reference":"run-1"}"#));
+    assert!(
+        reqs[6]
+            .body
+            .contains(r#""anchor":{"kind":"run","reference":"run-1"}"#)
+    );
     assert!(reqs[6].body.contains(r#""title":"main/work run on #42""#));
     assert!(!reqs[6].body.contains(r#""reply""#));
 }
@@ -1070,7 +1081,10 @@ async fn new_run_task_diff_text_output_and_targeted_intervene_endpoints_match_wi
     let proj = client.project_full("main").await.expect("project_full");
     assert_eq!(proj.id.as_deref(), Some("main"));
 
-    let gh = client.run_github_changes("run-1").await.expect("github changes");
+    let gh = client
+        .run_github_changes("run-1")
+        .await
+        .expect("github changes");
     assert_eq!(gh.attempts.len(), 1);
 
     let full_text = client
@@ -1139,7 +1153,10 @@ async fn new_run_task_diff_text_output_and_targeted_intervene_endpoints_match_wi
         .await
         .expect("intervene");
 
-    let item = client.item("acme/repo", 42, None, None).await.expect("item");
+    let item = client
+        .item("acme/repo", 42, None, None)
+        .await
+        .expect("item");
     assert_eq!(item.number, 42);
 
     let reqs = recorded.lock().expect("lock").clone();
@@ -1150,7 +1167,11 @@ async fn new_run_task_diff_text_output_and_targeted_intervene_endpoints_match_wi
         "/api/views/projects/main/pull-requests/acme%2Frepo/42/files?scope=PullRequestFiles&base=aaa&head=bbb"
     );
     assert!(!reqs[5].headers.contains_key("x-usine-view"));
-    assert!(reqs[9].body.contains(r#""target":{"_tag":"Child","sessionId":"child-9"}"#));
+    assert!(
+        reqs[9]
+            .body
+            .contains(r#""target":{"_tag":"Child","sessionId":"child-9"}"#)
+    );
 }
 
 #[test]
@@ -1176,10 +1197,75 @@ async fn conversation_unread_count_uses_the_member_endpoint() {
         assert_eq!(request.target, "/api/conversations/unread");
         assert_eq!(request.headers["authorization"], "Bearer device");
         MockResponse::json(200, &json!({ "count": 12 }))
-    }).await;
+    })
+    .await;
     let client = UsineClient::new_remote(url, "device").unwrap();
     assert_eq!(client.unread_conversations().await.unwrap(), 12);
 }
 
-mod attachments;
 mod actions;
+mod attachments;
+
+#[tokio::test]
+async fn setup_recovery_posts_saved_file_contents_and_replaces_without_a_body() {
+    let (base, requests) =
+        spawn_mock_http(|req| match (req.method.as_str(), req.target.as_str()) {
+            ("POST", "/api/setup/restore" | "/api/setup/replace-app") => {
+                MockResponse::json(200, &json!({"ok": true}))
+            }
+            _ => MockResponse::json(404, &json!({})),
+        })
+        .await;
+    let client = UsineClient::new(&base, "admin").unwrap();
+    let credentials = r#"{"appId":123,"privateKey":"sample"}"#;
+    assert!(client.restore_setup(credentials).await.unwrap().ok);
+    assert!(client.replace_setup_app().await.unwrap().ok);
+    let requests = requests.lock().unwrap();
+    assert_eq!(requests[0].target, "/api/setup/restore");
+    assert_eq!(
+        serde_json::from_str::<Value>(&requests[0].body).unwrap(),
+        json!({"credentials": credentials})
+    );
+    assert_eq!(requests[1].target, "/api/setup/replace-app");
+    assert!(requests[1].body.is_empty());
+}
+
+#[tokio::test]
+async fn configuration_drafts_encode_scoped_names_and_send_only_the_edited_side() {
+    use crate::api::types::ConfigurationDraft;
+    let (base, requests) =
+        spawn_mock_http(|req| match (req.method.as_str(), req.target.as_str()) {
+            ("GET", "/api/configuration/templates/loop/p%2Ftriage")
+            | ("POST", "/api/configuration/entities/loop/p%2Ftriage/draft") => MockResponse::json(
+                200,
+                &json!({
+                    "key":{"kind":"loop","identifier":"p/triage"}, "value":null,
+                    "text":"---", "problems":[{"path":["agent"],"message":"Required"}]
+                }),
+            ),
+            _ => MockResponse::json(404, &json!({})),
+        })
+        .await;
+    let client = UsineClient::new(&base, "admin").unwrap();
+    let template = client
+        .configuration_template("loop", "p/triage")
+        .await
+        .unwrap();
+    assert_eq!(template.key.identifier, "p/triage");
+    let source = ConfigurationDraft::Source {
+        text: template.text,
+    };
+    let form = ConfigurationDraft::Form {
+        value: json!({"agent":"dev"}),
+    };
+    for draft in [source, form] {
+        let view = client
+            .configuration_draft("loop", "p/triage", &draft)
+            .await
+            .unwrap();
+        assert_eq!(view.problems[0].message, "Required");
+    }
+    let requests = requests.lock().unwrap();
+    assert_eq!(requests[1].body, r#"{"text":"---"}"#);
+    assert_eq!(requests[2].body, r#"{"value":{"agent":"dev"}}"#);
+}

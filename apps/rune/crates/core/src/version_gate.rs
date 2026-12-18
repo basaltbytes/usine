@@ -472,13 +472,23 @@ mod tests {
         let older = "0.10.1-next.999.g1234567.1.1";
         let newer = "0.10.1-next.1000.g9876543.1.1";
         let gate = evaluate_versions(&pre_v1(older), newer, None, None, None, false);
-        assert!(gate.detail_message().is_some_and(|m| m.contains("Upgrade this instance")));
+        assert!(
+            gate.detail_message()
+                .is_some_and(|m| m.contains("Upgrade this instance"))
+        );
     }
 
     #[test]
     fn evaluates_post_v1_major_and_minimum_revision_rules() {
         // 1. Matching major and sufficient client revision -> Compatible.
-        let ok = evaluate_versions(&post_v1("1.4.0", 1, 4, Some(2)), "1.3.0", None, Some(1), Some(3), false);
+        let ok = evaluate_versions(
+            &post_v1("1.4.0", 1, 4, Some(2)),
+            "1.3.0",
+            None,
+            Some(1),
+            Some(3),
+            false,
+        );
         assert_eq!(ok, VersionGateState::Compatible);
         assert!(ok.is_compatible());
         assert!(!ok.blocks_connection());
@@ -532,9 +542,9 @@ mod tests {
         assert!(!behind.blocks_connection());
         assert_eq!(behind.headline(), None);
         assert!(
-            behind
-                .banner_message()
-                .is_some_and(|m| m.contains("1.9.0") && m.contains("API v1") && m.contains("API v2"))
+            behind.banner_message().is_some_and(|m| m.contains("1.9.0")
+                && m.contains("API v1")
+                && m.contains("API v2"))
         );
 
         // 4. Server ahead by major -> ClientTooOld.
@@ -660,14 +670,8 @@ mod tests {
 
     #[test]
     fn channel_mismatch_hint_detects_cross_channel_pre_v1_mismatches() {
-        let stable_client_next_server = evaluate_versions(
-            &pre_v1("0.15.0-next.2"),
-            "0.14.0",
-            None,
-            None,
-            None,
-            false,
-        );
+        let stable_client_next_server =
+            evaluate_versions(&pre_v1("0.15.0-next.2"), "0.14.0", None, None, None, false);
         let hint = stable_client_next_server.channel_mismatch_hint(UpdateChannel::Stable);
         assert_eq!(
             hint,
@@ -688,14 +692,8 @@ mod tests {
             None
         );
 
-        let next_client_stable_server = evaluate_versions(
-            &pre_v1("0.14.0"),
-            "0.15.0-next.2",
-            None,
-            None,
-            None,
-            false,
-        );
+        let next_client_stable_server =
+            evaluate_versions(&pre_v1("0.14.0"), "0.15.0-next.2", None, None, None, false);
         assert!(next_client_stable_server.requires_instance_upgrade());
         assert_eq!(
             next_client_stable_server.headline(),
@@ -722,14 +720,8 @@ mod tests {
 
         // A Stable client ahead of a Stable server does not offer a channel switch even if the
         // active channel setting was switched to Next.
-        let stable_ahead_of_stable = evaluate_versions(
-            &pre_v1("0.14.0"),
-            "0.15.0",
-            None,
-            None,
-            None,
-            false,
-        );
+        let stable_ahead_of_stable =
+            evaluate_versions(&pre_v1("0.14.0"), "0.15.0", None, None, None, false);
         assert_eq!(
             stable_ahead_of_stable.channel_mismatch_hint(UpdateChannel::Next),
             None

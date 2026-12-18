@@ -111,7 +111,6 @@ fn create_file_if_missing(path: &Path, content: &[u8]) -> Result<bool, Bootstrap
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used)]
 mod tests {
     use super::*;
     use tempfile::TempDir;

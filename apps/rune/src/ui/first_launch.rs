@@ -258,7 +258,7 @@ fn open_local_folder(state: &mut AppState, path: PathBuf) {
 }
 
 fn format_local_dir_short(path: &Path) -> String {
-    if let Ok(home) = std::env::var("HOME") {
+    if let Some(home) = usine_rune_core::env::home() {
         let home_path = Path::new(&home);
         if let Ok(rel) = path.strip_prefix(home_path) {
             if rel.as_os_str().is_empty() {
@@ -277,7 +277,6 @@ fn format_local_dir_short(path: &Path) -> String {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used)]
 mod tests {
     use std::path::PathBuf;
 

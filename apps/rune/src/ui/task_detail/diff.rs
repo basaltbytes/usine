@@ -380,7 +380,12 @@ pub fn file_changes_view(
         );
     }
 
-    let cache_key = (pull_number, scope, changes.base.clone(), changes.head.clone());
+    let cache_key = (
+        pull_number,
+        scope,
+        changes.base.clone(),
+        changes.head.clone(),
+    );
     let repo_owned = repository.to_owned();
     let header_theme = theme.clone();
 
@@ -488,11 +493,7 @@ fn render_mode_segmented(pull_number: u64, active: DiffMode, theme: &UsineTheme)
                 })
                 .child(
                     text(label)
-                        .font(TextStyle::new(
-                            11.5,
-                            if selected { 600.0 } else { 400.0 },
-                        )
-                        .lh(14.0))
+                        .font(TextStyle::new(11.5, if selected { 600.0 } else { 400.0 }).lh(14.0))
                         .color(if selected {
                             theme.colors.mauve
                         } else {
@@ -554,7 +555,6 @@ fn render_wrap_toggle(pull_number: u64, wrap: bool, theme: &UsineTheme) -> El {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used)]
 mod tests {
     use std::path::PathBuf;
 
@@ -748,7 +748,11 @@ mod tests {
 
         let texts = collect_text(&rt);
         assert!(texts.iter().any(|t| t == "3 files changed"));
-        assert!(texts.iter().any(|t| t.contains("self.events.extend(incoming);")));
+        assert!(
+            texts
+                .iter()
+                .any(|t| t.contains("self.events.extend(incoming);"))
+        );
         assert!(texts.iter().any(|t| t == "Cargo.lock"));
 
         // Cargo.lock (generated, index 2) starts collapsed in DiffState.

@@ -73,6 +73,8 @@ impl AppState {
             add_remote_origin: TextEdit::default(),
             add_remote_name: TextEdit::default(),
             add_remote_error: None,
+            setup_credentials: TextEdit::default(),
+            confirm_replace_app: false,
             setup_app_name: TextEdit::default(),
             setup_app_org: TextEdit::default(),
             last_opened_auth_url: None,
@@ -180,6 +182,8 @@ impl AppState {
         self.auth_info = None;
         self.version_gate = VersionGateState::Compatible;
         self.current_device_token = None;
+        self.setup_credentials = TextEdit::default();
+        self.confirm_replace_app = false;
         self.setup_manifest = SetupManifestState::Idle;
         self.setup_identity_refusal = None;
         self.last_opened_setup_url = None;
@@ -608,9 +612,16 @@ fn need_matches_project(need: &NeedView, project: &ProjectView) -> bool {
     let server_projects = need.projects();
     if !server_projects.is_empty() {
         let project_id = project.project_id();
-        return server_projects.iter().any(|p| p.eq_ignore_ascii_case(project_id.as_ref()));
+        return server_projects
+            .iter()
+            .any(|p| p.eq_ignore_ascii_case(project_id.as_ref()));
     }
-    let Some(repo) = need.repository() else { return false };
+    let Some(repo) = need.repository() else {
+        return false;
+    };
     project.repository.eq_ignore_ascii_case(&repo)
-        || project.repositories.iter().any(|r| r.eq_ignore_ascii_case(&repo))
+        || project
+            .repositories
+            .iter()
+            .any(|r| r.eq_ignore_ascii_case(&repo))
 }
