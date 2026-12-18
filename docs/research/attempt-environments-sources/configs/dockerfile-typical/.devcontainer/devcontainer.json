@@ -1,0 +1,4 @@
+{
+  "name": "dockerfile-typical",
+  "build": { "dockerfile": "Dockerfile" }
+}

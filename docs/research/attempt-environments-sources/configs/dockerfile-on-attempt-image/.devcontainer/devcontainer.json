@@ -1,0 +1,4 @@
+{
+  "name": "dockerfile-on-attempt-image",
+  "build": { "dockerfile": "Dockerfile" }
+}

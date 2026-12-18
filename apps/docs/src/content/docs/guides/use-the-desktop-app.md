@@ -147,6 +147,18 @@ Select **New rule**, enter a name, and choose an instance or project scope. Set 
 
 For an issue or pull request loop, set [**Item access**](/reference/configuration/loops/#item-access) when creating the loop or under **More settings** in the loop editor. Keep **Exclusive** if the loop can change the branch. **Shared** lets read-only loops run together. When another run holds the item, the task stays pending and shows which loop must finish.
 
+## Message the supervisor
+
+Open **Conversations** to start a thread or reply to a message. To ask about a specific run, open the run drawer and use **Message the supervisor about this run**. Press **Enter** to send or **Shift+Enter** to start a new line.
+
+Select **Attach files**, paste a screenshot or copied files, or drop files onto the message box. A message can include up to eight files totaling 2 MiB. Select a filename to remove it before sending. The thread shows image previews and captions. Select an attachment's filename in the thread to save a copy. Everyone who can read the thread can download its files.
+
+While the supervisor replies, the status shows the latest reasoning line the harness provides. Expand a summary to read the reasoning and tool calls in order. A task lookup shows the task number, and a board move shows the destination lane.
+
+The header shows cumulative token usage, reported cost, and the change since the preceding usage report. Select the token count for a breakdown. When the harness reports context usage, hover over **Context window** to see how many tokens the latest request used and the window size.
+
+The unread count refreshes when the desktop window regains focus, including after you read a thread in the web UI. For more about access, file limits, and permission requests, see [Ask the supervisor](/guides/ask-the-supervisor/).
+
 ## Updates and release channels
 
 Packaged desktop builds check for updates automatically in the background:

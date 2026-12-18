@@ -1,0 +1,65 @@
+lib/node_modules/@anthropic-ai/claude-code/node_modules/@anthropic-ai/claude-code-linux-arm64/claude
+  size=385M linkage=dynamic interpreter=/lib/ld-linux-aarch64.so.1
+  needed=librt.so.1 libc.so.6 ld-linux-aarch64.so.1 libpthread.so.0 libdl.so.2 libm.so.6 
+  newest-glibc-symbol=GLIBC_2.26
+  file=ELF 64-bit LSB executable, ARM aarch64, version 1 (SYSV), dynamically linked, interpreter /lib/ld-linux-aarch64.so.1, for GNU/Linux 3.7.0, BuildID[sha1]=839868c4abb05ab0aa94342974b2b6db5674de10, not stripped
+lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe
+  size=385M linkage=dynamic interpreter=/lib/ld-linux-aarch64.so.1
+  needed=librt.so.1 libc.so.6 ld-linux-aarch64.so.1 libpthread.so.0 libdl.so.2 libm.so.6 
+  newest-glibc-symbol=GLIBC_2.26
+  file=ELF 64-bit LSB executable, ARM aarch64, version 1 (SYSV), dynamically linked, interpreter /lib/ld-linux-aarch64.so.1, for GNU/Linux 3.7.0, BuildID[sha1]=839868c4abb05ab0aa94342974b2b6db5674de10, not stripped
+lib/node_modules/@openai/codex/node_modules/@openai/codex-linux-arm64/vendor/aarch64-unknown-linux-musl/codex-path/rg
+  size=4.2M linkage=dynamic interpreter=/lib/ld-linux-aarch64.so.1
+  needed=libgcc_s.so.1 libpthread.so.0 libdl.so.2 libc.so.6 ld-linux-aarch64.so.1 
+  newest-glibc-symbol=GLIBC_2.18
+  file=ELF 64-bit LSB pie executable, ARM aarch64, version 1 (SYSV), dynamically linked, interpreter /lib/ld-linux-aarch64.so.1, for GNU/Linux 3.7.0, BuildID[sha1]=100d76391d2dbcb18c7e1afa5a84606d17c3dafa, stripped
+lib/node_modules/@openai/codex/node_modules/@openai/codex-linux-arm64/vendor/aarch64-unknown-linux-musl/bin/codex
+  size=284M linkage=static interpreter=none
+  needed=none
+  newest-glibc-symbol=none
+  file=ELF 64-bit LSB executable, ARM aarch64, version 1 (SYSV), statically linked, stripped
+lib/node_modules/@openai/codex/node_modules/@openai/codex-linux-arm64/vendor/aarch64-unknown-linux-musl/bin/codex-code-mode-host
+  size=60M linkage=static interpreter=none
+  needed=none
+  newest-glibc-symbol=none
+  file=ELF 64-bit LSB executable, ARM aarch64, version 1 (SYSV), statically linked, stripped
+lib/node_modules/@openai/codex/node_modules/@openai/codex-linux-arm64/vendor/aarch64-unknown-linux-musl/codex-resources/bwrap
+  size=520K linkage=static interpreter=none
+  needed=none
+  newest-glibc-symbol=none
+  file=ELF 64-bit LSB executable, ARM aarch64, version 1 (SYSV), statically linked, stripped
+lib/node_modules/@openai/codex/node_modules/@openai/codex-linux-arm64/vendor/aarch64-unknown-linux-musl/codex-resources/voice/bin/codex-voice-host
+  size=42M linkage=dynamic interpreter=/lib/ld-linux-aarch64.so.1
+  needed=libgio-2.0.so.0 libglib-2.0.so.0 libgobject-2.0.so.0 libgstapp-1.0.so.0 libgstaudio-1.0.so.0 libgstbase-1.0.so.0 libgstreamer-1.0.so.0 libopus.so.0 libdl.so.2 libpthread.so.0 libm.so.6 libc.so.6 ld-linux-aarch64.so.1 
+  newest-glibc-symbol=GLIBC_2.28
+  file=ELF 64-bit LSB executable, ARM aarch64, version 1 (SYSV), dynamically linked, interpreter /lib/ld-linux-aarch64.so.1, for GNU/Linux 2.0.0, with debug_info, not stripped
+lib/node_modules/balade/node_modules/@earendil-works/pi-tui/native/linux/prebuilds/linux-x64/linux-platform-x11.node
+  size=20K linkage=dynamic interpreter=none
+  needed=libxcb.so.1 
+  newest-glibc-symbol=none
+  file=ELF 64-bit LSB shared object, x86-64, version 1 (SYSV), dynamically linked, BuildID[sha1]=3d6b2e1e2e02fbc44f5000b0a2119886c4f37fee, stripped
+lib/node_modules/balade/node_modules/@earendil-works/pi-tui/native/linux/prebuilds/linux-arm64/linux-platform-x11.node
+  size=68K linkage=dynamic interpreter=none
+  needed=libxcb.so.1 
+  newest-glibc-symbol=none
+  file=ELF 64-bit LSB shared object, ARM aarch64, version 1 (SYSV), dynamically linked, BuildID[sha1]=7e80e4fe20c389c2180236d880d95ff00f2e0da2, stripped
+lib/usine-launchers/node_modules/@opencode/cli/bin/opencode.exe
+  size=237M linkage=dynamic interpreter=/lib/ld-linux-aarch64.so.1
+  needed=libc.so.6 ld-linux-aarch64.so.1 libpthread.so.0 libdl.so.2 libm.so.6 
+  newest-glibc-symbol=GLIBC_2.17
+  file=ELF 64-bit LSB executable, ARM aarch64, version 1 (SYSV), dynamically linked, interpreter /lib/ld-linux-aarch64.so.1, for GNU/Linux 3.7.0, BuildID[sha1]=575f3e2cbf93171450778aa621b817e388d140aa, not stripped
+bin/node
+  size=117M linkage=dynamic interpreter=/lib/ld-linux-aarch64.so.1
+  needed=libdl.so.2 libstdc++.so.6 libm.so.6 libgcc_s.so.1 libpthread.so.0 libc.so.6 ld-linux-aarch64.so.1 
+  newest-glibc-symbol=GLIBC_2.28
+  file=ELF 64-bit LSB executable, ARM aarch64, version 1 (GNU/Linux), dynamically linked, interpreter /lib/ld-linux-aarch64.so.1, BuildID[sha1]=e80839354c966291da17b0bde72fc6ecea9abd65, for GNU/Linux 3.7.0, with debug_info, not stripped, too many notes (256)
+bin/tini
+  size=68K linkage=dynamic interpreter=/lib/ld-linux-aarch64.so.1
+  needed=libc.so.6 
+  newest-glibc-symbol=GLIBC_2.38
+  file=ELF 64-bit LSB pie executable, ARM aarch64, version 1 (SYSV), dynamically linked, interpreter /lib/ld-linux-aarch64.so.1, BuildID[sha1]=8d16da953892331679eb3a60ac1f958360a873a9, for GNU/Linux 3.7.0, stripped
+bin/gh
+  size=37M linkage=static interpreter=none
+  needed=none
+  newest-glibc-symbol=none
+  file=ELF 64-bit LSB executable, ARM aarch64, version 1 (SYSV), statically linked, Go BuildID=RdIzgLOCtS4yEH2C7IK2/sp15E3QaDiDijxtIAnl5/diDTts0HBfhAIbDTYzSx/O0_FZaOKBbqb-F4UOEhv, BuildID[sha1]=bbb5f55df311e649e80d134fdf306d5d4f12a760, stripped

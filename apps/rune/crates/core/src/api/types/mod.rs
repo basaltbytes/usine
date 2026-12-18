@@ -4,6 +4,7 @@
 //! `@usine/server` parses JSON bodies with `onExcessProperty: "error"`.
 
 mod admin;
+mod attachments;
 mod board;
 mod configuration;
 mod contract;
@@ -15,6 +16,7 @@ mod setup;
 mod statistics;
 
 pub use admin::*;
+pub use attachments::*;
 pub use board::*;
 pub use configuration::*;
 pub use contract::*;

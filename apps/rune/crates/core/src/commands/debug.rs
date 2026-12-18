@@ -277,6 +277,8 @@ impl std::fmt::Debug for AppCommand {
                 .field("loop_name", loop_name)
                 .field("pause", pause)
                 .finish(),
+            Self::ReadAttachments { .. } => f.write_str("ReadAttachments"),
+            Self::DownloadAttachment { .. } => f.write_str("DownloadAttachment"),
             Self::CreateConversation {
                 project,
                 title,

@@ -41,6 +41,10 @@ pub enum ToolActivity {
     },
     Search,
     Delegation,
+    Operation {
+        title: String,
+        subject: String,
+    },
     Tool,
 }
 
@@ -87,14 +91,8 @@ pub struct ToolStart {
 pub enum ToolState {
     Running,
     Stopped,
-    Finished {
-        received_at: String,
-        output: Value,
-    },
-    Error {
-        received_at: String,
-        output: Value,
-    },
+    Finished { received_at: String, output: Value },
+    Error { received_at: String, output: Value },
 }
 
 impl ToolState {
@@ -173,7 +171,7 @@ pub fn tool_category(name: &str) -> ToolCategory {
         "edit" | "file_change" => ToolCategory::Edit,
         "write" => ToolCategory::Write,
         "grep" | "glob" | "find" | "ls" | "web_search" => ToolCategory::Search,
-        "subagent" | "agent" | "task" => ToolCategory::Agent,
+        "subagent" | "agent" => ToolCategory::Agent,
         _ => ToolCategory::Tool,
     }
 }
@@ -193,12 +191,19 @@ pub fn call_activity_label(presentation: &ToolPresentation) -> String {
 
 /// Presents a tool call's raw name, optional input payload, and optional output payload into
 /// structured display sections and summary metadata.
-pub fn present_tool(
-    name: &str,
-    input: Option<&Value>,
-    output: Option<&Value>,
-) -> ToolPresentation {
-    let category = tool_category(name);
+pub fn present_tool(name: &str, input: Option<&Value>, output: Option<&Value>) -> ToolPresentation {
+    let category = if name.eq_ignore_ascii_case("task")
+        && input.is_some_and(|args| {
+            args.get("item").is_none()
+                && !matches!(
+                    args["type"].as_str(),
+                    Some("mcpToolCall" | "dynamicToolCall")
+                )
+        }) {
+        ToolCategory::Agent
+    } else {
+        tool_category(name)
+    };
     let mut view = match category {
         ToolCategory::Command => present_command(name, input, output),
         ToolCategory::Read => present_file(name, input, output, FileOperation::Read, category),
@@ -281,11 +286,7 @@ pub fn burst_span(tools: &[ToolCallEntry]) -> Option<u64> {
 // Presenters by tool category
 // ---------------------------------------------------------------------------
 
-fn present_command(
-    name: &str,
-    input: Option<&Value>,
-    output: Option<&Value>,
-) -> ToolPresentation {
+fn present_command(name: &str, input: Option<&Value>, output: Option<&Value>) -> ToolPresentation {
     let request = as_object(input.or(output));
     let result = as_object(output);
     let command = opt_str(request.get("command")).or_else(|| opt_str(result.get("command")));
@@ -360,7 +361,12 @@ fn parse_file_changes(value: Option<&Value>) -> Option<Vec<ParsedFileChange>> {
         let obj = item.as_object()?;
         let path = obj.get("path")?.as_str()?.to_owned();
         let diff = obj.get("diff")?.as_str()?.to_owned();
-        let kind_type = obj.get("kind")?.as_object()?.get("type")?.as_str()?.to_owned();
+        let kind_type = obj
+            .get("kind")?
+            .as_object()?
+            .get("type")?
+            .as_str()?
+            .to_owned();
         out.push(ParsedFileChange {
             path,
             diff,
@@ -406,193 +412,9 @@ fn confirmation_sections(output: Option<&Value>) -> Vec<ToolSection> {
         .collect()
 }
 
-fn present_file(
-    name: &str,
-    input: Option<&Value>,
-    output: Option<&Value>,
-    action: FileOperation,
-    category: ToolCategory,
-) -> ToolPresentation {
-    let request = as_object(input);
-    let result = as_object(output);
-    let changes = parse_file_changes(result.get("changes").or_else(|| request.get("changes")));
-    let path = opt_str(request.get("path")).or_else(|| opt_str(request.get("file_path")));
-
-    let offset = parse_positive_int(request.get("offset"));
-    let limit = parse_positive_int(request.get("limit"));
-    let first_line = offset.or_else(|| (!request.contains_key("offset")).then_some(1));
-
-    let range = if action == FileOperation::Read && (offset.is_some() || limit.is_some()) {
-        let mut parts = Vec::new();
-        if let Some(line) = first_line {
-            parts.push(format!("From line {line}"));
-        }
-        if let Some(lim) = limit {
-            let noun = if lim == 1 { "line" } else { "lines" };
-            parts.push(format!("up to {lim} {noun}"));
-        }
-        parts.join(" · ")
-    } else {
-        String::new()
-    };
-
-    let read_subject = {
-        let base = path.unwrap_or("File details unavailable");
-        if range.is_empty() {
-            base.to_owned()
-        } else {
-            format!("{base} · {range}")
-        }
-    };
-
-    let result_details = as_object(result.get("details"));
-    let patch =
-        opt_str(result_details.get("patch")).or_else(|| opt_str(result_details.get("diff")));
-
-    let replacements = extract_replacements(&request);
-    let is_file_change = opt_str(result.get("type")) == Some("fileChange")
-        || opt_str(request.get("type")) == Some("fileChange");
-    let operation = if is_file_change {
-        FileOperation::Change
-    } else {
-        action
-    };
-
-    let paths = match &changes {
-        Some(files) => files.iter().map(|f| f.path.clone()).collect(),
-        None => path.into_iter().map(ToOwned::to_owned).collect(),
-    };
-
-    let title = match action {
-        FileOperation::Read => "Read file",
-        FileOperation::Edit | FileOperation::Change => "Edit file",
-        FileOperation::Write => "Write file",
-    };
-
-    let subject = if action == FileOperation::Read {
-        read_subject
-    } else if let Some(p) = path {
-        p.to_owned()
-    } else if let Some(files) = &changes {
-        if files.len() == 1 {
-            files[0].path.clone()
-        } else {
-            format!("{} files", files.len())
-        }
-    } else {
-        "File details unavailable".to_owned()
-    };
-
-    let mut omitted = vec![
-        "path",
-        "file_path",
-        "edits",
-        "old_string",
-        "new_string",
-        "content",
-        "changes",
-        "type",
-        "id",
-        "status",
-    ];
-    if action == FileOperation::Read && offset.is_some() {
-        omitted.push("offset");
-    }
-    if action == FileOperation::Read && limit.is_some() {
-        omitted.push("limit");
-    }
-
-    let lang = file_language(path.unwrap_or(""));
-    let mut input_sections = fields_section("Options", &request, &omitted);
-    if patch.is_none() {
-        for (idx, (old_text, new_text)) in replacements.iter().enumerate() {
-            let before_title = if replacements.len() == 1 {
-                "Before".to_owned()
-            } else {
-                format!("Before {}", idx + 1)
-            };
-            let after_title = if replacements.len() == 1 {
-                "After".to_owned()
-            } else {
-                format!("After {}", idx + 1)
-            };
-            input_sections.push(code_section(&before_title, old_text, lang));
-            input_sections.push(code_section(&after_title, new_text, lang));
-        }
-    }
-    if let Some(content) = opt_str(request.get("content")) {
-        input_sections.push(code_section("Content", content, lang));
-    }
-    if output.is_none()
-        && let Some(req_changes) = parse_file_changes(request.get("changes"))
-    {
-        for file in req_changes {
-            input_sections.push(code_section(&file.path, &file.diff, "diff"));
-        }
-    }
-
-    let output_sections = if let Some(res_changes) = parse_file_changes(result.get("changes")) {
-        res_changes
-            .into_iter()
-            .map(|f| code_section(&format!("{} · {}", f.path, f.kind_type), &f.diff, "diff"))
-            .collect()
-    } else if let Some(patch_text) = patch {
-        let mut sections = vec![code_section(path.unwrap_or("Changes"), patch_text, "diff")];
-        let mut without_details = result.clone();
-        without_details.shift_remove("details");
-        if !without_details.is_empty() {
-            let stripped = Value::Object(without_details);
-            sections.extend(confirmation_sections(Some(&stripped)));
-        }
-        sections.extend(fields_section("Metadata", &result_details, &["patch", "diff"]));
-        sections
-    } else if action == FileOperation::Read {
-        content_sections(output, path.unwrap_or("Output"), lang)
-    } else {
-        confirmation_sections(output)
-    };
-
-    ToolPresentation {
-        category,
-        activity: ToolActivity::Files { operation, paths },
-        title: title.to_owned(),
-        name: name.to_owned(),
-        subject,
-        input_sections,
-        output_sections,
-        patch_first: false,
-    }
-}
-
-fn extract_replacements(request: &Map<String, Value>) -> Vec<(String, String)> {
-    if let Some(edits) = request.get("edits").and_then(Value::as_array) {
-        let parsed: Option<Vec<(String, String)>> = edits
-            .iter()
-            .map(|entry| {
-                let obj = entry.as_object()?;
-                let old_text = obj.get("oldText")?.as_str()?.to_owned();
-                let new_text = obj.get("newText")?.as_str()?.to_owned();
-                Some((old_text, new_text))
-            })
-            .collect();
-        if let Some(list) = parsed {
-            return list;
-        }
-    }
-    if let (Some(old_str), Some(new_str)) = (
-        opt_str(request.get("old_string")),
-        opt_str(request.get("new_string")),
-    ) {
-        return vec![(old_str.to_owned(), new_str.to_owned())];
-    }
-    Vec::new()
-}
-
-fn present_search(
-    name: &str,
-    input: Option<&Value>,
-    output: Option<&Value>,
-) -> ToolPresentation {
+mod files;
+use files::*;
+fn present_search(name: &str, input: Option<&Value>, output: Option<&Value>) -> ToolPresentation {
     let request = as_object(input.or(output));
     let result = as_object(output);
     let action = as_object(request.get("action"));
@@ -655,7 +477,7 @@ fn present_agent(name: &str, input: Option<&Value>, output: Option<&Value>) -> T
     ToolPresentation {
         category: ToolCategory::Agent,
         activity: ToolActivity::Delegation,
-        title: "Delegate".to_owned(),
+        title: "Delegated a task".to_owned(),
         name: name.to_owned(),
         subject,
         input_sections,
@@ -663,6 +485,8 @@ fn present_agent(name: &str, input: Option<&Value>, output: Option<&Value>) -> T
         patch_first: false,
     }
 }
+
+mod operation;
 
 fn mcp_operation(name: &str) -> Option<&str> {
     let after_prefix = name.strip_prefix("mcp__")?;
@@ -702,7 +526,12 @@ fn present_generic_tool(
     let server = opt_str(request.get("server"))
         .or_else(|| opt_str(result.get("server")))
         .or_else(|| opt_str(request.get("namespace")))
-        .or_else(|| opt_str(result.get("namespace")));
+        .or_else(|| opt_str(result.get("namespace")))
+        .or_else(|| {
+            name.strip_prefix("mcp__")?
+                .split_once("__")
+                .map(|(server, _)| server)
+        });
 
     let title = match operation {
         Some(op) if !op.is_empty() => op.to_owned(),
@@ -719,7 +548,15 @@ fn present_generic_tool(
         name.to_owned()
     };
 
-    let subject = match args {
+    let target = operation::subject(server, &title, args);
+    let activity = match &target {
+        Some(subject) => ToolActivity::Operation {
+            title: title.clone(),
+            subject: subject.clone(),
+        },
+        None => ToolActivity::Tool,
+    };
+    let subject = target.unwrap_or_else(|| match args {
         Some(Value::Object(obj)) => {
             if obj.len() == 1 {
                 "1 parameter".to_owned()
@@ -729,7 +566,7 @@ fn present_generic_tool(
         }
         Some(Value::String(s)) => s.clone(),
         _ => "Tool details".to_owned(),
-    };
+    });
 
     let input_sections = content_sections(args, "Parameters", "text");
     let output_sections = if wrapped {
@@ -746,7 +583,7 @@ fn present_generic_tool(
 
     ToolPresentation {
         category: ToolCategory::Tool,
-        activity: ToolActivity::Tool,
+        activity,
         title,
         name: display_name,
         subject,
@@ -880,251 +717,5 @@ fn content_sections(value: Option<&Value>, title: &str, language: &str) -> Vec<T
     }
 }
 
-// ---------------------------------------------------------------------------
-// Burst summarization helpers
-// ---------------------------------------------------------------------------
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum CommandPurpose {
-    Tests,
-    Build,
-    Command,
-}
-
-fn command_purpose(command: Option<&str>) -> CommandPurpose {
-    let raw = command.unwrap_or("").trim();
-    let normalized: String = raw
-        .split([' ', '\t'])
-        .filter(|part| !part.is_empty())
-        .collect::<Vec<_>>()
-        .join(" ");
-
-    if let Some(script) = parse_package_manager_script(&normalized) {
-        return match script {
-            "test" => CommandPurpose::Tests,
-            "build" => CommandPurpose::Build,
-            _ => CommandPurpose::Command,
-        };
-    }
-
-    if matches!(
-        normalized.as_str(),
-        "vitest run"
-            | "pytest"
-            | "python -m pytest"
-            | "python3 -m pytest"
-            | "cargo test"
-            | "go test"
-            | "go test ./..."
-            | "node --test"
-    ) {
-        return CommandPurpose::Tests;
-    }
-
-    CommandPurpose::Command
-}
-
-fn parse_package_manager_script(invocation: &str) -> Option<&str> {
-    let tokens: Vec<&str> = invocation.split(' ').collect();
-    let (&first, rest) = tokens.split_first()?;
-    let after_pm = match first {
-        "npm" | "yarn" | "bun" => rest,
-        "pnpm" => {
-            if rest.first() == Some(&"--filter") {
-                let pkg = *rest.get(1)?;
-                if !is_valid_package_filter(pkg) {
-                    return None;
-                }
-                &rest[2..]
-            } else {
-                rest
-            }
-        }
-        _ => return None,
-    };
-    let after_run = if after_pm.first() == Some(&"run") {
-        &after_pm[1..]
-    } else {
-        after_pm
-    };
-    if after_run.len() == 1 && matches!(after_run[0], "test" | "build") {
-        Some(after_run[0])
-    } else {
-        None
-    }
-}
-
-fn is_valid_package_filter(pkg: &str) -> bool {
-    let valid_part = |part: &str| {
-        let mut bytes = part.bytes();
-        let Some(first) = bytes.next() else {
-            return false;
-        };
-        (first.is_ascii_lowercase() || first.is_ascii_digit())
-            && bytes.all(|b| {
-                b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'.' | b'_' | b'-')
-            })
-    };
-    if let Some(scoped) = pkg.strip_prefix('@') {
-        let Some((scope, name)) = scoped.split_once('/') else {
-            return false;
-        };
-        valid_part(scope) && valid_part(name)
-    } else {
-        valid_part(pkg)
-    }
-}
-
-fn activity_key(activity: &ToolActivity) -> String {
-    match activity {
-        ToolActivity::Files { operation, .. } => match operation {
-            FileOperation::Read => "read".to_owned(),
-            FileOperation::Edit => "edit".to_owned(),
-            FileOperation::Write => "write".to_owned(),
-            FileOperation::Change => "change".to_owned(),
-        },
-        ToolActivity::Command { command } => match command_purpose(command.as_deref()) {
-            CommandPurpose::Tests => "tests".to_owned(),
-            CommandPurpose::Build => "build".to_owned(),
-            CommandPurpose::Command => "command".to_owned(),
-        },
-        ToolActivity::Search => "Search".to_owned(),
-        ToolActivity::Delegation => "Delegation".to_owned(),
-        ToolActivity::Tool => "Tool".to_owned(),
-    }
-}
-
-fn compact_path(path: &str, all_paths: &[String]) -> Option<String> {
-    let chars: Vec<char> = path.chars().collect();
-    let window_start = chars.len().saturating_sub(FILE_SUBJECT_LIMIT + 1);
-    let windowed: String = chars[window_start..].iter().collect();
-    let parts: Vec<&str> = windowed.split('/').collect();
-    for depth in 1..parts.len() {
-        let suffix = parts[parts.len() - depth..].join("/");
-        let slash_suffix = format!("/{suffix}");
-        let unique = all_paths
-            .iter()
-            .all(|other| other == path || (other != &suffix && !other.ends_with(&slash_suffix)));
-        if unique {
-            return Some(suffix);
-        }
-    }
-    (chars.len() <= FILE_SUBJECT_LIMIT).then(|| path.to_owned())
-}
-
-fn is_safe_display_path(name: &str) -> bool {
-    !name.trim().is_empty()
-        && name.chars().all(|c| {
-            c.is_alphanumeric() || matches!(c, ' ' | '.' | '_' | '@' | '(' | ')' | '+' | '/' | '-')
-        })
-}
-
-fn file_summary(
-    operation: FileOperation,
-    calls: &[&ToolActivity],
-    all_paths: &[String],
-) -> String {
-    let mut paths: Vec<String> = Vec::new();
-    let mut seen: HashSet<String> = HashSet::new();
-    let mut has_missing_path = false;
-    for call in calls {
-        if let ToolActivity::Files { paths: ps, .. } = call {
-            if ps.is_empty() || ps.iter().any(|p| p.trim().is_empty()) {
-                has_missing_path = true;
-            }
-            for p in ps {
-                if seen.insert(p.clone()) {
-                    paths.push(p.clone());
-                }
-            }
-        }
-    }
-
-    let (verb, noun) = match operation {
-        FileOperation::Read => ("read", "read"),
-        FileOperation::Edit => ("edited", "edit"),
-        FileOperation::Write => ("wrote", "write"),
-        FileOperation::Change => ("changed", "change"),
-    };
-
-    if has_missing_path {
-        let plural = if calls.len() == 1 { "" } else { "s" };
-        return format!("{} file {noun}{plural}", calls.len());
-    }
-
-    let counted = format!(
-        "{verb} {} {}",
-        paths.len(),
-        if paths.len() == 1 { "file" } else { "files" }
-    );
-    if paths.len() > 2 {
-        return counted;
-    }
-
-    let mut names = Vec::with_capacity(paths.len());
-    for p in &paths {
-        let Some(compact) = compact_path(p, all_paths) else {
-            return counted;
-        };
-        names.push(compact);
-    }
-
-    let subject = names.join(", ");
-    let readable = names.iter().all(|name| is_safe_display_path(name));
-    if subject.chars().count() <= FILE_SUBJECT_LIMIT && readable {
-        format!("{verb} {subject}")
-    } else {
-        counted
-    }
-}
-
-fn activity_summary(
-    first: &ToolActivity,
-    calls: &[&ToolActivity],
-    all_paths: &[String],
-) -> String {
-    let count = calls.len();
-    let plural = if count == 1 { "" } else { "s" };
-    match first {
-        ToolActivity::Files { operation, .. } => file_summary(*operation, calls, all_paths),
-        ToolActivity::Command { command } => match command_purpose(command.as_deref()) {
-            CommandPurpose::Tests => {
-                if count == 1 {
-                    "ran tests".to_owned()
-                } else {
-                    format!("ran tests {count} times")
-                }
-            }
-            CommandPurpose::Build => {
-                if count == 1 {
-                    "ran a build".to_owned()
-                } else {
-                    format!("ran {count} builds")
-                }
-            }
-            CommandPurpose::Command => format!("ran {count} command{plural}"),
-        },
-        ToolActivity::Search => {
-            if count == 1 {
-                "searched".to_owned()
-            } else {
-                format!("searched {count} times")
-            }
-        }
-        ToolActivity::Delegation => format!("delegated {count} task{plural}"),
-        ToolActivity::Tool => format!("{count} tool call{plural}"),
-    }
-}
-
-fn capitalize_first(text: &str) -> String {
-    let mut chars = text.chars();
-    let Some(first) = chars.next() else {
-        return String::new();
-    };
-    let mut out = String::with_capacity(text.len());
-    for upper in first.to_uppercase() {
-        out.push(upper);
-    }
-    out.push_str(chars.as_str());
-    out
-}
+mod summary;
+use summary::*;

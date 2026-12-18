@@ -390,6 +390,11 @@ impl AppState {
             BackendEvent::ConversationStatusLoaded(status) => {
                 self.on_conversation_status_loaded(status);
             }
+            BackendEvent::AttachmentsRead { request, result } => self.attachments_read(request, result),
+            BackendEvent::AttachmentPreview { conversation_id, id, result } => {
+                self.attachment_preview(conversation_id, id, result);
+            }
+            BackendEvent::UnreadConversationsLoaded(count) => self.conversation_ui.unread = Some(count),
             BackendEvent::ConversationsLoaded(list) => self.on_conversations_loaded(list),
             BackendEvent::ConversationLoaded(conv) => self.on_conversation_loaded(conv),
             BackendEvent::ConversationCreated {

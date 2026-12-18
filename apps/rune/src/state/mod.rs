@@ -1,5 +1,7 @@
 //! Application state, navigation routes, backend event reducer, and formatting helpers.
 
+mod attachments;
+pub use attachments::{Composer, DraftFiles};
 mod board;
 mod conversations;
 mod events;

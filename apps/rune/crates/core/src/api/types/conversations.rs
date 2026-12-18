@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::AuthMember;
+use super::{Attachment, AuthMember};
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct ConversationStatusView {
@@ -120,16 +120,32 @@ pub struct ConversationMessageView {
 
 impl ConversationMessageView {
     pub fn body_text(&self) -> String {
-        match &self.body {
-            Value::String(s) => s.clone(),
-            other => serde_json::to_string_pretty(other).unwrap_or_default(),
-        }
+        self.caption()
+            .map(str::to_owned)
+            .unwrap_or_else(|| serde_json::to_string_pretty(&self.body).unwrap_or_default())
     }
 
-    /// Returns the Markdown source when `format == "markdown"` and `body` is a JSON string.
+    fn caption(&self) -> Option<&str> {
+        self.body.as_str().or_else(|| {
+            self.body.get("attachments")?.as_array()?;
+            self.body.get("text")?.as_str()
+        })
+    }
+
+    pub fn attachments(&self) -> Vec<Attachment> {
+        self.body
+            .get("attachments")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|file| Attachment::deserialize(file).ok())
+            .collect()
+    }
+
+    /// Returns the Markdown text or caption.
     pub fn markdown_body(&self) -> Option<&str> {
         if self.format == "markdown" {
-            self.body.as_str()
+            self.caption()
         } else {
             None
         }
@@ -172,6 +188,30 @@ impl TurnFailureView {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TurnUsage {
+    pub total_tokens: u64,
+    pub cost_usd: Option<f64>,
+    pub breakdown: Option<TokenBreakdown>,
+    pub context: Option<ContextUsage>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TokenBreakdown {
+    pub input: u64,
+    pub cached_input: u64,
+    pub cache_write: u64,
+    pub output: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ContextUsage {
+    pub used: u64,
+    pub window: u64,
+}
+
 /// Typed state machine for a supervisor conversation turn (`@usine/core/conversation::TurnState`).
 #[derive(Clone, Debug, PartialEq)]
 pub enum TurnStateView {
@@ -180,16 +220,19 @@ pub enum TurnStateView {
         started_at: String,
     },
     Succeeded {
+        usage: Option<TurnUsage>,
         started_at: String,
         ended_at: String,
         session: Option<Value>,
     },
     Failed {
+        usage: Option<TurnUsage>,
         started_at: String,
         ended_at: String,
         failure: TurnFailureView,
     },
     Canceled {
+        usage: Option<TurnUsage>,
         started_at: Option<String>,
         ended_at: String,
         by: String,
@@ -198,22 +241,34 @@ pub enum TurnStateView {
 }
 
 impl TurnStateView {
+    pub fn usage(self) -> Option<TurnUsage> {
+        match self {
+            Self::Succeeded { usage, .. }
+            | Self::Failed { usage, .. }
+            | Self::Canceled { usage, .. } => usage,
+            _ => None,
+        }
+    }
+
     pub fn from_value(value: &Value) -> Self {
         let tag = value
             .get("_tag")
             .and_then(Value::as_str)
             .unwrap_or("Unknown");
+        let usage = || TurnUsage::deserialize(value.get("usage")?).ok();
         match tag {
             "Queued" => Self::Queued,
             "Running" => Self::Running {
                 started_at: str_field(value, "startedAt"),
             },
             "Succeeded" => Self::Succeeded {
+                usage: usage(),
                 started_at: str_field(value, "startedAt"),
                 ended_at: str_field(value, "endedAt"),
                 session: value.get("session").filter(|v| !v.is_null()).cloned(),
             },
             "Failed" => Self::Failed {
+                usage: usage(),
                 started_at: str_field(value, "startedAt"),
                 ended_at: str_field(value, "endedAt"),
                 failure: value
@@ -222,6 +277,7 @@ impl TurnStateView {
                     .unwrap_or_else(|| TurnFailureView::Unknown("Unknown".to_owned())),
             },
             "Canceled" => Self::Canceled {
+                usage: usage(),
                 started_at: value
                     .get("startedAt")
                     .and_then(Value::as_str)
@@ -518,6 +574,9 @@ impl PermissionRequestView {
 /// Typed session event payload inside a conversation turn event (`@usine/core/agent/session::AgentSessionEvent`).
 #[derive(Clone, Debug, PartialEq)]
 pub enum TurnEventPayload {
+    ReasoningOutput {
+        text: String,
+    },
     TextOutput {
         text: String,
     },
@@ -538,6 +597,9 @@ pub enum TurnEventPayload {
 impl TurnEventPayload {
     pub fn from_value(value: &Value) -> Self {
         match value.get("_tag").and_then(Value::as_str) {
+            Some("ReasoningOutput") => Self::ReasoningOutput {
+                text: str_field(value, "text"),
+            },
             Some("TextOutput") => Self::TextOutput {
                 text: str_field(value, "text"),
             },
@@ -660,6 +722,7 @@ mod tests {
                 "session": { "id": "sess-1", "cwd": "/conversation" }
             })),
             TurnStateView::Succeeded {
+                usage: None,
                 started_at: "2026-12-10T10:00:00Z".to_owned(),
                 ended_at: "2026-12-10T10:01:00Z".to_owned(),
                 session: Some(json!({ "id": "sess-1", "cwd": "/conversation" })),
@@ -673,6 +736,7 @@ mod tests {
                 "failure": { "_tag": "Interrupted" }
             })),
             TurnStateView::Failed {
+                usage: None,
                 started_at: "2026-12-10T10:00:00Z".to_owned(),
                 ended_at: "2026-12-10T10:01:00Z".to_owned(),
                 failure: TurnFailureView::Interrupted,
@@ -686,6 +750,7 @@ mod tests {
                 "failure": { "_tag": "TurnError", "message": "model refused" }
             })),
             TurnStateView::Failed {
+                usage: None,
                 started_at: "2026-12-10T10:00:00Z".to_owned(),
                 ended_at: "2026-12-10T10:01:00Z".to_owned(),
                 failure: TurnFailureView::TurnError {
@@ -701,6 +766,7 @@ mod tests {
                 "by": "ada"
             })),
             TurnStateView::Canceled {
+                usage: None,
                 started_at: None,
                 ended_at: "2026-12-10T10:01:00Z".to_owned(),
                 by: "ada".to_owned(),
