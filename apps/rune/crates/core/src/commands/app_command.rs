@@ -129,7 +129,8 @@ pub enum AppCommand {
     CreateLoop {
         project: String,
         short_name: String,
-        value: Value,
+        agent: String,
+        item: String,
         message: Option<String>,
     },
     SaveLoopText {

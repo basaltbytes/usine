@@ -790,3 +790,79 @@ fn flow_edge_hover_clears_on_viewport_leave_and_view_mode_switch_with_zero_live_
     );
     assert_eq!(rt.state.loops_ui.live_hover.hovered(), None);
 }
+
+#[test]
+fn quarantined_loop_repairs_and_deletes_use_the_loaded_revision() {
+    use usine_rune_core::api::types::{ConfigurationEntityKey, ConfigurationEntityView, QuarantinedLoopView};
+    use usine_rune_core::commands::BackendEvent;
+
+    for delete in [false, true] {
+        let (mut rt, mut rx) = build_loops_runtime("loops");
+        let name = "core/broken";
+        rt.state.loops_ui.view_mode = LoopsViewMode::List;
+        let Some(config) = rt.state.configuration.as_mut() else { panic!("missing configuration") };
+        config.loops.clear();
+        config.quarantined_loops = vec![QuarantinedLoopView {
+            name: name.into(),
+            file: "loops/core/broken.md".into(),
+            ..Default::default()
+        }];
+        rt.invalidate();
+        rt.frame(0.1);
+        click_key(&mut rt, "open-quarantined-core_broken");
+        assert!(std::iter::from_fn(|| rx.try_recv().ok()).any(|cmd| matches!(
+            cmd, AppCommand::LoadConfigurationEntity { kind, identifier } if kind=="loop" && identifier == name
+        )));
+        rt.update(|s, tx| s.apply_backend_event(BackendEvent::ConfigurationEntityLoaded {
+            kind: "loop".into(), identifier: name.into(),
+            result: Ok(ConfigurationEntityView {
+                key: ConfigurationEntityKey::new("loop", name),
+                value: serde_json::Value::Null,
+                text: "---\nagent: dev\n---\n".into(),
+                quarantine: Some(serde_json::json!({"message":"Missing prompt"})),
+                number: 42, can: None,
+            })
+        }, tx));
+        rt.frame(0.1);
+        if delete {
+            click_key(&mut rt, "entity-delete-arm-loop-core_broken");
+            click_key(&mut rt, "entity-delete-confirm-loop-core_broken");
+            assert!(matches!(rx.try_recv(), Ok(AppCommand::DeleteConfigurationEntity {
+                identifier, write, ..
+            }) if identifier == name && write.expected == 42));
+        } else {
+            click_key(&mut rt, "entity-source-textarea-loop-core_broken");
+            rt.paste("Inspect this issue");
+            click_key(&mut rt, "entity-save-loop-core_broken");
+            assert!(matches!(rx.try_recv(), Ok(AppCommand::SaveConfigurationEntity {
+                identifier, replacement, ..
+            }) if identifier == name && replacement.expected == 42 &&
+                replacement.text.as_ref().is_some_and(|text| text.contains("Inspect this issue") && text.contains("agent: dev"))));
+        }
+    }
+}
+
+#[test]
+fn drawer_switches_to_schedule_and_edits_a_registered_plugin_stream() {
+    use usine_rune_core::api::types::{StreamCapabilityView, StreamSettingField};
+    let (mut rt, _rx) = build_loops_runtime("loops-drawer");
+    rt.state.capabilities.streams.push(StreamCapabilityView {
+        name: "alerts.event".into(), label: "Alerts".into(), subject: "item".into(),
+        condition: "required".into(),
+        setting_fields: vec![StreamSettingField { key:"depth".into(), label:"Depth".into(), default:1.into() }],
+        ..Default::default()
+    });
+    rt.invalidate();
+    rt.frame(0.1);
+    click_key(&mut rt, "drawer-stream-schedule");
+    assert!(rt.find("drawer-trigger-cron").is_some());
+    assert!(rt.find("drawer-trigger-tz").is_some());
+    click_key(&mut rt, "drawer-stream-alerts.event");
+    click_key(&mut rt, "drawer-backfill/segment1");
+    let Some(id) = &rt.state.loops_ui.drawer_loop else { panic!("missing drawer") };
+    let value = &rt.state.loops_ui.drafts.loops[id].value;
+    assert_eq!(value["trigger"]["on"], "alerts.event");
+    assert_eq!(value["trigger"]["depth"], 1);
+    assert_eq!(value["trigger"]["backfill"], true);
+    assert!(value["trigger"].get("cron").is_none());
+}

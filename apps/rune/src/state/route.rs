@@ -343,6 +343,7 @@ impl AppState {
                 });
             }
             Route::Loops { project } => {
+                self.entity_editor.reset();
                 self.loops_ui.set_active_project(project);
                 self.loops_ui
                     .sync_from_configuration(self.configuration.as_ref());

@@ -5,7 +5,7 @@ use rune_kit::{
     Button, ButtonVariant, ControlSize, Dialog, Select, SelectAppearance, SelectOption, TextInput,
 };
 use usine_rune_core::commands::AppCommand;
-use usine_rune_core::flow::{FlowStream, new_loop_template_on, project_loops};
+use usine_rune_core::flow::{project_loops, project_quarantined};
 
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
@@ -217,7 +217,10 @@ fn submit_new_loop(state: &mut AppState, project_id: &str) {
         || state
             .configuration
             .as_ref()
-            .is_some_and(|cfg| project_loops(cfg, project_id).iter().any(|l| l.name == full_name));
+            .is_some_and(|cfg| {
+                project_loops(cfg, project_id).iter().any(|l| l.name == full_name)
+                    || project_quarantined(cfg, project_id).iter().any(|l| l.name == full_name)
+            });
     if duplicate {
         if let Some(m) = state.loops_ui.new_loop.as_mut() {
             m.error = Some("A loop with this name already exists in this project.".to_owned());
@@ -225,30 +228,7 @@ fn submit_new_loop(state: &mut AppState, project_id: &str) {
         return;
     }
 
-    let default_stream = state
-        .capabilities
-        .issue_stream_name()
-        .map(str::to_owned)
-        .unwrap_or_else(|| {
-            let uses_namespaced = state
-                .configuration
-                .as_ref()
-                .is_some_and(|cfg| cfg.loops.iter().any(|l| l.stream.contains('.')))
-                || state.loops_ui.stored_loops.values().any(|(ent, _)| {
-                    ent.value
-                        .get("trigger")
-                        .and_then(|t| t.get("on"))
-                        .and_then(serde_json::Value::as_str)
-                        .is_some_and(|s| s.contains('.'))
-                });
-            if uses_namespaced {
-                FlowStream::Issue.as_namespaced_wire().to_owned()
-            } else {
-                FlowStream::Issue.as_wire().to_owned()
-            }
-        });
-    let mut value = new_loop_template_on(project_id, &short, &agent, &default_stream);
-    value["item"] = serde_json::Value::String(modal.item.clone());
+    let item = modal.item.clone();
     if let Some(m) = state.loops_ui.new_loop.as_mut() {
         m.submitting = true;
         m.error = None;
@@ -256,7 +236,8 @@ fn submit_new_loop(state: &mut AppState, project_id: &str) {
     state.send(AppCommand::CreateLoop {
         project: project_id.to_owned(),
         short_name: short,
-        value,
+        agent,
+        item,
         message: None,
     });
 }

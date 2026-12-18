@@ -47,6 +47,11 @@ pub fn read_flow_loop(id: &str, value: &Value) -> Result<FlowLoop, String> {
     };
     let label = read_optional_string_vec(trigger.get("label"), "trigger.label")?;
     let without = read_optional_string_vec(trigger.get("without"), "trigger.without")?;
+    let backfill = match trigger.get("backfill") {
+        None | Some(Value::Null) => None,
+        Some(Value::Bool(value)) => Some(*value),
+        Some(_) => return Err("Expected a boolean for `trigger.backfill`".to_owned()),
+    };
     let trigger_settings = trigger.get("settings").and_then(Value::as_object);
     let cron = match trigger
         .get("cron")
@@ -96,7 +101,7 @@ pub fn read_flow_loop(id: &str, value: &Value) -> Result<FlowLoop, String> {
     let item = match obj.get("item") {
         None => None,
         Some(Value::String(mode)) if matches!(mode.as_str(), "exclusive" | "shared") => {
-            stream.is_item_stream().then(|| mode.clone())
+            (stream != FlowStream::Schedule).then(|| mode.clone())
         }
         Some(_) => return Err("Expected exclusive or shared for `item`".to_owned()),
     };
@@ -191,6 +196,7 @@ pub fn read_flow_loop(id: &str, value: &Value) -> Result<FlowLoop, String> {
         label,
         without,
         condition,
+        backfill,
         cron,
         time_zone,
         selector,
@@ -228,8 +234,11 @@ pub fn write_flow_loop(flow: &FlowLoop) -> Value {
     trigger.remove("if");
     trigger.remove("label");
     trigger.remove("without");
-    trigger.remove("cron");
-    trigger.remove("tz");
+    if !matches!(flow.stream, FlowStream::Plugin(_)) {
+        trigger.remove("cron");
+        trigger.remove("tz");
+    }
+    super::trigger::write_backfill(&mut trigger, flow);
 
     trigger.insert(
         "on".to_owned(),
@@ -250,7 +259,7 @@ pub fn write_flow_loop(flow: &FlowLoop) -> Value {
                 Value::String(flow.time_zone.clone().unwrap_or_else(|| "UTC".to_owned())),
             );
         }
-        FlowStream::Issue | FlowStream::Pr => {
+        FlowStream::Issue | FlowStream::Pr | FlowStream::Plugin(_) => {
             if let Some(cond) = flow.condition.as_ref().filter(|s| !s.trim().is_empty()) {
                 trigger.insert("if".to_owned(), Value::String(cond.clone()));
             }
@@ -381,7 +390,7 @@ pub fn write_flow_loop_labels_with_baseline(
 }
 
 fn write_item_access(map: &mut Map<String, Value>, flow: &FlowLoop) {
-    if flow.stream.is_item_stream()
+    if flow.stream != FlowStream::Schedule
         && let Some(mode) = &flow.item
     {
         map.insert("item".to_owned(), Value::String(mode.clone()));
@@ -399,88 +408,7 @@ pub fn patch_flow_loop_value(
     next: &FlowLoop,
 ) -> Value {
     let mut map = base_value.as_object().cloned().unwrap_or_default();
-    let trigger_changed = prev.stream != next.stream
-        || prev.label != next.label
-        || prev.without != next.without
-        || prev.condition != next.condition
-        || prev.cron != next.cron
-        || prev.time_zone != next.time_zone;
-    if trigger_changed {
-        let mut trigger = map
-            .get("trigger")
-            .and_then(Value::as_object)
-            .cloned()
-            .unwrap_or_default();
-        if prev.stream != next.stream {
-            let prev_on = trigger
-                .get("on")
-                .and_then(Value::as_str)
-                .map(ToOwned::to_owned);
-            trigger.insert(
-                "on".to_owned(),
-                Value::String(next.stream.wire_for_existing(prev_on.as_deref())),
-            );
-            if next.stream == FlowStream::Schedule {
-                trigger.remove("label");
-                trigger.remove("without");
-                trigger.insert(
-                    "if".to_owned(),
-                    Value::String(next.condition.clone().unwrap_or_else(|| "true".to_owned())),
-                );
-                trigger.insert(
-                    "cron".to_owned(),
-                    Value::String(next.cron.clone().unwrap_or_else(|| "0 9 * * *".to_owned())),
-                );
-                trigger.insert(
-                    "tz".to_owned(),
-                    Value::String(next.time_zone.clone().unwrap_or_else(|| "UTC".to_owned())),
-                );
-            } else {
-                trigger.remove("cron");
-                trigger.remove("tz");
-            }
-        }
-        if next.stream != FlowStream::Schedule {
-            if prev.label != next.label {
-                trigger.remove("label");
-                if !next.label.is_empty() {
-                    trigger.insert("label".to_owned(), string_array_json(&next.label));
-                }
-            }
-            if prev.without != next.without {
-                trigger.remove("without");
-                if !next.without.is_empty() {
-                    trigger.insert("without".to_owned(), string_array_json(&next.without));
-                }
-            }
-            if prev.condition != next.condition {
-                trigger.remove("if");
-                if let Some(cond) = next.condition.as_ref().filter(|s| !s.trim().is_empty()) {
-                    trigger.insert("if".to_owned(), Value::String(cond.clone()));
-                }
-            }
-        } else {
-            if prev.condition != next.condition {
-                trigger.insert(
-                    "if".to_owned(),
-                    Value::String(next.condition.clone().unwrap_or_else(|| "true".to_owned())),
-                );
-            }
-            if prev.cron != next.cron {
-                trigger.insert(
-                    "cron".to_owned(),
-                    Value::String(next.cron.clone().unwrap_or_else(|| "0 9 * * *".to_owned())),
-                );
-            }
-            if prev.time_zone != next.time_zone {
-                trigger.insert(
-                    "tz".to_owned(),
-                    Value::String(next.time_zone.clone().unwrap_or_else(|| "UTC".to_owned())),
-                );
-            }
-        }
-        map.insert("trigger".to_owned(), Value::Object(trigger));
-    }
+    super::trigger::patch(&mut map, prev, next);
 
     if prev.selector != next.selector {
         let selector_val = match next.selector.as_ref().filter(|sel| !sel.is_empty()) {

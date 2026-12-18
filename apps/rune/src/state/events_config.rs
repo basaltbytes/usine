@@ -146,6 +146,9 @@ impl AppState {
                     format!("Saved {kind} {identifier} (rev #{})", rev.number),
                     false,
                 );
+                if matches_editor && self.finish_loop_repair(&kind) {
+                    return;
+                }
                 if was_creating {
                     let next_route = match (&self.route, kind.as_str()) {
                         (Route::NewProject, "project") => Some(Route::Board {
@@ -222,6 +225,15 @@ impl AppState {
         }
     }
 
+    fn finish_loop_repair(&mut self, kind: &str) -> bool {
+        if kind == "loop" && let Route::Loops { project } = &self.route {
+            self.entity_editor.reset();
+            self.send(AppCommand::FetchFlowProject { project: project.clone() });
+            return true;
+        }
+        false
+    }
+
     pub(super) fn on_configuration_entity_deleted(
         &mut self,
         kind: String,
@@ -242,6 +254,9 @@ impl AppState {
                     format!("Deleted {kind} {identifier} (rev #{})", rev.number),
                     false,
                 );
+                if self.entity_editor.identifier == identifier && self.finish_loop_repair(&kind) {
+                    return;
+                }
                 let fallback = match (&self.route, kind.as_str()) {
                     (Route::AgentDetail { agent }, "agent") if agent == &identifier => {
                         Some(Route::Agents)

@@ -237,13 +237,14 @@ pub fn loop_drawer(
                     task_section(state, &flow, &problems, theme, overlays),
                     theme,
                 ))
-                .child(drawer_section(
+                .children((flow.stream.is_item_stream() || state.capabilities.stream(flow.stream.as_wire())
+                    .is_some_and(|stream| stream.labels)).then(|| drawer_section(
                     2,
                     "Label changes",
                     s2,
                     labels_section(state, &flow, scene, &problems, theme),
                     theme,
-                ))
+                )))
                 .child(drawer_section(
                     3,
                     "More settings",
@@ -363,9 +364,9 @@ fn drawer_header(
                 .center_y()
                 .radius(4.0)
                 .fill(theme.colors.surface0)
-                .child(icon(stream_icon(flow.stream), 11.0).color(theme.colors.subtext0))
+                .child(icon(stream_icon(&flow.stream), 11.0).color(theme.colors.subtext0))
                 .child(
-                    text(stream_short_label(flow.stream))
+                    text(stream_short_label(&flow.stream))
                         .font(theme.kit.ty.small)
                         .color(theme.colors.subtext0),
                 ),
