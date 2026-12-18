@@ -129,7 +129,7 @@ fn build_worker_json_strict_local_ssh_and_cloudflare_omits_false_paused() {
             "image": "worker_img",
             "instance_type": "standard-2",
             "llm_providers": [
-                { "provider": "provider-a", "api_key_env": "KEY_A" },
+                { "provider": "provider-a", "api_key_env": "KEY_A", "region": "eu" },
                 { "provider": "provider-a", "api_key_env": "DUP" },
                 { "provider": "", "api_key_env": "IGNORED" }
             ],
@@ -148,7 +148,50 @@ fn build_worker_json_strict_local_ssh_and_cloudflare_omits_false_paused() {
             "access_client_secret_env": "CF_SECRET",
             "image": "worker_img",
             "instance_type": "standard-2",
-            "llm_providers": [{ "provider": "provider-a", "api_key_env": "KEY_A" }]
+            "llm_providers": [{ "provider": "provider-a", "api_key_env": "KEY_A", "region": "eu" }]
+        })
+    );
+}
+
+#[test]
+fn ssh_worker_edits_preserve_unrecognized_fields_in_nested_blocks() {
+    let mut form = json!({
+        "name": "runner", "kind": "ssh", "max_concurrent_attempts": 2,
+        "region": "eu", "root": "/srv", "identity_file": "key",
+        "container": {"memory_mib": 1024, "limits": {"disk": 12}},
+        "provisioner": {
+            "provider": "boat", "token_env": "TOKEN", "pool": "fast",
+            "timings": {"ssh_wait": 30, "retry": 4},
+            "reuse": {"attempts": 3, "max_age": "1h", "keep": true},
+            "tailnet": {"gateway_address": "100.64.0.1", "client_id_env": "ID",
+                        "client_secret_env": "SECRET", "tags": ["test"]}
+        },
+        "gateway": {"domain": "gw.internal", "destination": "gw", "admin_token_env": "ADMIN", "version": 2}
+    });
+    form["max_concurrent_attempts"] = json!(4);
+    assert_eq!(build_worker_json(&form, "runner"), form);
+
+    let mut cleared = form.clone();
+    cleared["identity_file"] = json!(" ");
+    form.as_object_mut()
+        .expect("worker object")
+        .remove("identity_file");
+    assert_eq!(build_worker_json(&cleared, "runner"), form);
+}
+
+#[test]
+fn switching_from_ssh_to_local_keeps_shared_fields_and_drops_ssh_configuration() {
+    let mut form = json!({
+        "name": "runner", "kind": "ssh", "max_concurrent_attempts": 3, "paused": true,
+        "root": "/srv", "destination": "remote", "port": 22, "identity_file": "key",
+        "min_free_disk_gib": 15, "container": {"cpus": 2}, "gateway": {"domain": "gw"},
+        "tailnet": {"gateway_address": "100.64.0.1"}
+    });
+    super::serialize::set_worker_kind(form.as_object_mut().expect("worker object"), "local");
+    assert_eq!(
+        build_worker_json(&form, "runner"),
+        json!({
+            "name": "runner", "kind": "local", "max_concurrent_attempts": 3, "paused": true
         })
     );
 }
