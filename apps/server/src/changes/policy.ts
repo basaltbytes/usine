@@ -6,7 +6,7 @@ import {
   type AccessScope,
   type PermissionGrant,
 } from "@usine/core/access";
-import type { ChangeAudience, ChangeTarget } from "@usine/core/changes";
+import type { ChangeAudience, ChangeTarget, ScopedChange } from "@usine/core/changes";
 import { ProjectId } from "@usine/core/project";
 import { Match, Option, Schema } from "effect";
 
@@ -41,9 +41,11 @@ export const authorize = (grants: ReadonlyArray<PermissionGrant>, scope: Audienc
   });
 
 export const expandTarget = (
-  target: ChangeTarget,
+  { target, transcript }: ScopedChange,
   project: Option.Option<ProjectId>,
 ): ReadonlyArray<ChangeTarget> => {
+  const activity = { kind: "activity", id: "instance" } as const;
+  if (transcript === true) return [target, activity];
   if (target.kind === "activity" || target.kind === "navigation" || target.kind === "conversation")
     return [target];
   return [
@@ -53,7 +55,7 @@ export const expandTarget = (
       onSome: (id): ReadonlyArray<ChangeTarget> => [{ kind: "project", id }],
     }),
     { kind: "attention", id: "instance" },
-    { kind: "activity", id: "instance" },
+    activity,
     ...(target.kind === "worker" ? [] : [{ kind: "navigation", id: "instance" } as const]),
   ];
 };

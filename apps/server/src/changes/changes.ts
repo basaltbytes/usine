@@ -86,11 +86,11 @@ const makeChanges = Effect.gen(function* () {
       const projects = Option.isSome(instances) ? (yield* instances.value.get).config.projects : [];
       const result = new Map<string, ChangeTarget>();
       const add = (target: ChangeTarget) => result.set(`${target.kind}:${target.id}`, target);
-      for (const { audience, target } of changes) {
-        const scope = audienceScope(audience, projects);
+      for (const change of changes) {
+        const scope = audienceScope(change.audience, projects);
         if (!authorize(grants, scope)) continue;
         const project = scope._tag === "Project" ? Option.some(scope.project) : Option.none();
-        for (const expanded of expandTarget(target, project)) add(expanded);
+        for (const expanded of expandTarget(change, project)) add(expanded);
       }
       return [...result.values()];
     });

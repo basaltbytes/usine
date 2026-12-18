@@ -302,6 +302,8 @@ Members receive access through configuration role bindings. Browser sessions use
 
 The web UI uses `GET /api/changes` for entity invalidation. The authenticated stream supports `Last-Event-ID`, bounded replay, and 15-second heartbeats. Reverse proxies must allow streaming responses without buffering. JSON reads support private ETags and conditional 304 responses. See [Change notices](../../docs/architecture/operator-surfaces.mdx#change-notices).
 
+A new transcript entry normally sends only `attempt`, `run`, and `activity` targets, including on replay. The run view, desk, and statistics refresh with each entry. Worker connectivity reports, session events that affect background waits, and pool rate-limit reports also refresh Needs attention. Applied interventions refresh boards, tasks, attention, and navigation immediately. Increases in token usage trigger those wider refreshes at most once every 30 seconds per attempt.
+
 ## Event-loop delay
 
 `usine up` logs `Event-loop delay` once per minute, including `p99Millis`, `maxMillis`, and `intervalSeconds`. The values describe the preceding minute with a 10 ms sampling resolution. Use maximum delay to detect isolated stalls; p99 describes the slowest 1% of samples. The monitor stops when the server scope closes. Runtime reads use the SQLite read worker so a long standalone read permits transcript appends and HTTP health responses to continue.

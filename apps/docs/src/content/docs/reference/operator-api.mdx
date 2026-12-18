@@ -364,6 +364,8 @@ The `@usine/api` contract decodes a need, a run state, or a change whose tag it 
 
 `GET /api/changes` streams `text/event-stream` notices (`{revision, reset, changes}` containing entity kinds and IDs) with a 15-second heartbeat and 256-notice replay buffer via `Last-Event-ID`; stale cursors or restarts emit `reset: true`.
 
+A transcript entry normally sends only the `attempt`, `run`, and `activity` targets. This refreshes the open run, desk, and statistics. The same targets apply on replay. Worker connectivity reports, session events that affect background waits, and pool rate-limit reports also send `attention`. An applied intervention also sends `item`, `project` (when the run belongs to a project), `attention`, and `navigation`. A token report includes those additional targets if it increases stored session usage and the attempt has had no full notice in the past 30 seconds.
+
 Each GET operation's `x-usine-stale-on` extension declares which notices make its answer stale: `"never"` for a read that no notice refreshes, or `{on, utcDayRollover}`, where each rule in `on` is a change `kind`, a `kind` whose ID is the path parameter `param`, or an `item` of the repository that the two path parameters in `repository` name. A read whose `on` is empty is refreshed by a reset only, and `utcDayRollover` also refreshes it when the UTC day changes. A notice with `reset: true` makes every read stale except the `"never"` ones.
 
 Operator JSON reads return weak `ETag` headers for `If-None-Match` (HTTP 304) and compress responses ≥ 1,024 bytes with Brotli or gzip (`Vary: Accept-Encoding`); auth, setup, and SSE responses use `Cache-Control: no-store` uncompressed.
