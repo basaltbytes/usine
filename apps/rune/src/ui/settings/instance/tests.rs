@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
+use rune::accesskit::Role;
 use rune::{Cx, El, Env, Runtime, TextEdit, col};
 use serde_json::json;
 use tokio::sync::mpsc;
@@ -32,6 +33,18 @@ fn collect_texts(rt: &Runtime<AppState>) -> Vec<String> {
         }
     }
     out
+}
+
+fn assert_named_inputs(rt: &Runtime<AppState>, inputs: &[(Role, &str)]) {
+    let tree = rt.accessibility_tree();
+    for &(role, label) in inputs {
+        assert!(
+            tree.nodes
+                .iter()
+                .any(|(_, node)| node.role() == role && node.label() == Some(label)),
+            "missing {role:?} named {label:?}"
+        );
+    }
 }
 
 fn make_instance_state() -> (AppState, mpsc::UnboundedReceiver<AppCommand>) {
@@ -502,6 +515,13 @@ fn disabling_the_supervisor_preserves_edited_instructions_and_event_budget() {
     let (state, mut rx) = make_instance_state();
     let mut rt = Runtime::new(state, host_view, (1080.0, 3600.0), Env::new(true, 1.0));
     rt.frame(0.0);
+    assert_named_inputs(
+        &rt,
+        &[
+            (Role::MultilineTextInput, "Supervisor persona"),
+            (Role::TextInput, "Supervisor event turns per day"),
+        ],
+    );
     let persona = "# Review\nAsk the owner before merging.";
     rt.click("instance-field-settings.supervisor_persona");
     rt.paste(persona);
@@ -657,9 +677,17 @@ fn unpausing_a_rule_preserves_its_trigger_and_instruction() {
     );
     rt.invalidate();
     rt.frame(1.0 / 60.0);
-    for path in ["trigger.on", "trigger.if", "instruction"] {
-        assert!(rt.find(&format!("rule-field-{path}")).is_some());
-    }
+    assert_named_inputs(
+        &rt,
+        &[
+            (Role::TextInput, "Stream"),
+            (Role::TextInput, "CEL condition"),
+            (Role::MultilineTextInput, "Instruction"),
+            (Role::TextInput, "Maximum turns per item"),
+            (Role::TextInput, "Repository names"),
+            (Role::TextInput, "Repository tags"),
+        ],
+    );
     rt.click("rule-paused");
     rt.click("entity-save-rule-triage");
     let AppCommand::SaveConfigurationEntity { replacement, .. } = rx.try_recv().unwrap() else {

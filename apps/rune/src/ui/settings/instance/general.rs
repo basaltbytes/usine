@@ -70,6 +70,7 @@ fn settings_text_field(
     let safe_key = sanitize_key_segment(input_key);
 
     let input = TextInput::new(&edit)
+        .label(label)
         .placeholder(placeholder.to_owned())
         .width(None)
         .invalid(problem.is_some())
@@ -562,15 +563,17 @@ pub(super) fn settings_form_body(state: &AppState, theme: &UsineTheme) -> El {
     }
 
     let persona_key = "settings.supervisor_persona";
+    let persona_label = "Supervisor persona";
     let (persona, seed) = form_text_edit(state, persona_key, &["settings", "supervisor_persona"]);
     let problem = field_problem(state, persona_key);
     supervisor_body = supervisor_body
         .child(field_divider(theme))
         .child(field_block(
-            "Supervisor persona",
+            persona_label,
             Some("Optional Markdown instructions for every supervisor turn."),
             problem,
             TextArea::new(&persona)
+                .label(persona_label)
                 .width(None)
                 .rows(4)
                 .return_inserts_newline(true)

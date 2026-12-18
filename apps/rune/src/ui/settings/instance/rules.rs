@@ -264,7 +264,7 @@ fn rule_form(state: &AppState, disabled: bool, theme: &UsineTheme) -> El {
             label,
             hint,
             field_problem(state, path),
-            input(state, path, disabled, theme),
+            input(state, path, label, disabled, theme),
             theme,
         ));
     }
@@ -283,7 +283,13 @@ fn update(state: &mut AppState, path: &str, value: Option<Value>) {
     ed.dirty = true;
 }
 
-fn input(state: &AppState, path: &'static str, disabled: bool, theme: &UsineTheme) -> El {
+fn input(
+    state: &AppState,
+    path: &'static str,
+    label: &str,
+    disabled: bool,
+    theme: &UsineTheme,
+) -> El {
     let ed = &state.entity_editor;
     let seed = match field_value(&ed.form_value, path) {
         Some(Value::Array(entries)) => entries
@@ -322,6 +328,7 @@ fn input(state: &AppState, path: &'static str, disabled: bool, theme: &UsineThem
     };
     let control = if path == "instruction" {
         TextArea::new(&edit)
+            .label(label)
             .width(None)
             .rows(4)
             .return_inserts_newline(true)
@@ -338,6 +345,7 @@ fn input(state: &AppState, path: &'static str, disabled: bool, theme: &UsineThem
             .build(&theme.kit)
     } else {
         TextInput::new(&edit)
+            .label(label)
             .width(None)
             .invalid(invalid)
             .read_only(disabled)
