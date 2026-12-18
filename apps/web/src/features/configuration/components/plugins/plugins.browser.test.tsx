@@ -1,7 +1,12 @@
 // @module-tag timing
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
-import { ConfigurationEntityView, PluginsView, PluginView } from "@usine/api/configuration";
+import {
+  ConfigurationCapabilitiesView,
+  ConfigurationEntityView,
+  PluginsView,
+  PluginView,
+} from "@usine/api/configuration";
 import { ReadyOverview } from "@usine/api/overview";
 import { allowed } from "@usine/core/can";
 import { ConfigurationRevisionNumber } from "@usine/core/configuration";
@@ -191,7 +196,14 @@ beforeEach(() => {
     defaultOptions: { queries: { staleTime: Infinity, retry: false } },
   });
   const overview = ReadyOverview.make({ projects: [], loops: [], needsYou: [], webPages: "all" });
-  queryClient.setQueryData(capabilitiesQuery().queryKey, capabilitiesFixture());
+  const capabilities = capabilitiesFixture();
+  queryClient.setQueryData(
+    capabilitiesQuery().queryKey,
+    ConfigurationCapabilitiesView.make({
+      ...capabilities,
+      formKinds: [...capabilities.formKinds, "plugin"],
+    }),
+  );
   seedViews(queryClient, overview);
   queryClient.setQueryData(configurationQuery().queryKey, configurationFixture());
   queryClient.setQueryData(sessionQuery().queryKey, adminSession);

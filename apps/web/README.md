@@ -375,7 +375,7 @@ pnpm --filter @usine/web exec vitest run src/features/tasks/list.page.browser.te
 
 The task list tests serve a failed avatar response and wait for the repository's fallback letter before checking sidebar navigation. Sidebar links use role locators because the fallback changes the sidebar's text.
 
-The plugin settings test serves the same configuration and plugin entry before and after a refused save. A different revision resets the form and clears the error. The test checks that the Settings section shows the server's message and keeps the edited organization.
+The plugin settings test serves the same configuration and plugin entry before and after a refused save. A different revision resets the form and clears the error. The test checks that the Settings section shows the server's message and keeps the edited organization. The Add entry test checks that the web editor opens the full YAML when the server also supports plugin form drafts.
 
 The checkpoint navigation test waits for startup scrolling to finish, then allows up to five seconds for navigation frames to position the selected row. It checks both offset bounds on the same measurement before adding new activity and checking that the reading position stays unchanged.
 
