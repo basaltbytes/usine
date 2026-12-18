@@ -54,6 +54,7 @@ import {
 import { TriggerIntakes } from "./node_modules/@usine/orchestrator/dist/plugins/intake/intake.js";
 import { SourceStatus } from "./node_modules/@usine/orchestrator/dist/plugins/source/status.js";
 import { attemptToolsLayer } from "./node_modules/@usine/orchestrator/dist/tools.js";
+import { GitHubTokenRecord } from "./node_modules/@usine/orchestrator/dist/github-client/token.js";
 import { TaskReader } from "./node_modules/@usine/orchestrator/dist/operator/task/task.js";
 import { WorkerStatus } from "./node_modules/@usine/orchestrator/dist/worker-status.js";
 
@@ -392,7 +393,7 @@ const check = Effect.gen(function* () {
   );
   const runtime = Layer.mergeAll(
     PluginSupervisor.layer,
-    TaskReader.layer,
+    TaskReader.withOverview.pipe(Layer.provide(GitHubTokenRecord.idle)),
     FactorySource.layer,
   ).pipe(
     Layer.provide(TriggerIntakes.layer),

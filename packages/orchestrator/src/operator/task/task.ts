@@ -1,5 +1,9 @@
 import { itemReferenceFor } from "../item/reference.ts";
-import { BillingPools } from "@usine/core/agent/pool";
+import { LoopMatches } from "../../loop-matches.ts";
+import { RunUsageReader } from "../usage/usage.ts";
+import { OverviewReader } from "../overview/overview.ts";
+import { projectForRepository, taskForItem } from "../projects.ts";
+import { taskNeedsAttention } from "../attention.ts";
 import type { TaskAttemptChangesView } from "@usine/api/task";
 import { harvestedAttemptChanges, taskPullRequestState } from "./changes.ts";
 import { LaneName } from "@usine/config/board";
@@ -9,7 +13,6 @@ import { ItemKey } from "@usine/core/item";
 import { GitHubItemNumber } from "@usine/github/item";
 import { canonicalRepositoryName, RepositoryName } from "@usine/core/repository";
 import { type Comment } from "@usine/core/step/result";
-import { CycleBudgets } from "@usine/engine/cycle-budget";
 import { ItemProjectionReader } from "@usine/engine/item-projection";
 import { LoopControl } from "@usine/engine/loop-control";
 import { StepOutputStore, type StoredStepOutput } from "@usine/engine/step-outputs";
@@ -29,11 +32,10 @@ import {
 } from "effect";
 import { WorkerStatus } from "../../worker-status.ts";
 import { quotaWaits } from "../machines/projection.ts";
-import { readBoardItems } from "../../board/selection.ts";
 import { projectedItem } from "../../board/items.ts";
-import { payloadLane, projectBoard } from "../../board/projection.ts";
+import { payloadLane } from "../../board/projection.ts";
 import { BoardItemNotFoundError, BoardProjectNotFoundError } from "../errors.ts";
-import { readRunningEvents, runSummaryView, declaredWorkers } from "../projection.ts";
+import { runSummaryView, declaredWorkers } from "../projection.ts";
 import {
   TaskCommentView,
   TaskItemView,
@@ -122,8 +124,7 @@ const makeTaskReader = Effect.gen(function* () {
   const itemReader = yield* ItemProjectionReader;
   const describeItem = yield* itemReferenceFor;
   const repositoryLabels = yield* RepositoryLabelProjectionReader;
-  const budgets = yield* CycleBudgets;
-  const pools = yield* BillingPools;
+  const overview = yield* OverviewReader;
   const outputStore = yield* StepOutputStore;
   const mergeRecords = yield* PullRequestMerges;
 
@@ -133,68 +134,43 @@ const makeTaskReader = Effect.gen(function* () {
     number: GitHubItemNumber,
   ) {
     yield* Effect.annotateCurrentSpan({ repository, item: number });
+    const current = yield* overview.read(instance);
+    const project = projectForRepository(current.projects, repository);
     const managed = boardRepositories(instance.config).find(
       ({ name }) => canonicalRepositoryName(name) === canonicalRepositoryName(repository),
     );
-    if (managed === undefined) {
+    if (project === undefined || managed === undefined) {
       yield* Effect.logInfo("Task read refused; the repository is not a registered Project", {
         repository,
         item: number,
       });
       return yield* BoardProjectNotFoundError.make({ repository });
     }
-    const [stored, labelProjection, states, asks, provisioning] = yield* Effect.all(
-      [
-        reader
-          .list({ closedLimit: 0 })
-          .pipe(Effect.flatMap((runs) => readBoardItems(itemReader, managed.name, runs))),
-        repositoryLabels.get(managed.name),
-        controls.states,
-        budgets.asks,
-        workerStatus.provisioning,
-      ] as const,
-      { concurrency: "unbounded" },
-    );
-    const summaries = yield* reader.forItems(stored.map(({ itemKey }) => itemKey));
-    const runEvents = yield* readRunningEvents(reader, summaries);
-    const paused = new Set(states.filter((state) => state.paused).map((state) => state.loop));
-    const runWorkers = declaredWorkers(instance.config.workers);
-    const waits = quotaWaits(provisioning);
-    const labelNames = Option.match(labelProjection, {
-      onNone: () => [],
-      onSome: ({ labels }) => labels.map(({ name }) => name),
-    });
-    const board = yield* projectBoard(
-      managed,
-      labelNames,
-      stored,
-      summaries.map((summary) => runSummaryView(summary, paused, runWorkers, waits)),
-      pools,
-      asks.map(({ itemKey }) => itemKey),
-      new Map(),
-      new Map(),
-      runEvents,
-    );
-    const placed = board.lanes
-      .flatMap((lane) => lane.items.map((task) => ({ lane, task })))
-      .find(({ task }) => task.items.some((member) => member.number === number));
+    const placed = taskForItem(project.board, repository, number);
     if (placed === undefined) {
-      yield* Effect.logInfo("Task read found no task in the selected board items", {
+      yield* Effect.logInfo("Task read found no task on the board", {
         repository: managed.name,
         item: number,
-        selectedItems: stored.length,
       });
       return yield* BoardItemNotFoundError.make({ repository: managed.name, item: number });
     }
     const { lane, task } = placed;
-    const memberKeys = new Set(task.items.map(({ itemKey }) => itemKey));
-    const projected = yield* Effect.forEach(
-      stored.filter(({ itemKey }) => memberKeys.has(itemKey)),
-      (item) => projectedItem(managed.name, item).pipe(Effect.result),
+    const memberKeys = task.items.map(({ itemKey }) => itemKey);
+    const [stored, summaries, states, provisioning] = yield* Effect.all(
+      [
+        Effect.forEach(memberKeys, (key) => itemReader.get(key), { concurrency: 4 }),
+        reader.forItems(memberKeys),
+        controls.states,
+        workerStatus.provisioning,
+      ] as const,
+      { concurrency: "unbounded" },
     );
+    const paused = new Set(states.filter((state) => state.paused).map((state) => state.loop));
+    const runWorkers = declaredWorkers(instance.config.workers);
+    const waits = quotaWaits(provisioning);
     const details = new Map<ItemKey, TaskItemView>();
-    const storedByKey = new Map(stored.map((item) => [item.itemKey, item]));
-    for (const result of projected) {
+    for (const item of EffectArray.getSomes(stored)) {
+      const result = yield* Effect.result(projectedItem(managed.name, item));
       if (Result.isFailure(result)) {
         yield* Effect.logError("Task Item could not be projected; the other Items are shown", {
           repository: managed.name,
@@ -213,11 +189,7 @@ const makeTaskReader = Effect.gen(function* () {
         labels,
         conflicting,
       } = result.success;
-      const storedItem = storedByKey.get(itemKey);
-      const pullRequest =
-        kind === "pr" && storedItem !== undefined
-          ? taskPullRequestState(storedItem.payload)
-          : Option.none();
+      const pullRequest = kind === "pr" ? taskPullRequestState(item.payload) : Option.none();
       if (kind === "pr" && Option.isNone(pullRequest))
         yield* Effect.logDebug(
           "Pull request changes unavailable without a valid projected base and head",
@@ -253,13 +225,11 @@ const makeTaskReader = Effect.gen(function* () {
     if (first === undefined) {
       return yield* BoardItemNotFoundError.make({ repository: managed.name, item: number });
     }
-    const memberRuns = summaries
-      .filter(({ itemKey }) => memberKeys.has(itemKey))
-      .sort(
-        (a, b) =>
-          DateTime.toEpochMillis(b.run.openedAt) - DateTime.toEpochMillis(a.run.openedAt) ||
-          b.run.id.localeCompare(a.run.id),
-      );
+    const memberRuns = [...summaries].sort(
+      (a, b) =>
+        DateTime.toEpochMillis(b.run.openedAt) - DateTime.toEpochMillis(a.run.openedAt) ||
+        b.run.id.localeCompare(a.run.id),
+    );
     const runs = memberRuns.map((summary) => runSummaryView(summary, paused, runWorkers, waits));
     const summary = TaskSummaryView.make({
       repository: managed.name,
@@ -267,7 +237,7 @@ const makeTaskReader = Effect.gen(function* () {
       title: task.title,
       current: task.itemKey,
       lane: TaskLaneView.make({ id: lane.id, name: lane.name }),
-      needsYou: task.needsYou,
+      needsYou: taskNeedsAttention({ items: task.items, runs }, current.needsYou),
       items: [first, ...rest],
       runs,
       runsTotal: runs.length,
@@ -290,7 +260,7 @@ const makeTaskReader = Effect.gen(function* () {
       items: summary.items.length,
       runs: runs.length,
     };
-    return { summary, fields, managed, labelNames, details, memberRuns };
+    return { summary, fields, managed, details, memberRuns };
   });
 
   const summary = Effect.fn("TaskReader.summary")(function* (
@@ -308,7 +278,7 @@ const makeTaskReader = Effect.gen(function* () {
     repository: RepositoryName,
     number: GitHubItemNumber,
   ) {
-    const { summary, fields, managed, labelNames, details, memberRuns } = yield* load(
+    const { summary, fields, managed, details, memberRuns } = yield* load(
       instance,
       repository,
       number,
@@ -339,6 +309,12 @@ const makeTaskReader = Effect.gen(function* () {
           b.runId.localeCompare(a.runId) ||
           a.name.localeCompare(b.name),
       );
+    const labelProjection =
+      managed.lanes.length === 0 ? yield* repositoryLabels.get(managed.name) : Option.none();
+    const labelNames = Option.match(labelProjection, {
+      onNone: () => [],
+      onSome: ({ labels }) => labels.map(({ name }) => name),
+    });
     const runLanes = yield* Effect.forEach(inspected, (snapshot) =>
       Option.match(Option.flatMap(snapshot.lane, decodeLaneName), {
         onSome: (lane) => Effect.succeed({ lane: Option.some(lane), stored: true }),
@@ -391,7 +367,7 @@ const makeTaskReader = Effect.gen(function* () {
 });
 
 /**
- * Reads one task from the board projection over recent items and items with open runs.
+ * Reads the items and runs of one task on the overview's board.
  */
 export class TaskReader extends Context.Service<
   TaskReader,
@@ -417,4 +393,11 @@ export class TaskReader extends Context.Service<
   }
 >()("@usine/orchestrator/operator/task/task/TaskReader") {
   static readonly layer = Layer.effect(TaskReader, makeTaskReader);
+  static readonly withOverview = TaskReader.layer.pipe(
+    Layer.provideMerge(
+      OverviewReader.layer.pipe(
+        Layer.provide(Layer.mergeAll(RunUsageReader.layer, LoopMatches.layer)),
+      ),
+    ),
+  );
 }

@@ -512,6 +512,10 @@ export const taskReads = (
     get: () => Effect.succeedNone,
   });
   return Layer.mergeAll(
+    Layer.mock(AttentionAcknowledgements)({
+      list: Effect.succeed([]),
+      prune: () => Effect.void,
+    }),
     noCycleBudgets,
     noEffectApplications,
     reader,
@@ -527,6 +531,11 @@ export const taskReads = (
   );
 };
 
+export const taskObservation = OperatorObservation.layer.pipe(
+  Layer.provide(memoryWalkthroughReviewStoreLayer),
+  Layer.provide(configurationLayer),
+);
+
 export const observation = (
   requested: Ref.Ref<ReadonlyArray<string>>,
   runEvents: ReadonlyArray<RunEvent> = [],
@@ -535,15 +544,7 @@ export const observation = (
   fixtureRuns: ReadonlyArray<RunSnapshot> = runs,
   fixtureItems: ReadonlyArray<ItemProjection> = items,
 ) =>
-  OperatorObservation.layer.pipe(
-    Layer.provide(memoryWalkthroughReviewStoreLayer),
-    Layer.provide(configurationLayer),
-    Layer.provide(
-      Layer.mock(AttentionAcknowledgements)({
-        list: Effect.succeed([]),
-        prune: () => Effect.void,
-      }),
-    ),
+  taskObservation.pipe(
     Layer.provide(
       taskReads(requested, runEvents, inspected, fixtureRuns, noMergeRecords, fixtureItems),
     ),
@@ -578,7 +579,7 @@ const readTaskWith =
           ),
         ),
       );
-      return { task, requested: yield* Ref.get(requested), inspected: yield* Ref.get(inspected) };
+      return { task, inspected: yield* Ref.get(inspected) };
     });
 
 /** Reads the task of item `number` with every run's results. */

@@ -38,6 +38,9 @@ import { PullRequestMerger } from "../src/operator/merge/merger.ts";
 import { repositoryScope } from "../src/operator/access.ts";
 import { accessDenied } from "../src/operator/can.ts";
 import { refused } from "@usine/core/can";
+import { OverviewReader } from "../src/operator/overview/overview.ts";
+import { RunUsageReader } from "../src/operator/usage/usage.ts";
+import { LoopMatches } from "../src/loop-matches.ts";
 import { TaskReader } from "../src/operator/task/task.ts";
 import { RefreshHint } from "@usine/plugin/source";
 import { pullRequestStreamName } from "@usine/github/items";
@@ -181,6 +184,7 @@ const withMerger = <A, E>(
   Effect.gen(function* () {
     const loaded = fixture.instance ?? (yield* instance);
     const requested = yield* Ref.make<ReadonlyArray<string>>([]);
+    const overviewReads = yield* Ref.make(0);
     const records: Array<PullRequestMergeRecord> = [];
     const merges: Array<{ readonly head: CommitSha; readonly method: MergeMethod }> = [];
     const deleted: Array<{ readonly branch: string; readonly head: CommitSha }> = [];
@@ -224,13 +228,24 @@ const withMerger = <A, E>(
       fixture.runs ?? settled,
       memoryMergeRecords(records),
     );
+    const tasks = TaskReader.layer.pipe(
+      Layer.updateService(OverviewReader, (overview) => ({
+        read: (instance) =>
+          Ref.update(overviewReads, (n) => n + 1).pipe(Effect.andThen(overview.read(instance))),
+      })),
+      Layer.provide(
+        OverviewReader.layer.pipe(
+          Layer.provide(Layer.mergeAll(RunUsageReader.layer, LoopMatches.layer)),
+        ),
+      ),
+    );
     const result = yield* Effect.gen(function* () {
       const merger = yield* PullRequestMerger;
       return yield* use(merger, loaded);
     }).pipe(
       Effect.provide(
         PullRequestMerger.layer.pipe(
-          Layer.provide(TaskReader.layer),
+          Layer.provide(tasks),
           Layer.provide(Layer.mergeAll(github, polling)),
           Layer.provideMerge(reads),
           Layer.provide(noStepOutputs),
@@ -238,7 +253,16 @@ const withMerger = <A, E>(
       ),
       Effect.provideService(ActingMember, Option.some(OperatorLogin.make("octocat"))),
     );
-    return { result, records, merges, deleted, hints, loaded, gitHubReads } as const;
+    return {
+      result,
+      records,
+      merges,
+      deleted,
+      hints,
+      loaded,
+      gitHubReads,
+      overviewReads: yield* Ref.get(overviewReads),
+    } as const;
   });
 
 const request = PullRequestMerge.make({ repository, pullRequest, head });
@@ -559,9 +583,11 @@ describe("PullRequestMerger", () => {
 
   it.effect("allows a merge that usine would make, with its head and method", () =>
     Effect.gen(function* () {
-      const { result } = yield* withMerger({ candidate: candidate() }, (merger, loaded) =>
-        merger.check(loaded, repository, pullRequest, Option.some(head)),
+      const { result, overviewReads } = yield* withMerger(
+        { candidate: candidate() },
+        (merger, loaded) => merger.check(loaded, repository, pullRequest, Option.some(head)),
       );
+      assert.strictEqual(overviewReads, 1);
       assert.deepStrictEqual(
         { head: result.head, method: result.method, can: result.can },
         { head, method: "squash", can: { merge: { allowed: true } } },
@@ -571,18 +597,21 @@ describe("PullRequestMerger", () => {
 
   it.effect("reads the pull request only for a member who can read its repository", () =>
     Effect.gen(function* () {
-      const { result } = yield* withMerger({ candidate: candidate() }, (merger, loaded) =>
-        merger.check(loaded, repository, pullRequest, Option.none()).pipe(
-          Effect.provideService(RequestPermissions, [
-            PermissionGrant.make({
-              permission: "read",
-              scope: ProjectScope.make({ project: ProjectId.make("elsewhere") }),
-            }),
-          ]),
-          Effect.flip,
-        ),
+      const { result, overviewReads } = yield* withMerger(
+        { candidate: candidate() },
+        (merger, loaded) =>
+          merger.check(loaded, repository, pullRequest, Option.none()).pipe(
+            Effect.provideService(RequestPermissions, [
+              PermissionGrant.make({
+                permission: "read",
+                scope: ProjectScope.make({ project: ProjectId.make("elsewhere") }),
+              }),
+            ]),
+            Effect.flip,
+          ),
       );
       assert.strictEqual(result._tag, "AccessDenied");
+      assert.strictEqual(overviewReads, 0);
     }),
   );
 });
@@ -600,7 +629,7 @@ describe("Task merges", () => {
         return yield* tasks.summary(loaded, repository, GitHubItemNumber.make(40));
       }).pipe(
         Effect.provide(
-          TaskReader.layer.pipe(
+          TaskReader.withOverview.pipe(
             Layer.provide(
               taskReads(requested, [], undefined, settled, memoryMergeRecords(records)),
             ),
