@@ -284,6 +284,10 @@ pub enum BackendEvent {
         identifier: String,
         result: Result<ConfigurationEntityView, String>,
     },
+    ConfigurationDraftChecked {
+        request: String,
+        result: Result<crate::api::types::ConfigurationDraftView, String>,
+    },
     ConfigurationEntityProbed {
         kind: String,
         identifier: String,

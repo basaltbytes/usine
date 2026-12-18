@@ -242,6 +242,8 @@ pub enum AppCommand {
     SaveSetupIdentity {
         identity: String,
     },
+    RestoreSetup { credentials: String },
+    ReplaceSetupApp,
     ActivateSetup,
     SaveProviderKey {
         target: String,
@@ -276,6 +278,12 @@ pub enum AppCommand {
     LoadConfigurationEntity {
         kind: String,
         identifier: String,
+    },
+    CheckConfigurationDraft {
+        request: String,
+        kind: String,
+        identifier: String,
+        draft: crate::api::types::ConfigurationDraft,
     },
     ProbeConfigurationEntity {
         kind: String,

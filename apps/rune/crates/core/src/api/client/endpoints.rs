@@ -8,7 +8,7 @@ use crate::api::types::{
     AddMemberRequest, AnswerPermissionRequest, ApiVersions, AppAuthRequestPayload,
     AppAuthRequestResponse, AppAuthTokenPayload, AppAuthTokenResponse, AttemptPayloadRequest,
     AttentionKeyRequest, AttentionView, AuthInfoView, AuthSessionResponse,
-    ConfigurationCapabilitiesView, ConfigurationEntityView, ConfigurationHeadResponse,
+    ConfigurationCapabilitiesView, ConfigurationDraft, ConfigurationDraftView, ConfigurationEntityView, ConfigurationHeadResponse,
     ConfigurationReplacement, ConfigurationRevisionDetailView, ConfigurationRevisionPage,
     ConfigurationRevisionView, ConfigurationView, ConfigurationWrite, ConfigurationWriteProgress,
     ConversationAnchorPayload, ConversationEventsResponse, ConversationListEntry,
@@ -662,6 +662,29 @@ impl UsineClient {
             &[],
         )
         .await
+    }
+
+    pub async fn configuration_template(
+        &self,
+        kind: &str,
+        identifier: &str,
+    ) -> Result<ConfigurationDraftView, ApiError> {
+        validate_entity_params(kind, identifier)?;
+        self.get_json(&["api", "configuration", "templates", kind, identifier], &[]).await
+    }
+
+    pub async fn configuration_draft(
+        &self,
+        kind: &str,
+        identifier: &str,
+        draft: &ConfigurationDraft,
+    ) -> Result<ConfigurationDraftView, ApiError> {
+        validate_entity_params(kind, identifier)?;
+        self.send_json(
+            Method::POST,
+            &["api", "configuration", "entities", kind, identifier, "draft"],
+            draft,
+        ).await
     }
 
     /// Creates or replaces a configuration entity with strict optimistic revision checking.
