@@ -414,6 +414,18 @@ pub fn item_state_icon(kind: &str, state: &str) -> &'static Icon {
     }
 }
 
+const ITEM_MARK_ICON: f32 = 14.0;
+const ITEM_MARK_GAP: f32 = 4.0;
+const ITEM_MARK_FONT: rune::TextStyle = rune::TextStyle::new(12.0, 400.0)
+    .mono()
+    .lh(16.0)
+    .features("'tnum' 1");
+
+pub fn item_mark_width(number: u64) -> f32 {
+    let (width, _) = rune::text::measure(&format!("#{number}"), &[], ITEM_MARK_FONT, None);
+    ITEM_MARK_ICON + ITEM_MARK_GAP + width.ceil()
+}
+
 /// Renders a GitHub item mark (`icon + #number`) colored by exact item state, optionally clickable
 /// to open its GitHub URL.
 pub fn item_mark_el(
@@ -439,11 +451,7 @@ pub fn item_mark_el(
     let tip = format!("{kind_word} #{number}, {state_word}");
     let href = url.filter(|u| is_http_or_https_url(u));
 
-    let num_font = rune::TextStyle::new(12.0, 400.0)
-        .mono()
-        .lh(16.0)
-        .features("'tnum' 1");
-    let num_el = text(format!("#{number}")).font(num_font).color(tone);
+    let num_el = text(format!("#{number}")).font(ITEM_MARK_FONT).color(tone);
     let num_wrap = if href.is_some() {
         el().child(num_el).child(
             el().pin(Some(0.0), None, Some(0.0), Some(0.0))
@@ -457,11 +465,11 @@ pub fn item_mark_el(
     };
 
     let mut chip = row()
-        .gap(4.0)
+        .gap(ITEM_MARK_GAP)
         .center_y()
         .shrink_by(0.0)
         .help(tip)
-        .child(icon(glyph, 14.0).color(tone).a11y_hidden())
+        .child(icon(glyph, ITEM_MARK_ICON).color(tone).a11y_hidden())
         .child(num_wrap);
 
     if let Some(href) = href {
@@ -708,7 +716,7 @@ pub fn page_header(
         line = line.child(
             row()
                 .key("page-actions")
-                .self_center()
+                .min_h(style.line_height)
                 .center_y()
                 .shrink()
                 .min_w(0.0)

@@ -14,9 +14,7 @@ use rune::{
     Align, Cursor, El, GrowthSpec, LiveText, ScrollSpec, Span, TextStyle, col, el, icon, memo, row,
     text,
 };
-use rune_kit::{
-    ControlSize, IconButton, IconButtonVariant, Placement, Popover, ScrollBar, TextInput,
-};
+use rune_kit::{Placement, Popover, ScrollBar, TextInput};
 use usine_rune_core::api::types::{
     BoardItemLink, BoardTaskView, ProjectView, RunSummaryView, StallReasonView, StalledItemView,
     UsageSummary, is_pr_kind, is_settled_item_state,
@@ -136,16 +134,11 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &m
             TextInput::new(&state.tasks_filter)
                 .placeholder("Filter by title, #number, repo, or status…")
                 .leading_icon(&icons::SEARCH)
-                .trailing(
-                    IconButton::new(&icons::CLOSE)
-                        .variant(IconButtonVariant::GhostMuted)
-                        .control_size(ControlSize::Regular)
-                        .label("Clear filter")
-                        .on_press(|s: &mut AppState| s.tasks_filter = rune::TextEdit::default())
-                        .build(&theme.kit),
-                )
+                .clear_button()
+                .clear_button_label("Clear filter")
                 .width(Some(320.0))
                 .on_edit(|s: &mut AppState| &mut s.tasks_filter)
+                .on_action(|s: &mut AppState, _| s.tasks_filter = rune::TextEdit::default())
                 .build(&theme.kit)
                 .key("tasks-filter-input"),
         ),
@@ -1062,6 +1055,22 @@ mod tests {
             task_counts(&rows).as_deref(),
             Some("5 in flight, 1 needs attention, 1 done")
         );
+    }
+
+    #[test]
+    fn clearing_the_tasks_filter_restores_hidden_rows() {
+        let mut rt = build_tasks_runtime();
+        rt.state.tasks_filter = rune::TextEdit::new("no matching task");
+        rt.invalidate();
+        rt.frame(1.0 / 60.0);
+        assert!(rt.find("task-row-acme/core#142").is_none());
+        let clear = rt
+            .elements()
+            .into_iter()
+            .find(|el| el.label.as_deref() == Some("Clear filter"))
+            .expect("labelled clear button");
+        click_key(&mut rt, &clear.path);
+        assert!(rt.find("task-row-acme/core#142").is_some());
     }
 
     #[test]

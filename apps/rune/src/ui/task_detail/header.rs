@@ -14,8 +14,8 @@ use usine_rune_core::commands::AppCommand;
 use crate::state::{AppState, BoardMovePhase, TaskState};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
-    item_mark_el, open_external_url, page_header, panel_card, project_label_chip, section_heading,
-    status_badge,
+    item_mark_el, item_mark_width, open_external_url, page_header, panel_card, project_label_chip,
+    section_heading, status_badge,
 };
 use crate::ui::run::parts::short_prefix;
 use crate::ui::task_detail::merge;
@@ -128,18 +128,20 @@ pub fn view(
         .collect();
     linked_prs.sort_by_key(|p| p.number);
 
-    let mark_el = if let Some(orig) = origin {
-        item_mark_el(&orig.kind, &orig.state, orig.number, Some(&orig.url), theme)
+    let (mark_el, mark_width) = if let Some(orig) = origin {
+        (
+            item_mark_el(&orig.kind, &orig.state, orig.number, Some(&orig.url), theme),
+            item_mark_width(orig.number),
+        )
     } else {
-        text(format!("#{}", task.number))
-            .font(theme.mono_sm())
-            .color(theme.colors.subtext0)
+        let label = format!("#{}", task.number);
+        let font = theme.mono_sm();
+        let (width, _) = rune::text::measure(&label, &[], font, None);
+        (
+            text(label).font(font).color(theme.colors.subtext0),
+            width.ceil(),
+        )
     };
-    let number_width =
-        rune::text::measure(&format!("#{}", origin_number), &[], theme.kit.ty.mono, None)
-            .0
-            .ceil();
-    let mark_width = number_width + if origin.is_some() { 18.0 } else { 0.0 };
     let mark = row()
         .key("task-header-mark")
         .h(20.0)

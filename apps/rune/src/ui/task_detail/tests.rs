@@ -1334,6 +1334,14 @@ fn task_header_keeps_title_wide_aligns_mark_to_first_line_and_hides_unpermitted_
         title_el.rect[1]
     );
 
+    let mark_right = mark_el.rect[0] + mark_el.rect[2];
+    let mark_center_y = mark_el.rect[1] + mark_el.rect[3] / 2.0;
+    assert_eq!(
+        rt.text_offset_at("page-title", mark_right + 4.0, mark_center_y),
+        Some(0),
+        "the gap after the issue mark must precede the first title character"
+    );
+
     // `access.denied` merge refusal hides the Merge button altogether.
     apply_event(
         &mut rt,

@@ -110,18 +110,8 @@ fn page_titles_actions_and_content_align_at_both_widths() {
                 assert_eq!(header.rect[2], width, "{context}");
             }
             check_page_content(scene, &elements, header, &context);
-            for button in elements.iter().filter(|e| {
-                matches!(e.role, "button" | "default-button")
-                    && e.path.split('/').any(|key| key == "page-actions")
-            }) {
-                assert_eq!(button.rect[3], 24.0, "{context} {}", button.path);
-                let center = button.rect[1] + button.rect[3] / 2.0;
-                let title_center = titles[0].rect[1] + titles[0].rect[3] / 2.0;
-                assert!(
-                    (center - title_center).abs() <= 1.0,
-                    "{context} {} {center} vs {title_center}",
-                    button.path
-                );
+            for button in elements.iter().filter(|e| is_page_action(&elements, e)) {
+                check_action(button, titles[0], &context);
             }
             if matches!(
                 scene,
@@ -140,6 +130,56 @@ fn page_titles_actions_and_content_align_at_both_widths() {
             }
         }
     }
+}
+
+fn is_page_action(elements: &[ElementInfo], el: &ElementInfo) -> bool {
+    if !matches!(el.role, "button" | "default-button") {
+        return false;
+    }
+    let mut parent = el.parent;
+    while let Some(index) = parent {
+        let ancestor = &elements[index];
+        if ancestor.role == "textbox" {
+            return false;
+        }
+        if ancestor.key.as_deref() == Some("page-actions") {
+            return true;
+        }
+        parent = ancestor.parent;
+    }
+    false
+}
+
+fn check_action(button: &ElementInfo, title: &ElementInfo, context: &str) {
+    assert_eq!(button.rect[3], 24.0, "{context} {}", button.path);
+    let center = button.rect[1] + button.rect[3] / 2.0;
+    let first_line = title.rect[1] + title.text_style.as_ref().expect("heading").line_height / 2.0;
+    assert!(
+        (center - first_line).abs() <= 1.0,
+        "{context} {} {center} vs {first_line}",
+        button.path
+    );
+}
+
+#[test]
+fn task_actions_align_with_the_first_line_of_a_wrapped_title() {
+    let (rt, _rx) = mount_scene("task", (960.0, 620.0), |s| {
+        let task = s
+            .active_task
+            .as_mut()
+            .and_then(|a| a.task.as_mut())
+            .expect("loaded task");
+        task.title
+            .push_str(" and preserve the scroll position when the user reads earlier messages");
+    });
+    let elements = rt.elements();
+    let title = keyed(&elements, "page-title");
+    assert!(title.rect[3] > UsineTheme::mocha().heading_xl().line_height);
+    check_action(
+        keyed(&elements, "task-merge-btn-188"),
+        title,
+        "wrapped task",
+    );
 }
 
 fn check_page_content(scene: &str, elements: &[ElementInfo], header: &ElementInfo, context: &str) {
@@ -196,15 +236,26 @@ fn task_tabs_stay_in_place_when_switching_views() {
 #[test]
 fn conversations_pane_header_dividers_meet() {
     for size in SIZES {
-        let (rt, _rx) = mount_scene("conversations", size, |_| {});
-        let elements = rt.elements();
-        let bands: Vec<_> = elements
-            .iter()
-            .filter(|e| e.key.as_deref() == Some("page-header"))
-            .map(|header| &elements[header.parent.expect("pane header band")])
-            .collect();
-        assert_eq!(bands.len(), 2);
-        assert_eq!(bands[0].rect[1], bands[1].rect[1], "{size:?}");
-        assert_eq!(bottom(bands[0]), bottom(bands[1]), "{size:?}");
+        for unread in [0, 1] {
+            let (rt, _rx) = mount_scene("conversations", size, |s| {
+                s.conversation_ui.unread = Some(unread);
+            });
+            let elements = rt.elements();
+            let bands: Vec<_> = elements
+                .iter()
+                .filter(|e| e.key.as_deref() == Some("page-header"))
+                .map(|header| &elements[header.parent.expect("pane header band")])
+                .collect();
+            assert_eq!(bands.len(), 2);
+            assert_eq!(
+                bands[0].rect[1], bands[1].rect[1],
+                "{size:?} unread={unread}"
+            );
+            assert_eq!(
+                bottom(bands[0]),
+                bottom(bands[1]),
+                "{size:?} unread={unread}"
+            );
+        }
     }
 }
