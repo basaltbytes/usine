@@ -743,6 +743,33 @@ fn disambiguates_multi_repo_tasks_and_uses_desk_stall_and_overview_loops() {
     assert_eq!(acme_40.status_state.as_deref(), Some("paused"));
     assert_eq!(acme_40.status_words.as_deref(), Some("web/review paused"));
 
+    let mut waiting = desk.not_moving[0].clone();
+    waiting.loop_name = "web/implement".to_owned();
+    waiting.reason = StallReasonView::BehindRun {
+        run_id: "run-triage".to_owned(),
+        loop_name: "web/triage".to_owned(),
+    };
+    let mut busy_desk = desk.clone();
+    busy_desk.not_moving.push(waiting);
+    let Some(ResolvedReference::Task(pending)) = resolve_reference(
+        &RawReference::Task {
+            repository: Some("acme/web".to_owned()),
+            number: 40,
+        },
+        instance_scope,
+        ReferenceCatalog {
+            desk: Some(&busy_desk),
+            ..catalog
+        },
+    ) else {
+        panic!("expected acme/web#40 to resolve while waiting for another run");
+    };
+    assert_eq!(pending.status_state.as_deref(), Some("Pending"));
+    assert_eq!(
+        pending.status_words.as_deref(),
+        Some("Waiting for web/triage to finish on this item")
+    );
+
     // #7 exists only in acme/web, so basaltbytes/usine#7 falls back to ExternalIssue.
     assert_eq!(
         resolve_reference(
