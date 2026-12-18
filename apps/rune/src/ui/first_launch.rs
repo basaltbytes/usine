@@ -5,13 +5,13 @@
 
 use std::path::{Path, PathBuf};
 
-use rune::{El, ScrollSpec, Tx, col, el, icon, row, text};
+use rune::{El, Tx, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, Callout, ControlSize, TextInput};
 use usine_rune_core::commands::{AppCommand, ServerPhase};
 
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::usine_mark_badge;
+use crate::ui::components::{gate_card, gate_screen, usine_mark_badge};
 use crate::ui::connections::{pick_instance_folder, submit_add_remote};
 
 /// Returns `true` when the app has loaded an empty connection list with no explicit CLI target
@@ -38,13 +38,14 @@ pub fn view(state: &AppState, theme: &UsineTheme) -> El {
         .child(usine_mark_badge(48.0, false, theme))
         .child(
             col()
-                .gap(3.0)
+                .gap(4.0)
                 .grow(1.0)
                 .shrink()
                 .min_w(0.0)
                 .child(
                     text("Welcome to usine")
                         .font(theme.heading_xl())
+                        .role("heading")
                         .color(theme.colors.text),
                 )
                 .child(
@@ -56,44 +57,12 @@ pub fn view(state: &AppState, theme: &UsineTheme) -> El {
                 ),
         );
 
-    let card = col()
-        .key("first-launch-card")
-        .w_full()
-        .max_w(540.0)
-        .padding(24.0)
-        .gap(16.0)
-        .radius(theme.kit.radius.lg)
-        .fill(theme.colors.mantle)
-        .border(1.0, theme.colors.border_subtle)
+    let card = gate_card("first-launch-card", theme)
         .child(header)
         .child(remote_section(state, theme))
         .child(local_section(state, theme));
 
-    col()
-        .key("first-launch-screen")
-        .w_full()
-        .h_full()
-        .fill(theme.colors.crust)
-        .child(el().w_full().h(36.0).window_drag())
-        .child(
-            col()
-                .w_full()
-                .grow(1.0)
-                .shrink()
-                .min_h(0.0)
-                .scroll(ScrollSpec {
-                    stick_bottom: false,
-                })
-                .child(
-                    col()
-                        .w_full()
-                        .grow(1.0)
-                        .center()
-                        .px(24.0)
-                        .py(16.0)
-                        .child(card),
-                ),
-        )
+    gate_screen("first-launch-screen", card, theme)
 }
 
 fn remote_section(state: &AppState, theme: &UsineTheme) -> El {
