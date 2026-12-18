@@ -36,7 +36,13 @@ The Cargo workspace contains two crates with `#![forbid(unsafe_code)]`:
    pnpm exec turbo run build --filter=@usine/server
    ```
 
-2. Ensure Rust (`cargo` / `rustc`) is installed.
+2. Install [rustup](https://rustup.rs/). The repository's `rust-toolchain.toml` selects Rust, Clippy, and rustfmt.
+3. Install the CI tools and fetch the locked dependencies from the repository root.
+
+   ```bash
+   cargo install --locked cargo-nextest@0.9.154 cargo-deny@0.22.3
+   cargo fetch --locked --manifest-path apps/rune/Cargo.toml
+   ```
 
 The server build generates `packages/api/dist/contract.txt`. Cargo embeds the fingerprint so that one app can connect to different 0.x releases that share the same API. For remote instances, `pnpm exec turbo run build --filter=@usine/api` also generates this file. Without a fingerprint, the app requires an exact release match.
 
@@ -65,9 +71,13 @@ Or run the compiled release binary directly:
 
 ```bash
 # Static checks and unit + Rune Runtime interaction tests
-cargo clippy --manifest-path apps/rune/Cargo.toml --workspace --all-targets -- -D warnings
-cargo test --manifest-path apps/rune/Cargo.toml --workspace
+cargo fmt --manifest-path apps/rune/Cargo.toml --all --check
+cargo clippy --locked --manifest-path apps/rune/Cargo.toml --workspace --all-targets -- -D warnings
+node scripts/ci/rune-core-dependencies.mjs
 node scripts/ci/rust-file-size.mjs
+node scripts/ci/rust-module-shape.mjs
+cargo deny --manifest-path apps/rune/Cargo.toml --locked check licenses bans sources
+cargo nextest run --locked --manifest-path apps/rune/Cargo.toml --workspace
 
 # Render a headless screenshot of any registered scene (debug builds or --features tooling)
 cargo run --manifest-path apps/rune/Cargo.toml -- --snap /tmp/overview.png --scene overview --size 1360x860
