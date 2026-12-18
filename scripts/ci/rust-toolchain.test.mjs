@@ -6,9 +6,9 @@ import { parse } from "yaml";
 const worker = "infra/desktop-worker-image/Dockerfile";
 const workflows = readdirSync(".github/workflows").filter((file) => /\.ya?ml$/u.test(file));
 
-function version(file, pattern) {
+function capture(file, pattern) {
   const match = pattern.exec(readFileSync(file, "utf8"));
-  assert.ok(match, `Missing version in ${file} for ${pattern}`);
+  assert.ok(match, `Missing match in ${file} for ${pattern}`);
   return match[1];
 }
 
@@ -22,9 +22,10 @@ function* steps(file, action) {
 }
 
 test("desktop builds and workers use the repository Rust channel", () => {
-  const channel = version("rust-toolchain.toml", /^channel\s*=\s*"([^"]+)"/mu);
+  const channel = capture("rust-toolchain.toml", /^channel\s*=\s*"([^"]+)"/mu);
   for (const file of [worker, "apps/rune/packaging/linux/build.Dockerfile"]) {
-    assert.equal(version(file, /^ARG RUST_VERSION=(\S+)/mu), channel, file);
+    assert.equal(capture(file, /^ARG RUST_VERSION=(\S+)/mu), channel, file);
+    assert.match(readFileSync(file, "utf8"), /^FROM rust:\$\{RUST_VERSION\}-\S+/mu, file);
   }
   for (const file of workflows) {
     for (const step of steps(file, "dtolnay/rust-toolchain")) {
@@ -34,12 +35,17 @@ test("desktop builds and workers use the repository Rust channel", () => {
 });
 
 test("desktop workers install the same nextest and cargo-deny versions as CI", () => {
+  const installed = capture(worker, /^RUN cargo install --locked (.+)$/mu).split(/\s+/u);
   const tools = Array.from(steps("ci.yml", "taiki-e/install-action")).flatMap((step) =>
     step.with.tool.split(",").map((tool) => tool.trim()),
   );
   for (const tool of ["cargo-nextest", "cargo-deny"]) {
     const arg = tool.toUpperCase().replace("-", "_") + "_VERSION";
-    const pin = version(worker, new RegExp(`^ARG ${arg}=(\\S+)`, "mu"));
+    const pin = capture(worker, new RegExp(`^ARG ${arg}=(\\S+)`, "mu"));
+    assert.ok(
+      installed.includes(`${tool}@\${${arg}}`),
+      `Expected ${worker} to pin ${tool} with ${arg}`,
+    );
     assert.deepEqual(
       tools.filter((item) => item.startsWith(`${tool}@`)),
       [`${tool}@${pin}`],
