@@ -415,8 +415,10 @@ mod tests {
         for allowed in [false, true] {
             let session = serde_json::from_value(serde_json::json!({
                 "can": {"checkUpgrade": {"allowed": allowed}}
-            })).unwrap_or_else(|err| panic!("session: {err}"));
-            rt.state.apply_backend_event(BackendEvent::SessionLoaded(session), &mut Tx::default());
+            }))
+            .unwrap_or_else(|err| panic!("session: {err}"));
+            rt.state
+                .apply_backend_event(BackendEvent::SessionLoaded(session), &mut Tx::default());
             rt.invalidate();
             rt.frame(0.1);
             rt.settle_all();

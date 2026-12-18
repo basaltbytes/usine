@@ -372,7 +372,9 @@ fn board_header(
     }
 
     if !state.in_setup() && issue::allowed(project) {
-        heading = heading.child(el().grow(1.0)).child(issue::new_issue_button(project, theme));
+        heading = heading
+            .child(el().grow(1.0))
+            .child(issue::new_issue_button(project, theme));
     }
     heading
 }

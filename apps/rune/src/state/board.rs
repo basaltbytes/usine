@@ -2,9 +2,11 @@
 
 use std::collections::{HashMap, HashSet};
 
-use rune::{Live, TextEdit};
 use super::AppState;
-use usine_rune_core::api::types::{BoardLaneView, BoardTaskView, CreatedIssue, ProjectView, RunSummaryView};
+use rune::{Live, TextEdit};
+use usine_rune_core::api::types::{
+    BoardLaneView, BoardTaskView, CreatedIssue, ProjectView, RunSummaryView,
+};
 use usine_rune_core::config::lane_fold_key;
 
 /// Phase of an optimistic Board card lane move.
@@ -97,7 +99,11 @@ pub struct IssueDraft {
 }
 
 impl AppState {
-    pub(super) fn on_issue_created(&mut self, project: String, result: Result<CreatedIssue, String>) {
+    pub(super) fn on_issue_created(
+        &mut self,
+        project: String,
+        result: Result<CreatedIssue, String>,
+    ) {
         let draft = self.board_ui.issue.as_mut().filter(|draft| {
             draft.project == project && matches!(draft.phase, IssuePhase::Publishing)
         });
@@ -106,7 +112,10 @@ impl AppState {
                 if draft.is_some() {
                     self.board_ui.issue = None;
                 }
-                self.push_toast(format!("Created {}#{}", issue.repository, issue.number), false);
+                self.push_toast(
+                    format!("Created {}#{}", issue.repository, issue.number),
+                    false,
+                );
             }
             Err(error) => {
                 if let Some(draft) = draft {

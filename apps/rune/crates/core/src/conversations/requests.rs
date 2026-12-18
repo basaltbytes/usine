@@ -3,7 +3,8 @@
 use serde_json::Value;
 
 use crate::api::types::{
-    CreatedIssue, PermissionRequestView,     RequestActorView, RequestAllowanceView, RequestStateView, TurnFailureView,
+    CreatedIssue, PermissionRequestView, RequestActorView, RequestAllowanceView, RequestStateView,
+    TurnFailureView,
 };
 
 pub const NO_ISSUE_LANE: &str = "No lane (no labels)";
@@ -21,7 +22,10 @@ pub fn request_presentation(
     let mut rows = argument_rows(&request.arguments);
     let creating = request.operation == "createIssue";
     if creating && !rows.iter().any(|row| row.key == "toLane") {
-        rows.push(ArgumentRow::from_pair("toLane", &Value::from(NO_ISSUE_LANE)));
+        rows.push(ArgumentRow::from_pair(
+            "toLane",
+            &Value::from(NO_ISSUE_LANE),
+        ));
     }
     let issue = match state {
         RequestStateView::Ran { result, .. } if creating => serde_json::from_str(result).ok(),

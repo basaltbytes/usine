@@ -270,9 +270,7 @@ pub struct CycleBudgetResetView {
 }
 
 mod needs;
-pub use needs::{
-    AffectedAttemptSummary, EffectFailureView, NeedView,
-};
+pub use needs::{AffectedAttemptSummary, EffectFailureView, NeedView};
 
 // ---------------------------------------------------------------------------
 // Desk
@@ -928,7 +926,10 @@ mod tests {
         }));
         assert!(wait.background_wait_target().is_none());
         wait.raw["target"] = json!({"_tag": "Parent"});
-        assert_eq!(wait.background_wait_target(), Some(("r", "a", InterventionTarget::Parent)));
+        assert_eq!(
+            wait.background_wait_target(),
+            Some(("r", "a", InterventionTarget::Parent))
+        );
         wait.raw["can"]["intervene"]["allowed"] = json!(false);
         assert!(wait.background_wait_target().is_none());
     }
@@ -956,8 +957,12 @@ mod tests {
                     {"loop":"publish", "admitted":1}
                 ]
             }
-        })).expect("cycle budget");
-        assert_eq!(reason.stall_sentence("build", None), "Cycle budget used, 6 charged, 3 refunded");
+        }))
+        .expect("cycle budget");
+        assert_eq!(
+            reason.stall_sentence("build", None),
+            "Cycle budget used, 6 charged, 3 refunded"
+        );
     }
 
     #[test]

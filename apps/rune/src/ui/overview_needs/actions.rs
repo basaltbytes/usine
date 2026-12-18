@@ -49,7 +49,9 @@ pub(super) fn build_active_need_actions(
                         .variant(ButtonVariant::Neutral)
                         .control_size(ControlSize::Small)
                         .on_press(move |s: &mut AppState| {
-                            s.open_conversation_panel(ConversationPanelView::Thread(conversation.clone()));
+                            s.open_conversation_panel(ConversationPanelView::Thread(
+                                conversation.clone(),
+                            ));
                         })
                         .build(&theme.kit)
                         .key(format!("{prefix}-open-conversation-{need_id}")),

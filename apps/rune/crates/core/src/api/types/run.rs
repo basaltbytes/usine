@@ -188,8 +188,8 @@ impl AttemptStartView {
 
 mod attempt;
 pub use attempt::{
-    AgentSessionView, AttemptGitHubChangesView, AttemptOutcomeView, FailureView,
-    GitHubChangeView, RunAgainResult, RunGitHubChangesView, RunTextPageView, SessionUsageView,
+    AgentSessionView, AttemptGitHubChangesView, AttemptOutcomeView, FailureView, GitHubChangeView,
+    RunAgainResult, RunGitHubChangesView, RunTextPageView, SessionUsageView,
 };
 
 #[derive(Clone, Debug, Deserialize, Serialize)]

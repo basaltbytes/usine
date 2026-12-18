@@ -1020,9 +1020,17 @@ fn new_issue_dialog_gates_creation_and_preserves_the_draft_after_failure() {
     rt.invalidate();
     rt.frame(0.1);
     click_key(&mut rt, "board-new-issue");
-    assert!(collect_visible_text(&rt).iter().any(|t| t == "No lane (no labels)"));
+    assert!(
+        collect_visible_text(&rt)
+            .iter()
+            .any(|t| t == "No lane (no labels)")
+    );
     click_key(&mut rt, "issue-publish");
-    assert!(!drain_commands(&mut rx).iter().any(|cmd| matches!(cmd, AppCommand::CreateIssue { .. })));
+    assert!(
+        !drain_commands(&mut rx)
+            .iter()
+            .any(|cmd| matches!(cmd, AppCommand::CreateIssue { .. }))
+    );
 
     click_key(&mut rt, "issue-title");
     rt.key(KeyEvent::from(Key::Text("Keyboard focus".into())));
@@ -1047,20 +1055,32 @@ fn new_issue_dialog_gates_creation_and_preserves_the_draft_after_failure() {
     assert_eq!(draft.to_lane.as_deref(), Some("ready"));
     assert!(drafts.next().is_none());
 
-    apply_event(&mut rt, BackendEvent::IssueCreated {
-        project: "core".into(),
-        result: Err("GitHub refused the issue".into()),
-    });
-    assert!(collect_visible_text(&rt).iter().any(|t| t == "GitHub refused the issue"));
+    apply_event(
+        &mut rt,
+        BackendEvent::IssueCreated {
+            project: "core".into(),
+            result: Err("GitHub refused the issue".into()),
+        },
+    );
+    assert!(
+        collect_visible_text(&rt)
+            .iter()
+            .any(|t| t == "GitHub refused the issue")
+    );
     click_key(&mut rt, "issue-publish");
     assert!(drain_commands(&mut rx).iter().any(|cmd| matches!(cmd,
         AppCommand::CreateIssue { draft: retry, .. } if retry.title == draft.title && retry.body == draft.body
     )));
-    apply_event(&mut rt, BackendEvent::IssueCreated {
-        project: "core".into(),
-        result: Ok(CreatedIssue {
-            repository:"acme/web".into(), number:42, url:"https://github.com/acme/web/issues/42".into()
-        }),
-    });
+    apply_event(
+        &mut rt,
+        BackendEvent::IssueCreated {
+            project: "core".into(),
+            result: Ok(CreatedIssue {
+                repository: "acme/web".into(),
+                number: 42,
+                url: "https://github.com/acme/web/issues/42".into(),
+            }),
+        },
+    );
     assert!(rt.find("issue-title").is_none());
 }

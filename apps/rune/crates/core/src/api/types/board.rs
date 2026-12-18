@@ -689,10 +689,7 @@ pub struct ItemEntryView {
 }
 
 mod merge;
-pub use merge::{
-    MergeRefusalView, PullRequestMergeCheckView,
-};
-
+pub use merge::{MergeRefusalView, PullRequestMergeCheckView};
 
 /// Selection scope for reading pull request or attempt changed files.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize, Serialize)]

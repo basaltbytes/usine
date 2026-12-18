@@ -1277,10 +1277,15 @@ mod tests {
         let mut detail = rich_workspace_detail();
         let started = detail.transcript[1].clone();
         let session = &started.payload["event"]["session"];
-        let wait = |tag: &str| json!({"_tag":"SessionEvent","event":{"_tag":tag, "session":session}});
+        let wait =
+            |tag: &str| json!({"_tag":"SessionEvent","event":{"_tag":tag, "session":session}});
         detail.transcript = vec![
             started.clone(),
-            TranscriptEventView { sequence: 3, payload: wait("AnswerWaiting"), ..started.clone() },
+            TranscriptEventView {
+                sequence: 3,
+                payload: wait("AnswerWaiting"),
+                ..started.clone()
+            },
             TranscriptEventView {
                 sequence: 4,
                 payload: json!({"_tag":"InterventionApplied", "inputSequence":3, "intervention":{
@@ -1288,7 +1293,11 @@ mod tests {
                 }}),
                 ..started.clone()
             },
-            TranscriptEventView { sequence: 5, payload: wait("AnswerWaitEnded"), ..started.clone() },
+            TranscriptEventView {
+                sequence: 5,
+                payload: wait("AnswerWaitEnded"),
+                ..started.clone()
+            },
         ];
         rt.state.active_run = Some(RunState::from_detail(detail));
         rt.invalidate();

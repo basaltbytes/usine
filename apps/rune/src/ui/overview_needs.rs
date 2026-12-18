@@ -2,6 +2,9 @@
 //! `NotificationTray`. Mode-aware: hides Worker / Settings links in essential mode and unlocks
 //! them in full mode (`web_pages == "all"`).
 
+mod actions;
+
+use actions::build_active_need_actions;
 use rune::{El, col, el, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 use usine_rune_core::api::types::{FailureView, NeedView, OperatorView};
@@ -426,9 +429,19 @@ fn need_meta_row(need: &NeedView, theme: &UsineTheme) -> Option<El> {
         need.loop_name()
     };
 
-    let target = need.str_field("target").filter(|_| need.tag() == "PermissionRequestNeed");
-    let since = need.str_field("since");
-    if repo.is_none() && loop_label.is_none() && source.is_none() && target.is_none() && since.is_none() {
+    let target = need
+        .str_field("target")
+        .filter(|_| need.tag() == "PermissionRequestNeed");
+    let since = match need.tag() {
+        "PermissionRequestNeed" | "BackgroundWaitNeed" => need.str_field("since"),
+        _ => None,
+    };
+    if repo.is_none()
+        && loop_label.is_none()
+        && source.is_none()
+        && target.is_none()
+        && since.is_none()
+    {
         return None;
     }
 
@@ -451,16 +464,21 @@ fn need_meta_row(need: &NeedView, theme: &UsineTheme) -> Option<El> {
         meta = meta.child(text(r).font(theme.mono_sm()).color(theme.colors.subtext0));
     }
     if let Some(target) = target {
-        meta = meta.child(text(target.to_owned()).font(theme.mono_sm()).color(theme.colors.subtext0));
+        meta = meta.child(
+            text(target.to_owned())
+                .font(theme.mono_sm())
+                .color(theme.colors.subtext0),
+        );
     }
     if let Some(since) = since {
-        meta = meta.child(text(relative_time(since)).font(theme.kit.ty.small).color(theme.colors.subtext0));
+        meta = meta.child(
+            text(relative_time(since))
+                .font(theme.kit.ty.small)
+                .color(theme.colors.subtext0),
+        );
     }
     Some(meta)
 }
-
-mod actions;
-use actions::build_active_need_actions;
 
 #[cfg(test)]
 #[allow(clippy::expect_used, clippy::unwrap_used)]
@@ -511,7 +529,8 @@ mod tests {
                     "_tag":"PermissionRequestNeed", "id":"permission", "conversation":"thread",
                     "summary":"Create issue", "target":"acme/web"
                 }));
-                col().w(800.0)
+                col()
+                    .w(800.0)
                     .child(super::render_need_row(&wait, s, compact, &s.theme))
                     .child(super::render_need_row(&permission, s, compact, &s.theme))
             }
@@ -519,7 +538,12 @@ mod tests {
             rt.frame(0.0);
             rt.settle_all();
             let texts = collect_text(&rt);
-            for label in ["Return the answer now", "Open conversation", "Create issue", "acme/web"] {
+            for label in [
+                "Return the answer now",
+                "Open conversation",
+                "Create issue",
+                "acme/web",
+            ] {
                 assert!(texts.iter().any(|text| text == label), "{label}: {texts:?}");
             }
             let prefix = if compact { "tray-need" } else { "need" };
@@ -531,9 +555,10 @@ mod tests {
             rt.click(&format!("{prefix}-open-conversation-permission"));
             assert!(!rt.state.notification_tray_open);
             assert!(rt.state.conversation_panel.open);
-            assert!(std::iter::from_fn(|| rx.try_recv().ok()).any(|cmd|
-                matches!(cmd, AppCommand::SelectConversation(id) if id == "thread")
-            ));
+            assert!(
+                std::iter::from_fn(|| rx.try_recv().ok())
+                    .any(|cmd| matches!(cmd, AppCommand::SelectConversation(id) if id == "thread"))
+            );
         }
     }
 

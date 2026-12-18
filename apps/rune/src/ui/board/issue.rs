@@ -193,7 +193,10 @@ pub(super) fn mount_dialog(
 }
 
 fn close(state: &mut AppState) {
-    if !state.board_ui.issue.as_ref().is_some_and(|draft| matches!(draft.phase, IssuePhase::Publishing)) {
+    if !matches!(
+        state.board_ui.issue.as_ref().map(|d| &d.phase),
+        Some(IssuePhase::Publishing)
+    ) {
         state.board_ui.issue = None;
     }
 }

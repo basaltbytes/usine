@@ -237,7 +237,11 @@ pub(super) fn build_session_entries(
                     latest_sequence: record.sequence,
                     received_at: record.received_at.clone(),
                     kind: NoticeKind::Status,
-                    label: format!("{agent_name} answered"),
+                    label: if waiting {
+                        format!("{agent_name} answered")
+                    } else {
+                        format!("{agent_name} stopped waiting for background work")
+                    },
                     detail: if waiting {
                         "Waiting for background work".to_owned()
                     } else {

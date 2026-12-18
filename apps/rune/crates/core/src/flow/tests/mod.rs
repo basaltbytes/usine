@@ -263,7 +263,10 @@ fn renaming_a_label_preserves_refunded_and_charged_outcomes() {
     assert_eq!(outcomes["head-moved"]["charge"], false);
     assert_eq!(outcomes["passed"]["charge"], true);
     assert!(outcomes["findings"].get("charge").is_none());
-    assert_eq!(read_flow_loop(name, &saved).expect("reload").labels, edited.labels);
+    assert_eq!(
+        read_flow_loop(name, &saved).expect("reload").labels,
+        edited.labels
+    );
 }
 
 #[test]
