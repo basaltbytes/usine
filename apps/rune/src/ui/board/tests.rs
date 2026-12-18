@@ -5,6 +5,8 @@
 
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
+mod issue;
+
 use std::path::PathBuf;
 
 use rune::{Env, Runtime, Tx};
@@ -168,6 +170,7 @@ fn make_run(id: &str, item_key: &str, loop_name: &str, state: &str) -> RunSummar
             ..usine_rune_core::api::types::RunCan::default()
         },
         pickable_outcomes: None,
+        incomplete_workflow_run_ids: None,
     }
 }
 

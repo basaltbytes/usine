@@ -16,6 +16,7 @@ use crate::walkthrough::WalkthroughReviewState;
 
 mod admin;
 mod attachments;
+mod board;
 pub(super) use attachments::read_uploads;
 
 impl FetchCtx {
@@ -71,6 +72,9 @@ impl FetchCtx {
                     self.fetch_task(task_key).await;
                 }
             }
+            AppCommand::CreateIssue { project, draft } => {
+                self.create_issue(project, draft, &view).await;
+            }
             AppCommand::MoveItemLane {
                 project,
                 repository,
@@ -86,15 +90,7 @@ impl FetchCtx {
                         to_lane = %to_lane,
                         "Moved item to lane"
                     );
-                    let use_full =
-                        view.project_full && view.project.as_deref() == Some(project.as_str());
-                    self.fetch_project_for_view(&project, use_full).await;
-                    if !use_full {
-                        for lane in view.unfolded_lanes_for(&project) {
-                            self.fetch_folded_lane(&project, &lane, 0).await;
-                        }
-                    }
-                    self.fetch_overview(false).await;
+                    self.refresh_board(&project, &view).await;
                     if let Some(task_key) = view.task
                         && task_key.repository == repository
                     {
@@ -284,6 +280,12 @@ impl FetchCtx {
                     error,
                 });
                 self.finish_action("Send intervention", res.map(|_| ()));
+                if matches!(action, crate::commands::InterveneKind::ReturnAnswer) {
+                    self.fetch_attention().await;
+                    if view.run_id.as_deref() != Some(&run_id) {
+                        return;
+                    }
+                }
                 let tail_after = (view.run_id.as_deref() == Some(run_id.as_str())
                     && view.run_last_seq > 0)
                     .then_some(view.run_last_seq);

@@ -361,6 +361,7 @@ fn sample_run_detail(
                 ..RunCan::default()
             },
             pickable_outcomes: None,
+            incomplete_workflow_run_ids: None,
         },
         agent_definition_changed: false,
         event_dedup_key: String::new(),

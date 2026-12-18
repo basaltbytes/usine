@@ -6,7 +6,7 @@ use serde_json::{Map, Value};
 
 use crate::api::types::{
     Attachment, ConfigurationReplacement, ConfigurationWrite, ConversationAnchorPayload,
-    CreateTokenRequest, FileChangesScope, InterventionTarget, SetTokenScopesRequest,
+    CreateIssuePayload, CreateTokenRequest, FileChangesScope, InterventionTarget, SetTokenScopesRequest,
     StatisticsWindow, Uploads,
 };
 use crate::flow::EntitySave;
@@ -160,6 +160,10 @@ pub enum AppCommand {
     },
     ResetCycleBudget {
         ask_id: String,
+    },
+    CreateIssue {
+        project: String,
+        draft: CreateIssuePayload,
     },
     MoveItemLane {
         project: String,
@@ -326,6 +330,7 @@ pub enum AppCommand {
     LoadGitHubIdentity,
     LoadProviders,
     LoadUpgrade,
+    CheckUpgrade,
     StartUpgrade {
         timing: String,
         version: Option<String>,

@@ -688,7 +688,16 @@ fn read_flow_labels(value: &Value) -> Result<FlowLabels, String> {
                 entry_obj.get("remove"),
                 &format!("labels.outcomes.{name}.remove"),
             )?;
+            let charge = entry_obj
+                .get("charge")
+                .map(|value| {
+                    value.as_bool().ok_or_else(|| {
+                        format!("Expected boolean for `labels.outcomes.{name}.charge`")
+                    })
+                })
+                .transpose()?;
             outcomes.push(FlowOutcome {
+                charge,
                 name: name.clone(),
                 when,
                 add,
@@ -752,14 +761,15 @@ fn labels_to_json(labels: &FlowLabels, is_issue: bool) -> Value {
     if !labels.outcomes.is_empty() {
         let mut outcomes_map = Map::new();
         for outcome in &labels.outcomes {
-            outcomes_map.insert(
-                outcome.name.clone(),
-                json!({
-                    "when": outcome.when,
-                    "add": outcome.add,
-                    "remove": outcome.remove,
-                }),
-            );
+            let mut entry = json!({
+                "when": outcome.when,
+                "add": outcome.add,
+                "remove": outcome.remove,
+            });
+            if let Some(charge) = outcome.charge {
+                entry["charge"] = Value::Bool(charge);
+            }
+            outcomes_map.insert(outcome.name.clone(), entry);
         }
         map.insert("outcomes".to_owned(), Value::Object(outcomes_map));
     }

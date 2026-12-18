@@ -54,7 +54,7 @@ pub use crate::ui::scenes::scenes;
 
 pub use board::{
     BoardCancelConfirm, BoardDragState, BoardMenuSub, BoardMovePhase, BoardUiState,
-    FoldedLaneState, TaskRunHistoryCache, TrackedBoardMove,
+    FoldedLaneState, IssueDraft, IssueMenu, IssuePhase, TaskRunHistoryCache, TrackedBoardMove,
 };
 pub use conversations::{ConversationPanelState, ConversationPanelView, ConversationUiState};
 pub use formatting::{

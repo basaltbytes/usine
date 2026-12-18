@@ -199,6 +199,7 @@ fn sample_run(id: &str, loop_name: &str, state: &str) -> RunSummaryView {
         pull_request_url: None,
         failure_unresolved: false,
         pickable_outcomes: None,
+        incomplete_workflow_run_ids: None,
         can: RunCan::default(),
     }
 }

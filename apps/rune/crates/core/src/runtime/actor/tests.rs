@@ -447,6 +447,7 @@ async fn sse_notices_coalesce_within_window_and_route_intents_track_focus() {
 }
 
 mod conversations;
+mod mutations;
 
 #[tokio::test]
 async fn full_mode_sections_offline_errors_and_sse_reconnect_session_refresh_work() {

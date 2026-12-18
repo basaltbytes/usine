@@ -2,6 +2,9 @@
 //! `NotificationTray`. Mode-aware: hides Worker / Settings links in essential mode and unlocks
 //! them in full mode (`web_pages == "all"`).
 
+mod actions;
+
+use actions::build_active_need_actions;
 use rune::{El, col, el, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 use usine_rune_core::api::types::{FailureView, NeedView, OperatorView};
@@ -25,6 +28,8 @@ pub fn need_kind_label(tag: &str) -> &'static str {
         "UpgradeDrainNeed" => "Upgrade waiting",
         "ProviderCapacityNeed" => "Provider at capacity",
         "PoolLimitNeed" => "Pool rate window",
+        "BackgroundWaitNeed" => "Waiting for background work",
+        "PermissionRequestNeed" => "Supervisor permission requests",
         "ApprovalNeed" => "Approval needed",
         "CycleBudgetNeed" => "Cycle budget exhausted",
         "WorkerPreflightNeed" => "Worker preflight failed",
@@ -310,7 +315,8 @@ fn need_accent_color(need: &NeedView, theme: &UsineTheme) -> rune::Color {
         | "BoardProjectionNeed"
         | "ConfigFileNeed"
         | "SourceFailureNeed" => theme.colors.run_failed,
-        "ApprovalNeed" | "CycleBudgetNeed" => theme.colors.needs_you,
+        "ApprovalNeed" | "CycleBudgetNeed" | "PermissionRequestNeed" => theme.colors.needs_you,
+        "BackgroundWaitNeed" => theme.colors.sapphire,
         _ => theme.colors.warning,
     }
 }
@@ -423,7 +429,19 @@ fn need_meta_row(need: &NeedView, theme: &UsineTheme) -> Option<El> {
         need.loop_name()
     };
 
-    if repo.is_none() && loop_label.is_none() && source.is_none() {
+    let target = need
+        .str_field("target")
+        .filter(|_| need.tag() == "PermissionRequestNeed");
+    let since = match need.tag() {
+        "PermissionRequestNeed" | "BackgroundWaitNeed" => need.str_field("since"),
+        _ => None,
+    };
+    if repo.is_none()
+        && loop_label.is_none()
+        && source.is_none()
+        && target.is_none()
+        && since.is_none()
+    {
         return None;
     }
 
@@ -445,384 +463,21 @@ fn need_meta_row(need: &NeedView, theme: &UsineTheme) -> Option<El> {
     if let Some(r) = repo {
         meta = meta.child(text(r).font(theme.mono_sm()).color(theme.colors.subtext0));
     }
+    if let Some(target) = target {
+        meta = meta.child(
+            text(target.to_owned())
+                .font(theme.mono_sm())
+                .color(theme.colors.subtext0),
+        );
+    }
+    if let Some(since) = since {
+        meta = meta.child(
+            text(relative_time(since))
+                .font(theme.kit.ty.small)
+                .color(theme.colors.subtext0),
+        );
+    }
     Some(meta)
-}
-
-fn build_active_need_actions(
-    need: &NeedView,
-    state: &AppState,
-    prefix: &str,
-    compact: bool,
-    theme: &UsineTheme,
-) -> El {
-    let mut actions = row().gap(6.0).center_y().flex_wrap();
-    let need_id = if need.id().is_empty() {
-        need.attention_id()
-    } else {
-        need.id().to_owned()
-    };
-    let attention_id = need.attention_id();
-    let revision = need.attention_revision();
-    let can_dismiss = need.can_dismiss();
-    let tag = need.tag();
-
-    match tag {
-        "ApprovalNeed" => {
-            let confirming = if compact {
-                state.tray_confirm_cancel.as_deref() == Some(need_id.as_str())
-            } else {
-                state.overview_confirm_cancel.as_deref() == Some(need_id.as_str())
-            };
-            if confirming && let Some(run_id) = need.run_id() {
-                let rid = run_id.to_owned();
-                actions = actions
-                    .child(
-                        Button::new("Confirm cancel")
-                            .icon(&icons::CLOSE)
-                            .variant(ButtonVariant::Danger)
-                            .control_size(ControlSize::Small)
-                            .on_press(move |s: &mut AppState| {
-                                if compact {
-                                    s.tray_confirm_cancel = None;
-                                } else {
-                                    s.overview_confirm_cancel = None;
-                                }
-                                s.send(AppCommand::RunAction {
-                                    run_id: rid.clone(),
-                                    action: RunActionKind::Cancel,
-                                });
-                            })
-                            .build(&theme.kit)
-                            .key(format!("{prefix}-confirm-cancel-{need_id}")),
-                    )
-                    .child(
-                        Button::new("Keep running")
-                            .variant(ButtonVariant::GhostMuted)
-                            .control_size(ControlSize::Small)
-                            .on_press(move |s: &mut AppState| {
-                                if compact {
-                                    s.tray_confirm_cancel = None;
-                                } else {
-                                    s.overview_confirm_cancel = None;
-                                }
-                            })
-                            .build(&theme.kit)
-                            .key(format!("{prefix}-keep-running-{need_id}")),
-                    );
-                return actions;
-            }
-
-            if let Some(run_id) = need.run_id() {
-                let rid_approve = run_id.to_owned();
-                let rid_open = run_id.to_owned();
-                let nid_cancel = need_id.clone();
-                actions = actions
-                    .child(
-                        Button::new("Approve")
-                            .icon(&icons::CHECK)
-                            .variant(ButtonVariant::Contrast)
-                            .control_size(ControlSize::Small)
-                            .on_press(move |s: &mut AppState| {
-                                s.send(AppCommand::RunAction {
-                                    run_id: rid_approve.clone(),
-                                    action: RunActionKind::Approve,
-                                });
-                            })
-                            .build(&theme.kit)
-                            .key(format!("{prefix}-approve-{need_id}")),
-                    )
-                    .child(
-                        Button::new("Open run")
-                            .variant(ButtonVariant::Neutral)
-                            .control_size(ControlSize::Small)
-                            .on_press(move |s: &mut AppState| s.open_run_drawer(rid_open.clone()))
-                            .build(&theme.kit)
-                            .key(format!("{prefix}-open-run-{need_id}")),
-                    )
-                    .child(
-                        Button::new("Cancel run")
-                            .variant(ButtonVariant::GhostMuted)
-                            .control_size(ControlSize::Small)
-                            .on_press(move |s: &mut AppState| {
-                                if compact {
-                                    s.tray_confirm_cancel = Some(nid_cancel.clone());
-                                } else {
-                                    s.overview_confirm_cancel = Some(nid_cancel.clone());
-                                }
-                            })
-                            .build(&theme.kit)
-                            .key(format!("{prefix}-cancel-run-{need_id}")),
-                    );
-            }
-        }
-        "CycleBudgetNeed" => {
-            if let Some(ask_id) = need.ask_id() {
-                let ask = ask_id.to_owned();
-                actions = actions.child(
-                    Button::new("Reset cycle budget")
-                        .icon(&icons::REFRESH)
-                        .variant(ButtonVariant::Contrast)
-                        .control_size(ControlSize::Small)
-                        .on_press(move |s: &mut AppState| {
-                            s.send(AppCommand::ResetCycleBudget {
-                                ask_id: ask.clone(),
-                            });
-                        })
-                        .build(&theme.kit)
-                        .key(format!("{prefix}-reset-budget-{need_id}")),
-                );
-            }
-        }
-        "RunFailureNeed" => {
-            if let Some(run_id) = need.run_id() {
-                if let Some((attempt_id, outcomes)) = need.outcome_pick() {
-                    for (o_idx, outcome) in outcomes.into_iter().enumerate() {
-                        let rid = run_id.to_owned();
-                        let aid = attempt_id.to_owned();
-                        let out_label = outcome.clone();
-                        actions = actions.child(
-                            Button::new(format!("Pick: {out_label}"))
-                                .variant(ButtonVariant::Neutral)
-                                .control_size(ControlSize::Small)
-                                .on_press(move |s: &mut AppState| {
-                                    s.send(AppCommand::RunAction {
-                                        run_id: rid.clone(),
-                                        action: RunActionKind::PickOutcome {
-                                            attempt_id: aid.clone(),
-                                            outcome: outcome.clone(),
-                                        },
-                                    });
-                                })
-                                .build(&theme.kit)
-                                .key(format!("{prefix}-pick-{need_id}-{o_idx}")),
-                        );
-                    }
-                }
-                if let Some(ci_attempt) = need.unfinished_ci_attempt_id() {
-                    let rid = run_id.to_owned();
-                    let aid = ci_attempt.to_owned();
-                    actions = actions.child(
-                        Button::new("Apply CI labels")
-                            .variant(ButtonVariant::Neutral)
-                            .control_size(ControlSize::Small)
-                            .on_press(move |s: &mut AppState| {
-                                s.send(AppCommand::RunAction {
-                                    run_id: rid.clone(),
-                                    action: RunActionKind::ApplyCiLabels {
-                                        attempt_id: aid.clone(),
-                                    },
-                                });
-                            })
-                            .build(&theme.kit)
-                            .key(format!("{prefix}-ci-{need_id}")),
-                    );
-                }
-
-                let rid_open = run_id.to_owned();
-                actions = actions.child(
-                    Button::new("Open run")
-                        .variant(ButtonVariant::Neutral)
-                        .control_size(ControlSize::Small)
-                        .on_press(move |s: &mut AppState| s.open_run_drawer(rid_open.clone()))
-                        .build(&theme.kit)
-                        .key(format!("{prefix}-open-run-{need_id}")),
-                );
-
-                if let Some((fix_run_id, _)) = need.fix_run() {
-                    let fix_rid = fix_run_id.to_owned();
-                    actions = actions.child(
-                        Button::new("Open fix run")
-                            .variant(ButtonVariant::Neutral)
-                            .control_size(ControlSize::Small)
-                            .on_press(move |s: &mut AppState| s.open_run_drawer(fix_rid.clone()))
-                            .build(&theme.kit)
-                            .key(format!("{prefix}-open-fix-run-{need_id}")),
-                    );
-                }
-            }
-        }
-        "WorkerQuotaNeed" | "WorkerGatewayNeed" | "WorkerPausedNeed" | "WorkerPreflightNeed" => {
-            if state.shows_view(OperatorView::Configuration)
-                && state.is_admin()
-                && let Some(worker) = need.worker_name()
-            {
-                let target_worker = worker.to_owned();
-                actions = actions.child(
-                    Button::new("Open worker")
-                        .variant(ButtonVariant::Neutral)
-                        .control_size(ControlSize::Small)
-                        .on_press(move |s: &mut AppState| {
-                            if compact {
-                                s.notification_tray_open = false;
-                            }
-                            s.request_navigate(Route::WorkerDetail {
-                                worker: target_worker.clone(),
-                            });
-                        })
-                        .build(&theme.kit)
-                        .key(format!("{prefix}-open-worker-{need_id}")),
-                );
-            }
-        }
-        "UnresponsiveWorkerNeed" => {
-            if state.shows_view(OperatorView::Configuration)
-                && state.is_admin()
-                && let Some(worker) = need.worker_name()
-            {
-                let target_worker = worker.to_owned();
-                actions = actions.child(
-                    Button::new("Open worker")
-                        .variant(ButtonVariant::Neutral)
-                        .control_size(ControlSize::Small)
-                        .on_press(move |s: &mut AppState| {
-                            if compact {
-                                s.notification_tray_open = false;
-                            }
-                            s.request_navigate(Route::WorkerDetail {
-                                worker: target_worker.clone(),
-                            });
-                        })
-                        .build(&theme.kit)
-                        .key(format!("{prefix}-open-worker-{need_id}")),
-                );
-            }
-            for att in need.affected_attempts() {
-                let rid = att.run_id.clone();
-                let full_tip = format!(
-                    "{} · {} · attempt {}",
-                    att.repository, att.loop_name, att.attempt_number
-                );
-                let label = format!(
-                    "{} · attempt {}",
-                    short_loop_name(&att.loop_name),
-                    att.attempt_number
-                );
-                actions = actions.child(
-                    Button::new(label)
-                        .variant(ButtonVariant::Neutral)
-                        .control_size(ControlSize::Small)
-                        .help(full_tip)
-                        .on_press(move |s: &mut AppState| s.open_run_drawer(rid.clone()))
-                        .build(&theme.kit)
-                        .key(format!("{prefix}-attempt-{need_id}-{}", att.attempt_id)),
-                );
-            }
-        }
-        "UpgradeDrainNeed" => {
-            if state.shows_view(OperatorView::Configuration) && state.is_admin() {
-                actions = actions.child(
-                    Button::new("Settings")
-                        .variant(ButtonVariant::Neutral)
-                        .control_size(ControlSize::Small)
-                        .on_press(move |s: &mut AppState| {
-                            if compact {
-                                s.notification_tray_open = false;
-                            }
-                            s.request_navigate(Route::InstanceSettings);
-                        })
-                        .build(&theme.kit)
-                        .key(format!("{prefix}-open-settings-{need_id}")),
-                );
-            }
-        }
-        "UnconfiguredWorkerNeed" => {
-            if state.is_admin()
-                && let Some(worker) = need.worker_name()
-            {
-                let target_worker = worker.to_owned();
-                let running = need.running_count().unwrap_or(0);
-                let busy = state.workers_ui.discarding.contains(worker);
-                let disabled = running > 0 || busy;
-                let mut discard_btn = Button::new(if busy {
-                    "Discarding…"
-                } else {
-                    "Discard leftovers"
-                })
-                .variant(ButtonVariant::Danger)
-                .control_size(ControlSize::Small)
-                .disabled(disabled);
-                if running > 0 {
-                    discard_btn = discard_btn
-                        .help("Wait for running attempts on this worker to finish first");
-                }
-                if !disabled {
-                    discard_btn = discard_btn.on_press(move |s: &mut AppState| {
-                        s.workers_ui.discard_errors.remove(&target_worker);
-                        s.workers_ui.discarding.insert(target_worker.clone());
-                        s.send(AppCommand::DiscardWorkerLeftovers {
-                            worker: target_worker.clone(),
-                        });
-                    });
-                }
-                actions = actions.child(
-                    discard_btn
-                        .build(&theme.kit)
-                        .key(format!("{prefix}-discard-leftovers-{need_id}")),
-                );
-            }
-        }
-        "UnconfirmedStopNeed" => {
-            if let Some(run_id) = need.run_id() {
-                let rid = run_id.to_owned();
-                actions = actions.child(
-                    Button::new("Open run")
-                        .variant(ButtonVariant::Neutral)
-                        .control_size(ControlSize::Small)
-                        .on_press(move |s: &mut AppState| s.open_run_drawer(rid.clone()))
-                        .build(&theme.kit)
-                        .key(format!("{prefix}-open-run-{need_id}")),
-                );
-            }
-        }
-        _ => {
-            if let Some(run_id) = need.run_id() {
-                let rid = run_id.to_owned();
-                actions = actions.child(
-                    Button::new("Open run")
-                        .variant(ButtonVariant::Neutral)
-                        .control_size(ControlSize::Small)
-                        .on_press(move |s: &mut AppState| s.open_run_drawer(rid.clone()))
-                        .build(&theme.kit)
-                        .key(format!("{prefix}-open-run-{need_id}")),
-                );
-            }
-        }
-    }
-
-    for (a_idx, action) in need.actions().into_iter().enumerate() {
-        if let Some(btn) = render_notice_action_button(
-            action,
-            format!("{prefix}-notice-action-{need_id}-{a_idx}"),
-            ControlSize::Small,
-            theme,
-        ) {
-            actions = actions.child(btn);
-        }
-    }
-
-    let mut dismiss_btn = Button::new("Dismiss")
-        .variant(ButtonVariant::GhostMuted)
-        .control_size(ControlSize::Small)
-        .disabled(!can_dismiss.allowed);
-    if let Some(reason) = can_dismiss.reason_plain() {
-        dismiss_btn = dismiss_btn.help(reason);
-    }
-    if can_dismiss.allowed {
-        dismiss_btn = dismiss_btn.on_press({
-            let id = attention_id.clone();
-            move |s: &mut AppState| {
-                s.send(AppCommand::DismissNeed {
-                    id: id.clone(),
-                    revision: revision.clone(),
-                });
-            }
-        });
-    }
-    actions.child(
-        dismiss_btn
-            .build(&theme.kit)
-            .key(format!("{prefix}-dismiss-{need_id}")),
-    )
 }
 
 #[cfg(test)]
@@ -853,6 +508,58 @@ mod tests {
             }
         }
         out
+    }
+
+    #[test]
+    fn overview_and_tray_target_the_waiting_session_and_pending_thread() {
+        use usine_rune_core::api::types::InterventionTarget;
+        use usine_rune_core::commands::InterveneKind;
+
+        for compact in [false, true] {
+            let (tx, mut rx) = mpsc::unbounded_channel();
+            let mut state = AppState::new(PathBuf::from("/tmp/usine-wait"), Some(tx));
+            state.notification_tray_open = compact;
+            fn view(s: &AppState, _: &mut Cx<AppState>) -> El {
+                let compact = s.notification_tray_open;
+                let wait = NeedView::from_raw(json!({
+                    "_tag":"BackgroundWaitNeed", "id":"wait", "runId":"r", "attemptId":"a",
+                    "target":{"_tag":"Child","sessionId":"child"}, "can":{"intervene":{"allowed":true}}
+                }));
+                let permission = NeedView::from_raw(json!({
+                    "_tag":"PermissionRequestNeed", "id":"permission", "conversation":"thread",
+                    "summary":"Create issue", "target":"acme/web"
+                }));
+                col()
+                    .w(800.0)
+                    .child(super::render_need_row(&wait, s, compact, &s.theme))
+                    .child(super::render_need_row(&permission, s, compact, &s.theme))
+            }
+            let mut rt = Runtime::new(state, view, (840.0, 620.0), Env::new(true, 1.0));
+            rt.frame(0.0);
+            rt.settle_all();
+            let texts = collect_text(&rt);
+            for label in [
+                "Return the answer now",
+                "Open conversation",
+                "Create issue",
+                "acme/web",
+            ] {
+                assert!(texts.iter().any(|text| text == label), "{label}: {texts:?}");
+            }
+            let prefix = if compact { "tray-need" } else { "need" };
+            rt.click(&format!("{prefix}-return-answer-wait"));
+            assert!(matches!(rx.try_recv(), Ok(AppCommand::Intervene {
+                run_id, attempt_id, target: Some(InterventionTarget::Child { session_id }),
+                action: InterveneKind::ReturnAnswer
+            }) if run_id == "r" && attempt_id == "a" && session_id == "child"));
+            rt.click(&format!("{prefix}-open-conversation-permission"));
+            assert!(!rt.state.notification_tray_open);
+            assert!(rt.state.conversation_panel.open);
+            assert!(
+                std::iter::from_fn(|| rx.try_recv().ok())
+                    .any(|cmd| matches!(cmd, AppCommand::SelectConversation(id) if id == "thread"))
+            );
+        }
     }
 
     #[test]

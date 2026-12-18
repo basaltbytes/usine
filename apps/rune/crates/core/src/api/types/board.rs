@@ -10,6 +10,13 @@ use super::{
     BoardTaskCan, ItemRef, MergeCan, ProjectCan, RunStateView, RunSummaryView, VerifiedIssueView,
 };
 
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+pub struct CreatedIssue {
+    pub repository: String,
+    pub number: u64,
+    pub url: String,
+}
+
 /// Returns whether a wire `item.kind` string represents a pull request (`"pr"` on the wire).
 pub fn is_pr_kind(kind: &str) -> bool {
     kind.eq_ignore_ascii_case("pr")
@@ -916,6 +923,7 @@ mod tests {
             failure_unresolved: false,
             can: crate::api::types::RunCan::default(),
             pickable_outcomes: None,
+            incomplete_workflow_run_ids: None,
         }
     }
 

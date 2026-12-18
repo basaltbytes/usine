@@ -211,6 +211,12 @@ impl std::fmt::Debug for AppCommand {
                 .debug_struct("ResetCycleBudget")
                 .field("ask_id", ask_id)
                 .finish(),
+            Self::CreateIssue { project, draft } => f
+                .debug_struct("CreateIssue")
+                .field("project", project)
+                .field("repository", &draft.repository)
+                .field("to_lane", &draft.to_lane)
+                .finish_non_exhaustive(),
             Self::MoveItemLane {
                 project,
                 repository,
@@ -435,6 +441,7 @@ impl std::fmt::Debug for AppCommand {
             Self::LoadGitHubIdentity => f.write_str("LoadGitHubIdentity"),
             Self::LoadProviders => f.write_str("LoadProviders"),
             Self::LoadUpgrade => f.write_str("LoadUpgrade"),
+            Self::CheckUpgrade => f.write_str("CheckUpgrade"),
             Self::StartUpgrade { timing, version } => f
                 .debug_struct("StartUpgrade")
                 .field("timing", timing)

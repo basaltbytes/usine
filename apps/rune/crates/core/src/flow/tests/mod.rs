@@ -243,6 +243,33 @@ fn round_trips_dogfood_loops_and_preserves_unknown_fields() {
 }
 
 #[test]
+fn renaming_a_label_preserves_refunded_and_charged_outcomes() {
+    let name = "usine/review-pr";
+    let mut raw = dogfood_loop_json(name);
+    let outcomes = &mut raw["labels"]["value"]["outcomes"];
+    outcomes["head-moved"]["charge"] = json!(false);
+    outcomes["passed"]["charge"] = json!(true);
+    let flow = read_flow_loop(name, &raw).expect("read outcomes");
+    let edited = apply_edit(
+        &flow,
+        &LoopEdit::RenameLabel {
+            from: "ready-for-review".to_owned(),
+            to: "review".to_owned(),
+        },
+    );
+    let saved = write_flow_loop(&edited);
+    let outcomes = &saved["labels"]["value"]["outcomes"];
+    assert_eq!(outcomes["head-moved"]["add"], json!(["review"]));
+    assert_eq!(outcomes["head-moved"]["charge"], false);
+    assert_eq!(outcomes["passed"]["charge"], true);
+    assert!(outcomes["findings"].get("charge").is_none());
+    assert_eq!(
+        read_flow_loop(name, &saved).expect("reload").labels,
+        edited.labels
+    );
+}
+
+#[test]
 fn restores_none_labels_when_undeclared_loop_edit_is_undone_and_keeps_declared_empty_block() {
     // 1. Loop that originally had labels: None returns to None after add+remove.
     let mut no_labels = dogfood_loop_json("usine/review-pr");

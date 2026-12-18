@@ -703,6 +703,8 @@ pub struct RunSummaryView {
     pub can: RunCan,
     #[serde(default)]
     pub pickable_outcomes: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub incomplete_workflow_run_ids: Option<Vec<u64>>,
 }
 
 impl RunSummaryView {
@@ -799,6 +801,8 @@ pub struct RunView {
     pub can: RunCan,
     #[serde(default)]
     pub pickable_outcomes: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub incomplete_workflow_run_ids: Option<Vec<u64>>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -1173,6 +1177,21 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn run_detail_and_summary_keep_incomplete_workflow_ids() {
+        let wire = json!({
+            "id": "run-1", "itemKey": "acme/repo#1", "loop": "main/test",
+            "repository": "acme/repo", "agent": "builder", "agentBrain": {},
+            "state": "Failed", "openedAt": "2026-12-08T10:00:00Z",
+            "incompleteWorkflowRunIds": [12345678901_u64, 42]
+        });
+        let run: RunView = serde_json::from_value(wire.clone()).expect("detail");
+        let summary: RunSummaryView = serde_json::from_value(wire).expect("summary");
+        let ids = Some(vec![12345678901, 42]);
+        assert_eq!(run.incomplete_workflow_run_ids, ids);
+        assert_eq!(summary.incomplete_workflow_run_ids, ids);
+    }
 
     #[test]
     fn result_parts_strips_outcome_and_awaiting_ci_markers() {

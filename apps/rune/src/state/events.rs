@@ -167,6 +167,9 @@ impl AppState {
                 entry.error = Some(error.clone());
                 self.push_toast(format!("Load lane items: {error}"), true);
             }
+            BackendEvent::IssueCreated { project, result } => {
+                self.on_issue_created(project, result)
+            }
             BackendEvent::BoardMoveFinished {
                 project,
                 item_key,
@@ -466,6 +469,8 @@ impl AppState {
             },
             BackendEvent::SseConnectionChanged(live) => self.sse_live = live,
             BackendEvent::SessionLoaded(session) => {
+                self.upgrade_ui.can_check =
+                    session.can.as_ref().is_some_and(|can| can.check_upgrade.allowed);
                 self.session_can = session.can;
                 self.session_permissions = session.permissions;
                 self.session_operations = session.operations;

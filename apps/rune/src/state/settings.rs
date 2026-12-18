@@ -355,6 +355,7 @@ pub struct AccessUiState {
 /// Interactive state for server release upgrade controls on `Route::InstanceSettings`.
 #[derive(Clone, Debug, Default)]
 pub struct UpgradeUiState {
+    pub can_check: bool,
     pub loading: bool,
     pub error: Option<String>,
     pub data: Option<UpgradeView>,

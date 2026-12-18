@@ -6,6 +6,7 @@
 pub(crate) mod card;
 pub(crate) mod column;
 pub(crate) mod flow;
+mod issue;
 pub(crate) mod menu;
 pub(crate) mod uncarded;
 
@@ -276,6 +277,10 @@ pub fn mount_overlays(
         );
     }
 
+    if !read_only && issue::allowed(project) {
+        issue::mount_dialog(state, project, theme, overlays);
+    }
+
     if let Some(confirm) = &state.board_ui.confirm_cancel {
         menu::mount_cancel_dialog(confirm, theme, overlays);
     }
@@ -366,6 +371,11 @@ fn board_header(
         );
     }
 
+    if !state.in_setup() && issue::allowed(project) {
+        heading = heading
+            .child(el().grow(1.0))
+            .child(issue::new_issue_button(project, theme));
+    }
     heading
 }
 

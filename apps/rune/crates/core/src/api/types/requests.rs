@@ -4,10 +4,20 @@
 
 use std::fmt;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use super::{MessageBody, PermissionGrant, Uploads};
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateIssuePayload {
+    pub repository: String,
+    pub title: String,
+    pub body: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub to_lane: Option<String>,
+}
 
 /// Request payload for `POST /api/auth/link/consume`.
 #[derive(Clone, Serialize)]
@@ -117,7 +127,7 @@ pub struct InterveneRequest {
     pub action: OperatorActionPayload,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(tag = "_tag")]
 pub enum InterventionTarget {
     Parent,
@@ -140,6 +150,7 @@ pub enum OperatorActionPayload {
     },
     Interrupt,
     Release,
+    ReturnAnswer,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]

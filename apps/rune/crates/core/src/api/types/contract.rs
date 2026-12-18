@@ -429,13 +429,25 @@ pub struct ProjectCreateEntityCan {
 }
 
 /// Server-computed capabilities on a [`super::ProjectView`].
-#[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectCan {
+    #[serde(default = "Can::denied")]
+    pub create_issue: Can,
     #[serde(default)]
     pub create_entity: ProjectCreateEntityCan,
     #[serde(default)]
     pub converse: Can,
+}
+
+impl Default for ProjectCan {
+    fn default() -> Self {
+        Self {
+            create_issue: Can::denied(),
+            create_entity: ProjectCreateEntityCan::default(),
+            converse: Can::default(),
+        }
+    }
 }
 
 /// Server-computed capabilities on a [`super::BoardTaskView`].
@@ -571,6 +583,8 @@ pub struct InstanceCan {
     #[serde(default = "Can::denied")]
     pub upgrade_status: Can,
     #[serde(default = "Can::denied")]
+    pub check_upgrade: Can,
+    #[serde(default = "Can::denied")]
     pub request_upgrade: Can,
     #[serde(default = "Can::denied")]
     pub cancel_upgrade: Can,
@@ -601,6 +615,7 @@ impl Default for InstanceCan {
             set_scopes: Can::denied(),
             revoke_token: Can::denied(),
             upgrade_status: Can::denied(),
+            check_upgrade: Can::denied(),
             request_upgrade: Can::denied(),
             cancel_upgrade: Can::denied(),
             check_github_access: Can::denied(),

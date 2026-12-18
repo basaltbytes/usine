@@ -134,6 +134,7 @@ fn sample_detail(
             issues: Vec::new(),
             failure_unresolved: false,
             pickable_outcomes: None,
+            incomplete_workflow_run_ids: None,
             can: RunCan::default(),
         },
         agent_definition_changed: false,

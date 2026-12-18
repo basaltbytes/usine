@@ -90,6 +90,7 @@ impl LabelChange {
 /// One named successful outcome of a loop and its declared label changes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FlowOutcome {
+    pub charge: Option<bool>,
     pub name: String,
     pub when: String,
     pub add: Vec<String>,

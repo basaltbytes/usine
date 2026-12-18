@@ -833,6 +833,7 @@ mod tests {
                     ..RunCan::default()
                 },
                 pickable_outcomes: None,
+                incomplete_workflow_run_ids: None,
             },
             agent_definition_changed: false,
             personal_token: None,
@@ -1012,6 +1013,7 @@ mod tests {
                 ..RunCan::default()
             },
             pickable_outcomes: None,
+            incomplete_workflow_run_ids: None,
         };
 
         let mut state = AppState::new(PathBuf::from("/tmp/usine-cadence"), None);

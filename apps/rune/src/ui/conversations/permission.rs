@@ -8,14 +8,15 @@ use rune::{Color, Cursor, El, ScrollSpec, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, Callout, ControlSize, ScrollBar};
 use usine_rune_core::api::types::{OperatorView, PermissionRequestView, RequestStateView};
 use usine_rune_core::commands::{AppCommand, PermissionAnswer};
+use usine_rune_core::conversations::requests::request_presentation;
 use usine_rune_core::conversations::{
-    ArgumentRow, RequestTone, allowance_label, argument_rows, arguments_auto_open, denied_label,
-    is_valid_json_text, outcome_label, request_tone,
+    ArgumentRow, RequestTone, allowance_label, denied_label, is_valid_json_text, outcome_label,
+    request_tone,
 };
 
 use crate::state::{AppState, DisclosureState};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::usine_mark_running_el;
+use crate::ui::components::{open_external_url, usine_mark_running_el};
 use crate::ui::conversations::{scope_display_name, scope_mark_el};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::transcript::tool::{DisclosureScope, code_panel_el};
@@ -116,10 +117,33 @@ pub fn permission_request_card(
                 ),
         );
 
-    let rows = argument_rows(&req.arguments);
-    let args_section = arguments_section(&rows, &safe_id, state, theme);
-    let footer_section =
-        request_footer(req, &parsed_state, &safe_id, &scope_name, &scope_subject, state, theme);
+    let presentation = request_presentation(req, &parsed_state);
+    let args_section = if presentation.expanded {
+        argument_grid(&presentation.rows, theme)
+    } else {
+        arguments_section(&presentation.rows, &safe_id, state, theme)
+    };
+    let mut footer_section = request_footer(
+        req,
+        &parsed_state,
+        &safe_id,
+        &scope_name,
+        &scope_subject,
+        state,
+        theme,
+    );
+    if let Some(issue) = presentation.issue {
+        footer_section = footer_section.child(
+            Button::new(format!("{}#{}", issue.repository, issue.number))
+                .icon(&icons::ARROW_UP_RIGHT)
+                .variant(ButtonVariant::Ghost)
+                .control_size(ControlSize::Small)
+                .help(issue.url.clone())
+                .on_press_tx(move |s: &mut AppState, tx| open_external_url(s, &issue.url, tx))
+                .build(&theme.kit)
+                .key(format!("perm-issue-{safe_id}")),
+        );
+    }
 
     col()
         .key(format!("perm-req-{safe_id}"))
@@ -144,10 +168,6 @@ fn arguments_section(
         return text("No arguments")
             .font(theme.kit.ty.small)
             .color(theme.colors.subtext0);
-    }
-
-    if arguments_auto_open(rows) {
-        return argument_grid(rows, theme);
     }
 
     let dkey = format!("perm-args:{safe_id}");
@@ -519,4 +539,63 @@ fn result_disclosure(result: &str, safe_id: &str, state: &AppState, theme: &Usin
         ));
     }
     block
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rune::{Cx, Env, Runtime};
+    use serde_json::json;
+
+    #[test]
+    fn create_issue_permission_shows_the_draft_and_opens_the_created_issue() {
+        fn view(s: &AppState, _: &mut Cx<AppState>) -> El {
+            let mut request: PermissionRequestView = serde_json::from_value(json!({
+                "id":"req", "conversation":"thread", "turn":"turn", "operation":"createIssue",
+                "summary":"Create issue", "target":"acme/web", "permission":"operate",
+                "requestedAt":"2026-12-01T10:00:00Z",
+                "arguments":{"project":"main","body":{
+                    "repository":"acme/web","title":"Focus","body":"Tab\nShift+Tab"
+                }},
+                "state":{"_tag":"Ran","result":json!({
+                    "repository":"acme/web","number":42,"url":"https://github.com/acme/web/issues/42"
+                }).to_string()}
+            })).unwrap_or_else(|err| panic!("permission: {err}"));
+            let completed = permission_request_card(&request, s, &s.theme);
+            request.id = "pending".into();
+            request.state = json!({"_tag":"Waiting"});
+            request.arguments["body"]["toLane"] = json!("ready");
+            request.arguments["body"]["body"] = json!("First line\nSecond line");
+            col()
+                .w_full()
+                .child(permission_request_card(&request, s, &s.theme))
+                .child(completed)
+        }
+        let state = AppState::new("/tmp/usine-issue".into(), None);
+        let mut rt = Runtime::new(state, view, (760.0, 900.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.settle_all();
+        let elements = rt.elements();
+        let card_text = |key: &str| {
+            elements
+                .iter()
+                .filter(|el| el.path.split('/').any(|part| part == key))
+                .filter_map(|el| el.text.as_deref())
+                .collect::<Vec<_>>()
+        };
+        let pending = card_text("perm-req-pending");
+        assert!(pending.contains(&"First line\nSecond line"));
+        assert!(pending.contains(&"ready"));
+        assert!(!pending.contains(&"No lane (no labels)"));
+
+        let completed = card_text("perm-req-req");
+        assert!(completed.contains(&"Tab\nShift+Tab"));
+        assert!(completed.contains(&"No lane (no labels)"));
+        assert!(completed.contains(&"acme/web#42"));
+        rt.click("perm-issue-req");
+        assert_eq!(
+            rt.take_url_requests(),
+            ["https://github.com/acme/web/issues/42"]
+        );
+    }
 }

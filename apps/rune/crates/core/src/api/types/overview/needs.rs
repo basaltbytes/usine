@@ -2,6 +2,7 @@ use super::{
     Action, AttentionRef, BoardItemLink, Can, Deserialize, FailureView, Map, Notice, Serialize,
     Value, json, plain_text,
 };
+use crate::api::types::InterventionTarget;
 
 /// One refused inline or delivered loop effect failure reported on a need.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -135,6 +136,18 @@ impl NeedView {
 
     pub fn str_field(&self, key: &str) -> Option<&str> {
         self.raw.get(key).and_then(Value::as_str)
+    }
+
+    pub fn conversation(&self) -> Option<&str> {
+        self.str_field("conversation").filter(|id| !id.is_empty())
+    }
+
+    pub fn background_wait_target(&self) -> Option<(&str, &str, InterventionTarget)> {
+        if self.tag() != "BackgroundWaitNeed" || !self.can_entry("intervene")?.allowed {
+            return None;
+        }
+        let target = serde_json::from_value(self.raw.get("target")?.clone()).ok()?;
+        Some((self.run_id()?, self.str_field("attemptId")?, target))
     }
 
     pub fn run_id(&self) -> Option<&str> {
@@ -354,6 +367,8 @@ impl NeedView {
             }
         }
         match self.tag() {
+            "BackgroundWaitNeed" => "Waiting for background work".to_owned(),
+            "PermissionRequestNeed" => "Supervisor permission request".to_owned(),
             "ApprovalNeed" => {
                 let lp = self.loop_name().unwrap_or("loop");
                 format!("Approval required for {lp}")
@@ -493,6 +508,10 @@ impl NeedView {
             }
         }
         match self.tag() {
+            "PermissionRequestNeed" => self.str_field("summary").unwrap_or_default().to_owned(),
+            "BackgroundWaitNeed" => {
+                "Returning the answer stops the remaining background work.".to_owned()
+            }
             "ApprovalNeed" => {
                 if let Some(reason) = self.str_field("approvalReason") {
                     return reason.to_owned();

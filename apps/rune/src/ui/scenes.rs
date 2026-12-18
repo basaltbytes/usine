@@ -203,6 +203,7 @@ pub(crate) fn sample_run_summary(id: &str, loop_name: &str, state: &str) -> RunS
             },
         },
         pickable_outcomes: None,
+        incomplete_workflow_run_ids: None,
     }
 }
 
