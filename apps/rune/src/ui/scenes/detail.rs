@@ -18,7 +18,8 @@ use usine_rune_core::api::types::{
 pub(crate) use conversations::scene_conversations;
 pub(crate) use loops::{scene_loops, scene_loops_drawer, scene_loops_label_edit, scene_loops_list};
 pub(crate) use task::{
-    scene_task, scene_task_files, scene_task_walkthrough, scene_walkthrough_tables,
+    scene_task, scene_task_files, scene_task_palette, scene_task_walkthrough,
+    scene_walkthrough_tables,
 };
 
 pub(crate) fn scene_run(state: &mut AppState) {

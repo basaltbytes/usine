@@ -7,6 +7,7 @@ mod board;
 mod conversations;
 mod events;
 mod formatting;
+mod operations;
 mod preview;
 mod recent;
 mod refresh;
@@ -46,7 +47,7 @@ use crate::ui::live_clock::LiveClockStore;
 
 pub use crate::ui::scenes::scenes;
 pub use attachments::{Composer, DraftFiles};
-pub use attention::NeedAction;
+pub use attention::{NeedAction, NeedStatus};
 pub use board::{
     BoardCancelConfirm, BoardDragState, BoardMenuSub, BoardMovePhase, BoardUiState,
     FoldedLaneState, IssueDraft, IssueMenu, IssuePhase, TaskRunHistoryCache, TrackedBoardMove,
@@ -57,6 +58,7 @@ pub use formatting::{
     format_cost, format_duration_ms, format_tokens, full_time_label, machine_provider_label,
     relative_time,
 };
+pub use operations::{OperationCall, OperationStatus};
 pub use preview::TaskPreview;
 pub use route::Route;
 pub use run::{
@@ -65,9 +67,8 @@ pub use run::{
 };
 pub use settings::{
     AccessUiState, ConfigCatalogState, CreateEntityStep, EntityEditorState, HistoryUiState,
-    MembersUiState, PendingConnectionSwitch, PendingEditorLeave, PendingOperationConfirm,
-    StatisticsBreakdownTab, StatisticsUiState, TokenOperationsEditMode, TokensUiState,
-    UpgradeUiState, WorkersUiState,
+    MembersUiState, PendingConnectionSwitch, PendingEditorLeave, StatisticsBreakdownTab,
+    StatisticsUiState, TokenOperationsEditMode, TokensUiState, UpgradeUiState, WorkersUiState,
 };
 pub use task::{
     BlobLoadCache, CachedFileDiff, PrCompareChoice, PrFilesCache, RunTextCache, StepOutputCache,
@@ -147,6 +148,8 @@ pub struct AppState {
     pub active_task: Option<TaskState>,
     pub active_run: Option<RunState>,
     pub run_drawer: Option<RunDrawerState>,
+    pub need_details_id: Option<String>,
+    attention_first_seen: HashMap<String, String>,
     pub notification_tray_open: bool,
     pub pending_needs: Vec<NeedAction>,
     pub tray_confirm_cancel: Option<String>,
@@ -160,7 +163,8 @@ pub struct AppState {
     pub plugins_error: Option<String>,
     pub plugin_preflight_busy: HashSet<String>,
     pub plugin_operations: Vec<PluginOperationView>,
-    pub pending_operation_confirm: Option<PendingOperationConfirm>,
+    pub pending_operation_confirm: Option<OperationCall>,
+    pub(crate) operations: operations::Operations,
     pub agents: Vec<String>,
     pub refresh: refresh::RefreshStatus,
     pub selected_loop: Option<String>,

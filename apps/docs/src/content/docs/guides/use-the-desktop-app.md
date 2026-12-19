@@ -189,8 +189,6 @@ If your permissions prevent all actions on a run, the run page and drawer show t
 
 On **Board** and **Loops**, a divider separates the fixed heading and actions from the content you can scroll.
 
-On **Overview** and in the notification tray, the button you select shows the action in progress, such as **Approving…**. The other actions for that entry are unavailable until the server responds. On success, the entry disappears. If the action fails, the app shows the error and enables the buttons again. To restore a dismissed entry, expand **Dismissed** and select **Undo**.
-
 When you move a card on the **Board**, it appears in the destination lane immediately. You can move another card in the same project as soon as the server confirms the move, even while the board syncs. If the move fails, the card returns to its original lane.
 
 In project and instance settings, use the tabs below the heading to switch between **General**, **Access**, and **History**. Your permissions determine which tabs appear. Lists use the available width. Editors stay in a narrower column on wide windows.
@@ -210,6 +208,18 @@ If you see **Personal token**, attempts use the named account's GitHub token. Th
 - In the transcript, tool output shows the first 16,000 characters. Select **Show all** to read the full output in the same block. It stays expanded while the run is open. **Copy** copies the full output even before you expand it.
 - To inspect the event that opened the run, select **Trigger** and expand **Raw details**. Use **Copy code** on the highlighted JSON block to copy the payload.
 - **Retry** uses the saved agent definition. **Retry with current agent** appears when the definition has changed since the run and the server allows the action.
+
+## Review items that need attention
+
+Open **Overview** or select the bell in the toolbar. **Needs attention** groups entries by kind and shows the count for each group. Hover over a relative time to see the exact timestamp. If the server supplies no time for the entry or its run, **First seen** shows when the desktop app first received the entry during this session.
+
+Select **Details** to read the full notice with Markdown formatting. Select a linked heading to open the issue or pull request in your browser. For an exhausted cycle budget, you can also select **Open item**.
+
+When you approve, cancel, or retry a run, the selected button shows progress, such as **Approving…**. The same applies when you dismiss an entry or reset a cycle budget. Until the server responds, you can’t repeat the action or select another action on that entry or run. On success, the entry disappears. If the action fails, the app shows the error and enables the buttons again. To restore a dismissed entry, expand **Dismissed** and select **Undo**.
+
+While an operation runs, its button shows a spinner. Other actions on the same target, including **Retry** and **Dismiss** for the same run, are disabled. If the operation fails or you lack permission, the reason appears beside the button. If the server restarts during an operation, the buttons become available again. Check the result before you retry.
+
+On **Overview**, **Running** and **Recent runs** show the approval reason when the run has one. Hover over the reason to read the full text.
 
 ## Read tables
 

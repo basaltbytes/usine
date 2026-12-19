@@ -24,7 +24,7 @@ use usine_rune_core::commands::{LogLine, LogStream, ServerPhase, ServerSnapshot}
 use self::detail::{
     scene_conversations, scene_loops, scene_loops_drawer, scene_loops_label_edit, scene_loops_list,
     scene_notification_tray, scene_run, scene_run_drawer, scene_run_tools, scene_setup, scene_task,
-    scene_task_files, scene_task_walkthrough, scene_walkthrough_tables,
+    scene_task_files, scene_task_palette, scene_task_walkthrough, scene_walkthrough_tables,
 };
 use self::full::{
     scene_access, scene_agent_detail, scene_agents, scene_history, scene_instance_settings,
@@ -45,6 +45,9 @@ static SCENES: &[SceneEntry] = &[
     ("boot", scene_boot),
     ("boot-error", scene_boot_error),
     ("overview", scene_overview),
+    ("needs-attention", attention::needs_attention),
+    ("need-details", attention::need_details),
+    ("overview-approvals", attention::overview_approvals),
     ("overview-approving", attention::approving),
     ("overview-cancelling", attention::cancelling),
     ("overview-retrying", attention::retrying),
@@ -64,11 +67,7 @@ static SCENES: &[SceneEntry] = &[
     ("tasks", scene_tasks),
     ("task", scene_task),
     ("task-from-card", reads::task_from_card),
-    ("task-palette", |state| {
-        scene_task(state);
-        state.palette_open = true;
-        state.palette_query.focused = true;
-    }),
+    ("task-palette", scene_task_palette),
     ("task-files", scene_task_files),
     ("task-walkthrough", scene_task_walkthrough),
     ("walkthrough-tables", scene_walkthrough_tables),
@@ -571,6 +570,7 @@ pub(crate) fn seed_ready_base(state: &mut AppState) {
         dismissed_needs: Vec::new(),
         web_pages: "essential".to_owned(),
     });
+    state.sync_attention();
     state.desk = DeskView {
         running: vec![RunningAttemptView {
             run: sample_run_summary("run-142", "core/implement", "Running"),

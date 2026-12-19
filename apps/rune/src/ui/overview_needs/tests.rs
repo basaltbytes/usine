@@ -12,7 +12,7 @@ use crate::theme::UsineTheme;
 
 fn collect_text(rt: &Runtime<AppState>) -> Vec<String> {
     let mut out = Vec::new();
-    for el in rt.elements() {
+    for el in rt.elements().into_iter().filter(|el| !el.exiting) {
         if let Some(t) = el.text {
             out.push(t);
         }
@@ -90,6 +90,91 @@ fn approval_disables_the_entry_until_failure_or_removes_it_on_success() {
             assert!(rt.find(&format!("{prefix}-retry-need-failure-1")).is_some());
         }
     }
+}
+
+fn failure_row() -> (Runtime<AppState>, mpsc::UnboundedReceiver<AppCommand>) {
+    let (tx, rx) = mpsc::unbounded_channel();
+    let state = AppState::new(Default::default(), Some(tx));
+    let mut rt = Runtime::new(
+        state,
+        |s, _| {
+            let need = NeedView::from_raw(json!({
+                "_tag":"RunFailureNeed", "id":"failure", "runId":"run-9",
+                "can":{"retry":{"allowed":true}, "dismissNeed":{"allowed":true}},
+                "outcomePick":{"attemptId":"a","outcomes":["ship"]},
+                "unfinishedCiAttemptId":"a",
+                "notice":{"actions":[
+                    {"_tag":"Operation", "label":"Pick outcome", "operation":"usine.pick_outcome",
+                     "parameters":{"runId":"run-9","attemptId":"a","outcome":"ship"}}
+                ]}
+            }));
+            super::render_need_row(&need, s, false, &s.theme)
+        },
+        (960.0, 480.0),
+        Env::new(true, 1.0),
+    );
+    rt.frame(0.0);
+    (rt, rx)
+}
+
+fn assert_disabled(rt: &Runtime<AppState>, label: &str) {
+    assert!(
+        rt.accessibility_tree()
+            .nodes
+            .iter()
+            .any(|(_, node)| node.role() == rune::accesskit::Role::Button
+                && node.label() == Some(label)
+                && node.is_disabled()),
+        "{label} should be disabled"
+    );
+}
+
+#[test]
+fn built_in_actions_disable_the_declared_pick_operation_on_the_failed_run() {
+    use super::RunActionKind;
+
+    for key in [
+        "retry-failure",
+        "pick-failure-0",
+        "ci-failure",
+        "dismiss-failure",
+    ] {
+        let (mut rt, mut rx) = failure_row();
+        rt.click(&format!("need-{key}"));
+        match rx.try_recv().expect("expected the built-in action") {
+            AppCommand::RunAction { run_id, action } => {
+                assert_eq!(run_id, "run-9");
+                assert!(matches!(
+                    (key, action),
+                    ("retry-failure", RunActionKind::Retry)
+                        | ("pick-failure-0", RunActionKind::PickOutcome { .. })
+                        | ("ci-failure", RunActionKind::ApplyCiLabels { .. })
+                ));
+            }
+            AppCommand::DismissNeed { id, .. } if key == "dismiss-failure" => {
+                assert_eq!(id, "failure")
+            }
+            other => panic!("unexpected command for {key}: {other:?}"),
+        }
+        assert_disabled(&rt, "Pick outcome");
+        rt.click("need-notice-action-failure-0");
+        assert!(rx.try_recv().is_err());
+    }
+}
+
+#[test]
+fn declared_pick_disables_retry_and_other_actions_on_the_failed_run() {
+    let (mut rt, mut rx) = failure_row();
+    rt.click("need-notice-action-failure-0");
+    assert!(
+        matches!(rx.try_recv(), Ok(AppCommand::CallOperation {operation, ..})
+        if operation == "usine.pick_outcome")
+    );
+    for label in ["Retry", "Pick: ship", "Apply CI labels", "Dismiss"] {
+        assert_disabled(&rt, label);
+    }
+    rt.click("need-retry-failure");
+    assert!(rx.try_recv().is_err());
 }
 
 #[test]
@@ -481,6 +566,9 @@ fn renders_effect_failure_send_again_expansion_failure_and_run_effect_failures()
     let cmd = rx
         .try_recv()
         .expect("clicking Send again must dispatch CallOperation");
+    let AppCommand::CallOperation { request_id, .. } = cmd else {
+        panic!("expected operation");
+    };
     assert!(matches!(
         cmd,
         AppCommand::CallOperation {
@@ -493,4 +581,35 @@ fn renders_effect_failure_send_again_expansion_failure_and_run_effect_failures()
             && parameters.get("runId").and_then(|v| v.as_str()) == Some("run-17")
             && parameters.get("applicationId").and_then(|v| v.as_i64()) == Some(17)
     ));
+
+    rt.update(|s, tx| {
+        s.apply_backend_event(
+            usine_rune_core::commands::BackendEvent::OperationResult {
+                request_id,
+                operation: "usine.retry_effect".into(),
+                label: "Send again".into(),
+                result: Err("Delivery refused".into()),
+            },
+            tx,
+        );
+    });
+    rt.frame(1.0 / 60.0);
+    rt.settle_all();
+    assert!(
+        collect_text(&rt)
+            .iter()
+            .any(|text| text == "Delivery refused")
+    );
+    rt.click(send_again_key);
+    rt.frame(1.0 / 60.0);
+    rt.settle_all();
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(AppCommand::CallOperation { .. })
+    ));
+    assert!(
+        !collect_text(&rt)
+            .iter()
+            .any(|text| text == "Delivery refused")
+    );
 }

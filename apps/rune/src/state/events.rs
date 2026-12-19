@@ -33,16 +33,19 @@ impl AppState {
             | BackendEvent::AgentsLoadFailed(_)
             | BackendEvent::RunLoadFailed { .. } => {}
             BackendEvent::ServerStatusChanged(snapshot) => {
+                let was_ready = self.server.phase == ServerPhase::Ready;
+                let ready = snapshot.phase == ServerPhase::Ready;
                 if server_target_changed(&self.server, &snapshot) {
                     self.reset_instance_state();
+                } else if was_ready && !ready {
+                    // The actor drops results from the previous server generation.
+                    self.clear_pending_actions();
                 }
-                let became_ready =
-                    self.server.phase != ServerPhase::Ready && snapshot.phase == ServerPhase::Ready;
-                if snapshot.phase == ServerPhase::Ready {
+                if ready {
                     self.signed_out = false;
                 }
                 self.server = snapshot;
-                if became_ready {
+                if ready && !was_ready {
                     tx.instant();
                 }
             }
@@ -723,10 +726,11 @@ impl AppState {
                 self.server_versions = Some(versions);
             }
             BackendEvent::OperationResult {
+                request_id,
                 operation: _,
                 label,
                 result,
-            } => self.on_operation_result(label, result),
+            } => self.on_operation_result(request_id, label, result),
             BackendEvent::PluginsLoaded(result) => self.on_plugins_loaded(result),
             BackendEvent::PluginPreflightLoaded { name, result } => {
                 self.on_plugin_preflight_loaded(name, result);
