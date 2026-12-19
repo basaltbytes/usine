@@ -6,6 +6,7 @@ use crate::api::types::CreateIssuePayload;
 
 fn mutation_context(url: &str, sink: Arc<RecordingSink>) -> FetchCtx {
     FetchCtx {
+        reads: Default::default(),
         client: Arc::new(UsineClient::new(url, "token").expect("client")),
         sink,
         generation: Arc::new(AtomicU64::new(1)),

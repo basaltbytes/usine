@@ -200,3 +200,34 @@ async fn loops_reports_a_failed_project_read_alongside_the_loaded_revision() {
             if project == "core" && error.contains("Project unavailable")
     )));
 }
+
+#[tokio::test]
+async fn unchanged_navigation_emits_no_backend_event() {
+    let (url, requests) = spawn_mock_http(|request| {
+        let status = if request.headers.contains_key("if-none-match") {
+            304
+        } else {
+            200
+        };
+        let mut response = MockResponse::json(status, &json!({"_tag":"Ready"}));
+        response.headers.push(("etag".into(), "\"nav\"".into()));
+        response
+    })
+    .await;
+    let sink = Arc::new(RecordingSink::new());
+    let (mut actor, _) = test_actor(sink.clone());
+    actor.client = Some(Arc::new(UsineClient::new(url, "token").unwrap()));
+    actor.fetch_ctx().unwrap().fetch_overview_shell(false).await;
+    assert!(
+        sink.snapshot()
+            .iter()
+            .any(|e| matches!(e, BackendEvent::OverviewShellLoaded(_)))
+    );
+    sink.events.lock().unwrap().clear();
+    actor.fetch_ctx().unwrap().fetch_overview_shell(false).await;
+    assert_eq!(
+        requests.lock().unwrap()[1].headers["if-none-match"],
+        "\"nav\""
+    );
+    assert!(sink.snapshot().is_empty());
+}

@@ -77,6 +77,7 @@ struct SlotState {
 /// Tracks active and pending single-flight refresh slots for the runtime actor.
 #[derive(Default, Debug)]
 pub(crate) struct RefreshCoordinator {
+    pub(super) reads: std::sync::Arc<super::reads::Reads>,
     in_flight: HashMap<RefreshSlot, SlotState>,
 }
 
@@ -133,6 +134,7 @@ impl RefreshCoordinator {
     /// Drops all tracked slots on server stop, restart, or generation bump.
     pub(crate) fn clear(&mut self) {
         self.in_flight.clear();
+        self.reads = Default::default();
     }
 
     #[cfg(test)]

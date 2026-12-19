@@ -432,6 +432,7 @@ impl ActiveView {
 /// Shared execution context for generation-scoped HTTP tasks.
 #[derive(Clone)]
 pub(crate) struct FetchCtx {
+    pub(super) reads: Arc<super::reads::Reads>,
     pub client: Arc<UsineClient>,
     pub sink: Arc<dyn EventSink>,
     pub generation: Arc<AtomicU64>,
@@ -500,6 +501,8 @@ impl FetchCtx {
     pub async fn fetch_overview(&self, upgrade_member_if_ready: bool) -> Option<FactoryOverview> {
         match self.client.overview().await {
             Ok(overview) => {
+                self.reads.navigation.clear().await;
+                self.reads.attention.clear().await;
                 let is_ready = !overview.is_needs_setup();
                 self.emit(BackendEvent::ErrorBanner(None));
                 self.emit(BackendEvent::OverviewLoaded(overview.clone()));
@@ -521,8 +524,14 @@ impl FetchCtx {
         &self,
         upgrade_member_if_ready: bool,
     ) -> Option<FactoryOverview> {
-        match self.client.overview_shell().await {
-            Ok(overview) => {
+        match self
+            .reads
+            .navigation
+            .refresh(async |tag| self.client.overview_shell_conditional(tag).await)
+            .await
+        {
+            Ok(None) => None,
+            Ok(Some(overview)) => {
                 let is_ready = !overview.is_needs_setup();
                 self.emit(BackendEvent::ErrorBanner(None));
                 self.emit(BackendEvent::OverviewShellLoaded(overview.clone()));
@@ -541,8 +550,14 @@ impl FetchCtx {
     }
 
     pub async fn fetch_attention(&self) {
-        match self.client.overview_attention().await {
-            Ok(attention) => {
+        match self
+            .reads
+            .attention
+            .refresh(async |tag| self.client.overview_attention_conditional(tag).await)
+            .await
+        {
+            Ok(None) => (),
+            Ok(Some(attention)) => {
                 self.emit(BackendEvent::AttentionLoaded {
                     needs_you: attention.needs_you,
                     dismissed_needs: attention.dismissed_needs,
@@ -600,8 +615,14 @@ impl FetchCtx {
     }
 
     pub async fn fetch_conversations(&self) {
-        match self.client.conversations().await {
-            Ok(list) => self.emit(BackendEvent::ConversationsLoaded(list)),
+        match self
+            .reads
+            .conversations
+            .refresh(async |tag| self.client.conversations_conditional(tag).await)
+            .await
+        {
+            Ok(None) => (),
+            Ok(Some(list)) => self.emit(BackendEvent::ConversationsLoaded(list.conversations)),
             Err(err) => {
                 self.observe_api_error(&err);
                 debug!(error = %err, "Failed to fetch /api/conversations");

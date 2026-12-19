@@ -65,8 +65,16 @@ impl FetchCtx {
     }
 
     pub async fn fetch_statistics(&self, window: StatisticsWindow) {
-        let result = match self.client.statistics(window).await {
-            Ok(stats) => Ok(stats),
+        let result = match self
+            .reads
+            .statistics
+            .get(window)
+            .await
+            .refresh(async |tag| self.client.statistics_conditional(window, tag).await)
+            .await
+        {
+            Ok(None) => return,
+            Ok(Some(stats)) => Ok(stats),
             Err(err) => {
                 self.observe_api_error(&err);
                 warn!(window = window.as_query_str(), error = %err, "Failed to fetch /api/statistics");
@@ -77,8 +85,16 @@ impl FetchCtx {
     }
 
     pub async fn fetch_run_statistics(&self, window: StatisticsWindow) {
-        let result = match self.client.run_statistics(window).await {
-            Ok(stats) => Ok(stats),
+        let result = match self
+            .reads
+            .run_statistics
+            .get(window)
+            .await
+            .refresh(async |tag| self.client.run_statistics_conditional(window, tag).await)
+            .await
+        {
+            Ok(None) => return,
+            Ok(Some(stats)) => Ok(stats),
             Err(err) => {
                 self.observe_api_error(&err);
                 warn!(window = window.as_query_str(), error = %err, "Failed to fetch /api/statistics/runs");

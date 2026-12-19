@@ -52,6 +52,7 @@ pub struct ConversationUiState {
     pub usage_open: Option<String>,
     pub unread: Option<usize>,
     pub inbox_loading: bool,
+    pub inbox_loaded: bool,
     pub inbox_error: Option<String>,
     pub thread_loading: Option<String>,
     pub creating_pending: Option<PendingMessage>,
@@ -88,6 +89,7 @@ impl Default for ConversationUiState {
             usage_open: None,
             unread: None,
             inbox_loading: false,
+            inbox_loaded: false,
             inbox_error: None,
             thread_loading: None,
             creating_pending: None,
@@ -271,7 +273,7 @@ impl AppState {
         self.board_ui.open_menu_sub = None;
         self.conversation_panel.open = true;
         self.conversation_panel.view = view.clone();
-        if self.conversations.is_empty() {
+        if self.conversations.is_empty() && !self.conversation_ui.inbox_loaded {
             self.conversation_ui.inbox_loading = true;
         }
         self.send(AppCommand::RefreshConversations);
@@ -463,6 +465,7 @@ impl AppState {
 
     pub(super) fn on_conversations_loaded(&mut self, list: Vec<ConversationListEntry>) {
         self.conversation_ui.inbox_loading = false;
+        self.conversation_ui.inbox_loaded = true;
         self.conversation_ui.inbox_error = None;
         self.conversations = list;
         if let Some(active) = self.active_conversation.clone()

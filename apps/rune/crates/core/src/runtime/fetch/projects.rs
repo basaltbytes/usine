@@ -2,8 +2,14 @@ use super::*;
 
 impl FetchCtx {
     pub async fn fetch_desk(&self) {
-        match self.client.desk().await {
-            Ok(desk) => self.emit(BackendEvent::DeskLoaded(desk)),
+        match self
+            .reads
+            .desk
+            .refresh(async |tag| self.client.desk_conditional(tag).await)
+            .await
+        {
+            Ok(None) => (),
+            Ok(Some(desk)) => self.emit(BackendEvent::DeskLoaded(desk)),
             Err(err) => {
                 self.observe_api_error(&err);
                 warn!(error = %err, "Failed to fetch /api/desk");
@@ -13,14 +19,23 @@ impl FetchCtx {
     }
 
     pub async fn fetch_project_for_view(&self, project: &str, full: bool) {
-        let result = if full {
-            self.client.project_full(project).await
-        } else {
-            self.client.project(project).await
-        };
+        let result = self
+            .reads
+            .projects
+            .get((project.to_owned(), full))
+            .await
+            .refresh(async |tag| {
+                if full {
+                    self.client.project_full_conditional(project, tag).await
+                } else {
+                    self.client.project_conditional(project, tag).await
+                }
+            })
+            .await;
         match result {
-            Ok(view) if full => self.emit(BackendEvent::ProjectFullLoaded(view)),
-            Ok(view) => self.emit(BackendEvent::ProjectLoaded(view)),
+            Ok(None) => (),
+            Ok(Some(view)) if full => self.emit(BackendEvent::ProjectFullLoaded(view)),
+            Ok(Some(view)) => self.emit(BackendEvent::ProjectLoaded(view)),
             Err(err) => {
                 self.observe_api_error(&err);
                 warn!(project, full, error = %err, "Failed to fetch project");
@@ -80,8 +95,18 @@ impl FetchCtx {
     }
 
     pub async fn fetch_capabilities(&self) {
-        match self.client.configuration_capabilities().await {
-            Ok(caps) => self.emit(BackendEvent::CapabilitiesLoaded(caps)),
+        match self
+            .reads
+            .capabilities
+            .refresh(async |tag| {
+                self.client
+                    .configuration_capabilities_conditional(tag)
+                    .await
+            })
+            .await
+        {
+            Ok(None) => (),
+            Ok(Some(caps)) => self.emit(BackendEvent::CapabilitiesLoaded(caps)),
             Err(err) => {
                 debug!(error = %err, "Failed to fetch /api/configuration/capabilities");
                 self.emit(BackendEvent::CapabilitiesLoadFailed(err.to_string()));
@@ -310,8 +335,14 @@ impl FetchCtx {
     }
 
     pub async fn fetch_configuration(&self) {
-        match self.client.configuration().await {
-            Ok(config) => self.emit(BackendEvent::ConfigurationLoaded(config)),
+        match self
+            .reads
+            .configuration
+            .refresh(async |tag| self.client.configuration_conditional(tag).await)
+            .await
+        {
+            Ok(None) => (),
+            Ok(Some(config)) => self.emit(BackendEvent::ConfigurationLoaded(config)),
             Err(err) => {
                 self.observe_api_error(&err);
                 warn!(error = %err, "Failed to fetch /api/configuration");
@@ -323,8 +354,19 @@ impl FetchCtx {
     /// Loads configuration, head revision, project entity, and every non-schedule loop entity
     /// belonging to `project`.
     pub async fn fetch_flow_project(&self, project: &str) {
-        let config = match self.client.configuration().await {
-            Ok(config) => {
+        let config = match self
+            .reads
+            .configuration
+            .refresh(async |tag| self.client.configuration_conditional(tag).await)
+            .await
+        {
+            Ok(None) => {
+                let Some(config) = self.reads.configuration.value().await else {
+                    return;
+                };
+                config
+            }
+            Ok(Some(config)) => {
                 self.emit(BackendEvent::ConfigurationLoaded(config.clone()));
                 config
             }

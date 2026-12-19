@@ -398,7 +398,7 @@ impl AppState {
                     self.conversation_ui.selected_conversation_id =
                         Some(active.conversation.id.clone());
                 }
-                if self.conversations.is_empty() {
+                if self.conversations.is_empty() && !self.conversation_ui.inbox_loaded {
                     self.conversation_ui.inbox_loading = true;
                 }
                 self.send(AppCommand::OpenConversations);

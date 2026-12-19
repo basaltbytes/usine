@@ -541,6 +541,7 @@ impl RuntimeActor {
     pub(super) fn fetch_ctx(&self) -> Option<FetchCtx> {
         let client = self.client.as_ref()?;
         Some(FetchCtx {
+            reads: self.refreshes.reads.clone(),
             client: Arc::clone(client),
             sink: Arc::clone(&self.sink),
             generation: Arc::clone(&self.generation),
