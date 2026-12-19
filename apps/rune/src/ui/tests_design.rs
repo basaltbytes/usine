@@ -525,7 +525,7 @@ fn table_headers_and_dividers_fill_their_cards() {
         for &(scene, _) in scenes() {
             let (rt, _rx) = mount_scene(scene, size, |_| {});
             let elements = rt.elements();
-            for header in &elements {
+            for (header_index, header) in elements.iter().enumerate() {
                 let Some(prefix) = header
                     .key
                     .as_deref()
@@ -550,18 +550,38 @@ fn table_headers_and_dividers_fill_their_cards() {
                     header.rect,
                     card.rect
                 );
+                let last = elements
+                    .iter()
+                    .rfind(|e| e.parent == Some(header_index))
+                    .unwrap_or_else(|| panic!("{context} missing header cells"));
+                let right = edges(header.rect)[2];
+                assert!(
+                    (edges(last.rect)[2] - (right - header.inset[2])).abs() <= 2.0,
+                    "{context} last cell {:?} inside {:?}",
+                    last.rect,
+                    header.rect
+                );
                 let row_prefix = format!("{key}-row-");
-                let first = format!("{row_prefix}0");
-                for row in elements.iter().filter(|e| {
-                    e.key.as_deref().is_some_and(|k| k.starts_with(&row_prefix))
-                        && e.path.starts_with(&card.path)
-                }) {
+                let mut rows = elements
+                    .iter()
+                    .filter_map(|e| {
+                        let index = e
+                            .key
+                            .as_deref()?
+                            .strip_prefix(&row_prefix)?
+                            .parse::<usize>()
+                            .ok()?;
+                        e.path.starts_with(&card.path).then_some((index, e))
+                    })
+                    .peekable();
+                assert!(rows.peek().is_some(), "{context} missing rows");
+                for (index, row) in rows {
                     assert!(
-                        (edges(row.rect)[2] - edges(header.rect)[2]).abs() <= 2.0,
+                        (edges(row.rect)[2] - right).abs() <= 2.0,
                         "{context} row {:?}",
                         row.rect
                     );
-                    if row.key.as_deref() != Some(&first) {
+                    if index > 0 {
                         assert_eq!(
                             row.border_color,
                             Some(colors.border_subtle),

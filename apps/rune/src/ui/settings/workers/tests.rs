@@ -350,11 +350,19 @@ fn workers_list_renders_slots_preflight_button_and_removed_workers() {
     assert!(texts.iter().any(|t| t.contains("Passed")));
     assert!(texts.iter().any(|t| t.contains("Removed workers")));
     assert!(texts.iter().any(|t| t.contains("retired-1")));
+    let elements = rt.elements();
+    let left = |text: &str| {
+        elements
+            .iter()
+            .find(|el| el.text.as_deref() == Some(text))
+            .unwrap_or_else(|| panic!("missing {text}"))
+            .rect[0]
+    };
+    assert_eq!(left("local"), left("Worker"));
+    assert_eq!(left("This machine"), left("Location"));
     for help in ["local", "This machine", "retired-1"] {
         assert!(
-            rt.elements()
-                .iter()
-                .any(|el| el.help.as_deref() == Some(help)),
+            elements.iter().any(|el| el.help.as_deref() == Some(help)),
             "Missing {help}"
         );
     }

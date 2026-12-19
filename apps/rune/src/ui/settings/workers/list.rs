@@ -65,7 +65,7 @@ fn worker_list_row(state: &AppState, worker: &WorkerConfigurationView, theme: &U
             .color(theme.colors.overlay0)
     };
 
-    let [name, kind, location, slots, preflight] = WORKERS.cells([
+    let cells = [
         name_col,
         row().child(status_pill(
             worker_kind_label(&worker.kind),
@@ -83,16 +83,12 @@ fn worker_list_row(state: &AppState, worker: &WorkerConfigurationView, theme: &U
             .gap(6.0)
             .child(preflight_summary_pill(worker, theme))
             .child(run_preflight_button(state, worker, "list", theme)),
-    ]);
+    ];
 
     let clickable_left = row()
         .key(format!("worker-row-open-{safe_name}"))
         .role("button")
         .label(format!("Open worker {}", worker.name))
-        .grow(1.0)
-        .shrink()
-        .min_w(0.0)
-        .gap(12.0)
         .center_y()
         .py(12.0)
         .cursor(Cursor::Pointer)
@@ -102,18 +98,12 @@ fn worker_list_row(state: &AppState, worker: &WorkerConfigurationView, theme: &U
             s.request_navigate(Route::WorkerDetail {
                 worker: nav_name.clone(),
             });
-        })
-        .children([name, kind, location, slots]);
+        });
 
-    let mut wrapper = col().key(format!("worker-row-{safe_name}")).w_full().child(
-        row()
-            .w_full()
-            .px(12.0)
-            .gap(12.0)
-            .items_start()
-            .child(clickable_left)
-            .child(preflight),
-    );
+    let mut wrapper = col()
+        .key(format!("worker-row-{safe_name}"))
+        .w_full()
+        .child(WORKERS.row_with_action(clickable_left, cells));
 
     if let Some(prov) = worker.provisioning.as_ref()
         && prov.blocked

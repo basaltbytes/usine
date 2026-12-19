@@ -6,6 +6,11 @@ use crate::theme::UsineTheme;
 const INSET: f32 = 12.0;
 const GAP: f32 = 12.0;
 
+enum BodyLayout {
+    Rows,
+    Scrolling,
+}
+
 #[derive(Clone, Copy)]
 pub(crate) enum Column {
     Flex(&'static str, f32),
@@ -51,7 +56,7 @@ impl<const N: usize> DataTable<'_, N> {
         self
     }
 
-    pub fn cells(&self, cells: [El; N]) -> [El; N] {
+    fn cells(&self, cells: [El; N]) -> [El; N] {
         let mut index = 0;
         cells.map(|cell| {
             let column = self.columns[index];
@@ -60,8 +65,28 @@ impl<const N: usize> DataTable<'_, N> {
         })
     }
 
+    fn frame(&self, base: El) -> El {
+        base.w_full().px(INSET).gap(GAP)
+    }
+
     pub fn row(&self, base: El, cells: [El; N]) -> El {
-        base.w_full().px(INSET).gap(GAP).children(self.cells(cells))
+        self.frame(base).children(self.cells(cells))
+    }
+
+    /// Keep the last cell's controls outside the row's navigation target.
+    pub fn row_with_action(&self, navigation: El, cells: [El; N]) -> El {
+        let mut cells = self.cells(cells).into_iter();
+        let action = cells.next_back();
+        self.frame(row().items_start())
+            .child(
+                navigation
+                    .grow(1.0)
+                    .shrink()
+                    .min_w(0.0)
+                    .gap(GAP)
+                    .children(cells),
+            )
+            .children(action)
     }
 
     pub fn indexed_row(&self, index: usize, content: El, theme: &UsineTheme) -> El {
@@ -80,15 +105,15 @@ impl<const N: usize> DataTable<'_, N> {
                 .enumerate()
                 .map(|(i, r)| self.indexed_row(i, r, theme)),
         );
-        self.card(body, false, theme)
+        self.card(body, BodyLayout::Rows, theme)
     }
 
     /// The body owns vertical scrolling, so the header stays visible above virtual rows.
     pub fn sticky(&self, body: El, theme: &UsineTheme) -> El {
-        self.card(body, true, theme)
+        self.card(body, BodyLayout::Scrolling, theme)
     }
 
-    fn card(&self, body: El, sticky: bool, theme: &UsineTheme) -> El {
+    fn card(&self, body: El, layout: BodyLayout, theme: &UsineTheme) -> El {
         let radius = if self.nested {
             theme.kit.radius.sm
         } else {
@@ -135,7 +160,7 @@ impl<const N: usize> DataTable<'_, N> {
             .border_layout()
             .border(1.0, theme.colors.border_subtle)
             .clip_soft(0.0);
-        if sticky {
+        if let BodyLayout::Scrolling = layout {
             content = content.h_full().min_h(0.0);
             viewport = viewport.grow(1.0).min_h(0.0);
             card = card.grow(1.0).min_h(0.0);
