@@ -261,7 +261,7 @@ pub fn tool_row_el(
                 .pb(10.0)
                 .gap(10.0)
                 .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
-                .child(tool_details_el(entry, &view, disclosure, scope, theme)),
+                .child(tool_details_el(entry, &view, disclosure, scope, state)),
         );
     }
 
@@ -275,8 +275,9 @@ pub fn tool_details_el(
     view: &ToolPresentation,
     disclosure: DisclosureState,
     scope: DisclosureScope,
-    theme: &UsineTheme,
+    state: &AppState,
 ) -> El {
+    let theme = &state.theme;
     let mut stack = col()
         .key(format!("tool-details-{}", entry.key))
         .w_full()
@@ -291,7 +292,8 @@ pub fn tool_details_el(
                 false,
                 &entry.key,
                 "in",
-                theme,
+                scope,
+                state,
             ));
         }
         if entry.start.is_none() {
@@ -319,7 +321,8 @@ pub fn tool_details_el(
                 entry.state.is_error(),
                 &entry.key,
                 "out",
-                theme,
+                scope,
+                state,
             ));
         } else {
             let label = if entry.state.is_error() {
@@ -409,7 +412,8 @@ pub fn tool_details_el(
                 "json",
                 false,
                 &format!("raw-in-{}", entry.key),
-                theme,
+                scope,
+                state,
             ));
         }
         if let Some(out) = entry.output() {
@@ -420,7 +424,8 @@ pub fn tool_details_el(
                 "json",
                 entry.state.is_error(),
                 &format!("raw-out-{}", entry.key),
-                theme,
+                scope,
+                state,
             ));
         }
         stack = stack.child(raw_panel);
@@ -435,12 +440,14 @@ pub fn render_tool_sections(
     category: ToolCategory,
     is_error: bool,
     tool_key: &str,
-    scope: &str,
-    theme: &UsineTheme,
+    direction: &str,
+    scope: DisclosureScope,
+    state: &AppState,
 ) -> El {
+    let theme = &state.theme;
     let mut stack = col().w_full().gap(8.0);
     for (idx, section) in sections.iter().enumerate() {
-        let sec_id = format!("{tool_key}-{scope}-{idx}");
+        let sec_id = format!("{tool_key}-{direction}-{idx}");
         match section {
             ToolSection::Code {
                 title,
@@ -458,7 +465,9 @@ pub fn render_tool_sections(
                     } else {
                         language.as_str()
                     };
-                    stack = stack.child(code_panel_el(title, body, lang, is_error, &sec_id, theme));
+                    stack = stack.child(code_panel_el(
+                        title, body, lang, is_error, &sec_id, scope, state,
+                    ));
                 }
             }
             ToolSection::Text { title, text: body } => {
@@ -562,11 +571,11 @@ mod tests {
     use rune::{Cx, El, Env, Runtime, col};
     use usine_rune_core::transcript::{ToolCategory, ToolSection};
 
-    use super::{build_ansi_rich_content, render_tool_sections};
+    use super::{DisclosureScope, build_ansi_rich_content, render_tool_sections};
+    use crate::state::AppState;
     use crate::theme::UsineTheme;
 
-    fn ansi_and_code_view(_: &(), _cx: &mut Cx<()>) -> El {
-        let theme = UsineTheme::mocha();
+    fn ansi_and_code_view(state: &AppState, _cx: &mut Cx<AppState>) -> El {
         let sections = vec![
             ToolSection::Code {
                 title: "Output".to_owned(),
@@ -590,7 +599,8 @@ mod tests {
                 false,
                 "call-ansi-test",
                 "out",
-                &theme,
+                DisclosureScope::Run,
+                state,
             ))
     }
 
@@ -610,7 +620,12 @@ mod tests {
             "expected 3 styled Catppuccin Mocha ANSI spans"
         );
 
-        let mut rt = Runtime::new((), ansi_and_code_view, (800.0, 700.0), Env::new(true, 1.0));
+        let mut rt = Runtime::new(
+            AppState::new(Default::default(), None),
+            ansi_and_code_view,
+            (800.0, 700.0),
+            Env::new(true, 1.0),
+        );
         rt.frame(0.0);
         rt.settle_all();
         rt.frame(1.0 / 60.0);

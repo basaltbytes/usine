@@ -1,7 +1,7 @@
 use super::{detail::sample_run_detail, seed_ready_base};
-use crate::state::{AppState, OutlineSelection, Route, RunState};
+use crate::state::{AppState, DisclosureState, OutlineSelection, Route, RunState};
 use usine_rune_core::api::types::{
-    AttemptOutcomeView, Can, MachineQuotaWaitView, MachineView, PersonalTokenNotice,
+    AttemptOutcomeView, Can, FailureView, MachineQuotaWaitView, MachineView, PersonalTokenNotice,
     ProviderRetryView, RunDetailView, UnconfirmedStopView, UpgradeWaitView,
 };
 
@@ -100,17 +100,34 @@ pub(super) fn capacity(state: &mut AppState, tested_by_another_run: bool) {
     );
 }
 
-pub(super) fn ended(state: &mut AppState, outcome: AttemptOutcomeView) {
+pub(super) fn outcome(state: &str) -> Option<AttemptOutcomeView> {
+    match state {
+        "Succeeded" => Some(AttemptOutcomeView::Succeeded { outcome: None }),
+        "Failed" => Some(AttemptOutcomeView::Failed {
+            failure: FailureView::AgentFailure {
+                message: "Attempt failed".to_owned(),
+            },
+            report: None,
+            outcome: None,
+        }),
+        "Canceled" => Some(AttemptOutcomeView::Canceled),
+        "AwaitingCi" => Some(AttemptOutcomeView::AwaitingCi),
+        "HandedOff" => Some(AttemptOutcomeView::HandedOff),
+        _ => None,
+    }
+}
+
+pub(super) fn ended(state: &mut AppState, status: &str) {
     super::scene_run(state);
     if let Some(run) = &mut state.active_run
         && let Some(detail) = &mut run.detail
     {
-        detail.run.state = outcome.tag().into();
+        detail.run.state = status.into();
         detail.run.can = Default::default();
         detail.duration.running_since = None;
         detail.session_state.clear();
         if let Some(last) = detail.run.attempts.last_mut() {
-            last.outcome = Some(outcome);
+            last.outcome = outcome(status);
             last.ended_at = Some("2026-12-08T21:40:00Z".into());
         }
         run.selection = Some(OutlineSelection::Task);
@@ -146,5 +163,30 @@ pub(super) fn trigger(state: &mut AppState) {
         });
         run.selection = Some(OutlineSelection::Event);
         run.raw_trigger_open = true;
+    }
+}
+
+pub(super) fn long_output(state: &mut AppState, expanded: bool) {
+    super::scene_run(state);
+    if let Some(run) = &mut state.active_run
+        && let Some(detail) = &mut run.detail
+    {
+        detail
+            .transcript
+            .retain(|event| event.payload["event"]["callId"] == "call-1");
+        if let Some(finish) = detail.transcript.last_mut() {
+            let mut output = "✓ transcript update received and applied\n".repeat(450);
+            output.push_str("All updates processed.");
+            finish.payload["event"]["output"] = output.into();
+        }
+        run.github_changes = None;
+        let key = serde_json::json!(["att-142-2", "sess-1", "call-1"]).to_string();
+        run.disclosures
+            .insert(format!("burst:{key}"), DisclosureState::Open);
+        if expanded {
+            run.disclosures
+                .insert(format!("full:{key}-out-0"), DisclosureState::Open);
+        }
+        run.disclosures.insert(key, DisclosureState::Open);
     }
 }

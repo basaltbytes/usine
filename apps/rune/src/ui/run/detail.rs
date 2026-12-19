@@ -1065,6 +1065,51 @@ mod tests {
     }
 
     #[test]
+    fn long_tool_output_expands_in_place_and_stays_expanded_after_a_refresh() {
+        let (mut rt, _rx) =
+            crate::ui::tests_layout::mount_scene("run-long-output", (1360.0, 1000.0), |_| {});
+        let key = json!(["att-142-2", "sess-1", "call-1"]).to_string();
+        let show_all = format!("tool-show-all-{key}-out-0");
+        let text = collect_text(&rt);
+        let preview = text.iter().find(|t| t.starts_with("✓ transcript")).unwrap();
+        assert_eq!(preview.chars().count(), 16_000);
+        assert!(text.iter().any(|t| t == "Show all (19 KB)"));
+        let clipboard = rune::clipboard::memory();
+        rt.use_clipboard(&clipboard);
+        click(&mut rt, &format!("copy-code-{key}-out-0"));
+        let full = clipboard.text().unwrap();
+        assert!(full.ends_with("All updates processed."));
+
+        click(&mut rt, &show_all);
+        assert!(collect_text(&rt).iter().any(|t| t == full.as_str()));
+        assert!(rt.find(&show_all).is_none());
+
+        let detail = rt
+            .state
+            .active_run
+            .as_ref()
+            .unwrap()
+            .detail
+            .clone()
+            .unwrap();
+        rt.state.apply_backend_event(
+            BackendEvent::RunLoaded {
+                detail,
+                append_tail: false,
+                prepend_earlier: false,
+                earlier_attempt_id: None,
+            },
+            &mut rune::Tx::default(),
+        );
+        rt.invalidate();
+        rt.frame(1.0 / 60.0);
+        let toggle = format!("tool-toggle-{key}");
+        click(&mut rt, &toggle);
+        click(&mut rt, &toggle);
+        assert!(collect_text(&rt).iter().any(|t| t == full.as_str()));
+    }
+
+    #[test]
     fn burst_disclosure_tool_disclosure_and_raw_json_toggle() {
         let (mut rt, _rx) = setup_workspace_runtime();
 
