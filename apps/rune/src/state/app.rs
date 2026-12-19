@@ -84,6 +84,7 @@ impl AppState {
             overview: None,
             desk: DeskView::default(),
             projects: HashMap::new(),
+            project_error: None,
             projects_full: HashMap::new(),
             folded_lanes: HashMap::new(),
             expanded_history_lanes: HashSet::new(),
@@ -109,7 +110,7 @@ impl AppState {
             pending_operation_confirm: None,
             operations: Default::default(),
             agents: Vec::new(),
-            last_updated: None,
+            refresh: Default::default(),
             selected_loop: None,
             loops_ui: crate::ui::loops::LoopsUiState::default(),
             statistics: StatisticsUiState::default(),
@@ -193,6 +194,7 @@ impl AppState {
         self.overview = None;
         self.desk = DeskView::default();
         self.projects.clear();
+        self.project_error = None;
         self.projects_full.clear();
         self.folded_lanes.clear();
         self.expanded_history_lanes.clear();
@@ -216,7 +218,8 @@ impl AppState {
         self.pending_operation_confirm = None;
         self.operations.clear();
         self.agents.clear();
-        self.last_updated = None;
+        self.refresh.stop_polling("instance reset");
+        self.refresh = Default::default();
         self.selected_loop = None;
         self.loops_ui = crate::ui::loops::LoopsUiState::default();
         self.statistics.clear_hovers();

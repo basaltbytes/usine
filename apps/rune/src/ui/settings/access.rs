@@ -54,6 +54,7 @@ pub fn project_access_view(
         .w_full()
         .gap(20.0)
         .child(settings_page_header(
+            state,
             "Access",
             Some("Project role bindings and standing supervisor grants."),
             new_btn,
@@ -135,6 +136,7 @@ pub fn instance_access_view(state: &AppState, theme: &UsineTheme, _overlays: &mu
         .w_full()
         .gap(20.0)
         .child(settings_page_header(
+            state,
             "Access",
             Some("Instance role bindings and calls executed by supervisor turns."),
             new_btn,

@@ -174,7 +174,14 @@ pub fn view(state: &AppState, theme: &UsineTheme) -> El {
         .key("overview-desk-counts")
         .font(theme.kit.ty.ui)
         .color(theme.colors.subtext0);
-    let header = page_header(text("Overview"), None, Some(counts), checked_el, theme);
+    let header = page_header(
+        state,
+        text("Overview"),
+        None,
+        Some(counts),
+        checked_el,
+        theme,
+    );
 
     let ordered_projects = state.ordered_projects();
     let origin_lookup = OriginLookup::build(state, &ordered_projects);

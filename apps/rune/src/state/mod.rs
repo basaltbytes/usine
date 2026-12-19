@@ -8,6 +8,7 @@ mod conversations;
 mod events;
 mod formatting;
 mod operations;
+mod refresh;
 mod route;
 mod run;
 mod settings;
@@ -32,7 +33,7 @@ use usine_rune_core::api::types::{
     ProjectView, ProviderStatusView, SetupIdentityRefusedRepo, SetupStateView,
 };
 use usine_rune_core::commands::{
-    AppCommand, BrowserAuthState, LogLine, ServerSnapshot, SetupManifestState, TokenView,
+    AppCommand, BrowserAuthState, LogLine, ReadError, ServerSnapshot, SetupManifestState, TokenView,
 };
 use usine_rune_core::config::SavedConnection;
 use usine_rune_core::keychain::KeychainStatus;
@@ -130,6 +131,7 @@ pub struct AppState {
     pub desk: DeskView,
     /// Lightweight `X-Usine-View: board` project projections (used by Board and metadata lookups).
     pub projects: HashMap<String, ProjectView>,
+    pub project_error: Option<ReadError>,
     /// Complete `X-Usine-View: full` project projections (used by Tasks and reference chips so
     /// board-only SSE refreshes never wipe folded/settled tasks).
     pub projects_full: HashMap<String, ProjectView>,
@@ -157,7 +159,7 @@ pub struct AppState {
     pub pending_operation_confirm: Option<OperationCall>,
     pub(crate) operations: operations::Operations,
     pub agents: Vec<String>,
-    pub last_updated: Option<String>,
+    pub refresh: refresh::RefreshStatus,
     pub selected_loop: Option<String>,
     pub loops_ui: crate::ui::loops::LoopsUiState,
     pub statistics: StatisticsUiState,

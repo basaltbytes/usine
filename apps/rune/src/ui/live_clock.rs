@@ -483,7 +483,7 @@ fn poll_toast_timers(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
 
 /// `AppSpec::poll` callback refreshing every active `LiveText` clock in place without triggering
 /// a full `view()` rebuild, remembering the macOS window frame once, and advancing `ToastStack`
-/// timers (returning `true` only when a toast closes or pulses).
+/// timers and refresh deadlines.
 pub fn poll_live_timers(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     state.last_clock = now;
     crate::ui::settings::editor::poll_draft(state, now, tx);
@@ -498,11 +498,12 @@ pub fn poll_live_timers(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
         state.frame_remembered = true;
     }
 
+    let refresh_changed = state.poll_refresh(now, tx);
     let toast_changed = poll_toast_timers(state, now, tx);
 
     if state.deterministic_now_ms.is_some() {
         tx.cancel_wake(LIVE_CLOCK_WAKE);
-        return toast_changed;
+        return toast_changed || refresh_changed;
     }
 
     let now_ms = Utc::now().timestamp_millis();
@@ -547,8 +548,7 @@ pub fn poll_live_timers(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
         None => tx.cancel_wake(LIVE_CLOCK_WAKE),
     }
 
-    // Only request a view rebuild when a toast closes or pulses; `LiveText::set` updates glyphs in place.
-    toast_changed
+    toast_changed || refresh_changed
 }
 
 #[cfg(test)]
