@@ -104,9 +104,7 @@ impl RefreshPlan {
             || self.providers
             || self.plugins)
     }
-}
 
-impl RefreshPlan {
     pub(crate) fn all_active(view: &ActiveView) -> Self {
         let has_unfolded = view.board_or_tasks_open
             && !view.project_full

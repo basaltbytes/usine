@@ -122,11 +122,7 @@ fn header_bar(state: &AppState, project_id: &str, theme: &UsineTheme) -> El {
         .build(&theme.kit)
         .key("loops-view-switch");
 
-    let left_text = match &state.last_updated {
-        Some(ts) => format!("Last updated {ts}"),
-        None => summary_parts.join(", "),
-    };
-    let left = text(left_text)
+    let left = text(summary_parts.join(", "))
         .font(theme.kit.ty.ui)
         .color(theme.colors.subtext0)
         .truncate();

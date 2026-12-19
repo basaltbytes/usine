@@ -549,6 +549,7 @@ impl FetchCtx {
             Err(err) => {
                 self.observe_api_error(&err);
                 warn!(error = %err, "Failed to fetch /api/views/attention");
+                self.emit(BackendEvent::AttentionLoadFailed(err.to_string()));
             }
         }
     }

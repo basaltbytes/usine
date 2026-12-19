@@ -89,13 +89,16 @@ pub fn view(
         .as_ref()
         .filter(|t| t.key.repository == repository && t.key.number == number);
 
-    if let Some(error) = matching_state.and_then(|t| t.load_error.as_ref())
-        && (matches!(error, ReadError::NotFound) || matching_state.is_none_or(|t| t.task.is_none()))
+    if let Some(active) = matching_state
+        && let Some(error) = &active.load_error
+        && (matches!(error, ReadError::NotFound) || active.task.is_none())
     {
         return crate::ui::components::read::task_error(project_id, number, error, theme);
     }
 
-    let Some((task_state, task)) = matching_state.and_then(|t| Some((t, t.task.as_ref()?))) else {
+    let Some((task_state, task)) =
+        matching_state.and_then(|t| t.task.as_ref().map(|task| (t, task)))
+    else {
         return page_scroll(
             "task-detail-scroll",
             col().w_full().gap(16.0).child(loading_skeleton_panel(
@@ -112,18 +115,20 @@ pub fn view(
     let tabs = available_tabs(task);
     let active_tab = resolve_active_tab(task, task_state.active_tab);
 
-    let mut content = col().key("task-detail-content").child(header::view(
-        state, task, task_state, project_id, project, theme, overlays,
-    ));
+    let mut content = col().key("task-detail-content");
     if let Some(ReadError::Failed(error)) = &task_state.load_error {
         content = content.child(
             rune_kit::Callout::danger()
                 .role("alert")
                 .title("Could not refresh the task")
                 .description(error.clone())
-                .build(&theme.kit),
+                .build(&theme.kit)
+                .key("task-refresh-error"),
         );
     }
+    content = content.child(header::view(
+        state, task, task_state, project_id, project, theme, overlays,
+    ));
     if !tabs.is_empty() {
         content = content.child(tab_strip(
             task,

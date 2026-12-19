@@ -481,6 +481,7 @@ pub(crate) fn seed_ready_base(state: &mut AppState) {
     let project = sample_project();
     state.server = ready_server("/Users/operator/usine-factory");
     state.sse_live = true;
+    state.refresh.last_updated = Some("21:22:57".to_owned());
     state.loaded_boards.insert("core".to_owned());
     state.projects.insert("core".to_owned(), project.clone());
     let mut full_project = project.clone();

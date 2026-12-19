@@ -4,6 +4,7 @@
 mod breadcrumbs;
 mod dialogs;
 mod sidebar;
+mod status;
 
 use std::time::Duration;
 
@@ -482,6 +483,9 @@ fn main_content(
         );
     }
 
+    if !matches!(state.route, Route::Setup | Route::Conversations) {
+        container = container.child(status::page_status(state, theme));
+    }
     container.child(page)
 }
 

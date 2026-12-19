@@ -7,6 +7,7 @@ impl FetchCtx {
             Err(err) => {
                 self.observe_api_error(&err);
                 warn!(error = %err, "Failed to fetch /api/desk");
+                self.emit(BackendEvent::DeskLoadFailed(err.to_string()));
             }
         }
     }
@@ -85,14 +86,20 @@ impl FetchCtx {
     pub async fn fetch_capabilities(&self) {
         match self.client.configuration_capabilities().await {
             Ok(caps) => self.emit(BackendEvent::CapabilitiesLoaded(caps)),
-            Err(err) => debug!(error = %err, "Failed to fetch /api/configuration/capabilities"),
+            Err(err) => {
+                debug!(error = %err, "Failed to fetch /api/configuration/capabilities");
+                self.emit(BackendEvent::CapabilitiesLoadFailed(err.to_string()));
+            }
         }
     }
 
     pub async fn fetch_agents(&self) {
         match self.client.agents().await {
             Ok(agents) => self.emit(BackendEvent::AgentsLoaded(agents)),
-            Err(err) => debug!(error = %err, "Failed to fetch /api/agents"),
+            Err(err) => {
+                debug!(error = %err, "Failed to fetch /api/agents");
+                self.emit(BackendEvent::AgentsLoadFailed(err.to_string()));
+            }
         }
     }
 
@@ -312,6 +319,7 @@ impl FetchCtx {
             Err(err) => {
                 self.observe_api_error(&err);
                 warn!(error = %err, "Failed to fetch /api/configuration");
+                self.emit(BackendEvent::ConfigurationLoadFailed(err.to_string()));
             }
         }
         self.fetch_capabilities().await;
@@ -327,16 +335,19 @@ impl FetchCtx {
             }
             Err(err) => {
                 warn!(project = %project, error = %err, "Failed to fetch /api/configuration for flow view");
+                self.emit(BackendEvent::ConfigurationLoadFailed(err.to_string()));
                 return;
             }
         };
 
         self.fetch_capabilities().await;
 
+        let mut error = None;
         let mut head_number = match self.client.configuration_head().await {
             Ok(head) => head.number,
             Err(err) => {
                 warn!(project = %project, error = %err, "Failed to fetch /api/configuration/head");
+                error = Some(err.to_string());
                 0
             }
         };
@@ -348,6 +359,7 @@ impl FetchCtx {
             }
             Err(err) => {
                 debug!(project = %project, error = %err, "Project configuration entity unavailable");
+                error = Some(err.to_string());
                 None
             }
         };
@@ -377,11 +389,13 @@ impl FetchCtx {
                 }
                 Err(err) => {
                     warn!(project = %project, loop_name = %name, error = %err, "Failed to fetch loop entity for flow view");
+                    error = Some(err.to_string());
                 }
             }
         }
 
         self.emit(BackendEvent::FlowProjectLoaded {
+            error,
             project: project.to_owned(),
             head_number,
             project_entity,

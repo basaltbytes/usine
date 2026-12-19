@@ -117,8 +117,7 @@ fn failed_description_keeps_the_task_and_clears_on_item_success() {
     assert!(rt.find("task-detail-content").is_some());
     rt.update(|s, tx| {
         let task = s.active_task.as_ref().unwrap();
-        let mut item = task.item.clone().unwrap();
-        item.number = 188;
+        let item = task.pr_item.clone().unwrap();
         s.apply_backend_event(
             BackendEvent::TaskPrItemLoaded {
                 key: task.key.clone(),
@@ -149,4 +148,91 @@ fn setup_banner_opens_setup_and_tracks_overview_readiness() {
     rt.frame(0.0);
     assert_eq!(rt.state.route, Route::Overview);
     assert!(rt.find("setup-banner").is_none());
+}
+
+fn status(rt: &Runtime<AppState>) -> String {
+    rt.elements()
+        .into_iter()
+        .filter_map(|element| element.text)
+        .find(|line| {
+            line.starts_with("Last updated") || line.starts_with("Waiting for the first refresh")
+        })
+        .expect("page refresh status")
+}
+
+#[test]
+fn refresh_warning_uses_first_failure_time_and_latest_message_until_the_read_recovers() {
+    let (mut rt, _) = mount_scene("board", SIZE, |_| {});
+    let fail = |message: &str| BackendEvent::ProjectLoadFailed {
+        project: "core".into(),
+        full: false,
+        error: ReadError::Failed(message.into()),
+    };
+    rt.update(|s, tx| s.apply_backend_event(fail("timeout"), tx));
+    rt.frame(40.0);
+    rt.update(|s, tx| {
+        s.apply_backend_event(fail("server busy"), tx);
+        s.apply_backend_event(BackendEvent::DeskLoaded(Default::default()), tx);
+    });
+    rt.frame(19.0);
+    assert!(!status(&rt).contains("Refresh failing"));
+    rt.frame(1.1);
+    assert!(
+        status(&rt).contains(
+            "Refresh failing for over a minute: server busy. Showing last available data."
+        )
+    );
+    assert!(rt.find("board-page").is_some());
+    rt.update(|s, tx| {
+        let board = s.project_by_id("core").unwrap().clone();
+        s.apply_backend_event(BackendEvent::ProjectLoaded(board), tx);
+    });
+    rt.frame(0.0);
+    assert!(status(&rt).starts_with("Last updated "));
+    assert!(!status(&rt).contains("Refresh failing"));
+}
+
+#[test]
+fn disconnect_polls_the_active_view_each_minute_until_reconnected() {
+    let (mut rt, mut commands) = mount_scene("board", SIZE, |_| {});
+    let mut refreshes = || {
+        std::iter::from_fn(|| commands.try_recv().ok())
+            .filter(|cmd| matches!(cmd, AppCommand::RefreshAll))
+            .count()
+    };
+    rt.update(|s, tx| s.apply_backend_event(BackendEvent::SseConnectionChanged(false), tx));
+    rt.frame(30.0);
+    assert!(status(&rt).contains("Live updates disconnected. Checking every minute."));
+    rt.update(|s, tx| s.apply_backend_event(BackendEvent::SseConnectionChanged(false), tx));
+    rt.frame(29.0);
+    assert_eq!(refreshes(), 0);
+    rt.frame(1.1);
+    assert_eq!(refreshes(), 1);
+    rt.frame(60.1);
+    assert_eq!(refreshes(), 1);
+    rt.update(|s, tx| s.apply_backend_event(BackendEvent::SseConnectionChanged(true), tx));
+    rt.frame(61.0);
+    assert_eq!(refreshes(), 0);
+    assert!(!status(&rt).contains("disconnected"));
+}
+
+#[test]
+fn refresh_warnings_do_not_follow_navigation_or_late_responses() {
+    let (mut rt, _commands) = mount_scene("board", SIZE, |_| {});
+    let fail = || BackendEvent::ProjectLoadFailed {
+        project: "core".into(),
+        full: false,
+        error: ReadError::Failed("board unavailable".into()),
+    };
+    rt.update(|s, tx| s.apply_backend_event(fail(), tx));
+    rt.frame(61.0);
+    assert!(status(&rt).contains("board unavailable"));
+    rt.update(|s, tx| {
+        s.navigate(Route::Tasks {
+            project: "core".into(),
+        });
+        s.apply_backend_event(fail(), tx);
+    });
+    rt.frame(61.0);
+    assert!(!status(&rt).contains("board unavailable"));
 }

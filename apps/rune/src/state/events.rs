@@ -23,7 +23,14 @@ impl AppState {
     /// Applies an asynchronous `BackendEvent` emitted by the Tokio actor.
     pub fn apply_backend_event(&mut self, event: BackendEvent, tx: &mut Tx) {
         self.last_clock = tx.clock();
+        self.observe_refresh(&event, tx);
         match event {
+            BackendEvent::DeskLoadFailed(_)
+            | BackendEvent::AttentionLoadFailed(_)
+            | BackendEvent::ConfigurationLoadFailed(_)
+            | BackendEvent::CapabilitiesLoadFailed(_)
+            | BackendEvent::AgentsLoadFailed(_)
+            | BackendEvent::RunLoadFailed { .. } => {}
             BackendEvent::ServerStatusChanged(snapshot) => {
                 if server_target_changed(&self.server, &snapshot) {
                     self.reset_instance_state();
@@ -296,7 +303,6 @@ impl AppState {
             } => self.on_run_again_finished(item_key, run_id, result, open_on_claim),
             BackendEvent::ConfigurationLoaded(config) => {
                 self.configuration = Some(config);
-                self.last_updated = Some(chrono::Local::now().format("%H:%M:%S").to_string());
                 self.loops_ui
                     .sync_from_configuration(self.configuration.as_ref());
             }
@@ -312,6 +318,7 @@ impl AppState {
                 head_number,
                 project_entity,
                 loop_entities,
+                ..
             } => {
                 let matches_route = matches!(
                     &self.route,
@@ -727,6 +734,7 @@ impl AppState {
             self.anchor_unclocked_toasts(tx.clock());
             crate::ui::live_clock::sync_toast_wake(self, tx);
         }
+        self.sync_refresh_wake(tx);
         arm_wake_if_needed(self, tx);
     }
 

@@ -64,6 +64,12 @@ pub(super) async fn fetch_run_with<F: RunFetcher>(
         Err(err) => {
             notify_terminal_api_error(&err, fetcher.is_remote(), &generation, my_gen, &internal_tx);
             warn!(run_id = %run_id, append_tail, error = %err, "Failed to fetch run detail");
+            if generation.load(Ordering::Acquire) == my_gen {
+                sink.emit(BackendEvent::RunLoadFailed {
+                    run_id: run_id.to_owned(),
+                    error: err.to_string(),
+                });
+            }
             return;
         }
     };

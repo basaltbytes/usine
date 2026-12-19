@@ -6,6 +6,7 @@ mod board;
 mod conversations;
 mod events;
 mod formatting;
+mod refresh;
 mod route;
 mod run;
 mod settings;
@@ -155,7 +156,7 @@ pub struct AppState {
     pub plugin_operations: Vec<PluginOperationView>,
     pub pending_operation_confirm: Option<PendingOperationConfirm>,
     pub agents: Vec<String>,
-    pub last_updated: Option<String>,
+    pub refresh: refresh::RefreshStatus,
     pub selected_loop: Option<String>,
     pub loops_ui: crate::ui::loops::LoopsUiState,
     pub statistics: StatisticsUiState,

@@ -21,9 +21,16 @@ async fn project_reads_distinguish_missing_projects_and_retry_the_requested_proj
             match attempts.fetch_add(1, Ordering::SeqCst) {
                 0 => MockResponse::json(404, &json!({"code":"usine.project_not_found"})),
                 1 => MockResponse::json(500, &json!({"message":"Project unavailable"})),
-                _ => MockResponse::json(200, &json!({"id":"core","repository":"acme/core","status":"active","board":{"lanes":[]}})),
+                _ => MockResponse::json(
+                    200,
+                    &json!({
+                        "id": "core", "repository": "acme/core",
+                        "status": "active", "board": {"lanes": []}
+                    }),
+                ),
             }
-        }).await;
+        })
+        .await;
         let (tx, mut events) = mpsc::unbounded_channel();
         let (mut actor, mut internal) = test_actor(Arc::new(EventChannel(tx)));
         actor.client = Some(Arc::new(UsineClient::new(&url, "token").unwrap()));
@@ -38,11 +45,20 @@ async fn project_reads_distinguish_missing_projects_and_retry_the_requested_proj
             let response = tokio::time::timeout(Duration::from_secs(6), async {
                 loop {
                     tokio::select! {
-                        Some(event) = internal.recv() => { actor.handle_internal(event, &mut commands).await; }
-                        Some(event) = events.recv() => if matches!(event, BackendEvent::ProjectLoaded(_) | BackendEvent::ProjectFullLoaded(_) | BackendEvent::ProjectLoadFailed { .. }) { break event; }
+                        Some(event) = internal.recv() => {
+                            actor.handle_internal(event, &mut commands).await;
+                        }
+                        Some(event) = events.recv() => match event {
+                            BackendEvent::ProjectLoaded(_)
+                            | BackendEvent::ProjectFullLoaded(_)
+                            | BackendEvent::ProjectLoadFailed { .. } => break event,
+                            _ => {}
+                        }
                     }
                 }
-            }).await.expect("project response");
+            })
+            .await
+            .expect("project response");
             match response {
                 BackendEvent::ProjectLoadFailed {
                     project,
@@ -65,4 +81,54 @@ async fn project_reads_distinguish_missing_projects_and_retry_the_requested_proj
             }
         }
     }
+}
+
+#[tokio::test]
+async fn missing_task_and_unavailable_description_report_different_failures() {
+    let (url, _) = spawn_mock_http(|request| match request.target.as_str() {
+        "/api/views/tasks/acme/core/1" => {
+            MockResponse::json(404, &json!({"code":"usine.item_not_found"}))
+        }
+        "/api/views/tasks/acme/core/2" => MockResponse::json(
+            200,
+            &json!({
+                "repository": "acme/core", "number": 2, "title": "Handle retries",
+                "current": "acme/core#2", "lane": {"id": "ready", "name": "Ready"}
+            }),
+        ),
+        "/api/projects/acme/core/items/2" => {
+            MockResponse::json(503, &json!({"message":"GitHub unavailable"}))
+        }
+        _ => MockResponse::json(404, &json!({})),
+    })
+    .await;
+    let (tx, mut events) = mpsc::unbounded_channel();
+    let (mut actor, _internal) = test_actor(Arc::new(EventChannel(tx)));
+    actor.client = Some(Arc::new(UsineClient::new(&url, "token").unwrap()));
+    let mut commands = mpsc::unbounded_channel().1;
+    tokio::time::timeout(Duration::from_secs(6), async {
+        let open = |number| AppCommand::OpenTask {
+            repository: "acme/core".into(),
+            number,
+        };
+        actor.handle_command(open(1), &mut commands).await;
+        assert!(matches!(
+            events.recv().await,
+            Some(BackendEvent::TaskLoadFailed { key, error: ReadError::NotFound })
+                if key.number == 1
+        ));
+
+        actor.handle_command(open(2), &mut commands).await;
+        assert!(matches!(
+            events.recv().await,
+            Some(BackendEvent::TaskLoaded { task, .. }) if task.number == 2
+        ));
+        assert!(matches!(
+            events.recv().await,
+            Some(BackendEvent::TaskDescriptionFailed { key, number: 2, error })
+                if key.number == 2 && error.contains("GitHub unavailable")
+        ));
+    })
+    .await
+    .expect("task and description responses");
 }

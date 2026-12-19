@@ -109,7 +109,7 @@ impl AppState {
             plugin_operations: Vec::new(),
             pending_operation_confirm: None,
             agents: Vec::new(),
-            last_updated: None,
+            refresh: Default::default(),
             selected_loop: None,
             loops_ui: crate::ui::loops::LoopsUiState::default(),
             statistics: StatisticsUiState::default(),
@@ -217,7 +217,7 @@ impl AppState {
         self.plugin_operations.clear();
         self.pending_operation_confirm = None;
         self.agents.clear();
-        self.last_updated = None;
+        self.refresh = Default::default();
         self.selected_loop = None;
         self.loops_ui = crate::ui::loops::LoopsUiState::default();
         self.statistics.clear_hovers();

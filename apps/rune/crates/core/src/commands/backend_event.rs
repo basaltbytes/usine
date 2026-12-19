@@ -39,7 +39,9 @@ pub enum BackendEvent {
         needs_you: Vec<NeedView>,
         dismissed_needs: Vec<NeedView>,
     },
+    AttentionLoadFailed(String),
     DeskLoaded(DeskView),
+    DeskLoadFailed(String),
     /// Lightweight `/api/views/projects/:project/board` view (omits folded history lane items).
     ProjectLoaded(ProjectView),
     /// Complete `/api/views/projects/:project` view (includes folded lanes, full runs, and labels).
@@ -129,6 +131,10 @@ pub enum BackendEvent {
         prepend_earlier: bool,
         earlier_attempt_id: Option<String>,
     },
+    RunLoadFailed {
+        run_id: String,
+        error: String,
+    },
     RunGitHubChangesLoaded {
         run_id: String,
         result: Result<RunGitHubChangesView, String>,
@@ -177,10 +183,14 @@ pub enum BackendEvent {
         open_on_claim: bool,
     },
     ConfigurationLoaded(ConfigurationView),
+    ConfigurationLoadFailed(String),
+    CapabilitiesLoadFailed(String),
+    AgentsLoadFailed(String),
     CapabilitiesLoaded(ConfigurationCapabilitiesView),
     AgentsLoaded(Vec<String>),
     FlowProjectLoaded {
         project: String,
+        error: Option<String>,
         head_number: u64,
         project_entity: Option<ConfigurationEntityView>,
         loop_entities: Vec<ConfigurationEntityView>,

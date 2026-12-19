@@ -63,10 +63,24 @@ fn page_titles_actions_and_content_align_at_both_widths() {
             let context = format!("{scene} {size:?}");
             let main = keyed(&elements, "main-pane");
             let toolbar = keyed(&elements, "toolbar");
-            let above_page = if scene == "setup-banner" {
-                keyed(&elements, "setup-banner")
+            let page_top = if matches!(scene, "setup" | "conversations") {
+                bottom(toolbar) + 1.0
             } else {
-                toolbar
+                let status = keyed(&elements, "page-status");
+                let top = if scene == "setup-banner" {
+                    bottom(keyed(&elements, "setup-banner"))
+                } else {
+                    bottom(toolbar) + 1.0
+                };
+                assert_eq!(status.rect[1], top, "{context}");
+                bottom(status)
+            };
+            let page_top = if scene == "task-refresh-failed" {
+                let error = keyed(&elements, "task-refresh-error");
+                assert_eq!(error.rect[1], page_top + 20.0, "{context}");
+                bottom(error)
+            } else {
+                page_top
             };
             let titles: Vec<_> = elements
                 .iter()
@@ -82,11 +96,7 @@ fn page_titles_actions_and_content_align_at_both_widths() {
                     list.rect[0] + list.rect[2] + 24.0
                 };
                 assert_eq!(title.rect[0], x, "{context}");
-                assert_eq!(
-                    title.rect[1],
-                    bottom(above_page) + if scene == "setup-banner" { 20.0 } else { 21.0 },
-                    "{context}"
-                );
+                assert_eq!(title.rect[1], page_top + 20.0, "{context}");
                 assert_eq!(title.role, "heading", "{context}");
                 let style = title.text_style.as_ref().expect("title typography");
                 assert_eq!(

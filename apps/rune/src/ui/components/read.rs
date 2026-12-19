@@ -24,7 +24,7 @@ pub fn task_error(project: &str, number: u64, error: &ReadError, theme: &UsineTh
             let target = project.to_owned();
             let button = Button::new("Back to the board")
                 .variant(ButtonVariant::Contrast)
-                .control_size(ControlSize::Small)
+                .control_size(ControlSize::Regular)
                 .on_press_tx(move |state: &mut AppState, tx| {
                     state.request_navigate_tx(
                         Route::Board {
@@ -55,7 +55,7 @@ pub fn task_error(project: &str, number: u64, error: &ReadError, theme: &UsineTh
 fn retry(key: &'static str, theme: &UsineTheme) -> El {
     Button::new("Retry")
         .variant(ButtonVariant::Contrast)
-        .control_size(ControlSize::Small)
+        .control_size(ControlSize::Regular)
         .on_press(|state: &mut AppState| state.navigate(state.route.clone()))
         .build(&theme.kit)
         .key(key)
