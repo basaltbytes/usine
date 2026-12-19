@@ -521,7 +521,7 @@ fn worker_detail_renders_operational_read_view_machines_and_findings() {
         Some("run-1234567890")
     );
     match rx.try_recv().expect("expected OpenRun") {
-        AppCommand::OpenRun { run_id } => assert_eq!(run_id, "run-1234567890"),
+        AppCommand::OpenRun { run_id, .. } => assert_eq!(run_id, "run-1234567890"),
         _ => panic!("expected OpenRun"),
     }
 }

@@ -399,7 +399,7 @@ mod tests {
                 number: 10,
             }),
             run_id: Some("run-1".to_owned()),
-            run_last_seq: 42,
+            run_last_seq: Some(42),
             ..ActiveView::default()
         };
 

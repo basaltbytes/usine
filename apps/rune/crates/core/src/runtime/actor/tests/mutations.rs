@@ -328,7 +328,7 @@ async fn writes_finish_with_reads_held_and_only_refresh_visible_resources() {
         actor.active_view.enter_project("main".into(), false);
         if matches!(command, AppCommand::RunAction { .. }) {
             actor.active_view.run_id = Some("r".into());
-            actor.active_view.run_last_seq = 7;
+            actor.active_view.run_last_seq = Some(7);
             actor
                 .active_view
                 .unfolded_lanes

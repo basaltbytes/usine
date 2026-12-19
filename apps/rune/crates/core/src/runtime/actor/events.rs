@@ -37,7 +37,8 @@ impl RuntimeActor {
                 max_seq,
             } if generation == current => {
                 if self.active_view.run_id.as_deref() == Some(run_id.as_str()) {
-                    self.active_view.run_last_seq = self.active_view.run_last_seq.max(max_seq);
+                    self.active_view.run_last_seq =
+                        self.active_view.run_last_seq.max(Some(max_seq));
                 }
             }
             InternalEvent::ConversationFetched {
@@ -126,8 +127,10 @@ impl RuntimeActor {
                 generation,
                 requested,
                 canonical,
+                etag,
             } if generation == current => {
                 if self.active_view.task.as_ref() == Some(&requested) {
+                    self.active_view.task_etag = etag;
                     self.active_view.task = Some(canonical);
                 }
             }

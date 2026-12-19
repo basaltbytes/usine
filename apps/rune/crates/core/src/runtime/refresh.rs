@@ -78,11 +78,27 @@ struct SlotState {
 #[derive(Default, Debug)]
 pub(crate) struct RefreshCoordinator {
     pub(super) reads: std::sync::Arc<super::reads::Reads>,
+    pub(super) hover: Option<(RefreshSlot, tokio::time::Instant)>,
+    pub(super) hidden: bool,
+    pub(super) detail_generation: Option<std::sync::Arc<std::sync::atomic::AtomicU64>>,
     pub(super) freshness: super::freshness::Freshness,
     in_flight: HashMap<RefreshSlot, SlotState>,
 }
 
 impl RefreshCoordinator {
+    pub fn running(&self, slot: &RefreshSlot) -> bool {
+        self.in_flight.contains_key(slot)
+    }
+
+    pub fn reset_details(&mut self) {
+        self.hover = None;
+        if let Some(generation) = self.detail_generation.take() {
+            generation.store(u64::MAX, std::sync::atomic::Ordering::Release);
+        }
+        self.in_flight
+            .retain(|slot, _| !matches!(slot, RefreshSlot::Task(_) | RefreshSlot::Run(_)));
+    }
+
     /// Requests a refresh for `slot` with `options`.
     ///
     /// Returns `true` when no fetch is currently in flight for `slot` (the caller must spawn it).
@@ -134,6 +150,7 @@ impl RefreshCoordinator {
 
     /// Drops all tracked slots on server stop, restart, or generation bump.
     pub(crate) fn clear(&mut self) {
+        self.reset_details();
         self.in_flight.clear();
         self.reads = Default::default();
         self.freshness = Default::default();

@@ -342,7 +342,9 @@ mod tests {
             "Open run must open RunDrawer for the need's run_id"
         );
         let cmd = rx.try_recv().expect("OpenRun command dispatched");
-        assert!(matches!(cmd, AppCommand::OpenRun { ref run_id } if run_id == "run-142"));
+        assert!(
+            matches!(cmd, AppCommand::OpenRun { after: None, ref run_id } if run_id == "run-142")
+        );
     }
 
     #[test]

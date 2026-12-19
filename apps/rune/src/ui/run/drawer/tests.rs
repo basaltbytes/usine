@@ -335,7 +335,7 @@ fn drawer_opens_switches_expands_and_closes() {
         Some("run-2")
     );
     let cmd = rx.try_recv().expect("OpenRun dispatched on switch");
-    assert!(matches!(cmd, AppCommand::OpenRun { ref run_id } if run_id == "run-2"));
+    assert!(matches!(cmd, AppCommand::OpenRun { ref run_id , ..} if run_id == "run-2"));
 
     // Close drawer via close button
     click(&mut rt, "run-drawer-close");

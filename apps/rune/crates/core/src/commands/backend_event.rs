@@ -72,7 +72,9 @@ pub enum BackendEvent {
         item_key: String,
         error: Option<String>,
     },
+    DetailsReset,
     TaskLoaded {
+        etag: Option<String>,
         key: TaskKey,
         task: TaskView,
         item: Option<ItemView>,

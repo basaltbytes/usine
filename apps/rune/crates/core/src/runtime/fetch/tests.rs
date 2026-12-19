@@ -57,9 +57,13 @@ impl TaskFetcher for FakeTaskFetcher {
         &self,
         _repository: String,
         _number: u64,
-    ) -> Result<TaskView, ApiError> {
+        _etag: Option<&str>,
+    ) -> Result<Conditional<TaskView>, ApiError> {
         match &self.task_result {
-            Ok(task) => Ok(task.clone()),
+            Ok(task) => Ok(Conditional::Modified(crate::api::client::Tagged {
+                value: task.clone(),
+                etag: None,
+            })),
             Err(msg) => Err(ApiError::Http {
                 status: 500,
                 code: Some("TaskReadFailed".to_owned()),
@@ -199,6 +203,7 @@ async fn fetch_task_emits_task_loaded_immediately_before_parallel_secondary_read
         1,
         internal_tx,
         requested_key.clone(),
+        None,
     )
     .await;
 
@@ -212,7 +217,7 @@ async fn fetch_task_emits_task_loaded_immediately_before_parallel_secondary_read
             task,
             item: None,
             merge: None,
-        } if *key == requested_key && task.number == 142
+         ..} if *key == requested_key && task.number == 142
     ));
 
     // TaskCanonicalized must have been dispatched to the actor.
@@ -222,7 +227,7 @@ async fn fetch_task_emits_task_loaded_immediately_before_parallel_secondary_read
         InternalEvent::TaskCanonicalized {
             generation: 1,
             requested,
-            canonical,
+            canonical, ..
         } if requested.number == 188 && canonical.number == 142
     ));
 
@@ -278,6 +283,7 @@ async fn fetch_task_emits_task_load_failed_on_error_without_secondary_reads() {
         1,
         internal_tx,
         key.clone(),
+        None,
     )
     .await;
 

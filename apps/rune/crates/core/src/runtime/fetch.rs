@@ -9,7 +9,7 @@ use serde_json::Value;
 use tokio::sync::mpsc;
 use tracing::{debug, warn};
 
-use crate::api::client::{ApiError, UsineClient};
+use crate::api::client::{ApiError, Conditional, UsineClient};
 use crate::api::types::{
     ChangeNotice, ConfigProblem, ConversationEventEntry, ConversationEventsResponse,
     ConversationView, FactoryOverview, FileChangesScope, ItemView, LoopDraftRequest,
@@ -75,6 +75,7 @@ pub(crate) enum InternalEvent {
         active: bool,
     },
     TaskCanonicalized {
+        etag: Option<String>,
         generation: u64,
         requested: TaskKey,
         canonical: TaskKey,
@@ -159,7 +160,8 @@ pub(crate) struct ActiveView {
     pub unfolded_lanes: HashSet<(String, String)>,
     pub task: Option<TaskKey>,
     pub run_id: Option<String>,
-    pub run_last_seq: u64,
+    pub run_last_seq: Option<u64>,
+    pub task_etag: Option<String>,
     pub conversation_id: Option<String>,
     pub conversation_next_event: u64,
     pub loops_open: bool,
@@ -183,7 +185,8 @@ impl Default for ActiveView {
             unfolded_lanes: HashSet::new(),
             task: None,
             run_id: None,
-            run_last_seq: 0,
+            run_last_seq: None,
+            task_etag: None,
             conversation_id: None,
             conversation_next_event: 0,
             loops_open: false,

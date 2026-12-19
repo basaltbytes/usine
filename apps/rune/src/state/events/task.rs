@@ -20,6 +20,7 @@ impl AppState {
         task: TaskView,
         item: Option<ItemView>,
         merge: Option<PullRequestMergeCheckView>,
+        etag: Option<String>,
     ) {
         let route_match = match &self.route {
             Route::TaskDetail {
@@ -103,19 +104,22 @@ impl AppState {
             for entry in next.pr_files.values_mut() {
                 entry.stale_head = false;
             }
+            next.etag = etag;
             self.active_task = Some(next);
             self.ensure_active_task_tab_loaded();
+        } else {
+            let canonical = TaskKey {
+                repository: task.repository.clone(),
+                number: task.number,
+            };
+            let mut entry = TaskState::loaded(canonical, task, item, merge);
+            entry.etag = etag;
+            self.keep_task(entry);
         }
     }
 
     pub(super) fn on_task_item_loaded(&mut self, key: TaskKey, item: ItemView) {
-        if let Some(active) = self.active_task.as_mut()
-            && active.key.repository == key.repository
-            && (active.key.number == key.number
-                || active.task.as_ref().is_some_and(|t| {
-                    t.number == key.number || t.items.iter().any(|i| i.number == key.number)
-                }))
-        {
+        if let Some(active) = self.task_for_update(&key) {
             active.description_errors.remove(&item.number);
             active.item = Some(item);
         }
@@ -131,13 +135,7 @@ impl AppState {
     }
 
     pub(super) fn on_task_pr_item_loaded(&mut self, key: TaskKey, item: ItemView) {
-        if let Some(active) = self.active_task.as_mut()
-            && active.key.repository == key.repository
-            && (active.key.number == key.number
-                || active.task.as_ref().is_some_and(|t| {
-                    t.number == key.number || t.items.iter().any(|i| i.number == key.number)
-                }))
-        {
+        if let Some(active) = self.task_for_update(&key) {
             active.description_errors.remove(&item.number);
             active.pr_item = Some(item);
         }
@@ -227,6 +225,7 @@ impl AppState {
         }
         if let Some(key) = refetch_key {
             self.send(AppCommand::OpenTask {
+                etag: None,
                 repository: key.repository,
                 number: key.number,
             });

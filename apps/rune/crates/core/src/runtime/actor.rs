@@ -344,6 +344,11 @@ pub(crate) async fn run_actor(
                 return;
             }
         }
+        let hover_deadline = actor
+            .refreshes
+            .hover
+            .as_ref()
+            .map(|(_, deadline)| *deadline);
         let sse_flush_fut = async {
             match actor.sse_flush_deadline {
                 Some(deadline) => tokio::time::sleep_until(deadline).await,
@@ -367,6 +372,7 @@ pub(crate) async fn run_actor(
                     break;
                 }
             }
+            () = wait_for_hover(hover_deadline) => actor.prefetch_hovered(),
             () = sse_flush_fut => {
                 actor.flush_pending_sse_plan();
             }
@@ -391,6 +397,13 @@ pub(crate) async fn run_actor(
     }
 
     actor.shutdown().await;
+}
+
+async fn wait_for_hover(deadline: Option<tokio::time::Instant>) {
+    match deadline {
+        Some(at) => tokio::time::sleep_until(at).await,
+        None => std::future::pending().await,
+    }
 }
 
 async fn wait_for_termination_signal() {
@@ -447,6 +460,8 @@ impl RuntimeActor {
 
     pub(super) fn clear_refresh_state(&mut self) {
         self.refreshes.clear();
+        self.active_view.task_etag = None;
+        self.active_view.run_last_seq = None;
         self.pending_sse_plan = None;
         self.sse_flush_deadline = None;
         self.overview_loaded = false;
@@ -553,6 +568,7 @@ impl RuntimeActor {
 
     pub(super) fn record_view_intent(&mut self, cmd: &AppCommand) {
         match cmd {
+            AppCommand::WindowVisible(visible) => self.refreshes.hidden = !visible,
             AppCommand::EnterOverview => {
                 self.active_view.enter_overview();
             }
@@ -577,7 +593,9 @@ impl RuntimeActor {
             } => {
                 self.persist_lane_folded(project, lane_id, *folded);
             }
-            AppCommand::OpenTask { repository, number } => {
+            AppCommand::OpenTask {
+                repository, number, ..
+            } => {
                 self.active_view.enter_task(TaskKey {
                     repository: repository.clone(),
                     number: *number,
@@ -586,13 +604,13 @@ impl RuntimeActor {
             AppCommand::CloseTask => {
                 self.active_view.task = None;
             }
-            AppCommand::OpenRun { run_id } => {
+            AppCommand::OpenRun { run_id, .. } => {
                 self.active_view.run_id = Some(run_id.clone());
-                self.active_view.run_last_seq = 0;
+                self.active_view.run_last_seq = None;
             }
             AppCommand::CloseRun => {
                 self.active_view.run_id = None;
-                self.active_view.run_last_seq = 0;
+                self.active_view.run_last_seq = None;
             }
             AppCommand::OpenLoops => self.active_view.enter_loops(None),
             AppCommand::FetchFlowProject { project } => {

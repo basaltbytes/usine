@@ -108,6 +108,7 @@ async fn missing_task_and_unavailable_description_report_different_failures() {
     let mut commands = mpsc::unbounded_channel().1;
     tokio::time::timeout(Duration::from_secs(6), async {
         let open = |number| AppCommand::OpenTask {
+            etag: None,
             repository: "acme/core".into(),
             number,
         };
@@ -305,4 +306,118 @@ async fn overview_reuses_live_reads_until_an_applicable_notice_or_reconnect() {
         .await;
     finish_reads(&mut actor, &mut internal).await;
     assert_eq!((count("/desk"), count("/attention")), (4, 3));
+}
+
+#[tokio::test]
+async fn retained_transcript_reads_only_after_its_cursor_and_reset_forces_a_full_read() {
+    let (url, requests) = spawn_mock_http(|_| MockResponse::json(503, &json!({}))).await;
+    let sink = Arc::new(RecordingSink::new());
+    let (mut actor, mut internal) = test_actor(sink.clone());
+    actor.client = Some(Arc::new(UsineClient::new(url, "token").unwrap()));
+    let mut commands = mpsc::unbounded_channel().1;
+    actor
+        .handle_command(
+            AppCommand::OpenRun {
+                run_id: "kept".into(),
+                after: Some(120),
+            },
+            &mut commands,
+        )
+        .await;
+    finish_reads(&mut actor, &mut internal).await;
+    let reads = || {
+        requests
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|r| {
+                r.target == "/api/views/runs/kept" || r.target.starts_with("/api/views/runs/kept?")
+            })
+            .map(|r| r.target.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(reads(), ["/api/views/runs/kept?after=120"]);
+    actor.handle_change_notice(ChangeNotice {
+        revision: 42,
+        reset: true,
+        changes: vec![],
+    });
+    finish_reads(&mut actor, &mut internal).await;
+    assert!(
+        sink.snapshot()
+            .iter()
+            .any(|e| matches!(e, BackendEvent::DetailsReset))
+    );
+    assert_eq!(
+        reads(),
+        ["/api/views/runs/kept?after=120", "/api/views/runs/kept"]
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn short_or_hidden_hover_skips_the_read_and_open_joins_a_pending_prefetch() {
+    use crate::commands::DetailKey;
+    let (url, requests) = spawn_mock_http(|_|MockResponse::json(200,&json!({"repository":"acme/core","number":1,"title":"Read","current":"acme/core#1","lane":{"id":"ready","name":"Ready"}}))).await;
+    let (mut actor, mut internal) = test_actor(Arc::new(RecordingSink::new()));
+    actor.client = Some(Arc::new(UsineClient::new(url, "token").unwrap()));
+    let mut commands = mpsc::unbounded_channel().1;
+    let key = TaskKey {
+        repository: "acme/core".into(),
+        number: 1,
+    };
+    let hover = |hovered| AppCommand::HoverDetail {
+        key: DetailKey::Task(key.clone()),
+        hovered,
+    };
+    actor.handle_command(hover(true), &mut commands).await;
+    tokio::time::advance(Duration::from_millis(100)).await;
+    actor.prefetch_hovered();
+    actor.handle_command(hover(false), &mut commands).await;
+    actor
+        .handle_command(AppCommand::WindowVisible(false), &mut commands)
+        .await;
+    actor.handle_command(hover(true), &mut commands).await;
+    tokio::time::advance(Duration::from_millis(200)).await;
+    actor.prefetch_hovered();
+    assert_eq!(actor.refreshes.in_flight_count(), 0);
+    actor
+        .handle_command(AppCommand::WindowVisible(true), &mut commands)
+        .await;
+    actor.handle_command(hover(true), &mut commands).await;
+    tokio::time::advance(Duration::from_millis(150)).await;
+    actor.prefetch_hovered();
+    tokio::time::resume();
+    let count = || {
+        requests
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|r| r.target == "/api/views/tasks/acme/core/1")
+            .count()
+    };
+    tokio::time::timeout(Duration::from_secs(8), async {
+        while count() == 0 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    actor.open_task(key.clone(), None);
+    finish_reads(&mut actor, &mut internal).await;
+    assert_eq!(count(), 1);
+    actor
+        .handle_command(AppCommand::CloseTask, &mut commands)
+        .await;
+    actor.handle_change_notice(
+        serde_json::from_value(
+            json!({"revision":3,"reset":false,"changes":[{"kind":"item","id":"acme/core#1"}]}),
+        )
+        .unwrap(),
+    );
+    actor.flush_pending_sse_plan();
+    finish_reads(&mut actor, &mut internal).await;
+    assert_eq!(count(), 1);
+    actor.open_task(key, None);
+    finish_reads(&mut actor, &mut internal).await;
+    assert_eq!(count(), 2);
 }

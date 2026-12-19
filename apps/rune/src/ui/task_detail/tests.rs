@@ -882,7 +882,7 @@ fn task_load_failed_renders_error_panel_with_retry_and_preserves_already_loaded_
     assert!(
         cmds.iter().any(|c| matches!(
             c,
-            AppCommand::OpenTask { repository, number: 142 } if repository == "acme/core"
+            AppCommand::OpenTask { repository, number: 142 , ..} if repository == "acme/core"
         )),
         "Retry must dispatch OpenTask, got: {cmds:?}"
     );
@@ -926,6 +926,7 @@ fn task_item_loaded_populates_body_async_and_survives_subsequent_task_refresh() 
     apply_event(
         &mut rt,
         BackendEvent::TaskLoaded {
+            etag: None,
             key: key.clone(),
             task: task.clone(),
             item: None,
@@ -983,6 +984,7 @@ fn task_item_loaded_populates_body_async_and_survives_subsequent_task_refresh() 
     apply_event(
         &mut rt,
         BackendEvent::TaskLoaded {
+            etag: None,
             key,
             task,
             item: None,
@@ -1020,7 +1022,7 @@ fn navigation_avoids_select_project_full_on_task_detail_and_uses_enter_overview(
     );
     assert!(cached_cmds.iter().any(|c| matches!(
         c,
-        AppCommand::OpenTask { repository, number: 200 } if repository == "acme/core"
+        AppCommand::OpenTask { repository, number: 200 , ..} if repository == "acme/core"
     )));
 
     // Uncached project -> dispatches lightweight SelectProject + OpenTask (NEVER SelectProjectFull).
@@ -1042,7 +1044,7 @@ fn navigation_avoids_select_project_full_on_task_detail_and_uses_enter_overview(
     )));
     assert!(uncached_cmds.iter().any(|c| matches!(
         c,
-        AppCommand::OpenTask { repository, number: 5 } if repository == "acme/unknown"
+        AppCommand::OpenTask { repository, number: 5 , ..} if repository == "acme/unknown"
     )));
 
     // Navigating to Overview dispatches lightweight EnterOverview (NOT RefreshAll).
@@ -1154,6 +1156,7 @@ fn multi_pr_files_selection_survives_background_sse_refresh_and_tab_reclick() {
     apply_event(
         &mut rt,
         BackendEvent::TaskLoaded {
+            etag: None,
             key: key.clone(),
             task: refreshed_task,
             item: None,
@@ -1257,7 +1260,7 @@ fn task_detail_renders_opened_by_and_verified_opened_issues() {
     let cmds = drain_commands(&mut rx);
     assert!(cmds.iter().any(|c| matches!(
         c,
-        AppCommand::OpenRun { run_id } if run_id == "run-origin-9911"
+        AppCommand::OpenRun { run_id , ..} if run_id == "run-origin-9911"
     )));
 
     // Dismiss drawer and click the opened-issue run pill -> opens `run-follow-5511`.
@@ -1272,7 +1275,7 @@ fn task_detail_renders_opened_by_and_verified_opened_issues() {
     let cmds = drain_commands(&mut rx);
     assert!(cmds.iter().any(|c| matches!(
         c,
-        AppCommand::OpenRun { run_id } if run_id == "run-follow-5511"
+        AppCommand::OpenRun { run_id , ..} if run_id == "run-follow-5511"
     )));
 }
 

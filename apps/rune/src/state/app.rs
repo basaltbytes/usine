@@ -91,6 +91,7 @@ impl AppState {
             expanded_history_lanes: HashSet::new(),
             lane_move_open: None,
             board_ui: BoardUiState::default(),
+            recent: Default::default(),
             active_task: None,
             active_run: None,
             run_drawer: None,
@@ -200,6 +201,7 @@ impl AppState {
         self.expanded_history_lanes.clear();
         self.lane_move_open = None;
         self.board_ui = BoardUiState::default();
+        self.recent = Default::default();
         self.active_task = None;
         self.active_run = None;
         self.run_drawer = None;

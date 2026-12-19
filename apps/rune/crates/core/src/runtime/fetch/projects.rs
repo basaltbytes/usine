@@ -132,7 +132,7 @@ impl FetchCtx {
         }
     }
 
-    pub async fn fetch_task(&self, key: TaskKey) {
+    pub async fn fetch_task(&self, key: TaskKey, etag: Option<String>) {
         fetch_task_with(
             Arc::clone(&self.client),
             Arc::clone(&self.sink),
@@ -140,6 +140,7 @@ impl FetchCtx {
             self.my_gen,
             self.internal_tx.clone(),
             key,
+            etag,
         )
         .await;
     }

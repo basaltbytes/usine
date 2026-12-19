@@ -16,6 +16,70 @@ use super::AppState;
 
 const MAX_TRANSCRIPT_EVENTS: usize = 1500;
 
+fn cap_transcript(
+    merged: &mut Vec<TranscriptEventView>,
+    merged_earlier: &mut Vec<EarlierTranscriptCursor>,
+) {
+    // Cap automatic live-tail appends, but never slice active tail events when the
+    // operator explicitly paginates earlier history (which would desync run_last_seq).
+    let mut evicted_max_by_attempt: HashMap<String, u64> = HashMap::new();
+    if merged.len() > MAX_TRANSCRIPT_EVENTS {
+        let drop_count = merged.len() - MAX_TRANSCRIPT_EVENTS;
+        for ev in merged.drain(..drop_count) {
+            let slot = evicted_max_by_attempt
+                .entry(ev.attempt_id)
+                .or_insert(ev.sequence);
+            *slot = (*slot).max(ev.sequence);
+        }
+    }
+
+    // Record or advance earlier_transcript cursors for any attempts trimmed by
+    // MAX_TRANSCRIPT_EVENTS so "Load earlier transcript" never disappears mid-run.
+    for (aid, max_evicted) in evicted_max_by_attempt {
+        let before = merged
+            .iter()
+            .filter(|ev| ev.attempt_id == aid)
+            .map(|ev| ev.sequence)
+            .min()
+            .unwrap_or_else(|| max_evicted.saturating_add(1));
+        if let Some(cursor) = merged_earlier.iter_mut().find(|c| c.attempt_id == aid) {
+            cursor.before = before;
+        } else {
+            merged_earlier.push(EarlierTranscriptCursor {
+                attempt_id: aid,
+                before,
+            });
+        }
+    }
+}
+
+impl RunState {
+    pub(super) fn cap_transcript(&mut self) {
+        if let Some(d) = self.detail.as_mut()
+            && d.transcript.len() > MAX_TRANSCRIPT_EVENTS
+        {
+            cap_transcript(&mut d.transcript, &mut d.earlier_transcript);
+            self.detail_revision = self.detail_revision.wrapping_add(1);
+            self.cached_document.get_mut().take();
+        }
+    }
+
+    pub(super) fn merge_inactive_tail(&mut self, mut detail: RunDetailView) {
+        if let Some(previous) = self.detail.take() {
+            detail.earlier_transcript = previous.earlier_transcript;
+            detail.transcript.extend(previous.transcript);
+            detail.transcript.sort_by_key(|e| e.sequence);
+            detail
+                .transcript
+                .dedup_by(|a, b| a.sequence == b.sequence && a.attempt_id == b.attempt_id);
+            self.detail = Some(detail);
+            self.detail_revision = self.detail_revision.wrapping_add(1);
+            self.cached_document.get_mut().take();
+            self.cap_transcript();
+        }
+    }
+}
+
 /// Active selection inside the full-page `RunWorkspace` left outline.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum OutlineSelection {
@@ -199,6 +263,7 @@ impl ReaderDocumentCacheKey {
 
 #[derive(Clone, Debug)]
 pub struct RunState {
+    pub preview: Option<String>,
     pub detail: Option<RunDetailView>,
     pub github_changes: Option<RunGitHubChangesView>,
     pub github_changes_error: Option<String>,
@@ -235,6 +300,7 @@ pub struct RunState {
 impl RunState {
     pub fn loading() -> Self {
         Self {
+            preview: None,
             detail: None,
             github_changes: None,
             github_changes_error: None,
@@ -403,19 +469,6 @@ impl AppState {
                 };
                 merged.sort_by_key(|ev| (ev.sequence, ev.attempt_id.clone()));
                 merged.dedup_by(|a, b| a.sequence == b.sequence && a.attempt_id == b.attempt_id);
-                // Cap automatic live-tail appends, but never slice active tail events when the
-                // operator explicitly paginates earlier history (which would desync run_last_seq).
-                let mut evicted_max_by_attempt: HashMap<String, u64> = HashMap::new();
-                if !prepend_earlier && merged.len() > MAX_TRANSCRIPT_EVENTS {
-                    let drop_count = merged.len() - MAX_TRANSCRIPT_EVENTS;
-                    for ev in merged.drain(..drop_count) {
-                        let slot = evicted_max_by_attempt
-                            .entry(ev.attempt_id)
-                            .or_insert(ev.sequence);
-                        *slot = (*slot).max(ev.sequence);
-                    }
-                }
-
                 // Preserve existing earlier_transcript cursors on live tailing (`?after=` always
                 // returns `[]`), and update only the requested attempt's cursor on `?before=`.
                 let mut merged_earlier = if append_tail {
@@ -437,25 +490,9 @@ impl AppState {
                     cursors
                 };
 
-                // Record or advance earlier_transcript cursors for any attempts trimmed by
-                // MAX_TRANSCRIPT_EVENTS so "Load earlier transcript" never disappears mid-run.
-                for (aid, max_evicted) in evicted_max_by_attempt {
-                    let before = merged
-                        .iter()
-                        .filter(|ev| ev.attempt_id == aid)
-                        .map(|ev| ev.sequence)
-                        .min()
-                        .unwrap_or_else(|| max_evicted.saturating_add(1));
-                    if let Some(cursor) = merged_earlier.iter_mut().find(|c| c.attempt_id == aid) {
-                        cursor.before = before;
-                    } else {
-                        merged_earlier.push(EarlierTranscriptCursor {
-                            attempt_id: aid,
-                            before,
-                        });
-                    }
+                if !prepend_earlier {
+                    cap_transcript(&mut merged, &mut merged_earlier);
                 }
-
                 if prepend_earlier {
                     // Loading earlier history must never regress live run or session_state snapshots.
                     existing.transcript = merged;
@@ -629,6 +666,7 @@ impl AppState {
         };
         let run_id = detail.run.id.clone();
         self.active_run = Some(RunState {
+            preview: None,
             detail: Some(detail),
             github_changes: prev_github_changes,
             github_changes_error: prev_github_changes_error,

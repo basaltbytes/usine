@@ -53,7 +53,7 @@ impl RuntimeActor {
                     let gen_id = self.current_gen();
                     self.start_sse_stream(gen_id, client);
                 }
-                self.refresh_all_active(true);
+                self.refresh_all_active(false);
             }
             AppCommand::SelectProject(project) => {
                 self.active_view.enter_project(project.clone(), false);
@@ -134,19 +134,19 @@ impl RuntimeActor {
             } => {
                 self.persist_lane_folded(&project, &lane_id, folded);
             }
-            AppCommand::OpenTask { repository, number } => {
-                let key = TaskKey { repository, number };
-                self.active_view.enter_task(key.clone());
-                if self.client.is_some() {
-                    self.dispatch_refresh_slot(RefreshSlot::Task(key), SlotOptions::default());
-                } else {
-                    self.sink.emit(BackendEvent::TaskLoadFailed {
-                        key,
-                        error: crate::commands::ReadError::Failed(
-                            "Local server is not running".to_owned(),
-                        ),
-                    });
+            AppCommand::WindowVisible(visible) => {
+                self.refreshes.hidden = !visible;
+                if !visible {
+                    self.refreshes.hover = None;
                 }
+            }
+            AppCommand::HoverDetail { key, hovered } => self.hover_detail(key, hovered),
+            AppCommand::OpenTask {
+                repository,
+                number,
+                etag,
+            } => {
+                self.open_task(TaskKey { repository, number }, etag);
             }
             AppCommand::CloseTask => {
                 self.active_view.task = None;
@@ -214,16 +214,10 @@ impl RuntimeActor {
                     });
                 }
             }
-            AppCommand::OpenRun { run_id } => {
+            AppCommand::OpenRun { run_id, after } => {
                 self.active_view.run_id = Some(run_id.clone());
-                self.active_view.run_last_seq = 0;
-                self.dispatch_refresh_slot(
-                    RefreshSlot::Run(run_id.clone()),
-                    SlotOptions {
-                        full_reload: true,
-                        ..SlotOptions::default()
-                    },
-                );
+                self.active_view.run_last_seq = after;
+                self.read_detail(RefreshSlot::Run(run_id.clone()));
                 self.dispatch_refresh_slot(
                     RefreshSlot::RunGitHubChanges(run_id),
                     SlotOptions::default(),
@@ -231,7 +225,7 @@ impl RuntimeActor {
             }
             AppCommand::CloseRun => {
                 self.active_view.run_id = None;
-                self.active_view.run_last_seq = 0;
+                self.active_view.run_last_seq = None;
             }
             AppCommand::LoadEarlierTranscript {
                 run_id,

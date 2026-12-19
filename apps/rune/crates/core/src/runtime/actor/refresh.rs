@@ -1,9 +1,70 @@
 use super::*;
 
 impl RuntimeActor {
+    pub(super) fn open_task(&mut self, key: TaskKey, etag: Option<String>) {
+        self.active_view.enter_task(key.clone());
+        self.active_view.task_etag = etag;
+        if self.client.is_some() {
+            self.read_detail(RefreshSlot::Task(key));
+        } else {
+            self.sink.emit(BackendEvent::TaskLoadFailed {
+                key,
+                error: crate::commands::ReadError::Failed("Local server is not running".to_owned()),
+            });
+        }
+    }
+
+    pub(super) fn hover_detail(&mut self, key: crate::commands::DetailKey, hovered: bool) {
+        use crate::commands::DetailKey;
+        let slot = match key {
+            DetailKey::Task(key) => RefreshSlot::Task(key),
+            DetailKey::Run(id) => RefreshSlot::Run(id),
+        };
+        if hovered && !self.refreshes.hidden {
+            self.refreshes.hover = Some((
+                slot,
+                tokio::time::Instant::now() + std::time::Duration::from_millis(150),
+            ));
+        } else if self
+            .refreshes
+            .hover
+            .as_ref()
+            .is_some_and(|(current, _)| current == &slot)
+        {
+            self.refreshes.hover = None;
+        }
+    }
+
+    pub(super) fn prefetch_hovered(&mut self) {
+        if self
+            .refreshes
+            .hover
+            .as_ref()
+            .is_some_and(|(_, deadline)| *deadline > tokio::time::Instant::now())
+        {
+            return;
+        }
+        if let Some((slot, _)) = self.refreshes.hover.take()
+            && !self.refreshes.hidden
+            && !self.active_view.is_slot_relevant(&slot)
+        {
+            self.read_detail(slot);
+        }
+    }
+
+    pub(super) fn read_detail(&mut self, slot: RefreshSlot) {
+        self.refreshes.hover = None;
+        if !self.refreshes.running(&slot) {
+            self.dispatch_refresh_slot(slot, SlotOptions::default());
+        }
+    }
+
     pub(super) fn handle_change_notice(&mut self, notice: ChangeNotice) {
         self.refreshes.freshness.notice(&notice);
-        if notice.reset && !self.seen_initial_sse_reset {
+        if notice.reset
+            && !self.seen_initial_sse_reset
+            && self.refreshes.detail_generation.is_none()
+        {
             self.seen_initial_sse_reset = true;
             debug!(
                 revision = notice.revision,
@@ -21,6 +82,11 @@ impl RuntimeActor {
         }
 
         if notice.reset {
+            self.seen_initial_sse_reset = true;
+            self.refreshes.reset_details();
+            self.active_view.run_last_seq = None;
+            self.active_view.task_etag = None;
+            self.sink.emit(BackendEvent::DetailsReset);
             info!(
                 revision = notice.revision,
                 "SSE replay gap reset received; refreshing active views"
@@ -28,7 +94,7 @@ impl RuntimeActor {
             let mut combined = self.pending_sse_plan.take().unwrap_or_default();
             combined.merge(plan);
             self.sse_flush_deadline = None;
-            self.dispatch_refresh_plan(combined, false, true);
+            self.dispatch_refresh_plan(combined, true, true);
             return;
         }
 
@@ -117,13 +183,25 @@ impl RuntimeActor {
         slot: RefreshSlot,
         options: SlotOptions,
     ) {
+        let mut ctx = ctx;
+        if matches!(slot, RefreshSlot::Task(_) | RefreshSlot::Run(_)) {
+            ctx.generation = self
+                .refreshes
+                .detail_generation
+                .get_or_insert_with(|| Arc::new(AtomicU64::new(ctx.my_gen)))
+                .clone();
+        }
+        let task_tag = match &slot {
+            RefreshSlot::Task(key) if self.active_view.task.as_ref() == Some(key) => {
+                self.active_view.task_etag.clone()
+            }
+            _ => None,
+        };
         let run_tail_after = match &slot {
             RefreshSlot::Run(run_id)
-                if !options.full_reload
-                    && self.active_view.run_id.as_deref() == Some(run_id.as_str())
-                    && self.active_view.run_last_seq > 0 =>
+                if !options.full_reload && self.active_view.run_id.as_ref() == Some(run_id) =>
             {
-                Some(self.active_view.run_last_seq)
+                self.active_view.run_last_seq
             }
             _ => None,
         };
@@ -192,7 +270,7 @@ impl RuntimeActor {
                     success = ctx.fetch_folded_lane(project, lane, 0).await;
                 }
                 RefreshSlot::Task(key) => {
-                    ctx.fetch_task(key.clone()).await;
+                    ctx.fetch_task(key.clone(), task_tag).await;
                 }
                 RefreshSlot::Run(run_id) => {
                     ctx.fetch_run(run_id, run_tail_after).await;

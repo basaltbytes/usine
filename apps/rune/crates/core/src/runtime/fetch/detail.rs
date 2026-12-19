@@ -53,7 +53,7 @@ pub(super) async fn fetch_run_with<F: RunFetcher>(
     run_id: &str,
     tail_after: Option<u64>,
 ) {
-    let tail_cursor = tail_after.filter(|&after| after > 0);
+    let tail_cursor = tail_after;
     let append_tail = tail_cursor.is_some();
     let result = match tail_cursor {
         Some(after) => fetcher.fetch_run_tail(run_id, after).await,
@@ -117,8 +117,7 @@ pub(super) async fn fetch_run_with<F: RunFetcher>(
     }
 
     let max_seq = max_transcript_seq(&detail);
-    if max_seq > 0
-        && generation.load(Ordering::Acquire) == my_gen
+    if generation.load(Ordering::Acquire) == my_gen
         && internal_tx
             .send(InternalEvent::RunSeqObserved {
                 generation: my_gen,
@@ -148,7 +147,8 @@ pub(super) trait TaskFetcher: Send + Sync + 'static {
         &self,
         repository: String,
         number: u64,
-    ) -> impl std::future::Future<Output = Result<TaskView, ApiError>> + Send;
+        etag: Option<&str>,
+    ) -> impl std::future::Future<Output = Result<Conditional<TaskView>, ApiError>> + Send;
 
     fn fetch_item_view(
         &self,
@@ -169,8 +169,13 @@ impl TaskFetcher for UsineClient {
         UsineClient::is_remote(self)
     }
 
-    async fn fetch_task_view(&self, repository: String, number: u64) -> Result<TaskView, ApiError> {
-        self.task(&repository, number).await
+    async fn fetch_task_view(
+        &self,
+        repository: String,
+        number: u64,
+        etag: Option<&str>,
+    ) -> Result<Conditional<TaskView>, ApiError> {
+        self.task_conditional(&repository, number, etag).await
     }
 
     async fn fetch_item_view(&self, repository: String, number: u64) -> Result<ItemView, ApiError> {
@@ -195,6 +200,7 @@ pub(super) async fn fetch_task_with<F: TaskFetcher>(
     my_gen: u64,
     internal_tx: mpsc::UnboundedSender<InternalEvent>,
     key: TaskKey,
+    etag: Option<String>,
 ) {
     let emit = |event: BackendEvent| {
         if generation.load(Ordering::Acquire) == my_gen {
@@ -202,11 +208,12 @@ pub(super) async fn fetch_task_with<F: TaskFetcher>(
         }
     };
 
-    let task = match fetcher
-        .fetch_task_view(key.repository.clone(), key.number)
+    let (task, etag) = match fetcher
+        .fetch_task_view(key.repository.clone(), key.number, etag.as_deref())
         .await
     {
-        Ok(task) => task,
+        Ok(Conditional::NotModified) => return,
+        Ok(Conditional::Modified(body)) => (body.value, body.etag),
         Err(err) => {
             notify_terminal_api_error(&err, fetcher.is_remote(), &generation, my_gen, &internal_tx);
             warn!(
@@ -227,10 +234,10 @@ pub(super) async fn fetch_task_with<F: TaskFetcher>(
         repository: task.repository.clone(),
         number: task.number,
     };
-    if canonical != key
-        && generation.load(Ordering::Acquire) == my_gen
+    if generation.load(Ordering::Acquire) == my_gen
         && let Err(err) = internal_tx.send(InternalEvent::TaskCanonicalized {
             generation: my_gen,
+            etag: etag.clone(),
             requested: key.clone(),
             canonical: canonical.clone(),
         })
@@ -241,6 +248,7 @@ pub(super) async fn fetch_task_with<F: TaskFetcher>(
     // Emit the primary TaskView immediately so header and Walkthrough render without waiting on
     // GitHub threads or merge checks.
     emit(BackendEvent::TaskLoaded {
+        etag,
         key,
         task: task.clone(),
         item: None,

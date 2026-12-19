@@ -41,7 +41,15 @@ impl std::fmt::Debug for AppCommand {
                 .field("lane", lane)
                 .field("offset", offset)
                 .finish(),
-            Self::OpenTask { repository, number } => f
+            Self::HoverDetail { key, hovered } => f
+                .debug_tuple("HoverDetail")
+                .field(key)
+                .field(hovered)
+                .finish(),
+            Self::WindowVisible(visible) => f.debug_tuple("WindowVisible").field(visible).finish(),
+            Self::OpenTask {
+                repository, number, ..
+            } => f
                 .debug_struct("OpenTask")
                 .field("repository", repository)
                 .field("number", number)
@@ -73,7 +81,9 @@ impl std::fmt::Debug for AppCommand {
                 .field("base", base)
                 .field("head", head)
                 .finish(),
-            Self::OpenRun { run_id } => f.debug_struct("OpenRun").field("run_id", run_id).finish(),
+            Self::OpenRun { run_id, .. } => {
+                f.debug_struct("OpenRun").field("run_id", run_id).finish()
+            }
             Self::CloseRun => f.write_str("CloseRun"),
             Self::LoadEarlierTranscript {
                 run_id,

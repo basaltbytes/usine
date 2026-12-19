@@ -14,6 +14,12 @@ use crate::api::types::{
 };
 
 pub use app_command::AppCommand;
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum DetailKey {
+    Task(TaskKey),
+    Run(String),
+}
 pub use backend_event::{BackendEvent, EventSink};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
