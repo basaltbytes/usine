@@ -95,21 +95,21 @@ fn drawer_keeps_unknown_option_fields_when_editing_check_and_priority() {
 
 #[test]
 fn saving_yaml_clears_old_diagnostics_and_refreshes_the_form() {
-    use crate::ui::loops::DrawerEditorMode;
+    use crate::ui::loops::{DrawerEditorMode, actions::save_flow_changes};
     use usine_rune_core::api::types::{
         ConfigProblem, ConfigurationEntityKey, ConfigurationEntityView,
     };
     use usine_rune_core::commands::BackendEvent;
     use usine_rune_core::flow::EntitySaveStatus;
 
-    let (mut rt, _) = build_loops_runtime("loops-drawer");
+    let (mut rt, mut rx) = build_loops_runtime("loops-drawer");
+    click_key(&mut rt, "drawer-trig-without-rm-blocked");
     let id = "core/implement";
     let ui = &mut rt.state.loops_ui;
+    assert!(ui.drafts.is_dirty());
     ui.drawer_mode = DrawerEditorMode::Yaml;
     ui.yaml_edit.text.push_str("Add tests.");
     let text = ui.yaml_edit.text.clone();
-    let mut value = ui.stored_loops[id].0.value.clone();
-    value["body"] = format!("{}\nAdd tests.", ui.prompt_edit.text).into();
     ui.loop_problems.insert(
         id.into(),
         vec![ConfigProblem {
@@ -139,20 +139,24 @@ fn saving_yaml_clears_old_diagnostics_and_refreshes_the_form() {
     });
     let ui = &rt.state.loops_ui;
     assert!(!ui.is_yaml_dirty());
+    assert!(!ui.drafts.is_dirty());
     assert!(ui.problems_for_loop(id).is_empty());
     assert!(ui.save_errors.is_empty());
 
+    let refreshed = format!("{text} Check formatting.");
+    let mut value = ui.stored_loops[id].0.value.clone();
+    value["body"] = format!("{}\nAdd tests. Check formatting.", ui.prompt_edit.text).into();
     rt.update(|s, tx| {
         s.apply_backend_event(
             BackendEvent::FlowProjectLoaded {
                 project: "core".into(),
-                head_number: 13,
+                head_number: 14,
                 project_entity: None,
                 loop_entities: vec![ConfigurationEntityView {
                     key: ConfigurationEntityKey::new("loop", id),
                     value,
-                    text,
-                    number: 13,
+                    text: refreshed.clone(),
+                    number: 14,
                     quarantine: None,
                     can: None,
                 }],
@@ -160,8 +164,23 @@ fn saving_yaml_clears_old_diagnostics_and_refreshes_the_form() {
             tx,
         )
     });
-    assert!(rt.state.loops_ui.prompt_edit.text.ends_with("Add tests."));
-    assert!(!rt.state.loops_ui.has_unsaved_changes());
+    let ui = &rt.state.loops_ui;
+    assert!(
+        ui.prompt_edit
+            .text
+            .ends_with("Add tests. Check formatting.")
+    );
+    assert_eq!(ui.yaml_edit.text, refreshed);
+    assert!(!ui.has_unsaved_changes());
+
+    rt.state.loops_ui.yaml_edit.text.push_str(" Run lint.");
+    save_flow_changes(&mut rt.state);
+    assert!(
+        std::iter::from_fn(|| rx.try_recv().ok()).any(|command| matches!(command,
+            AppCommand::SaveLoopText { expected: 14, original_text, .. }
+            if original_text == refreshed
+        ))
+    );
 }
 
 #[test]
