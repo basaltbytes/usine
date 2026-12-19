@@ -436,7 +436,7 @@ pub struct ProjectCan {
     pub create_issue: Can,
     #[serde(default)]
     pub create_entity: ProjectCreateEntityCan,
-    #[serde(default)]
+    #[serde(default = "Can::denied")]
     pub converse: Can,
 }
 
@@ -445,7 +445,7 @@ impl Default for ProjectCan {
         Self {
             create_issue: Can::denied(),
             create_entity: ProjectCreateEntityCan::default(),
-            converse: Can::default(),
+            converse: Can::denied(),
         }
     }
 }
@@ -713,6 +713,9 @@ mod tests {
             refused.reason_plain().as_deref(),
             Some("Need operate on acme_core.")
         );
+
+        let project: ProjectCan = serde_json::from_value(json!({})).expect("empty ProjectCan");
+        assert!(!project.converse.allowed);
 
         let default_run_can: RunCan = serde_json::from_value(json!({})).expect("empty RunCan");
         assert!(!default_run_can.approve.allowed);

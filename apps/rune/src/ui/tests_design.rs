@@ -70,7 +70,7 @@ fn page_titles_actions_and_content_align_at_both_widths() {
                 .iter()
                 .filter(|e| e.key.as_deref() == Some("page-title"))
                 .collect();
-            let split = scene == "conversations";
+            let split = matches!(scene, "conversations" | "conversations-read-only");
             assert_eq!(titles.len(), if split { 2 } else { 1 }, "{context}");
             for (idx, title) in titles.iter().enumerate() {
                 let x = if idx == 0 {

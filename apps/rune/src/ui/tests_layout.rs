@@ -388,7 +388,7 @@ fn assert_layout_invariants(rt: &Runtime<AppState>, vw: f32, vh: f32, context: &
 #[test]
 fn all_debug_scenes_fit_without_overflow_at_standard_and_narrow_viewports() {
     let list = scenes();
-    assert_eq!(list.len(), 40, "expected all 40 registered debug scenes");
+    assert_eq!(list.len(), 44, "expected all 44 registered debug scenes");
 
     for &(scene_name, _) in list {
         for &(vw, vh) in VIEWPORTS {
