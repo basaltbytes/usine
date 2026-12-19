@@ -347,7 +347,7 @@ pub(super) fn identity_and_repos_card(
                 let repo_add = candidate.clone();
                 let id_add = project_id.to_owned();
                 chips = chips.child(
-                    surface_card(row(), theme)
+                    row()
                         .key(format!("project-add-repo-{safe_id}-{safe_cand}"))
                         .role("button")
                         .label(format!("Add {candidate}"))
@@ -355,6 +355,9 @@ pub(super) fn identity_and_repos_card(
                         .px(8.0)
                         .gap(6.0)
                         .center_y()
+                        .radius(theme.kit.radius.sm)
+                        .fill(theme.colors.surface0.alpha(0.55))
+                        .border(1.0, theme.colors.border_input)
                         .cursor(Cursor::Pointer)
                         .focusable(true)
                         .hover_fill(theme.colors.mauve.alpha(0.14))
