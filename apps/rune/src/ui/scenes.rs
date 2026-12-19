@@ -1,4 +1,4 @@
-//! Deterministic headless UI scenes (part 1): registry, shared fixtures, boot, overview, board, tasks.
+//! Deterministic headless UI scenes (part 1): registry, shared fixtures, boot, overview.
 
 mod attention;
 mod desktop;
@@ -21,7 +21,11 @@ use usine_rune_core::api::types::{
 };
 use usine_rune_core::commands::{LogLine, LogStream, ServerPhase, ServerSnapshot};
 
-use self::detail::{scene_conversations, scene_run, scene_run_drawer, scene_setup, scene_task};
+use self::detail::{
+    scene_conversations, scene_loops, scene_loops_drawer, scene_loops_label_edit, scene_loops_list,
+    scene_notification_tray, scene_run, scene_run_drawer, scene_run_tools, scene_setup, scene_task,
+    scene_task_files, scene_task_palette, scene_task_walkthrough, scene_walkthrough_tables,
+};
 use self::full::{
     scene_access, scene_agent_detail, scene_agents, scene_history, scene_instance_settings,
     scene_members, scene_overview_stats, scene_plugins, scene_project_access,
@@ -51,7 +55,7 @@ static SCENES: &[SceneEntry] = &[
     ("overview-undoing", attention::undoing),
     ("overview-resetting", attention::resetting),
     ("no-project-access", permissions::no_project_access),
-    ("board", scene_board),
+    ("board", reads::board),
     ("board-not-found", reads::board_missing),
     ("board-error", reads::board_failed),
     ("task-not-found", reads::task_missing),
@@ -59,14 +63,18 @@ static SCENES: &[SceneEntry] = &[
     ("description-failed", reads::description_failed),
     ("setup-banner", reads::setup_banner),
     ("run-drawer", scene_run_drawer),
-    ("notification-tray", detail::scene_notification_tray),
-    ("tasks", scene_tasks),
+    ("notification-tray", scene_notification_tray),
+    ("tasks", reads::tasks),
     ("task", scene_task),
     ("task-from-card", reads::task_from_card),
-    ("task-palette", detail::scene_task_palette),
-    ("task-files", detail::scene_task_files),
-    ("task-walkthrough", detail::scene_task_walkthrough),
-    ("walkthrough-tables", detail::scene_walkthrough_tables),
+    ("task-palette", scene_task_palette),
+    ("task-multi-repo", reads::multi_repository_task),
+    ("task-truncated", reads::truncated_description),
+    ("task-files", scene_task_files),
+    ("task-files-no-attempts", reads::files_without_attempts),
+    ("task-files-no-commits", reads::files_without_commits),
+    ("task-walkthrough", scene_task_walkthrough),
+    ("walkthrough-tables", scene_walkthrough_tables),
     ("run", scene_run),
     ("run-pending", |s| run::waiting(s, "Pending", |_| {})),
     ("run-approval", |s| {
@@ -94,15 +102,15 @@ static SCENES: &[SceneEntry] = &[
     ("run-token-read", |s| run::token(s, "read")),
     ("run-token-write", |s| run::token(s, "write")),
     ("run-trigger", run::trigger),
-    ("run-tools", detail::scene_run_tools),
+    ("run-tools", scene_run_tools),
     ("run-long-output", |s| run::long_output(s, false)),
     ("run-long-output-expanded", |s| run::long_output(s, true)),
-    ("loops", detail::scene_loops),
-    ("loops-drawer", detail::scene_loops_drawer),
+    ("loops", scene_loops),
+    ("loops-drawer", scene_loops_drawer),
     ("loops-menu", detail::scene_loops_menu),
     ("loops-source", detail::scene_loops_source),
-    ("loops-label-edit", detail::scene_loops_label_edit),
-    ("loops-list", detail::scene_loops_list),
+    ("loops-label-edit", scene_loops_label_edit),
+    ("loops-list", scene_loops_list),
     ("conversations", scene_conversations),
     (
         "conversations-read-only",
@@ -769,18 +777,4 @@ fn scene_boot_error(state: &mut AppState) {
 fn scene_overview(state: &mut AppState) {
     seed_ready_base(state);
     state.route = Route::Overview;
-}
-
-fn scene_board(state: &mut AppState) {
-    seed_ready_base(state);
-    state.route = Route::Board {
-        project: "core".to_owned(),
-    };
-}
-
-fn scene_tasks(state: &mut AppState) {
-    seed_ready_base(state);
-    state.route = Route::Tasks {
-        project: "core".to_owned(),
-    };
 }

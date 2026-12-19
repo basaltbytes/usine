@@ -29,6 +29,14 @@ impl FetchCtx {
     ) -> RefreshPlan {
         let mut plan = RefreshPlan::default();
         match cmd {
+            AppCommand::DownloadStepOutput {
+                run_id,
+                name,
+                destination,
+            } => {
+                let body = self.client.step_output_body(&run_id, &name).await;
+                self.save_download("Download JSON", destination, body).await;
+            }
             AppCommand::DownloadAttachment {
                 conversation_id,
                 file,

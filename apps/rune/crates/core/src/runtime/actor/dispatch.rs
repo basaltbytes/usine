@@ -48,6 +48,7 @@ fn mutation_family(command: &AppCommand) -> &'static str {
         AppCommand::CallOperation { .. } | AppCommand::RunPluginPreflight { .. } => "operation",
         AppCommand::RevokeStandingGrant { .. } => "supervisor",
         AppCommand::DownloadAttachment { .. } => "attachment",
+        AppCommand::DownloadStepOutput { .. } => "output",
         _ => "other",
     }
 }
