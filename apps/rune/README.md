@@ -22,6 +22,10 @@ Use `--scene conversations-read-only`, `--scene run-without-intervene`, `--scene
 
 The board supports GitHub issue creation in a project repository, with optional labels from a writable lane. **Needs attention** on Overview and in the notification tray links to pending supervisor conversations and lets operators return an answer while background work is running. The Flow editor preserves cycle refunds on loop outcomes. In instance settings, **Check** requests fresh server upgrade status when the session permits it.
 
+## Live updates
+
+The runtime combines change notices and limits how often each read starts. Run transcripts and active conversations update at most every 250 ms, board and task views every second, and statistics every 10 seconds. While the window is hidden, the runtime keeps attention and unread counts up to date and queues one refresh per affected view. See [Live updates](../docs/src/content/docs/guides/use-the-desktop-app.md#live-updates).
+
 ## Architecture
 
 The Cargo workspace contains two crates with `#![forbid(unsafe_code)]`:
