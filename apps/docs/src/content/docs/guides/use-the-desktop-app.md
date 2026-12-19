@@ -128,15 +128,27 @@ Removing a saved remote connection in **Connections…** also deletes its stored
 
 ## Set up a local instance
 
-When a local instance folder has no GitHub identity configured, the app opens **Factory setup** natively:
+When a local instance folder has no GitHub identity, the app opens **Factory setup**. Choose a GitHub App or a personal login.
 
-- **Create a GitHub App**: Under **Create GitHub App**, enter an App name (up to 34 characters) and an optional organization, then select **Create GitHub App**. Confirm creation on GitHub in your browser; the browser returns to the app via `usine-desktop://setup` (or a temporary loopback callback when unbundled). Install the App on the account that owns your repositories, then select **Sign in with GitHub** to enroll as the first instance admin.
-- **Use a personal GitHub account**: When a local `gh` login or `USINE_GITHUB_TOKEN` is detected and every configured worker is local, select **Use personal GitHub account** to run as your own GitHub account. See [Use your GitHub login](/guides/use-your-github-login/).
-- **Connect model providers**: Under **Model connections**, sign in to providers or save API keys for your worker targets.
+### Create a GitHub App
 
-If credentials are missing, paste the contents of your saved `github-app.json` into **Restore GitHub App credentials** and select **Restore credentials**. If GitHub rejects the credentials or the App belongs to another account, select **Create another GitHub App**. Confirm **Set aside credentials** to move the old file to a backup. The old App stays on GitHub.
+Enter an App name of up to 34 characters. If one organization owns all the repositories in the registry, the app fills in **GitHub organization**. For a personal account, leave the field blank and sign in to GitHub as the repository owner. One installation covers one account. If the registry lists several owners or GitHub can't find an account, [change the registry](/guides/fix-github-access/#change-the-registry) before creating the App.
 
-Once GitHub setup is ready, you can turn on **Enable supervisor** under **Supervisor setup**. Choose a harness, enter a model, select an effort level, and save. Select **Activate factory** to finish setup. You can also configure the supervisor later in instance settings.
+Select **Create GitHub App** and confirm in your browser. The browser returns to the app through `usine-desktop://setup` or a temporary loopback callback. Install the App on the account that owns your repositories. The desktop app checks the installation automatically. Each access problem has its own row with the available actions. After fixing a problem, select **Check installation** to check immediately. Select **Sign in with GitHub** to enroll as the first instance admin.
+
+If credentials are missing, paste the contents of your saved `github-app.json` into **Restore GitHub App credentials** and select **Restore credentials**. If GitHub rejects the credentials or the App belongs to another account, select **Create another App** before activation. Confirm **Set aside credentials** to move the old file to a backup. The old App stays on GitHub.
+
+### Use a personal GitHub account
+
+If every worker is local, select **Use personal GitHub account** to use your local `gh` login or `USINE_GITHUB_TOKEN`. If the login is unavailable, fix the reported problem and select **Check again**.
+
+A token without the `workflow` scope can still sign in, but GitHub rejects pushes that change files in `.github/workflows`. For a `gh` login, run `gh auth refresh --scopes workflow`. For `USINE_GITHUB_TOKEN`, update the token's permissions. See [Use your GitHub login](/guides/use-your-github-login/).
+
+### Connect model providers and activate the factory
+
+Under **Model connections**, sign in to providers or save API keys for your worker targets.
+
+Once GitHub setup is ready, you can turn on **Enable supervisor** under **Supervisor setup**. Choose a harness, enter a model, select an effort level, and save. The status above the form shows **Ready** or **Not ready** and any reason the server gives. Select **Activate factory** to finish setup. You can also configure the supervisor later in instance settings.
 
 ## Visible pages and essential mode
 

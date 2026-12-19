@@ -12,6 +12,8 @@ The actor reports project and task read errors separately from missing resources
 
 If an instance or project omits `can.converse`, the client treats that scope as read-only. The conversation client sends uploads with a new conversation and posts attachment references in replies. The actor reads selected files and saves downloads off the UI thread. The conversation timeline pairs tool events, groups reasoning and calls between messages and permission requests, and exposes the latest reasoning line. The usage projection compares the latest two cumulative reports in message order.
 
+Manual GitHub access checks bypass the navigation cache and share the setup read with automatic polling. The actor reports when a check starts, completes, or fails. When setup allows activation, the actor requests the supervisor's conversation status. It checks whether the runtime is active before offering to replace a GitHub App.
+
 The client restores GitHub App credentials and requests a backup before replacing an App. The configuration client reads server templates and checks drafts without saving them. The loop codec preserves registered stream names, trigger settings, and explicit backfill choices. Loop and board lane edits retain additional server fields in nested objects, including outcomes and lane sources.
 
 The actor returns the request ID from each `CallOperation` in its `OperationResult`, including when the local server is offline. The desktop client uses the ID to match concurrent calls to the same operation on different runs.
