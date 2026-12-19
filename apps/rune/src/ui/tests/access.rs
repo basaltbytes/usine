@@ -6,7 +6,7 @@ use usine_rune_core::api::types::{
 use usine_rune_core::commands::{AppCommand, BackendEvent};
 
 use super::{build_scene_runtime, collect_visible_text};
-use crate::state::{AppState, Route, RunDrawerTab};
+use crate::state::{AppState, Route, RunDrawerTab, RunState};
 
 fn click(rt: &mut Runtime<AppState>, key: &str) {
     let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));
@@ -316,6 +316,24 @@ fn live_session_rechecks_intervention_access_before_sending() {
 }
 
 #[test]
+fn switching_runs_blocks_a_stale_cancel_confirmation_even_when_cancel_is_allowed() {
+    let (mut rt, mut rx) = build_scene_runtime("run-drawer");
+    click(&mut rt, "run-drawer-action-cancel");
+    refresh(&mut rt);
+
+    let mut detail = rt.state.active_run.take().unwrap().detail.unwrap();
+    detail.run.id = "run-143".into();
+    detail.run.can.cancel = Can::allowed();
+    rt.state.open_run_drawer(detail.run.id.clone());
+    rt.state.active_run = Some(RunState::from_detail(detail));
+    click(&mut rt, "run-drawer-confirm-cancel");
+    assert!(
+        !std::iter::from_fn(|| rx.try_recv().ok())
+            .any(|cmd| matches!(cmd, AppCommand::RunAction { .. }))
+    );
+}
+
+#[test]
 fn revoking_cancel_blocks_an_armed_confirmation_and_shows_other_actions() {
     let (mut rt, mut rx) = build_scene_runtime("run-drawer");
     click(&mut rt, "run-drawer-action-cancel");
@@ -375,6 +393,43 @@ fn empty_run_actions_show_the_first_access_refusal_and_ignore_state_refusals() {
                 .iter()
                 .any(|t| t == "Already closed.")
         );
+    }
+}
+
+#[test]
+fn losing_overview_access_keeps_unsaved_edits_until_discarding_to_open_tokens() {
+    for (scene, discard) in [
+        ("agent-detail", "entity-leave-guard-discard-btn"),
+        ("loops-drawer", "leave-guard-discard-btn"),
+    ] {
+        let (mut rt, _rx) = build_scene_runtime(scene);
+        if scene == "loops-drawer" {
+            click(&mut rt, "drawer-trig-without-rm-blocked");
+        } else {
+            rt.state.entity_editor.editing = true;
+            rt.state.entity_editor.dirty = true;
+        }
+        let original_route = rt.state.route.clone();
+        rt.state.session_loaded = true;
+        rt.state.session_permissions.clear();
+        refresh(&mut rt);
+
+        click(&mut rt, "no-access-tokens");
+        assert_eq!(rt.state.route, original_route);
+        assert!(rt.find(discard).is_some(), "{scene}");
+
+        rt.update(|state, tx| {
+            assert!(super::on_key(state, &KeyEvent::from(Key::Escape), tx));
+        });
+        refresh(&mut rt);
+        assert!(rt.find(discard).is_none());
+        assert_eq!(rt.state.route, original_route);
+
+        click(&mut rt, "nav-tokens");
+        refresh(&mut rt);
+        click(&mut rt, discard);
+        assert_eq!(rt.state.route, Route::Tokens);
+        assert!(rt.find("tokens-content").is_some());
     }
 }
 

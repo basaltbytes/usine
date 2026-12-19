@@ -51,7 +51,7 @@ pub fn device_token_metadata_row(tok: &TokenView, state: &AppState, theme: &Usin
 /// Full-screen blocking view shown whenever [`VersionGateState::blocks_connection`] is true.
 ///
 /// Users can update an older app or switch to another connection.
-pub fn version_gate_view(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El>) -> El {
+pub fn version_gate_view(state: &AppState, theme: &UsineTheme) -> El {
     let headline = state.version_gate.headline().unwrap_or("Version mismatch");
     let summary = state.version_gate.summary();
     let (client_ver, server_ver) = version_gate_values(&state.version_gate);
@@ -176,8 +176,6 @@ pub fn version_gate_view(state: &AppState, theme: &UsineTheme, overlays: &mut Ve
         ));
     }
     let card = card.child(actions);
-
-    mount_connections_modal(state, theme, overlays);
 
     gate_screen("version-gate-root", card, theme)
 }

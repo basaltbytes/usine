@@ -41,12 +41,8 @@ pub fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
 fn shell_body(state: &AppState, cx: &mut Cx<AppState>, overlays: &mut Vec<El>) -> El {
     let theme = &state.theme;
     if state.version_gate.blocks_connection() {
-        let body = connections::version_gate_view(state, theme, overlays);
-        updates::mount_updates_modal(state, theme, overlays);
-        dialogs::mount_sign_out_dialog(state, theme, overlays);
-        dialogs::mount_entity_leave_guard_dialog(state, theme, overlays);
-        loops::mount_leave_guard_dialog(state, theme, overlays);
-        return body;
+        mount_shell_dialogs(state, overlays);
+        return connections::version_gate_view(state, theme);
     }
 
     if state.signed_out || (state.server.phase != ServerPhase::Ready && state.overview.is_none()) {
@@ -57,9 +53,7 @@ fn shell_body(state: &AppState, cx: &mut Cx<AppState>, overlays: &mut Vec<El>) -
         } else {
             boot::view(state, theme)
         };
-        mount_connection_dialogs(state, overlays);
-        dialogs::mount_entity_leave_guard_dialog(state, theme, overlays);
-        loops::mount_leave_guard_dialog(state, theme, overlays);
+        mount_shell_dialogs(state, overlays);
         return body;
     }
 
@@ -69,7 +63,7 @@ fn shell_body(state: &AppState, cx: &mut Cx<AppState>, overlays: &mut Vec<El>) -
         } else {
             no_project_access(theme)
         };
-        mount_connection_dialogs(state, overlays);
+        mount_shell_dialogs(state, overlays);
         return split_view(
             state,
             cx,
@@ -94,9 +88,7 @@ fn shell_body(state: &AppState, cx: &mut Cx<AppState>, overlays: &mut Vec<El>) -
     if state.palette_open {
         overlays.push(palette::overlay(state, theme));
     }
-    mount_connection_dialogs(state, overlays);
-    dialogs::mount_entity_leave_guard_dialog(state, theme, overlays);
-    loops::mount_leave_guard_dialog(state, theme, overlays);
+    mount_shell_dialogs(state, overlays);
     dialogs::mount_operation_confirm_dialog(state, theme, overlays);
 
     let unread_indicator = state.needs_you_total() > 0
@@ -104,11 +96,13 @@ fn shell_body(state: &AppState, cx: &mut Cx<AppState>, overlays: &mut Vec<El>) -
     split_view(state, cx, main_body, toolbar, unread_indicator)
 }
 
-fn mount_connection_dialogs(state: &AppState, overlays: &mut Vec<El>) {
+fn mount_shell_dialogs(state: &AppState, overlays: &mut Vec<El>) {
     let theme = &state.theme;
     connections::mount_connections_modal(state, theme, overlays);
     updates::mount_updates_modal(state, theme, overlays);
     dialogs::mount_sign_out_dialog(state, theme, overlays);
+    dialogs::mount_entity_leave_guard_dialog(state, theme, overlays);
+    loops::mount_leave_guard_dialog(state, theme, overlays);
 }
 
 fn split_view(
@@ -153,7 +147,12 @@ fn split_view(
         .build(&theme.kit)
 }
 
-fn dismiss_connection_dialog(state: &mut AppState) -> bool {
+fn dismiss_shell_dialog(state: &mut AppState) -> bool {
+    if state.entity_editor.leave_guard.take().is_some()
+        || state.loops_ui.leave_guard.take().is_some()
+    {
+        return true;
+    }
     if state.connections_modal_open {
         state.connections_modal_open = false;
         state.add_remote_error = None;
@@ -180,7 +179,7 @@ pub fn on_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     }
 
     if !state.can_read_overview() {
-        return ev.key == Key::Escape && dismiss_connection_dialog(state);
+        return ev.key == Key::Escape && dismiss_shell_dialog(state);
     }
 
     if ev.is_command('k') {
@@ -219,15 +218,7 @@ pub fn on_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
             state.pending_operation_confirm = None;
             return true;
         }
-        if state.entity_editor.leave_guard.is_some() {
-            state.entity_editor.leave_guard = None;
-            return true;
-        }
-        if state.loops_ui.leave_guard.is_some() {
-            state.loops_ui.leave_guard = None;
-            return true;
-        }
-        if dismiss_connection_dialog(state) {
+        if dismiss_shell_dialog(state) {
             return true;
         }
         if state.notification_tray_open {
