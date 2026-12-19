@@ -61,7 +61,9 @@ Use `ui::components::page_header` for the page heading, optional mark, metadata,
 
 Use `page_tabs` and `page_tab` for underlined page navigation. Build `SegmentedControl` with `theme.segmented_kit()` for view switches. Use theme text styles and `ControlSize::Small` for compact buttons. Page frames use 24 points of horizontal padding and 20 points of vertical padding and section spacing. Standard cards use 16 points of padding and 12 points between children.
 
-Use `theme.kit.radius.md` for cards and inputs, `sm` for nested surfaces, and `lg` for floating surfaces. Use `xs` or `RADIUS_XXS` for small marks and 999 for pills and circles.
+Use `panel_card` for cards, `surface_card` for nested surfaces, and `overlay_surface` for floating panels. Pass a row or column to the builder and set the spacing on the result. Mount kit dialogs and popovers with `ThemedOverlay::mount`. Dialogs are 520 points wide. Use `theme.kit.radius.md` for inputs, `xs` or `RADIUS_XXS` for small marks, and 999 for pills and circles.
+
+Use `empty_state` for pages and `compact_empty_state` inside cards. Use `loading_skeleton_panel` for pending reads, `loading_skeleton_row` for lists, and `Callout::danger().role("alert")` for errors. Inspect these states with `--scene board-empty`, `tasks-empty`, `conversations-empty`, `task-loading`, `run-drawer-loading`, or `task-failed`.
 
 Use `ui::components::data_table` for tables. Give the name or title column a minimum width with `Column::Flex`. It takes the remaining space after the fixed columns. The header and rows scroll together horizontally inside the card. For a virtualized list, use `sticky` to keep the header above the vertical scroll area.
 
