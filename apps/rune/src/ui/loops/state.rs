@@ -75,6 +75,7 @@ pub enum PayloadPickerTarget {
     Condition,
     Prompt,
     Approval,
+    Selector,
 }
 
 #[derive(Clone, Debug)]
@@ -86,6 +87,7 @@ pub struct LabelFormState {
     pub color_hex: Option<String>,
     pub color_edit: TextEdit,
     pub desc_edit: TextEdit,
+    pub field_stream: Option<String>,
     pub lane: Option<String>,
     pub new_lane_edit: TextEdit,
     pub confirm_delete: bool,

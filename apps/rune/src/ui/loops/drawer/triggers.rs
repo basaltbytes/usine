@@ -1,20 +1,20 @@
-//! Triggers section and shared CEL payload field picker for `LoopDrawer`.
+//! Triggers section for `LoopDrawer`.
 
 mod streams;
 
-use rune::{Cursor, El, ScrollSpec, TextEdit, col, el, icon, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, ScrollBar, TextInput};
+use rune::{Cursor, El, col, el, icon, row, text};
+use rune_kit::{Button, ButtonVariant, ControlSize, TextInput};
 use serde_json::Value;
 use usine_rune_core::api::types::ConfigProblem;
 use usine_rune_core::flow::{
     FlowLabel, FlowLoop, LabelSlot, ProblemPlace, TriggerLabelKey, can_remove_start_label,
-    insert_payload_field, label_choices, label_edit, payload_fields_for_stream, problem_place,
-    same_label,
+    label_choices, label_edit, problem_place, same_label,
 };
 
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{compact_empty_state, surface_card};
+use crate::ui::components::surface_card;
+use crate::ui::loops::fields::{field_button, payload_field_picker};
 use crate::ui::loops::nodes::lifted_accent_color;
 use crate::ui::loops::state::{
     FlowSceneData, PayloadPickerTarget, edit_loop_field_and_check, edit_loop_labels_and_check,
@@ -124,26 +124,7 @@ pub fn triggers_section(
                         .color(theme.colors.subtext1),
                 )
                 .child(
-                    Button::new("Fields")
-                        .icon(&icons::CODE)
-                        .variant(if picker_open {
-                            ButtonVariant::Neutral
-                        } else {
-                            ButtonVariant::GhostMuted
-                        })
-                        .control_size(ControlSize::Small)
-                        .on_press(|s: &mut AppState| {
-                            if s.loops_ui.payload_picker_open
-                                == Some(PayloadPickerTarget::Condition)
-                            {
-                                s.loops_ui.payload_picker_open = None;
-                            } else {
-                                s.loops_ui.payload_picker_open =
-                                    Some(PayloadPickerTarget::Condition);
-                                s.loops_ui.payload_filter_edit = TextEdit::default();
-                            }
-                        })
-                        .build(&theme.kit)
+                    field_button(state, PayloadPickerTarget::Condition, "Fields", theme)
                         .key("drawer-condition-fields-btn"),
                 ),
         )
@@ -333,122 +314,4 @@ fn trigger_label_chips(
     }
 
     out
-}
-
-/// Searchable CEL payload field picker shared by Condition, Prompt, Approval, and WritingSheet.
-pub fn payload_field_picker(
-    state: &AppState,
-    flow: &FlowLoop,
-    target: PayloadPickerTarget,
-    theme: &UsineTheme,
-) -> El {
-    let query = state
-        .loops_ui
-        .payload_filter_edit
-        .text
-        .trim()
-        .to_ascii_lowercase();
-    let fields = payload_fields_for_stream(flow.stream.clone());
-    let filtered: Vec<_> = fields
-        .into_iter()
-        .filter(|f| {
-            query.is_empty()
-                || f.path.to_ascii_lowercase().contains(&query)
-                || f.description.to_ascii_lowercase().contains(&query)
-        })
-        .take(24)
-        .collect();
-
-    let search = TextInput::new(&state.loops_ui.payload_filter_edit)
-        .placeholder("Search payload fields…")
-        .leading_icon(&icons::SEARCH)
-        .width(None)
-        .on_edit(|s: &mut AppState| &mut s.loops_ui.payload_filter_edit)
-        .build(&theme.kit)
-        .key("payload-field-search");
-
-    let mut list = col().w_full().gap(2.0);
-    if filtered.is_empty() {
-        list = list.child(
-            compact_empty_state("No matching field.", theme)
-                .px(6.0)
-                .py(8.0),
-        );
-    } else {
-        for field in filtered {
-            let path_str = field.path;
-            let loop_id = flow.id.clone();
-            list = list.child(
-                row()
-                    .key(format!("payload-field-{path_str}"))
-                    .w_full()
-                    .px(8.0)
-                    .py(4.0)
-                    .gap(8.0)
-                    .center_y()
-                    .justify_between()
-                    .radius(theme.kit.radius.xs)
-                    .hover(theme.colors.surface0)
-                    .cursor(Cursor::Pointer)
-                    .on_press(move |s: &mut AppState| {
-                        apply_payload_field_insert(s, &loop_id, target, path_str);
-                    })
-                    .child(
-                        text(path_str)
-                            .font(theme.mono_sm())
-                            .color(theme.colors.mauve)
-                            .shrink(),
-                    )
-                    .child(
-                        text(field.description)
-                            .font(theme.kit.ty.small)
-                            .color(theme.colors.subtext0)
-                            .truncate()
-                            .shrink(),
-                    ),
-            );
-        }
-    }
-
-    surface_card(col(), theme)
-        .key("payload-field-picker")
-        .w_full()
-        .padding(8.0)
-        .gap(6.0)
-        .child(search)
-        .child(
-            col()
-                .w_full()
-                .max_h(180.0)
-                .scroll(ScrollSpec {
-                    stick_bottom: false,
-                })
-                .child(list)
-                .scroll_bar_styled(theme.scroll_bar()),
-        )
-}
-
-fn apply_payload_field_insert(
-    state: &mut AppState,
-    loop_id: &str,
-    target: PayloadPickerTarget,
-    field: &str,
-) {
-    let (edit, wrap_braces, json_path) = match target {
-        PayloadPickerTarget::Condition => (&mut state.loops_ui.condition_edit, false, "trigger.if"),
-        PayloadPickerTarget::Prompt => (&mut state.loops_ui.prompt_edit, true, "body"),
-        PayloadPickerTarget::Approval => (&mut state.loops_ui.approval_cel_edit, false, "approval"),
-    };
-    let cursor = edit.focus.min(edit.text.len());
-    let (next_text, next_cursor) = insert_payload_field(&edit.text, cursor, field, wrap_braces);
-    edit.text = next_text.clone();
-    edit.set_caret(next_cursor);
-    state.loops_ui.payload_picker_open = None;
-
-    let value = if json_path == "trigger.if" && next_text.trim().is_empty() {
-        None
-    } else {
-        Some(Value::String(next_text))
-    };
-    edit_loop_field_and_check(state, loop_id, json_path, value);
 }
