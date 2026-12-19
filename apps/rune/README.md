@@ -10,6 +10,12 @@ Configuration forms preserve keys that the server supplies even when the desktop
 
 **Factory setup** supports GitHub App recovery and optional supervisor configuration. [Edit configuration](../docs/src/content/docs/guides/use-the-desktop-app.md#edit-configuration) covers loop repairs, scheduled and plugin triggers, plugin settings, and switching between forms and YAML or Markdown.
 
+## Run details
+
+[Inspect a run](../docs/src/content/docs/guides/use-the-desktop-app.md#inspect-a-run) on the run page or in the drawer. Both show the current attempt or wait reason, warn about personal token access, and offer retries with the current agent when its definition has changed and the server allows it.
+
+Use `--scene run-earlier-stop`, `run-paused`, or `run-creating` to inspect waiting runs. Compare `run-token-read` with `run-token-write` and `run-long-output` with `run-long-output-expanded`. The `run-trigger` scene opens the copyable JSON payload.
+
 ## Action feedback
 
 On **Overview** and in the notification tray, a pending action disables the other buttons on that entry. A successful action removes the entry immediately. After a board move succeeds, you can move another card while the board syncs. See [Find page actions](../docs/src/content/docs/guides/use-the-desktop-app.md#find-page-actions).
