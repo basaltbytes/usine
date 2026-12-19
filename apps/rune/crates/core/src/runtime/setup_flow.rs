@@ -137,19 +137,27 @@ impl RuntimeActor {
         let current = self.current_gen();
         let sink = self.sink.clone();
         let public = public.with_client_version(negotiated.clone());
+        let initial_header = header.clone();
         tokio::spawn(async move {
+            let origin = public.base_url();
             let mut result = match info_result {
                 Some(result) => result,
                 None => info.await,
             };
             if changed && matches!(result, Err(ApiError::VersionMismatch { .. })) {
+                info!(
+                    %origin, old_header = ?initial_header, new_header = ?public.client_version(),
+                    "Retrying /api/auth/info after HTTP 426"
+                );
                 result = public.auth_info().await;
             }
-            if generation.load(std::sync::atomic::Ordering::Acquire) == current {
-                match result {
-                    Ok(info) => sink.emit(BackendEvent::AuthInfoLoaded(info)),
-                    Err(err) => debug!(error = %err, "Failed to fetch /api/auth/info"),
-                }
+            if generation.load(std::sync::atomic::Ordering::Acquire) != current {
+                debug!(%origin, "Discarding /api/auth/info from a superseded connection");
+                return;
+            }
+            match result {
+                Ok(info) => sink.emit(BackendEvent::AuthInfoLoaded(info)),
+                Err(err) => debug!(%origin, error = %err, "Failed to fetch /api/auth/info"),
             }
         });
 
@@ -160,6 +168,10 @@ impl RuntimeActor {
         drop(session);
         let client = client.with_client_version(negotiated);
         if changed && matches!(result, Err(ApiError::VersionMismatch { .. })) {
+            info!(
+                %origin, old_header = ?header, new_header = ?client.client_version(),
+                "Retrying /api/auth/session after HTTP 426"
+            );
             result = self.boot_request(client.verify_session(), cmd_rx).await?;
         }
         Ok(RemotePreflight {

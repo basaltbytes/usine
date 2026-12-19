@@ -72,6 +72,22 @@ async fn json_reads_advertise_and_decode_brotli_and_gzip() {
 }
 
 #[tokio::test]
+async fn switching_origins_discards_the_previous_connection_pool() {
+    let reply = |_: &RecordedRequest| ("", br#"{"ok":true}"#.to_vec());
+    let (a, mut requests_a) = serve(reply).await;
+    let (b, mut requests_b) = serve(reply).await;
+    let mut pool = RemotePool::default();
+
+    for origin in [&a, &b, &a] {
+        pool.public_client(origin).unwrap().ready().await.unwrap();
+    }
+
+    assert_eq!(requests_a.recv().await.unwrap().0, 1);
+    assert_eq!(requests_b.recv().await.unwrap().0, 1);
+    assert_eq!(requests_a.recv().await.unwrap().0, 2);
+}
+
+#[tokio::test]
 async fn session_reuses_public_connection_without_sharing_credentials() {
     let (origin, mut requests) = serve(|_| ("", br#"{"ok":true,"member":null}"#.to_vec())).await;
     let mut pool = RemotePool::default();
