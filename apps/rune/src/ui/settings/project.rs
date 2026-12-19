@@ -1,9 +1,10 @@
 //! New Project wizard (`Route::NewProject`) and Project Settings (`Route::ProjectSettings`).
 
 mod lanes;
+mod reorder;
 mod repositories;
 
-use rune::{El, col, row, text};
+use rune::{DragAutoScroll, El, col, row, text};
 use serde_json::{Map, Value, json};
 use std::collections::HashSet;
 use usine_rune_core::api::types::ConfigProjectView;
@@ -308,6 +309,7 @@ pub fn new_project_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Ve
     );
 
     settings_page("new-project-scroll", PageKind::Form, content, theme)
+        .scroll_drag_auto_scroll(DragAutoScroll::default().on_pointer_drag(true))
 }
 
 /// Renders `Route::ProjectSettings`.
@@ -385,12 +387,15 @@ pub fn settings_view(
         .grow(1.0)
         .shrink()
         .min_h(0.0)
-        .child(settings_page(
-            &format!("project-settings-scroll-{project}"),
-            PageKind::Form,
-            page_content,
-            theme,
-        ))
+        .child(
+            settings_page(
+                &format!("project-settings-scroll-{project}"),
+                PageKind::Form,
+                page_content,
+                theme,
+            )
+            .scroll_drag_auto_scroll(DragAutoScroll::default().on_pointer_drag(true)),
+        )
 }
 
 #[cfg(test)]
@@ -636,6 +641,41 @@ mod tests {
             }
             _ => panic!("expected SaveConfigurationEntity"),
         }
+    }
+
+    #[test]
+    fn dropping_the_third_lane_above_the_first_saves_the_reordered_sources() {
+        let lanes = json!([
+            {"name": "First", "sources": [{"label": "ready"}]},
+            {"name": "Second", "sources": [{"label": "working"}]},
+            {"name": "Third", "sources": [{"state": "pr-merged"}], "color": "blue"}
+        ]);
+        let (mut rt, mut rx) =
+            crate::ui::tests_layout::mount_scene("project-settings", (1360.0, 2000.0), |state| {
+                state.entity_editor.form_value["lanes"] = lanes.clone()
+            });
+        let (x, y) = rt.find("project-lane-drag-core-2").expect("third handle");
+        let (target_x, target_y) = rt.find("project-lane-drag-core-0").expect("first handle");
+        rt.pointer_move(x, y);
+        rt.pointer_down(x, y);
+        rt.frame(1.0 / 60.0);
+        rt.pointer_move(target_x, target_y);
+        rt.frame(1.0 / 60.0);
+        rt.pointer_up(target_x, target_y);
+        rt.frame(1.0 / 60.0);
+        rt.settle_all();
+        rt.click("entity-save-project-core");
+        rt.frame(1.0 / 60.0);
+
+        let AppCommand::SaveConfigurationEntity { replacement, .. } =
+            rx.try_recv().expect("project save")
+        else {
+            panic!("expected project save");
+        };
+        assert_eq!(
+            replacement.value.expect("saved project")["lanes"],
+            json!([lanes[2], lanes[0], lanes[1]])
+        );
     }
 
     #[test]

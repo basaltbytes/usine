@@ -553,6 +553,12 @@ pub mod icons {
         body: r#"<path d="M4.25 6.75A3.75 3.75 0 0 1 11.75 6.75C11.75 9.75 13 11 13.5 11.5H2.5C3 11 4.25 9.75 4.25 6.75Z" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round" fill="none"/><path d="M6.4 12.75A1.65 1.65 0 0 0 9.6 12.75" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" fill="none"/>"#,
     };
 
+    pub static GRIP: Icon = Icon {
+        name: "usine-grip",
+        view: 16.0,
+        body: r#"<circle cx="6" cy="4" r="1.25" fill="currentColor"/><circle cx="10" cy="4" r="1.25" fill="currentColor"/><circle cx="6" cy="8" r="1.25" fill="currentColor"/><circle cx="10" cy="8" r="1.25" fill="currentColor"/><circle cx="6" cy="12" r="1.25" fill="currentColor"/><circle cx="10" cy="12" r="1.25" fill="currentColor"/>"#,
+    };
+
     /// Three horizontal dots (`DotsThreeIcon`) for contextual overflow menus.
     pub static DOTS_THREE: Icon = Icon {
         name: "usine-dots-three",
