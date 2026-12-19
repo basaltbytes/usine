@@ -41,6 +41,9 @@ async fn hidden_window_keeps_badges_live_and_replays_each_other_read_once() {
         actor.flush_due_refreshes();
         finish_reads(&mut actor, &mut rx).await;
     }
+    tokio::time::advance(Duration::from_secs(1)).await;
+    actor.flush_due_refreshes();
+    finish_reads(&mut actor, &mut rx).await;
     let targets = || {
         requests
             .lock()
@@ -73,6 +76,28 @@ async fn hidden_window_keeps_badges_live_and_replays_each_other_read_once() {
     resumed.sort();
     assert_eq!(resumed, ["/api/conversations", "/api/views/desk"]);
     assert!(actor.next_refresh_deadline().is_none());
+
+    sink.hidden.store(true, Ordering::Relaxed);
+    tokio::time::advance(Duration::from_secs(1)).await;
+    actor.handle_change_notice(notice(&["conversation"]));
+    finish_reads(&mut actor, &mut rx).await;
+    sink.hidden.store(false, Ordering::Relaxed);
+    let (_, mut cmd_rx) = mpsc::unbounded_channel();
+    actor
+        .handle_command(AppCommand::RefreshConversations, &mut cmd_rx)
+        .await;
+    actor.flush_due_refreshes();
+    finish_reads(&mut actor, &mut rx).await;
+    tokio::time::advance(Duration::from_secs(1)).await;
+    actor.flush_due_refreshes();
+    finish_reads(&mut actor, &mut rx).await;
+    assert_eq!(
+        targets()
+            .iter()
+            .filter(|target| *target == "/api/conversations")
+            .count(),
+        2
+    );
 }
 
 #[tokio::test(start_paused = true)]

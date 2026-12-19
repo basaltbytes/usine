@@ -86,6 +86,14 @@ impl RuntimeActor {
     }
 
     pub(super) fn refresh_conversations(&mut self) {
+        // Regaining focus can request the list before the visibility timer fires.
+        if let Some(plan) = &mut self.pending_sse_plan {
+            plan.conversations = false;
+            plan.unread = false;
+            if plan.is_empty() {
+                self.pending_sse_plan = None;
+            }
+        }
         self.dispatch_refresh_slot(RefreshSlot::Conversations, SlotOptions::default());
         self.dispatch_refresh_slot(RefreshSlot::UnreadConversations, SlotOptions::default());
     }
@@ -457,6 +465,7 @@ impl RuntimeActor {
     }
 
     pub(super) fn refresh_all_active(&mut self) {
+        self.pending_sse_plan = None;
         let has_unfolded = self.active_view.board_or_tasks_open
             && !self.active_view.project_full
             && self
