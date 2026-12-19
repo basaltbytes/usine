@@ -6,9 +6,9 @@ Give coding agents [llms.txt](https://docs.usine.dev/llms.txt) for a page index 
 
 The desktop guide covers [Windows installation and updates](src/content/docs/guides/use-the-desktop-app.md#windows), [refresh status and read errors](src/content/docs/guides/use-the-desktop-app.md#check-when-a-page-last-updated), [page tabs and view switches](src/content/docs/guides/use-the-desktop-app.md#find-page-actions), [board issue creation](src/content/docs/guides/use-the-desktop-app.md#create-a-github-issue), supervisor permission requests, waiting answers, and server upgrade checks.
 
-The [loop reference](src/content/docs/reference/configuration/loops.md) describes cycle refunds. The [background work settings](src/content/docs/reference/configuration/settings.md#background-work) explain how to return an answer while work is running.
+The [desktop guide](src/content/docs/guides/use-the-desktop-app.md#edit-configuration) explains how to edit loop source, view revisions, and delete a loop in Flow. The [loop reference](src/content/docs/reference/configuration/loops.md) describes cycle refunds. The [background work settings](src/content/docs/reference/configuration/settings.md#background-work) explain how to return an answer while work is running.
 
-The [desktop guide](src/content/docs/guides/use-the-desktop-app.md#configure-the-supervisor-and-loop-access) covers supervisor rules, standing instructions, and loop item access. [Edit configuration](src/content/docs/guides/use-the-desktop-app.md#edit-configuration) explains file errors, revision history, and editor shortcuts.
+The [desktop guide](src/content/docs/guides/use-the-desktop-app.md#configure-the-supervisor-and-loop-access) covers supervisor rules, standing instructions, and loop item access. [Edit configuration](src/content/docs/guides/use-the-desktop-app.md#edit-configuration) explains file errors, revision history, expression fields for loop streams, and editor shortcuts.
 
 The [upgrade guide](src/content/docs/guides/upgrade-an-instance.md) explains how to refresh the release that a managed server offers.
 

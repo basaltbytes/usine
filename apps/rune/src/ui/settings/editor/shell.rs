@@ -293,16 +293,7 @@ pub fn entity_editor_shell(
                 .variant(ButtonVariant::Ghost)
                 .control_size(ControlSize::Regular)
                 .on_press(move |s: &mut AppState| {
-                    s.history_ui = crate::state::HistoryUiState {
-                        project: match &history_route {
-                            Route::ProjectHistory { project } => Some(project.clone()),
-                            _ => None,
-                        },
-                        kind_filter: Some(kind.clone()),
-                        identifier_filter: TextEdit::new(identifier.clone()),
-                        ..Default::default()
-                    };
-                    s.request_navigate(history_route.clone());
+                    s.open_entity_history(history_route.clone(), &kind, &identifier);
                 })
                 .build(&theme.kit)
                 .key(format!("entity-view-history-{safe_id}")),

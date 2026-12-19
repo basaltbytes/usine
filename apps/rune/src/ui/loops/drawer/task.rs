@@ -15,9 +15,8 @@ use usine_rune_core::flow::{
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::surface_card;
-use crate::ui::loops::drawer::triggers::{
-    field_problems, payload_field_picker, picker_button, picker_shortcut, problems_list_el,
-};
+use crate::ui::loops::drawer::triggers::{field_problems, problems_list_el};
+use crate::ui::loops::fields::{field_button, payload_field_picker, picker_shortcut};
 use crate::ui::loops::nodes::{
     label_token_el, moment_icon, moment_icon_tone, moment_title_and_phrase, stream_icon,
     stream_short_label,
@@ -183,7 +182,7 @@ pub fn task_section(
                 .gap(4.0)
                 .center_y()
                 .child(
-                    picker_button("Fields", PayloadPickerTarget::Prompt, picker_open, theme)
+                    field_button(state, PayloadPickerTarget::Prompt, "Fields", theme)
                         .key("drawer-prompt-fields-btn"),
                 )
                 .child(

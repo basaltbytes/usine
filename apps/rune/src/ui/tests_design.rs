@@ -145,7 +145,11 @@ fn page_titles_actions_and_content_align_at_both_widths() {
                 let form = scene.starts_with("editor-")
                     || matches!(
                         scene,
-                        "agent-detail" | "worker-detail" | "instance-settings" | "project-settings"
+                        "agent-detail"
+                            | "worker-detail"
+                            | "instance-settings"
+                            | "project-settings"
+                            | "loops-source"
                     );
                 let width = if form {
                     available.min(920.0)

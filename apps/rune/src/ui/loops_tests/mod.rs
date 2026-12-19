@@ -2,6 +2,7 @@
 //! LeaveGuard, and New loop dialog.
 
 mod drawer;
+mod menu;
 
 use std::path::PathBuf;
 

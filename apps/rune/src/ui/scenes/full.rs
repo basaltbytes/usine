@@ -130,7 +130,7 @@ fn seed_full_mode_base(state: &mut AppState) {
     state.providers = Some(demo_providers());
 }
 
-fn load_editor_entity(
+pub(super) fn load_editor_entity(
     state: &mut AppState,
     kind: &str,
     identifier: &str,

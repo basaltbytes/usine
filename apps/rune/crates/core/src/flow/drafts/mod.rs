@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 
 use serde_json::{Map, Value};
 
-use crate::api::types::ConfigurationEntityView;
+use crate::api::types::{ConfigurationEntityCan, ConfigurationEntityView};
 use crate::flow::drafts::label::{label_after_save, same_opt_fields};
 use crate::flow::edits::{LoopEdit, apply_edit};
 use crate::flow::graph::{LabelFields, canonical_label_name, label_usage, same_label, usage_loops};
@@ -78,6 +78,7 @@ pub fn with_field(value: &Value, path: &str, next: Option<Value>) -> Value {
 /// Snapshot of a configuration entity as last read from `@usine/server`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct StoredEntity {
+    pub can: Option<ConfigurationEntityCan>,
     pub value: Value,
     pub text: String,
     pub number: u64,
@@ -86,6 +87,7 @@ pub struct StoredEntity {
 impl From<&ConfigurationEntityView> for StoredEntity {
     fn from(view: &ConfigurationEntityView) -> Self {
         Self {
+            can: view.can.clone(),
             value: view.value.clone(),
             text: view.text.clone(),
             number: view.number,
@@ -96,6 +98,7 @@ impl From<&ConfigurationEntityView> for StoredEntity {
 impl From<ConfigurationEntityView> for StoredEntity {
     fn from(view: ConfigurationEntityView) -> Self {
         Self {
+            can: view.can,
             value: view.value,
             text: view.text,
             number: view.number,

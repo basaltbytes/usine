@@ -159,6 +159,34 @@ pub struct StreamSettingField {
     pub default: Value,
 }
 
+/// The CEL variables and object types available to a loop on a stream.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+pub struct StreamEnvironment {
+    pub variables: Vec<CelVariable>,
+    pub types: Vec<CelObjectType>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+pub struct CelVariable {
+    pub name: String,
+    #[serde(rename = "type")]
+    pub type_name: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+pub struct CelObjectType {
+    pub name: String,
+    pub fields: Vec<CelObjectField>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+pub struct CelObjectField {
+    pub name: String,
+    #[serde(rename = "type")]
+    pub type_name: String,
+    pub nullable: bool,
+}
+
 /// Descriptor for one loop trigger stream returned by `GET /api/configuration/capabilities`.
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -182,6 +210,8 @@ pub struct StreamCapabilityView {
     pub loop_keys: Vec<String>,
     #[serde(default)]
     pub setting_fields: Vec<StreamSettingField>,
+    #[serde(default)]
+    pub environment: Option<StreamEnvironment>,
 }
 
 /// Capabilities returned by `GET /api/configuration/capabilities`: supported harnesses,

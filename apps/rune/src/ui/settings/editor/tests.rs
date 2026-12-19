@@ -657,16 +657,18 @@ fn editor_shows_only_the_current_revision_author_across_saves_and_conflicts() {
     rt.frame(0.0);
     assert!(rt.find("entity-view-history-agent-developer").is_some());
     let byline = |rt: &Runtime<AppState>| {
-        collect_texts(rt)
+        rt.elements()
             .into_iter()
-            .find(|s| s.starts_with("Changed by"))
+            .filter(|el| !el.exiting)
+            .filter_map(|el| el.text)
+            .find(|text| text.starts_with("Changed by"))
     };
-    let revision = |name: &str, head, actor: Option<&str>| {
+    let revision = |name: &str, head, number, actor: Option<&str>| {
         BackendEvent::EntityRevisionLoaded(EntityRevision {
             key: ConfigurationEntityKey::new("agent", name),
             head,
             revision: ConfigurationRevisionSummary {
-                number: head,
+                number,
                 actor: actor.map(str::to_owned),
                 time: "2026-12-10T17:48:00Z".into(),
                 message: None,
@@ -690,10 +692,10 @@ fn editor_shows_only_the_current_revision_author_across_saves_and_conflicts() {
 
     assert_eq!(byline(&rt), None);
     for (name, head) in [("other", 4), ("developer", 3)] {
-        apply(&mut rt, revision(name, head, None));
+        apply(&mut rt, revision(name, head, 2, None));
         assert_eq!(byline(&rt), None);
     }
-    apply(&mut rt, revision("developer", 4, None));
+    apply(&mut rt, revision("developer", 4, 2, None));
     assert_eq!(byline(&rt).as_deref(), Some("Changed by Local operator ·"));
     assert!(collect_texts(&rt).iter().any(|s| s == "12m ago"));
 
@@ -708,14 +710,14 @@ fn editor_shows_only_the_current_revision_author_across_saves_and_conflicts() {
     assert_eq!(byline(&rt), None);
     apply(&mut rt, load(5));
     assert_eq!(byline(&rt), None);
-    apply(&mut rt, revision("developer", 5, Some("Alex")));
+    apply(&mut rt, revision("developer", 5, 5, Some("Alex")));
     assert_eq!(byline(&rt).as_deref(), Some("Changed by Alex ·"));
 
     rt.update(|s, _| s.entity_editor.changed());
     apply(&mut rt, load(6));
     assert_eq!(byline(&rt), None);
-    apply(&mut rt, revision("developer", 6, Some("Sam")));
-    apply(&mut rt, revision("developer", 5, Some("Alex")));
+    apply(&mut rt, revision("developer", 6, 6, Some("Sam")));
+    apply(&mut rt, revision("developer", 5, 5, Some("Alex")));
     assert_eq!(byline(&rt).as_deref(), Some("Changed by Sam ·"));
 }
 
