@@ -152,14 +152,15 @@ impl<const N: usize> DataTable<'_, N> {
             .key(format!("{}-table-x-scroll", self.prefix))
             .w_full()
             .scroll_x();
-        let mut card = col()
-            .key(format!("{}-table", self.prefix))
-            .w_full()
-            .radius(radius)
-            .fill(theme.colors.mantle)
-            .border_layout()
-            .border(1.0, theme.colors.border_subtle)
-            .clip_soft(0.0);
+        let mut card = if self.nested {
+            super::surface_card(col(), theme)
+        } else {
+            super::panel_card(col(), theme)
+        }
+        .key(format!("{}-table", self.prefix))
+        .w_full()
+        .border_layout()
+        .clip_soft(0.0);
         if let BodyLayout::Scrolling = layout {
             content = content.h_full().min_h(0.0);
             viewport = viewport.grow(1.0).min_h(0.0);

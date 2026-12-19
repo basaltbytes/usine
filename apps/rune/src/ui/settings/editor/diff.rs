@@ -1,6 +1,6 @@
 //! Unified line diff engine and scrollable diff card shared by conflict resolution and history.
 
-use crate::ui::components::inset_header_corners;
+use crate::ui::components::{compact_empty_state, inset_header_corners, surface_card};
 use rune::{Color, El, Tx, col, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, ScrollBar};
 use serde_json::Value;
@@ -309,11 +309,7 @@ pub fn unified_diff_view(
         .child(copy_btn);
 
     let body = if lines.is_empty() {
-        row().w_full().px(12.0).py(8.0).child(
-            text("No text changes")
-                .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0),
-        )
+        compact_empty_state("No text changes", theme)
     } else {
         let mut rows = col().w_full().py(4.0);
         for (idx, line) in lines.iter().enumerate() {
@@ -377,13 +373,10 @@ pub fn unified_diff_view(
             .scroll_bar_styled(theme.scroll_bar())
     };
 
-    col()
+    surface_card(col(), theme)
         .key(safe_key)
         .w_full()
-        .radius(theme.kit.radius.sm)
-        .fill(theme.colors.crust.alpha(0.75))
         .border_layout()
-        .border(1.0, theme.colors.border_subtle)
         .clip_soft(0.0)
         .child(header)
         .child(body)

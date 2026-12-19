@@ -12,7 +12,9 @@ use usine_rune_core::commands::AppCommand;
 
 use crate::state::{AppState, clock_label, full_time_label, relative_time};
 use crate::theme::{UsineTheme, icons, tone_border};
-use crate::ui::components::{empty_state, loading_skeleton_panel, usine_mark_running_el};
+use crate::ui::components::{
+    compact_empty_state, empty_state, loading_skeleton_panel, standard_card, usine_mark_running_el,
+};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
     PageKind, field_block, format_revision_value, generate_save_token, settings_page,
@@ -137,11 +139,10 @@ fn render_revision_detail_body(
         .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle);
 
     if detail.changes.is_empty() {
-        body = body.child(
-            text("No entity changes recorded in this revision.")
-                .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0),
-        );
+        body = body.child(compact_empty_state(
+            "No entity changes recorded in this revision.",
+            theme,
+        ));
     } else {
         for (idx, change) in detail.changes.iter().enumerate() {
             let before = format_revision_value(change.before.as_ref());
@@ -227,21 +228,7 @@ fn render_revision_detail_body(
                 ));
 
             if let Some(err) = &ui.revert_error {
-                let mut err_box = col()
-                    .key(format!("history-revert-err-{number}"))
-                    .role("alert")
-                    .w_full()
-                    .padding(8.0)
-                    .gap(8.0)
-                    .radius(theme.kit.radius.sm)
-                    .fill(theme.colors.run_failed.alpha(0.10))
-                    .border(1.0, tone_border(theme.colors.run_failed))
-                    .child(
-                        text(err.clone())
-                            .font(theme.kit.ty.small_medium)
-                            .color(theme.colors.run_failed)
-                            .wrap(),
-                    );
+                let mut err_box = Callout::danger().role("alert").title(err);
                 if !ui.revert_blocked.is_empty() {
                     let mut blocked_pills = row().w_full().gap(6.0).flex_wrap();
                     for blocked in &ui.revert_blocked {
@@ -259,7 +246,11 @@ fn render_revision_detail_body(
                         )
                         .child(blocked_pills);
                 }
-                revert_card = revert_card.child(err_box);
+                revert_card = revert_card.child(
+                    err_box
+                        .build(&theme.kit)
+                        .key(format!("history-revert-err-{number}")),
+                );
             }
 
             revert_card = revert_card.child(
@@ -454,14 +445,8 @@ fn render_revision_card(
                 .child(meta_row),
         );
 
-    let mut card = col()
+    let mut card = standard_card(theme)
         .key(format!("history-rev-{number}"))
-        .w_full()
-        .padding(16.0)
-        .gap(12.0)
-        .radius(theme.kit.radius.md)
-        .fill(theme.colors.mantle)
-        .border(1.0, theme.colors.border_subtle)
         .child(header);
 
     if expanded {
@@ -612,14 +597,8 @@ fn history_page(state: &AppState, project: Option<&str>, theme: &UsineTheme) -> 
         );
     }
 
-    let filter_bar = col()
+    let filter_bar = standard_card(theme)
         .key(format!("history-filters-{scope_slug}"))
-        .w_full()
-        .padding(16.0)
-        .gap(12.0)
-        .radius(theme.kit.radius.md)
-        .fill(theme.colors.mantle)
-        .border(1.0, theme.colors.border_subtle)
         .child(row().w_full().scroll_x().child(kind_switch.shrink_by(0.0)))
         .child(
             row()

@@ -1,9 +1,12 @@
-use crate::state::AppState;
+use super::DisclosureScope;
+use crate::state::{AppState, DisclosureState};
 use crate::theme::{UsineTheme, icons, rgb, tone_border};
-use crate::ui::components::inset_header_corners;
+use crate::ui::components::{inset_header_corners, surface_card};
 use rune::{Color, El, Span, Tx, col, icon, rich, row, text};
 use rune_kit::syntax::{Syntax, SyntaxTheme, lang_for_path};
-use rune_kit::{CodeView, ControlSize, IconButton, IconButtonVariant, ScrollBar};
+use rune_kit::{
+    Button, ButtonVariant, CodeView, ControlSize, IconButton, IconButtonVariant, ScrollBar,
+};
 use usine_rune_core::transcript::{
     AnsiColor, AnsiStyle, DiffLine, parse_ansi_lines, parse_unified_diff, strip_ansi,
 };
@@ -141,13 +144,10 @@ pub(super) fn diff_panel_el(title: &str, patch: &str, key_suffix: &str, theme: &
         );
     }
 
-    col()
+    surface_card(col(), theme)
         .key(format!("tool-diff-{key_suffix}"))
         .w_full()
-        .radius(theme.kit.radius.sm)
-        .fill(theme.colors.crust)
         .border_layout()
-        .border(1.0, theme.colors.border_subtle)
         .child(header)
         .child(body)
 }
@@ -292,20 +292,33 @@ pub fn code_panel_el(
     language: &str,
     is_error: bool,
     key_suffix: &str,
-    theme: &UsineTheme,
+    scope: DisclosureScope,
+    state: &AppState,
 ) -> El {
+    let theme = &state.theme;
     let is_terminal = language == "terminal";
     let copy_text = if is_terminal {
         strip_ansi(body)
     } else {
         body.to_owned()
     };
-    let display_body = if body.chars().count() > MAX_CODE_CHARS {
-        let prefix: String = body.chars().take(MAX_CODE_CHARS).collect();
-        format!("{prefix}\n… (truncated)")
-    } else {
-        body.to_owned()
-    };
+    let mut display_body = body;
+    let mut show_all = None;
+    if let Some((end, _)) = body.char_indices().nth(MAX_CODE_CHARS) {
+        let key = format!("full:{key_suffix}");
+        if scope.get(state, &key) == DisclosureState::Closed {
+            display_body = &body[..end];
+            let kb = body.len().div_ceil(1024);
+            show_all = Some(
+                Button::new(format!("Show all ({kb} KB)"))
+                    .variant(ButtonVariant::GhostMuted)
+                    .control_size(ControlSize::Small)
+                    .on_press(move |s: &mut AppState| scope.toggle_open(s, &key))
+                    .build(&theme.kit)
+                    .key(format!("tool-show-all-{key_suffix}")),
+            );
+        }
+    }
 
     let glyph = if language == "bash" || is_terminal {
         &icons::TERMINAL
@@ -341,6 +354,7 @@ pub fn code_panel_el(
                         .min_w(0.0),
                 ),
         )
+        .children(show_all)
         .child(
             IconButton::new(&icons::COPY)
                 .variant(IconButtonVariant::GhostMuted)
@@ -356,14 +370,14 @@ pub fn code_panel_el(
         );
 
     let panel_body = if is_terminal {
-        render_ansi_terminal_el(&display_body, is_error, key_suffix, theme)
+        render_ansi_terminal_el(display_body, is_error, key_suffix, theme)
     } else {
         let resolved_lang = if !language.is_empty() && language != "text" {
             Some(language.to_owned())
         } else {
             lang_for_path(title).map(ToOwned::to_owned)
         };
-        let mut code_view = CodeView::new(&display_body)
+        let mut code_view = CodeView::new(display_body)
             .language_opt(resolved_lang.clone())
             .syntax_theme(mocha_syntax_theme(theme))
             .style(theme.kit.ty.mono)
@@ -382,12 +396,10 @@ pub fn code_panel_el(
             .key(format!("tool-code-view-{key_suffix}"))
     };
 
-    col()
+    surface_card(col(), theme)
         .key(format!("tool-code-{key_suffix}"))
         .w_full()
-        .radius(theme.kit.radius.sm)
         .clip_rounded(theme.kit.radius.sm)
-        .fill(theme.colors.crust)
         .border_layout()
         .border(
             1.0,

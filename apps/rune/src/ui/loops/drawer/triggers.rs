@@ -13,6 +13,7 @@ use usine_rune_core::flow::{
 
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
+use crate::ui::components::surface_card;
 use crate::ui::loops::fields::{field_button, payload_field_picker};
 use crate::ui::loops::nodes::lifted_accent_color;
 use crate::ui::loops::state::{
@@ -269,14 +270,11 @@ fn trigger_label_chips(
         .child(chips);
 
     if picker_open && !choices.is_empty() {
-        let mut pick_row = row()
+        let mut pick_row = surface_card(row(), theme)
             .w_full()
             .padding(6.0)
             .gap(4.0)
-            .flex_wrap()
-            .radius(theme.kit.radius.sm)
-            .fill(theme.colors.base)
-            .border(1.0, theme.colors.border_subtle);
+            .flex_wrap();
         for choice in choices {
             let loop_id = flow.id.clone();
             let choice_c = choice.clone();

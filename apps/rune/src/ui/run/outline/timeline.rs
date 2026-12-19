@@ -218,6 +218,7 @@ pub(super) fn error_controls_footer(
     let earlier = !detail.earlier_transcript.is_empty();
     let mut footer = col()
         .key("outline-error-controls")
+        .fill(theme.colors.mantle)
         .w_full()
         .px(8.0)
         .py(8.0)

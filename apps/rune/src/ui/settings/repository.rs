@@ -11,7 +11,9 @@ use usine_rune_core::flow::parse_hex_rgb;
 
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, rgb, tone_border};
-use crate::ui::components::{github_label_chip, repository_mark_with_pixels};
+use crate::ui::components::{
+    compact_empty_state, github_label_chip, repository_mark_with_pixels, surface_card,
+};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
     EditorLayout, EntityEditorConfig, PageKind, choice_pills, dispatch_entity_save,
@@ -523,9 +525,7 @@ fn facts_and_labels_section(
         live_count.map(|n| status_pill(&format!("{n} on GitHub"), theme.colors.subtext0, theme));
 
     let labels_body = if declared.is_empty() {
-        text("No declared labels for this repository.")
-            .font(theme.kit.ty.small)
-            .color(theme.colors.subtext0)
+        compact_empty_state("No declared labels for this repository.", theme)
     } else {
         let mut table_inner = col().w_full().min_w(540.0).child(
             row()
@@ -610,12 +610,9 @@ fn facts_and_labels_section(
             }
             table_inner = table_inner.child(r);
         }
-        col()
+        surface_card(col(), theme)
             .key(format!("repo-declared-labels-table-{safe_repo}"))
             .w_full()
-            .radius(theme.kit.radius.sm)
-            .fill(theme.colors.crust.alpha(0.42))
-            .border(1.0, theme.colors.border_subtle)
             .clip_soft(0.0)
             .child(col().w_full().scroll_x().child(table_inner))
     };

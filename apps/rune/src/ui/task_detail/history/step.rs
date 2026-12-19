@@ -12,7 +12,7 @@ use crate::ui::stall::resolve_harness_label;
 use crate::ui::task_detail::files::dispatch_pr_files;
 use chrono::{DateTime, Utc};
 use rune::{Align, Cursor, El, Tx, col, icon, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, Markdown};
+use rune_kit::{Button, ButtonVariant, Callout, ControlSize, Markdown};
 use std::time::Duration;
 use usine_rune_core::api::types::{
     AttemptOutcomeView, FailureView, FileChangesScope, RunSummaryView, TaskAttemptChangesView,
@@ -128,7 +128,8 @@ pub(super) fn render_step(params: StepParams<'_>) -> El {
         )
         .child(menu_btn);
 
-    let mut card = panel_card(theme)
+    let mut card = panel_card(col(), theme)
+        .w_full()
         .key(format!("task-step-{}", run.id))
         .padding(12.0)
         .gap(8.0)
@@ -158,28 +159,10 @@ pub(super) fn render_step(params: StepParams<'_>) -> El {
         let h_label = resolve_harness_label(state, harness_id);
         let msg = failure.display_message(h_label);
         card = card.child(
-            row()
-                .w_full()
-                .px(8.0)
-                .py(6.0)
-                .gap(6.0)
-                .radius(theme.kit.radius.sm)
-                .fill(theme.colors.run_failed.alpha(0.08))
-                .flex_wrap()
-                .child(
-                    text(failure.short_reason())
-                        .font(theme.kit.ty.small_medium)
-                        .color(theme.colors.run_failed),
-                )
-                .child(
-                    text(msg)
-                        .font(theme.kit.ty.small)
-                        .color(theme.colors.subtext1)
-                        .wrap()
-                        .grow(1.0)
-                        .shrink()
-                        .min_w(0.0),
-                ),
+            Callout::danger()
+                .title(failure.short_reason())
+                .description(msg)
+                .build(&theme.kit),
         );
     }
 

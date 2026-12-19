@@ -150,7 +150,7 @@ pub fn view(
         .px(24.0)
         .py(12.0)
         .gap(12.0)
-        .fill(theme.colors.mantle.alpha(0.55))
+        .fill(theme.colors.mantle)
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle);
 
     if prs.len() > 1 {
@@ -160,11 +160,13 @@ pub fn view(
     top_bar = top_bar.child(pr_metadata_header(active_pr, theme));
 
     let body = if let Some(pr_meta) = &active_pr.pull_request {
-        let attempts: Vec<&TaskAttemptChangesView> = task
+        let mut attempts = task
             .attempt_changes
             .iter()
-            .filter(|a| a.pull_request == pr_num && a.base != a.head)
-            .collect();
+            .filter(|a| a.pull_request == pr_num)
+            .peekable();
+        let recorded = attempts.peek().is_some();
+        let ranges: Vec<_> = attempts.filter(|a| a.base != a.head).collect();
 
         let choice = task_state
             .pr_compare
@@ -190,11 +192,24 @@ pub fn view(
             pr_num,
             pr_meta.base.as_str(),
             pr_meta.head.as_str(),
-            &attempts,
+            &ranges,
             &choice,
             project_id,
             theme,
         ));
+        if ranges.is_empty() {
+            let hint = if recorded {
+                "Attempts on this pull request pushed no new commits"
+            } else {
+                "No attempt commits recorded for this pull request"
+            };
+            top_bar = top_bar.child(
+                text(hint)
+                    .font(theme.kit.ty.small)
+                    .color(theme.colors.subtext0)
+                    .wrap(),
+            );
+        }
 
         let cache_key = (
             pr_num,

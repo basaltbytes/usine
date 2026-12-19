@@ -1,5 +1,6 @@
 use super::*;
 use crate::theme::tone_border;
+use crate::ui::components::panel_card;
 
 /// Renders an inline GitHub change row (labels changed, commented, or reviewed).
 pub fn github_change_row_el(
@@ -689,15 +690,12 @@ pub fn ending_row_el(
             let verdict = run_verdict("Canceled", None);
             card = card
                 .child(
-                    row()
+                    panel_card(row(), theme)
                         .w_full()
                         .px(12.0)
                         .py(8.0)
                         .center_y()
                         .justify_between()
-                        .radius(theme.kit.radius.md)
-                        .fill(theme.colors.mantle)
-                        .border(1.0, theme.colors.border_subtle)
                         .child(run_verdict_el(&verdict, theme))
                         .children(received_at.map(|at| {
                             text(clock_label(at))

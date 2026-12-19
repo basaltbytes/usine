@@ -13,10 +13,12 @@ use usine_rune_core::api::types::{
 use usine_rune_core::commands::{AppCommand, RunActionKind};
 
 use crate::state::{AppState, BoardCancelConfirm, BoardMenuSub, elapsed_label, full_time_label};
-use crate::theme::{ThemedPopover, UsineTheme, icons};
+use crate::theme::{ThemedOverlay, UsineTheme, icons};
 use crate::ui::board::card::{current_run, origin_number, retry_description};
 use crate::ui::board::commit_board_move;
-use crate::ui::components::{item_state_icon, open_external_url, usine_mark_running_el};
+use crate::ui::components::{
+    compact_empty_state, item_state_icon, open_external_url, surface_card, usine_mark_running_el,
+};
 
 /// Formats an item kind + number for sentences, e.g. `issue #142` or `pull request #188`.
 pub(crate) fn item_subject(kind: &str, number: u64) -> String {
@@ -386,15 +388,12 @@ fn run_history_section(
         .board_ui
         .run_history
         .get(&(item.repository.clone(), orig_num));
-    let mut sub_list = col()
+    let mut sub_list = surface_card(col(), theme)
         .key("card-menu-run-history-list")
         .w_full()
         .mt(2.0)
         .padding(4.0)
-        .gap(2.0)
-        .radius(theme.kit.radius.sm)
-        .fill(theme.colors.base)
-        .border(1.0, theme.colors.border_subtle);
+        .gap(2.0);
 
     if cache.is_none_or(|c| c.loading) {
         sub_list = sub_list.child(
@@ -444,13 +443,7 @@ fn run_history_section(
             .filter(|r| Some(r.id.as_str()) != displayed_id)
             .collect();
         if past_runs.is_empty() {
-            sub_list = sub_list.child(
-                row().w_full().h(26.0).px(8.0).center_y().child(
-                    text("No earlier runs")
-                        .font(theme.kit.ty.small)
-                        .color(theme.colors.subtext0),
-                ),
-            );
+            sub_list = sub_list.child(compact_empty_state("No earlier runs", theme));
         } else {
             for r in past_runs {
                 let rid = r.id.clone();
@@ -559,15 +552,12 @@ fn move_to_section(
         return trigger;
     }
 
-    let mut sub_list = col()
+    let mut sub_list = surface_card(col(), theme)
         .key("card-menu-move-to-list")
         .w_full()
         .mt(2.0)
         .padding(4.0)
-        .gap(2.0)
-        .radius(theme.kit.radius.sm)
-        .fill(theme.colors.base)
-        .border(1.0, theme.colors.border_subtle);
+        .gap(2.0);
 
     for target in writable_targets {
         let pid = project_id.to_owned();
@@ -672,7 +662,6 @@ pub fn mount_cancel_dialog(
 
     Dialog::new("board-cancel-run-dialog", title)
         .open(true)
-        .width(420.0)
         .fit()
         .body_padded(true)
         .on_close(|s: &mut AppState| s.board_ui.confirm_cancel = None)
@@ -683,5 +672,5 @@ pub fn mount_cancel_dialog(
                 .wrap(),
         )
         .footer(footer)
-        .build(&theme.kit, overlays);
+        .mount(theme, overlays);
 }

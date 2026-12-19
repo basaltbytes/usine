@@ -11,6 +11,7 @@ use usine_rune_core::flow::{FlowLoop, insert_payload_field, payload_groups};
 use super::state::{PayloadPickerTarget, edit_loop_field_and_check};
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
+use crate::ui::components::{compact_empty_state, loading_skeleton_row, surface_card};
 
 pub(super) fn field_button(
     state: &AppState,
@@ -85,15 +86,20 @@ pub(super) fn picker(
     choose: impl Fn(&mut AppState, &mut Tx, &str) + Clone + 'static,
 ) -> El {
     let Some(environment) = stream.and_then(|s| s.environment.as_ref()) else {
-        let message = if state.capabilities.streams.is_empty() {
-            "Loading fields…"
+        return if state.capabilities.streams.is_empty() {
+            col()
+                .key("payload-field-status")
+                .gap(6.0)
+                .child(
+                    text("Loading fields…")
+                        .font(theme.kit.ty.small)
+                        .color(theme.colors.subtext0),
+                )
+                .child(loading_skeleton_row(1, theme))
         } else {
-            "No fields available for this stream."
+            compact_empty_state("No fields available for this stream.", theme)
+                .key("payload-field-status")
         };
-        return text(message)
-            .key("payload-field-status")
-            .font(theme.kit.ty.small)
-            .color(theme.colors.subtext0);
     };
     let filter = &state.loops_ui.payload_filter_edit;
     let query = filter.text.trim().to_ascii_lowercase();
@@ -118,20 +124,17 @@ pub(super) fn picker(
         .build(&theme.kit)
         .key("payload-field-search");
 
-    let panel = col()
+    let panel = surface_card(col(), theme)
         .key("payload-field-picker")
         .w_full()
         .padding(8.0)
         .gap(6.0)
-        .radius(theme.kit.radius.sm)
-        .fill(theme.colors.crust)
-        .border(1.0, theme.colors.border_strong)
         .child(search);
     if rows.is_empty() {
         return panel.child(
-            text("No matching field.")
-                .font(theme.kit.ty.small)
-                .color(theme.colors.overlay0),
+            compact_empty_state("No matching field.", theme)
+                .px(6.0)
+                .py(8.0),
         );
     }
 

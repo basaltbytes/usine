@@ -2,14 +2,14 @@
 
 use rune::{Color, Cursor, El, ScrollSpec, col, el, row, text};
 use rune_kit::{
-    Button, ButtonVariant, Callout, ControlSize, IconButton, IconButtonVariant, ScrollBar, Skeleton,
+    Button, ButtonVariant, Callout, ControlSize, IconButton, IconButtonVariant, ScrollBar,
 };
 use usine_rune_core::api::types::{ConversationListEntry, TurnStateView};
 use usine_rune_core::commands::AppCommand;
 
 use crate::state::{AppState, ConversationPanelView, elapsed_label, full_time_label};
 use crate::theme::{UsineTheme, icons, tone_border};
-use crate::ui::components::{empty_state, state_dot, usine_mark_running_el};
+use crate::ui::components::{empty_state, loading_skeleton_row, state_dot, usine_mark_running_el};
 use crate::ui::conversations::composer::setup_required_card;
 use crate::ui::conversations::{scope_display_name, scope_mark_el};
 use crate::ui::markdown::sanitize_key_segment;
@@ -139,7 +139,16 @@ pub fn inbox_list_pane(
             ),
         );
     } else if state.conversation_ui.inbox_loading && state.conversations.is_empty() {
-        list = list.child(loading_skeleton_rows(theme));
+        list = list.child(
+            col()
+                .key("loading-skeleton")
+                .w_full()
+                .gap(12.0)
+                .padding(12.0)
+                .children((0..3).map(|idx| {
+                    loading_skeleton_row(2, theme).key(format!("conv-inbox-skel-{idx}"))
+                })),
+        );
     } else if state.conversations.is_empty() {
         list = list.child(
             col().w_full().px(4.0).py(8.0).child(empty_state(
@@ -391,44 +400,4 @@ fn last_turn_badge(entry: &ConversationListEntry, theme: &UsineTheme) -> Option<
         | TurnStateView::Canceled { .. }
         | TurnStateView::Unknown(_) => None,
     }
-}
-
-fn loading_skeleton_rows(theme: &UsineTheme) -> El {
-    let shimmer = theme.colors.surface0.alpha(0.68);
-    let mut stack = col().key("conv-inbox-skeletons").w_full().gap(6.0);
-    for idx in 0..3 {
-        stack = stack.child(
-            col()
-                .key(format!("conv-inbox-skel-{idx}"))
-                .w_full()
-                .px(12.0)
-                .py(8.0)
-                .gap(6.0)
-                .child(
-                    Skeleton::new()
-                        .width(180.0)
-                        .height(13.0)
-                        .color(shimmer)
-                        .build(&theme.kit)
-                        .key(format!("conv-skel-title-{idx}")),
-                )
-                .child(
-                    Skeleton::new()
-                        .width(240.0)
-                        .height(11.0)
-                        .color(shimmer)
-                        .build(&theme.kit)
-                        .key(format!("conv-skel-prev-{idx}")),
-                )
-                .child(
-                    Skeleton::new()
-                        .width(96.0)
-                        .height(10.0)
-                        .color(shimmer)
-                        .build(&theme.kit)
-                        .key(format!("conv-skel-meta-{idx}")),
-                ),
-        );
-    }
-    stack
 }

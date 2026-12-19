@@ -469,3 +469,51 @@ async fn writes_finish_with_reads_held_and_only_refresh_visible_resources() {
         });
     }
 }
+
+#[tokio::test]
+async fn step_output_download_saves_the_response_and_reports_read_and_write_errors() {
+    let (url, _) = spawn_mock_http(|req| match (req.method.as_str(), req.target.as_str()) {
+        ("GET", "/api/runs/run-1/outputs/report") => {
+            MockResponse::json(200, &json!({"summary":"passed"}))
+        }
+        _ => MockResponse::json(410, &json!({"message":"Output pruned"})),
+    })
+    .await;
+    let sink = Arc::new(RecordingSink::new());
+    let ctx = mutation_context(&url, sink.clone());
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("chosen.json");
+    let download = |name: &str, destination| {
+        ctx.execute_mutation(
+            AppCommand::DownloadStepOutput {
+                run_id: "run-1".into(),
+                name: name.into(),
+                destination,
+            },
+            ActiveView::default(),
+        )
+    };
+
+    download("report", path.clone()).await;
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        r#"{"summary":"passed"}"#
+    );
+
+    download("old", path.clone()).await;
+    assert_eq!(
+        std::fs::read_to_string(path).unwrap(),
+        r#"{"summary":"passed"}"#
+    );
+    assert!(
+        matches!(sink.snapshot().last(), Some(BackendEvent::ActionFinished {
+        error: Some(message), ..
+    }) if message.contains("Output pruned"))
+    );
+
+    download("report", dir.path().to_owned()).await;
+    assert!(matches!(
+        sink.snapshot().last(),
+        Some(BackendEvent::ActionFinished { error: Some(_), .. })
+    ));
+}

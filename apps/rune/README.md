@@ -14,6 +14,16 @@ Configuration forms preserve keys that the server supplies even when the desktop
 
 [Reopen tasks and runs](../docs/src/content/docs/guides/use-the-desktop-app.md#reopen-tasks-and-runs) describes the in-memory limits and hover behavior. Use `--scene task-from-card` to inspect the header before the task response arrives. The UI keeps each task validator and run cursor with the retained detail. The actor shares in-flight reads between hover and navigation and tracks list freshness across change notices.
 
+## Task details
+
+On [the task page](../docs/src/content/docs/guides/use-the-desktop-app.md#review-a-task), select **Download JSON** to save a step output. Use the debug scenes `task-multi-repo`, `task-truncated`, `task-files-no-attempts`, and `task-files-no-commits` to inspect the repository filter, GitHub link, and comparison messages.
+
+## Run details
+
+[Inspect a run](../docs/src/content/docs/guides/use-the-desktop-app.md#inspect-a-run) on the run page or in the drawer. Both show the current attempt or wait reason, warn about personal token access, and offer retries with the current agent when its definition has changed and the server allows it.
+
+Use `--scene run-earlier-stop`, `run-paused`, or `run-creating` to inspect waiting runs. Compare `run-token-read` with `run-token-write` and `run-long-output` with `run-long-output-expanded`. The `run-trigger` scene opens the copyable JSON payload.
+
 ## Command palette
 
 Press **Command+K** on macOS or **Ctrl+K** on Windows and Linux. [On this page](../docs/src/content/docs/guides/use-the-desktop-app.md#find-page-actions) lists commands from the active page or run drawer. Use `--scene task-palette` to inspect task moves, merge, and history actions.
@@ -65,9 +75,11 @@ The Cargo workspace contains two crates with `#![forbid(unsafe_code)]`:
 
 Use `ui::components::page_header` for the page heading, optional mark, metadata, and actions. Use `page_scroll` for scrolling pages and `page_frame` for fixed headers. Settings lists use the available width and forms cap their content at 920 points. The headless tests in `src/ui/tests_design.rs` check the registered scenes at 1360 × 860 and 960 × 620.
 
-Use `page_tabs` and `page_tab` for underlined page navigation. Build `SegmentedControl` with `theme.segmented_kit()` for view switches. Use theme text styles and `ControlSize::Small` for compact buttons. Page frames use 24 points of horizontal padding and 20 points of vertical padding and section spacing. Standard cards use 16 points of padding and 12 points between children.
+Use `page_tabs` and `page_tab` for underlined page navigation. Build `SegmentedControl` with `theme.segmented_kit()` for view switches. Use theme text styles and `ControlSize::Small` for compact buttons. Page frames use 24 points of horizontal padding and 20 points of vertical padding and section spacing. Use `standard_card` or `nested_standard_card` for full-width columns with 16 points of padding and 12 points between children.
 
-Use `theme.kit.radius.md` for cards and inputs, `sm` for nested surfaces, and `lg` for floating surfaces. Use `xs` or `RADIUS_XXS` for small marks and 999 for pills and circles.
+For custom layouts, use `panel_card` for cards, `surface_card` for nested surfaces, and `overlay_surface` for floating panels. Pass a row or column to the builder and set the spacing on the result. Mount kit dialogs and popovers with `ThemedOverlay::mount`. Dialogs are 520 points wide. Use `theme.kit.radius.md` for inputs, `xs` or `RADIUS_XXS` for small marks, and 999 for pills and circles.
+
+Use `empty_state` for pages and `compact_empty_state` inside cards. Use `loading_skeleton_panel` for pending reads and `loading_skeleton_row` for lists. Use `Callout::danger()` for errors. Keep the default `note` role for existing failures so screen readers can read them without interrupting on mount. Set `.role("alert")` only when the current read or action fails. Inspect these states with `--scene board-empty`, `tasks-empty`, `conversations-empty`, `task-loading`, `run-drawer-loading`, or `task-failed`.
 
 Use `ui::components::data_table` for tables. Give the name or title column a minimum width with `Column::Flex`. It takes the remaining space after the fixed columns. The header and rows scroll together horizontally inside the card. For a virtualized list, use `sticky` to keep the header above the vertical scroll area.
 

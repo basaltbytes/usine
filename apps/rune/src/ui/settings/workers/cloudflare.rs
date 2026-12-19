@@ -9,6 +9,7 @@ use super::helpers::{CLOUDFLARE_INSTANCE_TYPES, dynamic_api_key_providers};
 use super::serialize::{ensure_worker_object, get_path_str};
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
+use crate::ui::components::{compact_empty_state, surface_card};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
     choice_pills, field_block, field_problem, settings_card, status_pill,
@@ -36,25 +37,21 @@ fn cloudflare_llm_providers_editor(state: &AppState, worker_name: &str, theme: &
 
     let mut rows = col().w_full().gap(8.0);
     if existing.is_empty() {
-        rows = rows.child(
-            text("No LLM provider environment variables configured yet.")
-                .font(theme.kit.ty.small)
-                .color(theme.colors.overlay0),
-        );
+        rows = rows.child(compact_empty_state(
+            "No LLM provider environment variables configured yet.",
+            theme,
+        ));
     } else {
         for (idx, (prov_id, env_var)) in existing.iter().enumerate() {
             let w_rm = worker_name.to_owned();
             rows = rows.child(
-                row()
+                surface_card(row(), theme)
                     .key(format!("worker-cf-prov-{safe_w}-{idx}"))
                     .w_full()
                     .px(8.0)
                     .py(6.0)
                     .gap(12.0)
                     .center_y()
-                    .radius(theme.kit.radius.sm)
-                    .fill(theme.colors.surface0.alpha(0.32))
-                    .border(1.0, theme.colors.border_subtle)
                     .child(status_pill(prov_id, theme.colors.mauve, theme))
                     .child(
                         text(env_var.clone())

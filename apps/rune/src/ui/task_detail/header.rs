@@ -12,8 +12,8 @@ use usine_rune_core::api::types::{
 };
 use usine_rune_core::commands::AppCommand;
 
-use crate::state::{AppState, BoardMovePhase, TaskState};
-use crate::theme::{ThemedPopover, UsineTheme, icons};
+use crate::state::{AppState, BoardMovePhase, Route, TaskState};
+use crate::theme::{ThemedOverlay, UsineTheme, icons};
 use crate::ui::components::{
     item_mark_el, item_mark_width, open_external_url, page_header, panel_card, project_label_chip,
     section_heading, status_badge,
@@ -21,6 +21,7 @@ use crate::ui::components::{
 use crate::ui::palette::page;
 use crate::ui::run::parts::short_prefix;
 use crate::ui::task_detail::merge;
+use crate::ui::tasks::{repository_filter_strip, select_repository};
 
 /// Resolves the task's current item number for lane moves (matching Board move semantics):
 /// `task.current` -> matching item in `task.items`, falling back to linked PR or `task.number`.
@@ -262,6 +263,21 @@ pub fn view(
     let actions = (!action_items.is_empty())
         .then(|| row().gap(8.0).center_y().flex_wrap().children(action_items));
     let mut subtitle = col().w_full().gap(4.0).child(facts);
+    if let Some(project) = project.filter(|p| p.repositories.len() > 1) {
+        subtitle = subtitle.child(repository_filter_strip(
+            state,
+            project_id,
+            &project.repositories,
+            Some(&task.repository),
+            theme,
+            |state, project, repository| {
+                select_repository(state, project, repository);
+                state.navigate(Route::Tasks {
+                    project: project.to_owned(),
+                });
+            },
+        ));
+    }
     if let Some(opened_by) = &task.opened_by {
         subtitle = subtitle.child(opened_by_line(opened_by, theme));
     }
@@ -516,7 +532,7 @@ pub fn opened_issues_section(task: &TaskView, theme: &UsineTheme) -> Option<El> 
         return None;
     }
 
-    let mut card = panel_card(theme).padding(0.0).gap(0.0);
+    let mut card = panel_card(col(), theme).w_full();
     for (idx, link) in task.issues.iter().enumerate() {
         let issue = &link.issue;
         let href = issue.url.clone();

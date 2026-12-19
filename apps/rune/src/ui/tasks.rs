@@ -22,10 +22,11 @@ use usine_rune_core::api::types::{
 use crate::state::{
     AppState, Route, duration_label_web, format_cost, format_tokens, full_time_label, relative_time,
 };
-use crate::theme::{ThemedPopover, UsineTheme, icons, tone_border};
+use crate::theme::{ThemedOverlay, UsineTheme, icons, tone_border};
 use crate::ui::components::{
-    Column, DataTable, data_table, empty_state, item_mark_el, item_state_icon, page_frame,
-    page_header, page_scroll, repository_mark_with_pixels, state_dot, usine_mark_running_el,
+    Column, DataTable, data_table, empty_state, item_mark_el, item_state_icon,
+    loading_skeleton_panel, page_frame, page_header, page_scroll, repository_mark_with_pixels,
+    state_dot, usine_mark_running_el,
 };
 use crate::ui::live_clock::duration_placeholder;
 use crate::ui::run::parts::{format_commas, short_loop_name, short_prefix};
@@ -67,11 +68,10 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &m
             state,
             "tasks-loading-scroll",
             "Tasks",
-            empty_state(
-                &icons::TASKS,
+            loading_skeleton_panel(
                 "Loading tasks…",
                 "Fetching full project task history.",
-                None,
+                4,
                 theme,
             ),
             theme,
@@ -155,17 +155,22 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &m
         theme,
     );
 
+    let repository_filter = show_repository.then(|| {
+        repository_filter_strip(
+            state,
+            &pid,
+            &project.repositories,
+            selected_repo,
+            theme,
+            select_repository,
+        )
+    });
     if filtered.is_empty() {
-        let mut content = col().key("tasks-page-content").w_full().child(header);
-        if show_repository {
-            content = content.child(repository_filter_strip(
-                state,
-                &pid,
-                &project.repositories,
-                selected_repo,
-                theme,
-            ));
-        }
+        let content = col()
+            .key("tasks-page-content")
+            .w_full()
+            .child(header)
+            .children(repository_filter);
         let empty = if query.is_empty() {
             empty_state(
                 &icons::TASKS,
@@ -261,22 +266,12 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &m
     let list_version = list_hasher.finish();
     let row_refs = Rc::new(row_refs);
 
-    let mut top_section = page_frame(col().key("tasks-page-content"))
+    let top_section = page_frame(col().key("tasks-page-content"))
         .shrink_by(0.0)
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
-        .child(header);
-
-    if show_repository {
-        top_section = top_section.child(repository_filter_strip(
-            state,
-            &pid,
-            &project.repositories,
-            selected_repo,
-            theme,
-        ));
-    }
-
-    top_section = top_section.child(totals_line(&totals, theme));
+        .child(header)
+        .children(repository_filter)
+        .child(totals_line(&totals, theme));
 
     let row_count = row_refs.len();
     let rows_for_key = Rc::clone(&row_refs);
@@ -366,12 +361,24 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &m
         )
 }
 
-fn repository_filter_strip(
+pub(super) fn select_repository(state: &mut AppState, project: &str, repository: Option<&str>) {
+    if let Some(repo) = repository {
+        state
+            .tasks_repository_filter
+            .insert(project.to_owned(), repo.to_owned());
+    } else {
+        state.tasks_repository_filter.remove(project);
+    }
+    state.tasks_pool_popover = None;
+}
+
+pub(super) fn repository_filter_strip(
     state: &AppState,
     project_id: &str,
     repositories: &[String],
     selected: Option<&str>,
     theme: &UsineTheme,
+    on_select: fn(&mut AppState, &str, Option<&str>),
 ) -> El {
     let mut strip = row()
         .key("tasks-repo-filter")
@@ -380,19 +387,13 @@ fn repository_filter_strip(
         .center_y()
         .flex_wrap();
 
-    let all_active = selected.is_none();
     let pid_all = project_id.to_owned();
     strip = strip.child(repo_filter_pill(
         state,
-        "tasks-repo-pill-all",
-        "All",
         None,
-        all_active,
+        selected.is_none(),
         theme,
-        move |s: &mut AppState| {
-            s.tasks_repository_filter.remove(&pid_all);
-            s.tasks_pool_popover = None;
-        },
+        move |s| on_select(s, &pid_all, None),
     ));
 
     for repo in repositories {
@@ -401,34 +402,25 @@ fn repository_filter_strip(
         let repo_val = repo.clone();
         strip = strip.child(repo_filter_pill(
             state,
-            &format!("tasks-repo-pill-{repo}"),
-            repo,
-            Some(repo.as_str()),
+            Some(repo),
             active,
             theme,
-            move |s: &mut AppState| {
-                s.tasks_repository_filter
-                    .insert(pid_repo.clone(), repo_val.clone());
-                s.tasks_pool_popover = None;
-            },
+            move |s| on_select(s, &pid_repo, Some(&repo_val)),
         ));
     }
 
     strip
 }
 
-#[allow(clippy::too_many_arguments)]
 fn repo_filter_pill(
     state: &AppState,
-    key: &str,
-    label: &str,
     repo_mark: Option<&str>,
     active: bool,
     theme: &UsineTheme,
     on_press: impl Fn(&mut AppState) + 'static,
 ) -> El {
     let mut pill = row()
-        .key(key)
+        .key(format!("tasks-repo-pill-{}", repo_mark.unwrap_or("all")))
         .h(26.0)
         .px(8.0)
         .gap(6.0)
@@ -465,7 +457,7 @@ fn repo_filter_pill(
     }
 
     pill.child(
-        text(label.to_owned())
+        text(repo_mark.unwrap_or("All").to_owned())
             .font(if active {
                 theme.kit.ty.small_medium
             } else {

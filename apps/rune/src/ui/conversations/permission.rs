@@ -16,7 +16,9 @@ use usine_rune_core::conversations::{
 
 use crate::state::{AppState, DisclosureState};
 use crate::theme::{UsineTheme, icons, tone_border};
-use crate::ui::components::{open_external_url, usine_mark_running_el};
+use crate::ui::components::{
+    compact_empty_state, open_external_url, standard_card, usine_mark_running_el,
+};
 use crate::ui::conversations::{scope_display_name, scope_mark_el};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::transcript::tool::{DisclosureScope, code_panel_el};
@@ -145,13 +147,8 @@ pub fn permission_request_card(
         );
     }
 
-    col()
+    standard_card(theme)
         .key(format!("perm-req-{safe_id}"))
-        .w_full()
-        .padding(16.0)
-        .gap(12.0)
-        .radius(theme.kit.radius.md)
-        .fill(theme.colors.mantle)
         .border(1.0, border_color)
         .child(header)
         .child(col().w_full().pl(24.0).child(args_section))
@@ -165,9 +162,7 @@ fn arguments_section(
     theme: &UsineTheme,
 ) -> El {
     if rows.is_empty() {
-        return text("No arguments")
-            .font(theme.kit.ty.small)
-            .color(theme.colors.subtext0);
+        return compact_empty_state("No arguments", theme);
     }
 
     let dkey = format!("perm-args:{safe_id}");
@@ -442,26 +437,26 @@ fn request_footer(
                 && !error.trim().is_empty()
             {
                 col_el = col_el.child(
-                    col()
-                        .key(format!("perm-failed-box-{safe_id}"))
-                        .w_full()
-                        .max_h(140.0)
-                        .padding(8.0)
-                        .radius(theme.kit.radius.sm)
-                        .fill(theme.colors.run_failed.alpha(0.09))
-                        .border(1.0, tone_border(theme.colors.run_failed))
-                        .scroll(ScrollSpec {
-                            stick_bottom: false,
-                        })
+                    Callout::danger()
                         .child(
-                            text(error.clone())
-                                .font(theme.kit.ty.small)
-                                .color(theme.colors.run_failed)
-                                .selectable(true)
-                                .wrap()
-                                .w_full(),
+                            col()
+                                .w_full()
+                                .max_h(140.0)
+                                .scroll(ScrollSpec {
+                                    stick_bottom: false,
+                                })
+                                .child(
+                                    text(error.clone())
+                                        .font(theme.kit.ty.small)
+                                        .color(theme.colors.run_failed)
+                                        .selectable(true)
+                                        .wrap()
+                                        .w_full(),
+                                )
+                                .scroll_bar_styled(theme.scroll_bar()),
                         )
-                        .scroll_bar_styled(theme.scroll_bar()),
+                        .build(&theme.kit)
+                        .key(format!("perm-failed-box-{safe_id}")),
                 );
             }
 
@@ -542,7 +537,8 @@ fn result_disclosure(result: &str, safe_id: &str, state: &AppState, theme: &Usin
             lang,
             false,
             &format!("perm-res-{safe_id}"),
-            theme,
+            DisclosureScope::Conversation,
+            state,
         ));
     }
     block
