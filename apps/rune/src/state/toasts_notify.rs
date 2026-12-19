@@ -225,6 +225,7 @@ impl AppState {
     }
 
     pub(super) fn process_attention_notifications(&mut self) {
+        self.sync_attention();
         let notifications = self.collect_new_attention_notifications();
         if notifications.is_empty() {
             return;

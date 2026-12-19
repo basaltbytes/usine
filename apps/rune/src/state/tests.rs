@@ -402,7 +402,7 @@ fn contract_backend_events_update_versions_plugins_operations_and_reset_clears_t
     );
     assert_eq!(state.plugin_operations.len(), 1);
 
-    state.pending_operation_confirm = Some(super::PendingOperationConfirm {
+    state.pending_operation_confirm = Some(super::OperationCall {
         label: "Poll now".to_owned(),
         operation: "github.poll".to_owned(),
         parameters: serde_json::Map::new(),

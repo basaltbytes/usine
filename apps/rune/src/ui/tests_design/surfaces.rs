@@ -1,7 +1,7 @@
 use rune::{ElementInfo, Runtime};
 
 use super::{SIZES, ancestors, keyed, mount_scene};
-use crate::state::{AppState, ConversationPanelView};
+use crate::state::{AppState, ConversationPanelView, Route};
 use crate::theme::{UsineTheme, raised_shadow};
 
 pub(super) fn check_surfaces(
@@ -15,6 +15,7 @@ pub(super) fn check_surfaces(
     let overlay = match scene {
         "connections" => Some("connections-modal-dialog"),
         "desktop-updates" => Some("updates-modal-dialog"),
+        "need-details" => Some("need-details-dialog-dialog"),
         "notification-tray" => Some("notification-tray-content"),
         "loops-label-edit" => Some("flow-label-editor-content"),
         "loops-drawer" => Some("flow-loop-drawer"),
@@ -104,11 +105,18 @@ fn empty_loading_and_failed_reads_show_distinct_states() {
 #[test]
 fn conversation_panel_uses_the_floating_surface() {
     for size in SIZES {
-        let (rt, _rx) = mount_scene("board", size, |state| {
+        let (rt, _rx) = mount_scene("conversations", size, |state| {
+            state.route = Route::Overview;
             state.open_conversation_panel(ConversationPanelView::Inbox);
         });
         let elements = rt.elements();
         assert_eq!(keyed(&elements, "conv-panel").role, "dialog");
-        check_surfaces(&rt, &elements, "board", size, &UsineTheme::mocha());
+        check_surfaces(
+            &rt,
+            &elements,
+            "conversation panel",
+            size,
+            &UsineTheme::mocha(),
+        );
     }
 }

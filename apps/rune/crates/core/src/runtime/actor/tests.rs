@@ -659,6 +659,7 @@ async fn full_mode_sections_offline_errors_and_sse_reconnect_session_refresh_wor
     actor
         .handle_command(
             AppCommand::CallOperation {
+                request_id: 7,
                 operation: "linear.sync".to_owned(),
                 parameters: serde_json::Map::new(),
                 repository: None,
@@ -712,6 +713,7 @@ async fn full_mode_sections_offline_errors_and_sse_reconnect_session_refresh_wor
     assert!(events.iter().any(|ev| matches!(
         ev,
         BackendEvent::OperationResult {
+            request_id: 7,
             operation,
             label,
             result: Err(_),
