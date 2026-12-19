@@ -19,7 +19,7 @@ use rune_kit::{Button, ButtonVariant, ControlSize};
 use usine_rune_core::api::types::{
     FileChangesScope, ItemEntryView, ItemView, TaskItemView, TaskView,
 };
-use usine_rune_core::commands::{AppCommand, TaskKey};
+use usine_rune_core::commands::ReadError;
 
 use crate::state::{AppState, TaskState, TaskTab, relative_time};
 use crate::theme::{UsineTheme, icons};
@@ -89,43 +89,13 @@ pub fn view(
         .as_ref()
         .filter(|t| t.key.repository == repository && t.key.number == number);
 
-    let Some(task_state) = matching_state.filter(|t| t.task.is_some()) else {
-        if let Some(err) = matching_state.and_then(|t| t.load_error.as_deref()) {
-            let repo_retry = repository.to_owned();
-            let retry_btn = Button::new("Retry")
-                .variant(ButtonVariant::Contrast)
-                .control_size(ControlSize::Small)
-                .on_press(move |s: &mut AppState| {
-                    let key = TaskKey {
-                        repository: repo_retry.clone(),
-                        number,
-                    };
-                    if let Some(active) = s.active_task.as_mut()
-                        && active.key == key
-                    {
-                        active.load_error = None;
-                        active.loading = true;
-                    }
-                    s.send(AppCommand::OpenTask {
-                        repository: repo_retry.clone(),
-                        number,
-                    });
-                })
-                .build(&theme.kit)
-                .key("task-load-retry-btn");
+    if let Some(error) = matching_state.and_then(|t| t.load_error.as_ref())
+        && (matches!(error, ReadError::NotFound) || matching_state.is_none_or(|t| t.task.is_none()))
+    {
+        return crate::ui::components::read::task_error(project_id, number, error, theme);
+    }
 
-            return page_scroll(
-                "task-detail-scroll",
-                col().key("task-load-error-panel").child(empty_state(
-                    &icons::ALERT,
-                    "Could not load task",
-                    err,
-                    Some(retry_btn),
-                    theme,
-                )),
-                theme,
-            );
-        }
+    let Some((task_state, task)) = matching_state.and_then(|t| Some((t, t.task.as_ref()?))) else {
         return page_scroll(
             "task-detail-scroll",
             col().w_full().gap(16.0).child(loading_skeleton_panel(
@@ -137,10 +107,6 @@ pub fn view(
             theme,
         );
     };
-    let Some(task) = &task_state.task else {
-        return page_scroll("task-detail-scroll", col(), theme);
-    };
-
     let project = state.project_by_id(project_id);
     let walkthroughs = outputs::walkthroughs_of(task);
     let tabs = available_tabs(task);
@@ -149,6 +115,15 @@ pub fn view(
     let mut content = col().key("task-detail-content").child(header::view(
         state, task, task_state, project_id, project, theme, overlays,
     ));
+    if let Some(ReadError::Failed(error)) = &task_state.load_error {
+        content = content.child(
+            rune_kit::Callout::danger()
+                .role("alert")
+                .title("Could not refresh the task")
+                .description(error.clone())
+                .build(&theme.kit),
+        );
+    }
     if !tabs.is_empty() {
         content = content.child(tab_strip(
             task,
@@ -199,7 +174,10 @@ pub fn view(
         TaskTab::Walkthrough | TaskTab::Files => {
             unreachable!("handled by bounded full-height layout above")
         }
-        TaskTab::Issue => issue_tab_view(task_state.item.as_ref(), theme),
+        TaskTab::Issue => match task_state.description_errors.get(&task.number) {
+            Some(error) => description_error(error, theme),
+            None => issue_tab_view(task_state.item.as_ref(), theme),
+        },
         TaskTab::Result => result_tab_view(
             state, task, task_state, project_id, project, theme, overlays,
         ),
@@ -436,12 +414,9 @@ fn result_tab_view(
             .as_ref()
             .filter(|i| i.number == pr.number)
             .or_else(|| task_state.item.as_ref().filter(|i| i.number == pr.number));
-        stack = stack.child(task_result_card(
-            pr,
-            pr_item,
-            task_state.body_expanded,
-            theme,
-        ));
+        stack = stack.child(task_result_card(pr, pr_item, task_state, theme));
+    } else if let Some(error) = task_state.description_errors.get(&task.number) {
+        stack = stack.child(description_error(error, theme));
     } else if let Some(item) = &task_state.item {
         stack = stack.child(folded_item_body(
             item,
@@ -467,7 +442,7 @@ fn result_tab_view(
 fn task_result_card(
     pr: &TaskItemView,
     pr_item: Option<&ItemView>,
-    body_expanded: bool,
+    task_state: &TaskState,
     theme: &UsineTheme,
 ) -> El {
     let mut header = row()
@@ -572,16 +547,26 @@ fn task_result_card(
         .key(format!("task-result-pr-{}", pr.number))
         .child(header);
 
-    if let Some(item) = pr_item {
+    if let Some(error) = task_state.description_errors.get(&pr.number) {
+        card = card.child(description_error(error, theme));
+    } else if let Some(item) = pr_item {
         card = card.child(folded_markdown_body(
             item,
-            body_expanded,
+            task_state.body_expanded,
             "task-result-body",
             theme,
         ));
     }
 
     card
+}
+
+fn description_error(error: &str, theme: &UsineTheme) -> El {
+    text(format!("Could not load the description: {error}"))
+        .role("alert")
+        .font(theme.kit.ty.ui)
+        .color(theme.colors.run_failed)
+        .wrap()
 }
 
 fn find_body_entry(item: &ItemView) -> Option<&ItemEntryView> {

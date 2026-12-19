@@ -13,7 +13,7 @@ use usine_rune_core::api::types::{
     Message, PullRequestMergeCheckView, TaskAttemptChangesView, TaskIssueLinkView, TaskMergeView,
     TaskOpenedByView, TaskOutputView, TaskRunLaneView, VerifiedIssueView,
 };
-use usine_rune_core::commands::{AppCommand, BackendEvent};
+use usine_rune_core::commands::{AppCommand, BackendEvent, ReadError};
 
 use crate::state::{AppState, PrCompareChoice, TaskTab, scenes};
 use crate::ui::scenes::sample_run_summary;
@@ -855,7 +855,7 @@ fn task_load_failed_renders_error_panel_with_retry_and_preserves_already_loaded_
         &mut rt,
         BackendEvent::TaskLoadFailed {
             key: key.clone(),
-            error: "HTTP 503: upstream unavailable".to_owned(),
+            error: ReadError::Failed("HTTP 503: upstream unavailable".to_owned()),
         },
     );
 
@@ -893,18 +893,18 @@ fn task_load_failed_renders_error_panel_with_retry_and_preserves_already_loaded_
         &mut loaded_rt,
         BackendEvent::TaskLoadFailed {
             key,
-            error: "transient refresh error".to_owned(),
+            error: ReadError::Failed("transient refresh error".to_owned()),
         },
     );
     assert!(loaded_rt.find("task-load-error-panel").is_none());
     assert!(loaded_rt.find("task-detail-content").is_some());
+    let texts = collect_text(&loaded_rt);
     assert!(
-        loaded_rt
-            .state
-            .active_task
-            .as_ref()
-            .is_some_and(|a| a.task.is_some() && a.load_error.is_none())
+        texts
+            .iter()
+            .any(|text| text == "Could not refresh the task")
     );
+    assert!(texts.iter().any(|text| text == "transient refresh error"));
 }
 
 #[test]

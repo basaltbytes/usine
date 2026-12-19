@@ -3,6 +3,7 @@
 mod gate;
 mod labels;
 mod link_routing;
+pub(crate) mod read;
 
 pub use gate::{gate_card, gate_screen};
 pub use labels::{

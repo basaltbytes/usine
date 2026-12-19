@@ -35,5 +35,7 @@ mod tests_design;
 mod tests_invariants;
 #[cfg(test)]
 mod tests_layout;
+#[cfg(test)]
+mod tests_reads;
 
 pub use shell::{on_key, on_key_up, view};

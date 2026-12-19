@@ -63,6 +63,11 @@ fn page_titles_actions_and_content_align_at_both_widths() {
             let context = format!("{scene} {size:?}");
             let main = keyed(&elements, "main-pane");
             let toolbar = keyed(&elements, "toolbar");
+            let above_page = if scene == "setup-banner" {
+                keyed(&elements, "setup-banner")
+            } else {
+                toolbar
+            };
             let titles: Vec<_> = elements
                 .iter()
                 .filter(|e| e.key.as_deref() == Some("page-title"))
@@ -77,7 +82,11 @@ fn page_titles_actions_and_content_align_at_both_widths() {
                     list.rect[0] + list.rect[2] + 24.0
                 };
                 assert_eq!(title.rect[0], x, "{context}");
-                assert_eq!(title.rect[1], bottom(toolbar) + 21.0, "{context}");
+                assert_eq!(
+                    title.rect[1],
+                    bottom(above_page) + if scene == "setup-banner" { 20.0 } else { 21.0 },
+                    "{context}"
+                );
                 assert_eq!(title.role, "heading", "{context}");
                 let style = title.text_style.as_ref().expect("title typography");
                 assert_eq!(

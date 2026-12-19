@@ -211,7 +211,7 @@ pub(super) async fn fetch_task_with<F: TaskFetcher>(
             );
             emit(BackendEvent::TaskLoadFailed {
                 key,
-                error: err.to_string(),
+                error: ReadError::from_api(&err, "usine.item_not_found"),
             });
             return;
         }
@@ -283,6 +283,11 @@ pub(super) async fn fetch_task_with<F: TaskFetcher>(
                         error = %err,
                         "Optional item entries unavailable for task"
                     );
+                    emit_bg(BackendEvent::TaskDescriptionFailed {
+                        key: canonical.clone(),
+                        number: canonical.number,
+                        error: err.to_string(),
+                    });
                 }
             }
         };
@@ -309,6 +314,11 @@ pub(super) async fn fetch_task_with<F: TaskFetcher>(
                             error = %err,
                             "Optional PR item entries unavailable for task"
                         );
+                        emit_bg(BackendEvent::TaskDescriptionFailed {
+                            key: canonical.clone(),
+                            number: pr_number,
+                            error: err.to_string(),
+                        });
                     }
                 }
             }

@@ -55,6 +55,9 @@ pub use model::{
 
 /// Renders the project's Tasks list page.
 pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &mut Vec<El>) -> El {
+    if let Some(error) = &state.project_error {
+        return crate::ui::components::read::project_error(project_id, error, theme);
+    }
     let Some(project) = state.project_tasks_by_id(project_id) else {
         return page_scroll(
             "tasks-loading-scroll",

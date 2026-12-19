@@ -2,11 +2,12 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::AppState;
+use super::{AppState, Route};
 use rune::{Live, TextEdit};
 use usine_rune_core::api::types::{
     BoardLaneView, BoardTaskView, CreatedIssue, ProjectView, RunSummaryView,
 };
+use usine_rune_core::commands::ReadError;
 use usine_rune_core::config::lane_fold_key;
 
 /// Phase of an optimistic Board card lane move.
@@ -218,6 +219,54 @@ impl BoardUiState {
         });
         if list.is_empty() {
             self.moves.remove(pid.as_ref());
+        }
+    }
+}
+
+impl AppState {
+    pub(super) fn on_project_loaded(
+        &mut self,
+        project: ProjectView,
+        full: bool,
+        tx: &mut rune::Tx,
+    ) {
+        self.request_project_avatars(&project);
+        let id = project.project_id().into_owned();
+        if self.route.shows_project_read(&id, full) {
+            self.project_error = None;
+        }
+        if full {
+            self.projects_full.insert(id.clone(), project.clone());
+            // Preserve paginated lane totals from an existing board projection.
+            self.projects.entry(id).or_insert(project);
+        } else {
+            if self.projects.is_empty() || self.overview.is_none() {
+                tx.instant();
+            }
+            self.board_ui.reconcile_moves(&project, &self.folded_lanes);
+            self.loaded_boards.insert(id.clone());
+            self.projects.insert(id, project);
+        }
+    }
+
+    pub(super) fn on_project_failed(&mut self, project: &str, full: bool, error: ReadError) {
+        let loaded = if full {
+            self.projects_full.contains_key(project)
+        } else {
+            self.loaded_boards.contains(project)
+        };
+        if !loaded && self.route.shows_project_read(project, full) {
+            self.project_error = Some(error);
+        }
+    }
+}
+
+impl Route {
+    pub(super) fn shows_project_read(&self, id: &str, full: bool) -> bool {
+        match self {
+            Self::Board { project } => !full && project == id,
+            Self::Tasks { project } => full && project == id,
+            _ => false,
         }
     }
 }

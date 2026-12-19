@@ -110,24 +110,13 @@ impl AppState {
                     tx.instant();
                 }
             }
-            BackendEvent::ProjectLoaded(project) => {
-                let initial_project = self.projects.is_empty() || self.overview.is_none();
-                self.request_project_avatars(&project);
-                self.board_ui.reconcile_moves(&project, &self.folded_lanes);
-                self.projects
-                    .insert(project.project_id().into_owned(), project);
-                if initial_project {
-                    tx.instant();
-                }
-            }
-            BackendEvent::ProjectFullLoaded(project) => {
-                self.request_project_avatars(&project);
-                let id = project.project_id().into_owned();
-                self.projects_full.insert(id.clone(), project.clone());
-                // Only seed `projects` if no board projection is cached yet, so `Board`'s
-                // paginated `total_items: Some(_)` lane metadata is never overwritten.
-                self.projects.entry(id).or_insert(project);
-            }
+            BackendEvent::ProjectLoaded(project) => self.on_project_loaded(project, false, tx),
+            BackendEvent::ProjectFullLoaded(project) => self.on_project_loaded(project, true, tx),
+            BackendEvent::ProjectLoadFailed {
+                project,
+                full,
+                error,
+            } => self.on_project_failed(&project, full, error),
             BackendEvent::FoldedLaneLoaded {
                 project,
                 lane,
@@ -208,6 +197,11 @@ impl AppState {
                 merge,
             } => self.on_task_loaded(key, task, item, merge),
             BackendEvent::TaskItemLoaded { key, item } => self.on_task_item_loaded(key, item),
+            BackendEvent::TaskDescriptionFailed { key, number, error } => {
+                if let Some(active) = self.active_task.as_mut().filter(|task| task.key == key) {
+                    active.description_errors.insert(number, error);
+                }
+            }
             BackendEvent::TaskLoadFailed { key, error } => self.on_task_load_failed(key, error),
             BackendEvent::TaskPrItemLoaded {
                 key,

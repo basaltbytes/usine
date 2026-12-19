@@ -30,7 +30,7 @@ use usine_rune_core::api::types::{
     ProjectView, ProviderStatusView, SetupIdentityRefusedRepo, SetupStateView,
 };
 use usine_rune_core::commands::{
-    AppCommand, BrowserAuthState, LogLine, ServerSnapshot, SetupManifestState, TokenView,
+    AppCommand, BrowserAuthState, LogLine, ReadError, ServerSnapshot, SetupManifestState, TokenView,
 };
 use usine_rune_core::config::SavedConnection;
 use usine_rune_core::keychain::KeychainStatus;
@@ -128,6 +128,9 @@ pub struct AppState {
     pub desk: DeskView,
     /// Lightweight `X-Usine-View: board` project projections (used by Board and metadata lookups).
     pub projects: HashMap<String, ProjectView>,
+    /// Overview also seeds the project cache, before the first board read.
+    pub loaded_boards: HashSet<String>,
+    pub project_error: Option<ReadError>,
     /// Complete `X-Usine-View: full` project projections (used by Tasks and reference chips so
     /// board-only SSE refreshes never wipe folded/settled tasks).
     pub projects_full: HashMap<String, ProjectView>,

@@ -279,6 +279,7 @@ impl AppState {
 
     /// Transitions the active route and dispatches the corresponding backend load command.
     pub fn navigate(&mut self, route: Route) {
+        self.project_error = None;
         self.lane_move_open = None;
         self.tasks_pool_popover = None;
         self.palette_open = false;

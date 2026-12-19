@@ -32,6 +32,9 @@ use crate::ui::components::{empty_state, page_frame, page_header, repository_mar
 /// Renders the project's Kanban Board and mounts any active board overlays (card menu, cancel
 /// confirmation dialog, floating `DraggedCard`).
 pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &mut Vec<El>) -> El {
+    if let Some(error) = &state.project_error {
+        return crate::ui::components::read::project_error(project_id, error, theme);
+    }
     let Some(project) = state.project_by_id(project_id) else {
         return col()
             .key("board-loading")

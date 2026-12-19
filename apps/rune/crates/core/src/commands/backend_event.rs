@@ -24,7 +24,7 @@ use crate::walkthrough::WalkthroughReviewState;
 
 use super::{
     BrowserAuthState, ConfigurationEntityProbe, ConfigurationWriteError, ConversationCreateOrigin,
-    LogLine, ServerSnapshot, SetupManifestState, TaskKey, TokenView,
+    LogLine, ReadError, ServerSnapshot, SetupManifestState, TaskKey, TokenView,
 };
 
 /// Asynchronous updates pushed from the Tokio actor into Rune UI state via `AppHandle::update`.
@@ -44,6 +44,11 @@ pub enum BackendEvent {
     ProjectLoaded(ProjectView),
     /// Complete `/api/views/projects/:project` view (includes folded lanes, full runs, and labels).
     ProjectFullLoaded(ProjectView),
+    ProjectLoadFailed {
+        project: String,
+        full: bool,
+        error: ReadError,
+    },
     FoldedLaneLoaded {
         project: String,
         lane: String,
@@ -77,6 +82,11 @@ pub enum BackendEvent {
     },
     TaskLoadFailed {
         key: TaskKey,
+        error: ReadError,
+    },
+    TaskDescriptionFailed {
+        key: TaskKey,
+        number: u64,
         error: String,
     },
     TaskPrItemLoaded {
