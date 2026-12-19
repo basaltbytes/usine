@@ -28,7 +28,7 @@ pub(in crate::ui::loops) fn item_access(
     let selected = usize::from(current == Some("shared"));
     col()
         .w_full()
-        .gap(5.0)
+        .gap(4.0)
         .child(text("Item access").font(theme.kit.ty.small_medium).color(theme.colors.subtext1))
         .child(
             SegmentedControl::new(&["Exclusive", "Shared"], Some(selected))
@@ -59,7 +59,7 @@ pub fn settings_section(
     theme: &UsineTheme,
     overlays: &mut Vec<El>,
 ) -> El {
-    let mut sec = col().w_full().gap(14.0);
+    let mut sec = col().w_full().gap(12.0);
 
     if flow.stream.is_item_stream()
         || state
@@ -125,7 +125,7 @@ pub fn settings_section(
 
     let mut approval_block = col()
         .w_full()
-        .gap(5.0)
+        .gap(4.0)
         .child(
             text("Approval")
                 .font(theme.kit.ty.small_medium)
@@ -363,7 +363,7 @@ pub fn settings_section(
     sec = sec.child(
         row()
             .w_full()
-            .gap(10.0)
+            .gap(12.0)
             .child(
                 col()
                     .w(140.0)
@@ -466,7 +466,7 @@ pub fn settings_section(
     sec = sec.child(
         row()
             .w_full()
-            .gap(10.0)
+            .gap(12.0)
             .child(
                 col()
                     .grow(1.0)

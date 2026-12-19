@@ -135,7 +135,7 @@ pub fn plain_markdown_el(
             let header = row()
                 .key(format!("md-code-header-{}", frame.index))
                 .w_full()
-                .px(10.0)
+                .px(8.0)
                 .py(4.0)
                 .gap(8.0)
                 .center_y()

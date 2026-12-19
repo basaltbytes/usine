@@ -261,7 +261,7 @@ pub fn file_changes_view(
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
         .child(
             row()
-                .gap(10.0)
+                .gap(12.0)
                 .center_y()
                 .child(icon(&icons::FILE_DIFF, 14.0).color(theme.colors.subtext0))
                 .child(
@@ -354,7 +354,7 @@ pub fn file_changes_view(
                 .key(format!("diff-truncated-notice-{pull_number}"))
                 .w_full()
                 .px(24.0)
-                .py(7.0)
+                .py(6.0)
                 .gap(8.0)
                 .center_y()
                 .fill(theme.colors.warning.alpha(0.08))
@@ -512,7 +512,7 @@ fn render_wrap_toggle(pull_number: u64, wrap: bool, theme: &UsineTheme) -> El {
         .role("button")
         .a11y_selected(wrap)
         .h(26.0)
-        .px(9.0)
+        .px(8.0)
         .center()
         .radius(theme.kit.radius.sm)
         .fill(if wrap {

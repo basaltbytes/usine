@@ -68,7 +68,7 @@ pub fn signed_out_view(state: &AppState, theme: &UsineTheme) -> El {
 
         let header = row()
             .w_full()
-            .gap(14.0)
+            .gap(12.0)
             .center_y()
             .child(usine_mark_badge(48.0, false, theme))
             .child(
@@ -94,9 +94,9 @@ pub fn signed_out_view(state: &AppState, theme: &UsineTheme) -> El {
 
         let target_row = row()
             .w_full()
-            .px(14.0)
-            .py(10.0)
-            .gap(10.0)
+            .px(12.0)
+            .py(8.0)
+            .gap(12.0)
             .center_y()
             .radius(theme.kit.radius.md)
             .fill(theme.colors.base)
@@ -204,7 +204,7 @@ pub fn view(state: &AppState, theme: &UsineTheme) -> El {
 
     let header = row()
         .w_full()
-        .gap(14.0)
+        .gap(12.0)
         .center_y()
         .child(usine_mark_badge(48.0, is_running, theme))
         .child(title_col);
@@ -226,9 +226,9 @@ pub fn view(state: &AppState, theme: &UsineTheme) -> El {
     };
     let instance_row = row()
         .w_full()
-        .px(14.0)
-        .py(10.0)
-        .gap(10.0)
+        .px(12.0)
+        .py(8.0)
+        .gap(12.0)
         .center_y()
         .radius(theme.kit.radius.md)
         .fill(theme.colors.base)

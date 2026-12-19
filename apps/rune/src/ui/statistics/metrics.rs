@@ -68,7 +68,7 @@ pub(super) fn kpi_tasks_done_card(
             .shrink()
             .min_w(220.0)
             .padding(16.0)
-            .gap(10.0)
+            .gap(12.0)
             .radius(theme.kit.radius.md)
             .fill(theme.colors.mantle)
             .border(1.0, theme.colors.border_subtle)
@@ -90,7 +90,7 @@ pub(super) fn kpi_tasks_done_card(
                         text(if task_count == 1 { "task" } else { "tasks" })
                             .font(theme.kit.ty.small)
                             .color(theme.colors.subtext0)
-                            .pb(3.0),
+                            .pb(2.0),
                     ),
             )
             .child(sub_row)
@@ -179,7 +179,7 @@ pub(super) fn kpi_first_time_right_card(
             .shrink()
             .min_w(260.0)
             .padding(16.0)
-            .gap(8.0)
+            .gap(12.0)
             .radius(theme.kit.radius.md)
             .fill(theme.colors.mantle)
             .border(1.0, theme.colors.border_subtle)
@@ -264,8 +264,8 @@ pub(super) fn kpi_first_time_right_card(
                 row()
                     .key("stats-memory-kills-warning")
                     .w_full()
-                    .px(10.0)
-                    .py(7.0)
+                    .px(8.0)
+                    .py(6.0)
                     .gap(8.0)
                     .center_y()
                     .radius(theme.kit.radius.sm)
@@ -318,7 +318,7 @@ pub(super) fn kpi_tokens_per_task_card(
             .shrink()
             .min_w(240.0)
             .padding(16.0)
-            .gap(10.0)
+            .gap(12.0)
             .radius(theme.kit.radius.md)
             .fill(theme.colors.mantle)
             .border(1.0, theme.colors.border_subtle)
@@ -424,7 +424,7 @@ pub(super) fn time_per_task_card(
                     .w_full()
                     .justify_between()
                     .center_y()
-                    .gap(10.0)
+                    .gap(12.0)
                     .child(
                         text("Time per task")
                             .font(theme.kit.ty.ui_medium)
@@ -490,7 +490,7 @@ pub(super) fn time_per_task_card(
             let mut rows = Vec::new();
             for run_time in &t.runs {
                 let r = table.row(
-                    row().py(7.0).center_y(),
+                    row().py(6.0).center_y(),
                     [
                         row().child(
                             text(run_time.loop_name.clone())

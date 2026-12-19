@@ -119,7 +119,7 @@ pub(super) fn render_virtual_item(
                         row()
                             .key(row_key.clone())
                             .w_full()
-                            .px(10.0)
+                            .px(8.0)
                             .py(6.0)
                             .gap(8.0)
                             .center_y()

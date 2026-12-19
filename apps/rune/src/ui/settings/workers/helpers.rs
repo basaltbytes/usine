@@ -281,7 +281,7 @@ pub(super) fn workers_snapshot(
 pub(super) fn slot_cells_el(slots: &WorkerSlots, theme: &UsineTheme) -> El {
     let total = slots.capacity.max(slots.leased).min(24) as usize;
     let leased = slots.leased as usize;
-    let mut cells = row().gap(3.0).center_y().shrink_by(0.0).a11y_hidden();
+    let mut cells = row().gap(2.0).center_y().shrink_by(0.0).a11y_hidden();
     for idx in 0..total {
         let filled = idx < leased;
         cells = cells.child(

@@ -36,7 +36,7 @@ pub(super) fn running_section(
     let mut section = col()
         .key("section-running")
         .w_full()
-        .gap(10.0)
+        .gap(12.0)
         .child(section_heading("Running", Some(running.len()), None, theme));
 
     if let Some(upgrade) = workers.iter().find_map(|w| w.upgrade_wait.as_ref()) {
@@ -201,7 +201,7 @@ fn render_running_row(
         .child(
             row()
                 .w_full()
-                .gap(10.0)
+                .gap(12.0)
                 .center_y()
                 .flex_wrap()
                 .child(run_who_el(
@@ -263,7 +263,7 @@ fn render_running_row(
     RUNNING.row(
         row()
             .key(format!("running-{}", run.id))
-            .py(11.0)
+            .py(12.0)
             .items_start()
             .hover(theme.colors.surface0.alpha(0.65))
             .cursor(Cursor::Pointer)

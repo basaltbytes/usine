@@ -40,7 +40,7 @@ pub(super) fn build_sidebar(state: &AppState, theme: &UsineTheme) -> El {
         .on_press_tx(|s: &mut AppState, tx: &mut Tx| s.request_navigate_tx(Route::Overview, tx))
         .child(
             row()
-                .gap(7.0)
+                .gap(6.0)
                 .center_y()
                 .shrink_by(0.0)
                 .child(usine_mark_el(18.0))

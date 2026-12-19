@@ -107,7 +107,7 @@ pub fn view(
     let mut content = col()
         .key("run-outline-content")
         .w_full()
-        .padding(10.0)
+        .padding(8.0)
         .gap(4.0)
         .child(
             text("Documents")
@@ -123,7 +123,7 @@ pub fn view(
         content = content.child(
             col()
                 .w_full()
-                .pt(10.0)
+                .pt(8.0)
                 .pb(2.0)
                 .px(8.0)
                 .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
@@ -269,7 +269,7 @@ fn chapter_entry_el(
         .w_full()
         .px(8.0)
         .py(6.0)
-        .gap(3.0)
+        .gap(2.0)
         .radius(theme.kit.radius.sm)
         .fill(if expanded {
             theme.colors.surface0
@@ -330,7 +330,7 @@ fn chapter_entry_el(
         if let Some(start) = &attempt.start {
             header = header.child(
                 text(start.label())
-                    .pl(18.0)
+                    .pl(16.0)
                     .font(theme.kit.ty.small)
                     .color(theme.colors.subtext0)
                     .truncate()
@@ -340,7 +340,7 @@ fn chapter_entry_el(
         if let Some(reattached) = attempt.reattached_at.as_deref() {
             header = header.child(
                 text("Reattached after a restart")
-                    .pl(18.0)
+                    .pl(16.0)
                     .font(theme.kit.ty.small)
                     .color(theme.colors.warning)
                     .truncate()
@@ -372,7 +372,7 @@ fn chapter_entry_el(
         header = header.child(
             row()
                 .w_full()
-                .pl(18.0)
+                .pl(16.0)
                 .gap(8.0)
                 .center_y()
                 .justify_between()
@@ -420,10 +420,10 @@ fn chapter_tree_el(
     let mut tree = col()
         .key(format!("outline-tree-{}", chapter.attempt_id))
         .w_full()
-        .pl(10.0)
+        .pl(8.0)
         .pt(2.0)
         .pb(6.0)
-        .gap(3.0);
+        .gap(2.0);
 
     // Attempt machine/worker start info when start or machine info exists.
     if let Some(machine) = &detail.machine

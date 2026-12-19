@@ -18,7 +18,7 @@ pub(super) fn render_blocks(blocks: &[Block], key_prefix: &str, ctx: &mut Render
         .key(key_prefix.to_owned())
         .w_full()
         .min_w(0.0)
-        .gap(10.0);
+        .gap(12.0);
     for (idx, block) in blocks.iter().enumerate() {
         let bkey = format!("{key_prefix}-b{idx}");
         stack = stack.child(render_block(block, &bkey, ctx));
@@ -78,7 +78,7 @@ fn render_block(block: &Block, block_key: &str, ctx: &mut RenderCtx<'_>) -> El {
                 let href = src.clone();
                 row()
                     .key(block_key.to_owned())
-                    .gap(5.0)
+                    .gap(4.0)
                     .center_y()
                     .cursor(Cursor::Pointer)
                     .help(href.clone())
@@ -297,7 +297,7 @@ fn render_table(table: &Table, block_key: &str, ctx: &mut RenderCtx<'_>) -> El {
                     .w_frac(col_w / total_w)
                     .shrink()
                     .min_w(col_w)
-                    .px(10.0)
+                    .px(8.0)
                     .py(6.0)
                     .clip_soft(0.0)
                     .child(cell_el),
@@ -331,7 +331,7 @@ fn render_table(table: &Table, block_key: &str, ctx: &mut RenderCtx<'_>) -> El {
                     .w_frac(col_w / total_w)
                     .shrink()
                     .min_w(col_w)
-                    .px(10.0)
+                    .px(8.0)
                     .py(6.0)
                     .clip_soft(0.0)
                     .child(cell_el),

@@ -340,7 +340,7 @@ pub fn render_diagram_block(
     diagram_key: &str,
 ) -> El {
     let theme = ctx.theme;
-    let mut outer = col().key(diagram_key).w_full().gap(10.0);
+    let mut outer = col().key(diagram_key).w_full().gap(12.0);
 
     if let Some(intro_inlines) = intro
         && !intro_inlines.is_empty()
@@ -634,7 +634,7 @@ fn render_node_card(
         header = header.child(
             row()
                 .h(17.0)
-                .px(5.0)
+                .px(4.0)
                 .center()
                 .radius(999.0)
                 .fill(tone.alpha(0.15))
@@ -652,7 +652,7 @@ fn render_node_card(
 
     let mut top = col()
         .w_full()
-        .px(10.0)
+        .px(8.0)
         .py(8.0)
         .gap(2.0)
         .corners(inset_header_corners(theme.kit.radius.sm))
@@ -694,9 +694,9 @@ fn render_node_card(
     for comp in &node.compartments {
         let mut comp_col = col()
             .w_full()
-            .px(10.0)
+            .px(8.0)
             .py(6.0)
-            .gap(3.0)
+            .gap(2.0)
             .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
             .child(
                 text(comp.label.to_ascii_uppercase())

@@ -263,7 +263,6 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &m
 
     let mut top_section = page_frame(col().key("tasks-page-content"))
         .shrink_by(0.0)
-        .pb(12.0)
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
         .child(header);
 
@@ -431,7 +430,7 @@ fn repo_filter_pill(
     let mut pill = row()
         .key(key)
         .h(26.0)
-        .px(10.0)
+        .px(8.0)
         .gap(6.0)
         .center_y()
         .radius(999.0)
@@ -593,7 +592,7 @@ fn mount_pool_popover(
         body = body.child(
             row()
                 .w_full()
-                .gap(10.0)
+                .gap(12.0)
                 .center_y()
                 .child(
                     text(pool.label.clone())

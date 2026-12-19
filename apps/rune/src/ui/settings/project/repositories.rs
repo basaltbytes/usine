@@ -133,7 +133,7 @@ pub(super) fn identity_and_repos_card(
         .build(&theme.kit)
         .key(format!("project-name-input-{safe_id}"));
 
-    let mut body = col().w_full().gap(14.0);
+    let mut body = col().w_full().gap(12.0);
 
     if !can_edit_identity {
         body = body.child(
@@ -141,7 +141,7 @@ pub(super) fn identity_and_repos_card(
                 .key(format!("project-admin-only-note-{safe_id}"))
                 .w_full()
                 .px(12.0)
-                .py(9.0)
+                .py(8.0)
                 .gap(8.0)
                 .center_y()
                 .radius(theme.kit.radius.sm)
@@ -199,7 +199,7 @@ pub(super) fn identity_and_repos_card(
             row()
                 .w_full()
                 .px(12.0)
-                .py(10.0)
+                .py(8.0)
                 .radius(theme.kit.radius.sm)
                 .fill(theme.colors.crust.alpha(0.45))
                 .border(1.0, theme.colors.border_subtle)
@@ -221,8 +221,8 @@ pub(super) fn identity_and_repos_card(
             let mut item_row = row()
                 .key(format!("project-repo-row-{safe_id}-{safe_repo}"))
                 .w_full()
-                .px(10.0)
-                .py(7.0)
+                .px(8.0)
+                .py(6.0)
                 .gap(8.0)
                 .center_y()
                 .radius(theme.kit.radius.sm)
@@ -459,7 +459,7 @@ pub(super) fn project_repositories_card(state: &AppState, project: &str, theme: 
             let target_project = project.to_owned();
             let target_repo = repo.name.clone();
 
-            let mut tags_row = row().gap(5.0).flex_wrap().center_y();
+            let mut tags_row = row().gap(4.0).flex_wrap().center_y();
             if repo.tags.is_empty() {
                 tags_row = tags_row.child(
                     text("No tags")
@@ -492,7 +492,7 @@ pub(super) fn project_repositories_card(state: &AppState, project: &str, theme: 
                         .grow(1.0)
                         .shrink()
                         .min_w(0.0)
-                        .gap(3.0)
+                        .gap(2.0)
                         .child(
                             text(repo.name.clone())
                                 .font(theme.kit.ty.ui_medium)

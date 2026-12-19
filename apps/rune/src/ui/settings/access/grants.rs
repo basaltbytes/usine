@@ -75,7 +75,7 @@ pub(super) fn standing_grants_card(state: &AppState, project: &str, theme: &Usin
             let busy = ui.revoking_grants.contains(&grant.id);
 
             let mut op_col = col()
-                .gap(3.0)
+                .gap(2.0)
                 .child(
                     row()
                         .gap(6.0)
@@ -155,7 +155,7 @@ pub(super) fn standing_grants_card(state: &AppState, project: &str, theme: &Usin
             let tr = table.row(
                 row()
                     .key(format!("access-grant-row-{safe_id}"))
-                    .py(10.0)
+                    .py(8.0)
                     .center_y(),
                 [
                     op_col,
@@ -348,7 +348,7 @@ pub(super) fn allowed_calls_card(state: &AppState, theme: &UsineTheme) -> El {
             let tr = table.row(
                 row()
                     .key(format!("access-call-row-{safe_id}"))
-                    .py(10.0)
+                    .py(8.0)
                     .center_y(),
                 [
                     col()

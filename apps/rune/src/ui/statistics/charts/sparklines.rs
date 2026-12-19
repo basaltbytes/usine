@@ -165,7 +165,7 @@ pub(crate) fn share_bar(
         let hover_leg = hover.clone();
         let mut leg = row()
             .key(format!("{safe_key}-leg-{idx}"))
-            .gap(5.0)
+            .gap(4.0)
             .center_y()
             .cursor(Cursor::Pointer)
             .help(tip)

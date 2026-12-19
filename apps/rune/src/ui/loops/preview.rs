@@ -37,7 +37,7 @@ pub fn mount_preview_dialog(state: &AppState, theme: &UsineTheme, overlays: &mut
 
     if modal.loading {
         body = body.child(
-            row().w_full().py(28.0).center().child(
+            row().w_full().py(24.0).center().child(
                 text("Loading preview…")
                     .font(theme.kit.ty.ui)
                     .color(theme.colors.subtext0),
@@ -150,7 +150,7 @@ fn preview_loaded_body(
         out = out.child(
             row()
                 .w_full()
-                .padding(14.0)
+                .padding(16.0)
                 .radius(theme.kit.radius.sm)
                 .fill(theme.colors.base)
                 .border(1.0, theme.colors.border_subtle)
@@ -221,7 +221,7 @@ fn preview_loaded_body(
     if !data.failures.is_empty() {
         let mut fail_col = col()
             .w_full()
-            .padding(10.0)
+            .padding(8.0)
             .gap(6.0)
             .radius(theme.kit.radius.sm)
             .fill(theme.colors.run_failed.alpha(0.12))
@@ -270,7 +270,7 @@ fn preview_item_row(
     let mut r = row()
         .key(format!("preview-item-{}", item.item_key))
         .w_full()
-        .px(10.0)
+        .px(8.0)
         .py(8.0)
         .gap(8.0)
         .center_y()

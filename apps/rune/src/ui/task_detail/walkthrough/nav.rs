@@ -82,7 +82,7 @@ pub fn walkthrough_nav_view(ctx: &WalkthroughCtx<'_>) -> El {
         progress_card = progress_card.child(
             row()
                 .key("walkthrough-nav-persist-failed")
-                .gap(5.0)
+                .gap(4.0)
                 .center_y()
                 .child(icon(&icons::ALERT, 11.5).color(theme.colors.warning))
                 .child(

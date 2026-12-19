@@ -61,7 +61,7 @@ pub fn inbox_list_pane(
                 "conv-unread-pill"
             })
             .h(20.0)
-            .px(7.0)
+            .px(6.0)
             .center_y()
             .radius(999.0)
             .fill(theme.colors.mauve.alpha(0.14))
@@ -287,7 +287,7 @@ fn inbox_row(
 
     let mut footer_line = row().w_full().center_y().justify_between().gap(8.0).child(
         row()
-            .gap(5.0)
+            .gap(4.0)
             .center_y()
             .grow(1.0)
             .shrink()
@@ -317,8 +317,8 @@ fn inbox_row(
     let mut row_el = row()
         .key(inbox_row_key(&entry.conversation.id, in_panel))
         .w_full()
-        .px(10.0)
-        .py(9.0)
+        .px(8.0)
+        .py(8.0)
         .gap(8.0)
         .items_start()
         .radius(theme.kit.radius.sm)
@@ -335,7 +335,7 @@ fn inbox_row(
                 .grow(1.0)
                 .shrink()
                 .min_w(0.0)
-                .gap(3.0)
+                .gap(2.0)
                 .child(top_line)
                 .child(preview_line)
                 .child(footer_line),
@@ -365,7 +365,7 @@ fn last_turn_badge(entry: &ConversationListEntry, theme: &UsineTheme) -> Option<
         ),
         TurnStateView::Running { .. } => Some(
             row()
-                .gap(5.0)
+                .gap(4.0)
                 .center_y()
                 .shrink_by(0.0)
                 .child(usine_mark_running_el(11.0, theme))
@@ -402,8 +402,8 @@ fn loading_skeleton_rows(theme: &UsineTheme) -> El {
                 .key(format!("conv-inbox-skel-{idx}"))
                 .w_full()
                 .px(12.0)
-                .py(10.0)
-                .gap(7.0)
+                .py(8.0)
+                .gap(6.0)
                 .child(
                     Skeleton::new()
                         .width(180.0)

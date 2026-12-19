@@ -141,11 +141,11 @@ pub(super) fn settings_form_body(state: &AppState, theme: &UsineTheme) -> El {
 
     let limits_body = col()
         .w_full()
-        .gap(14.0)
+        .gap(12.0)
         .child(
             row()
                 .w_full()
-                .gap(14.0)
+                .gap(12.0)
                 .flex_wrap()
                 .child(col().grow(1.0).shrink().min_w(240.0).child(
                     settings_text_field(
@@ -175,7 +175,7 @@ pub(super) fn settings_form_body(state: &AppState, theme: &UsineTheme) -> El {
         .child(
             row()
                 .w_full()
-                .gap(14.0)
+                .gap(12.0)
                 .flex_wrap()
                 .child(col().grow(1.0).shrink().min_w(240.0).child(
                     settings_text_field(
@@ -205,7 +205,7 @@ pub(super) fn settings_form_body(state: &AppState, theme: &UsineTheme) -> El {
         .child(
             row()
                 .w_full()
-                .gap(14.0)
+                .gap(12.0)
                 .flex_wrap()
                 .child(col().grow(1.0).shrink().min_w(240.0).child(
                     settings_text_field(
@@ -487,7 +487,7 @@ pub(super) fn settings_form_body(state: &AppState, theme: &UsineTheme) -> El {
         telemetry_body = telemetry_body.child(
             row()
                 .w_full()
-                .gap(14.0)
+                .gap(12.0)
                 .flex_wrap()
                 .child(
                     col()
@@ -548,7 +548,7 @@ pub(super) fn settings_form_body(state: &AppState, theme: &UsineTheme) -> El {
     col()
         .key("instance-settings-form")
         .w_full()
-        .gap(16.0)
+        .gap(20.0)
         .child(limits_card)
         .child(interface_card)
         .child(supervisor_card)
@@ -672,7 +672,7 @@ pub(crate) fn supervisor_fields(state: &AppState, disabled: bool, theme: &UsineT
             .child(
                 row()
                     .w_full()
-                    .gap(14.0)
+                    .gap(12.0)
                     .flex_wrap()
                     .child(
                         col()

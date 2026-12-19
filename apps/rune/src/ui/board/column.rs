@@ -147,7 +147,7 @@ pub fn board_column(params: BoardColumnParams<'_>) -> El {
                 .key(format!("lane-empty-{}", lane.id()))
                 .w_full()
                 .px(12.0)
-                .py(10.0)
+                .py(8.0)
                 .radius(theme.kit.radius.md)
                 .border(1.0, theme.colors.border_input)
                 .child(
@@ -300,7 +300,7 @@ fn lane_sources(
                 list = list.child(
                     row()
                         .h(20.0)
-                        .px(7.0)
+                        .px(6.0)
                         .center_y()
                         .radius(999.0)
                         .border(1.0, theme.colors.border_input)
@@ -345,7 +345,7 @@ fn lane_rail(project_id: &str, lane: &BoardLaneView, theme: &UsineTheme) -> El {
         .h_full()
         .min_h(160.0)
         .py(12.0)
-        .gap(10.0)
+        .gap(12.0)
         .items_center()
         .radius(theme.kit.radius.md)
         .fill(theme.colors.mantle.alpha(0.60))

@@ -331,7 +331,7 @@ fn label_color_section(
             row()
                 .key("label-color-none")
                 .h(20.0)
-                .px(7.0)
+                .px(6.0)
                 .center()
                 .radius(theme.kit.radius.xs)
                 .fill(if is_no_color {
@@ -463,7 +463,7 @@ fn label_lane_section(form: &LabelFormState, scene: &FlowSceneData, theme: &Usin
         lane_names.push(cur.clone());
     }
 
-    let mut pills = row().w_full().gap(5.0).flex_wrap().child(lane_pill(
+    let mut pills = row().w_full().gap(4.0).flex_wrap().child(lane_pill(
         "No lane",
         form.lane.is_none(),
         None,

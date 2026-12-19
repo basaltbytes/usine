@@ -104,7 +104,7 @@ pub(crate) fn model_comparison_table(
     let mut container = col()
         .key(format!("{safe_prefix}-comparison"))
         .w_full()
-        .gap(10.0);
+        .gap(12.0);
 
     if let Some(headline) = comparison_line(models) {
         container = container.child(
@@ -238,7 +238,7 @@ pub(crate) fn model_comparison_table(
         let r = table.row(
             row()
                 .key(format!("{safe_prefix}-row-{idx}-{safe_model}"))
-                .py(10.0)
+                .py(8.0)
                 .center_y()
                 .hover(theme.colors.surface0.alpha(0.45))
                 .help(row_tooltip),
@@ -342,7 +342,7 @@ pub(crate) fn overview_agent_models_card(
                 .key(format!("stats-agent-link-{safe_agent}"))
                 .role("link")
                 .px(4.0)
-                .py(1.0)
+                .py(2.0)
                 .radius(theme.kit.radius.xs)
                 .cursor(Cursor::Pointer)
                 .focusable(true)

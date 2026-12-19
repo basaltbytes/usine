@@ -131,7 +131,7 @@ fn push_inline_into_rich(
 pub fn tag_pill(label: &str, theme: &UsineTheme) -> El {
     row()
         .h(19.0)
-        .px(7.0)
+        .px(6.0)
         .center_y()
         .radius(999.0)
         .fill(theme.colors.mauve.alpha(0.14))
@@ -196,7 +196,7 @@ pub fn render_inline_small(inline: &Inline, theme: &UsineTheme) -> El {
 /// Renders a sequence of structured [`MdNode`] elements (`Paragraph`, `Heading`, `List`).
 pub fn render_md_nodes(nodes: &[MdNode], key_prefix: &str, theme: &UsineTheme) -> El {
     let prose = TextStyle::new(14.0, 400.0).lh(22.0);
-    let mut stack = col().key(key_prefix).w_full().gap(10.0);
+    let mut stack = col().key(key_prefix).w_full().gap(12.0);
 
     for (idx, node) in nodes.iter().enumerate() {
         let item = match node {
@@ -239,7 +239,7 @@ pub fn render_md_nodes(nodes: &[MdNode], key_prefix: &str, theme: &UsineTheme) -
                                 row()
                                     .w(if *ordered { 20.0 } else { 12.0 })
                                     .justify_end()
-                                    .pt(1.0)
+                                    .pt(2.0)
                                     .child(
                                         text(marker)
                                             .font(theme.tabular_sm())

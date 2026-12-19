@@ -319,8 +319,8 @@ pub fn other_outputs_section(
         let mut item_col = col()
             .key(format!("task-output-{idx}-{}", output.name))
             .w_full()
-            .px(14.0)
-            .py(10.0)
+            .px(12.0)
+            .py(8.0)
             .gap(8.0)
             .child(
                 row()
@@ -347,7 +347,7 @@ pub fn other_outputs_section(
         col()
             .key("task-outputs-section")
             .w_full()
-            .gap(10.0)
+            .gap(12.0)
             .child(section_heading("Outputs", Some(outputs.len()), None, theme))
             .child(list),
     )

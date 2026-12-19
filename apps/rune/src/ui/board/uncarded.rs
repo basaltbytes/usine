@@ -62,7 +62,7 @@ pub fn view(runs: &[&RunSummaryView], theme: &UsineTheme) -> El {
 
     let table_head = row()
         .w_full()
-        .px(10.0)
+        .px(8.0)
         .py(8.0)
         .gap(12.0)
         .center_y()
@@ -106,7 +106,7 @@ pub fn view(runs: &[&RunSummaryView], theme: &UsineTheme) -> El {
         let mut r = row()
             .key(format!("uncarded-run-row-{}", run.id))
             .w_full()
-            .px(10.0)
+            .px(8.0)
             .py(8.0)
             .gap(12.0)
             .center_y()

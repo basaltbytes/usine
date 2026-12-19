@@ -384,7 +384,7 @@ pub(super) fn step_edit_form(
         .key(format!("task-step-edit-form-{}", run.id))
         .w_full()
         .padding(12.0)
-        .gap(10.0)
+        .gap(12.0)
         .radius(theme.kit.radius.sm)
         .fill(theme.colors.base)
         .border(1.0, theme.colors.border_input)

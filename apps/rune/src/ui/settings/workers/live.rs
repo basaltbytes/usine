@@ -286,7 +286,7 @@ fn preflight_and_findings_card(
             let r = table.row(
                 row()
                     .key(format!("worker-check-prereq-{safe_name}"))
-                    .py(9.0)
+                    .py(8.0)
                     .items_start(),
                 [
                     col()
@@ -350,7 +350,7 @@ fn preflight_and_findings_card(
                         "worker-check-harness-{safe_name}-{}",
                         sanitize_key_segment(&hp.harness)
                     ))
-                    .py(9.0)
+                    .py(8.0)
                     .items_start(),
                 [
                     col().gap(2.0).child(subj).child(

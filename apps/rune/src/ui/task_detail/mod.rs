@@ -145,7 +145,6 @@ pub fn view(
     }
     if matches!(active_tab, TaskTab::Walkthrough | TaskTab::Files) {
         let header_col = page_frame(content)
-            .pb(14.0)
             .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle);
         let (layout_key, body) = match active_tab {
             TaskTab::Walkthrough => (
@@ -226,8 +225,8 @@ fn tab_strip(
         .map(|w| (w.run_id.clone(), w.name.clone()));
 
     let mut strip = row()
-        .padding(3.0)
-        .gap(3.0)
+        .padding(2.0)
+        .gap(2.0)
         .radius(theme.kit.radius.md)
         .fill(theme.colors.mantle)
         .border(1.0, theme.colors.border_subtle);
@@ -454,7 +453,7 @@ fn task_result_card(
 ) -> El {
     let mut header = row()
         .w_full()
-        .gap(10.0)
+        .gap(12.0)
         .center_y()
         .justify_between()
         .flex_wrap()
@@ -482,7 +481,7 @@ fn task_result_card(
                 ),
         );
 
-    let mut meta = row().gap(10.0).center_y().flex_wrap();
+    let mut meta = row().gap(12.0).center_y().flex_wrap();
     if let Some(pr_meta) = &pr.pull_request {
         meta = meta.child(
             row()
@@ -511,7 +510,7 @@ fn task_result_card(
         meta = meta.child(
             row()
                 .px(4.0)
-                .py(1.0)
+                .py(2.0)
                 .radius(theme.kit.radius.xs)
                 .hover(theme.colors.surface0)
                 .cursor(Cursor::Pointer)
@@ -536,7 +535,7 @@ fn task_result_card(
         meta = meta.child(
             row()
                 .h(20.0)
-                .px(7.0)
+                .px(6.0)
                 .center_y()
                 .radius(999.0)
                 .fill(theme.colors.run_failed.alpha(0.14))

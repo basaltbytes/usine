@@ -91,7 +91,7 @@ pub fn picker_el(
                     .key(format!("walkthrough-pick-{wkey}"))
                     .w_full()
                     .h(28.0)
-                    .px(10.0)
+                    .px(8.0)
                     .gap(8.0)
                     .center_y()
                     .justify_between()

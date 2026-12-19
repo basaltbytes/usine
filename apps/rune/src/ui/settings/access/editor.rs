@@ -30,7 +30,7 @@ pub(super) fn binding_create_panel(
 
     let form = binding_form_body(state, &identifier, project, theme);
 
-    let mut wrapper = col().key("binding-create-wrapper").w_full().gap(10.0);
+    let mut wrapper = col().key("binding-create-wrapper").w_full().gap(12.0);
     if let Some(prefill) = &state.entity_editor.create_member_prefill {
         wrapper = wrapper.child(
             row()
@@ -202,7 +202,7 @@ fn binding_form_body(
     // 1. Read-only Name field
     let name_display = row()
         .w_full()
-        .px(10.0)
+        .px(8.0)
         .py(8.0)
         .radius(theme.kit.radius.sm)
         .fill(theme.colors.surface0.alpha(0.35))
@@ -214,7 +214,7 @@ fn binding_form_body(
         );
 
     // 2. Member selector: enrolled member pills + numeric ID fallback
-    let mut member_section = col().w_full().gap(10.0);
+    let mut member_section = col().w_full().gap(12.0);
     if !state.members_ui.members.is_empty() {
         let mut pills = row().w_full().gap(6.0).flex_wrap().center_y();
         for member in &state.members_ui.members {
@@ -228,7 +228,7 @@ fn binding_form_body(
                 .role("radio")
                 .label(member.login.clone())
                 .h(28.0)
-                .px(10.0)
+                .px(8.0)
                 .gap(6.0)
                 .center_y()
                 .radius(theme.kit.radius.sm)
@@ -407,7 +407,7 @@ fn binding_form_body(
     let body = col()
         .key("binding-form-fields")
         .w_full()
-        .gap(14.0)
+        .gap(12.0)
         .child(field_block(
             "Name",
             Some("Binding name is set when creating the entity."),

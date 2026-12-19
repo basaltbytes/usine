@@ -76,7 +76,7 @@ pub(super) fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut
     let body = col()
         .w_full()
         .gap(6.0)
-        .padding(10.0)
+        .padding(8.0)
         .children(rows.into_iter().map(|(label, n)| {
             row()
                 .w_full()

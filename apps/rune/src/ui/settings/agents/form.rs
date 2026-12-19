@@ -40,8 +40,8 @@ fn harness_selector(
         .key(format!("agent-harness-picker-{safe_agent}"))
         .role("radiogroup")
         .shrink_by(0.0)
-        .padding(3.0)
-        .gap(3.0)
+        .padding(2.0)
+        .gap(2.0)
         .center_y()
         .flex_wrap()
         .radius(theme.kit.radius.sm)
@@ -64,7 +64,7 @@ fn harness_selector(
             .role("radio")
             .label(label.clone())
             .h(28.0)
-            .px(10.0)
+            .px(8.0)
             .gap(6.0)
             .center_y()
             .radius(theme.kit.radius.xs);
@@ -245,7 +245,7 @@ pub(super) fn agent_form_body(state: &AppState, agent_name: &str, theme: &UsineT
         None,
         col()
             .w_full()
-            .gap(14.0)
+            .gap(12.0)
             .child(field_block(
                 "Harness",
                 Some("Coding-agent CLI used to run attempts."),
@@ -319,7 +319,7 @@ pub(super) fn agent_form_body(state: &AppState, agent_name: &str, theme: &UsineT
         col()
             .key(format!("agent-persona-preview-{safe_agent}"))
             .w_full()
-            .padding(14.0)
+            .padding(16.0)
             .radius(theme.kit.radius.sm)
             .fill(theme.colors.crust.alpha(0.55))
             .border(1.0, theme.colors.border_subtle)
@@ -373,7 +373,7 @@ pub(super) fn agent_form_body(state: &AppState, agent_name: &str, theme: &UsineT
     col()
         .key(format!("agent-form-body-{safe_agent}"))
         .w_full()
-        .gap(16.0)
+        .gap(20.0)
         .child(execution_card)
         .child(persona_card)
 }

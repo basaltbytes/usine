@@ -114,14 +114,14 @@ pub fn loading_skeleton_panel(title: &str, subtitle: &str, lines: usize, theme: 
     let shimmer_color = theme.colors.surface0.alpha(0.70);
     col()
         .w_full()
-        .padding(18.0)
-        .gap(14.0)
+        .padding(16.0)
+        .gap(12.0)
         .radius(theme.kit.radius.md)
         .fill(theme.colors.mantle)
         .border(1.0, theme.colors.border_subtle)
         .child(
             row()
-                .gap(10.0)
+                .gap(12.0)
                 .center_y()
                 .child(usine_mark_running_el(16.0, theme))
                 .child(
@@ -142,7 +142,7 @@ pub fn loading_skeleton_panel(title: &str, subtitle: &str, lines: usize, theme: 
         .child(
             col()
                 .w_full()
-                .gap(10.0)
+                .gap(12.0)
                 .child(
                     Skeleton::new()
                         .width(220.0)
@@ -562,7 +562,7 @@ pub fn section_heading(
         left = left.child(
             row()
                 .h(20.0)
-                .px(7.0)
+                .px(6.0)
                 .center()
                 .radius(999.0)
                 .fill(theme.colors.surface0)
@@ -595,7 +595,7 @@ pub fn metric_pill(
     let value_color = tone.unwrap_or(theme.colors.text);
     row()
         .h(26.0)
-        .px(10.0)
+        .px(8.0)
         .gap(6.0)
         .center_y()
         .radius(theme.kit.radius.sm)
@@ -629,9 +629,9 @@ pub fn panel_card(theme: &UsineTheme) -> El {
 pub fn surface_card(theme: &UsineTheme) -> El {
     col()
         .w_full()
-        .padding(14.0)
-        .gap(10.0)
-        .radius(theme.kit.radius.md)
+        .padding(16.0)
+        .gap(12.0)
+        .radius(theme.kit.radius.sm)
         .fill(theme.colors.surface0)
         .border(1.0, theme.colors.border_subtle)
 }
@@ -646,7 +646,7 @@ pub fn empty_state(
 ) -> El {
     let mut inner = col()
         .w_full()
-        .py(28.0)
+        .py(24.0)
         .px(20.0)
         .gap(8.0)
         .items_center()
@@ -708,7 +708,7 @@ pub fn page_header(
 
 /// Shared content insets for scrolling pages and fixed headers above separate viewports.
 pub fn page_frame(content: El) -> El {
-    content.w_full().px(24.0).pt(20.0).gap(20.0)
+    content.w_full().px(24.0).py(20.0).gap(20.0)
 }
 
 /// Standard vertical scrolling page container with balanced padding and native scroll bar.
@@ -722,7 +722,7 @@ pub fn page_scroll(key: &str, content: El, theme: &UsineTheme) -> El {
         .scroll(ScrollSpec {
             stick_bottom: false,
         })
-        .child(page_frame(content).pb(20.0))
+        .child(page_frame(content))
         .scroll_bar(&theme.kit)
 }
 

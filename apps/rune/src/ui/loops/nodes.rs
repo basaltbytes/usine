@@ -500,7 +500,7 @@ fn moment_row(
     if item_stream != flow.stream {
         lead = lead.child(
             row()
-                .gap(3.0)
+                .gap(2.0)
                 .center_y()
                 .child(icon(stream_icon(&item_stream), 12.0).color(theme.colors.subtext0))
                 .child(
@@ -515,7 +515,7 @@ fn moment_row(
         .grow(1.0)
         .shrink()
         .min_w(0.0)
-        .gap(10.0)
+        .gap(12.0)
         .center_y()
         .clip_soft(0.0);
     for add in &moment.change.add {

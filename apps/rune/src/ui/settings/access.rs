@@ -463,7 +463,7 @@ fn bindings_card(state: &AppState, project: Option<&str>, theme: &UsineTheme) ->
                 row()
                     .key(format!("access-binding-row-{safe_name}"))
                     .role("button")
-                    .py(10.0)
+                    .py(8.0)
                     .center_y()
                     .cursor(Cursor::Pointer)
                     .focusable(true)

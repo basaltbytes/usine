@@ -133,7 +133,7 @@ fn loop_project_for_link(loop_name: &str, fallback_project: Option<&str>) -> Opt
 fn repository_identity_header(state: &AppState, repository: &str, theme: &UsineTheme) -> El {
     row()
         .w_full()
-        .gap(10.0)
+        .gap(12.0)
         .center_y()
         .child(repository_mark_with_pixels(
             repository,
@@ -236,7 +236,7 @@ fn repository_form_card(state: &AppState, repository: &str, theme: &UsineTheme) 
 
     let body = col()
         .w_full()
-        .gap(14.0)
+        .gap(12.0)
         .child(fact_row(
             "Repository",
             repository_identity_header(state, repository, theme),
@@ -403,7 +403,7 @@ fn facts_and_labels_section(
         let proj_id_settings = proj.id.clone();
         let proj_id_board = proj.id.clone();
         row()
-            .gap(10.0)
+            .gap(12.0)
             .center_y()
             .flex_wrap()
             .child(
@@ -571,7 +571,7 @@ fn facts_and_labels_section(
                         .grow(1.2)
                         .shrink()
                         .min_w(140.0)
-                        .gap(3.0)
+                        .gap(2.0)
                         .child(row().child(github_label_chip(
                             &lbl.name,
                             lbl.color.as_deref(),

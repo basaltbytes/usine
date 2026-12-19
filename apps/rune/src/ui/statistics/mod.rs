@@ -240,7 +240,7 @@ fn loading_skeleton_grid(theme: &UsineTheme) -> El {
             .grow(1.0)
             .min_w(220.0)
             .padding(16.0)
-            .gap(10.0)
+            .gap(12.0)
             .radius(theme.kit.radius.md)
             .fill(theme.colors.mantle)
             .border(1.0, theme.colors.border_subtle)
@@ -270,7 +270,7 @@ fn loading_skeleton_grid(theme: &UsineTheme) -> El {
     col()
         .key("stats-loading-skeleton")
         .w_full()
-        .gap(14.0)
+        .gap(12.0)
         .child(
             row()
                 .w_full()
@@ -284,7 +284,7 @@ fn loading_skeleton_grid(theme: &UsineTheme) -> El {
             col()
                 .w_full()
                 .padding(16.0)
-                .gap(10.0)
+                .gap(12.0)
                 .radius(theme.kit.radius.md)
                 .fill(theme.colors.mantle)
                 .border(1.0, theme.colors.border_subtle)
@@ -370,11 +370,11 @@ pub fn overview_section(state: &AppState, theme: &UsineTheme) -> El {
     let mut section = col()
         .key("section-statistics")
         .w_full()
-        .gap(14.0)
+        .gap(12.0)
         .child(header);
 
     if let Some(data) = current_data {
-        let mut body = col().key("stats-body").w_full().gap(14.0);
+        let mut body = col().key("stats-body").w_full().gap(12.0);
         if let Some(err) = &stats.error {
             body = body.child(
                 text(format!("Could not refresh statistics: {err}"))
@@ -426,7 +426,7 @@ pub fn overview_section(state: &AppState, theme: &UsineTheme) -> El {
                 .key("stats-tasks-chart-card")
                 .w_full()
                 .padding(16.0)
-                .gap(10.0)
+                .gap(12.0)
                 .radius(theme.kit.radius.md)
                 .fill(theme.colors.mantle)
                 .border(1.0, theme.colors.border_subtle)
@@ -473,7 +473,7 @@ pub fn overview_section(state: &AppState, theme: &UsineTheme) -> El {
                 .filter(|a| !a.models.is_empty() || a.tasks > 0)
                 .collect();
             if !active_agents.is_empty() {
-                let mut models_block = col().key("stats-models-section").w_full().gap(10.0).child(
+                let mut models_block = col().key("stats-models-section").w_full().gap(12.0).child(
                     text("Models")
                         .font(theme.kit.ty.ui_medium)
                         .color(theme.colors.subtext1),

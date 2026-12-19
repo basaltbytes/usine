@@ -72,7 +72,7 @@ pub fn run_summary_el(detail: &RunDetailView, state: &AppState, theme: &UsineThe
         "HandedOff" => ci_handoff_line_el(run, theme),
         "Running" => live_summary_el(detail, state, theme),
         "Succeeded" => {
-            let mut body = col().w_full().gap(10.0).child(result_message_el(
+            let mut body = col().w_full().gap(12.0).child(result_message_el(
                 run.result_message.as_deref().unwrap_or(""),
                 &run.repository,
                 state,
@@ -145,7 +145,7 @@ fn ci_handoff_line_el(run: &RunView, theme: &UsineTheme) -> El {
             row()
                 .key(format!("run-handoff-fix-{}", handoff.fix_run_id))
                 .px(4.0)
-                .py(1.0)
+                .py(2.0)
                 .radius(theme.kit.radius.xs)
                 .hover(theme.colors.surface0.alpha(0.65))
                 .cursor(Cursor::Pointer)
@@ -206,7 +206,7 @@ fn live_summary_el(detail: &RunDetailView, state: &AppState, theme: &UsineTheme)
 
     let last_activity_at = attempt_events.last().map(|ev| ev.received_at.as_str());
 
-    let mut stack = col().key("run-live-summary").w_full().gap(14.0);
+    let mut stack = col().key("run-live-summary").w_full().gap(12.0);
 
     // Current activity row
     let mut activity = col().w_full().gap(4.0);
@@ -363,7 +363,7 @@ pub(crate) fn latest_run_message_el(
             .w_full()
             .min_w(0.0)
             .gap(4.0)
-            .padding(10.0)
+            .padding(8.0)
             .radius(theme.kit.radius.md)
             .fill(theme.colors.mantle)
             .border(1.0, theme.colors.border_subtle)
@@ -445,7 +445,7 @@ fn failed_summary_el(run: &RunView, state: &AppState, theme: &UsineTheme) -> El 
         );
     }
 
-    let mut stack = col().w_full().gap(10.0).child(note_card);
+    let mut stack = col().w_full().gap(12.0).child(note_card);
 
     if let Some(picked) = outcome.as_deref().filter(|s| !s.is_empty()) {
         stack = stack.child(

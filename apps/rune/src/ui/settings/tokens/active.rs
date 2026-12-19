@@ -67,7 +67,7 @@ fn token_inline_editor(state: &AppState, token: &InstanceTokenView, theme: &Usin
     let mut editor = col()
         .key(format!("token-inline-editor-{safe_id}"))
         .w_full()
-        .padding(14.0)
+        .padding(16.0)
         .gap(12.0)
         .radius(theme.kit.radius.sm)
         .fill(theme.colors.base)
@@ -325,7 +325,7 @@ fn token_row(state: &AppState, token: &InstanceTokenView, idx: usize, theme: &Us
     let mut card = col()
         .key(format!("token-row-{safe_id}"))
         .w_full()
-        .px(14.0)
+        .px(12.0)
         .py(12.0)
         .gap(8.0)
         .child(
@@ -334,13 +334,13 @@ fn token_row(state: &AppState, token: &InstanceTokenView, idx: usize, theme: &Us
                 .justify_between()
                 .center_y()
                 .flex_wrap()
-                .gap(10.0)
+                .gap(12.0)
                 .child(
                     col()
                         .grow(1.0)
                         .shrink()
                         .min_w(0.0)
-                        .gap(3.0)
+                        .gap(2.0)
                         .child(
                             row()
                                 .gap(8.0)
@@ -459,7 +459,7 @@ pub(super) fn active_tokens_card(state: &AppState, theme: &UsineTheme) -> El {
             theme,
         )
     } else if let Some(err) = &ui.error {
-        let mut box_col = col().w_full().gap(10.0);
+        let mut box_col = col().w_full().gap(12.0);
         if is_forbidden_error(err) {
             box_col = box_col.child(
                 Callout::warning()

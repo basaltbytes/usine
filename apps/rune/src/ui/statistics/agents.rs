@@ -79,7 +79,7 @@ pub fn agent_models_section(state: &AppState, agent: &str, theme: &UsineTheme) -
         let shimmer = theme.colors.surface0.alpha(0.70);
         col()
             .w_full()
-            .gap(10.0)
+            .gap(12.0)
             .child(
                 Skeleton::new()
                     .width(200.0)
@@ -150,7 +150,7 @@ pub fn agent_models_section(state: &AppState, agent: &str, theme: &UsineTheme) -
         .key(format!("section-agent-models-{safe_agent}"))
         .w_full()
         .padding(16.0)
-        .gap(14.0)
+        .gap(12.0)
         .radius(theme.kit.radius.md)
         .fill(theme.colors.mantle)
         .border(1.0, theme.colors.border_subtle)

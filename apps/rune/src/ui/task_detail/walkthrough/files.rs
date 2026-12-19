@@ -57,7 +57,7 @@ pub fn render_files_block(
         .key(format!("{block_key}-summary"))
         .w_full()
         .px(12.0)
-        .py(9.0)
+        .py(8.0)
         .gap(8.0)
         .center_y()
         .corners(inset_header_corners(theme.kit.radius.md))
@@ -218,7 +218,7 @@ fn render_entry_slot(
             .key(file_key)
             .w_full()
             .px(12.0)
-            .py(9.0)
+            .py(8.0)
             .gap(8.0)
             .center_y()
             .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
@@ -467,7 +467,7 @@ fn render_entry_row(
         .key(format!("{file_key}-viewed"))
         .h(22.0)
         .px(6.0)
-        .gap(5.0)
+        .gap(4.0)
         .center_y()
         .radius(theme.kit.radius.xs)
         .fill(if viewed {
@@ -519,7 +519,7 @@ fn render_entry_row(
         .child(
             row()
                 .w_full()
-                .gap(10.0)
+                .gap(12.0)
                 .center_y()
                 .justify_between()
                 .flex_wrap()
@@ -530,7 +530,7 @@ fn render_entry_row(
     if let Some(why) = &file.why {
         header_wrap = header_wrap.child(
             row()
-                .pl(22.0)
+                .pl(20.0)
                 .w_full()
                 .child(inline::render_inline_small(why, theme)),
         );

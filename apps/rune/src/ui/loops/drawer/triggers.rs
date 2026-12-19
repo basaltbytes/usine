@@ -36,7 +36,7 @@ pub fn problems_list_el(messages: &[String], theme: &UsineTheme) -> Option<El> {
         c = c.child(
             row()
                 .w_full()
-                .gap(5.0)
+                .gap(4.0)
                 .child(icon(&icons::ALERT, 12.0).color(theme.colors.run_failed))
                 .child(
                     text(msg.clone())
@@ -111,7 +111,7 @@ pub fn triggers_section(
     let picker_open = state.loops_ui.payload_picker_open == Some(PayloadPickerTarget::Condition);
     let mut cond_block = col()
         .w_full()
-        .gap(5.0)
+        .gap(4.0)
         .child(
             row()
                 .w_full()
@@ -165,7 +165,7 @@ pub fn triggers_section(
         .child(
             col()
                 .w_full()
-                .gap(5.0)
+                .gap(4.0)
                 .child(
                     text("Runs on")
                         .font(theme.kit.ty.small_medium)
@@ -201,7 +201,7 @@ fn trigger_label_chips(
         TriggerLabelKey::Without => "without",
     };
 
-    let mut chips = row().w_full().gap(5.0).flex_wrap().center_y();
+    let mut chips = row().w_full().gap(4.0).flex_wrap().center_y();
     for name in current {
         let accent = all_labels
             .iter()
@@ -211,7 +211,7 @@ fn trigger_label_chips(
         let mut chip = row()
             .key(format!("drawer-trig-{slug}-{name}"))
             .h(22.0)
-            .pl(7.0)
+            .pl(6.0)
             .pr(if removable { 4.0 } else { 7.0 })
             .gap(4.0)
             .center_y()
@@ -279,7 +279,7 @@ fn trigger_label_chips(
 
     let mut out = col()
         .w_full()
-        .gap(5.0)
+        .gap(4.0)
         .child(
             text(title.to_owned())
                 .font(theme.kit.ty.small_medium)
@@ -291,7 +291,7 @@ fn trigger_label_chips(
         let mut pick_row = row()
             .w_full()
             .padding(6.0)
-            .gap(5.0)
+            .gap(4.0)
             .flex_wrap()
             .radius(theme.kit.radius.sm)
             .fill(theme.colors.base)
@@ -308,7 +308,7 @@ fn trigger_label_chips(
                 row()
                     .key(format!("drawer-trig-{slug}-pick-{choice}"))
                     .h(22.0)
-                    .px(7.0)
+                    .px(6.0)
                     .gap(4.0)
                     .center_y()
                     .radius(theme.kit.radius.sm)
@@ -387,7 +387,7 @@ pub fn payload_field_picker(
                     .key(format!("payload-field-{path_str}"))
                     .w_full()
                     .px(8.0)
-                    .py(5.0)
+                    .py(4.0)
                     .gap(8.0)
                     .center_y()
                     .justify_between()

@@ -92,7 +92,7 @@ pub(super) fn worker_read_summary_card(worker: &WorkerConfigurationView, theme: 
             row()
                 .w_full()
                 .px(12.0)
-                .py(9.0)
+                .py(8.0)
                 .gap(8.0)
                 .center_y()
                 .radius(theme.kit.radius.sm)
@@ -134,7 +134,7 @@ pub(super) fn worker_read_summary_card(worker: &WorkerConfigurationView, theme: 
                     .gap(8.0)
                     .child(
                         row()
-                            .gap(10.0)
+                            .gap(12.0)
                             .center_y()
                             .child(slot_cells_el(slots, theme))
                             .child(
@@ -170,7 +170,7 @@ pub(super) fn worker_read_summary_card(worker: &WorkerConfigurationView, theme: 
         row()
             .w_full()
             .px(12.0)
-            .py(10.0)
+            .py(8.0)
             .radius(theme.kit.radius.sm)
             .fill(theme.colors.crust.alpha(0.45))
             .border(1.0, theme.colors.border_subtle)

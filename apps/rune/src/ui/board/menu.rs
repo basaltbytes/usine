@@ -69,7 +69,7 @@ pub fn mount_card_menu(
     let mut groups: Vec<El> = Vec::new();
 
     // Group 1: GitHub links for every linked member (fallback to top-level item if empty).
-    let mut links_col = col().w_full().gap(1.0);
+    let mut links_col = col().w_full().gap(2.0);
     if item.items.is_empty() {
         links_col = links_col.child(github_link_row(
             &item.item_key,
@@ -95,7 +95,7 @@ pub fn mount_card_menu(
 
     // Group 2: Open current run + lazy Run history submenu.
     if run.is_some() || past_count > 0 {
-        let mut runs_col = col().w_full().gap(1.0);
+        let mut runs_col = col().w_full().gap(2.0);
         if let Some(current) = run {
             let rid = current.id.clone();
             runs_col = runs_col.child(menu_row(
@@ -131,7 +131,7 @@ pub fn mount_card_menu(
             .is_some_and(|r| r.can.approve.allowed || r.can.retry.allowed || r.can.cancel.allowed);
 
     if !read_only && !sending && offered {
-        let mut actions_col = col().w_full().gap(1.0);
+        let mut actions_col = col().w_full().gap(2.0);
         if let Some(current) = run {
             if current.can.approve.allowed {
                 let rid = current.id.clone();
@@ -297,7 +297,7 @@ fn github_link_row(
         })
         .child(
             row()
-                .gap(5.0)
+                .gap(4.0)
                 .center_y()
                 .grow(1.0)
                 .shrink()
@@ -387,7 +387,7 @@ fn run_history_section(
         .w_full()
         .mt(2.0)
         .padding(4.0)
-        .gap(1.0)
+        .gap(2.0)
         .radius(theme.kit.radius.sm)
         .fill(theme.colors.base)
         .border(1.0, theme.colors.border_subtle);
@@ -559,7 +559,7 @@ fn move_to_section(
         .w_full()
         .mt(2.0)
         .padding(4.0)
-        .gap(1.0)
+        .gap(2.0)
         .radius(theme.kit.radius.sm)
         .fill(theme.colors.base)
         .border(1.0, theme.colors.border_subtle);

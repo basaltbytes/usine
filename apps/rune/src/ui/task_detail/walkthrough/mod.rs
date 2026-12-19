@@ -202,7 +202,7 @@ fn single_column_walkthrough(content: El, theme: &UsineTheme) -> El {
         .scroll(ScrollSpec {
             stick_bottom: false,
         })
-        .child(content.w_full().px(24.0).pt(16.0).pb(40.0).gap(16.0))
+        .child(content.w_full().px(24.0).pt(16.0).pb(24.0).gap(16.0))
         .scroll_bar(&theme.kit);
 
     col()
@@ -338,7 +338,7 @@ pub fn view(
                     theme,
                 };
 
-                let mut left_inner = col().w_full().pt(16.0).pb(40.0).gap(18.0);
+                let mut left_inner = col().w_full().pt(16.0).pb(24.0).gap(16.0);
 
                 if let Some(banner) =
                     stale_banner_view(selected, pr_head, live_distance, strings, theme)
@@ -421,7 +421,7 @@ pub fn view(
                             .shrink()
                             .min_h(0.0)
                             .px(24.0)
-                            .gap(28.0)
+                            .gap(24.0)
                             .items_stretch()
                             .child(left_scroll)
                             .child(right_scroll),
@@ -517,7 +517,7 @@ fn loading_skeleton(theme: &UsineTheme) -> El {
     col()
         .key("task-walkthrough-loading")
         .w_full()
-        .gap(10.0)
+        .gap(12.0)
         .py(4.0)
         .child(
             row()

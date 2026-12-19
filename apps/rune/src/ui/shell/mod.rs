@@ -560,7 +560,7 @@ fn build_toolbar(state: &AppState, theme: &UsineTheme) -> Toolbar {
             .role("button")
             .h(30.0)
             .px(8.0)
-            .gap(5.0)
+            .gap(4.0)
             .center_y()
             .radius(theme.kit.radius.sm)
             .fill(if active {
@@ -582,7 +582,7 @@ fn build_toolbar(state: &AppState, theme: &UsineTheme) -> Toolbar {
             conv_btn = conv_btn.child(
                 row()
                     .h(16.0)
-                    .px(5.0)
+                    .px(4.0)
                     .center()
                     .radius(999.0)
                     .fill(theme.colors.mauve)
@@ -637,7 +637,7 @@ fn page_not_shown_view(state: &AppState, view: OperatorView, theme: &UsineTheme)
         .grow(1.0)
         .shrink()
         .min_h(0.0)
-        .padding(32.0)
+        .padding(24.0)
         .center()
         .child(
             col().w_full().max_w(520.0).child(empty_state(
@@ -696,7 +696,7 @@ fn access_restricted_view(theme: &UsineTheme) -> El {
         .grow(1.0)
         .shrink()
         .min_h(0.0)
-        .padding(32.0)
+        .padding(24.0)
         .center()
         .child(
             col().w_full().max_w(520.0).child(empty_state(

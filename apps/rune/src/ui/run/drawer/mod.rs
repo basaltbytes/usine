@@ -82,8 +82,8 @@ fn loading_drawer_card(theme: &UsineTheme) -> El {
     let header = row()
         .key("run-drawer-header")
         .w_full()
-        .px(18.0)
-        .py(14.0)
+        .px(16.0)
+        .py(12.0)
         .gap(8.0)
         .center_y()
         .justify_between()
@@ -108,7 +108,7 @@ fn loading_drawer_card(theme: &UsineTheme) -> El {
             col()
                 .w_full()
                 .grow(1.0)
-                .padding(18.0)
+                .padding(16.0)
                 .child(loading_skeleton_panel(
                     "Loading run…",
                     "Fetching run details and transcript events.",
@@ -142,7 +142,7 @@ fn loaded_drawer_card(
         .justify_between()
         .child(
             row()
-                .gap(10.0)
+                .gap(12.0)
                 .center_y()
                 .flex_wrap()
                 .grow(1.0)
@@ -161,8 +161,8 @@ fn loaded_drawer_card(
     let mut header = col()
         .key("run-drawer-header")
         .w_full()
-        .px(18.0)
-        .pt(14.0)
+        .px(16.0)
+        .pt(12.0)
         .pb(12.0)
         .gap(8.0)
         .child(title_row);
@@ -288,7 +288,7 @@ fn loaded_drawer_card(
                     .wrap()
                     .w_full()
                     .px(16.0)
-                    .py(10.0),
+                    .py(8.0),
             );
         } else if supervisor_unblocked {
             let item_number = task_heading.as_ref().map(|t| t.number);
@@ -340,7 +340,7 @@ fn clickable_task_heading(task: &ResolvedTaskHeading, state: &AppState, theme: &
         .key("run-drawer-task-link")
         .w_full()
         .px(4.0)
-        .py(3.0)
+        .py(2.0)
         .gap(6.0)
         .center_y()
         .radius(theme.kit.radius.sm)
@@ -387,8 +387,8 @@ fn drawer_tabs_bar(active: RunDrawerTab, theme: &UsineTheme) -> El {
     let mut strip = row()
         .key("run-drawer-tabs")
         .w_full()
-        .padding(3.0)
-        .gap(3.0)
+        .padding(2.0)
+        .gap(2.0)
         .radius(theme.kit.radius.md)
         .fill(theme.colors.mantle)
         .border(1.0, theme.colors.border_subtle);
@@ -439,8 +439,8 @@ fn drawer_tabs_bar(active: RunDrawerTab, theme: &UsineTheme) -> El {
 
     col()
         .w_full()
-        .px(18.0)
-        .pb(10.0)
+        .px(16.0)
+        .pb(8.0)
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
         .child(strip)
 }
@@ -458,10 +458,10 @@ fn result_tab_body(
         .key("run-drawer-result-body")
         .w_full()
         .min_w(0.0)
-        .px(18.0)
+        .px(16.0)
         .pt(12.0)
         .pb(16.0)
-        .gap(14.0);
+        .gap(12.0);
 
     if let Some(form) = &drawer.editing
         && let Some(editor) = edit_and_retry_el(
@@ -552,7 +552,7 @@ fn transcript_tab_body(
         theme,
     })
     .key("run-drawer-transcript-body")
-    .px(18.0)
+    .px(16.0)
     .py(12.0);
 
     let mut wrapper = col()
@@ -585,7 +585,7 @@ fn transcript_tab_body(
                     prev_at != d.at_bottom || prev_unread != d.unread_count
                 })
                 .child(stream_col)
-                .children(composer.map(|input| input.px(18.0).py(12.0)))
+                .children(composer.map(|input| input.px(16.0).py(12.0)))
                 .scroll_bar(&theme.kit),
         );
 
@@ -621,7 +621,7 @@ fn prompt_tab_body(task: &str, repository: &str, state: &AppState, theme: &Usine
         .scroll(ScrollSpec {
             stick_bottom: false,
         })
-        .child(col().w_full().px(18.0).py(14.0).child(md))
+        .child(col().w_full().px(16.0).py(12.0).child(md))
         .scroll_bar(&theme.kit)
 }
 
@@ -638,8 +638,8 @@ fn trigger_tab_body(detail: &RunDetailView, raw_open: bool, theme: &UsineTheme) 
         .child(
             col()
                 .w_full()
-                .px(18.0)
-                .py(14.0)
+                .px(16.0)
+                .py(12.0)
                 .child(event_document_el(detail, raw_open, theme)),
         )
         .scroll_bar(&theme.kit)
@@ -706,7 +706,7 @@ fn steer_footer(
         .key("run-drawer-steer-footer")
         .w_full()
         .px(16.0)
-        .py(10.0)
+        .py(8.0)
         .fill(theme.colors.mantle)
         .corners([0.0, 0.0, theme.kit.radius.lg, theme.kit.radius.lg])
         .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)

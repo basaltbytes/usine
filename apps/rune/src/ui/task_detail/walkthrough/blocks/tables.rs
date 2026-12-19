@@ -14,7 +14,7 @@ pub(super) fn render_matrix(
         .w_full()
         .px(12.0)
         .py(8.0)
-        .gap(10.0)
+        .gap(12.0)
         .corners(inset_header_corners(theme.kit.radius.md))
         .fill(theme.colors.mantle)
         .child(col().w(200.0));
@@ -44,7 +44,7 @@ pub(super) fn render_matrix(
             .w_full()
             .px(12.0)
             .py(8.0)
-            .gap(10.0)
+            .gap(12.0)
             .center_y()
             .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
             .child(
@@ -112,7 +112,7 @@ pub(super) fn render_table(
             .key(format!("{block_key}-tr-{r_idx}"))
             .w_full()
             .px(12.0)
-            .py(9.0)
+            .py(8.0)
             .gap(12.0)
             .items_start()
             .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle);
@@ -194,9 +194,9 @@ pub(super) fn render_i18n(
 
     for (idx, item) in rows.iter().enumerate() {
         let tone = file_status_tone(item.status, theme);
-        let mut file_cell = col().grow(2.0).shrink().min_w(160.0).gap(3.0).child(
+        let mut file_cell = col().grow(2.0).shrink().min_w(160.0).gap(2.0).child(
             row()
-                .gap(7.0)
+                .gap(6.0)
                 .center_y()
                 .child(
                     row()
@@ -285,7 +285,7 @@ pub(super) fn render_i18n(
                 .key(format!("{block_key}-i18n-{idx}"))
                 .w_full()
                 .px(12.0)
-                .py(9.0)
+                .py(8.0)
                 .gap(12.0)
                 .items_start()
                 .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)

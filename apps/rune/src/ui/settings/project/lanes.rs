@@ -111,7 +111,7 @@ pub(super) fn state_source_chip(
         .key(key.clone())
         .h(22.0)
         .px(8.0)
-        .gap(5.0)
+        .gap(4.0)
         .center_y()
         .shrink_by(0.0)
         .radius(999.0)
@@ -326,7 +326,7 @@ pub(super) fn board_lanes_card(state: &AppState, project_id: &str, theme: &Usine
                 .child(
                     row()
                         .h(22.0)
-                        .px(7.0)
+                        .px(6.0)
                         .center()
                         .radius(999.0)
                         .fill(theme.colors.surface1.alpha(0.65))
@@ -453,7 +453,7 @@ pub(super) fn board_lanes_card(state: &AppState, project_id: &str, theme: &Usine
             }
 
             // Quick state selector pills
-            let mut state_pills = row().w_full().gap(5.0).flex_wrap().center_y().child(
+            let mut state_pills = row().w_full().gap(4.0).flex_wrap().center_y().child(
                 text("States:")
                     .font(theme.kit.ty.small_medium)
                     .color(theme.colors.subtext0),
@@ -589,7 +589,7 @@ pub(super) fn board_lanes_card(state: &AppState, project_id: &str, theme: &Usine
                 .key(format!("project-lane-card-{safe_id}-{idx}"))
                 .w_full()
                 .padding(12.0)
-                .gap(10.0)
+                .gap(12.0)
                 .radius(theme.kit.radius.sm)
                 .fill(theme.colors.surface0.alpha(0.28))
                 .border(1.0, theme.colors.border_subtle)
@@ -632,7 +632,7 @@ pub(super) fn board_lanes_card(state: &AppState, project_id: &str, theme: &Usine
                 })
                 .collect();
             if !available_suggestions.is_empty() {
-                let mut sug_row = row().w_full().gap(5.0).flex_wrap().center_y().child(
+                let mut sug_row = row().w_full().gap(4.0).flex_wrap().center_y().child(
                     text("Suggestions:")
                         .font(theme.kit.ty.small)
                         .color(theme.colors.overlay0),

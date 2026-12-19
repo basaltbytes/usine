@@ -382,7 +382,7 @@ fn loop_links_row(
                     .role("link")
                     .h(22.0)
                     .px(8.0)
-                    .gap(5.0)
+                    .gap(4.0)
                     .center_y()
                     .radius(999.0)
                     .fill(theme.colors.mauve.alpha(0.12))

@@ -125,7 +125,7 @@ pub fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El
                     row()
                         .w_full()
                         .px(12.0)
-                        .pt(10.0)
+                        .pt(8.0)
                         .pb(4.0)
                         .gap(6.0)
                         .center_y()
@@ -181,7 +181,7 @@ pub fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El
         .key("notification-tray-footer")
         .w_full()
         .px(16.0)
-        .py(10.0)
+        .py(8.0)
         .center_y()
         .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
         .child(

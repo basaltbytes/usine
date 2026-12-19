@@ -56,7 +56,7 @@ pub(crate) fn run_details_disclosure(state: &AppState, theme: &UsineTheme) -> El
         .key("stats-details-toggle")
         .role("button")
         .h(30.0)
-        .px(10.0)
+        .px(8.0)
         .gap(6.0)
         .center_y()
         .radius(theme.kit.radius.sm)
@@ -109,7 +109,7 @@ pub(crate) fn run_details_disclosure(state: &AppState, theme: &UsineTheme) -> El
     let mut wrapper = col()
         .key("stats-details-disclosure")
         .w_full()
-        .gap(14.0)
+        .gap(12.0)
         .child(row().w_full().child(trigger));
 
     if !open {
@@ -328,7 +328,7 @@ fn render_run_details(state: &AppState, runs: &RunStatisticsView, theme: &UsineT
                         .w_full()
                         .justify_between()
                         .center_y()
-                        .gap(10.0)
+                        .gap(12.0)
                         .child(
                             text(item.worker.clone())
                                 .font(theme.mono_sm())
@@ -378,7 +378,7 @@ fn render_run_details(state: &AppState, runs: &RunStatisticsView, theme: &UsineT
 
     let mut content = col()
         .w_full()
-        .gap(14.0)
+        .gap(12.0)
         .child(
             text("First time right means no loop succeeded twice on the same item in a task.")
                 .font(theme.kit.ty.small)
@@ -476,7 +476,7 @@ fn kpi_card(label: &str, value: String, detail: Option<&str>, theme: &UsineTheme
         .grow(1.0)
         .shrink()
         .min_w(150.0)
-        .padding(14.0)
+        .padding(16.0)
         .gap(4.0)
         .radius(theme.kit.radius.md)
         .fill(theme.colors.mantle)
@@ -543,7 +543,7 @@ fn detail_card(title: &str, trailing: Option<El>, body: El, theme: &UsineTheme) 
     }
     col()
         .w_full()
-        .padding(14.0)
+        .padding(16.0)
         .gap(12.0)
         .radius(theme.kit.radius.md)
         .fill(theme.colors.mantle)

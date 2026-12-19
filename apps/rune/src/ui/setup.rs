@@ -145,8 +145,8 @@ fn cancel_btn(cmd: AppCommand, key: impl Into<String>, theme: &UsineTheme) -> El
 fn nested_card(theme: &UsineTheme) -> El {
     col()
         .w_full()
-        .padding(14.0)
-        .gap(10.0)
+        .padding(16.0)
+        .gap(12.0)
         .radius(theme.kit.radius.md)
         .fill(theme.colors.base)
         .border(1.0, theme.colors.border_subtle)

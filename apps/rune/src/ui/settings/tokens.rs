@@ -274,7 +274,7 @@ fn created_secret_banner(secret: &str, theme: &UsineTheme) -> El {
             col()
                 .w_full()
                 .px(12.0)
-                .py(10.0)
+                .py(8.0)
                 .radius(theme.kit.radius.sm)
                 .fill(theme.colors.crust)
                 .border(1.0, tone_border(theme.colors.run_succeeded))
@@ -360,7 +360,7 @@ fn create_token_card(state: &AppState, theme: &UsineTheme) -> El {
     let mut form_body = col()
         .key("tokens-create-form")
         .w_full()
-        .gap(14.0)
+        .gap(12.0)
         .child(field_block(
             "Token name",
             Some("Human-readable label identifying where this token is used (max 100 characters)."),
@@ -380,7 +380,7 @@ fn create_token_card(state: &AppState, theme: &UsineTheme) -> El {
         .child(
             row()
                 .w_full()
-                .gap(14.0)
+                .gap(12.0)
                 .flex_wrap()
                 .child(col().grow(1.4).shrink().min_w(260.0).child(field_block(
                     "Operations ceiling (optional)",

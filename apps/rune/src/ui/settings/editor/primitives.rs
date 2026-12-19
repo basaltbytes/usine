@@ -156,7 +156,7 @@ pub fn settings_card(
         .border(1.0, theme.colors.border_subtle)
         .clip_soft(0.0)
         .child(header)
-        .child(col().w_full().padding(16.0).gap(14.0).child(body))
+        .child(col().w_full().padding(16.0).gap(12.0).child(body))
 }
 
 /// Renders a vertical form field: medium label, control, optional muted hint, and optional inline
@@ -244,7 +244,7 @@ pub fn field_divider(theme: &UsineTheme) -> El {
 pub fn fact_row(label: &str, value: El, theme: &UsineTheme) -> El {
     row()
         .w_full()
-        .py(5.0)
+        .py(4.0)
         .gap(16.0)
         .justify_between()
         .center_y()
@@ -425,7 +425,7 @@ pub fn choice_pills(
             .role("radio")
             .label(label.clone())
             .h(24.0)
-            .px(10.0)
+            .px(8.0)
             .center()
             .radius(theme.kit.radius.xs)
             .child(

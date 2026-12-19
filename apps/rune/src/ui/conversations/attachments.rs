@@ -95,7 +95,7 @@ pub(super) fn attachment_el(
     file: &Attachment,
     theme: &UsineTheme,
 ) -> El {
-    let mut block = col().gap(5.0).max_w(280.0);
+    let mut block = col().gap(4.0).max_w(280.0);
     if file.is_image() {
         let preview = match state.conversation_ui.previews.get(&file.id) {
             Some(Ok(image)) => el()

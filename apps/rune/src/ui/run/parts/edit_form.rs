@@ -257,14 +257,14 @@ pub fn edit_and_retry_el(
         .key(format!("{prefix}-edit-form"))
         .w_full()
         .padding(12.0)
-        .gap(10.0)
+        .gap(12.0)
         .radius(theme.kit.radius.md)
         .fill(theme.colors.mantle)
         .border(1.0, theme.colors.border_input)
         .child(
             col()
                 .w_full()
-                .gap(3.0)
+                .gap(2.0)
                 .child(
                     text(title)
                         .font(theme.kit.ty.body_medium)

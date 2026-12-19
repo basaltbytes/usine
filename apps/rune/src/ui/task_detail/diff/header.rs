@@ -231,7 +231,7 @@ pub(super) fn render_file_header(
         .w_full()
         .h(FILE_HEADER_HEIGHT)
         .px(16.0)
-        .gap(10.0)
+        .gap(12.0)
         .center_y()
         .justify_between()
         .fill(theme.colors.mantle)

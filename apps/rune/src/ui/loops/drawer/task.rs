@@ -100,7 +100,7 @@ pub fn task_section(
 
     let mut agent_block = col()
         .w_full()
-        .gap(5.0)
+        .gap(4.0)
         .child(
             row()
                 .w_full()
@@ -120,7 +120,7 @@ pub fn task_section(
         agent_block = agent_block.child(
             row()
                 .w_full()
-                .gap(5.0)
+                .gap(4.0)
                 .child(icon(&icons::ALERT, 12.0).color(theme.colors.warning))
                 .child(
                     text(format!(
@@ -265,7 +265,7 @@ pub fn task_section(
             .label("Edit loop prompt")
             .w_full()
             .max_h(220.0)
-            .padding(10.0)
+            .padding(8.0)
             .radius(theme.kit.radius.sm)
             .fill(theme.colors.base)
             .border(1.0, theme.colors.border_subtle)
@@ -298,7 +298,7 @@ pub fn task_section(
 
     col()
         .w_full()
-        .gap(14.0)
+        .gap(12.0)
         .child(agent_block)
         .child(prompt_block)
 }
@@ -526,7 +526,7 @@ fn drawer_moment_row(
 
     let mut lead = row()
         .w(128.0)
-        .gap(5.0)
+        .gap(4.0)
         .center_y()
         .child(icon(moment_icon(&moment.kind), 12.0).color(moment_icon_tone(&moment.kind, theme)))
         .child(
@@ -589,7 +589,7 @@ fn drawer_moment_row(
         .w_full()
         .min_h(30.0)
         .px(8.0)
-        .py(5.0)
+        .py(4.0)
         .gap(8.0)
         .center_y()
         .radius(theme.kit.radius.sm)

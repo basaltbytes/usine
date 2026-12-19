@@ -33,7 +33,7 @@ pub fn is_first_launch(state: &AppState) -> bool {
 pub fn view(state: &AppState, theme: &UsineTheme) -> El {
     let header = row()
         .w_full()
-        .gap(14.0)
+        .gap(12.0)
         .center_y()
         .child(usine_mark_badge(48.0, false, theme))
         .child(
@@ -98,7 +98,7 @@ fn remote_section(state: &AppState, theme: &UsineTheme) -> El {
         .key("first-launch-remote-card")
         .w_full()
         .padding(16.0)
-        .gap(10.0)
+        .gap(12.0)
         .radius(theme.kit.radius.md)
         .fill(theme.colors.base)
         .border(1.0, theme.colors.border_subtle)
@@ -180,7 +180,7 @@ fn local_section(state: &AppState, theme: &UsineTheme) -> El {
         .key("first-launch-local-card")
         .w_full()
         .padding(16.0)
-        .gap(10.0)
+        .gap(12.0)
         .radius(theme.kit.radius.md)
         .fill(theme.colors.base)
         .border(1.0, theme.colors.border_subtle)
