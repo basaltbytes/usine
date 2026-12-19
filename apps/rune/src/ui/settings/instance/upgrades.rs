@@ -8,6 +8,7 @@ use usine_rune_core::commands::AppCommand;
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{loading_skeleton_panel, open_external_url, usine_mark_running_el};
+use crate::ui::palette::page::{self, PageButton};
 use crate::ui::settings::editor::{fact_row, field_divider, settings_card, status_pill};
 
 pub(crate) fn release_ref(version: &str) -> String {
@@ -62,16 +63,24 @@ fn upgrade_phase_pill(view: &UpgradeView, theme: &UsineTheme) -> El {
 pub(super) fn server_upgrades_card(state: &AppState, theme: &UsineTheme) -> El {
     let ui = &state.upgrade_ui;
 
+    if !ui.loading
+        && let Some(can) = &state.session_can
+    {
+        page::denied("Check for upgrades", &can.check_upgrade);
+    }
     let refresh_btn = Button::new("Check")
         .icon(&icons::REFRESH)
         .variant(ButtonVariant::Ghost)
         .control_size(ControlSize::Small)
-        .disabled(ui.loading || !ui.can_check)
-        .on_press(|s: &mut AppState| {
-            s.upgrade_ui.loading = true;
-            s.upgrade_ui.error = None;
-            s.send(AppCommand::CheckUpgrade);
-        })
+        .page_action(
+            "Check for upgrades",
+            !ui.loading && ui.can_check,
+            |s: &mut AppState| {
+                s.upgrade_ui.loading = true;
+                s.upgrade_ui.error = None;
+                s.send(AppCommand::CheckUpgrade);
+            },
+        )
         .build(&theme.kit)
         .key("instance-upgrade-refresh");
 
@@ -211,6 +220,23 @@ pub(super) fn server_upgrades_card(state: &AppState, theme: &UsineTheme) -> El {
                     ),
                 );
             } else if view.available.is_some() && !phase_busy && view.phase != "failed" {
+                let request = state.session_can.as_ref().map(|can| &can.request_upgrade);
+                let start_button = |label: &'static str, timing: &'static str, variant| {
+                    let enabled = !ui.busy && page::permitted(label, request);
+                    Button::new(label)
+                        .variant(variant)
+                        .control_size(ControlSize::Regular)
+                        .page_action(label, enabled, move |s| {
+                            s.upgrade_ui.busy = true;
+                            s.upgrade_ui.action_error = None;
+                            s.send(AppCommand::StartUpgrade {
+                                timing: timing.to_owned(),
+                                version: None,
+                            });
+                        })
+                        .build(&theme.kit)
+                        .key(format!("instance-upgrade-{timing}"))
+                };
                 content = content.child(
                     row()
                         .w_full()
@@ -227,20 +253,7 @@ pub(super) fn server_upgrades_card(state: &AppState, theme: &UsineTheme) -> El {
                                 .fill(theme.colors.surface0.alpha(0.32))
                                 .border(1.0, theme.colors.border_subtle)
                                 .child(
-                                    Button::new("Upgrade when idle")
-                                        .variant(ButtonVariant::Contrast)
-                                        .control_size(ControlSize::Regular)
-                                        .disabled(ui.busy)
-                                        .on_press(|s: &mut AppState| {
-                                            s.upgrade_ui.busy = true;
-                                            s.upgrade_ui.action_error = None;
-                                            s.send(AppCommand::StartUpgrade {
-                                                timing: "idle".to_owned(),
-                                                version: None,
-                                            });
-                                        })
-                                        .build(&theme.kit)
-                                        .key("instance-upgrade-idle"),
+                                    start_button("Upgrade when idle", "idle", ButtonVariant::Contrast),
                                 )
                                 .child(
                                     text("Wait for running attempts to finish. No new attempt starts while waiting.")
@@ -260,20 +273,7 @@ pub(super) fn server_upgrades_card(state: &AppState, theme: &UsineTheme) -> El {
                                 .fill(theme.colors.surface0.alpha(0.32))
                                 .border(1.0, theme.colors.border_subtle)
                                 .child(
-                                    Button::new("Upgrade now")
-                                        .variant(ButtonVariant::Outline)
-                                        .control_size(ControlSize::Regular)
-                                        .disabled(ui.busy)
-                                        .on_press(|s: &mut AppState| {
-                                            s.upgrade_ui.busy = true;
-                                            s.upgrade_ui.action_error = None;
-                                            s.send(AppCommand::StartUpgrade {
-                                                timing: "now".to_owned(),
-                                                version: None,
-                                            });
-                                        })
-                                        .build(&theme.kit)
-                                        .key("instance-upgrade-now"),
+                                    start_button("Upgrade now", "now", ButtonVariant::Outline),
                                 )
                                 .child(
                                     text("Restart immediately. Running attempts reattach after the server restarts.")

@@ -16,6 +16,7 @@ use rune::{El, col};
 
 use self::general::settings_form_body;
 use self::providers::provider_connections_card;
+pub(crate) use self::repos::repository_picker;
 use self::repos::unassigned_repositories_card;
 use self::status::{readonly_settings_body, runtime_status_card};
 use self::upgrades::server_upgrades_card;

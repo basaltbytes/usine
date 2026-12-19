@@ -15,6 +15,7 @@ use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{empty_state, inset_header_corners, loading_skeleton_panel};
 use crate::ui::markdown::sanitize_key_segment;
+use crate::ui::palette::page::{self, PageButton};
 use crate::ui::settings::editor::{
     EditorLayout, EntityEditorConfig, PageKind, create_entity_panel, entity_editor_shell,
     field_divider, settings_card, settings_page, settings_page_header, status_pill,
@@ -256,7 +257,9 @@ fn run_preflight_button(
     key: String,
     theme: &UsineTheme,
 ) -> El {
+    let title = format!("Run preflight · {}", plugin.name);
     let busy = state.plugin_preflight_busy.contains(&plugin.name);
+    let enabled = !busy && page::permitted(&title, Some(&plugin.can.run_preflight));
     let name = plugin.name.clone();
     let mut btn = Button::new(if busy {
         "Running preflight…"
@@ -266,8 +269,7 @@ fn run_preflight_button(
     .icon(&icons::REFRESH)
     .variant(ButtonVariant::Outline)
     .control_size(ControlSize::Regular)
-    .disabled(busy || !plugin.can.run_preflight.allowed)
-    .on_press(move |s: &mut AppState| {
+    .page_action(title, enabled, move |s: &mut AppState| {
         if s.plugin_preflight_busy.insert(name.clone()) {
             s.send(AppCommand::RunPluginPreflight { name: name.clone() });
         }
@@ -660,10 +662,12 @@ pub fn detail_view(
     let mut read_body = col()
         .key(format!("plugin-read-body-{safe}"))
         .w_full()
-        .gap(16.0)
-        .child(plugin_summary_section(
+        .gap(16.0);
+    if !ed.creating && !ed.editing {
+        read_body = read_body.child(plugin_summary_section(
             state, name, plugin, &agent_ops, theme,
         ));
+    }
     if let Some(entity) = &ed.entity
         && !entity.text.trim().is_empty()
     {

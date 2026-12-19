@@ -14,6 +14,7 @@ use usine_rune_core::commands::AppCommand;
 use crate::state::{AppState, day_time_label};
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::markdown::sanitize_key_segment;
+use crate::ui::palette::page::{self, PageButton};
 use crate::ui::settings::editor::status_pill;
 
 pub(super) const BOAT_SIZES: &[&str] = &["small", "default", "large", "xlarge"];
@@ -337,6 +338,9 @@ pub(super) fn run_preflight_button(
         None
     };
 
+    let title = format!("Run preflight · {}", worker.name);
+    let enabled = disabled_reason.is_none()
+        && page::permitted(&title, worker.can.as_ref().map(|c| &c.run_preflight));
     let worker_name = worker.name.clone();
     let mut wrap = col().gap(4.0).items_start().child(
         Button::new(if running {
@@ -347,8 +351,7 @@ pub(super) fn run_preflight_button(
         .icon(&icons::REFRESH)
         .variant(ButtonVariant::Outline)
         .control_size(ControlSize::Small)
-        .disabled(disabled_reason.is_some())
-        .on_press(move |s: &mut AppState| {
+        .page_action(title, enabled, move |s: &mut AppState| {
             s.workers_ui.preflighting.insert(worker_name.clone());
             s.workers_ui.preflight_errors.remove(&worker_name);
             s.send(AppCommand::RunWorkerPreflight {

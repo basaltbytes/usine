@@ -14,7 +14,7 @@ pub mod state;
 
 use rune::{Cx, El, col, el, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Dialog, SegmentedControl};
-use usine_rune_core::api::types::{LoopFileView, QuarantinedLoopView};
+use usine_rune_core::api::types::{LoopCan, LoopFileView, QuarantinedLoopView};
 use usine_rune_core::commands::AppCommand;
 use usine_rune_core::flow::{EntitySaveStatus, project_loops, project_quarantined, short_name};
 
@@ -24,6 +24,7 @@ use crate::ui::components::{empty_state, page_frame, page_header};
 use crate::ui::loops::state::{
     FlowSceneData, discard_flow_changes, open_new_loop_modal, request_view_mode, save_flow_changes,
 };
+use crate::ui::palette::page::{self, PageButton};
 
 pub use actions::{handle_key, handle_key_up};
 pub use state::{
@@ -76,6 +77,35 @@ pub fn view(
     }
 
     page.child(workspace)
+}
+
+fn pause_resume_button(name: &str, paused: bool, can: Option<&LoopCan>, theme: &UsineTheme) -> El {
+    let label = if paused { "Resume" } else { "Pause" };
+    let title = format!("{label} {}", short_name(name));
+    let enabled = page::permitted(
+        &title,
+        can.map(|c| if paused { &c.unpause } else { &c.pause }),
+    );
+    let name = name.to_owned();
+    Button::new(label)
+        .icon(if paused { &icons::PLAY } else { &icons::PAUSE })
+        .variant(if paused {
+            ButtonVariant::Contrast
+        } else {
+            ButtonVariant::Neutral
+        })
+        .control_size(ControlSize::Small)
+        .page_action(title, enabled, move |s| {
+            if paused {
+                state::open_preview_modal(s, &name, true);
+            } else {
+                s.send(AppCommand::ToggleLoopPause {
+                    loop_name: name.clone(),
+                    pause: true,
+                });
+            }
+        })
+        .build(&theme.kit)
 }
 
 fn loop_summary(state: &AppState, project_id: &str) -> String {
@@ -147,8 +177,7 @@ fn header_bar(state: &AppState, project_id: &str, theme: &UsineTheme) -> El {
                     .icon(&icons::CHECK)
                     .variant(ButtonVariant::Contrast)
                     .control_size(ControlSize::Regular)
-                    .disabled(saving)
-                    .on_press(|s: &mut AppState| save_flow_changes(s))
+                    .page_action("Save the Flow", !saving, save_flow_changes)
                     .build(&theme.kit)
                     .key("loops-save-btn")
                     .motion(rune::Spring::NONE),
