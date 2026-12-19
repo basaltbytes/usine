@@ -33,6 +33,20 @@ fn operation_button(
     disabled
 }
 
+pub(super) fn open_run_button(button: Button, run_id: &str, busy: bool, theme: &UsineTheme) -> El {
+    let button = button
+        .variant(ButtonVariant::Neutral)
+        .control_size(ControlSize::Small);
+    if busy {
+        return button.disabled(true).build(&theme.kit);
+    }
+    let id = run_id.to_owned();
+    button
+        .on_press(move |s: &mut AppState| s.open_run_drawer(id.clone()))
+        .build(&theme.kit)
+        .prefetch_run(run_id)
+}
+
 pub(super) fn build_active_need_actions(
     need: &NeedView,
     state: &AppState,
@@ -140,7 +154,6 @@ pub(super) fn build_active_need_actions(
 
             if let Some(run_id) = need.run_id() {
                 let rid_approve = run_id.to_owned();
-                let rid_open = run_id.to_owned();
                 let nid_cancel = need_id.clone();
                 actions = actions
                     .child(
@@ -164,12 +177,7 @@ pub(super) fn build_active_need_actions(
                         .key(format!("{prefix}-approve-{need_id}")),
                     )
                     .child(
-                        button("Open run")
-                            .variant(ButtonVariant::Neutral)
-                            .control_size(ControlSize::Small)
-                            .on_press(move |s: &mut AppState| s.open_run_drawer(rid_open.clone()))
-                            .build(&theme.kit)
-                            .prefetch_run(run_id)
+                        open_run_button(Button::new("Open run"), run_id, busy, theme)
                             .key(format!("{prefix}-open-run-{need_id}")),
                     )
                     .child(
@@ -285,26 +293,14 @@ pub(super) fn build_active_need_actions(
                     );
                 }
 
-                let rid_open = run_id.to_owned();
                 actions = actions.child(
-                    button("Open run")
-                        .variant(ButtonVariant::Neutral)
-                        .control_size(ControlSize::Small)
-                        .on_press(move |s: &mut AppState| s.open_run_drawer(rid_open.clone()))
-                        .build(&theme.kit)
-                        .prefetch_run(run_id)
+                    open_run_button(Button::new("Open run"), run_id, busy, theme)
                         .key(format!("{prefix}-open-run-{need_id}")),
                 );
 
                 if let Some((fix_run_id, _)) = need.fix_run() {
-                    let fix_rid = fix_run_id.to_owned();
                     actions = actions.child(
-                        button("Open fix run")
-                            .variant(ButtonVariant::Neutral)
-                            .control_size(ControlSize::Small)
-                            .on_press(move |s: &mut AppState| s.open_run_drawer(fix_rid.clone()))
-                            .build(&theme.kit)
-                            .prefetch_run(fix_run_id)
+                        open_run_button(Button::new("Open fix run"), fix_run_id, busy, theme)
                             .key(format!("{prefix}-open-fix-run-{need_id}")),
                     );
                 }
@@ -356,7 +352,6 @@ pub(super) fn build_active_need_actions(
                 );
             }
             for att in need.affected_attempts() {
-                let rid = att.run_id.clone();
                 let full_tip = format!(
                     "{} · {} · attempt {}",
                     att.repository, att.loop_name, att.attempt_number
@@ -367,14 +362,7 @@ pub(super) fn build_active_need_actions(
                     att.attempt_number
                 );
                 actions = actions.child(
-                    Button::new(label)
-                        .disabled(busy)
-                        .variant(ButtonVariant::Neutral)
-                        .control_size(ControlSize::Small)
-                        .help(full_tip)
-                        .on_press(move |s: &mut AppState| s.open_run_drawer(rid.clone()))
-                        .build(&theme.kit)
-                        .prefetch_run(&att.run_id)
+                    open_run_button(Button::new(label).help(full_tip), &att.run_id, busy, theme)
                         .key(format!("{prefix}-attempt-{need_id}-{}", att.attempt_id)),
                 );
             }
@@ -432,30 +420,10 @@ pub(super) fn build_active_need_actions(
                 );
             }
         }
-        "UnconfirmedStopNeed" => {
-            if let Some(run_id) = need.run_id() {
-                let rid = run_id.to_owned();
-                actions = actions.child(
-                    button("Open run")
-                        .variant(ButtonVariant::Neutral)
-                        .control_size(ControlSize::Small)
-                        .on_press(move |s: &mut AppState| s.open_run_drawer(rid.clone()))
-                        .build(&theme.kit)
-                        .prefetch_run(run_id)
-                        .key(format!("{prefix}-open-run-{need_id}")),
-                );
-            }
-        }
         _ => {
             if let Some(run_id) = need.run_id() {
-                let rid = run_id.to_owned();
                 actions = actions.child(
-                    button("Open run")
-                        .variant(ButtonVariant::Neutral)
-                        .control_size(ControlSize::Small)
-                        .on_press(move |s: &mut AppState| s.open_run_drawer(rid.clone()))
-                        .build(&theme.kit)
-                        .prefetch_run(run_id)
+                    open_run_button(Button::new("Open run"), run_id, busy, theme)
                         .key(format!("{prefix}-open-run-{need_id}")),
                 );
             }

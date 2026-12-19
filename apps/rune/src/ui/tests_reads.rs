@@ -333,7 +333,10 @@ fn active_page_warns_when_its_project_desk_run_configuration_or_flow_read_fails(
 
 #[test]
 fn run_header_warns_while_the_first_read_keeps_failing() {
-    let (mut rt, _) = mount_scene("run", SIZE, |s| s.active_run = Some(RunState::loading()));
+    let (mut rt, _) = mount_scene("run", SIZE, |s| {
+        s.active_run = Some(RunState::loading());
+        s.refresh.last_updated = None;
+    });
     rt.update(|s, tx| {
         s.apply_backend_event(
             BackendEvent::RunLoadFailed {
@@ -344,7 +347,7 @@ fn run_header_warns_while_the_first_read_keeps_failing() {
         )
     });
     poll_at(&mut rt, 61.0);
-    assert!(shows(&rt, "Loading run…"));
+    assert!(shows(&rt, "Loading transcript…"));
     assert!(status(&rt).contains("Refresh failing for over a minute: service unavailable."));
 }
 
