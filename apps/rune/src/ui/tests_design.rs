@@ -318,6 +318,7 @@ fn scene_borders_stay_visible_and_use_theme_colors() {
                         );
                     }
                     if parent.border_color.is_some() && el.fill.a >= 0.1 {
+                        check_top_corners(&mut rt, parent, el, &context);
                         for side in 0..4 {
                             if overlaps(parent, el, side) {
                                 covered.entry(index).or_default()[side] = Some(el);
@@ -329,6 +330,49 @@ fn scene_borders_stay_visible_and_use_theme_colors() {
             for (index, children) in covered {
                 check_edges(&mut rt, &elements[index], children, &context);
             }
+        }
+    }
+}
+
+fn drawn_radius(radius: f32, width: f32, height: f32) -> f32 {
+    radius.min(width.min(height) / 2.0)
+}
+
+fn check_top_corners(
+    rt: &mut Runtime<AppState>,
+    parent: &ElementInfo,
+    child: &ElementInfo,
+    context: &str,
+) {
+    // Include fills on the edge and just inside the one-point border, allowing half a pixel.
+    const NEAR_EDGE: f32 = 1.5;
+    let [left, top, right, _] = edges(parent.rect);
+    let [x, y, end, _] = edges(child.rect);
+    let radius = drawn_radius(parent.radius, parent.rect[2], parent.rect[3]);
+    let gaps = [x - left, right - end];
+    if radius <= 1.0 || (y - top).abs() > NEAR_EDGE || gaps.iter().all(|gap| gap.abs() > NEAR_EDGE)
+    {
+        return;
+    }
+
+    // ElementInfo exposes only the top-left radius. Isolate the fill to inspect both corners.
+    let paint = rt
+        .paint_subtree_at_scale(&child.path, 1.0)
+        .unwrap_or_else(|error| panic!("{context} {}: {error}", child.path));
+    let fill = paint
+        .instances
+        .iter()
+        .find(|i| i.params[1] == rune::render::KIND_RECT && i.fill[3] > 0.0)
+        .unwrap_or_else(|| panic!("{context} missing fill for {}", child.path));
+    for (corner, gap) in gaps.into_iter().enumerate() {
+        if gap.abs() <= NEAR_EDGE {
+            assert_eq!(
+                drawn_radius(fill.radii[corner], child.rect[2], child.rect[3]),
+                radius - 1.0,
+                "{context} {} top corner {corner} inside {}",
+                child.path,
+                parent.path
+            );
         }
     }
 }
@@ -400,6 +444,7 @@ fn edge_steps(pixels: &Pixels, radius: f32) -> [f32; 4] {
         w >= 2 && h >= 2,
         "border has no adjacent pixels ({w} × {h})"
     );
+    let radius = drawn_radius(radius, w as f32, h as f32);
     let rgba = pixels.rgba();
     let luminance = |x: u32, y: u32| {
         let i = ((y * w + x) * 4) as usize;
