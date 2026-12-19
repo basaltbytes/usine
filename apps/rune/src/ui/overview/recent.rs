@@ -1,4 +1,4 @@
-use super::{OriginLookup, clickable_task_cell, overview_table_header};
+use super::{OriginLookup, approval_reason, clickable_task_cell, overview_table_header};
 use crate::state::{AppState, duration_label_web, full_time_label};
 use crate::theme::UsineTheme;
 use crate::ui::components::{item_mark_el, panel_card, section_heading};
@@ -148,21 +148,27 @@ pub(super) fn recent_runs_section(
             .cursor(Cursor::Pointer)
             .on_press(move |s: &mut AppState| s.open_run_drawer(rid.clone()))
             .child(
-                row()
+                col()
                     .grow(1.0)
                     .shrink()
                     .min_w(200.0)
                     .pr(12.0)
-                    .gap(8.0)
-                    .center_y()
-                    .child(clickable_task_cell(
-                        lookup,
-                        &run.repository,
-                        entry.item.as_ref(),
-                        &run.id,
-                        theme,
-                    ))
-                    .children(pr_badge),
+                    .gap(4.0)
+                    .child(
+                        row()
+                            .w_full()
+                            .gap(8.0)
+                            .center_y()
+                            .child(clickable_task_cell(
+                                lookup,
+                                &run.repository,
+                                entry.item.as_ref(),
+                                &run.id,
+                                theme,
+                            ))
+                            .children(pr_badge),
+                    )
+                    .children(approval_reason(run.approval_reason.as_deref(), theme)),
             )
             .child(
                 text(short_loop_name(&run.loop_name).to_owned())

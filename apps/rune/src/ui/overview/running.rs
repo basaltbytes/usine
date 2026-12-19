@@ -1,4 +1,6 @@
-use super::{OriginLookup, clickable_task_cell, inline_pill, overview_table_header};
+use super::{
+    OriginLookup, approval_reason, clickable_task_cell, inline_pill, overview_table_header,
+};
 use crate::state::{AppState, clock_label, full_time_label};
 use crate::theme::UsineTheme;
 use crate::ui::components::{panel_card, section_heading, usine_mark_running_el};
@@ -235,6 +237,7 @@ fn render_running_row(
             &run.id,
             theme,
         ))
+        .children(approval_reason(run.approval_reason.as_deref(), theme))
         .child(
             row()
                 .w_full()

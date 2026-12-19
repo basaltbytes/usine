@@ -339,6 +339,19 @@ impl<'a> OriginLookup<'a> {
     }
 }
 
+fn approval_reason(reason: Option<&str>, theme: &UsineTheme) -> Option<El> {
+    let reason = reason.filter(|text| !text.trim().is_empty())?;
+    Some(
+        text(reason.lines().collect::<Vec<_>>().join(" "))
+            .w_full()
+            .min_w(0.0)
+            .font(theme.kit.ty.small)
+            .color(theme.colors.subtext0)
+            .truncate()
+            .help(reason.to_owned()),
+    )
+}
+
 fn clickable_task_cell(
     lookup: &OriginLookup<'_>,
     repository: &str,
