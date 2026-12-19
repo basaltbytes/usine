@@ -161,7 +161,7 @@ Open **Overview** or select the bell in the toolbar. **Needs attention** groups 
 
 Select **Details** to read the full notice with Markdown formatting. Select a linked heading to open the issue or pull request in your browser. For an exhausted cycle budget, you can also select **Open item**.
 
-While an operation runs, its button shows a spinner and other operations on the same target are disabled. If the operation fails or you lack permission, the reason appears beside the button.
+While an operation runs, its button shows a spinner and other operations on the same target are disabled. If the operation fails or you lack permission, the reason appears beside the button. If the server restarts during an operation, the buttons become available again. Check the result before you retry.
 
 On **Overview**, **Running** and **Recent runs** show the approval reason when the run has one. Hover over the reason to read the full text.
 

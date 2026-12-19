@@ -27,6 +27,11 @@ impl AppState {
             BackendEvent::ServerStatusChanged(snapshot) => {
                 if server_target_changed(&self.server, &snapshot) {
                     self.reset_instance_state();
+                } else if self.server.phase == ServerPhase::Ready
+                    && snapshot.phase != ServerPhase::Ready
+                {
+                    // The actor drops results from the previous server generation.
+                    self.operations.clear_pending();
                 }
                 let became_ready =
                     self.server.phase != ServerPhase::Ready && snapshot.phase == ServerPhase::Ready;

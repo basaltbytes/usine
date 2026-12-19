@@ -83,8 +83,12 @@ impl Operations {
         Some(self.next_id)
     }
 
-    pub(super) fn clear(&mut self) {
+    pub(super) fn clear_pending(&mut self) {
         self.pending.clear();
+    }
+
+    pub(super) fn clear(&mut self) {
+        self.clear_pending();
         self.errors.clear();
     }
 
@@ -123,10 +127,10 @@ mod tests {
     use serde_json::json;
     use tokio::sync::mpsc;
     use usine_rune_core::api::types::{Action, Can, Message};
-    use usine_rune_core::commands::BackendEvent;
+    use usine_rune_core::commands::{BackendEvent, ServerPhase};
 
-    fn action(run: &str, operation: &str) -> Action {
-        Action::Operation {
+    fn call(run: &str, operation: &str) -> OperationCall {
+        OperationCall {
             operation: operation.to_owned(),
             label: operation.to_owned(),
             repository: None,
@@ -134,9 +138,73 @@ mod tests {
                 ("runId".to_owned(), json!(run)),
                 ("force".to_owned(), json!(operation == "retry")),
             ]),
+        }
+    }
+
+    fn action(run: &str, operation: &str) -> Action {
+        let call = call(run, operation);
+        Action::Operation {
+            operation: call.operation,
+            label: call.label,
+            repository: call.repository,
+            parameters: call.parameters,
             can: Can::allowed(),
             confirm: false,
         }
+    }
+
+    #[test]
+    fn restart_in_the_same_directory_releases_calls_without_a_result() {
+        let (sender, mut rx) = mpsc::unbounded_channel();
+        let mut state = AppState::new(Default::default(), Some(sender));
+        let mut tx = Tx::at(0.0);
+        let mut server = state.server.clone();
+        server.phase = ServerPhase::Ready;
+        state.apply_backend_event(BackendEvent::ServerStatusChanged(server.clone()), &mut tx);
+        state.trigger_operation_action(action("a", "retry"), &mut tx);
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(AppCommand::CallOperation { .. })
+        ));
+
+        for phase in [ServerPhase::Starting, ServerPhase::Ready] {
+            server.phase = phase;
+            state.apply_backend_event(BackendEvent::ServerStatusChanged(server.clone()), &mut tx);
+        }
+        state.trigger_operation_action(action("a", "retry"), &mut tx);
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(AppCommand::CallOperation { .. })
+        ));
+    }
+
+    #[test]
+    fn disconnected_send_fails_inline_and_instance_reset_drops_errors_and_locks() {
+        let mut state = AppState::new(Default::default(), None);
+        let retry = call("a", "retry");
+        state.call_operation(retry.clone());
+        assert!(matches!(
+            state.operations.status(&retry),
+            OperationStatus::Failed("The desktop app is disconnected.")
+        ));
+
+        let (sender, mut rx) = mpsc::unbounded_channel();
+        state.cmd_tx = Some(sender);
+        let other = call("b", "retry");
+        state.call_operation(other.clone());
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(AppCommand::CallOperation { .. })
+        ));
+        state.reset_instance_state();
+        assert!(matches!(
+            state.operations.status(&retry),
+            OperationStatus::Idle
+        ));
+        assert!(matches!(
+            state.operations.status(&other),
+            OperationStatus::Idle
+        ));
     }
 
     #[test]
@@ -161,6 +229,14 @@ mod tests {
             result,
         };
         state.apply_backend_event(result(b, Err("Permission denied".into())), &mut tx);
+        assert!(matches!(
+            state.operations.status(&call("b", "retry")),
+            OperationStatus::Failed("Permission denied")
+        ));
+        assert!(matches!(
+            state.operations.status(&call("b", "resolve")),
+            OperationStatus::Idle
+        ));
         state.trigger_operation_action(action("a", "retry"), &mut tx);
         state.trigger_operation_action(action("a", "resolve"), &mut tx);
         assert!(rx.try_recv().is_err());
