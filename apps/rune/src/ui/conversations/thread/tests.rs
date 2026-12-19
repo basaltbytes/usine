@@ -375,11 +375,33 @@ fn optimistic_pending_turn_with_interleaved_server_turn_bumps_version_and_render
     assert!(rt.find("conv-turn-pending_7").is_some());
     assert_eq!(rt.paint_keep_mismatches(), 0);
 
-    // POST finishes and pending clears -> feed_version bumps again and append-only resumes.
-    rt.state
-        .conversation_ui
-        .posting_pending
-        .remove("conv-pending");
+    rt.update(|s, tx| {
+        s.conversation_ui.selected_conversation_id = Some("conv-pending".into());
+        s.apply_backend_event(
+            BackendEvent::ConversationMessagePosted {
+                conversation_id: "conv-pending".into(),
+                sequence: 7,
+            },
+            tx,
+        );
+    });
+    rt.frame(1.0 / 60.0);
+    assert!(rt.find("conv-turn-pending_7").is_some());
+
+    let mut loaded = rt.state.active_conversation.clone().unwrap();
+    loaded.messages.push(ConversationMessageView {
+        sequence: 7,
+        turn: "turn-4".into(),
+        body: json!(pending.body),
+        ..loaded.messages[0].clone()
+    });
+    loaded.turns.push(TurnView {
+        id: "turn-4".into(),
+        message: 7,
+        state: json!({"_tag":"Queued"}),
+        ..loaded.turns[0].clone()
+    });
+    rt.update(|s, tx| s.apply_backend_event(BackendEvent::ConversationLoaded(loaded), tx));
     let v_settled = {
         let conv = rt.state.active_conversation.as_ref().unwrap();
         let tl = build_conversation_timeline(conv, &[], Some("operator"), None);
@@ -390,6 +412,7 @@ fn optimistic_pending_turn_with_interleaved_server_turn_bumps_version_and_render
     rt.settle_all();
     rt.frame(1.0 / 60.0);
     assert!(rt.find("conv-turn-pending_7").is_none());
+    assert!(rt.find("conv-turn-turn-4").is_some());
     assert_eq!(rt.paint_keep_mismatches(), 0);
 }
 
@@ -589,6 +612,7 @@ fn conversation_pasted_files_can_be_removed_and_sent_without_a_caption_during_a_
     rt.update(|s, tx| {
         s.apply_backend_event(
             BackendEvent::ConversationMessagePosted {
+                sequence: 10,
                 conversation_id: "c".into(),
             },
             tx,

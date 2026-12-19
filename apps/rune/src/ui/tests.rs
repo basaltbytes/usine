@@ -1074,7 +1074,7 @@ fn panel_create_does_not_hijack_route_and_post_failures_stay_scoped_per_thread()
         "conv-1 post failure must stay recorded under conv-1"
     );
 
-    // Explicit ConversationMessagePosted clears posting_pending for conv-2.
+    // Acknowledging a post releases the composer while the thread catches up.
     rt.state.conversation_ui.posting_pending.insert(
         "conv-2".to_owned(),
         PendingMessage {
@@ -1086,6 +1086,7 @@ fn panel_create_does_not_hijack_route_and_post_failures_stay_scoped_per_thread()
     fn deliver_conv2_posted(state: &mut AppState, _dt: f64, tx: &mut Tx) -> bool {
         state.apply_backend_event(
             BackendEvent::ConversationMessagePosted {
+                sequence: 2,
                 conversation_id: "conv-2".to_owned(),
             },
             tx,
@@ -1099,6 +1100,20 @@ fn panel_create_does_not_hijack_route_and_post_failures_stay_scoped_per_thread()
         !rt.state
             .conversation_ui
             .posting_pending
+            .contains_key("conv-2")
+    );
+    let mut conv = sample_conversation_view("conv-2", "Second", "Queued msg");
+    rt.update(|s, tx| s.apply_backend_event(BackendEvent::ConversationLoaded(conv.clone()), tx));
+    assert_eq!(
+        rt.state.conversation_ui.posted_messages["conv-2"][0].1.body,
+        "Queued msg"
+    );
+    conv.messages[0].sequence = 2;
+    rt.update(|s, tx| s.apply_backend_event(BackendEvent::ConversationLoaded(conv), tx));
+    assert!(
+        !rt.state
+            .conversation_ui
+            .posted_messages
             .contains_key("conv-2")
     );
 }

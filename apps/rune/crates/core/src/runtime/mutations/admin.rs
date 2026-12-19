@@ -83,8 +83,9 @@ impl FetchCtx {
                     .send_conversation_message(&conversation_id, &body, &uploads)
                     .await;
                 match res {
-                    Ok(_) => {
+                    Ok(sequence) => {
                         self.emit(BackendEvent::ConversationMessagePosted {
+                            sequence,
                             conversation_id: conversation_id.clone(),
                         });
                         self.finish_action("Send message", Ok(()));

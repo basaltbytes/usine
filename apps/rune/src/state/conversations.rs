@@ -57,6 +57,7 @@ pub struct ConversationUiState {
     pub creating_pending: Option<PendingMessage>,
     /// Optimistic unsent reply per conversation while POST is in flight.
     pub posting_pending: HashMap<String, PendingMessage>,
+    pub posted_messages: HashMap<String, Vec<(u64, PendingMessage)>>,
     pub last_new_draft: String,
     pub last_post_draft: HashMap<String, String>,
     /// Per-conversation composer draft preserved across thread switches.
@@ -91,6 +92,7 @@ impl Default for ConversationUiState {
             thread_loading: None,
             creating_pending: None,
             posting_pending: HashMap::new(),
+            posted_messages: HashMap::new(),
             last_new_draft: String::new(),
             last_post_draft: HashMap::new(),
             composer_drafts: HashMap::new(),
@@ -105,6 +107,23 @@ impl Default for ConversationUiState {
             at_bottom: true,
             unread_updates: 0,
             last_marked_read_seq: HashMap::new(),
+        }
+    }
+}
+
+impl ConversationUiState {
+    fn reconcile_post(&mut self, conv: &ConversationView) {
+        let id = &conv.conversation.id;
+        if let Some(posted) = self.posted_messages.get_mut(id) {
+            posted.retain(|(sequence, _)| {
+                !conv
+                    .messages
+                    .iter()
+                    .any(|message| message.sequence == *sequence)
+            });
+            if posted.is_empty() {
+                self.posted_messages.remove(id);
+            }
         }
     }
 }
@@ -437,9 +456,8 @@ impl AppState {
             self.conversation_ui.thread_loading = None;
         }
 
-        // Clear settled permission requests and turns from in-flight tracking even if the
-        // operator already switched away from this thread (`posting_pending` is cleared
-        // explicitly by `ConversationMessagePosted` / `ConversationPostFailed`).
+        self.conversation_ui.reconcile_post(&conv);
+
         for req in &conv.requests {
             if !req.is_waiting() {
                 self.conversation_ui.answering_requests.remove(&req.id);
@@ -582,11 +600,27 @@ impl AppState {
         self.conversation_ui.new_error = Some((title, message));
     }
 
-    pub(super) fn on_conversation_message_posted(&mut self, conversation_id: String) {
+    pub(super) fn on_conversation_message_posted(
+        &mut self,
+        conversation_id: String,
+        sequence: u64,
+    ) {
         self.conversation_ui.reply_files.remove(&conversation_id);
-        self.conversation_ui
+        if let Some(message) = self
+            .conversation_ui
             .posting_pending
-            .remove(&conversation_id);
+            .remove(&conversation_id)
+        {
+            self.conversation_ui
+                .posted_messages
+                .entry(conversation_id.clone())
+                .or_default()
+                .push((sequence, message));
+        }
+        // A stream notice can deliver the new message before the POST response.
+        if let Some(conv) = &self.active_conversation {
+            self.conversation_ui.reconcile_post(conv);
+        }
         self.conversation_ui
             .last_post_draft
             .remove(&conversation_id);

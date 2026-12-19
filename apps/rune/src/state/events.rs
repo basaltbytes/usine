@@ -414,8 +414,11 @@ impl AppState {
             BackendEvent::ConversationStartFailed { message, not_ready } => {
                 self.on_conversation_start_failed(message, not_ready);
             }
-            BackendEvent::ConversationMessagePosted { conversation_id } => {
-                self.on_conversation_message_posted(conversation_id);
+            BackendEvent::ConversationMessagePosted {
+                conversation_id,
+                sequence,
+            } => {
+                self.on_conversation_message_posted(conversation_id, sequence);
             }
             BackendEvent::ConversationPostFailed {
                 conversation_id,

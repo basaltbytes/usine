@@ -98,6 +98,12 @@ pub fn thread_view(
         .posting_pending
         .get(&conv.conversation.id);
 
+    let posted = state
+        .conversation_ui
+        .posted_messages
+        .get(&conv.conversation.id);
+    let has_pending = pending.is_some() || posted.is_some();
+
     let conv_events = state
         .conversation_events
         .get(&conv.conversation.id)
@@ -108,7 +114,11 @@ pub fn thread_view(
         conv,
         conv_events,
         state.server.member_login.as_deref(),
-        pending,
+        posted
+            .into_iter()
+            .flatten()
+            .map(|(_, msg)| msg)
+            .chain(pending),
     );
 
     let running_turn_id = conv
@@ -152,7 +162,7 @@ pub fn thread_view(
             conv,
             &turns,
             conv_events.len(),
-            pending.is_some(),
+            has_pending,
             in_panel,
         );
         let turns = Rc::new(turns);
@@ -175,7 +185,7 @@ pub fn thread_view(
             .growth(GrowthSpec::default())
             .instant_changes()
             .virtual_rows_version(feed_version);
-        if pending.is_none() {
+        if !has_pending {
             feed_list = feed_list.virtual_rows_append_only();
         }
         feed_list.virtual_rows(

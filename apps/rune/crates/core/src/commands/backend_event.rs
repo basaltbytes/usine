@@ -236,6 +236,7 @@ pub enum BackendEvent {
         not_ready: bool,
     },
     ConversationMessagePosted {
+        sequence: u64,
         conversation_id: String,
     },
     ConversationPostFailed {
