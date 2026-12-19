@@ -67,7 +67,10 @@ static SCENES: &[SceneEntry] = &[
         state.palette_open = true;
         state.palette_query.focused = true;
     }),
+    ("task-truncated", reads::truncated_description),
     ("task-files", scene_task_files),
+    ("task-files-no-attempts", reads::files_without_attempts),
+    ("task-files-no-commits", reads::files_without_commits),
     ("task-walkthrough", scene_task_walkthrough),
     ("walkthrough-tables", scene_walkthrough_tables),
     ("run", scene_run),

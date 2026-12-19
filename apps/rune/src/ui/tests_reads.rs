@@ -451,3 +451,39 @@ fn full_overview_refresh_recovers_the_attention_list() {
     rt.frame(0.0);
     assert!(!status(&rt).contains("Refresh failing"));
 }
+
+#[test]
+fn truncated_description_opens_the_pull_request_and_local_folding_does_not_imply_truncation() {
+    let (mut rt, _) = mount_scene("task-truncated", SIZE, |_| {});
+    assert!(shows(&rt, "The rest is on GitHub"));
+    click(&mut rt, "task-body-github");
+    assert_eq!(
+        rt.take_url_requests(),
+        ["https://github.com/acme/core/pull/188"]
+    );
+
+    let (rt, _) = mount_scene("task", SIZE, |s| {
+        let item = s.active_task.as_mut().unwrap().pr_item.as_mut().unwrap();
+        item.entries[0].text = "🦀 ".repeat(650);
+        item.entries[0].length = 1950;
+    });
+    assert!(rt.find("task-body-fold-toggle").is_some());
+    assert!(!shows(&rt, "The rest is on GitHub"));
+}
+
+#[test]
+fn files_distinguishes_unrecorded_attempts_from_attempts_without_new_commits() {
+    for (scene, hint) in [
+        (
+            "task-files-no-attempts",
+            "No attempt commits recorded for this pull request",
+        ),
+        (
+            "task-files-no-commits",
+            "Attempts on this pull request pushed no new commits",
+        ),
+    ] {
+        let (rt, _) = mount_scene(scene, SIZE, |_| {});
+        assert!(shows(&rt, hint), "{scene}");
+    }
+}

@@ -63,7 +63,7 @@ fn build_scene_runtime(
 #[test]
 fn all_debug_scenes_layout_and_render_without_panicking() {
     let list = scenes();
-    assert_eq!(list.len(), 57, "expected all 57 registered debug scenes");
+    assert_eq!(list.len(), 60, "expected all 60 registered debug scenes");
 
     for (name, _) in list {
         let (rt, _rx) = build_scene_runtime(name);

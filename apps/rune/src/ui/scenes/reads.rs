@@ -1,4 +1,4 @@
-use super::{scene_board, scene_setup, scene_task};
+use super::{scene_board, scene_setup, scene_task, scene_task_files};
 use crate::state::{AppState, Route, TaskTab};
 use usine_rune_core::commands::ReadError;
 
@@ -42,6 +42,30 @@ pub(super) fn description_failed(state: &mut AppState) {
         active
             .description_errors
             .insert(188, "GitHub unavailable".to_owned());
+    }
+}
+
+pub(super) fn truncated_description(state: &mut AppState) {
+    scene_task(state);
+    if let Some(item) = state.active_task.as_mut().and_then(|t| t.pr_item.as_mut()) {
+        item.entries[0].text = "Streams transcript updates directly into the active run.".into();
+        item.entries[0].length = 2048;
+    }
+}
+
+pub(super) fn files_without_attempts(state: &mut AppState) {
+    scene_task_files(state);
+    if let Some(task) = state.active_task.as_mut().and_then(|t| t.task.as_mut()) {
+        task.attempt_changes.clear();
+    }
+}
+
+pub(super) fn files_without_commits(state: &mut AppState) {
+    scene_task_files(state);
+    if let Some(task) = state.active_task.as_mut().and_then(|t| t.task.as_mut()) {
+        for attempt in &mut task.attempt_changes {
+            attempt.head.clone_from(&attempt.base);
+        }
     }
 }
 
