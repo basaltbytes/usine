@@ -301,6 +301,14 @@ pub enum ConfigurationEntityProbe {
     },
 }
 
+/// The newest change to an entity at the time the editor read the configuration head.
+#[derive(Clone, Debug)]
+pub struct EntityRevision {
+    pub key: ConfigurationEntityKey,
+    pub head: u64,
+    pub revision: crate::api::types::ConfigurationRevisionSummary,
+}
+
 /// Structured failure returned by configuration entity save, delete, and revision revert writes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ConfigurationWriteError {

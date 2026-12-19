@@ -15,7 +15,8 @@ use usine_rune_core::flow::{
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::surface_card;
-use crate::ui::loops::drawer::triggers::{field_problems, payload_field_picker, problems_list_el};
+use crate::ui::loops::drawer::triggers::{field_problems, problems_list_el};
+use crate::ui::loops::fields::{field_button, payload_field_picker, picker_shortcut};
 use crate::ui::loops::nodes::{
     label_token_el, moment_icon, moment_icon_tone, moment_title_and_phrase, stream_icon,
     stream_short_label,
@@ -181,24 +182,7 @@ pub fn task_section(
                 .gap(4.0)
                 .center_y()
                 .child(
-                    Button::new("Fields")
-                        .icon(&icons::CODE)
-                        .variant(if picker_open {
-                            ButtonVariant::Neutral
-                        } else {
-                            ButtonVariant::GhostMuted
-                        })
-                        .control_size(ControlSize::Small)
-                        .on_press(|s: &mut AppState| {
-                            if s.loops_ui.payload_picker_open == Some(PayloadPickerTarget::Prompt) {
-                                s.loops_ui.payload_picker_open = None;
-                            } else {
-                                s.loops_ui.prompt_editing = true;
-                                s.loops_ui.payload_picker_open = Some(PayloadPickerTarget::Prompt);
-                                s.loops_ui.payload_filter_edit = TextEdit::default();
-                            }
-                        })
-                        .build(&theme.kit)
+                    field_button(state, PayloadPickerTarget::Prompt, "Fields", theme)
                         .key("drawer-prompt-fields-btn"),
                 )
                 .child(
@@ -238,6 +222,7 @@ pub fn task_section(
                         );
                     })
                     .build(&theme.kit)
+                    .on_key_preview(picker_shortcut(PayloadPickerTarget::Prompt))
                     .key("drawer-prompt-editor"),
             )
             .child(
@@ -283,7 +268,7 @@ pub fn task_section(
         .gap(6.0)
         .child(prompt_header)
         .child(prompt_body);
-    if picker_open {
+    if picker_open && !state.loops_ui.writing_sheet_open {
         prompt_block = prompt_block.child(payload_field_picker(
             state,
             flow,

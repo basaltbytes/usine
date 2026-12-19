@@ -2,7 +2,7 @@ use super::*;
 use crate::api::client::tests::{MockResponse, spawn_mock_http};
 use crate::commands::ReadError;
 use serde_json::json;
-use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::{AtomicBool, AtomicUsize};
 use std::time::Duration;
 
 #[tokio::test]
@@ -886,4 +886,97 @@ async fn full_overview_replaces_both_navigation_and_attention_validators() {
             .collect::<Vec<_>>();
         assert_eq!(conditional, [false, true, false], "{path}");
     }
+}
+
+#[tokio::test]
+async fn setup_navigation_retries_failed_runtime_reads_and_manual_checks_bypass_fresh_reads() {
+    let first_runtime_read = AtomicBool::new(true);
+    let running = Arc::new(AtomicBool::new(false));
+    let runtime = running.clone();
+    let (url, requests) = spawn_mock_http(move |request| match request.target.as_str() {
+        "/api/setup" => MockResponse::json(
+            200,
+            &json!({
+                "_tag": "Ready", "problems": [{"_tag":"AppCredentialsRejected"}]
+            }),
+        ),
+        "/api/setup/runtime" if first_runtime_read.swap(false, Ordering::SeqCst) => {
+            MockResponse::json(503, &json!({"message":"Runtime unavailable"}))
+        }
+        "/api/setup/runtime" => {
+            MockResponse::json(200, &json!({"ready":runtime.load(Ordering::SeqCst)}))
+        }
+        "/api/providers" => MockResponse::json(200, &json!({"targets":[], "logins":[]})),
+        "/api/conversations/status" => MockResponse::json(200, &json!({"state":"ready"})),
+        _ => MockResponse::json(404, &json!({})),
+    })
+    .await;
+    let sink = Arc::new(RecordingSink::new());
+    let (mut actor, mut internal) = test_actor(sink.clone());
+    let mut commands = mpsc::unbounded_channel().1;
+    actor
+        .handle_command(AppCommand::CheckSetup, &mut commands)
+        .await;
+    assert!(matches!(
+        sink.snapshot().last(),
+        Some(BackendEvent::SetupLoadFailed(_))
+    ));
+
+    actor.client = Some(Arc::new(UsineClient::new(url, "token").unwrap()));
+    actor
+        .handle_internal(
+            InternalEvent::SseConnected {
+                generation: actor.current_gen(),
+                connected: true,
+            },
+            &mut commands,
+        )
+        .await;
+    actor.handle_change_notice(ChangeNotice {
+        revision: 1,
+        reset: false,
+        changes: vec![],
+    });
+    let count = |path: &str| {
+        requests
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|r| r.method == "GET" && r.target == path)
+            .count()
+    };
+    for expected_reads in [1, 2, 2] {
+        actor
+            .handle_command(AppCommand::OpenSetup, &mut commands)
+            .await;
+        finish_reads(&mut actor, &mut internal).await;
+        assert_eq!(count("/api/setup"), expected_reads);
+    }
+    assert_eq!(count("/api/conversations/status"), 0);
+
+    for active in [true, false] {
+        running.store(active, Ordering::SeqCst);
+        actor
+            .handle_command(AppCommand::CheckSetup, &mut commands)
+            .await;
+        finish_reads(&mut actor, &mut internal).await;
+    }
+    assert_eq!(count("/api/setup"), 4);
+    assert_eq!(count("/api/conversations/status"), 1);
+    let observations: Vec<_> = sink
+        .snapshot()
+        .into_iter()
+        .filter_map(|event| match event {
+            BackendEvent::SetupLoaded {
+                setup,
+                runtime_running,
+                ..
+            } => {
+                assert!(setup.problems()[0].allows_replacement());
+                Some(runtime_running)
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(observations, [None, Some(false), Some(true), Some(false)]);
 }

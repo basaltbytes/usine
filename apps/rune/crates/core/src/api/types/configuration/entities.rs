@@ -1,4 +1,7 @@
-use super::{ConfigurationEntityCan, ConfigurationRevisionCan, Deserialize, Serialize, Value};
+use super::{
+    ConfigFileError, ConfigurationEntityCan, ConfigurationRevisionCan, Deserialize, Serialize,
+    Value,
+};
 
 // ---------------------------------------------------------------------------
 // Configuration entity store, validation, and loop preview DTOs
@@ -34,7 +37,7 @@ pub struct ConfigurationEntityView {
     pub text: String,
     pub number: u64,
     #[serde(default)]
-    pub quarantine: Option<Value>,
+    pub quarantine: Option<ConfigFileError>,
     #[serde(default)]
     pub can: Option<ConfigurationEntityCan>,
 }

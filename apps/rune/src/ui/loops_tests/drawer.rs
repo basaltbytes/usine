@@ -340,3 +340,235 @@ fn drawer_switches_to_schedule_and_edits_a_registered_plugin_stream() {
     assert!(value.get("item").is_none());
     assert!(value["trigger"].get("backfill").is_none());
 }
+
+#[test]
+fn primary_enter_validates_the_label_before_saving_the_flow() {
+    let (mut rt, mut rx) = build_loops_runtime("loops-label-edit");
+    crate::ui::loops::state::edit_loop_field_and_check(
+        &mut rt.state,
+        "core/implement",
+        "body",
+        Some("Updated prompt".into()),
+    );
+    click_key(&mut rt, "label-form-description");
+    let submit = KeyEvent {
+        key: Key::Enter,
+        mods: Mods {
+            cmd: true,
+            ..Default::default()
+        },
+    };
+    rt.paste("x".repeat(101));
+    rt.key(submit.clone());
+    rt.frame(0.1);
+    assert!(rt.find("label-form-body").is_some());
+    assert!(
+        !std::iter::from_fn(|| rx.try_recv().ok())
+            .any(|cmd| matches!(cmd, AppCommand::SaveFlowBatch { .. }))
+    );
+    rt.key(KeyEvent::from(Key::Command('a')));
+    rt.paste("Ready to work");
+    rt.key(submit);
+    rt.frame(0.1);
+    assert!(rt.find("label-form-body").is_none());
+    assert!(std::iter::from_fn(|| rx.try_recv().ok()).any(|cmd| matches!(cmd,
+        AppCommand::SaveFlowBatch { project, saves } if project == "core"
+            && saves.iter().any(|save| save.key.kind == "label")
+            && saves.iter().any(|save| save.key.kind == "loop" && save.key.identifier == "core/implement")
+    )));
+}
+
+#[test]
+fn control_space_opens_payload_fields_in_expressions_and_both_prompt_editors() {
+    use crate::ui::loops::state::{ApprovalMode, PayloadPickerTarget};
+    for (field, section, target) in [
+        ("drawer-condition-input", 0, PayloadPickerTarget::Condition),
+        ("drawer-approval-cel", 3, PayloadPickerTarget::Approval),
+        ("drawer-priority-input", 3, PayloadPickerTarget::Priority),
+        ("drawer-prompt-editor", 1, PayloadPickerTarget::Prompt),
+        ("writing-sheet-editor", 1, PayloadPickerTarget::Prompt),
+    ] {
+        let (mut rt, mut rx) = build_loops_runtime("loops-drawer");
+        rt.update(|s, _| {
+            s.capabilities = stream_capabilities();
+            let ui = &mut s.loops_ui;
+            ui.drawer_sections_open = [false; 4];
+            ui.drawer_sections_open[section] = true;
+            ui.approval_mode = ApprovalMode::Condition;
+            ui.prompt_editing = true;
+            ui.writing_sheet_open = field == "writing-sheet-editor";
+        });
+        rt.frame(0.1);
+        rt.settle_all();
+        rt.click(field);
+        while rx.try_recv().is_ok() {}
+        rt.key(KeyEvent {
+            key: Key::Text(" ".into()),
+            mods: Mods {
+                ctrl: true,
+                ..Default::default()
+            },
+        });
+        rt.frame(0.1);
+        assert_eq!(
+            rt.state.loops_ui.payload_picker_open,
+            Some(target),
+            "{field}"
+        );
+        let searches = rt
+            .elements()
+            .iter()
+            .filter(|el| el.key.as_deref() == Some("payload-field-search"))
+            .count();
+        assert_eq!(searches, 1, "{field}");
+        assert!(
+            !std::iter::from_fn(|| rx.try_recv().ok())
+                .any(|cmd| matches!(cmd, AppCommand::CheckLoopDraft { .. })),
+            "opening fields edited {field}"
+        );
+
+        if field == "drawer-priority-input" {
+            rt.click("payload-field-repo.name");
+            assert!(std::iter::from_fn(|| rx.try_recv().ok()).any(|cmd| matches!(
+                cmd, AppCommand::CheckLoopDraft { value: Some(value), .. }
+                    if value["priority"]["_tag"] == "Some" && value["priority"]["value"] == "repo.name"
+            )));
+        }
+    }
+}
+
+#[test]
+fn condition_picker_waits_for_capabilities_and_inserts_a_filtered_plugin_field() {
+    use serde_json::json;
+
+    let (mut rt, mut rx) = build_loops_runtime("loops-drawer");
+    click_key(&mut rt, "drawer-condition-fields-btn");
+    assert!(
+        rt.accessibility_json()
+            .to_string()
+            .contains("Loading fields…")
+    );
+    assert!(rt.find("payload-field-search").is_none());
+
+    rt.state.capabilities = serde_json::from_value(json!({"streams": [{
+        "name": "alerts.event",
+        "label": "Alerts",
+        "environment": {
+            "variables": [{"name": "item", "type": "Alert"}],
+            "types": [{"name": "Alert", "fields": [
+                {"name": "severity", "type": "int", "nullable": false},
+                {"name": "resolved", "type": "bool", "nullable": false}
+            ]}]
+        }
+    }]}))
+    .expect("alerts stream");
+    rt.invalidate();
+    rt.frame(0.1);
+    click_key(&mut rt, "drawer-stream-alerts.event");
+    rt.state.loops_ui.condition_edit = rune::TextEdit::new("item.res");
+    rt.state.loops_ui.condition_edit.set_caret(8);
+    click_key(&mut rt, "drawer-condition-fields-btn");
+    rt.settle_all();
+    click_key(&mut rt, "payload-field-search");
+    rt.paste("RES");
+    rt.frame(0.1);
+    rt.settle_all();
+    assert!(rt.find("payload-field-item.severity").is_none());
+    click_key(&mut rt, "payload-field-item.resolved");
+    let mut draft = None;
+    while let Ok(command) = rx.try_recv() {
+        if let AppCommand::CheckLoopDraft { value, .. } = command {
+            draft = value;
+        }
+    }
+    let value = draft.expect("condition sent for validation");
+    assert_eq!(value["trigger"]["on"], "alerts.event");
+    assert_eq!(value["trigger"]["if"], "item.resolved");
+}
+
+#[test]
+fn opening_a_label_closes_the_drawer_condition_picker() {
+    let (mut rt, _rx) = build_loops_runtime("loops-drawer");
+    rt.state.capabilities = stream_capabilities();
+    rt.invalidate();
+    rt.frame(0.1);
+    rt.click("drawer-condition-fields-btn");
+    assert!(rt.find("payload-field-search").is_some());
+
+    rt.click("flow-label-ready");
+    assert!(rt.find("label-form-body").is_some());
+    assert!(rt.find("payload-field-search").is_none());
+}
+
+#[test]
+fn label_form_waits_for_streams_then_copies_a_field_without_editing_the_label() {
+    let (mut rt, _rx) = build_loops_runtime("loops-label-edit");
+    assert!(
+        rt.accessibility_json()
+            .to_string()
+            .contains("Loading fields…")
+    );
+    assert!(rt.find("payload-field-search").is_none());
+
+    let clipboard = rune::clipboard::memory();
+    rt.use_clipboard(&clipboard);
+    rt.state.capabilities = stream_capabilities();
+    rt.invalidate();
+    rt.frame(0.1);
+    rt.settle_all();
+    rt.click("label-fields-test.ping");
+    rt.settle_all();
+    let (x, y) = rt.find("label-fields-test.ping").expect("stream choice");
+    rt.wheel(x, y, -300.0);
+    rt.frame(0.1);
+    rt.click("payload-field-repo.owner");
+    assert_eq!(
+        clipboard.text().expect("copied field").as_str(),
+        "repo.owner"
+    );
+    assert!(!rt.state.loops_ui.drafts.is_dirty());
+}
+
+fn stream_capabilities() -> usine_rune_core::api::types::ConfigurationCapabilitiesView {
+    serde_json::from_str(include_str!("../../../tests/fixtures/capabilities.json"))
+        .expect("stream capabilities")
+}
+
+#[test]
+fn repository_selector_copies_a_field_without_changing_the_loop() {
+    let (mut rt, _rx) = build_loops_runtime("loops-drawer");
+    let clipboard = rune::clipboard::memory();
+    rt.use_clipboard(&clipboard);
+    rt.state.capabilities = stream_capabilities();
+    rt.state.loops_ui.drawer_sections_open = [false, false, false, true];
+    rt.invalidate();
+    rt.frame(0.1);
+    rt.click("drawer-selector-fields-btn");
+    let (x, y) = rt.find("drawer-selector-fields-btn").expect("field button");
+    rt.wheel(x, y, -300.0);
+    rt.frame(0.1);
+    rt.click("payload-field-repo.name");
+    assert_eq!(
+        clipboard.text().expect("copied field").as_str(),
+        "repo.name"
+    );
+    assert!(!rt.state.loops_ui.drafts.is_dirty());
+}
+
+#[test]
+fn prompt_picker_inserts_a_nested_field_as_a_template_expression() {
+    let (mut rt, mut rx) = build_loops_runtime("loops-drawer");
+    rt.state.capabilities = stream_capabilities();
+    rt.state.loops_ui.drawer_sections_open = [false, true, false, false];
+    rt.state.loops_ui.prompt_edit = rune::TextEdit::default();
+    rt.invalidate();
+    rt.frame(0.1);
+    rt.click("drawer-prompt-fields-btn");
+    rt.click("payload-field-search");
+    rt.paste("nodes[0].name");
+    rt.frame(0.1);
+    rt.click("payload-field-item.labels.nodes[0].name");
+    assert!(std::iter::from_fn(|| rx.try_recv().ok()).any(|command| matches!(command,
+        AppCommand::CheckLoopDraft { value: Some(value), .. } if value["body"] == "{{ item.labels.nodes[0].name }}"
+    )));
+}

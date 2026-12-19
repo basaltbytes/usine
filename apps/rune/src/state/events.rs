@@ -9,13 +9,13 @@ mod task;
 use rune::Tx;
 use usine_rune_core::api::types::{FactoryOverview, ProjectView, SetupIdentityOutcome};
 use usine_rune_core::commands::{
-    AppCommand, BackendEvent, BrowserAuthState, ServerPhase, ServerSnapshot, SetupManifestState,
+    AppCommand, BackendEvent, BrowserAuthState, ServerPhase, ServerSnapshot,
 };
 use usine_rune_core::config::SavedConnection;
 
 use crate::ui::live_clock::arm_wake_if_needed;
 
-use super::{AppState, BoardMovePhase, LanePage, OwnerAvatarEntry, Route};
+use super::{AppState, BoardMovePhase, LanePage, OwnerAvatarEntry, Route, SetupRead};
 
 const MAX_LOG_LINES: usize = 400;
 
@@ -40,6 +40,7 @@ impl AppState {
                 } else if was_ready && !ready {
                     // The actor drops results from the previous server generation.
                     self.clear_pending_actions();
+                    self.setup_read = SetupRead::Idle;
                     for lane in self.folded_lanes.values_mut() {
                         if matches!(lane.page, LanePage::Loading(_) | LanePage::Retry(_)) {
                             lane.page = LanePage::Next(0);
@@ -456,8 +457,14 @@ impl AppState {
                 events,
                 ..
             } => self.on_conversation_events_loaded(conversation_id, events),
-            BackendEvent::SetupLoaded { setup, providers } => {
-                self.on_setup_loaded(setup, providers);
+            BackendEvent::SetupReading => self.setup_read = SetupRead::Checking,
+            BackendEvent::SetupLoadFailed(message) => self.setup_read = SetupRead::Failed(message),
+            BackendEvent::SetupLoaded {
+                setup,
+                providers,
+                runtime_running,
+            } => {
+                self.on_setup_loaded(setup, providers, runtime_running);
             }
             BackendEvent::ProvidersLoaded(result) => match result {
                 Ok(providers) => {
@@ -531,6 +538,7 @@ impl AppState {
                 identifier,
                 result,
             } => self.on_configuration_entity_loaded(kind, identifier, result),
+            BackendEvent::EntityRevisionLoaded(change) => self.on_entity_revision(change),
             BackendEvent::ConfigurationDraftChecked { request, result } => {
                 crate::ui::settings::editor::apply_draft(self, request, result);
             }
@@ -679,23 +687,7 @@ impl AppState {
                 self.current_device_token = token;
             }
             BackendEvent::SetupManifestStateChanged(state) => {
-                match &state {
-                    SetupManifestState::Waiting { start_url, .. }
-                        if self.last_opened_setup_url.as_deref() != Some(start_url.as_str()) =>
-                    {
-                        let url = start_url.clone();
-                        self.last_opened_setup_url = Some(url.clone());
-                        self.open_browser_flow_url(&url, "GitHub App setup page", tx);
-                    }
-                    SetupManifestState::Waiting { .. } => {}
-                    SetupManifestState::Idle
-                    | SetupManifestState::Submitting
-                    | SetupManifestState::Expired { .. }
-                    | SetupManifestState::Failed { .. } => {
-                        self.last_opened_setup_url = None;
-                    }
-                }
-                self.setup_manifest = state;
+                self.on_setup_manifest_changed(state, tx);
             }
             BackendEvent::SetupIdentityOutcomeLoaded(outcome) => match outcome {
                 SetupIdentityOutcome::Saved => {

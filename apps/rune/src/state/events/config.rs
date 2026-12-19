@@ -29,6 +29,7 @@ impl AppState {
                     ));
             match result {
                 Ok(entity) => {
+                    self.entity_editor.latest_revision = None;
                     if is_conflict_reload {
                         self.entity_editor.conflict_latest = Some(entity);
                         self.entity_editor.conflict_deleted = false;
@@ -53,6 +54,16 @@ impl AppState {
                     }
                 }
             }
+        }
+    }
+
+    pub(super) fn on_entity_revision(&mut self, change: usine_rune_core::commands::EntityRevision) {
+        let ed = &mut self.entity_editor;
+        if let Some(entity) = ed.conflict_latest.as_ref().or(ed.entity.as_ref())
+            && entity.key == change.key
+            && entity.number == change.head
+        {
+            ed.latest_revision = Some(change.revision);
         }
     }
 
@@ -128,6 +139,7 @@ impl AppState {
                     self.entity_editor.kind == kind && self.entity_editor.identifier == identifier;
                 let was_creating = matches_editor && self.entity_editor.creating;
                 if matches_editor {
+                    self.entity_editor.latest_revision = None;
                     self.entity_editor.saving = false;
                     self.entity_editor.save_id = None;
                     self.entity_editor.save_progress = None;

@@ -379,6 +379,17 @@ impl RuntimeActor {
                 self.active_view.enter_setup();
                 self.navigate_slot(RefreshSlot::Setup, SlotOptions::default());
             }
+            AppCommand::CheckSetup => {
+                if self.client.is_some() {
+                    info!("Requested a manual GitHub access check");
+                    self.dispatch_refresh_slot(RefreshSlot::Setup, SlotOptions::default());
+                } else {
+                    info!("Skipped manual GitHub access check while disconnected");
+                    self.sink.emit(BackendEvent::SetupLoadFailed(
+                        "The desktop app is disconnected.".into(),
+                    ));
+                }
+            }
             AppCommand::LoadSession => {
                 self.dispatch_refresh_slot(RefreshSlot::Session, SlotOptions::default());
             }

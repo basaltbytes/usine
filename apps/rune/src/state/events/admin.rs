@@ -7,15 +7,56 @@ use usine_rune_core::api::types::{
     UpgradeView, WorkerPreflightView, WorkersResponse,
 };
 
-use crate::state::{AppState, Route};
+use crate::state::{AppState, Route, SetupRead};
 use usine_rune_core::api::types::{ProviderStatusView, SetupStateView};
-use usine_rune_core::commands::AppCommand;
+use usine_rune_core::commands::{AppCommand, SetupManifestState};
 
 impl AppState {
-    pub(super) fn on_setup_loaded(
+    pub(super) fn on_setup_manifest_changed(
+        &mut self,
+        state: SetupManifestState,
+        tx: &mut rune::Tx,
+    ) {
+        match &state {
+            SetupManifestState::Waiting { start_url, .. }
+                if self.last_opened_setup_url.as_deref() != Some(start_url.as_str()) =>
+            {
+                let url = start_url.clone();
+                self.last_opened_setup_url = Some(url.clone());
+                self.open_browser_flow_url(&url, "GitHub App setup page", tx);
+            }
+            SetupManifestState::Waiting { .. } => {}
+            SetupManifestState::Idle
+            | SetupManifestState::Submitting
+            | SetupManifestState::Expired { .. }
+            | SetupManifestState::Failed { .. } => {
+                self.last_opened_setup_url = None;
+            }
+        }
+        self.setup_manifest = state;
+    }
+
+    pub(crate) fn check_setup(&mut self) {
+        if matches!(self.setup_read, SetupRead::Checking) {
+            return;
+        }
+        self.setup_read = if self
+            .cmd_tx
+            .as_ref()
+            .is_some_and(|tx| tx.send(AppCommand::CheckSetup).is_ok())
+        {
+            SetupRead::Checking
+        } else {
+            tracing::info!("Cannot send manual GitHub access check while disconnected");
+            SetupRead::Failed("The desktop app is disconnected.".into())
+        };
+    }
+
+    pub(crate) fn on_setup_loaded(
         &mut self,
         setup: SetupStateView,
         providers: Option<ProviderStatusView>,
+        runtime_running: Option<bool>,
     ) {
         if self.route == Route::Setup
             && setup.can_activate()
@@ -31,9 +72,28 @@ impl AppState {
         if !matches!(setup.tag(), "MissingKey" | "NoApp") {
             self.setup_credentials = Default::default();
         }
-        if self.setup.as_ref() != Some(&setup) {
-            self.confirm_replace_app = false;
+        let suggestion = setup.suggested_organization();
+        if self
+            .setup
+            .as_ref()
+            .and_then(SetupStateView::suggested_organization)
+            != suggestion
+        {
+            self.setup_app_org = TextEdit::new(suggestion.unwrap_or_default());
         }
+        self.setup_read = SetupRead::Idle;
+        if runtime_running == Some(true)
+            && setup
+                .problems()
+                .iter()
+                .any(|entry| entry.allows_replacement())
+        {
+            tracing::info!("Withheld GitHub App replacement while the runtime is running");
+        }
+        if runtime_running != Some(false) || self.setup.as_ref() != Some(&setup) {
+            self.confirming_replacement = None;
+        }
+        self.setup_runtime_running = runtime_running;
         self.setup = Some(setup);
         if providers.is_some() {
             self.providers = providers;

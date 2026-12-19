@@ -7,7 +7,7 @@ pub use codec::{encode_option, read_flow_loop, write_flow_loop, write_flow_loop_
 
 use serde_json::{Value, json};
 
-use crate::api::types::ConfigProblem;
+use crate::api::types::{ConfigProblem, ConfigurationCapabilitiesView, StreamCapabilityView};
 
 /// Built-in stream semantics or a plugin stream identified by its registered name.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -37,6 +37,15 @@ impl FlowStream {
             Self::Schedule => "schedule",
             Self::Plugin(name) => name,
         }
+    }
+
+    pub fn capability<'a>(
+        &self,
+        capabilities: &'a ConfigurationCapabilitiesView,
+    ) -> Option<&'a StreamCapabilityView> {
+        capabilities
+            .stream(self.as_namespaced_wire())
+            .or_else(|| capabilities.stream(self.as_wire()))
     }
 
     /// Resolves the wire string to emit when updating an existing loop whose stored `trigger.on`

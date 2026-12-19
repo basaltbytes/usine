@@ -1,7 +1,11 @@
+use std::borrow::Cow;
+
 use rune::{El, TextEdit, col, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, SegmentedControl, TextInput};
 use serde_json::Value;
-use usine_rune_core::api::types::{StreamCapabilityView, StreamSettingField};
+use usine_rune_core::api::types::{
+    ConfigurationCapabilitiesView, StreamCapabilityView, StreamSettingField,
+};
 use usine_rune_core::flow::{FlowLoop, FlowStream};
 
 use crate::state::AppState;
@@ -9,25 +13,28 @@ use crate::theme::UsineTheme;
 use crate::ui::loops::state::{edit_loop_field_and_check, trigger_loop_check};
 use crate::ui::markdown::sanitize_key_segment;
 
-fn descriptor(state: &AppState, stream: &FlowStream) -> StreamCapabilityView {
-    let mut option = state
-        .capabilities
-        .stream(stream.as_namespaced_wire())
-        .or_else(|| state.capabilities.stream(stream.as_wire()))
-        .cloned()
-        .unwrap_or_else(|| StreamCapabilityView {
-            name: stream.as_namespaced_wire().into(),
-            labels: stream.is_item_stream(),
-            subject: if stream.is_item_stream() {
-                "item"
-            } else {
-                "none"
-            }
-            .into(),
-            ..Default::default()
+fn descriptor<'a>(
+    capabilities: &'a ConfigurationCapabilitiesView,
+    stream: &FlowStream,
+) -> Cow<'a, StreamCapabilityView> {
+    let mut option = stream
+        .capability(capabilities)
+        .map(Cow::Borrowed)
+        .unwrap_or_else(|| {
+            Cow::Owned(StreamCapabilityView {
+                name: stream.as_namespaced_wire().into(),
+                labels: stream.is_item_stream(),
+                subject: if stream.is_item_stream() {
+                    "item"
+                } else {
+                    "none"
+                }
+                .into(),
+                ..Default::default()
+            })
         });
     if *stream == FlowStream::Schedule && option.setting_fields.is_empty() {
-        option.setting_fields = vec![
+        option.to_mut().setting_fields = vec![
             StreamSettingField {
                 key: "cron".into(),
                 label: "Cron".into(),
@@ -50,7 +57,7 @@ fn switch(state: &mut AppState, id: &str, stream: FlowStream) {
     if flow.stream == stream {
         return;
     }
-    let to = descriptor(state, &stream);
+    let to = descriptor(&state.capabilities, &stream);
     if stream != FlowStream::Pr && !to.loop_keys.iter().any(|k| k == "check") {
         flow.check = None;
     }
@@ -75,12 +82,12 @@ fn switch(state: &mut AppState, id: &str, stream: FlowStream) {
     flow.time_zone = None;
     if let Some((stored, parsed)) = state.loops_ui.stored_loops.get(id) {
         state.loops_ui.drafts.edit_loop_full(stored, parsed, flow);
-        for field in to.setting_fields {
+        for field in &to.setting_fields {
             state.loops_ui.drafts.edit_loop_field(
                 stored,
                 parsed,
                 &format!("trigger.{}", field.key),
-                Some(field.default),
+                Some(field.default.clone()),
             );
         }
     }
@@ -90,7 +97,7 @@ fn switch(state: &mut AppState, id: &str, stream: FlowStream) {
 }
 
 pub(super) fn controls(state: &AppState, flow: &FlowLoop, theme: &UsineTheme) -> (El, bool) {
-    let current = descriptor(state, &flow.stream);
+    let current = descriptor(&state.capabilities, &flow.stream);
     let mut options = vec![
         (FlowStream::Issue, "Issues".to_owned()),
         (FlowStream::Pr, "Pull requests".to_owned()),
