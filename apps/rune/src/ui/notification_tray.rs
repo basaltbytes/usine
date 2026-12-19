@@ -341,7 +341,13 @@ mod tests {
             Some("run-142"),
             "Open run must open RunDrawer for the need's run_id"
         );
-        let cmd = rx.try_recv().expect("OpenRun command dispatched");
+        let preview = "core/implement · Running · acme/core#142 · Stream SSE delta updates directly into active transcript";
+        assert!(collect_text(&rt).iter().any(|text| text == preview));
+        click(&mut rt, "run-drawer-expand");
+        assert!(collect_text(&rt).iter().any(|text| text == preview));
+        let cmd = std::iter::from_fn(|| rx.try_recv().ok())
+            .find(|cmd| !matches!(cmd, AppCommand::HoverDetail { .. }))
+            .expect("OpenRun command dispatched");
         assert!(
             matches!(cmd, AppCommand::OpenRun { after: None, ref run_id } if run_id == "run-142")
         );

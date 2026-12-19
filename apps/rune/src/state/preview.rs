@@ -97,7 +97,17 @@ impl AppState {
             && task.key.number == number
             && task.task.is_none()
         {
-            task.preview.get_or_insert(preview);
+            if let Some(existing) = task.preview.as_mut() {
+                existing.run_state = preview.run_state.or(existing.run_state.take());
+                if !preview.title.is_empty() {
+                    existing.title = preview.title;
+                }
+                if !preview.labels.is_empty() {
+                    existing.labels = preview.labels;
+                }
+            } else {
+                task.preview = Some(preview);
+            }
         }
     }
 
@@ -161,6 +171,31 @@ impl AppState {
             return Some(run_title(run, None));
         }
         let overview = self.overview.as_ref()?;
+        for need in overview
+            .needs_you()
+            .iter()
+            .chain(overview.dismissed_needs())
+        {
+            if let Some(attempt) = need
+                .affected_attempts()
+                .into_iter()
+                .find(|a| a.run_id == id)
+            {
+                return Some(format!(
+                    "{} · {} · Attempt {}",
+                    attempt.loop_name, attempt.repository, attempt.attempt_number
+                ));
+            }
+            if let Some((fix_id, name)) = need.fix_run()
+                && fix_id == id
+            {
+                return Some(format!(
+                    "{} · {}",
+                    name,
+                    need.repository().unwrap_or_default()
+                ));
+            }
+        }
         let need = overview
             .needs_you()
             .iter()
@@ -178,6 +213,14 @@ impl AppState {
         }
         if let Some(item) = need.item_link() {
             parts.push(format!("#{} · {}", item.number, item.title));
+        } else if let Some(item) = need.raw.get("item")
+            && let Some(number) = item.get("number").and_then(|n| n.as_u64())
+        {
+            let title = item
+                .get("title")
+                .and_then(|t| t.as_str())
+                .unwrap_or_default();
+            parts.push(format!("#{number} · {title}"));
         } else {
             parts.push(need.title());
         }

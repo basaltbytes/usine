@@ -350,9 +350,10 @@ fn clickable_task_cell(
     lookup: &OriginLookup<'_>,
     repository: &str,
     item: Option<&BoardItemLink>,
-    run_id: &str,
+    run: Option<&usine_rune_core::api::types::RunSummaryView>,
     theme: &UsineTheme,
 ) -> El {
+    let run_id = run.map_or("", |r| r.id.as_str());
     let Some(link) = item else {
         return row().h(20.0).center_y().child(
             text(format!("Run {}", short_prefix(run_id, 8)))
@@ -367,7 +368,8 @@ fn clickable_task_cell(
         .unwrap_or_else(|| repository.to_owned());
     let repo = repository.to_owned();
     let number = origin.number;
-    let preview = crate::state::TaskPreview::from_item(origin);
+    let mut preview = crate::state::TaskPreview::from_item(origin);
+    preview.run_state = run.map(|r| r.state.label_text());
 
     row()
         .h(20.0)
@@ -553,7 +555,7 @@ fn stalled_section(
                         lookup,
                         &item.repository,
                         Some(&item.item),
-                        "",
+                        item.stall_run(),
                         theme,
                     )),
             )
@@ -765,8 +767,8 @@ mod tests {
         rt.pointer_up(x, y);
         rt.frame(1.0 / 60.0);
 
-        let cmd = rx
-            .try_recv()
+        let cmd = std::iter::from_fn(|| rx.try_recv().ok())
+            .find(|cmd| !matches!(cmd, AppCommand::HoverDetail { .. }))
             .expect("clicking Stalled Reset cycle budget must dispatch command");
         assert!(matches!(
             cmd,

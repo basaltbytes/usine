@@ -185,6 +185,7 @@ pub(super) fn ci_handoff_line(
             .radius(3.0)
             .hover(theme.colors.surface0.alpha(0.60))
             .cursor(Cursor::Pointer)
+            .on_hover_change(crate::ui::components::read::hover_run(&fix_run_id))
             .on_press(move |s: &mut AppState| {
                 s.open_run_drawer(fix_run_id.clone());
             });

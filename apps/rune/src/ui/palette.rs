@@ -140,6 +140,16 @@ pub fn overlay(state: &AppState, theme: &UsineTheme) -> El {
                                 .truncate(),
                         ),
                 );
+            let row_el = match &item.action {
+                PaletteAction::OpenRun(id) => {
+                    row_el.on_hover_change(crate::ui::components::read::hover_run(id))
+                }
+                PaletteAction::Navigate(Route::TaskDetail {
+                    repository, number, ..
+                }) => row_el
+                    .on_hover_change(crate::ui::components::read::hover_task(repository, *number)),
+                _ => row_el,
+            };
             list = list.child(row_el);
         }
     }

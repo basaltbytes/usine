@@ -480,6 +480,7 @@ fn opened_by_line(opened_by: &TaskOpenedByView, theme: &UsineTheme) -> El {
             .hover(theme.colors.surface0)
             .cursor(Cursor::Pointer)
             .help(format!("Open originating run {}", opened_by.run_id))
+            .on_hover_change(crate::ui::components::read::hover_run(&rid))
             .on_press(move |s: &mut AppState| s.open_run_drawer(rid.clone()))
             .child(
                 text(format!("Run {short_run}"))
@@ -556,6 +557,7 @@ pub fn opened_issues_section(task: &TaskView, theme: &UsineTheme) -> Option<El> 
             .hover(theme.colors.surface1)
             .cursor(Cursor::Pointer)
             .help(format!("Open run {}", link.run_id))
+            .on_hover_change(crate::ui::components::read::hover_run(&rid))
             .on_press(move |s: &mut AppState| s.open_run_drawer(rid.clone()))
             .child(
                 text(format!("Run {short_run}"))

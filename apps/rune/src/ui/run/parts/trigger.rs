@@ -265,6 +265,7 @@ pub fn run_again_line_el(run: &RunView, theme: &UsineTheme) -> Option<El> {
                     .radius(4.0)
                     .hover(theme.colors.surface0.alpha(0.65))
                     .cursor(Cursor::Pointer)
+                    .on_hover_change(crate::ui::components::read::hover_run(&source_run_id))
                     .on_press(move |s: &mut AppState| s.open_run_drawer(source_run_id.clone()))
                     .child(
                         text(short_id)

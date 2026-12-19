@@ -160,7 +160,7 @@ pub(super) fn recent_runs_section(
                         lookup,
                         &run.repository,
                         entry.item.as_ref(),
-                        &run.id,
+                        Some(run),
                         theme,
                     ))
                     .children(pr_badge),

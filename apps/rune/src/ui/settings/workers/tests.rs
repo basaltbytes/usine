@@ -520,7 +520,10 @@ fn worker_detail_renders_operational_read_view_machines_and_findings() {
         rt.state.run_drawer.as_ref().map(|d| d.run_id.as_str()),
         Some("run-1234567890")
     );
-    match rx.try_recv().expect("expected OpenRun") {
+    match std::iter::from_fn(|| rx.try_recv().ok())
+        .find(|cmd| !matches!(cmd, AppCommand::HoverDetail { .. }))
+        .expect("expected OpenRun")
+    {
         AppCommand::OpenRun { run_id, .. } => assert_eq!(run_id, "run-1234567890"),
         _ => panic!("expected OpenRun"),
     }

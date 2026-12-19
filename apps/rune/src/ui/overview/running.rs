@@ -232,7 +232,7 @@ fn render_running_row(
             lookup,
             &run.repository,
             entry.item.as_ref(),
-            &run.id,
+            Some(run),
             theme,
         ))
         .child(

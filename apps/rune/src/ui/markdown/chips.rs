@@ -277,6 +277,7 @@ pub(super) fn build_run_chip(
         .cursor(Cursor::Pointer)
         .help(tooltip.clone())
         .label(tooltip)
+        .on_hover_change(crate::ui::components::read::hover_run(&run_id))
         .on_press(move |s: &mut AppState| {
             s.close_conversation_panel();
             s.open_run_drawer(run_id.clone());

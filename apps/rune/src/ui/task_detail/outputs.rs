@@ -276,7 +276,8 @@ pub fn other_outputs_section(
                 .control_size(ControlSize::Mini)
                 .on_press(move |s: &mut AppState| s.open_run_drawer(rid.clone()))
                 .build(&theme.kit)
-                .key(format!("task-output-run-{idx}")),
+                .key(format!("task-output-run-{idx}"))
+                .on_hover_change(crate::ui::components::read::hover_run(&output.run_id)),
         );
 
         if is_pruned {

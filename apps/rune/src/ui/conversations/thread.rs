@@ -369,6 +369,7 @@ fn thread_header(
             badge = badge
                 .hover(theme.colors.surface0)
                 .cursor(Cursor::Pointer)
+                .on_hover_change(crate::ui::components::read::hover_run(reference))
                 .on_press(move |s: &mut AppState| {
                     s.open_run_drawer(run_id.clone());
                 });

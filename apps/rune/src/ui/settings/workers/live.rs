@@ -212,6 +212,7 @@ fn machine_row(
             .cursor(Cursor::Pointer)
             .focusable(true)
             .hover_fill(theme.colors.mauve.alpha(0.22))
+            .on_hover_change(crate::ui::components::read::hover_run(run_id))
             .on_press(move |s: &mut AppState| {
                 s.open_run_drawer(target_run.clone());
             })
