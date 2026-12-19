@@ -8,7 +8,9 @@ use usine_rune_core::commands::AppCommand;
 
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons, tone_border};
-use crate::ui::components::{empty_state, panel_card, section_heading, status_badge, surface_card};
+use crate::ui::components::{
+    empty_state, nested_standard_card, section_heading, standard_card, status_badge,
+};
 
 use super::{
     action_row, callout_box, cancel_btn, inline_submit_row, open_url_btn, spread_row, title_text,
@@ -50,10 +52,7 @@ pub(super) fn providers_section(
 }
 
 fn target_card(state: &AppState, target: &ProviderTargetView, theme: &UsineTheme) -> El {
-    let mut card = panel_card(col(), theme)
-        .w_full()
-        .padding(16.0)
-        .gap(12.0)
+    let mut card = standard_card(theme)
         .key(format!("provider-target-{}", target.target))
         .child(
             spread_row()
@@ -164,10 +163,7 @@ fn provider_entry_card(
         )
         .child(header_actions);
 
-    let mut card = surface_card(col(), theme)
-        .w_full()
-        .padding(16.0)
-        .gap(12.0)
+    let mut card = nested_standard_card(theme)
         .key(format!("provider-entry-{input_key}"))
         .child(header);
     if let Some(cred) = &entry.credential {
@@ -229,10 +225,7 @@ fn active_login_card(state: &AppState, login: &ProviderLoginView, theme: &UsineT
         other => ("Waiting", other),
     };
 
-    let mut card = panel_card(col(), theme)
-        .w_full()
-        .padding(16.0)
-        .gap(12.0)
+    let mut card = standard_card(theme)
         .key(format!("provider-login-{}", login.id))
         .border(1.0, tone_border(theme.colors.mauve))
         .child(

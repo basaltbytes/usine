@@ -4,7 +4,7 @@ mod cards;
 mod tables;
 
 use crate::theme::{UsineTheme, icons, tone_border};
-use crate::ui::components::{inset_header_corners, panel_card};
+use crate::ui::components::{inset_header_corners, panel_card, standard_card};
 use crate::ui::task_detail::walkthrough::{WalkthroughCtx, code, diagram, files, inline, mermaid};
 use cards::{render_cards, render_patterns, render_tests};
 use rune::{El, col, icon, row, text};
@@ -231,11 +231,7 @@ fn render_method(
     block_key: &str,
     theme: &UsineTheme,
 ) -> El {
-    let mut card = panel_card(col(), theme)
-        .key(block_key)
-        .w_full()
-        .padding(16.0)
-        .gap(12.0);
+    let mut card = standard_card(theme).key(block_key);
 
     if let Some(dec) = decorator {
         card = card.child(

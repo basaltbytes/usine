@@ -25,7 +25,7 @@ use crate::state::{AppState, TaskState, TaskTab, relative_time};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
     compact_empty_state, empty_state, item_mark_el, loading_skeleton_panel, open_external_url,
-    page_frame, page_scroll, page_tab, page_tabs, panel_card, section_heading, status_badge,
+    page_frame, page_scroll, page_tab, page_tabs, section_heading, standard_card, status_badge,
 };
 use crate::ui::run::parts::short_prefix;
 
@@ -550,10 +550,7 @@ fn task_result_card(
 
     header = header.child(meta);
 
-    let mut card = panel_card(col(), theme)
-        .w_full()
-        .padding(16.0)
-        .gap(12.0)
+    let mut card = standard_card(theme)
         .key(format!("task-result-pr-{}", pr.number))
         .child(header);
 
@@ -587,17 +584,12 @@ fn find_body_entry(item: &ItemView) -> Option<&ItemEntryView> {
 }
 
 fn folded_item_body(item: &ItemView, expanded: bool, key: &str, theme: &UsineTheme) -> El {
-    panel_card(col(), theme)
-        .w_full()
-        .padding(16.0)
-        .gap(12.0)
-        .key(key)
-        .child(folded_markdown_body(
-            item,
-            expanded,
-            &format!("{key}-md"),
-            theme,
-        ))
+    standard_card(theme).key(key).child(folded_markdown_body(
+        item,
+        expanded,
+        &format!("{key}-md"),
+        theme,
+    ))
 }
 
 fn folded_markdown_body(item: &ItemView, expanded: bool, key: &str, theme: &UsineTheme) -> El {
@@ -742,10 +734,7 @@ fn entry_card(entry: &ItemEntryView, theme: &UsineTheme) -> El {
         theme,
     );
 
-    panel_card(col(), theme)
-        .w_full()
-        .padding(16.0)
-        .gap(12.0)
+    standard_card(theme)
         .key(format!("task-entry-{}", entry.entry))
         .child(header)
         .child(col().w_full().child(md))

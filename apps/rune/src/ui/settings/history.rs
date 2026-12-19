@@ -13,7 +13,7 @@ use usine_rune_core::commands::AppCommand;
 use crate::state::{AppState, clock_label, full_time_label, relative_time};
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{
-    compact_empty_state, empty_state, loading_skeleton_panel, panel_card, usine_mark_running_el,
+    compact_empty_state, empty_state, loading_skeleton_panel, standard_card, usine_mark_running_el,
 };
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
@@ -445,11 +445,8 @@ fn render_revision_card(
                 .child(meta_row),
         );
 
-    let mut card = panel_card(col(), theme)
+    let mut card = standard_card(theme)
         .key(format!("history-rev-{number}"))
-        .w_full()
-        .padding(16.0)
-        .gap(12.0)
         .child(header);
 
     if expanded {
@@ -600,11 +597,8 @@ fn history_page(state: &AppState, project: Option<&str>, theme: &UsineTheme) -> 
         );
     }
 
-    let filter_bar = panel_card(col(), theme)
+    let filter_bar = standard_card(theme)
         .key(format!("history-filters-{scope_slug}"))
-        .w_full()
-        .padding(16.0)
-        .gap(12.0)
         .child(row().w_full().scroll_x().child(kind_switch.shrink_by(0.0)))
         .child(
             row()

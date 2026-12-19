@@ -113,11 +113,8 @@ pub fn usine_mark_running_el(size: f32, theme: &UsineTheme) -> El {
 
 /// Renders subtle `Skeleton` shimmer lines alongside a clean loading header.
 pub fn loading_skeleton_panel(title: &str, subtitle: &str, lines: usize, theme: &UsineTheme) -> El {
-    panel_card(col(), theme)
+    standard_card(theme)
         .key("loading-skeleton")
-        .w_full()
-        .padding(16.0)
-        .gap(12.0)
         .child(
             row()
                 .gap(12.0)
@@ -616,6 +613,18 @@ pub fn metric_pill(
 /// Top corners of a header inside a one-point card border.
 pub fn inset_header_corners(radius: f32) -> [f32; 4] {
     [radius, radius, 0.0, 0.0]
+}
+
+fn standard_card_column() -> El {
+    col().w_full().padding(16.0).gap(12.0)
+}
+
+pub fn standard_card(theme: &UsineTheme) -> El {
+    panel_card(standard_card_column(), theme)
+}
+
+pub fn nested_standard_card(theme: &UsineTheme) -> El {
+    surface_card(standard_card_column(), theme)
 }
 
 pub fn panel_card(frame: El, theme: &UsineTheme) -> El {

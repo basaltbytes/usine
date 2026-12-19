@@ -7,7 +7,7 @@ use super::{
 use crate::state::{AppState, TokenOperationsEditMode};
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{
-    compact_empty_state, empty_state, loading_skeleton_panel, surface_card,
+    compact_empty_state, empty_state, loading_skeleton_panel, nested_standard_card,
 };
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
@@ -66,11 +66,8 @@ fn token_inline_editor(state: &AppState, token: &InstanceTokenView, theme: &Usin
         theme,
     );
 
-    let mut editor = surface_card(col(), theme)
+    let mut editor = nested_standard_card(theme)
         .key(format!("token-inline-editor-{safe_id}"))
-        .w_full()
-        .padding(16.0)
-        .gap(12.0)
         .border(1.0, tone_border(theme.colors.mauve))
         .child(
             text(format!("Edit scopes for {}", token.name))

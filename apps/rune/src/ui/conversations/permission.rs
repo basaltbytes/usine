@@ -17,7 +17,7 @@ use usine_rune_core::conversations::{
 use crate::state::{AppState, DisclosureState};
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{
-    compact_empty_state, open_external_url, panel_card, usine_mark_running_el,
+    compact_empty_state, open_external_url, standard_card, usine_mark_running_el,
 };
 use crate::ui::conversations::{scope_display_name, scope_mark_el};
 use crate::ui::markdown::sanitize_key_segment;
@@ -147,11 +147,8 @@ pub fn permission_request_card(
         );
     }
 
-    panel_card(col(), theme)
+    standard_card(theme)
         .key(format!("perm-req-{safe_id}"))
-        .w_full()
-        .padding(16.0)
-        .gap(12.0)
         .border(1.0, border_color)
         .child(header)
         .child(col().w_full().pl(24.0).child(args_section))

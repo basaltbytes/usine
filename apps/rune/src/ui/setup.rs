@@ -14,8 +14,8 @@ use usine_rune_core::commands::{AppCommand, BrowserAuthState, SetupManifestState
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{
-    loading_skeleton_panel, open_external_url, page_heading, page_scroll, panel_card, status_badge,
-    surface_card,
+    loading_skeleton_panel, nested_standard_card, open_external_url, page_heading, page_scroll,
+    standard_card, status_badge, surface_card,
 };
 use crate::ui::stall::{NoticeContext, render_notice_action_button};
 
@@ -185,18 +185,13 @@ fn github_identity_section(
                 .font(theme.heading_lg())
                 .color(theme.colors.text),
         );
-    let mut card = panel_card(col(), theme)
-        .w_full()
-        .padding(16.0)
-        .gap(12.0)
-        .key("setup-github-card")
-        .child(
-            spread_row()
-                .gap(8.0)
-                .flex_wrap()
-                .child(heading)
-                .children(badge),
-        );
+    let mut card = standard_card(theme).key("setup-github-card").child(
+        spread_row()
+            .gap(8.0)
+            .flex_wrap()
+            .child(heading)
+            .children(badge),
+    );
 
     let Some(setup_view) = setup else {
         return card.child(
@@ -325,10 +320,7 @@ fn labeled_input(
 }
 
 fn create_app_card(state: &AppState, setup_view: &SetupStateView, theme: &UsineTheme) -> El {
-    let mut card = surface_card(col(), theme)
-        .w_full()
-        .padding(16.0)
-        .gap(12.0)
+    let mut card = nested_standard_card(theme)
         .key("setup-create-app-card")
         .child(title_text("Create GitHub App", theme))
         .child(muted_small(
@@ -451,10 +443,7 @@ fn append_personal_identity(
             theme,
         );
         card = card.child(
-            surface_card(col(), theme)
-                .w_full()
-                .padding(16.0)
-                .gap(12.0)
+            nested_standard_card(theme)
                 .key("setup-personal-detected")
                 .child(
                     spread_row()
@@ -581,10 +570,7 @@ fn append_repositories_state(
 }
 
 fn first_member_card(state: &AppState, setup_view: &SetupStateView, theme: &UsineTheme) -> El {
-    let mut card = surface_card(col(), theme)
-        .w_full()
-        .padding(16.0)
-        .gap(12.0)
+    let mut card = nested_standard_card(theme)
         .key("setup-first-member-card")
         .child(title_text("Enroll first member", theme))
         .child(muted_small(

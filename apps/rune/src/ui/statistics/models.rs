@@ -6,7 +6,9 @@ use usine_rune_core::api::types::{AgentModelsView, ModelOutcomeView, OperatorVie
 
 use crate::state::{AppState, Route, format_cost, format_tokens};
 use crate::theme::UsineTheme;
-use crate::ui::components::{Column, brand_mark_el, compact_empty_state, data_table, panel_card};
+use crate::ui::components::{
+    Column, brand_mark_el, compact_empty_state, data_table, standard_card,
+};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::status_pill;
 use crate::ui::statistics::right_cell;
@@ -368,10 +370,7 @@ pub(crate) fn overview_agent_models_card(
             count_label(entry.tasks, "completed task", "completed tasks")
         };
 
-        panel_card(col(), theme)
-            .w_full()
-            .padding(16.0)
-            .gap(12.0)
+        standard_card(theme)
             .child(
                 row()
                     .w_full()

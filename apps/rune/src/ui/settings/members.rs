@@ -13,7 +13,7 @@ use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{
     Column, DataTable, compact_empty_state, data_table, empty_state, loading_skeleton_panel,
-    panel_card,
+    standard_card,
 };
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::palette::page::{self, PageButton};
@@ -88,11 +88,8 @@ fn add_member_card(state: &AppState, theme: &UsineTheme) -> El {
     let ui = &state.members_ui;
 
     if let Some(GitHubIdentityView::Personal { ref login, .. }) = ui.github_identity {
-        return panel_card(col(), theme)
+        return standard_card(theme)
             .key("members-personal-identity-card")
-            .w_full()
-            .padding(16.0)
-            .gap(12.0)
             .child(
                 row()
                     .gap(8.0)

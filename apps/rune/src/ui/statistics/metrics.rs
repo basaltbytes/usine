@@ -4,7 +4,7 @@ use super::{
 };
 use crate::state::{format_cost, format_tokens};
 use crate::theme::{UsineTheme, icons, tone_border};
-use crate::ui::components::{Column, compact_empty_state, data_table, panel_card};
+use crate::ui::components::{Column, compact_empty_state, data_table, panel_card, standard_card};
 use crate::ui::statistics::charts::{
     ChartHoverState, ShareBarHoverState, SparkReadoutKind, SparklineSpec, compute_spark_buckets,
     loop_share_parts, share_bar, sparkline_canvas, waiting_share_part,
@@ -402,44 +402,40 @@ pub(super) fn time_per_task_card(
         theme_fingerprint(theme),
     );
     memo("stats-time-per-task", version, || {
-        let mut card = panel_card(col(), theme)
-            .w_full()
-            .padding(16.0)
-            .gap(12.0)
-            .child(
-                row()
-                    .w_full()
-                    .justify_between()
-                    .center_y()
-                    .gap(12.0)
-                    .child(
-                        text("Time per task")
-                            .font(theme.kit.ty.ui_medium)
-                            .color(theme.colors.text),
-                    )
-                    .child(
-                        row()
-                            .gap(12.0)
-                            .center_y()
-                            .child(
-                                text("core/implement: 60% · median 15 min")
-                                    .w(240.0)
-                                    .align(Align::End)
-                                    .font(theme.tabular_xs())
-                                    .color(theme.colors.subtext1)
-                                    .truncate()
-                                    .inert()
-                                    .live_text(&hover.readout)
-                                    .live_opacity(&hover.readout_opacity),
-                            )
-                            .children(time.map(|t| {
-                                text(count_label(t.tasks, "measured task", "measured tasks"))
-                                    .font(theme.tabular_xs())
-                                    .color(theme.colors.subtext0)
-                                    .single_line()
-                            })),
-                    ),
-            );
+        let mut card = standard_card(theme).child(
+            row()
+                .w_full()
+                .justify_between()
+                .center_y()
+                .gap(12.0)
+                .child(
+                    text("Time per task")
+                        .font(theme.kit.ty.ui_medium)
+                        .color(theme.colors.text),
+                )
+                .child(
+                    row()
+                        .gap(12.0)
+                        .center_y()
+                        .child(
+                            text("core/implement: 60% · median 15 min")
+                                .w(240.0)
+                                .align(Align::End)
+                                .font(theme.tabular_xs())
+                                .color(theme.colors.subtext1)
+                                .truncate()
+                                .inert()
+                                .live_text(&hover.readout)
+                                .live_opacity(&hover.readout_opacity),
+                        )
+                        .children(time.map(|t| {
+                            text(count_label(t.tasks, "measured task", "measured tasks"))
+                                .font(theme.tabular_xs())
+                                .color(theme.colors.subtext0)
+                                .single_line()
+                        })),
+                ),
+        );
 
         let Some(t) = time else {
             return card.child(compact_empty_state(

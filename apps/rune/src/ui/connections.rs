@@ -16,8 +16,8 @@ use usine_rune_core::version_gate::{CLIENT_VERSION, VersionGateState};
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{
-    gate_card, gate_screen, open_external_url, panel_card, surface_card, usine_mark_badge,
-    usine_mark_running_el,
+    gate_card, gate_screen, nested_standard_card, open_external_url, panel_card, surface_card,
+    usine_mark_badge, usine_mark_running_el,
 };
 
 use manager::device_token_card;
@@ -416,11 +416,7 @@ fn base_row(theme: &UsineTheme) -> El {
 }
 
 fn status_box(border: Color, theme: &UsineTheme) -> El {
-    surface_card(col(), theme)
-        .w_full()
-        .padding(16.0)
-        .gap(12.0)
-        .border(1.0, border)
+    nested_standard_card(theme).border(1.0, border)
 }
 
 fn detail_kv_row(

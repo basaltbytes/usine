@@ -12,7 +12,9 @@ use usine_rune_core::version_gate::{ChannelMismatchHint, UpdateChannel};
 
 use crate::state::AppState;
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
-use crate::ui::components::{open_external_url, panel_card, surface_card, usine_mark_el};
+use crate::ui::components::{
+    open_external_url, panel_card, standard_card, surface_card, usine_mark_el,
+};
 
 /// Opens the Desktop updates dialog and closes mutually-exclusive overlays.
 pub fn open_updates_modal(state: &mut AppState) {
@@ -589,45 +591,40 @@ fn channel_section(state: &AppState, theme: &UsineTheme) -> El {
         theme,
     );
 
-    let mut section = panel_card(col(), theme)
-        .key("updates-channel-section")
-        .w_full()
-        .padding(16.0)
-        .gap(12.0)
-        .child(
-            row()
-                .w_full()
-                .center_y()
-                .justify_between()
-                .gap(12.0)
-                .child(
-                    col()
-                        .gap(2.0)
-                        .grow(1.0)
-                        .shrink()
-                        .min_w(0.0)
-                        .child(
-                            text("Update channel")
-                                .font(k.ty.small_medium)
-                                .color(theme.colors.text),
-                        )
-                        .child(
-                            text("Stable for releases, Next for pre-releases.")
-                                .font(k.ty.small)
-                                .color(theme.colors.subtext0)
-                                .wrap()
-                                .w_full(),
-                        ),
-                )
-                .child(
-                    row()
-                        .gap(6.0)
-                        .center_y()
-                        .shrink_by(0.0)
-                        .child(stable_btn)
-                        .child(next_btn),
-                ),
-        );
+    let mut section = standard_card(theme).key("updates-channel-section").child(
+        row()
+            .w_full()
+            .center_y()
+            .justify_between()
+            .gap(12.0)
+            .child(
+                col()
+                    .gap(2.0)
+                    .grow(1.0)
+                    .shrink()
+                    .min_w(0.0)
+                    .child(
+                        text("Update channel")
+                            .font(k.ty.small_medium)
+                            .color(theme.colors.text),
+                    )
+                    .child(
+                        text("Stable for releases, Next for pre-releases.")
+                            .font(k.ty.small)
+                            .color(theme.colors.subtext0)
+                            .wrap()
+                            .w_full(),
+                    ),
+            )
+            .child(
+                row()
+                    .gap(6.0)
+                    .center_y()
+                    .shrink_by(0.0)
+                    .child(stable_btn)
+                    .child(next_btn),
+            ),
+    );
 
     if let Some(target) = state
         .updater

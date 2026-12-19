@@ -8,7 +8,9 @@ mod models;
 
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{compact_empty_state, loading_skeleton_panel, panel_card};
+use crate::ui::components::{
+    compact_empty_state, loading_skeleton_panel, panel_card, standard_card,
+};
 use crate::ui::settings::editor::status_pill;
 use crate::ui::statistics::charts::tasks_done_chart;
 use crate::ui::statistics::details::run_details_disclosure;
@@ -348,11 +350,8 @@ pub fn overview_section(state: &AppState, theme: &UsineTheme) -> El {
             body = body.child(kpis);
 
             // 2. Tasks Done chart card.
-            let chart_card = panel_card(col(), theme)
+            let chart_card = standard_card(theme)
                 .key("stats-tasks-chart-card")
-                .w_full()
-                .padding(16.0)
-                .gap(12.0)
                 .child(
                     row()
                         .w_full()

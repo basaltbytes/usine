@@ -10,7 +10,8 @@ use usine_rune_core::commands::AppCommand;
 use crate::state::{AppState, full_time_label};
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{
-    brand_mark_el, empty_state, open_external_url, surface_card, usine_mark_running_el,
+    brand_mark_el, empty_state, nested_standard_card, open_external_url, surface_card,
+    usine_mark_running_el,
 };
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::palette::page::PageButton;
@@ -258,11 +259,8 @@ fn provider_entry_row(
         );
     }
 
-    let mut card = surface_card(col(), theme)
+    let mut card = nested_standard_card(theme)
         .key(format!("instance-prov-entry-{safe_key}"))
-        .w_full()
-        .padding(16.0)
-        .gap(12.0)
         .child(
             row()
                 .w_full()

@@ -9,7 +9,7 @@ use usine_rune_core::flow::{FlowStream, project_loops, project_quarantined, shor
 
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{described_label_chip, empty_state, panel_card, status_badge};
+use crate::ui::components::{described_label_chip, empty_state, standard_card, status_badge};
 use crate::ui::loops::nodes::{stream_icon, stream_short_label};
 use crate::ui::loops::state::{LoopsViewMode, open_loop_drawer, open_new_loop_modal};
 
@@ -257,10 +257,7 @@ fn loop_list_row(state: &AppState, project_id: &str, lp: &LoopFileView, theme: &
                 .color(theme.colors.overlay0),
         );
 
-    panel_card(col(), theme)
-        .w_full()
-        .padding(16.0)
-        .gap(12.0)
+    standard_card(theme)
         .key(format!("list-loop-card-{}", lp.name))
         .child(
             row()

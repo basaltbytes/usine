@@ -1,7 +1,7 @@
 use super::window_switch;
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{compact_empty_state, loading_skeleton_row, panel_card};
+use crate::ui::components::{compact_empty_state, loading_skeleton_row, standard_card};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::statistics::models::model_comparison_table;
 use rune::{El, col, icon, row, text};
@@ -122,11 +122,8 @@ pub fn agent_models_section(state: &AppState, agent: &str, theme: &UsineTheme) -
         compact_empty_state("No model outcomes recorded in this window.", theme)
     };
 
-    panel_card(col(), theme)
+    standard_card(theme)
         .key(format!("section-agent-models-{safe_agent}"))
-        .w_full()
-        .padding(16.0)
-        .gap(12.0)
         .child(header)
         .child(body)
 }

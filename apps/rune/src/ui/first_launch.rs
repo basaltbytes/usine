@@ -11,7 +11,7 @@ use usine_rune_core::commands::{AppCommand, ServerPhase};
 
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{gate_card, gate_screen, surface_card, usine_mark_badge};
+use crate::ui::components::{gate_card, gate_screen, nested_standard_card, usine_mark_badge};
 use crate::ui::connections::{pick_instance_folder, submit_add_remote};
 
 /// Returns `true` when the app has loaded an empty connection list with no explicit CLI target
@@ -94,11 +94,8 @@ fn remote_section(state: &AppState, theme: &UsineTheme) -> El {
         .build(&theme.kit)
         .key("first-launch-connect-btn");
 
-    let mut box_col = surface_card(col(), theme)
+    let mut box_col = nested_standard_card(theme)
         .key("first-launch-remote-card")
-        .w_full()
-        .padding(16.0)
-        .gap(12.0)
         .child(
             row()
                 .w_full()
@@ -173,11 +170,8 @@ fn local_section(state: &AppState, theme: &UsineTheme) -> El {
         .build(&theme.kit)
         .key("first-launch-choose-folder-btn");
 
-    surface_card(col(), theme)
+    nested_standard_card(theme)
         .key("first-launch-local-card")
-        .w_full()
-        .padding(16.0)
-        .gap(12.0)
         .child(
             row()
                 .w_full()

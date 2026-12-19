@@ -6,14 +6,11 @@ use usine_rune_core::commands::AppCommand;
 use super::{muted_small, title_text};
 use crate::state::AppState;
 use crate::theme::UsineTheme;
-use crate::ui::components::surface_card;
+use crate::ui::components::nested_standard_card;
 use crate::ui::settings::{editor, instance};
 
 pub(super) fn restore(state: &AppState, theme: &UsineTheme) -> El {
-    surface_card(col(), theme)
-        .w_full()
-        .padding(16.0)
-        .gap(12.0)
+    nested_standard_card(theme)
         .child(title_text("Restore GitHub App credentials", theme))
         .child(
             TextArea::new(&state.setup_credentials)

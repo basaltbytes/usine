@@ -14,7 +14,7 @@ use super::{
 };
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{loading_skeleton_panel, panel_card, usine_mark_running_el};
+use crate::ui::components::{loading_skeleton_panel, standard_card, usine_mark_running_el};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::palette::page::{self, PageButton};
 
@@ -555,11 +555,7 @@ pub fn entity_editor_shell(
         let save_id = config.identifier.clone();
         let text_mode = ed.text_mode;
 
-        let mut footer = panel_card(col(), theme)
-            .key(format!("entity-save-bar-{safe_id}"))
-            .w_full()
-            .padding(16.0)
-            .gap(12.0);
+        let mut footer = standard_card(theme).key(format!("entity-save-bar-{safe_id}"));
 
         if ed.saving {
             let progress_text = ed

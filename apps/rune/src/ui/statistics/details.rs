@@ -8,7 +8,7 @@ mod machines;
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
-    compact_empty_state, loading_skeleton_panel, panel_card, surface_card,
+    compact_empty_state, loading_skeleton_panel, panel_card, standard_card, surface_card,
 };
 use crate::ui::statistics::charts::{needs_attention_chart, throughput_chart};
 use crate::ui::statistics::{count_label, format_int, percent_label, span_label, window_phrase};
@@ -521,10 +521,5 @@ fn detail_card(title: &str, trailing: Option<El>, body: El, theme: &UsineTheme) 
     if let Some(right) = trailing {
         header = header.child(right);
     }
-    panel_card(col(), theme)
-        .w_full()
-        .padding(16.0)
-        .gap(12.0)
-        .child(header)
-        .child(body)
+    standard_card(theme).child(header).child(body)
 }
