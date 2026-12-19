@@ -726,6 +726,16 @@ fn scene_surfaces_and_text_use_the_desktop_theme() {
         for &(name, _) in scenes() {
             let (rt, _rx) = mount_scene(name, size, |_| {});
             let elements = rt.elements();
+            let overlay = match name {
+                "connections" => Some("connections-modal-dialog"),
+                "desktop-updates" => Some("updates-modal-dialog"),
+                "notification-tray" => Some("notification-tray-content"),
+                "loops-label-edit" => Some("flow-label-editor-content"),
+                _ => None,
+            };
+            if let Some(key) = overlay {
+                assert_eq!(keyed(&elements, key).radius, 12.0, "{name} {size:?} {key}");
+            }
             for el in &elements {
                 if (el.fill.a > 0.0 || el.border_color.is_some())
                     && ![0.0, 2.0, 4.0, 6.0, 8.0, 12.0, 999.0].contains(&el.radius)
@@ -739,12 +749,19 @@ fn scene_surfaces_and_text_use_the_desktop_theme() {
                 };
                 let is_graphic = std::iter::once(el)
                     .chain(ancestors(&elements, el).map(|i| &elements[i]))
-                    .any(|node| {
-                        node.key.as_deref().is_some_and(|key| {
-                            ["chart", "diagram", "mermaid", "spark"]
-                                .iter()
-                                .any(|part| key.contains(part))
-                        })
+                    .filter_map(|node| node.key.as_deref())
+                    .any(|key| {
+                        matches!(
+                            key,
+                            "diagram"
+                                | "stats-tasks-scatter"
+                                | "stats-tasks-weekly"
+                                | "stats-throughput-chart"
+                                | "stats-attention-chart"
+                                | "stats-spark-ftr"
+                                | "stats-spark-actions"
+                                | "stats-spark-readout"
+                        )
                     });
                 if style.size < 11.5
                     || (!is_graphic
@@ -846,6 +863,22 @@ fn page_tabs_and_view_switches_keep_their_height_and_label_style() {
 #[test]
 fn unread_dot_follows_the_collapsed_sidebar_toggle() {
     for size in SIZES {
+        let (empty, _rx) = mount_scene("setup", size, |s| s.sidebar.toggle());
+        let elements = empty.elements();
+        keyed(&elements, "sidebar-toggle");
+        assert!(
+            !elements
+                .iter()
+                .any(|e| e.key.as_deref() == Some("sidebar-toggle-unread")),
+            "{size:?} no unread items"
+        );
+
+        let (open, _rx) = mount_scene("overview", size, |_| {});
+        assert_eq!(
+            keyed(&open.elements(), "sidebar-toggle-unread").opacity,
+            0.0
+        );
+
         let (rt, _rx) = mount_scene("overview", size, |s| s.sidebar.toggle());
         let elements = rt.elements();
         let toggle = keyed(&elements, "sidebar-toggle");

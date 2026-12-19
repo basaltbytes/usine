@@ -516,7 +516,7 @@ pub fn render_diagram_block(
         edge_label_endpoints,
     });
 
-    let mut stage = el().size(canvas_w, total_h);
+    let mut stage = el().key("diagram").size(canvas_w, total_h);
 
     let hover_dim = hover.clone();
     stage = stage.child(
