@@ -372,7 +372,10 @@ pub(crate) fn render_notice_action_button(
             if matches!(status, OperationStatus::Pending) {
                 btn = btn.leading(Spinner::new().size(12.0).build(&theme.kit));
             }
-            let refusal = can.reason_plain();
+            let refusal = (!can.allowed).then(|| {
+                can.reason_plain()
+                    .unwrap_or_else(|| "Action is not permitted".to_owned())
+            });
             if !disabled {
                 btn = btn.on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
                     s.trigger_operation_action(action.clone(), tx);

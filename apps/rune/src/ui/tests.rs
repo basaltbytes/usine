@@ -73,6 +73,37 @@ fn all_debug_scenes_layout_and_render_without_panicking() {
 }
 
 #[test]
+fn overview_keeps_first_seen_on_refresh_and_shows_run_times_and_refusals() {
+    let (mut rt, _) = build_scene_runtime("needs-attention");
+    rt.update(|state, tx| {
+        let overview = state.overview.clone().expect("ready overview");
+        state.deterministic_now_ms = state.deterministic_now_ms.map(|now| now + 120_000);
+        state.apply_backend_event(BackendEvent::OverviewLoaded(overview), tx);
+    });
+    rt.frame(1.0 / 60.0);
+    rt.settle_all();
+    let elements = rt.elements();
+    for expected in ["First seen", "You need write access to this repository."] {
+        assert!(
+            elements
+                .iter()
+                .any(|el| el.text.as_deref() == Some(expected)),
+            "missing {expected}"
+        );
+    }
+    for (relative, exact) in [
+        ("24m ago", "2026-12-08T21:24:00Z"),
+        ("38m ago", "2026-12-08T21:10:00Z"),
+        ("2m ago", "2026-12-08T21:46:00+00:00"),
+    ] {
+        assert!(
+            elements.iter().any(|el| el.text.as_deref() == Some(relative) && el.help.as_deref() == Some(exact)),
+            "missing {relative} with tooltip {exact}"
+        );
+    }
+}
+
+#[test]
 fn overview_omits_statistics_and_hides_conversations_until_supervisor_ready() {
     let (mut rt, _rx) = build_scene_runtime("overview");
     let texts = collect_visible_text(&rt);
