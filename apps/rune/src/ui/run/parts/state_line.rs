@@ -53,6 +53,11 @@ pub(super) fn provider_retry_line(retry: &ProviderRetryView) -> String {
 
 pub(super) fn run_state_line(detail: &RunDetailView) -> String {
     let run = &detail.run;
+    match run.state.as_str() {
+        "AwaitingCi" => return "Waiting for CI".into(),
+        "HandedOff" => return "Handed off".into(),
+        _ => {}
+    }
     if let Some(line) = wait_line(detail) {
         return line;
     }
@@ -79,12 +84,10 @@ pub(super) fn run_state_line(detail: &RunDetailView) -> String {
         "Pending" => "Pending".into(),
         "Waiting" => "Waiting for approval".into(),
         "Queued" => "Queued, no free worker".into(),
-        "AwaitingCi" => "Waiting for CI".into(),
         "Running" => format!(
             "Running, attempt {}",
             run.attempts.last().map_or(1, |a| a.number)
         ),
-        "HandedOff" => "Handed off".into(),
         "Succeeded" if count <= 1 => "Succeeded".into(),
         state @ ("Succeeded" | "Failed" | "Canceled") => match count {
             0 => state.into(),

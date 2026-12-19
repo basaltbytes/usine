@@ -27,7 +27,9 @@ use super::{
 pub fn run_summary_el(detail: &RunDetailView, state: &AppState, theme: &UsineTheme) -> El {
     let run = &detail.run;
 
-    if let Some(line) = wait_line(detail) {
+    if matches!(run.state.as_str(), "Pending" | "Queued" | "Running")
+        && let Some(line) = wait_line(detail)
+    {
         return text(line)
             .font(theme.kit.ty.ui)
             .color(theme.colors.subtext0)

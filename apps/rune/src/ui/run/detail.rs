@@ -965,6 +965,47 @@ mod tests {
     }
 
     #[test]
+    fn an_earlier_stop_preserves_the_ci_status_and_checks_link() {
+        use usine_rune_core::api::types::{CiHandoffView, UnconfirmedStopView};
+
+        let (mut rt, _rx) =
+            crate::ui::tests_layout::mount_scene("run-awaiting-ci", (1360.0, 860.0), |state| {
+                let detail = state.active_run.as_mut().unwrap().detail.as_mut().unwrap();
+                detail.run.ci_wait = Some(CiHandoffView {
+                    pull_request: 188,
+                    head: "abc12345".into(),
+                    fix_loop: "core/fix".into(),
+                    timeout_seconds: 600,
+                    on_green: Vec::new(),
+                    loop_labels: None,
+                    missing_labels_of: None,
+                });
+                detail.unconfirmed_stop = Some(UnconfirmedStopView {
+                    run_id: "run-141".into(),
+                    attempt_number: 1,
+                    worker: "local".into(),
+                });
+            });
+        assert!(rt.elements().iter().any(|el| {
+            el.path.contains("run-state-line") && el.text.as_deref() == Some("Waiting for CI")
+        }));
+        click(&mut rt, "run-ci-wait-link");
+        assert_eq!(
+            rt.take_url_requests(),
+            ["https://github.com/acme/core/pull/188/checks"]
+        );
+    }
+
+    #[test]
+    fn summary_explains_why_a_paused_loop_holds_a_queued_run() {
+        let (rt, _rx) = crate::ui::tests_layout::mount_scene("run-paused", (1360.0, 860.0), |_| {});
+        assert!(rt.elements().iter().any(|el| {
+            el.path.contains("run-workspace-task-doc")
+                && el.text.as_deref() == Some("Held while the loop is paused")
+        }));
+    }
+
+    #[test]
     fn trigger_copies_the_complete_json_without_markdown_fences() {
         let (mut rt, _rx) =
             crate::ui::tests_layout::mount_scene("run-trigger", (1360.0, 860.0), |_| {});
