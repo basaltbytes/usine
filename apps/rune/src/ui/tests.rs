@@ -245,7 +245,7 @@ fn loops_view_shows_agent_name_as_plain_text_without_agent_page_links() {
 
 #[test]
 fn keyboard_shortcuts_toggle_palette_sidebar_and_dispatch_commands() {
-    let (mut rt, mut rx) = build_scene_runtime("overview");
+    let (mut rt, mut rx) = build_scene_runtime("tasks");
 
     // ⌘K opens command palette
     assert!(!rt.state.palette_open);

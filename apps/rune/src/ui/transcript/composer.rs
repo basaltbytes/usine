@@ -10,6 +10,7 @@ use usine_rune_core::transcript::{ReaderDocument, SessionStatus, TranscriptSessi
 
 use crate::state::{AppState, OutlineSelection, RunState};
 use crate::theme::{UsineTheme, icons, tone_border};
+use crate::ui::palette::page::PageButton;
 use crate::ui::run::parts::inline_error_el;
 use crate::ui::transcript::session_display_name;
 
@@ -157,10 +158,13 @@ pub fn session_composer_view(
         .icon(&icons::SEND)
         .variant(ButtonVariant::Contrast)
         .control_size(ControlSize::Small)
-        .disabled(sending || draft_empty)
-        .on_press(move |s: &mut AppState| {
-            submit_operator_message(s, &rid_send, &aid_send, target_send.clone());
-        })
+        .page_action(
+            send_label,
+            !sending && !draft_empty,
+            move |s: &mut AppState| {
+                submit_operator_message(s, &rid_send, &aid_send, target_send.clone());
+            },
+        )
         .build(&theme.kit)
         .key("session-composer-send");
 
@@ -177,9 +181,8 @@ pub fn session_composer_view(
                 .icon(&icons::PAUSE)
                 .variant(ButtonVariant::Neutral)
                 .control_size(ControlSize::Small)
-                .disabled(sending)
                 .help("Pause the running session")
-                .on_press(move |s: &mut AppState| {
+                .page_action("Pause session", !sending, move |s: &mut AppState| {
                     dispatch_control_action(
                         s,
                         &rid_int,
@@ -209,17 +212,24 @@ pub fn session_composer_view(
                 .icon(&icons::PLAY)
                 .variant(release_variant)
                 .control_size(ControlSize::Small)
-                .disabled(sending)
                 .help(release_help)
-                .on_press(move |s: &mut AppState| {
-                    dispatch_control_action(
-                        s,
-                        &rid_rel,
-                        &aid_rel,
-                        target_rel.clone(),
-                        InterveneKind::Release,
-                    );
-                })
+                .page_action(
+                    if is_child {
+                        "Release child"
+                    } else {
+                        "Release parent"
+                    },
+                    !sending,
+                    move |s: &mut AppState| {
+                        dispatch_control_action(
+                            s,
+                            &rid_rel,
+                            &aid_rel,
+                            target_rel.clone(),
+                            InterveneKind::Release,
+                        );
+                    },
+                )
                 .build(&theme.kit)
                 .key("session-composer-release"),
         );

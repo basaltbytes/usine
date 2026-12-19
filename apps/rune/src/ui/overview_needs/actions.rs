@@ -1,11 +1,14 @@
 use super::*;
 use crate::state::ConversationPanelView;
+use crate::ui::palette::page::{self, PageButton};
+use usine_rune_core::api::types::Action;
 use usine_rune_core::commands::InterveneKind;
 
 pub(super) fn build_active_need_actions(
     need: &NeedView,
     state: &AppState,
     prefix: &str,
+    title: &str,
     compact: bool,
     theme: &UsineTheme,
 ) -> El {
@@ -107,6 +110,8 @@ pub(super) fn build_active_need_actions(
                 let rid_approve = run_id.to_owned();
                 let rid_open = run_id.to_owned();
                 let nid_cancel = need_id.clone();
+                let cancel_title = format!("Cancel run · {title}");
+                let can_cancel = page::permitted(&cancel_title, need.can_entry("cancel").as_ref());
                 actions = actions
                     .child(
                         Button::new("Approve")
@@ -134,7 +139,7 @@ pub(super) fn build_active_need_actions(
                         Button::new("Cancel run")
                             .variant(ButtonVariant::GhostMuted)
                             .control_size(ControlSize::Small)
-                            .on_press(move |s: &mut AppState| {
+                            .page_action(cancel_title, can_cancel, move |s: &mut AppState| {
                                 if compact {
                                     s.tray_confirm_cancel = Some(nid_cancel.clone());
                                 } else {
@@ -381,6 +386,19 @@ pub(super) fn build_active_need_actions(
     }
 
     for (a_idx, action) in need.actions().into_iter().enumerate() {
+        if page::collecting()
+            && let Action::Operation { label, can, .. } = &action
+        {
+            let command = format!("{label} · {title}");
+            if can.allowed {
+                let operation = action.clone();
+                page::register_tx(command, move |s, tx| {
+                    s.trigger_operation_action(operation.clone(), tx)
+                });
+            } else {
+                page::denied(command, can);
+            }
+        }
         if let Some(btn) = render_notice_action_button(
             action,
             format!("{prefix}-notice-action-{need_id}-{a_idx}"),

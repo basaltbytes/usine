@@ -73,20 +73,33 @@ fn shell_body(state: &AppState, cx: &mut Cx<AppState>, overlays: &mut Vec<El>) -
         );
     }
 
-    let main_body = main_content(state, theme, cx, overlays);
+    let (main_body, page_commands) = palette::page::PageCommands::collect(
+        cx,
+        state.palette_open && state.run_drawer.is_none(),
+        |cx| main_content(state, theme, cx, overlays),
+    );
     let toolbar = build_toolbar(state, theme);
 
     // Mount floating overlays in strict priority order:
     // page overlays -> ConversationPanel -> RunDrawer -> Board overlays (card menu, cancel dialog,
     // DraggedCard) -> NotificationTray -> CommandPalette -> modal dialogs -> ToastRegion.
     conversations::mount_overlay(state, theme, overlays);
-    run::drawer::mount_overlay(state, theme, overlays);
+    let (_, drawer_commands) = palette::page::PageCommands::collect(
+        cx,
+        state.palette_open && state.run_drawer.is_some(),
+        |_| run::drawer::mount_overlay(state, theme, overlays),
+    );
     if let Route::Board { project } = &state.route {
         board::mount_overlays(state, project, theme, overlays);
     }
     notification_tray::mount_overlay(state, theme, overlays);
     if state.palette_open {
-        overlays.push(palette::overlay(state, theme));
+        let commands = if state.run_drawer.is_some() {
+            drawer_commands
+        } else {
+            page_commands
+        };
+        overlays.push(palette::overlay(state, theme, commands));
     }
     mount_shell_dialogs(state, overlays);
     dialogs::mount_operation_confirm_dialog(state, theme, overlays);
@@ -210,7 +223,11 @@ pub fn on_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     }
 
     if state.palette_open {
-        return palette::handle_key(state, ev, tx);
+        if ev.key == Key::Escape {
+            state.palette_open = false;
+            return true;
+        }
+        return false;
     }
 
     if ev.key == Key::Escape {

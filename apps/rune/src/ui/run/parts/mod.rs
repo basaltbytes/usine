@@ -18,6 +18,7 @@ use crate::state::{AppState, RunDrawerTab, RunEditFormState, format_cost};
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::markdown::{plain_markdown_el, usine_markdown_el};
 
+pub(crate) use actions::denied_run_actions;
 pub use actions::{ActionPlan, PlannedAction, action_plan, contextual_actions_el};
 pub use edit_form::{edit_and_retry_el, edit_applies};
 pub use heading::{
