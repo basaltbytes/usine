@@ -78,6 +78,11 @@ pub enum AppCommand {
         run_id: String,
         name: String,
     },
+    DownloadStepOutput {
+        run_id: String,
+        name: String,
+        destination: PathBuf,
+    },
     LoadProjectBlob {
         project: String,
         repository: String,

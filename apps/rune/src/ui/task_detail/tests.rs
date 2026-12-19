@@ -639,6 +639,29 @@ fn history_lane_grouping_load_more_runs_details_and_push_jump() {
 }
 
 #[test]
+fn output_download_waits_for_a_destination_and_respects_cancellation() {
+    let (mut rt, mut rx) = build_task_runtime();
+    click_key(&mut rt, "task-output-download-0");
+    let (kind, options) = rt.file_dialog().unwrap();
+    assert_eq!(kind, rune::FileDialogKind::Save);
+    assert_eq!(
+        options.file_name.as_deref(),
+        Some("verification-report.json")
+    );
+    rt.resolve_file_dialog(None).unwrap();
+    rt.frame(1.0 / 60.0);
+    assert!(drain_commands(&mut rx).is_empty());
+
+    click_key(&mut rt, "task-output-download-0");
+    let path = PathBuf::from("chosen.json");
+    rt.resolve_file_dialog(Some(path.clone())).unwrap();
+    rt.frame(1.0 / 60.0);
+    assert!(matches!(rx.try_recv(), Ok(AppCommand::DownloadStepOutput {
+        run_id, name, destination
+    }) if run_id == "run-142" && name == "verification-report" && destination == path));
+}
+
+#[test]
 fn outputs_preview_and_walkthrough_render_loaded_payloads() {
     let (mut rt, mut rx) = build_task_runtime();
 

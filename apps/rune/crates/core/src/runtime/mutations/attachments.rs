@@ -55,6 +55,21 @@ fn read_bounded<R: Read>(
 }
 
 impl FetchCtx {
+    pub(super) async fn save_download(
+        &self,
+        label: &str,
+        path: PathBuf,
+        result: Result<impl AsRef<[u8]>, ApiError>,
+    ) {
+        let saved = match result {
+            Ok(data) => tokio::fs::write(path, data)
+                .await
+                .map_err(|err| ApiError::Protocol(err.to_string())),
+            Err(err) => Err(err),
+        };
+        self.finish_action(label, saved);
+    }
+
     pub(super) async fn download_attachment(
         &self,
         conversation_id: String,
@@ -66,13 +81,7 @@ impl FetchCtx {
             .conversation_attachment(&conversation_id, &file)
             .await;
         if let Some(path) = destination {
-            let saved = match result {
-                Ok(data) => tokio::fs::write(path, data)
-                    .await
-                    .map_err(|err| ApiError::Protocol(err.to_string())),
-                Err(err) => Err(err),
-            };
-            self.finish_action("Save attachment", saved);
+            self.save_download("Save attachment", path, result).await;
         } else {
             if let Err(err) = &result {
                 self.observe_api_error(err);
