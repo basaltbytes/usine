@@ -569,26 +569,8 @@ fn transcript_reader_pane(
             stick_bottom: is_live && run_state.selected_error.is_none(),
         })
         .scroll_anchor()
-        .on_at_bottom_if(|s: &mut AppState, at_bottom| {
-            let Some(rs) = s.active_run.as_mut() else {
-                return false;
-            };
-            let prev_at = rs.at_bottom;
-            let prev_unread = rs.unread_count;
-            rs.at_bottom = at_bottom;
-            if at_bottom {
-                rs.unread_count = 0;
-                rs.unread_through = None;
-                if let Some(max_seq) = rs
-                    .detail
-                    .as_ref()
-                    .and_then(|d| d.transcript.iter().map(|ev| ev.sequence).max())
-                {
-                    rs.read_through = Some(max_seq);
-                }
-            }
-            prev_at != rs.at_bottom || prev_unread != rs.unread_count
-        })
+        .drawn_rect_into(&run_state.reader.viewport)
+        .on_at_bottom_if(|s: &mut AppState, at_bottom| s.transcript_bottom(at_bottom))
         .child(reader_column)
         .scroll_bar_styled(theme.scroll_bar());
 
@@ -598,7 +580,10 @@ fn transcript_reader_pane(
         .grow(1.0)
         .shrink()
         .min_h(0.0)
-        .child(scroll);
+        .child(scroll)
+        .children(crate::ui::transcript::conversation::restore_position(
+            run_state, document,
+        ));
 
     if let Some(updates_pill) = update_navigation_el(
         "run-detail-scroll",
@@ -641,6 +626,7 @@ fn transcript_reader_pane(
 
 #[cfg(test)]
 mod tests {
+    mod reading;
     use std::path::PathBuf;
 
     use rune::{Env, Runtime};

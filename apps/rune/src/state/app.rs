@@ -10,6 +10,7 @@ use usine_rune_core::api::types::{
     Action, ConfigurationCapabilitiesView, DeskView, NeedView, OperatorView, ProjectView,
 };
 use usine_rune_core::commands::{AppCommand, BrowserAuthState, ServerSnapshot, SetupManifestState};
+use usine_rune_core::config::SavedConnection;
 use usine_rune_core::keychain::KeychainStatus;
 use usine_rune_core::references::ReferenceCatalog;
 use usine_rune_core::updater::{InstallSource, UpdaterSnapshot, UpdaterStatus};
@@ -94,6 +95,7 @@ impl AppState {
             board_ui: BoardUiState::default(),
             recent: Default::default(),
             active_task: None,
+            reader_memory: Default::default(),
             active_run: None,
             run_drawer: None,
             need_details_id: None,
@@ -209,6 +211,7 @@ impl AppState {
         self.board_ui = BoardUiState::default();
         self.recent = Default::default();
         self.active_task = None;
+        self.remember_run();
         self.active_run = None;
         self.run_drawer = None;
         self.notification_tray_open = false;
@@ -271,6 +274,17 @@ impl AppState {
         self.dismissed_expanded = false;
         self.tray_dismissed_expanded = false;
         self.live_clocks.clear();
+    }
+
+    /// Returns the currently active saved connection entry, if any.
+    pub fn active_connection(&self) -> Option<&SavedConnection> {
+        let id = self.effective_connection_id()?;
+        self.connections.iter().find(|conn| conn.id == id)
+    }
+
+    /// Returns the connected instance's public web UI origin from `GET /api/auth/info`, if any.
+    pub fn ui_url(&self) -> Option<&str> {
+        self.auth_info.as_ref().and_then(|i| i.ui_url.as_deref())
     }
 
     /// Returns the ID of the saved connection currently running, falling back to the persisted

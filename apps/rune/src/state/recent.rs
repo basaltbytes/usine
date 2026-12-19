@@ -19,6 +19,7 @@ fn run_id(state: &RunState) -> Option<&str> {
 
 impl AppState {
     pub(super) fn clear_details(&mut self) {
+        self.remember_run();
         self.recent = Recent::default();
         self.active_task = match &self.route {
             Route::TaskDetail {
@@ -130,6 +131,7 @@ impl AppState {
     }
 
     pub(super) fn leave_run(&mut self) {
+        self.remember_run();
         if let Some(entry) = self.active_run.take()
             && entry.detail.is_some()
         {
@@ -138,7 +140,8 @@ impl AppState {
     }
 
     pub(super) fn select_run(&mut self, id: &str) {
-        if self.active_run.as_ref().and_then(run_id) != Some(id) {
+        let opening = self.active_run.as_ref().and_then(run_id) != Some(id);
+        if opening {
             let kept = self
                 .recent
                 .runs
@@ -161,6 +164,9 @@ impl AppState {
             run_id: id.to_owned(),
             after,
         });
+        if opening && after.is_some() {
+            self.restore_reader();
+        }
     }
 
     fn trim_recent(&mut self) {

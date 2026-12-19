@@ -134,6 +134,12 @@ pub enum BackendEvent {
         prepend_earlier: bool,
         earlier_attempt_id: Option<String>,
     },
+    EarlierTranscriptFailed {
+        run_id: String,
+        attempt_id: String,
+        before: u64,
+        error: String,
+    },
     RunLoadFailed {
         run_id: String,
         error: String,
@@ -287,6 +293,7 @@ pub enum BackendEvent {
         bytes: Vec<u8>,
     },
     PreferencesLoaded {
+        reader: crate::config::ReaderMemory,
         folded_lanes: std::collections::BTreeMap<String, bool>,
     },
     ConversationEventsLoaded {

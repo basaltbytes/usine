@@ -5,6 +5,7 @@ use super::AppCommand;
 impl std::fmt::Debug for AppCommand {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::SaveReaderMemory(_) => f.write_str("SaveReaderMemory"),
             Self::SaveProviderKey {
                 target, provider, ..
             } => f

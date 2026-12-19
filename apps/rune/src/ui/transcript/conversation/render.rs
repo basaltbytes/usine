@@ -204,6 +204,7 @@ pub(super) fn render_virtual_item(
             is_last_overall,
             is_live_tail,
             chapter_live,
+            ..
         } => {
             let Some(chapter) = document.chapters.get(*chapter_idx) else {
                 return el().w_full().h(64.0);

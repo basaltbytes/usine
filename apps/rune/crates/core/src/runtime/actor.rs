@@ -323,6 +323,7 @@ pub(crate) async fn run_actor(
     actor.emit_snapshot();
     actor.emit_connections_updated();
     actor.sink.emit(BackendEvent::PreferencesLoaded {
+        reader: crate::config::ReaderMemory::load(&actor.paths.data_dir),
         folded_lanes: actor.persisted.folded_lanes.clone(),
     });
     actor.start_updater();
@@ -568,6 +569,16 @@ impl RuntimeActor {
         })
     }
 
+    fn earlier_transcript_unavailable(&self, run_id: String, attempt_id: String, before: u64) {
+        warn!(%run_id, %attempt_id, before, "Cannot load earlier transcript without a server");
+        self.sink.emit(BackendEvent::EarlierTranscriptFailed {
+            run_id,
+            attempt_id,
+            before,
+            error: "Server is not running".to_owned(),
+        });
+    }
+
     pub(super) fn record_view_intent(&mut self, cmd: &AppCommand) {
         match cmd {
             AppCommand::WindowVisible(visible) => self.refreshes.hidden = !visible,
@@ -588,6 +599,11 @@ impl RuntimeActor {
                     .unfolded_lanes
                     .insert((project.clone(), lane.clone()));
             }
+            AppCommand::SaveReaderMemory(memory) => {
+                if let Err(error) = memory.save(&self.paths.data_dir) {
+                    warn!(%error, "Failed to save run reading positions");
+                }
+            }
             AppCommand::SetLaneFolded {
                 project,
                 lane_id,
@@ -605,6 +621,13 @@ impl RuntimeActor {
             }
             AppCommand::CloseTask => {
                 self.active_view.task = None;
+            }
+            AppCommand::LoadEarlierTranscript {
+                run_id,
+                attempt_id,
+                before,
+            } => {
+                self.earlier_transcript_unavailable(run_id.clone(), attempt_id.clone(), *before);
             }
             AppCommand::OpenRun { run_id, .. } => {
                 self.active_view.run_id = Some(run_id.clone());
