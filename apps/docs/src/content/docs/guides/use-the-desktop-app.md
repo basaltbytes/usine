@@ -157,6 +157,8 @@ The app keeps the eight most recent tasks and four most recent runs in memory, i
 
 Switching connections, restarting the app, or receiving a reset from the server clears these copies. While live updates stay connected, returning to **Overview**, **Board**, or **Tasks** reuses list data until the server reports a relevant change.
 
+When you leave a run, the app saves your place in the transcript, the details you expanded, and how far you read. It keeps these positions on this device for up to 20 runs for 30 days. When you reopen a run, the app loads earlier transcript pages as needed to show the same entry. Updates after the last entry you read count as unread.
+
 ## Live updates
 
 During a run, the app combines repeated updates. It refreshes the transcript and active conversation up to four times per second, the board and task details once per second, and statistics once every 10 seconds. Close **Details** under **Statistics** to stop updates to run statistics. Opening a page, requesting a refresh, or saving a change bypasses these intervals.
@@ -213,11 +215,13 @@ Use the segmented controls to switch between **Flow** and **List** on **Loops**,
 
 Check the line below the heading on the run page or in the drawer. It shows the current attempt, the result, or why the run is waiting. For example, it identifies the worker where an earlier attempt still needs to stop. Pausing a loop holds new attempts and retries. An attempt already in progress keeps running.
 
+The run page shows one attempt at a time. As you scroll, the outline highlights the checkpoint for the first visible entry. Select a checkpoint to jump to it.
+
 If the run is waiting for CI, select **Waiting for CI** in the task summary to open the pull request's checks on GitHub. The link stays available while an earlier attempt stops.
 
 If you see **Personal token**, attempts use the named account's GitHub token. The token has access to every repository that account can access and has no expiry. With `permissions: read`, only the pre-push hook stops pushes. The token still allows writes through the GitHub API.
 
-- In the transcript, tool output shows the first 16,000 characters. Select **Show all** to read the full output in the same block. It stays expanded while the run is open. **Copy** copies the full output even before you expand it.
+- In the transcript, tool output shows the first 16,000 characters. Select **Show all** to read the full output in the same block. **Copy** copies the full output even before you expand it.
 - To inspect the event that opened the run, select **Trigger** and expand **Raw details**. Use **Copy code** on the highlighted JSON block to copy the payload.
 - **Retry** uses the saved agent definition. **Retry with current agent** appears when the definition has changed since the run and the server allows the action.
 
