@@ -979,6 +979,26 @@ mod tests {
     }
 
     #[test]
+    fn trigger_copies_the_complete_json_without_markdown_fences() {
+        let (mut rt, _rx) =
+            crate::ui::tests_layout::mount_scene("run-trigger", (1360.0, 860.0), |_| {});
+        let clipboard = rune::clipboard::memory();
+        rt.use_clipboard(&clipboard);
+        assert!(collect_text(&rt).iter().any(|text| text == "json"));
+        click(&mut rt, "md-code-copy-0");
+        let copied: serde_json::Value = serde_json::from_str(&clipboard.text().unwrap()).unwrap();
+        let detail = rt
+            .state
+            .active_run
+            .as_ref()
+            .unwrap()
+            .detail
+            .as_ref()
+            .unwrap();
+        assert_eq!(copied, detail.event_payload);
+    }
+
+    #[test]
     fn outline_switches_between_attempt_task_event_and_back_to_transcript() {
         let (mut rt, _rx) = setup_workspace_runtime();
 

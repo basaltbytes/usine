@@ -1,5 +1,5 @@
 use super::{detail::sample_run_detail, seed_ready_base};
-use crate::state::{AppState, Route, RunState};
+use crate::state::{AppState, OutlineSelection, Route, RunState};
 use usine_rune_core::api::types::{
     AttemptOutcomeView, Can, MachineQuotaWaitView, MachineView, PersonalTokenNotice,
     ProviderRetryView, RunDetailView, UnconfirmedStopView, UpgradeWaitView,
@@ -113,7 +113,7 @@ pub(super) fn ended(state: &mut AppState, outcome: AttemptOutcomeView) {
             last.outcome = Some(outcome);
             last.ended_at = Some("2026-12-08T21:40:00Z".into());
         }
-        run.selection = Some(crate::state::OutlineSelection::Task);
+        run.selection = Some(OutlineSelection::Task);
     }
 }
 
@@ -128,5 +128,23 @@ pub(super) fn token(state: &mut AppState, permissions: &str) {
             login: "operator".into(),
             permissions: permissions.into(),
         });
+    }
+}
+
+pub(super) fn trigger(state: &mut AppState) {
+    super::scene_run(state);
+    if let Some(run) = &mut state.active_run
+        && let Some(detail) = &mut run.detail
+    {
+        detail.event_payload = serde_json::json!({
+            "number": 142,
+            "title": "Stream transcript updates",
+            "url": "https://github.com/acme/core/issues/142",
+            "state": "OPEN",
+            "labels": { "nodes": [{ "name": "ready" }] },
+            "locked": false,
+        });
+        run.selection = Some(OutlineSelection::Event);
+        run.raw_trigger_open = true;
     }
 }

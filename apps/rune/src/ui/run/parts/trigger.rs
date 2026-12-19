@@ -8,7 +8,7 @@ use crate::state::{AppState, day_time_label, full_time_label};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{item_mark_el, open_external_url};
 
-use super::{RunTarget, decode_event_item, short_prefix};
+use super::{RunTarget, decode_event_item, markdown_with_code_frames, short_prefix};
 
 /// Renders the Trigger tab document: decoded GitHub item snapshot (or schedule fallback),
 /// `RunAgainLine`, `ApprovalLine`, and collapsible `"Raw details"`.
@@ -159,34 +159,16 @@ fn event_document_inner(
                     .w_full(),
             )
             .child(
-                col()
-                    .key("run-trigger-raw-payload")
-                    .w_full()
-                    .radius(theme.kit.radius.md)
-                    .fill(theme.colors.crust)
-                    .border(1.0, theme.colors.border_subtle)
-                    .child(
-                        row()
-                            .w_full()
-                            .px(10.0)
-                            .py(6.0)
-                            .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
-                            .child(
-                                text("Event payload")
-                                    .font(theme.kit.ty.small_medium)
-                                    .color(theme.colors.subtext0),
-                            ),
-                    )
-                    .child(
-                        col().w_full().padding(10.0).child(
-                            text(pretty)
-                                .font(theme.kit.ty.mono)
-                                .color(theme.colors.subtext1)
-                                .wrap()
-                                .w_full(),
-                        ),
-                    ),
-            );
+                text("Event payload")
+                    .font(theme.kit.ty.small_medium)
+                    .color(theme.colors.subtext0),
+            )
+            .child(markdown_with_code_frames(
+                &format!("```json\n{pretty}\n```"),
+                "run-trigger-raw-payload",
+                false,
+                theme,
+            ));
     }
 
     doc.child(raw_section)
