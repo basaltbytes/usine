@@ -4,7 +4,7 @@ use super::{
 };
 use crate::state::{format_cost, format_tokens};
 use crate::theme::{UsineTheme, icons, tone_border};
-use crate::ui::components::{Column, data_table};
+use crate::ui::components::{Column, compact_empty_state, data_table, panel_card, standard_card};
 use crate::ui::statistics::charts::{
     ChartHoverState, ShareBarHoverState, SparkReadoutKind, SparklineSpec, compute_spark_buckets,
     loop_share_parts, share_bar, sparkline_canvas, waiting_share_part,
@@ -63,15 +63,12 @@ pub(super) fn kpi_tasks_done_card(
             );
         }
 
-        col()
+        panel_card(col(), theme)
             .grow(1.0)
             .shrink()
             .min_w(220.0)
             .padding(16.0)
             .gap(12.0)
-            .radius(theme.kit.radius.md)
-            .fill(theme.colors.mantle)
-            .border(1.0, theme.colors.border_subtle)
             .child(
                 text("Tasks done")
                     .font(theme.kit.ty.small_medium)
@@ -174,15 +171,12 @@ pub(super) fn kpi_first_time_right_card(
                     .live_opacity(&actions_hover.tip_opacity),
             );
 
-        let mut card = col()
+        let mut card = panel_card(col(), theme)
             .grow(1.2)
             .shrink()
             .min_w(260.0)
             .padding(16.0)
             .gap(12.0)
-            .radius(theme.kit.radius.md)
-            .fill(theme.colors.mantle)
-            .border(1.0, theme.colors.border_subtle)
             .child(
                 text("First time right")
                     .font(theme.kit.ty.small_medium)
@@ -313,15 +307,12 @@ pub(super) fn kpi_tokens_per_task_card(
         theme_fingerprint(theme),
     );
     memo("stats-kpi-tokens", version, || {
-        let mut card = col()
+        let mut card = panel_card(col(), theme)
             .grow(1.1)
             .shrink()
             .min_w(240.0)
             .padding(16.0)
             .gap(12.0)
-            .radius(theme.kit.radius.md)
-            .fill(theme.colors.mantle)
-            .border(1.0, theme.colors.border_subtle)
             .child(
                 row()
                     .w_full()
@@ -372,11 +363,10 @@ pub(super) fn kpi_tokens_per_task_card(
                 )
                 .child(share_bar("stats-tokens-share", &parts, hover, theme));
         } else {
-            card = card.child(
-                text("No token reports in this window.")
-                    .font(theme.kit.ty.small)
-                    .color(theme.colors.subtext0),
-            );
+            card = card.child(compact_empty_state(
+                "No token reports in this window.",
+                theme,
+            ));
         }
 
         card
@@ -412,54 +402,46 @@ pub(super) fn time_per_task_card(
         theme_fingerprint(theme),
     );
     memo("stats-time-per-task", version, || {
-        let mut card = col()
-            .w_full()
-            .padding(16.0)
-            .gap(12.0)
-            .radius(theme.kit.radius.md)
-            .fill(theme.colors.mantle)
-            .border(1.0, theme.colors.border_subtle)
-            .child(
-                row()
-                    .w_full()
-                    .justify_between()
-                    .center_y()
-                    .gap(12.0)
-                    .child(
-                        text("Time per task")
-                            .font(theme.kit.ty.ui_medium)
-                            .color(theme.colors.text),
-                    )
-                    .child(
-                        row()
-                            .gap(12.0)
-                            .center_y()
-                            .child(
-                                text("core/implement: 60% · median 15 min")
-                                    .w(240.0)
-                                    .align(Align::End)
-                                    .font(theme.tabular_xs())
-                                    .color(theme.colors.subtext1)
-                                    .truncate()
-                                    .inert()
-                                    .live_text(&hover.readout)
-                                    .live_opacity(&hover.readout_opacity),
-                            )
-                            .children(time.map(|t| {
-                                text(count_label(t.tasks, "measured task", "measured tasks"))
-                                    .font(theme.tabular_xs())
-                                    .color(theme.colors.subtext0)
-                                    .single_line()
-                            })),
-                    ),
-            );
+        let mut card = standard_card(theme).child(
+            row()
+                .w_full()
+                .justify_between()
+                .center_y()
+                .gap(12.0)
+                .child(
+                    text("Time per task")
+                        .font(theme.kit.ty.ui_medium)
+                        .color(theme.colors.text),
+                )
+                .child(
+                    row()
+                        .gap(12.0)
+                        .center_y()
+                        .child(
+                            text("core/implement: 60% · median 15 min")
+                                .w(240.0)
+                                .align(Align::End)
+                                .font(theme.tabular_xs())
+                                .color(theme.colors.subtext1)
+                                .truncate()
+                                .inert()
+                                .live_text(&hover.readout)
+                                .live_opacity(&hover.readout_opacity),
+                        )
+                        .children(time.map(|t| {
+                            text(count_label(t.tasks, "measured task", "measured tasks"))
+                                .font(theme.tabular_xs())
+                                .color(theme.colors.subtext0)
+                                .single_line()
+                        })),
+                ),
+        );
 
         let Some(t) = time else {
-            return card.child(
-                text("No task with recorded attempt times.")
-                    .font(theme.kit.ty.small)
-                    .color(theme.colors.subtext0),
-            );
+            return card.child(compact_empty_state(
+                "No task with recorded attempt times.",
+                theme,
+            ));
         };
 
         let mut parts = loop_share_parts(&data.loops, &t.loops, theme);
@@ -512,9 +494,7 @@ pub(super) fn time_per_task_card(
                 );
                 rows.push(r);
             }
-            let table = table
-                .build(rows, theme)
-                .fill(theme.colors.crust.alpha(0.42));
+            let table = table.build(rows, theme);
             card = card.child(table);
         }
 

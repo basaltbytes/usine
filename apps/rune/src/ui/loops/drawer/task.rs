@@ -14,6 +14,7 @@ use usine_rune_core::flow::{
 
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons, tone_border};
+use crate::ui::components::surface_card;
 use crate::ui::loops::drawer::triggers::{field_problems, payload_field_picker, problems_list_el};
 use crate::ui::loops::nodes::{
     label_token_el, moment_icon, moment_icon_tone, moment_title_and_phrase, stream_icon,
@@ -261,15 +262,12 @@ pub fn task_section(
                 .build(&theme.kit)
                 .key("drawer-prompt-markdown")
         };
-        col()
+        surface_card(col(), theme)
             .key("drawer-prompt-preview")
             .label("Edit loop prompt")
             .w_full()
             .max_h(220.0)
             .padding(8.0)
-            .radius(theme.kit.radius.sm)
-            .fill(theme.colors.base)
-            .border(1.0, theme.colors.border_subtle)
             .hover(theme.colors.surface0.alpha(0.6))
             .cursor(Cursor::Pointer)
             .scroll(ScrollSpec {

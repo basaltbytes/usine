@@ -7,6 +7,7 @@ mod scopes;
 
 use crate::state::{AppState, TokenOperationsEditMode};
 use crate::theme::{UsineTheme, icons, tone_border};
+use crate::ui::components::surface_card;
 use crate::ui::settings::editor::{
     PageKind, field_block, field_divider, settings_card, settings_page, settings_page_header,
 };
@@ -271,12 +272,10 @@ fn created_secret_banner(secret: &str, theme: &UsineTheme) -> El {
                 ),
         )
         .child(
-            col()
+            surface_card(col(), theme)
                 .w_full()
                 .px(12.0)
                 .py(8.0)
-                .radius(theme.kit.radius.sm)
-                .fill(theme.colors.crust)
                 .border(1.0, tone_border(theme.colors.run_succeeded))
                 .child(
                     text(secret.to_owned())

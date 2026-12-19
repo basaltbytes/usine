@@ -4,7 +4,8 @@ use rune::{Color, Cursor, El, ScrollSpec, col, icon, row, text};
 use rune_kit::{Placement, Popover, ScrollBar};
 
 use crate::state::{AppState, Route};
-use crate::theme::{ThemedPopover, UsineTheme, icons};
+use crate::theme::{ThemedOverlay, UsineTheme, icons};
+use crate::ui::components::compact_empty_state;
 use crate::ui::overview_needs::{DismissedList, need_groups, render_dismissed_card};
 
 /// Renders the topbar Attention Bell button with a peach count badge when needs are present.
@@ -106,11 +107,7 @@ pub fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El
             .w_full()
             .px(16.0)
             .py(24.0)
-            .child(
-                text("Nothing needs attention")
-                    .font(theme.kit.ty.ui)
-                    .color(theme.colors.subtext0),
-            )
+            .child(compact_empty_state("Nothing needs attention", theme))
     } else {
         need_groups(state, needs, true, theme)
     };
@@ -142,6 +139,8 @@ pub fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El
 
     let footer = row()
         .key("notification-tray-footer")
+        .corners([0.0, 0.0, theme.kit.radius.lg, theme.kit.radius.lg])
+        .fill(theme.colors.mantle)
         .w_full()
         .px(16.0)
         .py(8.0)
@@ -180,7 +179,7 @@ pub fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El
         .placement(Placement::BottomEnd)
         .gutter(8.0)
         .width(400.0)
-        .padding(0.0)
+        .padding(1.0)
         .open(true)
         .on_close(|s: &mut AppState| {
             s.notification_tray_open = false;

@@ -1,5 +1,7 @@
 //! Page geometry, borders, and semantics across the registered desktop scenes.
 
+mod surfaces;
+
 use std::collections::BTreeMap;
 
 use rune::motion_gate::{Sampler, check::paint::S_BORDER};
@@ -42,7 +44,11 @@ fn gate_cards_share_the_same_width_and_vertical_center() {
             let card = keyed(&elements, key);
             let [_, y, w, h] = card.rect;
             assert_eq!(w, 520.0, "{scene} {size:?}");
-            assert_eq!(card.radius, 12.0, "{scene} {size:?}");
+            assert_eq!(
+                card.radius,
+                UsineTheme::mocha().kit.radius.md,
+                "{scene} {size:?}"
+            );
             assert_eq!(card.inset, [24.0; 4], "{scene} {size:?}");
             assert!(
                 (y + h / 2.0 - size.1 / 2.0 - 6.0).abs() <= 0.5,
@@ -113,7 +119,7 @@ fn page_titles_actions_and_content_align_at_both_widths() {
                 );
             }
             let header = keyed(&elements, "page-header");
-            if !split {
+            if !split && scene != "conversations-empty" {
                 let available: f32 = if size.0 == 1360.0 { 1067.0 } else { 667.0 };
                 let width = match scene {
                     "agent-detail" | "worker-detail" | "instance-settings" | "project-settings"
@@ -197,18 +203,26 @@ fn task_actions_align_with_the_first_line_of_a_wrapped_title() {
 
 fn check_page_content(scene: &str, elements: &[ElementInfo], header: &ElementInfo, context: &str) {
     let title = keyed(elements, "page-title");
-    let subtitle = keyed(elements, "page-subtitle");
-    assert_eq!(subtitle.rect[1], bottom(title) + 4.0, "{context}");
+    let last_line = if matches!(scene, "task-loading" | "tasks-empty") {
+        title
+    } else {
+        let subtitle = keyed(elements, "page-subtitle");
+        assert_eq!(subtitle.rect[1], bottom(title) + 4.0, "{context}");
+        subtitle
+    };
     let statuses: Vec<_> = elements
         .iter()
         .filter(|e| e.key.as_deref() == Some("refresh-status"))
         .collect();
-    if matches!(scene, "setup" | "conversations" | "conversations-read-only") {
+    if matches!(
+        scene,
+        "setup" | "conversations" | "conversations-read-only" | "conversations-empty"
+    ) {
         assert!(statuses.is_empty(), "{context}");
     } else {
         assert_eq!(statuses.len(), 1, "{context}");
         let status = statuses[0];
-        assert_eq!(status.rect[1], bottom(subtitle) + 4.0, "{context}");
+        assert_eq!(status.rect[1], bottom(last_line) + 4.0, "{context}");
         assert!(
             status.rect[1] >= bottom(title)
                 && status.rect[0] >= header.rect[0]
@@ -222,7 +236,7 @@ fn check_page_content(scene: &str, elements: &[ElementInfo], header: &ElementInf
     match scene {
         "loops-list" => {
             assert!(
-                elements.iter().any(|e| e.path.starts_with(&subtitle.path)
+                elements.iter().any(|e| e.path.starts_with(&last_line.path)
                     && e.text.as_deref() == Some("4 loops, 1 paused")),
                 "{context}"
             );
@@ -759,17 +773,7 @@ fn scene_surfaces_and_text_use_the_desktop_theme() {
         for &(name, _) in scenes() {
             let (rt, _rx) = mount_scene(name, size, |_| {});
             let elements = rt.elements();
-            let overlay = match name {
-                "connections" => Some("connections-modal-dialog"),
-                "desktop-updates" => Some("updates-modal-dialog"),
-                "notification-tray" => Some("notification-tray-content"),
-                "loops-label-edit" => Some("flow-label-editor-content"),
-                "loops-menu" => Some("drawer-actions-popover-content"),
-                _ => None,
-            };
-            if let Some(key) = overlay {
-                assert_eq!(keyed(&elements, key).radius, 12.0, "{name} {size:?} {key}");
-            }
+            surfaces::check_surfaces(&rt, &elements, name, size, &theme);
             for el in &elements {
                 if (el.fill.a > 0.0 || el.border_color.is_some())
                     && ![0.0, 2.0, 4.0, 6.0, 8.0, 12.0, 999.0].contains(&el.radius)

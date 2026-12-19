@@ -11,8 +11,10 @@ use usine_rune_core::updater::{InstallSource, UpdaterStatus};
 use usine_rune_core::version_gate::{ChannelMismatchHint, UpdateChannel};
 
 use crate::state::AppState;
-use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{open_external_url, usine_mark_el};
+use crate::theme::{ThemedOverlay, UsineTheme, icons};
+use crate::ui::components::{
+    open_external_url, panel_card, standard_card, surface_card, usine_mark_el,
+};
 
 /// Opens the Desktop updates dialog and closes mutually-exclusive overlays.
 pub fn open_updates_modal(state: &mut AppState) {
@@ -176,7 +178,6 @@ pub fn mount_updates_modal(state: &AppState, theme: &UsineTheme, overlays: &mut 
 
     Dialog::new("updates-modal", "Desktop updates")
         .open(true)
-        .width(520.0)
         .fit()
         .body_padded(true)
         .body_scrollable(true)
@@ -184,7 +185,7 @@ pub fn mount_updates_modal(state: &AppState, theme: &UsineTheme, overlays: &mut 
             s.updates_modal_open = false;
         })
         .child(body)
-        .build(&theme.kit, overlays);
+        .mount(theme, overlays);
 }
 
 fn version_and_source_card(state: &AppState, theme: &UsineTheme) -> El {
@@ -237,14 +238,11 @@ fn version_and_source_card(state: &AppState, theme: &UsineTheme) -> El {
         _ => state.updater.install_source.summary(),
     };
 
-    let mut card = col()
+    let mut card = panel_card(col(), theme)
         .key("updates-summary-card")
         .w_full()
         .padding(12.0)
         .gap(8.0)
-        .radius(theme.kit.radius.md)
-        .fill(theme.colors.base)
-        .border(1.0, theme.colors.border_subtle)
         .child(top_row)
         .child(
             text(source_label)
@@ -354,14 +352,11 @@ fn status_section(state: &AppState, theme: &UsineTheme) -> El {
                 .value_text(readout)
                 .build(k)
                 .key("updates-download-progress");
-            col()
+            panel_card(col(), theme)
                 .key("updates-status-downloading")
                 .w_full()
                 .padding(12.0)
                 .gap(8.0)
-                .radius(k.radius.md)
-                .fill(theme.colors.base)
-                .border(1.0, theme.colors.border_subtle)
                 .child(bar)
         }
 
@@ -445,13 +440,10 @@ fn status_section(state: &AppState, theme: &UsineTheme) -> El {
                 let cmd_owned = cmd.to_owned();
                 let copy_value = cmd_owned.clone();
                 callout = callout.child(
-                    col()
+                    surface_card(col(), theme)
                         .key("updates-package-command")
                         .w_full()
                         .padding(8.0)
-                        .radius(k.radius.sm)
-                        .fill(theme.colors.crust)
-                        .border(1.0, theme.colors.border_subtle)
                         .child(
                             text(cmd_owned)
                                 .font(k.ty.mono)
@@ -552,16 +544,13 @@ fn status_action_card(
         .shrink_by(0.0)
         .key(button_key);
 
-    row()
+    panel_card(row(), theme)
         .key(key)
         .w_full()
         .padding(12.0)
         .gap(12.0)
         .center_y()
         .justify_between()
-        .radius(theme.kit.radius.md)
-        .fill(theme.colors.base)
-        .border(1.0, theme.colors.border_subtle)
         .child(
             row()
                 .gap(8.0)
@@ -602,48 +591,40 @@ fn channel_section(state: &AppState, theme: &UsineTheme) -> El {
         theme,
     );
 
-    let mut section = col()
-        .key("updates-channel-section")
-        .w_full()
-        .padding(16.0)
-        .gap(12.0)
-        .radius(k.radius.md)
-        .fill(theme.colors.base)
-        .border(1.0, theme.colors.border_subtle)
-        .child(
-            row()
-                .w_full()
-                .center_y()
-                .justify_between()
-                .gap(12.0)
-                .child(
-                    col()
-                        .gap(2.0)
-                        .grow(1.0)
-                        .shrink()
-                        .min_w(0.0)
-                        .child(
-                            text("Update channel")
-                                .font(k.ty.small_medium)
-                                .color(theme.colors.text),
-                        )
-                        .child(
-                            text("Stable for releases, Next for pre-releases.")
-                                .font(k.ty.small)
-                                .color(theme.colors.subtext0)
-                                .wrap()
-                                .w_full(),
-                        ),
-                )
-                .child(
-                    row()
-                        .gap(6.0)
-                        .center_y()
-                        .shrink_by(0.0)
-                        .child(stable_btn)
-                        .child(next_btn),
-                ),
-        );
+    let mut section = standard_card(theme).key("updates-channel-section").child(
+        row()
+            .w_full()
+            .center_y()
+            .justify_between()
+            .gap(12.0)
+            .child(
+                col()
+                    .gap(2.0)
+                    .grow(1.0)
+                    .shrink()
+                    .min_w(0.0)
+                    .child(
+                        text("Update channel")
+                            .font(k.ty.small_medium)
+                            .color(theme.colors.text),
+                    )
+                    .child(
+                        text("Stable for releases, Next for pre-releases.")
+                            .font(k.ty.small)
+                            .color(theme.colors.subtext0)
+                            .wrap()
+                            .w_full(),
+                    ),
+            )
+            .child(
+                row()
+                    .gap(6.0)
+                    .center_y()
+                    .shrink_by(0.0)
+                    .child(stable_btn)
+                    .child(next_btn),
+            ),
+    );
 
     if let Some(target) = state
         .updater

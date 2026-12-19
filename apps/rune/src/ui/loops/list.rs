@@ -2,13 +2,13 @@
 //! resume, and jump straight into the Flow canvas or LoopDrawer editor.
 
 use rune::{El, ScrollSpec, col, icon, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, ScrollBar};
+use rune_kit::{Button, ButtonVariant, Callout, ControlSize, ScrollBar};
 use usine_rune_core::api::types::{LoopFileView, QuarantinedLoopView};
 use usine_rune_core::flow::{FlowStream, project_loops, project_quarantined, short_name};
 
 use crate::state::AppState;
-use crate::theme::{UsineTheme, icons, tone_border};
-use crate::ui::components::{described_label_chip, empty_state, panel_card, status_badge};
+use crate::theme::{UsineTheme, icons};
+use crate::ui::components::{described_label_chip, empty_state, standard_card, status_badge};
 use crate::ui::loops::nodes::{stream_icon, stream_short_label};
 use crate::ui::loops::state::{LoopsViewMode, open_loop_drawer, open_new_loop_modal};
 
@@ -256,7 +256,7 @@ fn loop_list_row(state: &AppState, project_id: &str, lp: &LoopFileView, theme: &
                 .color(theme.colors.overlay0),
         );
 
-    panel_card(theme)
+    standard_card(theme)
         .key(format!("list-loop-card-{}", lp.name))
         .child(
             row()
@@ -291,14 +291,7 @@ fn loop_list_row(state: &AppState, project_id: &str, lp: &LoopFileView, theme: &
 
 fn quarantined_card(q: &QuarantinedLoopView, theme: &UsineTheme) -> El {
     let name = q.name.clone();
-    col()
-        .key(format!("list-quarantined-{}", q.name))
-        .w_full()
-        .padding(16.0)
-        .gap(6.0)
-        .radius(theme.kit.radius.md)
-        .fill(theme.colors.mantle)
-        .border(1.0, tone_border(theme.colors.run_failed))
+    Callout::danger()
         .child(
             row()
                 .w_full()
@@ -345,4 +338,6 @@ fn quarantined_card(q: &QuarantinedLoopView, theme: &UsineTheme) -> El {
                 .color(theme.colors.run_failed)
                 .wrap(),
         )
+        .build(&theme.kit)
+        .key(format!("list-quarantined-{}", q.name))
 }

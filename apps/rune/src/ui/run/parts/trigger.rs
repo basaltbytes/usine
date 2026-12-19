@@ -7,7 +7,7 @@ use usine_rune_core::api::types::{ApprovalView, RunDetailView, RunView};
 
 use crate::state::{AppState, day_time_label, full_time_label};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{item_mark_el, open_external_url};
+use crate::ui::components::{item_mark_el, open_external_url, standard_card};
 
 use super::{RunTarget, decode_event_item, markdown_with_code_frames, short_prefix};
 
@@ -161,16 +161,20 @@ fn event_document_inner(
                     .w_full(),
             )
             .child(
-                text("Event payload")
-                    .font(theme.kit.ty.small_medium)
-                    .color(theme.colors.subtext0),
-            )
-            .child(markdown_with_code_frames(
-                &format!("```json\n{pretty}\n```"),
-                "run-trigger-raw-payload",
-                false,
-                theme,
-            ));
+                standard_card(theme)
+                    .key("run-trigger-raw-card")
+                    .child(
+                        text("Event payload")
+                            .font(theme.kit.ty.small_medium)
+                            .color(theme.colors.subtext0),
+                    )
+                    .child(markdown_with_code_frames(
+                        &format!("```json\n{pretty}\n```"),
+                        "run-trigger-raw-payload",
+                        false,
+                        theme,
+                    )),
+            );
     }
 
     doc.child(raw_section)

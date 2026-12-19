@@ -6,7 +6,9 @@ use super::{
 };
 use crate::state::{AppState, TokenOperationsEditMode};
 use crate::theme::{UsineTheme, icons, tone_border};
-use crate::ui::components::{empty_state, loading_skeleton_panel};
+use crate::ui::components::{
+    compact_empty_state, empty_state, loading_skeleton_panel, nested_standard_card,
+};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
     choice_pills, field_block, field_divider, settings_card, status_pill, two_step_danger_button,
@@ -64,13 +66,8 @@ fn token_inline_editor(state: &AppState, token: &InstanceTokenView, theme: &Usin
         theme,
     );
 
-    let mut editor = col()
+    let mut editor = nested_standard_card(theme)
         .key(format!("token-inline-editor-{safe_id}"))
-        .w_full()
-        .padding(16.0)
-        .gap(12.0)
-        .radius(theme.kit.radius.sm)
-        .fill(theme.colors.base)
         .border(1.0, tone_border(theme.colors.mauve))
         .child(
             text(format!("Edit scopes for {}", token.name))
@@ -306,9 +303,7 @@ fn token_row(state: &AppState, token: &InstanceTokenView, idx: usize, theme: &Us
             .font(theme.kit.ty.small)
             .color(theme.colors.subtext1)
     } else if token.scopes.is_empty() {
-        text("No permissions")
-            .font(theme.kit.ty.small)
-            .color(theme.colors.subtext0)
+        compact_empty_state("No permissions", theme)
     } else {
         let mut pills = row().w_full().gap(6.0).flex_wrap().center_y();
         for grant in &token.scopes {

@@ -24,8 +24,8 @@ use usine_rune_core::commands::ReadError;
 use crate::state::{AppState, TaskState, TaskTab, relative_time};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
-    empty_state, item_mark_el, loading_skeleton_panel, open_external_url, page_frame, page_scroll,
-    page_tab, page_tabs, panel_card, section_heading, status_badge,
+    compact_empty_state, empty_state, item_mark_el, loading_skeleton_panel, open_external_url,
+    page_frame, page_scroll, page_tab, page_tabs, section_heading, standard_card, status_badge,
 };
 use crate::ui::run::parts::short_prefix;
 
@@ -550,7 +550,7 @@ fn task_result_card(
 
     header = header.child(meta);
 
-    let mut card = panel_card(theme)
+    let mut card = standard_card(theme)
         .key(format!("task-result-pr-{}", pr.number))
         .child(header);
 
@@ -584,7 +584,7 @@ fn find_body_entry(item: &ItemView) -> Option<&ItemEntryView> {
 }
 
 fn folded_item_body(item: &ItemView, expanded: bool, key: &str, theme: &UsineTheme) -> El {
-    panel_card(theme).key(key).child(folded_markdown_body(
+    standard_card(theme).key(key).child(folded_markdown_body(
         item,
         expanded,
         &format!("{key}-md"),
@@ -594,9 +594,7 @@ fn folded_item_body(item: &ItemView, expanded: bool, key: &str, theme: &UsineThe
 
 fn folded_markdown_body(item: &ItemView, expanded: bool, key: &str, theme: &UsineTheme) -> El {
     let Some(body) = find_body_entry(item).filter(|e| !e.text.trim().is_empty()) else {
-        return text("No description")
-            .font(theme.kit.ty.small)
-            .color(theme.colors.subtext0);
+        return compact_empty_state("No description", theme);
     };
 
     let char_count = body.text.chars().count();
@@ -670,11 +668,10 @@ fn issue_tab_view(item: Option<&ItemView>, theme: &UsineTheme) -> El {
         ));
 
     if item.entries.is_empty() {
-        return section.child(
-            text("No description or comments recorded.")
-                .font(theme.kit.ty.ui)
-                .color(theme.colors.subtext0),
-        );
+        return section.child(compact_empty_state(
+            "No description or comments recorded.",
+            theme,
+        ));
     }
 
     for entry in &item.entries {
@@ -757,7 +754,7 @@ fn entry_card(entry: &ItemEntryView, theme: &UsineTheme) -> El {
         theme,
     );
 
-    panel_card(theme)
+    standard_card(theme)
         .key(format!("task-entry-{}", entry.entry))
         .child(header)
         .child(col().w_full().child(md))

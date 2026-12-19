@@ -8,7 +8,9 @@ use rune_kit::{Button, ButtonVariant, ControlSize};
 
 use crate::state::AppState;
 use crate::theme::{UsineTheme, tone_border};
-use crate::ui::components::{inset_header_corners, page_header, page_scroll};
+use crate::ui::components::{
+    inset_header_corners, page_header, page_scroll, panel_card, surface_card,
+};
 use crate::ui::markdown::sanitize_key_segment;
 
 pub enum PageKind {
@@ -148,12 +150,9 @@ pub fn settings_card(
         header = header.child(row().gap(8.0).center_y().shrink_by(0.0).child(action));
     }
 
-    col()
+    panel_card(col(), theme)
         .w_full()
-        .radius(theme.kit.radius.md)
-        .fill(theme.colors.mantle)
         .border_layout()
-        .border(1.0, theme.colors.border_subtle)
         .clip_soft(0.0)
         .child(header)
         .child(col().w_full().padding(16.0).gap(12.0).child(body))
@@ -405,17 +404,14 @@ pub fn choice_pills(
     let safe_key = sanitize_key_segment(key);
     let handler: ChoiceSelectHandler = Rc::new(on_select);
 
-    let mut group = row()
+    let mut group = surface_card(row(), theme)
         .key(safe_key.clone())
         .role("radiogroup")
         .shrink_by(0.0)
         .padding(2.0)
         .gap(2.0)
         .center_y()
-        .flex_wrap()
-        .radius(theme.kit.radius.sm)
-        .fill(theme.colors.crust.alpha(0.65))
-        .border(1.0, theme.colors.border_subtle);
+        .flex_wrap();
 
     for (value, label) in options {
         let active = value == selected;

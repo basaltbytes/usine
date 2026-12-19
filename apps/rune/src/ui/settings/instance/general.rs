@@ -9,6 +9,7 @@ use usine_rune_core::api::types::ConfigurationCapabilitiesView;
 use super::serialize::{string_field_from_value, value_at};
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
+use crate::ui::components::compact_empty_state;
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
     choice_pills, ensure_nested_object, field_block, field_divider, field_problem, field_row,
@@ -640,9 +641,10 @@ pub(crate) fn supervisor_fields(state: &AppState, disabled: bool, theme: &UsineT
         };
 
         let harness_control = if harness_opts.is_empty() {
-            text("No supervisor-capable harnesses reported by server capabilities.")
-                .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0)
+            compact_empty_state(
+                "No supervisor-capable harnesses reported by server capabilities.",
+                theme,
+            )
         } else {
             choice_pills(
                 "instance-supervisor-harness",

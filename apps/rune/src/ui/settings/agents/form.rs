@@ -4,7 +4,7 @@ use super::{
 };
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons, tone_border};
-use crate::ui::components::brand_mark_el;
+use crate::ui::components::{brand_mark_el, compact_empty_state, surface_card};
 use crate::ui::markdown::{plain_markdown_el, sanitize_key_segment};
 use crate::ui::settings::editor::{
     choice_pills, field_block, field_divider, field_problem, settings_card,
@@ -31,22 +31,17 @@ fn harness_selector(
     }
 
     if options.is_empty() {
-        return text("No harnesses reported by server capabilities yet.")
-            .font(theme.kit.ty.small)
-            .color(theme.colors.subtext0);
+        return compact_empty_state("No harnesses reported by server capabilities yet.", theme);
     }
 
-    let mut group = row()
+    let mut group = surface_card(row(), theme)
         .key(format!("agent-harness-picker-{safe_agent}"))
         .role("radiogroup")
         .shrink_by(0.0)
         .padding(2.0)
         .gap(2.0)
         .center_y()
-        .flex_wrap()
-        .radius(theme.kit.radius.sm)
-        .fill(theme.colors.crust.alpha(0.65))
-        .border(1.0, theme.colors.border_subtle);
+        .flex_wrap();
 
     for (id, label) in options {
         let active = id == selected;
@@ -316,13 +311,10 @@ pub(super) fn agent_form_body(state: &AppState, agent_name: &str, theme: &UsineT
                 theme,
             )
         };
-        col()
+        surface_card(col(), theme)
             .key(format!("agent-persona-preview-{safe_agent}"))
             .w_full()
             .padding(16.0)
-            .radius(theme.kit.radius.sm)
-            .fill(theme.colors.crust.alpha(0.55))
-            .border(1.0, theme.colors.border_subtle)
             .child(rendered)
     } else {
         let mut persona_col = col().w_full().gap(6.0).child(

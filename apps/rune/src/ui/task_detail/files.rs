@@ -150,7 +150,7 @@ pub fn view(
         .px(24.0)
         .py(12.0)
         .gap(12.0)
-        .fill(theme.colors.mantle.alpha(0.55))
+        .fill(theme.colors.mantle)
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle);
 
     if prs.len() > 1 {

@@ -8,7 +8,7 @@ use usine_rune_core::commands::AppCommand;
 use usine_rune_core::flow::StoredEntity;
 
 use crate::state::{AppState, Route};
-use crate::theme::{ThemedPopover, UsineTheme, icons};
+use crate::theme::{ThemedOverlay, UsineTheme, icons};
 use crate::ui::loops::{source, state::DrawerOverlay};
 
 pub(super) fn actions(
@@ -131,7 +131,6 @@ fn confirm_delete(
     let original = stored.value.clone();
     Dialog::new("drawer-delete-confirm", format!("Delete {name}?"))
         .open(true)
-        .width(420.0)
         .fit()
         .body_padded(true)
         .on_close(dismiss)
@@ -168,5 +167,5 @@ fn confirm_delete(
                         .key("drawer-delete-confirm-btn"),
                 ),
         )
-        .build(&theme.kit, overlays);
+        .mount(theme, overlays);
 }

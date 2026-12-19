@@ -23,7 +23,7 @@ pub(crate) use link_routing::{is_http_or_https_url, is_root_relative_link};
 pub use link_routing::{open_external_url, open_markdown_link, resolve_in_app_route};
 
 use rune::{
-    Area, Color, Cursor, Cycle, El, FillRule, Icon, MotionIntent, Path, ScrollSpec, Shadow, Shape,
+    Area, Color, Cursor, Cycle, El, FillRule, Icon, MotionIntent, Path, ScrollSpec, Shape,
     ShapeGradient, Tx, canvas, col, el, icon, row, text,
 };
 use rune_kit::toast_stack::VISIBLE as MAX_VISIBLE_TOASTS;
@@ -113,14 +113,8 @@ pub fn usine_mark_running_el(size: f32, theme: &UsineTheme) -> El {
 
 /// Renders subtle `Skeleton` shimmer lines alongside a clean loading header.
 pub fn loading_skeleton_panel(title: &str, subtitle: &str, lines: usize, theme: &UsineTheme) -> El {
-    let shimmer_color = theme.colors.surface0.alpha(0.70);
-    col()
-        .w_full()
-        .padding(16.0)
-        .gap(12.0)
-        .radius(theme.kit.radius.md)
-        .fill(theme.colors.mantle)
-        .border(1.0, theme.colors.border_subtle)
+    standard_card(theme)
+        .key("loading-skeleton")
         .child(
             row()
                 .gap(12.0)
@@ -128,39 +122,46 @@ pub fn loading_skeleton_panel(title: &str, subtitle: &str, lines: usize, theme: 
                 .child(usine_mark_running_el(16.0, theme))
                 .child(
                     col()
+                        .grow(1.0)
+                        .min_w(0.0)
                         .gap(2.0)
                         .child(
                             text(title.to_owned())
+                                .wrap()
                                 .font(theme.kit.ty.ui_medium)
                                 .color(theme.colors.text),
                         )
                         .child(
                             text(subtitle.to_owned())
+                                .wrap()
                                 .font(theme.kit.ty.small)
                                 .color(theme.colors.subtext0),
                         ),
                 ),
         )
+        .child(loading_skeleton_row(lines, theme))
+}
+
+pub fn loading_skeleton_row(lines: usize, theme: &UsineTheme) -> El {
+    let shimmer = theme.colors.surface0.alpha(0.70);
+    col()
+        .w_full()
+        .gap(8.0)
         .child(
-            col()
-                .w_full()
-                .gap(12.0)
-                .child(
-                    Skeleton::new()
-                        .width(220.0)
-                        .height(14.0)
-                        .color(shimmer_color)
-                        .build(&theme.kit)
-                        .key("loading-skeleton-heading"),
-                )
-                .child(
-                    Skeleton::new()
-                        .lines(lines.max(2))
-                        .height(11.0)
-                        .color(shimmer_color)
-                        .build(&theme.kit)
-                        .key("loading-skeleton-lines"),
-                ),
+            Skeleton::new()
+                .width(180.0)
+                .height(14.0)
+                .color(shimmer)
+                .build(&theme.kit)
+                .key("loading-skeleton-heading"),
+        )
+        .child(
+            Skeleton::new()
+                .lines(lines)
+                .height(11.0)
+                .color(shimmer)
+                .build(&theme.kit)
+                .key("loading-skeleton-lines"),
         )
 }
 
@@ -342,22 +343,21 @@ pub fn brand_mark_el(mark: &BrandMark, theme: &UsineTheme) -> El {
 
 /// Applies the dual-layer `--shadow-raised` elevation token matching `apps/web/src/index.css`.
 pub fn with_raised_shadow(el: El) -> El {
-    el.box_shadow(Shadow {
-        x: 0.0,
-        y: 8.0,
-        blur: 24.0,
-        spread: -6.0,
-        color: Color::BLACK.alpha(0.50),
-        inset: false,
-    })
-    .box_shadow(Shadow {
-        x: 0.0,
-        y: 2.0,
-        blur: 6.0,
-        spread: -2.0,
-        color: Color::BLACK.alpha(0.35),
-        inset: false,
-    })
+    crate::theme::raised_shadow()
+        .into_iter()
+        .rev()
+        .fold(el, El::box_shadow)
+}
+
+pub fn overlay_surface(frame: El, theme: &UsineTheme) -> El {
+    with_raised_shadow(
+        frame
+            .fill(theme.colors.base)
+            .radius(theme.kit.radius.lg)
+            .clip_rounded(theme.kit.radius.lg)
+            .border(1.0, theme.colors.border_overlay)
+            .border_layout(),
+    )
 }
 
 /// Renders a GitHub repository mark (`owner/repo`): a rounded `4px` avatar image when `pixels` is
@@ -615,29 +615,55 @@ pub fn inset_header_corners(radius: f32) -> [f32; 4] {
     [radius, radius, 0.0, 0.0]
 }
 
-/// Standard Mantle card with subtle hairline border and clean padding.
-pub fn panel_card(theme: &UsineTheme) -> El {
-    col()
-        .w_full()
-        .padding(16.0)
-        .gap(12.0)
+fn standard_card_column() -> El {
+    col().w_full().padding(16.0).gap(12.0)
+}
+
+pub fn standard_card(theme: &UsineTheme) -> El {
+    panel_card(standard_card_column(), theme)
+}
+
+pub fn nested_standard_card(theme: &UsineTheme) -> El {
+    surface_card(standard_card_column(), theme)
+}
+
+pub fn panel_card(frame: El, theme: &UsineTheme) -> El {
+    frame
         .radius(theme.kit.radius.md)
         .fill(theme.colors.mantle)
         .border(1.0, theme.colors.border_subtle)
 }
 
-/// Elevated Surface0 card for nested or highlighted items.
-pub fn surface_card(theme: &UsineTheme) -> El {
-    col()
-        .w_full()
-        .padding(16.0)
-        .gap(12.0)
+pub fn surface_card(frame: El, theme: &UsineTheme) -> El {
+    frame
         .radius(theme.kit.radius.sm)
-        .fill(theme.colors.surface0)
+        .fill(theme.colors.base)
         .border(1.0, theme.colors.border_subtle)
 }
 
-/// Clean centered empty state card.
+/// A single line of guidance in a card or list that already provides a frame.
+pub fn compact_empty_state(message: impl Into<String>, theme: &UsineTheme) -> El {
+    row()
+        .key("empty-state")
+        .w_full()
+        .gap(8.0)
+        .py(4.0)
+        .center_y()
+        .child(
+            icon(&icons::INFO, 14.0)
+                .color(theme.colors.subtext0)
+                .a11y_hidden(),
+        )
+        .child(
+            text(message.into())
+                .font(theme.kit.ty.small)
+                .color(theme.colors.subtext0)
+                .grow(1.0)
+                .min_w(0.0)
+                .wrap(),
+        )
+}
+
 pub fn empty_state(
     glyph: &'static Icon,
     title: &str,
@@ -645,15 +671,13 @@ pub fn empty_state(
     action: Option<El>,
     theme: &UsineTheme,
 ) -> El {
-    let mut inner = col()
+    let mut inner = panel_card(col(), theme)
+        .key("empty-state")
         .w_full()
         .py(24.0)
         .px(20.0)
         .gap(8.0)
         .items_center()
-        .radius(theme.kit.radius.md)
-        .fill(theme.colors.mantle)
-        .border(1.0, theme.colors.border_subtle)
         .child(
             row()
                 .size(34.0, 34.0)
