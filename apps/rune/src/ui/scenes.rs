@@ -1,4 +1,4 @@
-//! Deterministic headless UI scenes (part 1): registry, shared fixtures, boot, overview, board, tasks.
+//! Deterministic headless UI scenes (part 1): registry, shared fixtures, boot, overview.
 
 mod attention;
 mod desktop;
@@ -56,7 +56,7 @@ static SCENES: &[SceneEntry] = &[
     ("overview-undoing", attention::undoing),
     ("overview-resetting", attention::resetting),
     ("no-project-access", permissions::no_project_access),
-    ("board", scene_board),
+    ("board", reads::board),
     ("board-not-found", reads::board_missing),
     ("board-error", reads::board_failed),
     ("task-not-found", reads::task_missing),
@@ -65,11 +65,15 @@ static SCENES: &[SceneEntry] = &[
     ("setup-banner", reads::setup_banner),
     ("run-drawer", scene_run_drawer),
     ("notification-tray", scene_notification_tray),
-    ("tasks", scene_tasks),
+    ("tasks", reads::tasks),
     ("task", scene_task),
     ("task-from-card", reads::task_from_card),
     ("task-palette", scene_task_palette),
+    ("task-multi-repo", reads::multi_repository_task),
+    ("task-truncated", reads::truncated_description),
     ("task-files", scene_task_files),
+    ("task-files-no-attempts", reads::files_without_attempts),
+    ("task-files-no-commits", reads::files_without_commits),
     ("task-walkthrough", scene_task_walkthrough),
     ("walkthrough-tables", scene_walkthrough_tables),
     ("run", scene_run),
@@ -782,18 +786,4 @@ fn scene_boot_error(state: &mut AppState) {
 fn scene_overview(state: &mut AppState) {
     seed_ready_base(state);
     state.route = Route::Overview;
-}
-
-fn scene_board(state: &mut AppState) {
-    seed_ready_base(state);
-    state.route = Route::Board {
-        project: "core".to_owned(),
-    };
-}
-
-fn scene_tasks(state: &mut AppState) {
-    seed_ready_base(state);
-    state.route = Route::Tasks {
-        project: "core".to_owned(),
-    };
 }

@@ -10,7 +10,7 @@ The actor dispatches the first change notice after an idle period immediately an
 
 The actor reports project and task read errors separately from missing resources. Description errors identify the affected issue or pull request. Unknown change targets and stream resets refresh the same reads for the active page.
 
-If an instance or project omits `can.converse`, the client treats that scope as read-only. The conversation client sends uploads with a new conversation and posts attachment references in replies. The actor reads selected files and saves downloads off the UI thread. The conversation timeline pairs tool events, groups reasoning and calls between messages and permission requests, and exposes the latest reasoning line. The usage projection compares the latest two cumulative reports in message order.
+If an instance or project omits `can.converse`, the client treats that scope as read-only. The conversation client sends uploads with a new conversation and posts attachment references in replies. The actor reads selected files and saves attachments and step outputs off the UI thread. It writes the JSON response directly to the chosen path and reports read and write errors to the app. The conversation timeline pairs tool events, groups reasoning and calls between messages and permission requests, and exposes the latest reasoning line. The usage projection compares the latest two cumulative reports in message order.
 
 Manual GitHub access checks bypass the navigation cache and share the setup read with automatic polling. The actor reports when a check starts, completes, or fails. When setup allows activation, the actor requests the supervisor's conversation status. It checks whether the runtime is active before offering to replace a GitHub App.
 
