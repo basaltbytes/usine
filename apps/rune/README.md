@@ -33,6 +33,8 @@ The Cargo workspace contains two crates with `#![forbid(unsafe_code)]`:
 
 Use `ui::components::page_header` for the page heading, optional mark, metadata, and actions. Use `page_scroll` for scrolling pages and `page_frame` for fixed headers. Settings lists use the available width and forms cap their content at 920 points. The headless tests in `src/ui/tests_design.rs` check the registered scenes at 1360 × 860 and 960 × 620.
 
+Rune paints borders inside the element. Use `.border_layout()` when a child has a background that reaches the border. Use `inset_header_corners` for a filled header inside a one-point border. Choose `border_subtle` for dividers, `border_input` for fields, `border_strong` for emphasis, and `border_overlay` for floating panels. Use `tone_border` for state colors and accents.
+
 ## Prerequisites
 
 1. Build `@usine/server` from the repository root:
