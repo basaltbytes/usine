@@ -16,7 +16,7 @@ struct Resource {
 }
 
 impl Resource {
-    fn new(slot: &RefreshSlot, options: SlotOptions, view: &ActiveView) -> Self {
+    fn new(slot: &RefreshSlot, options: &SlotOptions, view: &ActiveView) -> Self {
         Self {
             slot: slot.clone(),
             full: options.project_full || options.overview_full,
@@ -76,12 +76,18 @@ impl Freshness {
         });
     }
 
-    pub fn fresh(&self, slot: &RefreshSlot, options: SlotOptions, view: &ActiveView) -> bool {
+    pub fn fresh(&self, slot: &RefreshSlot, options: &SlotOptions, view: &ActiveView) -> bool {
         self.loaded
             .contains_key(&Resource::new(slot, options, view))
     }
 
-    pub fn start(&mut self, slot: &RefreshSlot, options: SlotOptions, view: &ActiveView) {
+    pub fn start(&mut self, slot: &RefreshSlot, options: &SlotOptions, view: &ActiveView) {
+        if matches!(
+            slot,
+            RefreshSlot::TaskItem(_) | RefreshSlot::TaskPrItem { .. } | RefreshSlot::MergeCheck(_)
+        ) {
+            return;
+        }
         if let Some(revision) = self.revision {
             let resource = Resource::new(slot, options, view);
             self.loaded.insert(resource, revision);
@@ -89,7 +95,7 @@ impl Freshness {
     }
 
     pub fn stale(&self, slot: &RefreshSlot, view: &ActiveView) -> bool {
-        self.revision.is_some() && !self.fresh(slot, SlotOptions::default(), view)
+        self.revision.is_some() && !self.fresh(slot, &SlotOptions::default(), view)
     }
 
     pub fn forget(&mut self, slot: &RefreshSlot) {

@@ -53,6 +53,10 @@ struct RuneEventSink {
 }
 
 impl EventSink for RuneEventSink {
+    fn is_visible(&self) -> bool {
+        self.handle.is_visible()
+    }
+
     fn emit(&self, event: BackendEvent) {
         self.handle.update(move |state, tx| {
             state.apply_backend_event(event, tx);

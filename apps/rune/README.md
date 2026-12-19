@@ -14,6 +14,10 @@ Configuration forms preserve keys that the server supplies even when the desktop
 
 [Reopen tasks and runs](../docs/src/content/docs/guides/use-the-desktop-app.md#reopen-tasks-and-runs) describes the in-memory limits and hover behavior. Use `--scene task-from-card` to inspect the header before the task response arrives. The UI keeps each task validator and run cursor with the retained detail. The actor shares in-flight reads between hover and navigation and tracks list freshness across change notices.
 
+## Command palette
+
+Press **Command+K** on macOS or **Ctrl+K** on Windows and Linux. [On this page](../docs/src/content/docs/guides/use-the-desktop-app.md#find-page-actions) lists commands from the active page or run drawer. Use `--scene task-palette` to inspect task moves, merge, and history actions.
+
 ## Action feedback
 
 On **Overview** and in the notification tray, a pending action disables the other buttons on that entry. A successful action removes the entry immediately. After a board move succeeds, you can move another card while the board syncs. See [Find page actions](../docs/src/content/docs/guides/use-the-desktop-app.md#find-page-actions).
@@ -29,6 +33,10 @@ Use `--scene conversations-read-only`, `--scene run-without-intervene`, `--scene
 [Message the supervisor](../docs/src/content/docs/guides/use-the-desktop-app.md#message-the-supervisor) from a conversation or the run drawer. Attach files with the picker, paste, or drag and drop. Sent messages stay visible while the thread refreshes. The thread shows image previews, download links, live reasoning, operation targets, and reported token and cost totals. The composer shows context usage when available. The sidebar, toolbar, and inbox refresh their unread counts from the server when the window regains focus.
 
 The board supports GitHub issue creation in a project repository, with optional labels from a writable lane. **Needs attention** on Overview and in the notification tray links to pending supervisor conversations and lets operators return an answer while background work is running. The Flow editor preserves cycle refunds on loop outcomes. In instance settings, **Check** requests fresh server upgrade status when the session permits it.
+
+## Live updates
+
+The runtime combines change notices and limits how often each read starts. Run transcripts and active conversations update at most every 250 ms, board and task views every second, and statistics every 10 seconds. While the window is hidden, the runtime keeps attention and unread counts up to date and queues one refresh per affected view. See [Live updates](../docs/src/content/docs/guides/use-the-desktop-app.md#live-updates).
 
 ## Architecture
 

@@ -35,7 +35,7 @@ impl RuntimeActor {
                 generation,
                 run_id,
                 max_seq,
-            } if generation == current => {
+            } if generation.is_current(current) => {
                 if self.active_view.run_id.as_deref() == Some(run_id.as_str()) {
                     self.active_view.run_last_seq =
                         self.active_view.run_last_seq.max(Some(max_seq));
@@ -96,7 +96,7 @@ impl RuntimeActor {
                         configuration = ?view.config_section, conversation = view.conversation_id.is_some(),
                         "Dispatching post-write refresh for active views");
                     self.refreshes.freshness.after_write(&plan);
-                    self.dispatch_refresh_plan(plan, false, true);
+                    self.dispatch_refresh_plan(plan, RefreshSource::AfterWrite);
                 }
             }
             InternalEvent::ConversationSelected {
@@ -123,21 +123,13 @@ impl RuntimeActor {
             InternalEvent::ProviderLoginsActive { generation, active } if generation == current => {
                 self.provider_login_polling = active;
             }
-            InternalEvent::TaskCanonicalized {
+            InternalEvent::TaskFetched {
                 generation,
                 requested,
-                canonical,
-                validator,
-            } if generation == current => {
-                if requested != canonical {
-                    self.refreshes
-                        .freshness
-                        .forget(&RefreshSlot::Task(requested.clone()));
-                }
-                if self.active_view.task.as_ref() == Some(&requested) {
-                    self.active_view.task_validator = validator;
-                    self.active_view.task = Some(canonical);
-                }
+                task,
+                source,
+            } if generation.is_current(current) => {
+                self.on_task_fetched(requested, task, source);
             }
             InternalEvent::SetupActivated { generation } if generation == current => {
                 self.bootstrap_member_absent = false;
@@ -152,11 +144,11 @@ impl RuntimeActor {
                         agents: true,
                         conversation_status: true,
                         conversations: true,
+                        unread: true,
                         setup: true,
                         ..Default::default()
                     },
-                    false,
-                    true,
+                    RefreshSource::AfterWrite,
                 );
             }
             InternalEvent::WalkthroughReviewSaveDone {
@@ -170,7 +162,7 @@ impl RuntimeActor {
                 generation,
                 slot,
                 success,
-            } if generation == current => {
+            } if generation.is_current(current) => {
                 if !success {
                     if let RefreshSlot::Task(key) = &slot
                         && self.active_view.task.as_ref() == Some(key)

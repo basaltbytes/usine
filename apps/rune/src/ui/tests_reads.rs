@@ -98,20 +98,26 @@ fn successful_background_read_restores_the_board_and_shows_its_first_update_time
 
 #[test]
 fn returning_to_agents_shows_the_saved_configuration_read_time() {
-    let (mut rt, _) = mount_scene("overview", SIZE, |_| {});
+    let (mut rt, _) = mount_scene("agents", SIZE, |s| s.refresh.last_updated = None);
+    assert_eq!(status(&rt), "Waiting for the first refresh");
     rt.update(|s, tx| {
-        s.navigate(Route::Agents);
         s.apply_backend_event(BackendEvent::CapabilitiesLoaded(s.capabilities.clone()), tx);
     });
+    let time = rt
+        .state
+        .refresh
+        .last_updated
+        .clone()
+        .expect("capabilities read time");
+    rt.update(|s, tx| s.request_navigate_tx(Route::Overview, tx));
     rt.frame(0.0);
-    let time = status(&rt);
-    assert!(time.starts_with("Last updated "));
-    rt.update(|s, _| {
-        s.navigate(Route::Overview);
-        s.navigate(Route::Agents);
-    });
+    assert_eq!(rt.state.route, Route::Overview);
+    rt.update(|s, tx| s.request_navigate_tx(Route::Agents, tx));
+    assert_eq!(rt.state.refresh.last_updated.as_ref(), Some(&time));
+    rt.invalidate();
     rt.frame(0.0);
-    assert_eq!(status(&rt), time);
+    assert!(rt.find("agents-list-content").is_some());
+    assert_eq!(status(&rt), format!("Last updated {time}"));
 }
 
 #[test]

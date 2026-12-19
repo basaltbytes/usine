@@ -193,10 +193,16 @@ impl TaskValidator {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct PullRevision {
+    pub state: String,
+    pub head: Option<String>,
+}
+
+#[derive(Clone, Debug, Default)]
 pub(crate) struct TaskLinks {
     pub newest_pr_number: Option<u64>,
-    pub open_prs: Vec<(u64, Option<String>)>,
+    pub open_prs: std::collections::HashMap<u64, PullRevision>,
 }
 
 impl From<&crate::api::types::TaskView> for TaskLinks {
@@ -209,7 +215,10 @@ impl From<&crate::api::types::TaskView> for TaskLinks {
                 .map(|item| {
                     (
                         item.number,
-                        item.pull_request.as_ref().map(|pr| pr.head.clone()),
+                        PullRevision {
+                            state: item.state.clone(),
+                            head: item.pull_request.as_ref().map(|pr| pr.head.clone()),
+                        },
                     )
                 })
                 .collect(),

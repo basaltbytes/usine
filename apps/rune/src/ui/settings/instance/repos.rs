@@ -11,6 +11,7 @@ use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{repository_mark_with_pixels, usine_mark_running_el};
 use crate::ui::markdown::sanitize_key_segment;
+use crate::ui::palette::page;
 use crate::ui::settings::editor::{field_block, settings_card, status_pill};
 
 const MANUAL_REPO_INPUT_KEY: &str = "_repo_picker.manual";
@@ -56,17 +57,33 @@ fn dispatch_register_repository(state: &mut AppState, repo_name: String) {
     });
 }
 
-pub(super) fn unassigned_repositories_card(state: &AppState, theme: &UsineTheme) -> Option<El> {
-    let is_admin = state.is_admin();
-    let unassigned = unassigned_repositories(state);
-    if !is_admin && unassigned.is_empty() {
-        return None;
+pub(crate) fn repository_picker(state: &AppState, theme: &UsineTheme) -> (Option<El>, Option<El>) {
+    if !state.is_admin() {
+        return (None, None);
     }
-
     let catalog = &state.config_catalog;
-    let picker_open = is_admin && catalog.creating_repo_picker_open;
+    let picker_open = catalog.creating_repo_picker_open;
 
-    let header_action = is_admin.then(|| {
+    let toggle = |s: &mut AppState| {
+        let next_open = !s.config_catalog.creating_repo_picker_open;
+        s.config_catalog.creating_repo_picker_open = next_open;
+        s.config_catalog.add_repo_error = None;
+        if next_open {
+            s.config_catalog.selected_new_repo = None;
+            s.entity_editor.form_inputs.remove(MANUAL_REPO_INPUT_KEY);
+            s.config_catalog.available_repos_loading = true;
+            s.send(AppCommand::LoadConfigurationRepositories);
+        }
+    };
+    let enabled = picker_open
+        || page::permitted(
+            "New repository",
+            state
+                .session_can
+                .as_ref()
+                .map(|can| &can.create_entity.repository),
+        );
+    let header_action = {
         Button::new(if picker_open {
             "Close"
         } else {
@@ -83,26 +100,15 @@ pub(super) fn unassigned_repositories_card(state: &AppState, theme: &UsineTheme)
             ButtonVariant::Outline
         })
         .control_size(ControlSize::Small)
-        .on_press(|s: &mut AppState| {
-            let next_open = !s.config_catalog.creating_repo_picker_open;
-            s.config_catalog.creating_repo_picker_open = next_open;
-            s.config_catalog.add_repo_error = None;
-            if next_open {
-                s.config_catalog.selected_new_repo = None;
-                s.entity_editor.form_inputs.remove(MANUAL_REPO_INPUT_KEY);
-                s.config_catalog.available_repos_loading = true;
-                s.send(AppCommand::LoadConfigurationRepositories);
-            }
+        .disabled(!enabled)
+        .on_press(if picker_open || !enabled {
+            toggle
+        } else {
+            page::action("New repository", toggle)
         })
         .build(&theme.kit)
         .key("instance-new-repo-toggle")
-    });
-
-    let mut body = col()
-        .key("instance-unassigned-repos-body")
-        .w_full()
-        .gap(12.0);
-
+    };
     if picker_open {
         let registered: HashSet<String> = state
             .configuration
@@ -361,8 +367,24 @@ pub(super) fn unassigned_repositories_card(state: &AppState, theme: &UsineTheme)
                 ),
         );
 
-        body = body.child(picker);
+        return (Some(header_action), Some(picker));
     }
+    (Some(header_action), None)
+}
+
+pub(super) fn unassigned_repositories_card(state: &AppState, theme: &UsineTheme) -> Option<El> {
+    let is_admin = state.is_admin();
+    let unassigned = unassigned_repositories(state);
+    if !is_admin && unassigned.is_empty() {
+        return None;
+    }
+
+    let (header_action, picker) = repository_picker(state, theme);
+    let mut body = col()
+        .key("instance-unassigned-repos-body")
+        .w_full()
+        .gap(12.0)
+        .children(picker);
 
     if unassigned.is_empty() {
         body = body.child(

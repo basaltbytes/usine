@@ -103,7 +103,7 @@ async fn missing_task_and_unavailable_description_report_different_failures() {
     })
     .await;
     let (tx, mut events) = mpsc::unbounded_channel();
-    let (mut actor, _internal) = test_actor(Arc::new(EventChannel(tx)));
+    let (mut actor, mut internal) = test_actor(Arc::new(EventChannel(tx)));
     actor.client = Some(Arc::new(UsineClient::new(&url, "token").unwrap()));
     let mut commands = mpsc::unbounded_channel().1;
     tokio::time::timeout(Duration::from_secs(6), async {
@@ -120,6 +120,7 @@ async fn missing_task_and_unavailable_description_report_different_failures() {
         ));
 
         actor.handle_command(open(2), &mut commands).await;
+        finish_reads(&mut actor, &mut internal).await;
         assert!(matches!(
             events.recv().await,
             Some(BackendEvent::TaskLoaded { task, .. }) if task.number == 2
@@ -245,22 +246,6 @@ async fn unchanged_navigation_emits_no_event_and_a_new_generation_drops_its_vali
     );
 }
 
-async fn finish_reads(
-    actor: &mut RuntimeActor,
-    internal: &mut mpsc::UnboundedReceiver<InternalEvent>,
-) {
-    let mut commands = mpsc::unbounded_channel().1;
-    tokio::time::timeout(Duration::from_secs(8), async {
-        while actor.refreshes.in_flight_count() != 0 {
-            actor
-                .handle_internal(internal.recv().await.unwrap(), &mut commands)
-                .await;
-        }
-    })
-    .await
-    .expect("all reads completed");
-}
-
 #[tokio::test]
 async fn overview_reuses_live_reads_until_an_applicable_notice_or_reconnect() {
     let (url, requests) = spawn_mock_http(|_| {
@@ -306,14 +291,20 @@ async fn overview_reuses_live_reads_until_an_applicable_notice_or_reconnect() {
         finish_reads(&mut actor, &mut internal).await;
         assert_eq!((count("/desk"), count("/attention")), (expected, expected));
     }
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(1)).await;
     actor.handle_change_notice(notice(2, "activity", ""));
-    actor.flush_pending_sse_plan();
     finish_reads(&mut actor, &mut internal).await;
     actor
         .handle_command(AppCommand::EnterOverview, &mut commands)
         .await;
     finish_reads(&mut actor, &mut internal).await;
     assert_eq!((count("/desk"), count("/attention")), (5, 4));
+
+    let before = count("/overview");
+    actor.refresh_all_active();
+    finish_reads(&mut actor, &mut internal).await;
+    assert_eq!((count("/overview"), count("/attention")), (before + 1, 4));
 }
 
 #[tokio::test]
@@ -416,11 +407,16 @@ async fn short_or_hidden_hover_skips_the_read_and_open_joins_a_pending_prefetch(
     actor.open_task(key.clone(), None);
     finish_reads(&mut actor, &mut internal).await;
     assert_eq!(count(), 1);
+    tokio::time::pause();
+    actor.handle_command(hover(true), &mut commands).await;
+    tokio::time::advance(Duration::from_millis(150)).await;
+    actor.prefetch_hovered();
+    finish_reads(&mut actor, &mut internal).await;
+    assert_eq!(count(), 1, "hovering the open task should skip prefetch");
     actor
         .handle_command(AppCommand::CloseTask, &mut commands)
         .await;
     actor.handle_change_notice(notice(3, "item", "acme/core#1"));
-    actor.flush_pending_sse_plan();
     finish_reads(&mut actor, &mut internal).await;
     assert_eq!(count(), 1);
     actor.open_task(key, None);
@@ -467,7 +463,6 @@ async fn board_and_tasks_reuse_their_own_projection_until_an_inactive_project_ch
     assert_eq!(project_reads(), [board, tasks]);
     for (revision, id) in [(1, "other"), (2, "core")] {
         actor.handle_change_notice(notice(revision, "project", id));
-        actor.flush_pending_sse_plan();
         finish_reads(&mut actor, &mut internal).await;
         assert_eq!(project_reads(), [board, tasks]);
         actor
@@ -533,7 +528,7 @@ async fn connect(actor: &mut RuntimeActor) {
 }
 
 #[tokio::test]
-async fn unchanged_task_still_refreshes_issue_pull_request_and_merge_check_on_item_notice() {
+async fn unchanged_task_refreshes_both_descriptions_without_rechecking_the_same_pull_head() {
     let (url, requests) = spawn_mock_http(|request| {
         if request.target == "/api/views/tasks/acme/core/1" {
             if request.headers.contains_key("if-none-match") {
@@ -555,8 +550,8 @@ async fn unchanged_task_still_refreshes_issue_pull_request_and_merge_check_on_it
         MockResponse::json(404, &json!({}))
     })
     .await;
-    let (tx, mut events) = mpsc::unbounded_channel();
-    let (mut actor, mut internal) = test_actor(Arc::new(EventChannel(tx)));
+    let sink = Arc::new(RecordingSink::new());
+    let (mut actor, mut internal) = test_actor(sink.clone());
     actor.client = Some(Arc::new(UsineClient::new(url, "token").unwrap()));
     actor.open_task(
         TaskKey {
@@ -566,22 +561,22 @@ async fn unchanged_task_still_refreshes_issue_pull_request_and_merge_check_on_it
         None,
     );
     finish_reads(&mut actor, &mut internal).await;
+    tokio::time::pause();
+    sink.hidden.store(true, Ordering::Relaxed);
     actor.handle_change_notice(notice(1, "item", "acme/core#1"));
-    actor.flush_pending_sse_plan();
+    tokio::time::advance(Duration::from_secs(1)).await;
+    actor.flush_due_refreshes();
+    finish_reads(&mut actor, &mut internal).await;
+    assert_eq!(requests.lock().unwrap().len(), 4);
+    sink.hidden.store(false, Ordering::Relaxed);
+    actor.flush_due_refreshes();
     finish_reads(&mut actor, &mut internal).await;
 
-    // Secondary reads outlive the primary slot. Wait for their senders to close.
-    drop(actor);
-    let mut loaded = 0;
-    tokio::time::timeout(Duration::from_secs(8), async {
-        while let Some(event) = events.recv().await {
-            if matches!(event, BackendEvent::TaskLoaded { .. }) {
-                loaded += 1;
-            }
-        }
-    })
-    .await
-    .unwrap();
+    let loaded = sink
+        .snapshot()
+        .iter()
+        .filter(|event| matches!(event, BackendEvent::TaskLoaded { .. }))
+        .count();
     assert_eq!(loaded, 1);
     let requests = requests.lock().unwrap();
     let task_reads: Vec<_> = requests
@@ -590,10 +585,16 @@ async fn unchanged_task_still_refreshes_issue_pull_request_and_merge_check_on_it
         .collect();
     assert_eq!(task_reads.len(), 2);
     assert_eq!(task_reads[1].headers["if-none-match"], "\"task\"");
+    assert_eq!(
+        requests
+            .iter()
+            .filter(|r| r.target.contains("/merge?"))
+            .count(),
+        1
+    );
     for path in [
         "/api/projects/acme/core/items/1",
         "/api/projects/acme/core/items/2",
-        "/api/projects/acme/core/pulls/2/merge?head=abc",
     ] {
         assert_eq!(
             requests.iter().filter(|r| r.target == path).count(),
@@ -710,17 +711,20 @@ async fn a_prefetch_that_completes_after_reset_cannot_repopulate_the_cache() {
         repository: "acme/core".into(),
         number: 1,
     }));
+    let response = tokio::time::timeout(Duration::from_secs(8), internal.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    sink.hidden.store(true, Ordering::Relaxed);
     actor.handle_change_notice(ChangeNotice {
         revision: 2,
         reset: true,
         changes: vec![],
     });
-    drop(actor);
-    tokio::time::timeout(Duration::from_secs(8), async {
-        while internal.recv().await.is_some() {}
-    })
-    .await
-    .unwrap();
+    actor
+        .handle_internal(response, &mut mpsc::unbounded_channel().1)
+        .await;
+    finish_reads(&mut actor, &mut internal).await;
     assert!(
         requests
             .lock()
@@ -798,6 +802,26 @@ async fn statistics_reuse_is_per_window_and_ends_on_a_write_while_the_page_is_cl
         .await;
     finish_reads(&mut actor, &mut internal).await;
     assert_eq!(stats().len(), 5);
+
+    actor
+        .handle_command(AppCommand::SelectProject("core".into()), &mut commands)
+        .await;
+    finish_reads(&mut actor, &mut internal).await;
+    actor.handle_change_notice(notice(3, "future-kind", ""));
+    finish_reads(&mut actor, &mut internal).await;
+    assert_eq!(stats().len(), 5);
+    actor
+        .handle_command(AppCommand::EnterOverview, &mut commands)
+        .await;
+    actor
+        .handle_command(AppCommand::LoadStatistics { window: Days7 }, &mut commands)
+        .await;
+    finish_reads(&mut actor, &mut internal).await;
+    assert_eq!(
+        stats().len(),
+        6,
+        "unknown notices invalidate saved statistics"
+    );
 }
 
 #[tokio::test]
@@ -820,8 +844,9 @@ async fn failed_revalidation_retries_without_the_previous_validator() {
     let load = AppCommand::LoadStatistics { window: Days7 };
     actor.handle_command(load.clone(), &mut commands).await;
     finish_reads(&mut actor, &mut internal).await;
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(10)).await;
     actor.handle_change_notice(notice(2, "run", "updated"));
-    actor.flush_pending_sse_plan();
     finish_reads(&mut actor, &mut internal).await;
     actor.handle_command(load, &mut commands).await;
     finish_reads(&mut actor, &mut internal).await;

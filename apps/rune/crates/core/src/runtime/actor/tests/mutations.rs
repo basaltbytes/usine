@@ -455,7 +455,6 @@ async fn writes_finish_with_reads_held_and_only_refresh_visible_resources() {
                         })
                         .collect(),
                 });
-                actor.flush_pending_sse_plan();
             }
             if let Ok(path) = tokio::time::timeout(Duration::from_millis(50), reads.recv()).await {
                 panic!("{command:?}: unexpected extra GET {path:?}");

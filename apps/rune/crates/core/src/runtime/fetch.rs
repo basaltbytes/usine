@@ -12,8 +12,8 @@ use tracing::{debug, info, warn};
 use crate::api::client::{ApiError, Conditional, UsineClient};
 use crate::api::types::{
     ChangeNotice, ConfigProblem, ConversationEventEntry, ConversationEventsResponse,
-    ConversationView, FactoryOverview, FileChangesScope, ItemView, LoopDraftRequest,
-    LoopPreviewRequest, PullRequestMergeCheckView, RunDetailView, StatisticsWindow, TaskView,
+    ConversationView, FileChangesScope, LoopDraftRequest, LoopPreviewRequest, RunDetailView,
+    StatisticsWindow, TaskView,
 };
 use crate::auth_flow::LoopbackCallbackServer;
 use crate::commands::{
@@ -23,8 +23,21 @@ use crate::commands::{
 use crate::runtime::browser_auth::{
     BrowserAuthExchangedEvent, BrowserAuthPreparedEvent, RedactedUrl,
 };
-use crate::runtime::refresh::RefreshSlot;
+use crate::runtime::refresh::{RefreshSlot, RefreshSource};
 use crate::version_gate::UpdateChannel;
+
+/// A reset can invalidate a detail after its response has entered the actor queue.
+#[derive(Debug)]
+pub(crate) struct ReadGeneration {
+    pub started: u64,
+    pub current: Arc<AtomicU64>,
+}
+
+impl ReadGeneration {
+    pub fn is_current(&self, connection: u64) -> bool {
+        self.started == connection && self.current.load(Ordering::Acquire) == self.started
+    }
+}
 
 /// Internal notifications sent from async fetch/SSE/timer tasks back to the runtime actor.
 #[derive(Debug)]
@@ -41,7 +54,7 @@ pub(crate) enum InternalEvent {
         generation: u64,
     },
     RunSeqObserved {
-        generation: u64,
+        generation: ReadGeneration,
         run_id: String,
         max_seq: u64,
     },
@@ -74,11 +87,11 @@ pub(crate) enum InternalEvent {
         generation: u64,
         active: bool,
     },
-    TaskCanonicalized {
-        validator: Option<TaskValidator>,
-        generation: u64,
+    TaskFetched {
+        generation: ReadGeneration,
         requested: TaskKey,
-        canonical: TaskKey,
+        task: TaskRead,
+        source: RefreshSource,
     },
     WalkthroughReviewSaveDone {
         generation: u64,
@@ -87,7 +100,7 @@ pub(crate) enum InternalEvent {
     },
     RefreshSlotDone {
         success: bool,
-        generation: u64,
+        generation: ReadGeneration,
         slot: RefreshSlot,
     },
     OverviewFetched {
@@ -150,6 +163,12 @@ pub(crate) struct RevisionsFilter {
     pub identifier: Option<String>,
 }
 
+#[derive(Debug)]
+pub(crate) enum TaskRead {
+    Modified(Box<crate::api::client::Tagged<TaskView>>),
+    Unchanged(TaskValidator),
+}
+
 /// Snapshot of active route selections used by SSE invalidation and post-mutation refreshes.
 #[derive(Clone, Debug)]
 pub(crate) struct ActiveView {
@@ -159,6 +178,7 @@ pub(crate) struct ActiveView {
     pub project_full: bool,
     pub unfolded_lanes: HashSet<(String, String)>,
     pub task: Option<TaskKey>,
+    pub task_links: TaskLinks,
     pub run_id: Option<String>,
     pub run_last_seq: Option<u64>,
     pub task_validator: Option<TaskValidator>,
@@ -184,6 +204,7 @@ impl Default for ActiveView {
             project_full: false,
             unfolded_lanes: HashSet::new(),
             task: None,
+            task_links: TaskLinks::default(),
             run_id: None,
             run_last_seq: None,
             task_validator: None,
@@ -203,6 +224,11 @@ impl Default for ActiveView {
 }
 
 impl ActiveView {
+    fn leave_overview(&mut self) {
+        self.overview_open = false;
+        self.run_statistics_active = false;
+    }
+
     pub fn enter_overview(&mut self) {
         self.overview_open = true;
         self.board_or_tasks_open = false;
@@ -215,7 +241,7 @@ impl ActiveView {
     pub fn enter_project(&mut self, project: String, full: bool) {
         self.project = Some(project);
         self.project_full = full;
-        self.overview_open = false;
+        self.leave_overview();
         self.board_or_tasks_open = true;
         self.loops_open = false;
         self.conversations_open = false;
@@ -223,10 +249,17 @@ impl ActiveView {
         self.config_section = None;
     }
 
+    pub fn clear_task_pulls(&mut self) {
+        self.task_links = TaskLinks::default();
+    }
+
     pub fn enter_task(&mut self, key: TaskKey) {
+        if self.task.as_ref() != Some(&key) {
+            self.clear_task_pulls();
+        }
         self.task = Some(key);
         self.project_full = false;
-        self.overview_open = false;
+        self.leave_overview();
         self.board_or_tasks_open = false;
         self.loops_open = false;
         self.conversations_open = false;
@@ -238,7 +271,7 @@ impl ActiveView {
         if let Some(p) = project {
             self.project = Some(p);
         }
-        self.overview_open = false;
+        self.leave_overview();
         self.board_or_tasks_open = false;
         self.loops_open = true;
         self.conversations_open = false;
@@ -247,7 +280,7 @@ impl ActiveView {
     }
 
     pub fn enter_conversations(&mut self) {
-        self.overview_open = false;
+        self.leave_overview();
         self.board_or_tasks_open = false;
         self.loops_open = false;
         self.conversations_open = true;
@@ -256,7 +289,7 @@ impl ActiveView {
     }
 
     pub fn enter_setup(&mut self) {
-        self.overview_open = false;
+        self.leave_overview();
         self.board_or_tasks_open = false;
         self.loops_open = false;
         self.conversations_open = false;
@@ -265,7 +298,7 @@ impl ActiveView {
     }
 
     pub fn enter_config_section(&mut self, section: ConfigSection) {
-        self.overview_open = false;
+        self.leave_overview();
         self.board_or_tasks_open = false;
         self.loops_open = false;
         self.conversations_open = false;
@@ -385,7 +418,14 @@ impl ActiveView {
                         .unfolded_lanes
                         .contains(&(project.clone(), lane.clone()))
             }
-            RefreshSlot::Task(key) => self.task.as_ref() == Some(key),
+            RefreshSlot::Task(key) | RefreshSlot::TaskItem(key) => self.task.as_ref() == Some(key),
+            RefreshSlot::TaskPrItem { task, pull } => {
+                self.task.as_ref() == Some(task) && self.task_links.newest_pr_number == Some(*pull)
+            }
+            RefreshSlot::MergeCheck(pull) => self.task.as_ref().is_some_and(|task| {
+                task.repository == pull.repository
+                    && self.task_links.open_prs.contains_key(&pull.number)
+            }),
             RefreshSlot::Run(run_id) | RefreshSlot::RunGitHubChanges(run_id) => {
                 self.run_id.as_deref() == Some(run_id.as_str())
             }
@@ -500,89 +540,6 @@ impl FetchCtx {
                 false
             }
         }
-    }
-
-    pub async fn fetch_overview(&self, upgrade_member_if_ready: bool) -> Option<FactoryOverview> {
-        match self.client.overview().await {
-            Ok(overview) => {
-                self.reads.navigation.clear().await;
-                self.reads.attention.clear().await;
-                let is_ready = !overview.is_needs_setup();
-                self.emit(BackendEvent::ErrorBanner(None));
-                self.emit(BackendEvent::OverviewLoaded(overview.clone()));
-                if is_ready && upgrade_member_if_ready {
-                    let _ = self.ensure_member_session().await;
-                }
-                Some(overview)
-            }
-            Err(err) => {
-                self.observe_api_error(&err);
-                warn!(error = %err, "Failed to fetch /api/views/overview");
-                self.emit(BackendEvent::ErrorBanner(Some(err.to_string())));
-                None
-            }
-        }
-    }
-
-    pub async fn fetch_overview_shell(
-        &self,
-        upgrade_member_if_ready: bool,
-    ) -> Option<FactoryOverview> {
-        match self
-            .reads
-            .navigation
-            .refresh(async |tag| self.client.overview_shell_conditional(tag).await)
-            .await
-        {
-            Ok(None) => {
-                info!(
-                    slot = "Overview",
-                    full = false,
-                    status = 304,
-                    "Navigation unchanged"
-                );
-                None
-            }
-            Ok(Some(overview)) => {
-                let is_ready = !overview.is_needs_setup();
-                self.emit(BackendEvent::ErrorBanner(None));
-                self.emit(BackendEvent::OverviewShellLoaded(overview.clone()));
-                if is_ready && upgrade_member_if_ready {
-                    let _ = self.ensure_member_session().await;
-                }
-                Some(overview)
-            }
-            Err(err) => {
-                self.observe_api_error(&err);
-                warn!(error = %err, "Failed to fetch /api/views/navigation");
-                self.emit(BackendEvent::ErrorBanner(Some(err.to_string())));
-                None
-            }
-        }
-    }
-
-    pub async fn fetch_attention(&self) -> bool {
-        match self
-            .reads
-            .attention
-            .refresh(async |tag| self.client.overview_attention_conditional(tag).await)
-            .await
-        {
-            Ok(None) => info!(slot = "Attention", status = 304, "Read unchanged"),
-            Ok(Some(attention)) => {
-                self.emit(BackendEvent::AttentionLoaded {
-                    needs_you: attention.needs_you,
-                    dismissed_needs: attention.dismissed_needs,
-                });
-            }
-            Err(err) => {
-                self.observe_api_error(&err);
-                warn!(error = %err, "Failed to fetch /api/views/attention");
-                self.emit(BackendEvent::AttentionLoadFailed(err.to_string()));
-                return false;
-            }
-        }
-        true
     }
 
     pub async fn fetch_plugins(&self) {
@@ -722,6 +679,7 @@ pub(crate) const CONVERSATION_EVENTS_PAGE_SIZE: usize = 200;
 pub(crate) const MAX_CONVERSATION_EVENT_PAGES: usize = 100;
 mod avatars;
 pub use avatars::*;
+mod overview;
 mod projects;
 mod settings;
 trait ConversationEventsFetcher: Send + Sync {

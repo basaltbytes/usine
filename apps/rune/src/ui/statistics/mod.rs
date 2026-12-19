@@ -972,6 +972,18 @@ mod tests {
         assert_eq!(rt.state.statistics.window, StatisticsWindow::Days30);
         assert!(!rt.state.statistics.loading);
         assert!(!rt.state.statistics.runs_loading);
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(AppCommand::LoadStatistics {
+                window: StatisticsWindow::Days30
+            })
+        ));
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(AppCommand::LoadRunStatistics {
+                window: StatisticsWindow::Days30
+            })
+        ));
         rt.frame(1.0 / 60.0);
 
         let texts = collect_texts(&rt);
@@ -992,6 +1004,16 @@ mod tests {
                 .iter()
                 .any(|t| t.contains("Harness Alpha / model-alpha (high)"))
         );
+
+        rt.click("stats-details-toggle");
+        rt.frame(1.0 / 60.0);
+        assert!(matches!(rx.try_recv(), Ok(AppCommand::CloseRunStatistics)));
+        rt.click("stats-details-toggle");
+        rt.frame(1.0 / 60.0);
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(AppCommand::LoadRunStatistics { .. })
+        ));
     }
 
     #[test]

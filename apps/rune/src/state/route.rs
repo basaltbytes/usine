@@ -295,6 +295,11 @@ impl AppState {
             self.leave_run();
             self.send(AppCommand::CloseRun);
         }
+        if self.route == Route::Overview && route != Route::Overview && self.statistics.details_open
+        {
+            self.statistics.details_open = false;
+            self.send(AppCommand::CloseRunStatistics);
+        }
         if matches!(self.route, Route::TaskDetail { .. })
             && !matches!(route, Route::TaskDetail { .. })
         {

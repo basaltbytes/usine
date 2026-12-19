@@ -31,6 +31,7 @@ pub(crate) struct RefreshPlan {
     pub config_revisions: bool,
     pub conversation_status: bool,
     pub conversations: bool,
+    pub unread: bool,
     pub active_conversation: bool,
     pub supervisor_grants: bool,
     pub supervisor_actions: bool,
@@ -67,6 +68,7 @@ impl RefreshPlan {
         self.config_revisions |= other.config_revisions;
         self.conversation_status |= other.conversation_status;
         self.conversations |= other.conversations;
+        self.unread |= other.unread;
         self.active_conversation |= other.active_conversation;
         self.supervisor_grants |= other.supervisor_grants;
         self.supervisor_actions |= other.supervisor_actions;
@@ -102,6 +104,7 @@ impl RefreshPlan {
             || self.config_revisions
             || self.conversation_status
             || self.conversations
+            || self.unread
             || self.active_conversation
             || self.supervisor_grants
             || self.supervisor_actions
@@ -145,6 +148,7 @@ impl RefreshPlan {
             config_revisions: view.is_history_active(),
             conversation_status: true,
             conversations: true,
+            unread: true,
             active_conversation: view.conversation_id.is_some(),
             supervisor_grants: view.is_supervisor_permissions_active(),
             supervisor_actions: view.is_supervisor_permissions_active(),
@@ -182,7 +186,8 @@ impl RefreshPlan {
             Upgrade => self.upgrade,
             ConfigRevisions => self.config_revisions,
             ConversationStatus => self.conversation_status,
-            Conversations | UnreadConversations => self.conversations,
+            Conversations => self.conversations,
+            UnreadConversations => self.unread,
             ActiveConversation => self.active_conversation,
             SupervisorGrants => self.supervisor_grants,
             SupervisorActions => self.supervisor_actions,
@@ -191,7 +196,11 @@ impl RefreshPlan {
             Members => self.members,
             GitHubIdentity => self.github_identity,
             Tokens => self.tokens,
-            ConfigRepositories | RepoLabels(_) => false,
+            ConfigRepositories
+            | RepoLabels(_)
+            | TaskItem(_)
+            | TaskPrItem { .. }
+            | MergeCheck(_) => false,
         }
     }
 }
@@ -255,7 +264,6 @@ fn changed_reads(
                 (target.repository.is_none() && target.id.is_empty())
                     || item_target_matches_repository(target, &task.repository)
             });
-            plan.unfolded_lanes = true;
         }
         "run" => {
             plan.run_tail = matches_id(run);
@@ -267,10 +275,12 @@ fn changed_reads(
         "attempt" => {}
         "conversation" => {
             plan.conversations = true;
+            plan.unread = true;
             plan.active_conversation = matches_id(conversation);
         }
         "permission" => {
             plan.conversations = true;
+            plan.unread = true;
             plan.active_conversation = true;
             plan.supervisor_grants = true;
             plan.supervisor_actions = true;
@@ -666,22 +676,6 @@ mod tests {
                 "expected `{non_matching_id}` NOT to refresh task"
             );
         }
-
-        // Unfolded lanes refresh on item notices while Board is open.
-        let mut on_board = ActiveView {
-            overview_open: false,
-            board_or_tasks_open: true,
-            project: Some("alpha".to_owned()),
-            ..ActiveView::default()
-        };
-        on_board
-            .unfolded_lanes
-            .insert(("alpha".to_owned(), "closed".to_owned()));
-        let board_plan = plan_invalidation(&notice("item", "org/repo#1"), &on_board);
-        assert!(board_plan.unfolded_lanes);
-        assert!(!board_plan.project);
-        assert!(!board_plan.overview);
-        assert!(!board_plan.desk);
     }
 
     #[test]
@@ -734,7 +728,7 @@ mod tests {
     }
 
     #[test]
-    fn reset_notice_and_plan_merge_combine_active_reads() {
+    fn reset_notice_refreshes_all_active_reads() {
         let view = ActiveView {
             overview_open: false,
             board_or_tasks_open: true,
@@ -764,14 +758,6 @@ mod tests {
         assert!(plan.agents);
         assert!(plan.conversation_status);
         assert!(plan.conversations);
-
-        let mut merged = plan_invalidation(&notice("attention", "instance"), &view);
-        merged.merge(plan_invalidation(&notice("run", "run-1"), &view));
-        assert!(merged.attention);
-        assert!(merged.run_tail);
-        assert!(merged.run_github_changes);
-        assert!(!merged.overview);
-        assert!(!merged.is_empty());
     }
 
     #[test]

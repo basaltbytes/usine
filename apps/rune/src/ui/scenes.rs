@@ -63,6 +63,11 @@ static SCENES: &[SceneEntry] = &[
     ("tasks", scene_tasks),
     ("task", scene_task),
     ("task-from-card", reads::task_from_card),
+    ("task-palette", |state| {
+        scene_task(state);
+        state.palette_open = true;
+        state.palette_query.focused = true;
+    }),
     ("task-files", scene_task_files),
     ("task-walkthrough", scene_task_walkthrough),
     ("walkthrough-tables", scene_walkthrough_tables),

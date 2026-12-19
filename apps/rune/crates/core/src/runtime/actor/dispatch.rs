@@ -8,7 +8,7 @@ fn mutation_family(command: &AppCommand) -> &'static str {
         | AppCommand::UndoDismissNeed { .. }
         | AppCommand::ResetCycleBudget { .. } => "attention",
         AppCommand::CreateIssue { .. } | AppCommand::MoveItemLane { .. } => "board",
-        AppCommand::CheckMerge { .. } | AppCommand::MergePull { .. } => "merge",
+        AppCommand::MergePull { .. } => "merge",
         AppCommand::RunAction { .. }
         | AppCommand::RunAgainUnchanged { .. }
         | AppCommand::Intervene { .. } => "run",

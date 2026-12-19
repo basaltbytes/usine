@@ -439,4 +439,9 @@ pub enum BackendEvent {
 /// and to an in-memory channel in tests/smoke runs.
 pub trait EventSink: Send + Sync + 'static {
     fn emit(&self, event: BackendEvent);
+
+    /// Minimized and covered windows still count as visible.
+    fn is_visible(&self) -> bool {
+        true
+    }
 }
