@@ -76,6 +76,12 @@ impl AppState {
             .is_some_and(|d| d.run_id == detail.run.id);
         if matches_route || matches_drawer {
             self.apply_run_loaded(detail, append_tail, prepend_earlier, earlier_attempt_id);
+        } else if append_tail {
+            if let Some(run) = self.kept_run_mut(&detail.run.id) {
+                run.merge_inactive_tail(detail);
+            }
+        } else if !prepend_earlier {
+            self.keep_run(crate::state::RunState::from_detail(detail));
         }
     }
 

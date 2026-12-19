@@ -25,6 +25,7 @@ impl AppState {
         self.last_clock = tx.clock();
         self.observe_refresh(&event, tx);
         match event {
+            BackendEvent::DetailsReset => self.clear_details(),
             BackendEvent::DeskLoadFailed(_)
             | BackendEvent::AttentionLoadFailed(_)
             | BackendEvent::ConfigurationLoadFailed(_)
@@ -203,10 +204,11 @@ impl AppState {
                 task,
                 item,
                 merge,
-            } => self.on_task_loaded(key, task, item, merge),
+                etag,
+            } => self.on_task_loaded(key, task, item, merge, etag),
             BackendEvent::TaskItemLoaded { key, item } => self.on_task_item_loaded(key, item),
             BackendEvent::TaskDescriptionFailed { key, number, error } => {
-                if let Some(active) = self.active_task.as_mut().filter(|task| task.key == key) {
+                if let Some(active) = self.task_for_update(&key) {
                     active.description_errors.insert(number, error);
                 }
             }

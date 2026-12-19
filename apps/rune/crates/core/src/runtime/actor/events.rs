@@ -17,7 +17,9 @@ impl RuntimeActor {
             } if generation == current => {
                 self.sink
                     .emit(BackendEvent::SseConnectionChanged(connected));
+                self.refreshes.freshness.connected(connected);
                 if !connected {
+                    self.overview_loaded = false;
                     self.had_sse_disconnect = true;
                 } else if self.had_sse_disconnect {
                     self.had_sse_disconnect = false;
@@ -33,9 +35,10 @@ impl RuntimeActor {
                 generation,
                 run_id,
                 max_seq,
-            } if generation == current => {
+            } if generation.is_current(current) => {
                 if self.active_view.run_id.as_deref() == Some(run_id.as_str()) {
-                    self.active_view.run_last_seq = self.active_view.run_last_seq.max(max_seq);
+                    self.active_view.run_last_seq =
+                        self.active_view.run_last_seq.max(Some(max_seq));
                 }
             }
             InternalEvent::ConversationFetched {
@@ -92,6 +95,7 @@ impl RuntimeActor {
                         loops = view.loops_open, setup = view.setup_open,
                         configuration = ?view.config_section, conversation = view.conversation_id.is_some(),
                         "Dispatching post-write refresh for active views");
+                    self.refreshes.freshness.after_write(&plan);
                     self.dispatch_refresh_plan(plan, RefreshSource::AfterWrite);
                 }
             }
@@ -124,8 +128,8 @@ impl RuntimeActor {
                 requested,
                 task,
                 source,
-            } if generation == current => {
-                self.on_task_fetched(requested, *task, source);
+            } if generation.is_current(current) => {
+                self.on_task_fetched(requested, task, source);
             }
             InternalEvent::SetupActivated { generation } if generation == current => {
                 self.bootstrap_member_absent = false;
@@ -154,7 +158,19 @@ impl RuntimeActor {
             } if generation == current => {
                 self.on_walkthrough_review_save_done(run_id, name);
             }
-            InternalEvent::RefreshSlotDone { generation, slot } if generation == current => {
+            InternalEvent::RefreshSlotDone {
+                generation,
+                slot,
+                success,
+            } if generation.is_current(current) => {
+                if !success {
+                    if let RefreshSlot::Task(key) = &slot
+                        && self.active_view.task.as_ref() == Some(key)
+                    {
+                        self.active_view.task_validator = None;
+                    }
+                    self.refreshes.freshness.forget(&slot);
+                }
                 self.on_refresh_slot_done(slot);
             }
             InternalEvent::OverviewFetched {

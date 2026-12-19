@@ -346,6 +346,11 @@ fn main() -> ExitCode {
         }
         state
     })
+    .on_visibility(|state, visible, _| {
+        state.send(usine_rune_core::commands::AppCommand::WindowVisible(
+            visible,
+        ))
+    })
     .on_focus(AppState::on_window_focus)
     .on_key_up_capture(ui::on_key_up)
     .on_open_url(handle_open_url)

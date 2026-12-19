@@ -1,26 +1,49 @@
 use super::*;
 
 impl FetchCtx {
-    pub async fn fetch_desk(&self) {
-        match self.client.desk().await {
-            Ok(desk) => self.emit(BackendEvent::DeskLoaded(desk)),
+    pub async fn fetch_desk(&self) -> bool {
+        match self
+            .reads
+            .desk
+            .refresh(async |tag| self.client.desk_conditional(tag).await)
+            .await
+        {
+            Ok(None) => info!(slot = "Desk", status = 304, "Read unchanged"),
+            Ok(Some(desk)) => self.emit(BackendEvent::DeskLoaded(desk)),
             Err(err) => {
                 self.observe_api_error(&err);
                 warn!(error = %err, "Failed to fetch /api/desk");
                 self.emit(BackendEvent::DeskLoadFailed(err.to_string()));
+                return false;
             }
         }
+        true
     }
 
-    pub async fn fetch_project_for_view(&self, project: &str, full: bool) {
-        let result = if full {
-            self.client.project_full(project).await
-        } else {
-            self.client.project(project).await
-        };
+    pub async fn fetch_project_for_view(&self, project: &str, full: bool) -> bool {
+        let result = self
+            .reads
+            .projects
+            .get((project.to_owned(), full))
+            .await
+            .refresh(async |tag| {
+                if full {
+                    self.client.project_full_conditional(project, tag).await
+                } else {
+                    self.client.project_conditional(project, tag).await
+                }
+            })
+            .await;
         match result {
-            Ok(view) if full => self.emit(BackendEvent::ProjectFullLoaded(view)),
-            Ok(view) => self.emit(BackendEvent::ProjectLoaded(view)),
+            Ok(None) => info!(
+                slot = "Project",
+                project,
+                full,
+                status = 304,
+                "Read unchanged"
+            ),
+            Ok(Some(view)) if full => self.emit(BackendEvent::ProjectFullLoaded(view)),
+            Ok(Some(view)) => self.emit(BackendEvent::ProjectLoaded(view)),
             Err(err) => {
                 self.observe_api_error(&err);
                 warn!(project, full, error = %err, "Failed to fetch project");
@@ -29,11 +52,13 @@ impl FetchCtx {
                     full,
                     error: ReadError::from_api(&err, "usine.project_not_found"),
                 });
+                return false;
             }
         }
+        true
     }
 
-    pub async fn fetch_folded_lane(&self, project: &str, lane: &str, offset: u64) {
+    pub async fn fetch_folded_lane(&self, project: &str, lane: &str, offset: u64) -> bool {
         match self.client.lane_items(project, lane, offset).await {
             Ok(page) => self.emit(BackendEvent::FoldedLaneLoaded {
                 project: project.to_owned(),
@@ -55,8 +80,10 @@ impl FetchCtx {
                     lane: lane.to_owned(),
                     error: err.to_string(),
                 });
+                return false;
             }
         }
+        true
     }
 
     pub async fn fetch_task_run_history(&self, repository: String, number: u64) {
@@ -79,14 +106,26 @@ impl FetchCtx {
         });
     }
 
-    pub async fn fetch_capabilities(&self) {
-        match self.client.configuration_capabilities().await {
-            Ok(caps) => self.emit(BackendEvent::CapabilitiesLoaded(caps)),
+    pub async fn fetch_capabilities(&self) -> bool {
+        match self
+            .reads
+            .capabilities
+            .refresh(async |tag| {
+                self.client
+                    .configuration_capabilities_conditional(tag)
+                    .await
+            })
+            .await
+        {
+            Ok(None) => info!(slot = "Capabilities", status = 304, "Read unchanged"),
+            Ok(Some(caps)) => self.emit(BackendEvent::CapabilitiesLoaded(caps)),
             Err(err) => {
                 debug!(error = %err, "Failed to fetch /api/configuration/capabilities");
                 self.emit(BackendEvent::CapabilitiesLoadFailed(err.to_string()));
+                return false;
             }
         }
+        true
     }
 
     pub async fn fetch_agents(&self) {
@@ -170,7 +209,7 @@ impl FetchCtx {
         });
     }
 
-    pub async fn fetch_run(&self, run_id: &str, tail_after: Option<u64>) {
+    pub async fn fetch_run(&self, run_id: &str, tail_after: Option<u64>) -> bool {
         fetch_run_with(
             Arc::clone(&self.client),
             Arc::clone(&self.sink),
@@ -180,7 +219,7 @@ impl FetchCtx {
             run_id,
             tail_after,
         )
-        .await;
+        .await
     }
 
     pub async fn fetch_run_github_changes(&self, run_id: &str) {
@@ -297,22 +336,47 @@ impl FetchCtx {
         }
     }
 
-    pub async fn fetch_configuration(&self) {
-        match self.client.configuration().await {
-            Ok(config) => self.emit(BackendEvent::ConfigurationLoaded(config)),
+    pub async fn fetch_configuration(&self) -> bool {
+        match self
+            .reads
+            .configuration
+            .refresh(async |tag| self.client.configuration_conditional(tag).await)
+            .await
+        {
+            Ok(None) => info!(slot = "Configuration", status = 304, "Read unchanged"),
+            Ok(Some(config)) => self.emit(BackendEvent::ConfigurationLoaded(config)),
             Err(err) => {
                 self.observe_api_error(&err);
                 warn!(error = %err, "Failed to fetch /api/configuration");
                 self.emit(BackendEvent::ConfigurationLoadFailed(err.to_string()));
+                return false;
             }
         }
+        true
     }
 
     /// Loads configuration, head revision, project entity, and every non-schedule loop entity
     /// belonging to `project`.
     pub async fn fetch_flow_project(&self, project: &str) {
-        let config = match self.client.configuration().await {
-            Ok(config) => {
+        let config = match self
+            .reads
+            .configuration
+            .refresh(async |tag| self.client.configuration_conditional(tag).await)
+            .await
+        {
+            Ok(None) => {
+                info!(
+                    slot = "FlowProject",
+                    project,
+                    status = 304,
+                    "Configuration unchanged"
+                );
+                let Some(config) = self.reads.configuration.value().await else {
+                    return;
+                };
+                config
+            }
+            Ok(Some(config)) => {
                 self.emit(BackendEvent::ConfigurationLoaded(config.clone()));
                 config
             }

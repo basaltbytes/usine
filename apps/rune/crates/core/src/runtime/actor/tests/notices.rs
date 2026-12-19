@@ -212,6 +212,7 @@ async fn navigating_during_a_notice_batch_drops_only_the_previous_runs_reads() {
     actor
         .handle_command(
             AppCommand::OpenRun {
+                after: None,
                 run_id: "new".into(),
             },
             &mut cmd_rx,
@@ -351,6 +352,7 @@ async fn late_pull_response_cannot_redirect_item_notices_to_the_previous_task() 
         actor
             .handle_command(
                 AppCommand::OpenTask {
+                    validator: None,
                     repository: "acme/core".into(),
                     number,
                 },
@@ -412,6 +414,7 @@ async fn navigating_to_another_task_discards_deferred_pull_reads_and_checks() {
     actor
         .handle_command(
             AppCommand::OpenTask {
+                validator: None,
                 repository: "acme/core".into(),
                 number: 143,
             },
@@ -509,7 +512,14 @@ async fn operator_check_joining_a_queued_automatic_check_reports_its_error_once(
     actor.active_view.enter_task(key.clone());
     for head in ["first", "second"] {
         let task = serde_json::from_value(task_with_pull(head, "pr-open")).expect("task");
-        actor.on_task_fetched(key.clone(), task, RefreshSource::Live);
+        actor.on_task_fetched(
+            key.clone(),
+            crate::runtime::fetch::TaskRead::Modified(Box::new(crate::api::client::Tagged {
+                value: task,
+                etag: None,
+            })),
+            RefreshSource::Live,
+        );
     }
     let (_, mut cmd_rx) = mpsc::unbounded_channel();
     actor
@@ -574,6 +584,7 @@ async fn task_notices_only_recheck_changed_open_pulls_and_manual_checks_skip_the
     actor
         .handle_command(
             AppCommand::OpenTask {
+                validator: None,
                 repository: "acme/core".into(),
                 number: 188,
             },
@@ -664,6 +675,7 @@ async fn failed_task_reports_the_requested_key_and_skips_secondary_reads() {
     actor
         .handle_command(
             AppCommand::OpenTask {
+                validator: None,
                 repository: "acme/core".into(),
                 number: 142,
             },

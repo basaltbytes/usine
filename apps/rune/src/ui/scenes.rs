@@ -62,6 +62,7 @@ static SCENES: &[SceneEntry] = &[
     ("notification-tray", scene_notification_tray),
     ("tasks", scene_tasks),
     ("task", scene_task),
+    ("task-from-card", reads::task_from_card),
     ("task-palette", |state| {
         scene_task(state);
         state.palette_open = true;

@@ -1,6 +1,7 @@
 use super::sanitize_key_segment;
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
+use crate::ui::components::read::DetailPrefetch;
 use crate::ui::components::{github_label_chip_with_max_w, item_state_icon, usine_mark_running_el};
 use rune::{Cursor, El, TextStyle, el, icon, row, text};
 use usine_rune_core::api::types::is_pr_kind;
@@ -165,6 +166,17 @@ pub(super) fn build_task_chip(
     let project = task.project_id.clone();
     let repository = task.repository.clone();
     let number = task.number;
+    let preview = crate::state::TaskPreview {
+        title: task.title.clone(),
+        kind: task.kind.clone(),
+        state: task.state.clone(),
+        lane: None,
+        labels: Vec::new(),
+        run_state: task
+            .status_words
+            .clone()
+            .or_else(|| task.status_state.clone()),
+    };
 
     let mut chip = row()
         .key(format!("ref-task-{key_prefix}-{number}-{idx}"))
@@ -188,6 +200,7 @@ pub(super) fn build_task_chip(
                 repository: repository.clone(),
                 number,
             });
+            s.supply_task_preview(&repository, number, preview.clone());
         })
         .child(
             row()
@@ -271,6 +284,7 @@ pub(super) fn build_run_chip(
         .cursor(Cursor::Pointer)
         .help(tooltip.clone())
         .label(tooltip)
+        .prefetch_run(&run_id)
         .on_press(move |s: &mut AppState| {
             s.close_conversation_panel();
             s.open_run_drawer(run_id.clone());
