@@ -728,27 +728,25 @@ mod tests {
         let texts = visible_texts(&rt);
         assert!(texts.iter().any(|t| t == "Not ready"));
         assert!(texts.iter().any(|t| t == "Model unavailable."));
+    }
 
-        rt.update(|s, tx| {
-            s.apply_backend_event(
-                BackendEvent::SetupLoaded {
-                    setup: SetupStateView {
-                        raw: json!({"_tag": "Ready"}),
-                    },
-                    providers: None,
-                    runtime_running: Some(false),
+    #[test]
+    fn supervisor_before_activation_hides_the_setup_server_conversation_error() {
+        use crate::ui::tests_layout::mount_scene;
+        let reason = "Conversations are unavailable until GitHub App setup is complete.";
+        let (rt, _) = mount_scene("setup-supervisor-not-ready", (960.0, 620.0), |s| {
+            s.conversation_status.as_mut().unwrap().reason = Some(reason.into());
+            s.on_setup_loaded(
+                SetupStateView {
+                    raw: json!({"_tag": "Ready"}),
                 },
-                tx,
+                None,
+                Some(false),
             );
         });
-        rt.frame(1.0 / 60.0);
         let texts = visible_texts(&rt);
         assert!(texts.iter().any(|t| t == "Checked when usine opens"));
-        assert!(
-            !texts
-                .iter()
-                .any(|t| t == "Not ready" || t == "Model unavailable.")
-        );
+        assert!(!texts.iter().any(|t| t == "Not ready" || t == reason));
     }
 
     #[test]

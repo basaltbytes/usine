@@ -930,7 +930,7 @@ async fn manual_setup_check_bypasses_fresh_navigation_and_reports_runtime_change
         .await;
     actor.handle_change_notice(ChangeNotice {
         revision: 1,
-        reset: true,
+        reset: false,
         changes: vec![],
     });
     let count = |path: &str| {
