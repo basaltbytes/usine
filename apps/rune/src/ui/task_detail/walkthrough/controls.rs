@@ -180,7 +180,7 @@ pub fn error_card_view(
         );
     }
 
-    let mut card = Callout::danger().role("alert").child(header).child(
+    let mut card = Callout::danger().child(header).child(
         text(err.message.clone())
             .font(theme.kit.ty.ui)
             .color(theme.colors.text)
