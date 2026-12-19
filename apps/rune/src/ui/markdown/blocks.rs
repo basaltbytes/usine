@@ -4,6 +4,7 @@ use super::structure::wrap_in_fence;
 use super::{RenderCtx, TaskCheckbox, collect_inline_replacements, plain_markdown_el};
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
+use crate::ui::components::inset_header_corners;
 use crate::ui::components::{is_http_or_https_url, open_external_url};
 use rune::{Align, Cursor, El, TextStyle, Tx, col, el, icon, row, text};
 use rune_kit::ScrollBar;
@@ -268,11 +269,13 @@ fn render_table(table: &Table, block_key: &str, ctx: &mut RenderCtx<'_>) -> El {
         .min_w(total_w)
         .radius(theme.kit.radius.sm)
         .clip_rounded(theme.kit.radius.sm)
+        .border_layout()
         .border(1.0, theme.colors.border_subtle);
 
     if !table.head.is_empty() {
         let mut head_row = row()
             .w_full()
+            .corners(inset_header_corners(theme.kit.radius.sm))
             .fill(theme.colors.mantle)
             .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle);
         for (c_idx, &col_w) in col_widths.iter().enumerate() {

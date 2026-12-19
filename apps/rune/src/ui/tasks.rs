@@ -254,6 +254,7 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &m
     let mut top_section = page_frame(col().key("tasks-page-content"))
         .shrink_by(0.0)
         .pb(12.0)
+        .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
         .child(header);
 
     if show_repository {

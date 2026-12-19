@@ -3,6 +3,7 @@
 mod detail;
 mod fields;
 
+use crate::ui::components::inset_header_corners;
 use chrono::{DateTime, Local, Utc};
 use rune::{Color, El, Tx, col, row, text};
 use rune_kit::{Button, ButtonVariant, Callout, ControlSize};
@@ -345,6 +346,7 @@ fn plugin_list_card(state: &AppState, plugin: &PluginView, theme: &UsineTheme) -
         .justify_between()
         .center_y()
         .flex_wrap()
+        .corners(inset_header_corners(theme.kit.radius.md))
         .fill(theme.colors.surface0.alpha(0.28))
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
         .child(title_col)
@@ -408,6 +410,7 @@ fn plugin_list_card(state: &AppState, plugin: &PluginView, theme: &UsineTheme) -
         .w_full()
         .radius(theme.kit.radius.md)
         .fill(theme.colors.mantle)
+        .border_layout()
         .border(1.0, theme.colors.border_subtle)
         .clip_soft(0.0)
         .child(header)

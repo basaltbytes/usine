@@ -606,6 +606,11 @@ pub fn metric_pill(
         .child(text(value.into()).font(theme.mono_sm()).color(value_color))
 }
 
+/// Top corners of a header inside a one-point card border.
+pub fn inset_header_corners(radius: f32) -> [f32; 4] {
+    [radius - 1.0, radius - 1.0, 0.0, 0.0]
+}
+
 /// Standard Mantle card with subtle hairline border and clean padding.
 pub fn panel_card(theme: &UsineTheme) -> El {
     col()

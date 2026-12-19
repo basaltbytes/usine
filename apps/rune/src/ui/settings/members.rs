@@ -1,6 +1,7 @@
 //! Instance Members administration view (`Route::Members`): GitHub identity notice,
 //! member enrollment, member role binding chips, and two-step member removal.
 
+use crate::ui::components::inset_header_corners;
 use chrono::{Local, TimeZone, Utc};
 use rune::{Cursor, El, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, Callout, ControlSize, TextInput};
@@ -427,6 +428,7 @@ fn members_table_card(state: &AppState, theme: &UsineTheme) -> El {
                 .px(12.0)
                 .py(8.0)
                 .gap(14.0)
+                .corners(inset_header_corners(theme.kit.radius.sm))
                 .fill(theme.colors.surface0.alpha(0.32))
                 .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
                 .child(
@@ -471,6 +473,7 @@ fn members_table_card(state: &AppState, theme: &UsineTheme) -> El {
             .key("members-table")
             .w_full()
             .radius(theme.kit.radius.sm)
+            .border_layout()
             .border(1.0, theme.colors.border_subtle)
             .clip_soft(0.0)
             .child(col().w_full().scroll_x().child(table_inner));

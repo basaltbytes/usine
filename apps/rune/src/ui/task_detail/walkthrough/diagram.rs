@@ -1,6 +1,7 @@
 //! Native GPU Grid UML Card Diagram (`Block::Diagram`) with deterministic grid layout,
 //! zero-rebuild vector `rune::Shape` edges, live hover neighbourhood isolation, and section-jump cards.
 
+use crate::ui::components::inset_header_corners;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -654,6 +655,7 @@ fn render_node_card(
         .px(10.0)
         .py(8.0)
         .gap(2.0)
+        .corners(inset_header_corners(theme.kit.radius.sm))
         .fill(match node.change {
             DiagramChange::New => theme.colors.run_succeeded.alpha(0.08),
             DiagramChange::Mod => theme.colors.warning.alpha(0.08),
@@ -679,6 +681,7 @@ fn render_node_card(
         .radius(theme.kit.radius.sm)
         .clip_rounded(theme.kit.radius.sm)
         .fill(theme.colors.base)
+        .border_layout()
         .border(1.0, border_color)
         .hover_border(theme.colors.mauve)
         .live_opacity(opacity)

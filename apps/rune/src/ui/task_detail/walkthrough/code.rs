@@ -1,6 +1,7 @@
 //! Pinned `CodeBlock` excerpt viewer with `plain | change | diff` modes, mark & change
 //! highlights, `expect.mismatch` warning bar, and GitHub `#diff-<sha256>R<line>` deep links.
 
+use crate::ui::components::inset_header_corners;
 use std::collections::HashSet;
 
 use rune::{Color, Cursor, El, TextStyle, Tx, col, icon, row, text};
@@ -173,6 +174,7 @@ pub fn render_code_block(ctx: &WalkthroughCtx<'_>, block: &CodeBlock, block_key:
         .center_y()
         .justify_between()
         .flex_wrap()
+        .corners(inset_header_corners(theme.kit.radius.md))
         .fill(theme.colors.mantle)
         .child(left)
         .child(switcher);
@@ -183,6 +185,7 @@ pub fn render_code_block(ctx: &WalkthroughCtx<'_>, block: &CodeBlock, block_key:
         .radius(theme.kit.radius.md)
         .clip_rounded(theme.kit.radius.md)
         .fill(theme.colors.crust)
+        .border_layout()
         .border(1.0, theme.colors.border_subtle)
         .child(header);
 

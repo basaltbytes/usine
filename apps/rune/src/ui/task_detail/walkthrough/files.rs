@@ -5,6 +5,7 @@
 mod diff;
 mod rows;
 
+use crate::ui::components::inset_header_corners;
 use rune::{Color, Cursor, El, TextStyle, Tx, col, el, icon, row, text};
 use std::collections::HashMap;
 use usine_rune_core::walkthrough::{
@@ -59,6 +60,7 @@ pub fn render_files_block(
         .py(9.0)
         .gap(8.0)
         .center_y()
+        .corners(inset_header_corners(8.0))
         .fill(theme.colors.mantle)
         .child(icon(&icons::FILE_DIFF, 14.0).color(theme.colors.subtext0))
         .child(
@@ -73,6 +75,7 @@ pub fn render_files_block(
         .radius(8.0)
         .clip_rounded(8.0)
         .fill(theme.colors.base)
+        .border_layout()
         .border(1.0, theme.colors.border_subtle)
         .child(summary_header);
 

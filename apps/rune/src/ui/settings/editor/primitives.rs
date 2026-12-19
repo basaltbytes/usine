@@ -1,6 +1,7 @@
 //! Shared native Settings design primitives: pages, headers, cards, field rows/blocks,
 //! status pills, two-step danger buttons, toggle switches, and choice pills.
 
+use crate::ui::components::inset_header_corners;
 use std::rc::Rc;
 
 use rune::{Color, Cursor, El, col, el, row, text};
@@ -134,6 +135,7 @@ pub fn settings_card(
         .justify_between()
         .center_y()
         .flex_wrap()
+        .corners(inset_header_corners(theme.kit.radius.md))
         .fill(theme.colors.surface0.alpha(0.28))
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
         .child(title_col);
@@ -145,6 +147,7 @@ pub fn settings_card(
         .w_full()
         .radius(theme.kit.radius.md)
         .fill(theme.colors.mantle)
+        .border_layout()
         .border(1.0, theme.colors.border_subtle)
         .clip_soft(0.0)
         .child(header)

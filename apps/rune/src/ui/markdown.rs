@@ -9,6 +9,7 @@ mod structure;
 
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
+use crate::ui::components::inset_header_corners;
 use crate::ui::components::open_markdown_link;
 use blocks::render_blocks;
 use rune::{Color, El, TextStyle, Tx, col, row, text};
@@ -140,6 +141,7 @@ pub fn plain_markdown_el(
                 .gap(8.0)
                 .center_y()
                 .justify_between()
+                .corners(inset_header_corners(radius_sm))
                 .fill(mantle)
                 .border_sides([0.0, 0.0, 1.0, 0.0], border_subtle)
                 .child(text(lang_label).font(mono_sm).color(overlay0))
@@ -163,6 +165,7 @@ pub fn plain_markdown_el(
                 .radius(radius_sm)
                 .clip_rounded(radius_sm)
                 .fill(crust)
+                .border_layout()
                 .border(1.0, border_subtle)
                 .child(header)
                 .child(card)

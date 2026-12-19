@@ -4,6 +4,7 @@ use super::{
 };
 use crate::state::{format_cost, format_tokens};
 use crate::theme::{UsineTheme, icons};
+use crate::ui::components::inset_header_corners;
 use crate::ui::statistics::charts::{
     ChartHoverState, ShareBarHoverState, SparkReadoutKind, SparklineSpec, compute_spark_buckets,
     loop_share_parts, share_bar, sparkline_canvas, waiting_share_part,
@@ -482,6 +483,7 @@ pub(super) fn time_per_task_card(
                 .w_full()
                 .radius(theme.kit.radius.sm)
                 .fill(theme.colors.crust.alpha(0.42))
+                .border_layout()
                 .border(1.0, theme.colors.border_subtle)
                 .clip_soft(0.0)
                 .child(
@@ -490,6 +492,7 @@ pub(super) fn time_per_task_card(
                         .px(12.0)
                         .py(7.0)
                         .gap(10.0)
+                        .corners(inset_header_corners(theme.kit.radius.sm))
                         .fill(theme.colors.surface0.alpha(0.32))
                         .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
                         .child(

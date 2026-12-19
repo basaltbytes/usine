@@ -3,6 +3,7 @@ use super::{build_agent_json, effort_tone, harness_badge_el};
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::empty_state;
+use crate::ui::components::inset_header_corners;
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
     EditorLayout, PageKind, create_entity_panel, dispatch_entity_save, settings_page,
@@ -113,6 +114,7 @@ fn agents_table_card(state: &AppState, agents: &[AgentConfigSummary], theme: &Us
         .py(9.0)
         .gap(12.0)
         .center_y()
+        .corners(inset_header_corners(theme.kit.radius.md))
         .fill(theme.colors.surface0.alpha(0.32))
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
         .child(
@@ -238,6 +240,7 @@ fn agents_table_card(state: &AppState, agents: &[AgentConfigSummary], theme: &Us
         .w_full()
         .radius(theme.kit.radius.md)
         .fill(theme.colors.mantle)
+        .border_layout()
         .border(1.0, theme.colors.border_subtle)
         .clip_soft(0.0)
         .child(col().w_full().scroll_x().child(table_inner))

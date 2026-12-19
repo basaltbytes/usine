@@ -193,13 +193,16 @@ fn header_bar(state: &AppState, project_id: &str, theme: &UsineTheme) -> El {
             .motion(rune::Spring::NONE),
     );
 
-    page_frame(col()).pb(20.0).child(page_header(
-        text("Loops"),
-        None,
-        Some(left),
-        Some(right),
-        theme,
-    ))
+    page_frame(col())
+        .pb(20.0)
+        .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
+        .child(page_header(
+            text("Loops"),
+            None,
+            Some(left),
+            Some(right),
+            theme,
+        ))
 }
 
 fn draft_failures_banner(state: &AppState, project_id: &str, theme: &UsineTheme) -> Option<El> {

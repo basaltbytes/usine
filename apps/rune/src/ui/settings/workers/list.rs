@@ -1,5 +1,6 @@
 //! Workers list view (`Route::Workers`), active worker table rows, and removed workers card.
 
+use crate::ui::components::inset_header_corners;
 use rune::{Color, Cursor, El, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, Callout, ControlSize};
 use usine_rune_core::api::types::{RemovedWorkerView, WorkerConfigurationView};
@@ -372,6 +373,7 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
             .py(9.0)
             .gap(12.0)
             .center_y()
+            .corners(inset_header_corners(theme.kit.radius.md))
             .fill(theme.colors.surface0.alpha(0.32))
             .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
             .child(
@@ -420,6 +422,7 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
             .w_full()
             .radius(theme.kit.radius.md)
             .fill(theme.colors.mantle)
+            .border_layout()
             .border(1.0, theme.colors.border_subtle)
             .clip_soft(0.0)
             .child(col().w_full().scroll_x().child(table_inner));

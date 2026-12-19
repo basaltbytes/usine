@@ -8,6 +8,7 @@ mod grants;
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::empty_state;
+use crate::ui::components::inset_header_corners;
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
     PageKind, settings_card, settings_page, settings_page_header, status_pill,
@@ -426,6 +427,7 @@ fn bindings_card(state: &AppState, project: Option<&str>, theme: &UsineTheme) ->
             .key("access-bindings-table")
             .w_full()
             .radius(theme.kit.radius.sm)
+            .border_layout()
             .border(1.0, theme.colors.border_subtle)
             .clip_soft(0.0)
             .child(
@@ -434,6 +436,7 @@ fn bindings_card(state: &AppState, project: Option<&str>, theme: &UsineTheme) ->
                     .px(12.0)
                     .py(8.0)
                     .gap(12.0)
+                    .corners(inset_header_corners(theme.kit.radius.sm))
                     .fill(theme.colors.surface0.alpha(0.32))
                     .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
                     .child(

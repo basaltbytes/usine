@@ -1,5 +1,6 @@
 //! Worker live machines table, preflight checks & findings card, and operational read body.
 
+use crate::ui::components::inset_header_corners;
 use rune::{Cursor, El, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 use usine_rune_core::api::types::{MachineView, PreflightCheckView, WorkerConfigurationView};
@@ -104,6 +105,7 @@ fn machines_card(worker: &WorkerConfigurationView, theme: &UsineTheme) -> El {
                 .px(12.0)
                 .py(8.0)
                 .gap(10.0)
+                .corners(inset_header_corners(theme.kit.radius.sm))
                 .fill(theme.colors.surface0.alpha(0.32))
                 .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
                 .child(
@@ -157,6 +159,7 @@ fn machines_card(worker: &WorkerConfigurationView, theme: &UsineTheme) -> El {
             .w_full()
             .radius(theme.kit.radius.sm)
             .fill(theme.colors.crust.alpha(0.45))
+            .border_layout()
             .border(1.0, theme.colors.border_subtle)
             .clip_soft(0.0)
             .child(col().w_full().scroll_x().child(table_inner));
@@ -328,6 +331,7 @@ fn preflight_and_findings_card(
                 .px(12.0)
                 .py(8.0)
                 .gap(12.0)
+                .corners(inset_header_corners(theme.kit.radius.sm))
                 .fill(theme.colors.surface0.alpha(0.32))
                 .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
                 .child(
@@ -503,6 +507,7 @@ fn preflight_and_findings_card(
             .w_full()
             .radius(theme.kit.radius.sm)
             .fill(theme.colors.crust.alpha(0.45))
+            .border_layout()
             .border(1.0, theme.colors.border_subtle)
             .clip_soft(0.0)
             .child(col().w_full().scroll_x().child(table_inner));

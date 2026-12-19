@@ -360,13 +360,15 @@ fn board_header(
 
     let actions = (!state.in_setup() && issue::allowed(project))
         .then(|| issue::new_issue_button(project, theme));
-    page_frame(col()).child(page_header(
-        text(project.display_name().to_owned()).truncate(),
-        Some((mark, 20.0)),
-        Some(meta),
-        actions,
-        theme,
-    ))
+    page_frame(col())
+        .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
+        .child(page_header(
+            text(project.display_name().to_owned()).truncate(),
+            Some((mark, 20.0)),
+            Some(meta),
+            actions,
+            theme,
+        ))
 }
 
 fn projection_failures_banner(project: &ProjectView, theme: &UsineTheme) -> El {
