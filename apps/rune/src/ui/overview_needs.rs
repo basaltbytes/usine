@@ -556,7 +556,7 @@ mod tests {
 
     fn collect_text(rt: &Runtime<AppState>) -> Vec<String> {
         let mut out = Vec::new();
-        for el in rt.elements() {
+        for el in rt.elements().into_iter().filter(|el| !el.exiting) {
             if let Some(t) = el.text {
                 out.push(t);
             }

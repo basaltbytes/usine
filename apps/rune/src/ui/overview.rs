@@ -640,6 +640,11 @@ mod tests {
         (rt, rx)
     }
 
+    fn reveal(rt: &mut Runtime<AppState>, key: &str) {
+        rt.update(|_, tx| tx.scroll_center_in_instant("overview-scroll", key));
+        rt.frame(1.0 / 60.0);
+    }
+
     fn collect_text(rt: &Runtime<AppState>) -> Vec<String> {
         let mut out = Vec::new();
         for el in rt.elements() {
@@ -746,14 +751,8 @@ mod tests {
         }
 
         // Click shared StallAction (`Reset cycle budget`) in Stalled section -> dispatches command.
-        let (x, y) = rt
-            .find("row-stall-reset-budget-acme/core#139-core/review-ask-budget-9")
-            .expect("Stalled row must mount shared StallAction button");
-        rt.pointer_move(x, y);
-        rt.pointer_down(x, y);
-        rt.pointer_up(x, y);
-        rt.frame(1.0 / 60.0);
-
+        reveal(&mut rt, "section-stalled");
+        rt.click("row-stall-reset-budget-acme/core#139-core/review-ask-budget-9");
         let cmd = rx
             .try_recv()
             .expect("clicking Stalled Reset cycle budget must dispatch command");
@@ -901,18 +900,15 @@ mod tests {
         );
 
         // Clicking Discard leftovers dispatches AppCommand::DiscardWorkerLeftovers.
-        let (dx, dy) = rt
-            .find("need-discard-leftovers-n-unconf")
-            .expect("Discard leftovers button visible");
-        rt.pointer_down(dx, dy);
-        rt.pointer_up(dx, dy);
-        rt.frame(1.0 / 60.0);
+        reveal(&mut rt, "need-discard-leftovers-n-unconf");
+        rt.click("need-discard-leftovers-n-unconf");
         assert!(matches!(
             rx.try_recv(),
             Ok(AppCommand::DiscardWorkerLeftovers { ref worker }) if worker == "old-worker"
         ));
 
         // Clicking Open worker navigates to WorkerDetail.
+        reveal(&mut rt, "need-open-worker-n-quota");
         rt.click("need-open-worker-n-quota");
         assert_eq!(
             rt.state.route,
@@ -926,13 +922,8 @@ mod tests {
         rt.invalidate();
         rt.settle_all();
         rt.frame(1.0 / 60.0);
-        let (sx, sy) = rt
-            .find("need-open-settings-n-upgrade")
-            .expect("Settings button visible on UpgradeDrainNeed");
-        rt.pointer_move(sx, sy);
-        rt.pointer_down(sx, sy);
-        rt.pointer_up(sx, sy);
-        rt.frame(1.0 / 60.0);
+        reveal(&mut rt, "need-open-settings-n-upgrade");
+        rt.click("need-open-settings-n-upgrade");
         assert_eq!(rt.state.route, Route::InstanceSettings);
 
         // Empty projects list in full mode (admin) shows "New project" button routing to Route::NewProject.
@@ -945,13 +936,8 @@ mod tests {
         rt.invalidate();
         rt.settle_all();
         rt.frame(1.0 / 60.0);
-        let (nx, ny) = rt
-            .find("overview-new-project-btn")
-            .expect("empty full-mode admin Overview must render New project button");
-        rt.pointer_move(nx, ny);
-        rt.pointer_down(nx, ny);
-        rt.pointer_up(nx, ny);
-        rt.frame(1.0 / 60.0);
+        reveal(&mut rt, "overview-new-project-btn");
+        rt.click("overview-new-project-btn");
         assert_eq!(rt.state.route, Route::NewProject);
     }
 
