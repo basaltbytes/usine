@@ -432,38 +432,33 @@ fn task_document_pane(
             theme,
         ));
 
-    let result_section = if run.state == "Succeeded" {
-        col()
-            .w_full()
-            .pt(14.0)
-            .gap(8.0)
-            .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
-            .child(
-                text("Result")
-                    .font(theme.heading_lg())
-                    .color(theme.colors.text),
-            )
-            .child(result_message_el(
+    let (heading, content) = if run.state == "Succeeded" {
+        (
+            "Result",
+            result_message_el(
                 run.result_message.as_deref().unwrap_or(""),
                 &run.repository,
                 state,
                 theme,
-            ))
+            ),
+        )
     } else {
+        ("Summary", run_summary_el(detail, state, theme))
+    };
+    inner = inner.child(
         col()
             .w_full()
-            .pt(14.0)
             .gap(8.0)
-            .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
             .child(
-                text("Summary")
+                text(heading)
+                    .w_full()
+                    .pt(14.0)
+                    .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
                     .font(theme.heading_lg())
                     .color(theme.colors.text),
             )
-            .child(run_summary_el(detail, state, theme))
-    };
-
-    inner = inner.child(result_section);
+            .child(content),
+    );
 
     col()
         .key("run-workspace-task-scroll")
