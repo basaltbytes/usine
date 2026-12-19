@@ -1,7 +1,7 @@
 use super::DisclosureScope;
 use crate::state::{AppState, DisclosureState};
 use crate::theme::{UsineTheme, icons, rgb, tone_border};
-use crate::ui::components::inset_header_corners;
+use crate::ui::components::{inset_header_corners, surface_card};
 use rune::{Color, El, Span, Tx, col, icon, rich, row, text};
 use rune_kit::syntax::{Syntax, SyntaxTheme, lang_for_path};
 use rune_kit::{
@@ -144,13 +144,10 @@ pub(super) fn diff_panel_el(title: &str, patch: &str, key_suffix: &str, theme: &
         );
     }
 
-    col()
+    surface_card(col(), theme)
         .key(format!("tool-diff-{key_suffix}"))
         .w_full()
-        .radius(theme.kit.radius.sm)
-        .fill(theme.colors.crust)
         .border_layout()
-        .border(1.0, theme.colors.border_subtle)
         .child(header)
         .child(body)
 }
@@ -399,12 +396,10 @@ pub fn code_panel_el(
             .key(format!("tool-code-view-{key_suffix}"))
     };
 
-    col()
+    surface_card(col(), theme)
         .key(format!("tool-code-{key_suffix}"))
         .w_full()
-        .radius(theme.kit.radius.sm)
         .clip_rounded(theme.kit.radius.sm)
-        .fill(theme.colors.crust)
         .border_layout()
         .border(
             1.0,

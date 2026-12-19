@@ -9,7 +9,10 @@ use usine_rune_core::commands::AppCommand;
 
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons, tone_border};
-use crate::ui::components::{repository_mark_with_pixels, usine_mark_running_el};
+use crate::ui::components::{
+    compact_empty_state, nested_standard_card, repository_mark_with_pixels, surface_card,
+    usine_mark_running_el,
+};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::palette::page;
 use crate::ui::settings::editor::{field_block, settings_card, status_pill};
@@ -127,14 +130,8 @@ pub(crate) fn repository_picker(state: &AppState, theme: &UsineTheme) -> (Option
             .filter(|name| !registered.contains(&name.to_ascii_lowercase()))
             .collect();
 
-        let mut picker = col()
+        let mut picker = nested_standard_card(theme)
             .key("instance-new-repo-picker")
-            .w_full()
-            .padding(16.0)
-            .gap(12.0)
-            .radius(theme.kit.radius.md)
-            .fill(theme.colors.surface0.alpha(0.35))
-            .border(1.0, theme.colors.border_subtle)
             .child(
                 text("Register a repository")
                     .font(theme.kit.ty.ui_medium)
@@ -387,11 +384,10 @@ pub(super) fn unassigned_repositories_card(state: &AppState, theme: &UsineTheme)
         .children(picker);
 
     if unassigned.is_empty() {
-        body = body.child(
-            text("Every registered repository is assigned to a project.")
-                .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0),
-        );
+        body = body.child(compact_empty_state(
+            "Every registered repository is assigned to a project.",
+            theme,
+        ));
     } else {
         let mut list = col().w_full().gap(6.0);
         for repo in unassigned {
@@ -401,7 +397,7 @@ pub(super) fn unassigned_repositories_card(state: &AppState, theme: &UsineTheme)
             for tag in &repo.tags {
                 tags_row = tags_row.child(status_pill(tag, theme.colors.subtext1, theme));
             }
-            let mut item = row()
+            let mut item = surface_card(row(), theme)
                 .key(format!("instance-unassigned-repo-{safe_repo}"))
                 .role("button")
                 .w_full()
@@ -410,9 +406,6 @@ pub(super) fn unassigned_repositories_card(state: &AppState, theme: &UsineTheme)
                 .gap(12.0)
                 .center_y()
                 .justify_between()
-                .radius(theme.kit.radius.sm)
-                .fill(theme.colors.surface0.alpha(0.32))
-                .border(1.0, theme.colors.border_subtle)
                 .hover_fill(theme.colors.surface0)
                 .cursor(Cursor::Pointer)
                 .focusable(true)

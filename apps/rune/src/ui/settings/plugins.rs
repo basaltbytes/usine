@@ -13,7 +13,10 @@ use usine_rune_core::commands::AppCommand;
 
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{empty_state, inset_header_corners, loading_skeleton_panel};
+use crate::ui::components::{
+    compact_empty_state, empty_state, inset_header_corners, loading_skeleton_panel, panel_card,
+    surface_card,
+};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::palette::page::{self, PageButton};
 use crate::ui::settings::editor::{
@@ -167,7 +170,7 @@ fn preflight_block(
             .w_full()
             .gap(8.0)
             .child(head)
-            .child(muted_small("No findings.", theme));
+            .child(compact_empty_state("No findings.", theme));
     }
     let mut findings = col().w_full().gap(6.0);
     for f in &pf.findings {
@@ -182,14 +185,11 @@ fn preflight_block(
         if !f.code.trim().is_empty() {
             trow = trow.child(mono_sm(&f.code, theme.colors.subtext0, theme));
         }
-        let mut item = col()
+        let mut item = surface_card(col(), theme)
             .w_full()
             .px(8.0)
             .py(8.0)
             .gap(2.0)
-            .radius(theme.kit.radius.sm)
-            .fill(theme.colors.crust.alpha(0.55))
-            .border(1.0, theme.colors.border_subtle)
             .child(trow);
         let msg = f.message_plain();
         if !msg.trim().is_empty() {
@@ -406,13 +406,10 @@ fn plugin_list_card(state: &AppState, plugin: &PluginView, theme: &UsineTheme) -
         );
     }
 
-    col()
+    panel_card(col(), theme)
         .key(format!("plugin-card-{safe}"))
         .w_full()
-        .radius(theme.kit.radius.md)
-        .fill(theme.colors.mantle)
         .border_layout()
-        .border(1.0, theme.colors.border_subtle)
         .clip_soft(0.0)
         .child(header)
         .child(body)
@@ -675,19 +672,12 @@ pub fn detail_view(
             "Stored configuration",
             Some("Current YAML entry stored for this plugin."),
             None,
-            col()
-                .w_full()
-                .px(12.0)
-                .py(8.0)
-                .radius(theme.kit.radius.sm)
-                .fill(theme.colors.crust)
-                .border(1.0, theme.colors.border_subtle)
-                .child(
-                    text(entity.text.clone())
-                        .font(theme.mono_table())
-                        .color(theme.colors.text)
-                        .wrap(),
-                ),
+            surface_card(col(), theme).w_full().px(12.0).py(8.0).child(
+                text(entity.text.clone())
+                    .font(theme.mono_table())
+                    .color(theme.colors.text)
+                    .wrap(),
+            ),
             theme,
         ));
     }

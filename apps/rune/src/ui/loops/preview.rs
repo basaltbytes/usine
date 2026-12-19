@@ -8,7 +8,8 @@ use usine_rune_core::commands::AppCommand;
 use usine_rune_core::flow::{FlowStream, short_name};
 
 use crate::state::AppState;
-use crate::theme::{UsineTheme, icons, tone_border};
+use crate::theme::{ThemedOverlay, UsineTheme, icons};
+use crate::ui::components::{compact_empty_state, surface_card};
 use crate::ui::loops::nodes::{stream_icon, stream_short_label};
 
 /// Mounts the `LoopPreview` / `ResumeLoop` dialog into `overlays` when open.
@@ -91,14 +92,13 @@ pub fn mount_preview_dialog(state: &AppState, theme: &UsineTheme, overlays: &mut
 
     Dialog::new("loop-preview-dialog", title)
         .open(true)
-        .width(720.0)
         .height(560.0)
         .body_padded(true)
         .body_scrollable(true)
         .on_close(|s: &mut AppState| s.loops_ui.preview = None)
         .child(body)
         .footer(footer)
-        .build(&theme.kit, overlays);
+        .mount(theme, overlays);
 }
 
 fn preview_loaded_body(
@@ -135,38 +135,23 @@ fn preview_loaded_body(
     );
 
     if !data.repositories_without_items.is_empty() {
-        out = out.child(
-            text(format!(
+        out = out.child(compact_empty_state(
+            format!(
                 "No stored items for this stream yet: {}.",
                 data.repositories_without_items.join(", ")
-            ))
-            .font(theme.kit.ty.small)
-            .color(theme.colors.subtext0)
-            .wrap(),
-        );
+            ),
+            theme,
+        ));
     }
 
     if data.items.is_empty() {
-        out = out.child(
-            row()
-                .w_full()
-                .padding(16.0)
-                .radius(theme.kit.radius.sm)
-                .fill(theme.colors.base)
-                .border(1.0, theme.colors.border_subtle)
-                .child(
-                    text("No stored items match this loop.")
-                        .font(theme.kit.ty.small)
-                        .color(theme.colors.overlay0),
-                ),
-        );
+        out = out.child(surface_card(row(), theme).w_full().padding(16.0).child(
+            compact_empty_state("No stored items match this loop.", theme),
+        ));
     } else {
-        let mut table = col()
+        let mut table = surface_card(col(), theme)
             .w_full()
-            .radius(theme.kit.radius.sm)
-            .clip_rounded(theme.kit.radius.sm)
-            .fill(theme.colors.base)
-            .border(1.0, theme.colors.border_subtle);
+            .clip_rounded(theme.kit.radius.sm);
         for (idx, item) in data.items.iter().enumerate() {
             let is_sel = selected_item_key == Some(item.item_key.as_str());
             table = table.child(preview_item_row(loop_name, item, idx > 0, is_sel, theme));
@@ -176,14 +161,11 @@ fn preview_loaded_body(
 
     if let Some(prompt) = &data.prompt {
         out = out.child(
-            col()
+            surface_card(col(), theme)
                 .key("preview-rendered-prompt")
                 .w_full()
                 .padding(12.0)
                 .gap(8.0)
-                .radius(theme.kit.radius.sm)
-                .fill(theme.colors.crust)
-                .border(1.0, theme.colors.border_subtle)
                 .child(
                     row()
                         .w_full()
@@ -220,18 +202,7 @@ fn preview_loaded_body(
     }
 
     if !data.failures.is_empty() {
-        let mut fail_col = col()
-            .w_full()
-            .padding(8.0)
-            .gap(6.0)
-            .radius(theme.kit.radius.sm)
-            .fill(theme.colors.run_failed.alpha(0.12))
-            .border(1.0, tone_border(theme.colors.run_failed))
-            .child(
-                text("Evaluation failures")
-                    .font(theme.kit.ty.small_medium)
-                    .color(theme.colors.run_failed),
-            );
+        let mut fail_col = Callout::danger().role("alert").title("Evaluation failures");
         for f in &data.failures {
             fail_col = fail_col.child(
                 row()
@@ -251,7 +222,7 @@ fn preview_loaded_body(
                     ),
             );
         }
-        out = out.child(fail_col);
+        out = out.child(fail_col.build(&theme.kit));
     }
 
     out

@@ -1,5 +1,5 @@
 use crate::theme::{UsineTheme, icons, tone_border};
-use crate::ui::components::inset_header_corners;
+use crate::ui::components::{inset_header_corners, panel_card};
 use crate::ui::task_detail::walkthrough::{WalkthroughCtx, file_status_tone, inline};
 use rune::{El, col, icon, row, text};
 use usine_rune_core::walkthrough::{I18nRow, Inline, MatrixRow};
@@ -28,14 +28,11 @@ pub(super) fn render_matrix(
         );
     }
 
-    let mut table = col()
+    let mut table = panel_card(col(), theme)
         .key(block_key)
         .w_full()
-        .radius(theme.kit.radius.md)
-        .clip_rounded(theme.kit.radius.md)
-        .fill(theme.colors.base)
         .border_layout()
-        .border(1.0, theme.colors.border_subtle)
+        .clip_rounded(theme.kit.radius.md)
         .child(header);
 
     for (r_idx, mrow) in rows.iter().enumerate() {
@@ -77,14 +74,11 @@ pub(super) fn render_table(
     block_key: &str,
     theme: &UsineTheme,
 ) -> El {
-    let mut table = col()
+    let mut table = panel_card(col(), theme)
         .key(block_key)
         .w_full()
-        .radius(theme.kit.radius.md)
-        .clip_rounded(theme.kit.radius.md)
-        .fill(theme.colors.base)
         .border_layout()
-        .border(1.0, theme.colors.border_subtle);
+        .clip_rounded(theme.kit.radius.md);
 
     if !head.is_empty() {
         let mut hdr = row()
@@ -183,13 +177,10 @@ pub(super) fn render_i18n(
             ),
         );
 
-    let mut table = col()
+    let mut table = panel_card(col(), theme)
         .w_full()
-        .radius(theme.kit.radius.md)
-        .clip_rounded(theme.kit.radius.md)
-        .fill(theme.colors.base)
         .border_layout()
-        .border(1.0, theme.colors.border_subtle)
+        .clip_rounded(theme.kit.radius.md)
         .child(header);
 
     for (idx, item) in rows.iter().enumerate() {

@@ -8,6 +8,9 @@ mod models;
 
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
+use crate::ui::components::{
+    compact_empty_state, loading_skeleton_panel, panel_card, standard_card,
+};
 use crate::ui::settings::editor::status_pill;
 use crate::ui::statistics::charts::tasks_done_chart;
 use crate::ui::statistics::details::run_details_disclosure;
@@ -17,7 +20,7 @@ use metrics::{
     kpi_first_time_right_card, kpi_tasks_done_card, kpi_tokens_per_task_card, time_per_task_card,
 };
 use rune::{El, col, icon, row, text};
-use rune_kit::{Button, ButtonVariant, Callout, ControlSize, SegmentedControl, Skeleton};
+use rune_kit::{Button, ButtonVariant, Callout, ControlSize, SegmentedControl};
 use usine_rune_core::api::types::{StatisticsView, StatisticsWindow, UntimedTasksView};
 use usine_rune_core::commands::AppCommand;
 
@@ -236,78 +239,6 @@ fn memory_kills_summary(kills: u64, attempts: u64, repeated: u64) -> String {
 // Overview Statistics Section
 // ---------------------------------------------------------------------------
 
-fn loading_skeleton_grid(theme: &UsineTheme) -> El {
-    let shimmer = theme.colors.surface0.alpha(0.70);
-    let make_card = |key: &str| {
-        col()
-            .key(key.to_owned())
-            .grow(1.0)
-            .min_w(220.0)
-            .padding(16.0)
-            .gap(12.0)
-            .radius(theme.kit.radius.md)
-            .fill(theme.colors.mantle)
-            .border(1.0, theme.colors.border_subtle)
-            .child(
-                Skeleton::new()
-                    .width(96.0)
-                    .height(11.0)
-                    .color(shimmer)
-                    .build(&theme.kit),
-            )
-            .child(
-                Skeleton::new()
-                    .width(140.0)
-                    .height(22.0)
-                    .color(shimmer)
-                    .build(&theme.kit),
-            )
-            .child(
-                Skeleton::new()
-                    .lines(2)
-                    .height(10.0)
-                    .color(shimmer)
-                    .build(&theme.kit),
-            )
-    };
-
-    col()
-        .key("stats-loading-skeleton")
-        .w_full()
-        .gap(12.0)
-        .child(
-            row()
-                .w_full()
-                .gap(12.0)
-                .flex_wrap()
-                .child(make_card("stats-skel-1"))
-                .child(make_card("stats-skel-2"))
-                .child(make_card("stats-skel-3")),
-        )
-        .child(
-            col()
-                .w_full()
-                .padding(16.0)
-                .gap(12.0)
-                .radius(theme.kit.radius.md)
-                .fill(theme.colors.mantle)
-                .border(1.0, theme.colors.border_subtle)
-                .child(
-                    Skeleton::new()
-                        .width(120.0)
-                        .height(12.0)
-                        .color(shimmer)
-                        .build(&theme.kit),
-                )
-                .child(
-                    Skeleton::new()
-                        .height(160.0)
-                        .color(shimmer)
-                        .build(&theme.kit),
-                ),
-        )
-}
-
 /// Renders the Overview Statistics section (mounted only when `state.shows_statistics()`).
 pub fn overview_section(state: &AppState, theme: &UsineTheme) -> El {
     let stats = &state.statistics;
@@ -386,18 +317,14 @@ pub fn overview_section(state: &AppState, theme: &UsineTheme) -> El {
 
         if data.tasks.is_empty() {
             body = body.child(
-                row()
+                panel_card(row(), theme)
                     .key("stats-empty-note")
                     .w_full()
                     .padding(16.0)
-                    .radius(theme.kit.radius.md)
-                    .fill(theme.colors.mantle)
-                    .border(1.0, theme.colors.border_subtle)
-                    .child(
-                        text(format!("No tasks done {}.", window_phrase(data.window)))
-                            .font(theme.kit.ty.ui)
-                            .color(theme.colors.subtext0),
-                    ),
+                    .child(compact_empty_state(
+                        format!("No tasks done {}.", window_phrase(data.window)),
+                        theme,
+                    )),
             );
         } else {
             // 1. Primary KPI cards row.
@@ -423,14 +350,8 @@ pub fn overview_section(state: &AppState, theme: &UsineTheme) -> El {
             body = body.child(kpis);
 
             // 2. Tasks Done chart card.
-            let chart_card = col()
+            let chart_card = standard_card(theme)
                 .key("stats-tasks-chart-card")
-                .w_full()
-                .padding(16.0)
-                .gap(12.0)
-                .radius(theme.kit.radius.md)
-                .fill(theme.colors.mantle)
-                .border(1.0, theme.colors.border_subtle)
                 .child(
                     row()
                         .w_full()
@@ -553,25 +474,26 @@ pub fn overview_section(state: &AppState, theme: &UsineTheme) -> El {
                 ),
         );
     } else if stats.loading {
-        section = section.child(loading_skeleton_grid(theme));
+        section = section.child(loading_skeleton_panel(
+            "Loading statistics…",
+            "Fetching task and run statistics.",
+            4,
+            theme,
+        ));
     } else {
         section = section.child(
-            row()
+            panel_card(row(), theme)
                 .key("stats-idle-note")
                 .w_full()
                 .px(16.0)
                 .py(12.0)
-                .radius(theme.kit.radius.md)
-                .fill(theme.colors.mantle)
-                .border(1.0, theme.colors.border_subtle)
-                .child(
-                    text(format!(
+                .child(compact_empty_state(
+                    format!(
                         "No statistics loaded yet ({}).",
                         stats.window.as_query_str()
-                    ))
-                    .font(theme.kit.ty.ui)
-                    .color(theme.colors.subtext0),
-                ),
+                    ),
+                    theme,
+                )),
         );
     }
 

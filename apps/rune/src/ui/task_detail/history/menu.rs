@@ -1,6 +1,7 @@
 use crate::state::{AppState, Route, RunEditFormState, RunEditIntent, TaskState};
-use crate::theme::{ThemedPopover, UsineTheme, icons};
+use crate::theme::{ThemedOverlay, UsineTheme, icons};
 use crate::ui::components::read::DetailPrefetch;
+use crate::ui::components::surface_card;
 use crate::ui::palette::page;
 use crate::ui::run::parts::short_prefix;
 use crate::ui::stall::retry_description;
@@ -424,14 +425,11 @@ pub(super) fn step_edit_form(
     let rid = run.id.clone();
     let intent = form.intent;
 
-    let mut box_el = col()
+    let mut box_el = surface_card(col(), theme)
         .key(format!("task-step-edit-form-{}", run.id))
         .w_full()
         .padding(12.0)
         .gap(12.0)
-        .radius(theme.kit.radius.sm)
-        .fill(theme.colors.base)
-        .border(1.0, theme.colors.border_input)
         .child(
             text(title)
                 .font(theme.kit.ty.small_medium)

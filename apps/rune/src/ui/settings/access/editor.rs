@@ -4,6 +4,7 @@ use super::{
 };
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons, tone_border};
+use crate::ui::components::{compact_empty_state, surface_card};
 use crate::ui::settings::editor::{
     EditorLayout, EntityEditorConfig, choice_pills, create_entity_panel, dispatch_entity_save,
     entity_editor_shell, fact_row, field_block, field_divider, field_problem, settings_card,
@@ -200,18 +201,11 @@ fn binding_form_body(
     let draft = resolve_binding_draft(state, identifier, default_project);
 
     // 1. Read-only Name field
-    let name_display = row()
-        .w_full()
-        .px(8.0)
-        .py(8.0)
-        .radius(theme.kit.radius.sm)
-        .fill(theme.colors.surface0.alpha(0.35))
-        .border(1.0, theme.colors.border_subtle)
-        .child(
-            text(draft.name.clone())
-                .font(theme.mono_md())
-                .color(theme.colors.subtext1),
-        );
+    let name_display = surface_card(row(), theme).w_full().px(8.0).py(8.0).child(
+        text(draft.name.clone())
+            .font(theme.mono_md())
+            .color(theme.colors.subtext1),
+    );
 
     // 2. Member selector: enrolled member pills + numeric ID fallback
     let mut member_section = col().w_full().gap(12.0);
@@ -297,9 +291,7 @@ fn binding_form_body(
                 .center_y()
                 .flex_wrap()
                 .child(
-                    text("No enrolled members loaded. You can enter a GitHub user ID below or enroll members first.")
-                        .font(theme.kit.ty.small)
-                        .color(theme.colors.subtext0),
+                    compact_empty_state("No enrolled members loaded. You can enter a GitHub user ID below or enroll members first.", theme),
                 )
                 .child(
                     Button::new("Open Members")

@@ -1,5 +1,6 @@
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons, tone_border};
+use crate::ui::components::surface_card;
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::toggle_switch;
 use rune::{Cursor, El, col, icon, row, text};
@@ -183,16 +184,13 @@ pub(super) fn scope_matrix_el(
             .w_full()
             .gap(12.0)
             .child(
-                row()
+                surface_card(row(), theme)
                     .w_full()
                     .px(12.0)
                     .py(8.0)
                     .gap(12.0)
                     .justify_between()
                     .center_y()
-                    .radius(theme.kit.radius.sm)
-                    .fill(theme.colors.surface0.alpha(0.35))
-                    .border(1.0, theme.colors.border_subtle)
                     .child(
                         col()
                             .grow(1.0)

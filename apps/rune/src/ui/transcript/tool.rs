@@ -4,8 +4,8 @@
 mod panels;
 
 use crate::state::{AppState, DisclosureState};
-use crate::theme::{UsineTheme, icons, tone_border};
-use crate::ui::components::{open_external_url, usine_mark_running_el};
+use crate::theme::{UsineTheme, icons};
+use crate::ui::components::{open_external_url, panel_card, usine_mark_running_el};
 use crate::ui::live_clock::LiveClockKind;
 use chrono::DateTime;
 use panels::diff_panel_el;
@@ -13,7 +13,7 @@ pub use panels::{
     build_ansi_rich_content, code_panel_el, mocha_syntax_theme, render_ansi_terminal_el,
 };
 use rune::{Align, Color, Cursor, El, Icon, Tx, col, icon, row, text};
-use rune_kit::Markdown;
+use rune_kit::{Callout, Markdown};
 use serde_json::Value;
 use usine_rune_core::transcript::{
     ToolCallEntry, ToolCategory, ToolPresentation, ToolSection, ToolState,
@@ -230,27 +230,7 @@ pub fn tool_row_el(
                 .children(status_el),
         );
 
-    let framed = expanded || entry.state.is_error() || is_selected_error;
-    let mut card = col()
-        .key(format!("tool-row-{}", entry.key))
-        .w_full()
-        .radius(theme.kit.radius.md);
-
-    if is_selected_error {
-        card = card
-            .fill(theme.colors.run_failed.alpha(0.08))
-            .border(1.0, tone_border(theme.colors.run_failed));
-    } else if entry.state.is_error() {
-        card = card
-            .fill(theme.colors.run_failed.alpha(0.04))
-            .border(1.0, tone_border(theme.colors.run_failed));
-    } else if framed {
-        card = card
-            .fill(theme.colors.mantle)
-            .border(1.0, theme.colors.border_subtle);
-    }
-
-    card = card.child(header);
+    let mut card = col().w_full().child(header);
 
     if expanded {
         card = card.child(
@@ -265,7 +245,23 @@ pub fn tool_row_el(
         );
     }
 
-    card
+    let frame = if is_selected_error || entry.state.is_error() {
+        let callout = Callout::danger()
+            .hide_icon()
+            .child(card)
+            .build(&theme.kit)
+            .padding(0.0);
+        if is_selected_error {
+            callout.border(1.0, theme.colors.run_failed)
+        } else {
+            callout
+        }
+    } else if expanded {
+        panel_card(card, theme)
+    } else {
+        card
+    };
+    frame.key(format!("tool-row-{}", entry.key))
 }
 
 /// Renders the expanded body of a tool call or delegation (`input` & `output` sections ordered

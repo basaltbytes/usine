@@ -1,5 +1,6 @@
 use super::*;
 use crate::theme::tone_border;
+use crate::ui::components::surface_card;
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn render_chapter_row(
@@ -459,12 +460,9 @@ pub(super) fn collapsible_meta_text(
                 .w_full()
         };
         block = block.child(
-            col()
+            surface_card(col(), theme)
                 .w_full()
                 .padding(8.0)
-                .radius(theme.kit.radius.sm)
-                .fill(theme.colors.mantle)
-                .border(1.0, theme.colors.border_subtle)
                 .child(content),
         );
     }

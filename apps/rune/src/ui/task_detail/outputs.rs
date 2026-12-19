@@ -9,7 +9,7 @@ use usine_rune_core::commands::AppCommand;
 
 use crate::state::{AppState, TaskState, full_time_label};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{open_external_url, panel_card, section_heading};
+use crate::ui::components::{open_external_url, panel_card, section_heading, surface_card};
 use crate::ui::run::parts::{short_loop_name, short_prefix};
 
 /// Returns whether `output` is a compiled Balade walkthrough (`type == "balade.walkthrough"`).
@@ -193,10 +193,7 @@ pub fn other_outputs_section(
         return None;
     }
 
-    let mut list = panel_card(theme)
-        .key("task-outputs-list")
-        .padding(0.0)
-        .gap(0.0);
+    let mut list = panel_card(col(), theme).w_full().key("task-outputs-list");
 
     for (idx, output) in outputs.iter().enumerate() {
         let cache = task_state
@@ -437,30 +434,21 @@ fn output_preview_body(
     };
 
     if let Some(md_str) = val.as_str() {
-        return col()
-            .w_full()
-            .padding(12.0)
-            .radius(theme.kit.radius.sm)
-            .fill(theme.colors.base)
-            .border(1.0, theme.colors.border_subtle)
-            .child(
-                Markdown::new(md_str)
-                    .style(crate::ui::markdown::catppuccin_markdown_style(theme, false))
-                    .scroll_wide(true)
-                    .selectable(true)
-                    .on_link_tx(|s: &mut AppState, url, tx: &mut Tx| open_external_url(s, url, tx))
-                    .build(&theme.kit)
-                    .key(format!("task-output-md-{}-{}", output.run_id, output.name)),
-            );
+        return surface_card(col(), theme).w_full().padding(12.0).child(
+            Markdown::new(md_str)
+                .style(crate::ui::markdown::catppuccin_markdown_style(theme, false))
+                .scroll_wide(true)
+                .selectable(true)
+                .on_link_tx(|s: &mut AppState, url, tx: &mut Tx| open_external_url(s, url, tx))
+                .build(&theme.kit)
+                .key(format!("task-output-md-{}-{}", output.run_id, output.name)),
+        );
     }
 
     let pretty = serde_json::to_string_pretty(val).unwrap_or_else(|_| val.to_string());
-    col()
+    surface_card(col(), theme)
         .w_full()
         .padding(12.0)
-        .radius(theme.kit.radius.sm)
-        .fill(theme.colors.base)
-        .border(1.0, theme.colors.border_subtle)
         .scroll_x()
         .child(
             text(pretty)
