@@ -308,6 +308,42 @@ fn refused_notice_operation_shows_the_reason_without_dispatching() {
 }
 
 #[test]
+fn dedicated_approval_and_budget_reset_stay_disabled_when_the_need_or_route_denies_access() {
+    let approve = "Approve requires operate access.";
+    let reset = "Reset requires operate access.";
+    for (approve_can, reset_can) in [
+        (refused(approve), refused(reset)),
+        (Can::allowed(), Can::allowed()),
+    ] {
+        let (mut rt, mut rx) = build_scene_runtime("overview");
+        let Some(FactoryOverview::Ready { needs_you, .. }) = &mut rt.state.overview else {
+            panic!()
+        };
+        *needs_you = vec![
+            NeedView::from_raw(json!({
+                "_tag": "ApprovalNeed", "id": "review", "runId": "run-142",
+                "can": {"approve": approve_can},
+                "notice": {"title": "Review", "actions": [{
+                    "_tag": "Operation", "label": "Approve", "operation": "usine.approve",
+                    "can": refused(approve)
+                }]}
+            })),
+            NeedView::from_raw(json!({
+                "_tag": "CycleBudgetNeed", "id": "budget", "ask": {"id": "ask-1"},
+                "can": {"resetCycleBudget": reset_can},
+                "notice": {"title": "Build", "actions": [{
+                    "_tag": "Operation", "label": "Reset cycle budget",
+                    "operation": "usine.reset_cycle_budget", "can": refused(reset)
+                }]}
+            })),
+        ];
+        assert_refused(&mut rt, "Approve · Review", approve);
+        assert_refused(&mut rt, "Reset cycle budget · Build", reset);
+        assert!(rx.try_recv().is_err());
+    }
+}
+
+#[test]
 fn dedicated_approval_replaces_the_notice_operation_and_locks_the_need_while_pending() {
     let (mut rt, mut rx) = build_scene_runtime("overview");
     let Some(FactoryOverview::Ready { needs_you, .. }) = &mut rt.state.overview else {
