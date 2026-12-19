@@ -3,6 +3,7 @@
 mod desktop;
 pub(crate) mod detail;
 mod full;
+mod permissions;
 
 use std::path::PathBuf;
 
@@ -41,6 +42,7 @@ static SCENES: &[SceneEntry] = &[
     ("boot", scene_boot),
     ("boot-error", scene_boot_error),
     ("overview", scene_overview),
+    ("no-project-access", permissions::no_project_access),
     ("board", scene_board),
     ("run-drawer", scene_run_drawer),
     ("notification-tray", scene_notification_tray),
@@ -49,11 +51,17 @@ static SCENES: &[SceneEntry] = &[
     ("task-files", scene_task_files),
     ("task-walkthrough", scene_task_walkthrough),
     ("run", scene_run),
+    ("run-without-intervene", permissions::run_without_intervene),
+    ("run-access-denied", permissions::run_access_denied),
     ("loops", scene_loops),
     ("loops-drawer", scene_loops_drawer),
     ("loops-label-edit", scene_loops_label_edit),
     ("loops-list", scene_loops_list),
     ("conversations", scene_conversations),
+    (
+        "conversations-read-only",
+        permissions::read_only_conversation,
+    ),
     ("setup", scene_setup),
     ("overview-stats", scene_overview_stats),
     ("project-settings", scene_project_settings),
@@ -84,7 +92,7 @@ static SCENES: &[SceneEntry] = &[
     ("first-launch", scene_first_launch),
 ];
 
-/// Returns all 38 deterministic headless scenes for `--scene` / `--snap` and tests.
+/// Returns all deterministic headless scenes for `--scene` / `--snap` and tests.
 pub fn scenes() -> &'static [SceneEntry] {
     SCENES
 }

@@ -1,4 +1,4 @@
-//! Comprehensive layout-bounds regression suite across all 38 debug scenes at standard
+//! Comprehensive layout-bounds regression suite across all debug scenes at standard
 //! (`1360x860`) and narrow (`960x620`, `900x620`) viewports, plus long-text stress scenarios
 //! (`-next.*` versions, long repo/branch/loop names, long file paths, armed confirmations, and
 //! minimum sidebar widths) (`#1769`).
@@ -388,7 +388,7 @@ fn assert_layout_invariants(rt: &Runtime<AppState>, vw: f32, vh: f32, context: &
 #[test]
 fn all_debug_scenes_fit_without_overflow_at_standard_and_narrow_viewports() {
     let list = scenes();
-    assert_eq!(list.len(), 38, "expected all 38 registered debug scenes");
+    assert_eq!(list.len(), 42, "expected all 42 registered debug scenes");
 
     for &(scene_name, _) in list {
         for &(vw, vh) in VIEWPORTS {
