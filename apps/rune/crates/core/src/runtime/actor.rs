@@ -160,6 +160,12 @@ pub(super) enum BootOutcome {
     Shutdown,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum InitialReads {
+    WithOverview,
+    AfterOverview,
+}
+
 pub(super) struct RuntimeActor {
     pub(super) options: LaunchOptions,
     pub(super) paths: DesktopPaths,
@@ -188,6 +194,7 @@ pub(super) struct RuntimeActor {
     pub(super) provider_login_polling: bool,
     pub(super) url_scheme_registered: bool,
     pub(super) verified_version: Option<VerifiedVersion>,
+    pub(super) remote_pool: crate::api::client::RemotePool,
     pub(super) browser_auth_seq: u64,
     pub(super) pending_browser_auth: Option<PendingBrowserAuth>,
     pub(super) setup_manifest_seq: u64,
@@ -200,7 +207,7 @@ pub(super) struct RuntimeActor {
     pub(super) pending_sse_plan: Option<RefreshPlan>,
     pub(super) sse_flush_deadline: Option<tokio::time::Instant>,
     pub(super) overview_loaded: bool,
-    pub(super) initial_load_pending: bool,
+    pub(super) initial_reads: Option<InitialReads>,
     pub(super) avatar_client: Option<reqwest::Client>,
     pub(super) in_flight_avatars: HashSet<String>,
     pub(super) config_save_in_flight: usize,
@@ -287,6 +294,7 @@ pub(crate) async fn run_actor(
         provider_login_polling: false,
         url_scheme_registered: false,
         verified_version: None,
+        remote_pool: Default::default(),
         browser_auth_seq: 0,
         pending_browser_auth: None,
         setup_manifest_seq: 0,
@@ -299,7 +307,7 @@ pub(crate) async fn run_actor(
         pending_sse_plan: None,
         sse_flush_deadline: None,
         overview_loaded: false,
-        initial_load_pending: false,
+        initial_reads: None,
         avatar_client: None,
         in_flight_avatars: HashSet::new(),
         config_save_in_flight: 0,
@@ -439,7 +447,7 @@ impl RuntimeActor {
         self.pending_sse_plan = None;
         self.sse_flush_deadline = None;
         self.overview_loaded = false;
-        self.initial_load_pending = false;
+        self.initial_reads = None;
         self.config_save_in_flight = 0;
     }
 

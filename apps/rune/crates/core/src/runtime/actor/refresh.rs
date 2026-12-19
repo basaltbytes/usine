@@ -50,6 +50,14 @@ impl RuntimeActor {
         }
     }
 
+    pub(in crate::runtime) fn load_instance_details(&mut self) {
+        self.dispatch_refresh_slot(RefreshSlot::Capabilities, SlotOptions::default());
+        self.dispatch_refresh_slot(RefreshSlot::PluginOperations, SlotOptions::default());
+        self.dispatch_refresh_slot(RefreshSlot::Agents, SlotOptions::default());
+        self.dispatch_refresh_slot(RefreshSlot::ConversationStatus, SlotOptions::default());
+        self.refresh_conversations();
+    }
+
     pub(super) fn refresh_conversations(&mut self) {
         self.dispatch_refresh_slot(RefreshSlot::Conversations, SlotOptions::default());
         self.dispatch_refresh_slot(RefreshSlot::UnreadConversations, SlotOptions::default());
