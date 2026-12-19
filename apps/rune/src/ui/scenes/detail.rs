@@ -16,7 +16,10 @@ use usine_rune_core::api::types::{
 };
 
 pub(crate) use conversations::scene_conversations;
-pub(crate) use loops::{scene_loops, scene_loops_drawer, scene_loops_label_edit, scene_loops_list};
+pub(crate) use loops::{
+    scene_loops, scene_loops_drawer, scene_loops_label_edit, scene_loops_list, scene_loops_menu,
+    scene_loops_source,
+};
 pub(crate) use task::{
     scene_task, scene_task_files, scene_task_walkthrough, scene_walkthrough_tables,
 };

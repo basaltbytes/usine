@@ -20,11 +20,7 @@ use usine_rune_core::api::types::{
 };
 use usine_rune_core::commands::{LogLine, LogStream, ServerPhase, ServerSnapshot};
 
-use self::detail::{
-    scene_conversations, scene_loops, scene_loops_drawer, scene_loops_label_edit, scene_loops_list,
-    scene_notification_tray, scene_run, scene_run_drawer, scene_run_tools, scene_setup, scene_task,
-    scene_task_files, scene_task_walkthrough, scene_walkthrough_tables,
-};
+use self::detail::{scene_conversations, scene_run, scene_run_drawer, scene_setup, scene_task};
 use self::full::{
     scene_access, scene_agent_detail, scene_agents, scene_history, scene_instance_settings,
     scene_members, scene_overview_stats, scene_plugins, scene_project_access,
@@ -59,7 +55,7 @@ static SCENES: &[SceneEntry] = &[
     ("description-failed", reads::description_failed),
     ("setup-banner", reads::setup_banner),
     ("run-drawer", scene_run_drawer),
-    ("notification-tray", scene_notification_tray),
+    ("notification-tray", detail::scene_notification_tray),
     ("tasks", scene_tasks),
     ("task", scene_task),
     ("task-from-card", reads::task_from_card),
@@ -68,17 +64,19 @@ static SCENES: &[SceneEntry] = &[
         state.palette_open = true;
         state.palette_query.focused = true;
     }),
-    ("task-files", scene_task_files),
-    ("task-walkthrough", scene_task_walkthrough),
-    ("walkthrough-tables", scene_walkthrough_tables),
+    ("task-files", detail::scene_task_files),
+    ("task-walkthrough", detail::scene_task_walkthrough),
+    ("walkthrough-tables", detail::scene_walkthrough_tables),
     ("run", scene_run),
     ("run-without-intervene", permissions::run_without_intervene),
     ("run-access-denied", permissions::run_access_denied),
-    ("run-tools", scene_run_tools),
-    ("loops", scene_loops),
-    ("loops-drawer", scene_loops_drawer),
-    ("loops-label-edit", scene_loops_label_edit),
-    ("loops-list", scene_loops_list),
+    ("run-tools", detail::scene_run_tools),
+    ("loops", detail::scene_loops),
+    ("loops-drawer", detail::scene_loops_drawer),
+    ("loops-menu", detail::scene_loops_menu),
+    ("loops-source", detail::scene_loops_source),
+    ("loops-label-edit", detail::scene_loops_label_edit),
+    ("loops-list", detail::scene_loops_list),
     ("conversations", scene_conversations),
     (
         "conversations-read-only",

@@ -116,9 +116,8 @@ fn page_titles_actions_and_content_align_at_both_widths() {
             if !split {
                 let available: f32 = if size.0 == 1360.0 { 1067.0 } else { 667.0 };
                 let width = match scene {
-                    "agent-detail" | "worker-detail" | "instance-settings" | "project-settings" => {
-                        available.min(920.0)
-                    }
+                    "agent-detail" | "worker-detail" | "instance-settings" | "project-settings"
+                    | "loops-source" => available.min(920.0),
                     _ => available,
                 };
                 assert_eq!(header.rect[2], width, "{context}");
@@ -765,6 +764,7 @@ fn scene_surfaces_and_text_use_the_desktop_theme() {
                 "desktop-updates" => Some("updates-modal-dialog"),
                 "notification-tray" => Some("notification-tray-content"),
                 "loops-label-edit" => Some("flow-label-editor-content"),
+                "loops-menu" => Some("drawer-actions-popover-content"),
                 _ => None,
             };
             if let Some(key) = overlay {
