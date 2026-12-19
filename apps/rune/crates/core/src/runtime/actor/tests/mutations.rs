@@ -517,3 +517,30 @@ async fn step_output_download_saves_the_response_and_reports_read_and_write_erro
         Some(BackendEvent::ActionFinished { error: Some(_), .. })
     ));
 }
+
+#[tokio::test]
+async fn editor_reads_only_the_latest_revision_of_the_open_entity() {
+    let (url, _) = spawn_mock_http(|req| match req.target.as_str() {
+        "/api/configuration/entities/loop/main%2Freview" => MockResponse::json(
+            200,
+            &json!({
+                "key": {"kind": "loop", "identifier": "main/review"},
+                "value": {}, "text": "review", "number": 17
+            }),
+        ),
+        "/api/configuration/revisions?kind=loop&identifier=main%2Freview&limit=1" => MockResponse::json(
+            200,
+            &json!({"revisions": [{"number": 12, "actor": "Alex", "time": "2026-12-10T17:48:00Z"}]}),
+        ),
+        _ => MockResponse::json(404, &json!({})),
+    }).await;
+    let sink = Arc::new(RecordingSink::new());
+    mutation_context(&url, sink.clone())
+        .fetch_configuration_entity("loop".into(), "main/review".into())
+        .await;
+
+    assert!(sink.snapshot().iter().any(|event| matches!(event,
+        BackendEvent::EntityRevisionLoaded(change)
+            if change.head == 17 && change.revision.number == 12 && change.revision.actor.as_deref() == Some("Alex")
+    )));
+}

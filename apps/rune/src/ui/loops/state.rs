@@ -73,6 +73,7 @@ pub enum PendingLeave {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PayloadPickerTarget {
     Condition,
+    Priority,
     Prompt,
     Approval,
     Selector,

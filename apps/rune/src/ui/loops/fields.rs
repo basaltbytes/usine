@@ -2,7 +2,10 @@
 
 use std::{borrow::Cow, rc::Rc};
 
-use rune::{Cursor, El, GrowthSpec, ScrollSpec, TextEdit, Tx, col, row, text};
+use rune::{
+    Chord, ChordKey, ChordMod, Cursor, El, GrowthSpec, KeyEvent, ScrollSpec, TextEdit, Tx, col,
+    row, text,
+};
 use rune_kit::{Button, ButtonVariant, ControlSize, ScrollBar, TextInput};
 use serde_json::Value;
 use usine_rune_core::api::types::StreamCapabilityView;
@@ -12,6 +15,40 @@ use super::state::{PayloadPickerTarget, edit_loop_field_and_check};
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{compact_empty_state, loading_skeleton_row, surface_card};
+
+fn open_picker(state: &mut AppState, target: PayloadPickerTarget) {
+    let ui = &mut state.loops_ui;
+    if target == PayloadPickerTarget::Prompt {
+        ui.prompt_editing = true;
+    }
+    ui.payload_picker_open = Some(target);
+    ui.payload_filter_edit = TextEdit::default();
+}
+
+pub(super) fn picker_shortcut(
+    target: PayloadPickerTarget,
+) -> impl Fn(&mut AppState, &KeyEvent, &mut Tx) -> bool {
+    const FIELDS: Chord = Chord::new(ChordKey::Char(' ')).with(ChordMod::Ctrl);
+    move |state, event, tx| {
+        if !FIELDS.matches_tx(event, tx) {
+            return false;
+        }
+        open_picker(state, target);
+        tx.scroll_into_view("payload-field-picker");
+        true
+    }
+}
+
+pub(super) fn priority_value(base: &Value, text: &str) -> Value {
+    let trimmed = text.trim();
+    let value = (!trimmed.is_empty()).then(|| {
+        trimmed
+            .parse::<i64>()
+            .map(Value::from)
+            .unwrap_or_else(|_| Value::from(trimmed))
+    });
+    usine_rune_core::flow::model::encode_option(base, value)
+}
 
 pub(super) fn field_button(
     state: &AppState,
@@ -28,15 +65,10 @@ pub(super) fn field_button(
         })
         .control_size(ControlSize::Small)
         .on_press(move |s: &mut AppState| {
-            let ui = &mut s.loops_ui;
-            if ui.payload_picker_open == Some(target) {
-                ui.payload_picker_open = None;
+            if s.loops_ui.payload_picker_open == Some(target) {
+                s.loops_ui.payload_picker_open = None;
             } else {
-                if target == PayloadPickerTarget::Prompt {
-                    ui.prompt_editing = true;
-                }
-                ui.payload_picker_open = Some(target);
-                ui.payload_filter_edit = TextEdit::default();
+                open_picker(s, target);
             }
         })
         .build(&theme.kit)
@@ -50,10 +82,12 @@ pub(super) fn payload_field_picker(
 ) -> El {
     let stream = flow.stream.capability(&state.capabilities);
     let loop_id = flow.id.clone();
+    let priority = flow.raw["priority"].clone();
     picker(state, stream, theme, move |s, tx, field| {
         let ui = &mut s.loops_ui;
         ui.payload_picker_open = None;
         let (edit, path) = match target {
+            PayloadPickerTarget::Priority => (&mut ui.priority_edit, "priority"),
             PayloadPickerTarget::Condition => (&mut ui.condition_edit, "trigger.if"),
             PayloadPickerTarget::Prompt => (&mut ui.prompt_edit, "body"),
             PayloadPickerTarget::Approval => (&mut ui.approval_cel_edit, "approval"),
@@ -70,7 +104,12 @@ pub(super) fn payload_field_picker(
         );
         edit.text = next.clone();
         edit.set_caret(cursor);
-        edit_loop_field_and_check(s, &loop_id, path, Some(Value::String(next)));
+        let value = if target == PayloadPickerTarget::Priority {
+            priority_value(&priority, &next)
+        } else {
+            Value::String(next)
+        };
+        edit_loop_field_and_check(s, &loop_id, path, Some(value));
     })
 }
 

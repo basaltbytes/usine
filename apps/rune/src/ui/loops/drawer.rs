@@ -18,7 +18,7 @@ use usine_rune_core::flow::{EntitySaveStatus, FlowLoop, ProblemPlace, problem_pl
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{overlay_surface, status_badge};
-use crate::ui::loops::fields::{field_button, payload_field_picker};
+use crate::ui::loops::fields::{field_button, payload_field_picker, picker_shortcut};
 use crate::ui::loops::nodes::{stream_icon, stream_short_label};
 use crate::ui::loops::state::{
     DRAWER_WIDTH, DrawerEditorMode, FlowSceneData, PayloadPickerTarget, close_loop_drawer,
@@ -569,6 +569,7 @@ pub fn writing_sheet_overlay(state: &AppState, loop_id: &str, theme: &UsineTheme
                 edit_loop_field_and_check(s, &loop_id_edit, "body", Some(Value::String(body)));
             })
             .build(&theme.kit)
+            .on_key_preview(picker_shortcut(PayloadPickerTarget::Prompt))
             .key("writing-sheet-editor"),
     );
 

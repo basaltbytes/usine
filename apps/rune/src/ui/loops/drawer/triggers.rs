@@ -14,7 +14,7 @@ use usine_rune_core::flow::{
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::surface_card;
-use crate::ui::loops::fields::{field_button, payload_field_picker};
+use crate::ui::loops::fields::{field_button, payload_field_picker, picker_shortcut};
 use crate::ui::loops::nodes::lifted_accent_color;
 use crate::ui::loops::state::{
     FlowSceneData, PayloadPickerTarget, edit_loop_field_and_check, edit_loop_labels_and_check,
@@ -107,6 +107,7 @@ pub fn triggers_section(
             edit_loop_field_and_check(s, &loop_id_cond, "trigger.if", next);
         })
         .build(&theme.kit)
+        .on_key_preview(picker_shortcut(PayloadPickerTarget::Condition))
         .key("drawer-condition-input");
 
     let picker_open = state.loops_ui.payload_picker_open == Some(PayloadPickerTarget::Condition);

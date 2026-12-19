@@ -342,6 +342,102 @@ fn drawer_switches_to_schedule_and_edits_a_registered_plugin_stream() {
 }
 
 #[test]
+fn primary_enter_validates_the_label_before_saving_the_flow() {
+    let (mut rt, mut rx) = build_loops_runtime("loops-label-edit");
+    crate::ui::loops::state::edit_loop_field_and_check(
+        &mut rt.state,
+        "core/implement",
+        "body",
+        Some("Updated prompt".into()),
+    );
+    click_key(&mut rt, "label-form-description");
+    let submit = KeyEvent {
+        key: Key::Enter,
+        mods: Mods {
+            cmd: true,
+            ..Default::default()
+        },
+    };
+    rt.paste("x".repeat(101));
+    rt.key(submit.clone());
+    rt.frame(0.1);
+    assert!(rt.find("label-form-body").is_some());
+    assert!(
+        !std::iter::from_fn(|| rx.try_recv().ok())
+            .any(|cmd| matches!(cmd, AppCommand::SaveFlowBatch { .. }))
+    );
+    rt.key(KeyEvent::from(Key::Command('a')));
+    rt.paste("Ready to work");
+    rt.key(submit);
+    rt.frame(0.1);
+    assert!(rt.find("label-form-body").is_none());
+    assert!(std::iter::from_fn(|| rx.try_recv().ok()).any(|cmd| matches!(cmd,
+        AppCommand::SaveFlowBatch { project, saves } if project == "core"
+            && saves.iter().any(|save| save.key.kind == "label")
+            && saves.iter().any(|save| save.key.kind == "loop" && save.key.identifier == "core/implement")
+    )));
+}
+
+#[test]
+fn control_space_opens_payload_fields_in_expressions_and_both_prompt_editors() {
+    use crate::ui::loops::state::{ApprovalMode, PayloadPickerTarget};
+    for (field, section, target) in [
+        ("drawer-condition-input", 0, PayloadPickerTarget::Condition),
+        ("drawer-approval-cel", 3, PayloadPickerTarget::Approval),
+        ("drawer-priority-input", 3, PayloadPickerTarget::Priority),
+        ("drawer-prompt-editor", 1, PayloadPickerTarget::Prompt),
+        ("writing-sheet-editor", 1, PayloadPickerTarget::Prompt),
+    ] {
+        let (mut rt, mut rx) = build_loops_runtime("loops-drawer");
+        rt.update(|s, _| {
+            s.capabilities = stream_capabilities();
+            let ui = &mut s.loops_ui;
+            ui.drawer_sections_open = [false; 4];
+            ui.drawer_sections_open[section] = true;
+            ui.approval_mode = ApprovalMode::Condition;
+            ui.prompt_editing = true;
+            ui.writing_sheet_open = field == "writing-sheet-editor";
+        });
+        rt.frame(0.1);
+        rt.settle_all();
+        rt.click(field);
+        while rx.try_recv().is_ok() {}
+        rt.key(KeyEvent {
+            key: Key::Text(" ".into()),
+            mods: Mods {
+                ctrl: true,
+                ..Default::default()
+            },
+        });
+        rt.frame(0.1);
+        assert_eq!(
+            rt.state.loops_ui.payload_picker_open,
+            Some(target),
+            "{field}"
+        );
+        let searches = rt
+            .elements()
+            .iter()
+            .filter(|el| el.key.as_deref() == Some("payload-field-search"))
+            .count();
+        assert_eq!(searches, 1, "{field}");
+        assert!(
+            !std::iter::from_fn(|| rx.try_recv().ok())
+                .any(|cmd| matches!(cmd, AppCommand::CheckLoopDraft { .. })),
+            "opening fields edited {field}"
+        );
+
+        if field == "drawer-priority-input" {
+            rt.click("payload-field-repo.name");
+            assert!(std::iter::from_fn(|| rx.try_recv().ok()).any(|cmd| matches!(
+                cmd, AppCommand::CheckLoopDraft { value: Some(value), .. }
+                    if value["priority"]["_tag"] == "Some" && value["priority"]["value"] == "repo.name"
+            )));
+        }
+    }
+}
+
+#[test]
 fn condition_picker_waits_for_capabilities_and_inserts_a_filtered_plugin_field() {
     use serde_json::json;
 
