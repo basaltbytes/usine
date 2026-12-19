@@ -57,9 +57,19 @@ pub struct RefreshStatus {
     pub board_updated: HashMap<String, String>,
     pub tasks_updated: HashMap<String, String>,
     overview_updated: Option<String>,
+    configuration_updated: Option<String>,
     // Most recent last. A successful sibling read doesn't end another read's outage.
     failures: Vec<Failure>,
     next_poll: Option<f64>,
+}
+
+fn shows_configuration(route: &Route) -> bool {
+    matches!(
+        route.operator_view(),
+        Some(
+            OperatorView::Configuration | OperatorView::ProjectConfiguration | OperatorView::Loops
+        )
+    )
 }
 
 impl RefreshStatus {
@@ -74,6 +84,7 @@ impl RefreshStatus {
             Route::Board { project } => self.board_updated.get(project).cloned(),
             Route::Tasks { project } => self.tasks_updated.get(project).cloned(),
             Route::Overview => self.overview_updated.clone(),
+            _ if shows_configuration(route) => self.configuration_updated.clone(),
             _ => None,
         };
         self.failures.clear();
@@ -172,6 +183,11 @@ impl AppState {
                     .tasks_updated
                     .insert(project.project_id().into_owned(), time.clone());
             }
+            BackendEvent::ConfigurationLoaded(_)
+            | BackendEvent::CapabilitiesLoaded(_)
+            | BackendEvent::AgentsLoaded(_) => {
+                self.refresh.configuration_updated = Some(time.clone());
+            }
             BackendEvent::OverviewLoaded(_) => {
                 self.refresh.overview_updated = Some(time.clone());
                 // A full overview includes the attention list. A navigation shell doesn't.
@@ -192,14 +208,7 @@ impl AppState {
     fn page_read<'a>(&self, event: &'a BackendEvent) -> Option<(Source, Option<&'a str>)> {
         use BackendEvent as Event;
         let route = &self.route;
-        let config = matches!(
-            route.operator_view(),
-            Some(
-                OperatorView::Configuration
-                    | OperatorView::ProjectConfiguration
-                    | OperatorView::Loops
-            )
-        );
+        let config = shows_configuration(route);
         let task = |key: &TaskKey| {
             matches!(route, Route::TaskDetail { repository, number, .. }
                 if repository == &key.repository && *number == key.number)
@@ -350,7 +359,7 @@ impl AppState {
     }
 }
 
-fn local_time() -> String {
+pub(super) fn local_time() -> String {
     DateTime::<Local>::from(rune::time::system_now())
         .format("%H:%M:%S")
         .to_string()

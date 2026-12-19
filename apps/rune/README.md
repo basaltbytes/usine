@@ -10,6 +10,10 @@ Configuration forms preserve keys that the server supplies even when the desktop
 
 **Factory setup** supports GitHub App recovery and optional supervisor configuration. [Edit configuration](../docs/src/content/docs/guides/use-the-desktop-app.md#edit-configuration) covers loop repairs, scheduled and plugin triggers, plugin settings, and switching between forms and YAML or Markdown.
 
+## Task and run navigation
+
+[Reopen tasks and runs](../docs/src/content/docs/guides/use-the-desktop-app.md#reopen-tasks-and-runs) describes the in-memory limits and hover behavior. Use `--scene task-from-card` to inspect the header before the task response arrives. The UI keeps each task validator and run cursor with the retained detail. The actor shares in-flight reads between hover and navigation and tracks list freshness across change notices.
+
 ## Task details
 
 On [the task page](../docs/src/content/docs/guides/use-the-desktop-app.md#review-a-task), select **Download JSON** to save a step output. Use the debug scenes `task-multi-repo`, `task-truncated`, `task-files-no-attempts`, and `task-files-no-commits` to inspect the repository filter, GitHub link, and comparison messages.

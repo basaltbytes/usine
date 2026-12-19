@@ -94,3 +94,12 @@ pub(super) fn setup_banner(state: &mut AppState) {
     scene_setup(state);
     state.route = Route::Overview;
 }
+
+pub(super) fn task_from_card(state: &mut AppState) {
+    scene_board(state);
+    state.navigate(Route::TaskDetail {
+        project: "core".into(),
+        repository: "acme/core".into(),
+        number: 142,
+    });
+}

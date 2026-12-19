@@ -54,8 +54,8 @@ pub(super) async fn fetch_run_with<F: RunFetcher>(
     internal_tx: mpsc::UnboundedSender<InternalEvent>,
     run_id: &str,
     tail_after: Option<u64>,
-) {
-    let tail_cursor = tail_after.filter(|&after| after > 0);
+) -> bool {
+    let tail_cursor = tail_after;
     let append_tail = tail_cursor.is_some();
     let result = match tail_cursor {
         Some(after) => fetcher.fetch_run_tail(run_id, after).await,
@@ -72,7 +72,7 @@ pub(super) async fn fetch_run_with<F: RunFetcher>(
                     error: err.to_string(),
                 });
             }
-            return;
+            return false;
         }
     };
 
@@ -119,11 +119,13 @@ pub(super) async fn fetch_run_with<F: RunFetcher>(
     }
 
     let max_seq = max_transcript_seq(&detail);
-    if max_seq > 0
-        && generation.load(Ordering::Acquire) == my_gen
+    if generation.load(Ordering::Acquire) == my_gen
         && internal_tx
             .send(InternalEvent::RunSeqObserved {
-                generation: my_gen,
+                generation: ReadGeneration {
+                    started: my_gen,
+                    current: generation.clone(),
+                },
                 run_id: run_id.to_owned(),
                 max_seq,
             })
@@ -139,17 +141,35 @@ pub(super) async fn fetch_run_with<F: RunFetcher>(
             earlier_attempt_id: None,
         });
     }
+    true
 }
 
 impl FetchCtx {
-    pub async fn fetch_task(&self, key: TaskKey, source: RefreshSource) {
-        match self.client.task(&key.repository, key.number).await {
-            Ok(task) => self.send_internal(InternalEvent::TaskFetched {
-                generation: self.my_gen,
-                requested: key,
-                task: Box::new(task),
-                source,
-            }),
+    pub async fn fetch_task(
+        &self,
+        key: TaskKey,
+        validator: Option<TaskValidator>,
+        source: RefreshSource,
+    ) -> bool {
+        let etag = validator.as_ref().map(|value| value.etag.as_str());
+        let task = match self
+            .client
+            .task_conditional(&key.repository, key.number, etag)
+            .await
+        {
+            Ok(Conditional::Modified(body)) => TaskRead::Modified(Box::new(body)),
+            Ok(Conditional::NotModified) => {
+                let Some(validator) = validator else {
+                    warn!(?key, "Received 304 without a task validator");
+                    return false;
+                };
+                info!(
+                    ?key,
+                    status = 304,
+                    "Task unchanged, refreshing linked items"
+                );
+                TaskRead::Unchanged(validator)
+            }
             Err(err) => {
                 self.observe_api_error(&err);
                 warn!(repository = %key.repository, number = key.number, error = %err, "Failed to fetch task detail");
@@ -157,8 +177,19 @@ impl FetchCtx {
                     key,
                     error: ReadError::from_api(&err, "usine.item_not_found"),
                 });
+                return false;
             }
-        }
+        };
+        self.send_internal(InternalEvent::TaskFetched {
+            generation: ReadGeneration {
+                started: self.my_gen,
+                current: self.generation.clone(),
+            },
+            requested: key,
+            task,
+            source,
+        });
+        true
     }
 
     pub async fn fetch_task_item(&self, key: TaskKey) {

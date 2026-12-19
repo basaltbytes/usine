@@ -46,7 +46,7 @@ pub fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El
         (Some(rs), Some(detail)) => {
             loaded_drawer_card(state, drawer, rs, detail, theme, &mut drawer_overlays)
         }
-        _ => loading_drawer_card(theme),
+        _ => loading_drawer_card(run_state.and_then(|r| r.preview.as_deref()), theme),
     };
 
     let positioned = with_raised_shadow(
@@ -78,7 +78,7 @@ pub fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El
     overlays.extend(drawer_overlays);
 }
 
-fn loading_drawer_card(theme: &UsineTheme) -> El {
+fn loading_drawer_card(preview: Option<&str>, theme: &UsineTheme) -> El {
     let header = row()
         .key("run-drawer-header")
         .w_full()
@@ -92,9 +92,14 @@ fn loading_drawer_card(theme: &UsineTheme) -> El {
             row()
                 .gap(8.0)
                 .center_y()
+                .shrink()
+                .min_w(0.0)
                 .child(usine_mark_running_el(14.0, theme))
                 .child(
-                    text("Loading run…")
+                    text(preview.unwrap_or("Loading run…").to_owned())
+                        .wrap()
+                        .shrink()
+                        .min_w(0.0)
                         .font(theme.heading_lg())
                         .color(theme.colors.text),
                 ),
@@ -110,7 +115,7 @@ fn loading_drawer_card(theme: &UsineTheme) -> El {
                 .grow(1.0)
                 .padding(16.0)
                 .child(loading_skeleton_panel(
-                    "Loading run…",
+                    "Loading transcript…",
                     "Fetching run details and transcript events.",
                     4,
                     theme,

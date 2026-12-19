@@ -1,6 +1,7 @@
 //! `TaskOutputs` list and lazy dispatch helpers for step outputs, walkthrough review marks,
 //! and project git blobs.
 
+use crate::ui::components::read::DetailPrefetch;
 use rune::{El, FileDialogOptions, Tx, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Markdown};
 use usine_rune_core::api::types::{TaskOutputView, TaskView};
@@ -276,7 +277,8 @@ pub fn other_outputs_section(
                 .control_size(ControlSize::Small)
                 .on_press(move |s: &mut AppState| s.open_run_drawer(rid.clone()))
                 .build(&theme.kit)
-                .key(format!("task-output-run-{idx}")),
+                .key(format!("task-output-run-{idx}"))
+                .prefetch_run(&output.run_id),
         );
 
         if is_pruned {

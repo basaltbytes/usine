@@ -241,10 +241,10 @@ async fn fetch_run_drains_trailing_pages_when_run_ends_and_updates_metadata() {
     assert!(matches!(
         observed,
         InternalEvent::RunSeqObserved {
-            generation: 1,
+            generation,
             ref run_id,
             max_seq: 104,
-        } if run_id == "run-1"
+        } if generation.is_current(1) && run_id == "run-1"
     ));
 }
 

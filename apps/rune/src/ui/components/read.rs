@@ -1,22 +1,23 @@
 use rune::{El, col, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
-use usine_rune_core::commands::ReadError;
+use usine_rune_core::commands::{DetailKey, ReadError, TaskKey};
 
 use super::{page_header, page_scroll};
 use crate::state::{AppState, Route};
 use crate::theme::UsineTheme;
 
-pub fn loading_page(
-    state: &AppState,
-    key: &str,
-    title: &'static str,
-    panel: El,
-    theme: &UsineTheme,
-) -> El {
+pub fn loading_page(state: &AppState, key: &str, title: &str, panel: El, theme: &UsineTheme) -> El {
     page_scroll(
         key,
         col()
-            .child(page_header(state, text(title), None, None, None, theme))
+            .child(page_header(
+                state,
+                text(title.to_owned()),
+                None,
+                None,
+                None,
+                theme,
+            ))
             .child(panel),
         theme,
     )
@@ -115,4 +116,29 @@ fn error_page(
         )),
         theme,
     )
+}
+
+/// Prefetch without rebuilding the element tree on pointer entry or exit.
+pub(crate) trait DetailPrefetch: Sized {
+    fn prefetch_detail(self, key: DetailKey) -> Self;
+
+    fn prefetch_task(self, repository: &str, number: u64) -> Self {
+        self.prefetch_detail(DetailKey::Task(TaskKey {
+            repository: repository.to_owned(),
+            number,
+        }))
+    }
+
+    fn prefetch_run(self, id: &str) -> Self {
+        self.prefetch_detail(DetailKey::Run(id.to_owned()))
+    }
+}
+
+impl DetailPrefetch for El {
+    fn prefetch_detail(self, key: DetailKey) -> Self {
+        self.on_hover_change(move |state: &mut AppState, hovered, tx| {
+            tx.live_only();
+            state.hover_detail(&key, hovered);
+        })
+    }
 }

@@ -1,29 +1,43 @@
 //! Async HTTP read helpers and shared actor/fetch context.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use futures_util::future::join_all;
 use serde_json::Value;
 use tokio::sync::mpsc;
-use tracing::{debug, warn};
+use tracing::{debug, info, warn};
 
-use crate::api::client::{ApiError, UsineClient};
+use crate::api::client::{ApiError, Conditional, UsineClient};
 use crate::api::types::{
     ChangeNotice, ConfigProblem, ConversationEventEntry, ConversationEventsResponse,
-    ConversationView, FactoryOverview, FileChangesScope, LoopDraftRequest, LoopPreviewRequest,
-    RunDetailView, StatisticsWindow, TaskView,
+    ConversationView, FileChangesScope, LoopDraftRequest, LoopPreviewRequest, RunDetailView,
+    StatisticsWindow, TaskView,
 };
 use crate::auth_flow::LoopbackCallbackServer;
 use crate::commands::{
     BackendEvent, ConfigSection, ConfigurationEntityProbe, EventSink, ReadError, TaskKey,
+    TaskLinks, TaskValidator,
 };
 use crate::runtime::browser_auth::{
     BrowserAuthExchangedEvent, BrowserAuthPreparedEvent, RedactedUrl,
 };
 use crate::runtime::refresh::{RefreshSlot, RefreshSource};
 use crate::version_gate::UpdateChannel;
+
+/// A reset can invalidate a detail after its response has entered the actor queue.
+#[derive(Debug)]
+pub(crate) struct ReadGeneration {
+    pub started: u64,
+    pub current: Arc<AtomicU64>,
+}
+
+impl ReadGeneration {
+    pub fn is_current(&self, connection: u64) -> bool {
+        self.started == connection && self.current.load(Ordering::Acquire) == self.started
+    }
+}
 
 /// Internal notifications sent from async fetch/SSE/timer tasks back to the runtime actor.
 #[derive(Debug)]
@@ -40,7 +54,7 @@ pub(crate) enum InternalEvent {
         generation: u64,
     },
     RunSeqObserved {
-        generation: u64,
+        generation: ReadGeneration,
         run_id: String,
         max_seq: u64,
     },
@@ -74,9 +88,9 @@ pub(crate) enum InternalEvent {
         active: bool,
     },
     TaskFetched {
-        generation: u64,
+        generation: ReadGeneration,
         requested: TaskKey,
-        task: Box<TaskView>,
+        task: TaskRead,
         source: RefreshSource,
     },
     WalkthroughReviewSaveDone {
@@ -85,7 +99,8 @@ pub(crate) enum InternalEvent {
         name: String,
     },
     RefreshSlotDone {
-        generation: u64,
+        success: bool,
+        generation: ReadGeneration,
         slot: RefreshSlot,
     },
     OverviewFetched {
@@ -148,10 +163,10 @@ pub(crate) struct RevisionsFilter {
     pub identifier: Option<String>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct PullRevision {
-    pub state: String,
-    pub head: Option<String>,
+#[derive(Debug)]
+pub(crate) enum TaskRead {
+    Modified(Box<crate::api::client::Tagged<TaskView>>),
+    Unchanged(TaskValidator),
 }
 
 /// Snapshot of active route selections used by SSE invalidation and post-mutation refreshes.
@@ -163,10 +178,10 @@ pub(crate) struct ActiveView {
     pub project_full: bool,
     pub unfolded_lanes: HashSet<(String, String)>,
     pub task: Option<TaskKey>,
-    pub newest_pull: Option<u64>,
-    pub open_pulls: HashMap<u64, PullRevision>,
+    pub task_links: TaskLinks,
     pub run_id: Option<String>,
-    pub run_last_seq: u64,
+    pub run_last_seq: Option<u64>,
+    pub task_validator: Option<TaskValidator>,
     pub conversation_id: Option<String>,
     pub conversation_next_event: u64,
     pub loops_open: bool,
@@ -189,10 +204,10 @@ impl Default for ActiveView {
             project_full: false,
             unfolded_lanes: HashSet::new(),
             task: None,
-            newest_pull: None,
-            open_pulls: HashMap::new(),
+            task_links: TaskLinks::default(),
             run_id: None,
-            run_last_seq: 0,
+            run_last_seq: None,
+            task_validator: None,
             conversation_id: None,
             conversation_next_event: 0,
             loops_open: false,
@@ -235,8 +250,7 @@ impl ActiveView {
     }
 
     pub fn clear_task_pulls(&mut self) {
-        self.newest_pull = None;
-        self.open_pulls.clear();
+        self.task_links = TaskLinks::default();
     }
 
     pub fn enter_task(&mut self, key: TaskKey) {
@@ -406,10 +420,11 @@ impl ActiveView {
             }
             RefreshSlot::Task(key) | RefreshSlot::TaskItem(key) => self.task.as_ref() == Some(key),
             RefreshSlot::TaskPrItem { task, pull } => {
-                self.task.as_ref() == Some(task) && self.newest_pull == Some(*pull)
+                self.task.as_ref() == Some(task) && self.task_links.newest_pr_number == Some(*pull)
             }
             RefreshSlot::MergeCheck(pull) => self.task.as_ref().is_some_and(|task| {
-                task.repository == pull.repository && self.open_pulls.contains_key(&pull.number)
+                task.repository == pull.repository
+                    && self.task_links.open_prs.contains_key(&pull.number)
             }),
             RefreshSlot::Run(run_id) | RefreshSlot::RunGitHubChanges(run_id) => {
                 self.run_id.as_deref() == Some(run_id.as_str())
@@ -461,6 +476,7 @@ impl ActiveView {
 /// Shared execution context for generation-scoped HTTP tasks.
 #[derive(Clone)]
 pub(crate) struct FetchCtx {
+    pub(super) reads: Arc<super::reads::Reads>,
     pub client: Arc<UsineClient>,
     pub sink: Arc<dyn EventSink>,
     pub generation: Arc<AtomicU64>,
@@ -526,65 +542,6 @@ impl FetchCtx {
         }
     }
 
-    pub async fn fetch_overview(&self, upgrade_member_if_ready: bool) -> Option<FactoryOverview> {
-        match self.client.overview().await {
-            Ok(overview) => {
-                let is_ready = !overview.is_needs_setup();
-                self.emit(BackendEvent::ErrorBanner(None));
-                self.emit(BackendEvent::OverviewLoaded(overview.clone()));
-                if is_ready && upgrade_member_if_ready {
-                    let _ = self.ensure_member_session().await;
-                }
-                Some(overview)
-            }
-            Err(err) => {
-                self.observe_api_error(&err);
-                warn!(error = %err, "Failed to fetch /api/views/overview");
-                self.emit(BackendEvent::ErrorBanner(Some(err.to_string())));
-                None
-            }
-        }
-    }
-
-    pub async fn fetch_overview_shell(
-        &self,
-        upgrade_member_if_ready: bool,
-    ) -> Option<FactoryOverview> {
-        match self.client.overview_shell().await {
-            Ok(overview) => {
-                let is_ready = !overview.is_needs_setup();
-                self.emit(BackendEvent::ErrorBanner(None));
-                self.emit(BackendEvent::OverviewShellLoaded(overview.clone()));
-                if is_ready && upgrade_member_if_ready {
-                    let _ = self.ensure_member_session().await;
-                }
-                Some(overview)
-            }
-            Err(err) => {
-                self.observe_api_error(&err);
-                warn!(error = %err, "Failed to fetch /api/views/navigation");
-                self.emit(BackendEvent::ErrorBanner(Some(err.to_string())));
-                None
-            }
-        }
-    }
-
-    pub async fn fetch_attention(&self) {
-        match self.client.overview_attention().await {
-            Ok(attention) => {
-                self.emit(BackendEvent::AttentionLoaded {
-                    needs_you: attention.needs_you,
-                    dismissed_needs: attention.dismissed_needs,
-                });
-            }
-            Err(err) => {
-                self.observe_api_error(&err);
-                warn!(error = %err, "Failed to fetch /api/views/attention");
-                self.emit(BackendEvent::AttentionLoadFailed(err.to_string()));
-            }
-        }
-    }
-
     pub async fn fetch_plugins(&self) {
         let _ = self.ensure_member_session().await;
         let result = match self.client.configuration_plugins().await {
@@ -608,34 +565,46 @@ impl FetchCtx {
         }
     }
 
-    pub async fn fetch_conversation_status(&self) {
+    pub async fn fetch_conversation_status(&self) -> bool {
         match self.client.conversation_status().await {
             Ok(status) => self.emit(BackendEvent::ConversationStatusLoaded(status)),
             Err(err) => {
                 self.observe_api_error(&err);
                 debug!(error = %err, "Failed to fetch /api/conversations/status");
+                return false;
             }
         }
+        true
     }
 
-    pub async fn fetch_unread(&self) {
+    pub async fn fetch_unread(&self) -> bool {
         match self.client.unread_conversations().await {
             Ok(count) => self.emit(BackendEvent::UnreadConversationsLoaded(count)),
             Err(err) => {
                 self.observe_api_error(&err);
                 debug!(error = %err, "Failed to fetch /api/conversations/unread");
+                return false;
             }
         }
+        true
     }
 
-    pub async fn fetch_conversations(&self) {
-        match self.client.conversations().await {
-            Ok(list) => self.emit(BackendEvent::ConversationsLoaded(list)),
+    pub async fn fetch_conversations(&self) -> bool {
+        match self
+            .reads
+            .conversations
+            .refresh(async |tag| self.client.conversations_conditional(tag).await)
+            .await
+        {
+            Ok(None) => info!(slot = "Conversations", status = 304, "Read unchanged"),
+            Ok(Some(list)) => self.emit(BackendEvent::ConversationsLoaded(list.conversations)),
             Err(err) => {
                 self.observe_api_error(&err);
                 debug!(error = %err, "Failed to fetch /api/conversations");
+                return false;
             }
         }
+        true
     }
 
     pub async fn fetch_conversation(&self, id: &str, events_after: u64) {
@@ -710,6 +679,7 @@ pub(crate) const CONVERSATION_EVENTS_PAGE_SIZE: usize = 200;
 pub(crate) const MAX_CONVERSATION_EVENT_PAGES: usize = 100;
 mod avatars;
 pub use avatars::*;
+mod overview;
 mod projects;
 mod settings;
 trait ConversationEventsFetcher: Send + Sync {

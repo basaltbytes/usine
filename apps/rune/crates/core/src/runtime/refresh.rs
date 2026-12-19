@@ -9,7 +9,16 @@ use std::time::Duration;
 
 use tokio::time::Instant;
 
-use crate::commands::TaskKey;
+use crate::commands::{DetailKey, TaskKey};
+
+impl From<DetailKey> for RefreshSlot {
+    fn from(key: DetailKey) -> Self {
+        match key {
+            DetailKey::Task(key) => Self::Task(key),
+            DetailKey::Run(id) => Self::Run(id),
+        }
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct PullKey {
@@ -66,6 +75,17 @@ pub(crate) enum RefreshSlot {
 }
 
 impl RefreshSlot {
+    pub(super) fn is_detail(&self) -> bool {
+        matches!(
+            self,
+            Self::Task(_)
+                | Self::TaskItem(_)
+                | Self::TaskPrItem { .. }
+                | Self::MergeCheck(_)
+                | Self::Run(_)
+        )
+    }
+
     fn interval(&self) -> Duration {
         match self {
             Self::Run(_) | Self::ActiveConversation => Duration::from_millis(250),
@@ -95,6 +115,7 @@ impl RefreshSlot {
 pub(crate) enum RefreshSource {
     #[default]
     Direct,
+    Prefetch,
     AfterWrite,
     Live,
 }
@@ -167,10 +188,27 @@ impl SlotState {
 /// A pending request stays in its slot while hidden, in flight, or waiting for its interval.
 #[derive(Default, Debug)]
 pub(crate) struct RefreshCoordinator {
+    pub(super) reads: std::sync::Arc<super::reads::Reads>,
+    pub(super) hover: Option<(RefreshSlot, tokio::time::Instant)>,
+    pub(super) hidden: bool,
+    pub(super) detail_generation: Option<std::sync::Arc<std::sync::atomic::AtomicU64>>,
+    pub(super) freshness: super::freshness::Freshness,
     slots: HashMap<RefreshSlot, SlotState>,
 }
 
 impl RefreshCoordinator {
+    pub fn running(&self, slot: &RefreshSlot) -> bool {
+        self.slots.get(slot).is_some_and(|state| state.in_flight)
+    }
+
+    pub fn reset_details(&mut self) {
+        self.hover = None;
+        if let Some(generation) = self.detail_generation.take() {
+            generation.store(u64::MAX, std::sync::atomic::Ordering::Release);
+        }
+        self.slots.retain(|slot, _| !slot.is_detail());
+    }
+
     pub(crate) fn request(
         &mut self,
         slot: &RefreshSlot,
@@ -223,7 +261,10 @@ impl RefreshCoordinator {
     }
 
     pub(crate) fn clear(&mut self) {
+        self.reset_details();
         self.slots.clear();
+        self.reads = Default::default();
+        self.freshness = Default::default();
     }
 
     #[cfg(test)]
