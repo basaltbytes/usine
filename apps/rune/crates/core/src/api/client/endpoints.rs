@@ -458,7 +458,18 @@ impl UsineClient {
 
     /// Reads the stored JSON content of a step output produced by a succeeded attempt.
     pub async fn step_output(&self, run_id: &str, name: &str) -> Result<Value, ApiError> {
-        self.get_json(&["api", "runs", run_id, "outputs", name], &[])
+        Ok(serde_json::from_str(
+            &self.step_output_body(run_id, name).await?,
+        )?)
+    }
+
+    pub(crate) async fn step_output_body(
+        &self,
+        run_id: &str,
+        name: &str,
+    ) -> Result<String, ApiError> {
+        validate_run_output_params(run_id, name)?;
+        self.get_text(&["api", "runs", run_id, "outputs", name], &[])
             .await
     }
 

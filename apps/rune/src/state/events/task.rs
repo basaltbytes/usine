@@ -13,6 +13,10 @@ use usine_rune_core::walkthrough::{
 
 use crate::state::{AppState, Route, TaskState};
 
+fn merge_head_moved(head: &str) -> String {
+    format!("Head moved to {head:.7} while you confirmed")
+}
+
 impl AppState {
     pub(super) fn on_task_loaded(
         &mut self,
@@ -69,23 +73,19 @@ impl AppState {
             if let Some(m) = merge {
                 next.merges.insert(m.pull_request, m);
             }
-            // Head-moved auto-close guard for open merge confirmation dialog.
-            if let Some((pr_num, expected_head)) = next.confirm_merge_pr.clone()
+            if let Some((pr_num, expected_head)) = &next.confirm_merge_pr
                 && let Some(t) = &next.task
             {
                 let current_open_head = t
                     .items
                     .iter()
-                    .find(|i| i.number == pr_num && i.is_pull_request() && i.is_open())
+                    .find(|i| i.number == *pr_num && i.is_pull_request() && i.is_open())
                     .and_then(|i| i.pull_request.as_ref())
                     .map(|pr| pr.head.as_str());
                 if current_open_head != Some(expected_head.as_str()) {
                     next.confirm_merge_pr = None;
-                    if current_open_head.is_some() {
-                        next.merge_error = Some(
-                            "The pull request head moved. Review the new commits before you merge."
-                                .to_owned(),
-                        );
+                    if let Some(head) = current_open_head {
+                        next.merge_error = Some(merge_head_moved(head));
                     }
                 }
             }
@@ -509,8 +509,11 @@ impl AppState {
                 } else if merge.head.as_deref() != Some(expected_head.as_str()) {
                     active.confirm_merge_pr = None;
                     active.merge_error = Some(
-                        "The pull request head moved. Review the new commits before you merge."
-                            .to_owned(),
+                        merge
+                            .head
+                            .as_deref()
+                            .map(merge_head_moved)
+                            .unwrap_or_else(|| "Head not recorded yet".to_owned()),
                     );
                 } else if merge.method.is_none() {
                     active.confirm_merge_pr = None;

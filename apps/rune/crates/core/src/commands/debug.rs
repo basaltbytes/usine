@@ -296,6 +296,7 @@ impl std::fmt::Debug for AppCommand {
                 .field("pause", pause)
                 .finish(),
             Self::ReadAttachments { .. } => f.write_str("ReadAttachments"),
+            Self::DownloadStepOutput { .. } => f.write_str("DownloadStepOutput"),
             Self::DownloadAttachment { .. } => f.write_str("DownloadAttachment"),
             Self::CreateConversation {
                 project,

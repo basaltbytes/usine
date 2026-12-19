@@ -15,7 +15,7 @@ pub mod walkthrough;
 mod tests;
 
 use rune::{Cursor, El, Tx, col, icon, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune_kit::{Button, ButtonVariant, ControlSize, Link};
 use usine_rune_core::api::types::{
     FileChangesScope, ItemEntryView, ItemView, TaskItemView, TaskView,
 };
@@ -626,7 +626,23 @@ fn folded_markdown_body(item: &ItemView, expanded: bool, key: &str, theme: &Usin
             ),
         );
     }
-    stack
+    stack.children(truncated_body_link(body, &item.url, theme))
+}
+
+fn truncated_body_link(body: &ItemEntryView, url: &str, theme: &UsineTheme) -> Option<El> {
+    // The server counts UTF-16 code units, including both halves of a surrogate pair.
+    if body.text.encode_utf16().count() as u64 >= body.length {
+        return None;
+    }
+    let url = url.to_owned();
+    Some(
+        Link::new("The rest is on GitHub")
+            .control_size(ControlSize::Small)
+            .trailing_icon(&icons::EXTERNAL)
+            .on_press_tx(move |s: &mut AppState, tx| open_external_url(s, &url, tx))
+            .build(&theme.kit)
+            .key("task-body-github"),
+    )
 }
 
 fn issue_tab_view(item: Option<&ItemView>, theme: &UsineTheme) -> El {
@@ -659,7 +675,11 @@ fn issue_tab_view(item: Option<&ItemView>, theme: &UsineTheme) -> El {
     }
 
     for entry in &item.entries {
-        section = section.child(entry_card(entry, theme));
+        let mut card = entry_card(entry, theme);
+        if matches!(entry.kind.as_str(), "body" | "issue" | "pr") {
+            card = card.children(truncated_body_link(entry, &item.url, theme));
+        }
+        section = section.child(card);
     }
 
     if item.omitted > 0 {

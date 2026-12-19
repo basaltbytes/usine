@@ -2,7 +2,7 @@
 //! and project git blobs.
 
 use crate::ui::components::read::DetailPrefetch;
-use rune::{El, Tx, col, icon, row, text};
+use rune::{El, FileDialogOptions, Tx, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Markdown};
 use usine_rune_core::api::types::{TaskOutputView, TaskView};
 use usine_rune_core::commands::AppCommand;
@@ -291,6 +291,36 @@ pub fn other_outputs_section(
                     .help(pruned_tip),
             );
         } else {
+            let run_id = output.run_id.clone();
+            let name = output.name.clone();
+            right = right.child(
+                Button::new("Download JSON")
+                    .variant(ButtonVariant::Outline)
+                    .control_size(ControlSize::Small)
+                    .on_press_tx(move |_: &mut AppState, tx: &mut Tx| {
+                        let run_id = run_id.clone();
+                        let name = name.clone();
+                        let options = FileDialogOptions {
+                            file_name: Some(format!(
+                                "{}.json",
+                                name.replace(['/', '\\', ':'], "_")
+                            )),
+                            ..Default::default()
+                        };
+                        tx.save_file(options, move |s: &mut AppState, result, tx| match result {
+                            Ok(Some(destination)) => s.send(AppCommand::DownloadStepOutput {
+                                run_id,
+                                name,
+                                destination,
+                            }),
+                            Ok(None) => {}
+                            Err(err) => s.push_toast_tx(err.0, true, tx),
+                        });
+                    })
+                    .build(&theme.kit)
+                    .key(format!("task-output-download-{idx}"))
+                    .label(format!("Download {} as JSON", output.name)),
+            );
             let run_id_load = output.run_id.clone();
             let name_load = output.name.clone();
             let pkey = preview_key.clone();

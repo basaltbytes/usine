@@ -1,4 +1,7 @@
-use super::{scene_conversations, scene_run_drawer, scene_setup, scene_task, seed_ready_base};
+use super::{
+    scene_conversations, scene_run_drawer, scene_setup, scene_task, scene_task_files,
+    seed_ready_base,
+};
 use crate::state::{AppState, Route, TaskTab};
 use usine_rune_core::commands::ReadError;
 
@@ -56,6 +59,45 @@ pub(super) fn description_failed(state: &mut AppState) {
         active
             .description_errors
             .insert(188, "GitHub unavailable".to_owned());
+    }
+}
+
+pub(super) fn multi_repository_task(state: &mut AppState) {
+    scene_task(state);
+    for projects in [&mut state.projects, &mut state.projects_full] {
+        if let Some(project) = projects.get_mut("core") {
+            project.repositories.push("acme/sdk".into());
+        }
+    }
+}
+
+pub(super) fn truncated_description(state: &mut AppState) {
+    scene_task(state);
+    let Some(task) = state.active_task.as_mut() else {
+        return;
+    };
+    if let Some(item) = task.item.as_mut() {
+        item.entries[0].length = 2048;
+    }
+    if let Some(item) = task.pr_item.as_mut() {
+        item.entries[0].text = "Streams transcript updates directly into the active run.".into();
+        item.entries[0].length = 2048;
+    }
+}
+
+pub(super) fn files_without_attempts(state: &mut AppState) {
+    scene_task_files(state);
+    if let Some(task) = state.active_task.as_mut().and_then(|t| t.task.as_mut()) {
+        task.attempt_changes.clear();
+    }
+}
+
+pub(super) fn files_without_commits(state: &mut AppState) {
+    scene_task_files(state);
+    if let Some(task) = state.active_task.as_mut().and_then(|t| t.task.as_mut()) {
+        for attempt in &mut task.attempt_changes {
+            attempt.head.clone_from(&attempt.base);
+        }
     }
 }
 
