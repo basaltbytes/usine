@@ -424,6 +424,34 @@ mod tests {
     }
 
     #[test]
+    fn project_settings_show_repository_counts_loops_and_distinct_label_problems() {
+        let (rt, _) =
+            crate::ui::tests_layout::mount_scene("project-settings", (1360.0, 860.0), |_| {});
+        let elements = rt.elements();
+        let project = crate::ui::tests_design::keyed(&elements, "nav-project-core");
+        assert_eq!(project.help.as_deref(), Some("6 repositories"));
+        for (repo, expected) in [
+            (
+                "core",
+                &["1", "All on GitHub", "core/implement, core/review"][..],
+            ),
+            ("cli", &["Proposed", "No labels", "core/implement"]),
+            ("docs", &["Not polled yet", "No loop"]),
+            ("web", &["1 missing on GitHub"]),
+            ("api", &["1 failed"]),
+            ("mobile", &["1 failed, 1 missing on GitHub"]),
+        ] {
+            let row = crate::ui::tests_design::keyed(
+                &elements,
+                &format!("project-repo-summary-core-acme_{repo}"),
+            );
+            for value in expected {
+                assert!(elements.iter().any(|e| e.path.starts_with(&row.path) && e.text.as_deref() == Some(*value)), "{repo} should show {value}");
+            }
+        }
+    }
+
+    #[test]
     fn build_project_json_normalizes_sources_and_omits_separate_labels() {
         let raw = json!({
             "id": "wrong-id",
