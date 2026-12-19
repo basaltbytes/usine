@@ -7,6 +7,7 @@ mod full;
 mod permissions;
 mod reads;
 mod run;
+mod setup;
 
 use std::path::PathBuf;
 
@@ -111,6 +112,33 @@ static SCENES: &[SceneEntry] = &[
         permissions::read_only_conversation,
     ),
     ("setup", scene_setup),
+    ("setup-no-owner", |s| setup::owners(s, &[], &[])),
+    ("setup-organization", |s| {
+        setup::owners(
+            s,
+            &[("Humans-Connexion", "Organization")],
+            &["humans-connexion/OSports_Odoo", "Humans-Connexion/web"],
+        )
+    }),
+    ("setup-user", |s| {
+        setup::owners(s, &[("andril-huco", "User")], &["andril-huco/odoo"])
+    }),
+    ("setup-unknown-owner", |s| {
+        setup::owners(s, &[("acme", "Unknown")], &["acme/app"])
+    }),
+    ("setup-missing-owner", |s| {
+        setup::owners(s, &[("YOUR_ORG", "Missing")], &["YOUR_ORG/YOUR_REPO"])
+    }),
+    ("setup-several-owners", |s| {
+        setup::owners(
+            s,
+            &[
+                ("Humans-Connexion", "Organization"),
+                ("andril-huco", "User"),
+            ],
+            &["Humans-Connexion/OSports_Odoo", "andril-huco/odoo"],
+        )
+    }),
     ("overview-stats", scene_overview_stats),
     ("project-settings", scene_project_settings),
     ("agents", scene_agents),

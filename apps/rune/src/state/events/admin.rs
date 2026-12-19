@@ -12,7 +12,7 @@ use usine_rune_core::api::types::{ProviderStatusView, SetupStateView};
 use usine_rune_core::commands::AppCommand;
 
 impl AppState {
-    pub(super) fn on_setup_loaded(
+    pub(crate) fn on_setup_loaded(
         &mut self,
         setup: SetupStateView,
         providers: Option<ProviderStatusView>,
@@ -30,6 +30,15 @@ impl AppState {
         }
         if !matches!(setup.tag(), "MissingKey" | "NoApp") {
             self.setup_credentials = Default::default();
+        }
+        let suggestion = setup.suggested_organization();
+        if self
+            .setup
+            .as_ref()
+            .and_then(SetupStateView::suggested_organization)
+            != suggestion
+        {
+            self.setup_app_org = TextEdit::new(suggestion.unwrap_or_default());
         }
         if self.setup.as_ref() != Some(&setup) {
             self.confirm_replace_app = false;

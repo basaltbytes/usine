@@ -249,6 +249,7 @@ impl AppState {
         self.preloaded_reference_projects.clear();
         self.preloaded_configuration = false;
         self.setup = None;
+        self.setup_app_org = TextEdit::default();
         self.providers = None;
         self.providers_error = None;
         self.api_key_inputs.clear();

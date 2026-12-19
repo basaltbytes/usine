@@ -204,7 +204,11 @@ fn check_page_content(scene: &str, elements: &[ElementInfo], header: &ElementInf
         .iter()
         .filter(|e| e.key.as_deref() == Some("refresh-status"))
         .collect();
-    if matches!(scene, "setup" | "conversations" | "conversations-read-only") {
+    if elements
+        .iter()
+        .any(|e| e.key.as_deref() == Some("setup-content"))
+        || matches!(scene, "conversations" | "conversations-read-only")
+    {
         assert!(statuses.is_empty(), "{context}");
     } else {
         assert_eq!(statuses.len(), 1, "{context}");

@@ -2,6 +2,7 @@
 //! first-member enrolment, factory activation, and dynamic provider connection cards rendered
 //! from `ProviderStatusView` (zero hardcoded provider names).
 
+mod organization;
 mod providers;
 mod recovery;
 
@@ -362,12 +363,7 @@ fn create_app_card(state: &AppState, setup_view: &SetupStateView, theme: &UsineT
                 .on_submit(|s: &mut AppState, _| submit_setup_manifest(s))
                 .build(&theme.kit)
                 .key("setup-app-name-input");
-            let org_hint = setup_view
-                .owners()
-                .into_iter()
-                .find(|o| o.account_type.eq_ignore_ascii_case("organization"))
-                .map(|o| format!("Registry repositories belong to organization {}.", o.login))
-                .unwrap_or_else(|| "Leave blank to create the App on your personal account.".to_owned());
+            let guidance = organization::guidance(&setup_view.owners(), &setup_view.repositories());
             let org_input = TextInput::new(&state.setup_app_org)
                 .label("GitHub organization")
                 .placeholder("Optional GitHub organization")
@@ -384,7 +380,9 @@ fn create_app_card(state: &AppState, setup_view: &SetupStateView, theme: &UsineT
                 name_input,
                 theme,
             ))
-            .child(labeled_input("GitHub organization", Some(&org_hint), false, org_input, theme))
+            .child(labeled_input("GitHub organization", Some(&guidance.hint), false, org_input, theme))
+            .children(guidance.link.map(|url| row().child(open_url_btn("Change the registry", url.into(), "setup-change-registry", theme))))
+            .children(guidance.warning.map(|message| Callout::warning().description(message).build(&theme.kit)))
             .child(row().child(create_btn))
         }
         SetupManifestState::Submitting => card
@@ -968,6 +966,46 @@ mod tests {
                 }
             }),
         }
+    }
+
+    #[test]
+    fn setup_refresh_preserves_a_cleared_organization_until_the_suggestion_changes() {
+        let (mut rt, mut rx) = build_setup_runtime(|_| {});
+        let load = |rt: &mut Runtime<AppState>, setup| {
+            rt.update(|s, tx| {
+                s.apply_backend_event(
+                    BackendEvent::SetupLoaded {
+                        setup,
+                        providers: None,
+                    },
+                    tx,
+                );
+            });
+            rt.frame(1.0 / 60.0);
+        };
+        load(&mut rt, no_app_setup());
+        click(&mut rt, "setup-create-app-btn");
+        assert!(
+            matches!(rx.try_recv().unwrap(), AppCommand::StartSetupManifest {
+            organization: Some(org), ..
+        } if org == "acme")
+        );
+
+        rt.state.setup_app_org = TextEdit::default();
+        load(&mut rt, no_app_setup());
+        click(&mut rt, "setup-create-app-btn");
+        assert!(matches!(
+            rx.try_recv().unwrap(),
+            AppCommand::StartSetupManifest {
+                organization: None,
+                ..
+            }
+        ));
+
+        let mut next = no_app_setup();
+        next.raw["owners"][0]["login"] = json!("other");
+        load(&mut rt, next);
+        assert_eq!(rt.state.setup_app_org.text, "other");
     }
 
     #[test]

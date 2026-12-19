@@ -120,6 +120,13 @@ impl SetupStateView {
             .unwrap_or_default()
     }
 
+    pub fn suggested_organization(&self) -> Option<String> {
+        match self.owners().as_slice() {
+            [owner] if owner.account_type == "Organization" => Some(owner.login.clone()),
+            _ => None,
+        }
+    }
+
     /// Decodes `problems` entries from setup state, supporting both `{ problem, notice }` entries
     /// (`#1664`) and legacy flat problem objects.
     pub fn problems(&self) -> Vec<AccessProblemEntry> {
@@ -328,6 +335,31 @@ impl ProviderLoginView {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn only_a_single_organization_prefills_the_app_owner() {
+        let suggestion = |owners| {
+            SetupStateView {
+                raw: json!({"_tag": "NoApp", "owners": owners}),
+            }
+            .suggested_organization()
+        };
+        let humans = json!({"login": "Humans-Connexion", "type": "Organization"});
+        assert_eq!(
+            suggestion(json!([humans])).as_deref(),
+            Some("Humans-Connexion")
+        );
+        assert_eq!(
+            suggestion(json!([{"login":"andril-huco","type":"User"}])),
+            None
+        );
+        assert_eq!(suggestion(json!([{"login":"acme","type":"Unknown"}])), None);
+        assert_eq!(
+            suggestion(json!([humans, {"login":"acme","type":"Organization"}])),
+            None
+        );
+        assert_eq!(suggestion(json!([])), None);
+    }
 
     #[test]
     fn setup_activation_allows_ready_and_signed_in_repositories_not_personal_ready() {
