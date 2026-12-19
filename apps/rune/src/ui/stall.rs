@@ -8,8 +8,9 @@ use usine_rune_core::api::types::{
 };
 use usine_rune_core::commands::{AppCommand, RunActionKind};
 
-use crate::state::AppState;
+use crate::state::{AppState, NeedAction};
 use crate::theme::{UsineTheme, icons};
+use crate::ui::palette::page;
 
 /// Controls sizing and key namespace for a rendered [`stall_action_button`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -130,13 +131,7 @@ pub fn stall_action_button(
                     .control_size(size)
                     .disabled(pending)
                     .on_press(move |s: &mut AppState| {
-                        s.board_ui
-                            .pending_run_actions
-                            .insert(rid.clone(), "Approving…".to_owned());
-                        s.send(AppCommand::RunAction {
-                            run_id: rid.clone(),
-                            action: RunActionKind::Approve,
-                        });
+                        s.start_need_action(NeedAction::Approve(rid.clone()));
                     })
                     .build(&theme.kit)
                     .key(format!("{prefix}-approve-{}", run.id)),
@@ -190,13 +185,7 @@ pub fn stall_action_button(
                     .help(tip)
                     .disabled(pending)
                     .on_press(move |s: &mut AppState| {
-                        s.board_ui
-                            .pending_run_actions
-                            .insert(rid.clone(), "Retrying…".to_owned());
-                        s.send(AppCommand::RunAction {
-                            run_id: rid.clone(),
-                            action: RunActionKind::Retry,
-                        });
+                        s.start_need_action(NeedAction::Retry(rid.clone()));
                     })
                     .build(&theme.kit)
                     .key(format!("{prefix}-retry-{}", run.id)),
@@ -204,20 +193,26 @@ pub fn stall_action_button(
         }
         StallReasonView::CycleBudgetUsedUp { ask } => {
             let ask_id = ask.id.clone();
+            let pending = state
+                .pending_needs
+                .contains(&NeedAction::Reset(ask_id.clone()));
             Some(
-                Button::new("Reset cycle budget")
-                    .variant(ButtonVariant::Outline)
-                    .control_size(size)
-                    .on_press(move |s: &mut AppState| {
-                        s.send(AppCommand::ResetCycleBudget {
-                            ask_id: ask_id.clone(),
-                        });
-                    })
-                    .build(&theme.kit)
-                    .key(format!(
-                        "{prefix}-reset-budget-{item_key}-{}-{}",
-                        stalled.loop_name, ask.id
-                    )),
+                Button::new(if pending {
+                    "Resetting…"
+                } else {
+                    "Reset cycle budget"
+                })
+                .disabled(pending)
+                .variant(ButtonVariant::Outline)
+                .control_size(size)
+                .on_press(move |s: &mut AppState| {
+                    s.start_need_action(NeedAction::Reset(ask_id.clone()));
+                })
+                .build(&theme.kit)
+                .key(format!(
+                    "{prefix}-reset-budget-{item_key}-{}-{}",
+                    stalled.loop_name, ask.id
+                )),
             )
         }
         StallReasonView::RunFailed {
@@ -240,13 +235,7 @@ pub fn stall_action_button(
                     .control_size(size)
                     .disabled(pending)
                     .on_press(move |s: &mut AppState| {
-                        s.board_ui
-                            .pending_run_actions
-                            .insert(rid.clone(), "Retrying…".to_owned());
-                        s.send(AppCommand::RunAction {
-                            run_id: rid.clone(),
-                            action: RunActionKind::RetryWithCurrentAgent,
-                        });
+                        s.start_need_action(NeedAction::RetryWithCurrentAgent(rid.clone()));
                     })
                     .build(&theme.kit)
                     .key(format!("{prefix}-retry-{}", run.id)),
@@ -260,13 +249,7 @@ pub fn stall_action_button(
                         .help(tip)
                         .disabled(pending)
                         .on_press(move |s: &mut AppState| {
-                            s.board_ui
-                                .pending_run_actions
-                                .insert(rid.clone(), "Retrying…".to_owned());
-                            s.send(AppCommand::RunAction {
-                                run_id: rid.clone(),
-                                action: RunActionKind::Retry,
-                            });
+                            s.start_need_action(NeedAction::Retry(rid.clone()));
                         })
                         .build(&theme.kit)
                         .key(format!("{prefix}-retry-{}", run.id)),
@@ -286,11 +269,7 @@ pub fn stall_action_button(
                         s.board_ui
                             .pending_run_actions
                             .insert(ik.clone(), "Opening a run…".to_owned());
-                        s.send(AppCommand::RunAgainUnchanged {
-                            item_key: Some(ik.clone()),
-                            run_id: rid.clone(),
-                            open_on_claim: true,
-                        });
+                        s.run_again_unchanged(&rid, Some(ik.clone()));
                     })
                     .build(&theme.kit)
                     .key(format!("{prefix}-run-again-{}", run.id)),
@@ -317,10 +296,17 @@ pub fn stall_action_button(
                 action,
                 format!("{prefix}-action-{item_key}-{}", stalled.loop_name),
                 size,
+                NoticeContext::Standalone,
                 theme,
             )
         }),
     }
+}
+
+pub(crate) enum NoticeContext<'a> {
+    Standalone,
+    Need(&'a str),
+    Pending,
 }
 
 /// Renders a server-declared [`Action`] (`Action::Open` or `Action::Operation`) as a button wired
@@ -329,14 +315,17 @@ pub(crate) fn render_notice_action_button(
     action: Action,
     key: String,
     size: ControlSize,
+    context: NoticeContext<'_>,
     theme: &UsineTheme,
 ) -> Option<El> {
+    let disabled = matches!(context, NoticeContext::Pending);
     match &action {
         Action::Open { label, .. } => {
             let label = label.clone();
             let action_c = action.clone();
             Some(
                 Button::new(label)
+                    .disabled(disabled)
                     .icon(&icons::EXTERNAL)
                     .variant(ButtonVariant::Neutral)
                     .control_size(size)
@@ -348,21 +337,30 @@ pub(crate) fn render_notice_action_button(
             )
         }
         Action::Operation { label, can, .. } => {
-            let label = label.clone();
-            let allowed = can.allowed;
-            let refusal = can.reason_plain();
-            let action_c = action.clone();
-            let mut btn = Button::new(label)
+            let command = match context {
+                NoticeContext::Need(title) if page::collecting() => {
+                    Some(format!("{label} · {title}"))
+                }
+                _ => None,
+            };
+            let allowed = can.allowed && !disabled;
+            let mut btn = Button::new(label.clone())
                 .variant(ButtonVariant::Outline)
                 .control_size(size)
                 .disabled(!allowed);
-            if let Some(reason) = refusal {
+            if let Some(reason) = can.reason_plain() {
                 btn = btn.help(reason);
             }
             if allowed {
-                btn = btn.on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
-                    s.trigger_operation_action(action_c.clone(), tx);
+                let handler = move |s: &mut AppState, tx: &mut Tx| {
+                    s.trigger_operation_action(action.clone(), tx);
+                };
+                btn = btn.on_press_tx(match command {
+                    Some(title) => page::action_tx(title, handler),
+                    None => handler,
                 });
+            } else if let Some(title) = command {
+                page::denied(title, can);
             }
             Some(btn.build(&theme.kit).key(key))
         }

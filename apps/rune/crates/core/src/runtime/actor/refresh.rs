@@ -71,7 +71,15 @@ impl RuntimeActor {
         let Some(ctx) = self.fetch_ctx() else {
             return;
         };
-        if self.refreshes.request(slot.clone(), options) {
+        if matches!(
+            slot,
+            RefreshSlot::Configuration | RefreshSlot::FlowProject(_)
+        ) {
+            self.dispatch_refresh_slot(RefreshSlot::Capabilities, SlotOptions::default());
+        }
+        let start = self.refreshes.request(slot.clone(), options);
+        debug!(?slot, start, "Requested refresh slot");
+        if start {
             self.spawn_refresh_slot(ctx, slot, options);
         }
     }
@@ -126,7 +134,7 @@ impl RuntimeActor {
             _ => false,
         };
 
-        let overview_full = options.overview_full || !self.overview_loaded;
+        let overview_full = options.overview_full;
         let statistics_window = self.active_view.statistics_window;
         let run_statistics_window = self.active_view.run_statistics_window;
         let revisions_filter = self.active_view.revisions_filter.clone();
@@ -373,6 +381,9 @@ impl RuntimeActor {
         if plan.plugins && (!respect_route_focus || self.active_view.is_configuration_active()) {
             self.dispatch_refresh_slot(RefreshSlot::Plugins, SlotOptions::default());
         }
+        if plan.plugin_operations {
+            self.dispatch_refresh_slot(RefreshSlot::PluginOperations, SlotOptions::default());
+        }
         if plan.agents {
             self.dispatch_refresh_slot(RefreshSlot::Agents, SlotOptions::default());
         }
@@ -410,13 +421,14 @@ impl RuntimeActor {
         if plan.providers && (!respect_route_focus || self.active_view.is_providers_active()) {
             self.dispatch_refresh_slot(RefreshSlot::Providers, SlotOptions::default());
         }
-        if plan.members && self.active_view.is_members_active() {
+        if plan.members && self.active_view.is_slot_relevant(&RefreshSlot::Members) {
             self.dispatch_refresh_slot(RefreshSlot::Members, SlotOptions::default());
+        }
+        if plan.github_identity && self.active_view.is_members_active() {
             self.dispatch_refresh_slot(RefreshSlot::GitHubIdentity, SlotOptions::default());
         }
         if plan.tokens && self.active_view.is_tokens_active() {
             self.dispatch_refresh_slot(RefreshSlot::Tokens, SlotOptions::default());
-            self.dispatch_refresh_slot(RefreshSlot::PluginOperations, SlotOptions::default());
         }
     }
 

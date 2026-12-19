@@ -16,6 +16,13 @@ use crate::api::types::{
 pub use app_command::AppCommand;
 pub use backend_event::{BackendEvent, EventSink};
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AttentionTarget {
+    Run(String),
+    CycleBudget(String),
+    Entry(crate::api::types::AttentionRef),
+}
+
 /// A missing resource has its own screen. Other failures can be retried.
 #[derive(Clone, Debug)]
 pub enum ReadError {

@@ -63,7 +63,7 @@ fn build_scene_runtime(
 #[test]
 fn all_debug_scenes_layout_and_render_without_panicking() {
     let list = scenes();
-    assert_eq!(list.len(), 51, "expected all 51 registered debug scenes");
+    assert_eq!(list.len(), 57, "expected all 57 registered debug scenes");
 
     for (name, _) in list {
         let (rt, _rx) = build_scene_runtime(name);
@@ -73,6 +73,40 @@ fn all_debug_scenes_layout_and_render_without_panicking() {
             "scene `{name}` should produce rendered elements"
         );
     }
+}
+
+#[test]
+fn pending_scenes_show_the_action_in_progress() {
+    for (scene, label) in [
+        ("overview-approving", "Approving…"),
+        ("overview-cancelling", "Cancelling…"),
+        ("overview-retrying", "Retrying…"),
+        ("overview-dismissing", "Dismissing…"),
+        ("overview-undoing", "Undoing…"),
+        ("overview-resetting", "Resetting…"),
+    ] {
+        let (rt, _) = build_scene_runtime(scene);
+        assert!(
+            collect_visible_text(&rt).iter().any(|text| text == label),
+            "{scene}"
+        );
+    }
+}
+
+#[test]
+fn run_again_unchanged_reuses_only_the_matching_loaded_run() {
+    let (rt, mut rx) = build_scene_runtime("run");
+    while rx.try_recv().is_ok() {}
+    rt.state.run_again_unchanged("run-142", None);
+    assert!(
+        matches!(rx.try_recv(), Ok(AppCommand::RunAgainUnchanged {loaded:Some(request), ..})
+        if request.agent=="coding-agent" && request.task=="Implement SSE delta tailing for run transcripts.")
+    );
+    rt.state.run_again_unchanged("other", None);
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(AppCommand::RunAgainUnchanged { loaded: None, .. })
+    ));
 }
 
 #[test]
@@ -1077,7 +1111,7 @@ fn panel_create_does_not_hijack_route_and_post_failures_stay_scoped_per_thread()
         "conv-1 post failure must stay recorded under conv-1"
     );
 
-    // Explicit ConversationMessagePosted clears posting_pending for conv-2.
+    // Acknowledging a post releases the composer while the thread catches up.
     rt.state.conversation_ui.posting_pending.insert(
         "conv-2".to_owned(),
         PendingMessage {
@@ -1089,6 +1123,7 @@ fn panel_create_does_not_hijack_route_and_post_failures_stay_scoped_per_thread()
     fn deliver_conv2_posted(state: &mut AppState, _dt: f64, tx: &mut Tx) -> bool {
         state.apply_backend_event(
             BackendEvent::ConversationMessagePosted {
+                sequence: 2,
                 conversation_id: "conv-2".to_owned(),
             },
             tx,
@@ -1102,6 +1137,20 @@ fn panel_create_does_not_hijack_route_and_post_failures_stay_scoped_per_thread()
         !rt.state
             .conversation_ui
             .posting_pending
+            .contains_key("conv-2")
+    );
+    let mut conv = sample_conversation_view("conv-2", "Second", "Queued msg");
+    rt.update(|s, tx| s.apply_backend_event(BackendEvent::ConversationLoaded(conv.clone()), tx));
+    assert_eq!(
+        rt.state.conversation_ui.posted_messages["conv-2"][0].1.body,
+        "Queued msg"
+    );
+    conv.messages[0].sequence = 2;
+    rt.update(|s, tx| s.apply_backend_event(BackendEvent::ConversationLoaded(conv), tx));
+    assert!(
+        !rt.state
+            .conversation_ui
+            .posted_messages
             .contains_key("conv-2")
     );
 }

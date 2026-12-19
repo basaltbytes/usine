@@ -188,6 +188,7 @@ pub enum AppCommand {
         action: RunActionKind,
     },
     RunAgainUnchanged {
+        loaded: Option<crate::api::types::EditAndRetryRequest>,
         item_key: Option<String>,
         run_id: String,
         open_on_claim: bool,

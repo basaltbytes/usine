@@ -28,40 +28,6 @@ fn create_issue() -> AppCommand {
 }
 
 #[tokio::test]
-async fn creating_an_issue_refreshes_the_project_board_and_overview() {
-    let (url, _) = spawn_mock_http(|req| match (req.method.as_str(), req.target.as_str()) {
-        ("POST", "/api/projects/main/issues") => MockResponse::json(
-            200,
-            &json!({"repository":"acme/web","number":42,"url":"https://github.com/acme/web/issues/42"}),
-        ),
-        ("GET", "/api/views/projects/main/board") => MockResponse::json(
-            200,
-            &json!({"id":"main","repository":"acme/web","status":"active","board":{"lanes":[]}}),
-        ),
-        ("GET", "/api/views/overview") => MockResponse::json(200, &json!({"_tag":"Ready","webPages":"essential"})),
-        _ => MockResponse::json(404, &json!({})),
-    }).await;
-    let sink = Arc::new(RecordingSink::new());
-    mutation_context(&url, sink.clone())
-        .execute_mutation(create_issue(), ActiveView::default())
-        .await;
-
-    let events = sink.snapshot();
-    assert!(events.iter().any(|event| matches!(event,
-        BackendEvent::IssueCreated { project, result: Ok(issue) }
-            if project == "main" && issue.number == 42
-    )));
-    assert!(events.iter().any(|event| matches!(event,
-        BackendEvent::ProjectLoaded(board) if board.id.as_deref() == Some("main")
-    )));
-    assert!(
-        events
-            .iter()
-            .any(|event| matches!(event, BackendEvent::OverviewLoaded(_)))
-    );
-}
-
-#[tokio::test]
 async fn rejected_issue_reports_the_error_without_refreshing_the_board_or_overview() {
     let (url, requests) = spawn_mock_http(|req| match (req.method.as_str(), req.target.as_str()) {
         ("POST", "/api/projects/main/issues") => {
@@ -71,9 +37,10 @@ async fn rejected_issue_reports_the_error_without_refreshing_the_board_or_overvi
     })
     .await;
     let sink = Arc::new(RecordingSink::new());
-    mutation_context(&url, sink.clone())
+    let plan = mutation_context(&url, sink.clone())
         .execute_mutation(create_issue(), ActiveView::default())
         .await;
+    assert!(plan.is_empty());
 
     assert!(sink.snapshot().iter().any(|event| matches!(event,
         BackendEvent::IssueCreated { project, result: Err(error) }
@@ -192,4 +159,313 @@ async fn probing_an_available_name_returns_its_server_template_and_current_revis
     assert_eq!(template.key.identifier, "runner");
     assert_eq!(template.value, json!({"kind": "local"}));
     assert_eq!(template.text, "kind: local\n");
+}
+
+#[tokio::test]
+async fn refused_and_offline_dismissals_release_the_entry_and_report_the_error() {
+    use crate::api::types::AttentionRef;
+    use crate::commands::AttentionTarget;
+
+    let (url, _) = spawn_mock_http(|request| {
+        assert_eq!(request.target, "/api/attention/dismiss");
+        MockResponse::json(403, &json!({"message":"Dismiss refused"}))
+    })
+    .await;
+    let dismiss = AppCommand::DismissNeed {
+        id: "n".into(),
+        revision: "v".into(),
+    };
+    let refused = Arc::new(RecordingSink::new());
+    let plan = mutation_context(&url, refused.clone())
+        .execute_mutation(dismiss.clone(), ActiveView::default())
+        .await;
+    assert!(plan.is_empty());
+
+    let offline = Arc::new(RecordingSink::new());
+    let (mut actor, _) = test_actor(offline.clone());
+    actor.dispatch_mutation(dismiss);
+    for (sink, reason) in [
+        (refused, "Dismiss refused"),
+        (offline, "server is not running"),
+    ] {
+        let events = sink.snapshot();
+        assert!(
+            events.iter().any(|event| matches!(event,
+                BackendEvent::AttentionActionFinished {
+                    target: AttentionTarget::Entry(AttentionRef { id, revision }), success: false
+                } if id == "n" && revision == "v"
+            )),
+            "{events:?}"
+        );
+        assert!(
+            events.iter().any(|event| matches!(event,
+                BackendEvent::ActionFinished { error: Some(error), .. } if error.contains(reason)
+            )),
+            "{events:?}"
+        );
+    }
+}
+
+/// Keeps each GET connection open until the test drops the server.
+async fn hold_reads() -> (String, mpsc::UnboundedReceiver<String>) {
+    use crate::api::client::tests::read_http_request;
+    use tokio::io::AsyncWriteExt;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let (tx, rx) = mpsc::unbounded_channel();
+    tokio::spawn(async move {
+        let mut held = Vec::new();
+        loop {
+            let (mut socket, _) = tokio::select! {
+                _ = tx.closed() => break,
+                Ok(connection) = listener.accept() => connection,
+            };
+            let Some(request) = read_http_request(&mut socket).await else {
+                continue;
+            };
+            if request.method == "GET" {
+                held.push(socket);
+                if tx.send(request.target).is_err() {
+                    break;
+                }
+                continue;
+            }
+            let body = match request.target.as_str() {
+                "/api/projects/main/issues" => json!({"repository":"acme/web","number":42,"url":"https://github.com/acme/web/issues/42"}),
+                "/api/projects/acme/web/pulls/42/merge" => json!({"pullRequest":42,"method":"merge","head":"a","commit":"b","branchDeleted":false}),
+                "/api/configuration/entities/worker/test" | "/api/configuration/entities/loop/main%2Ftriage" => json!({"number":18}),
+                "/api/runs/r/run-again" => {
+                    assert_eq!(serde_json::from_str::<serde_json::Value>(&request.body).unwrap(), json!({"task":"Review","agent":"reviewer"}));
+                    json!({"_tag":"Claimed","eventId":"e","runId":"next"})
+                }
+                _ => json!({"ok":true}),
+            }.to_string();
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            socket.write_all(response.as_bytes()).await.unwrap();
+        }
+    });
+    (url, rx)
+}
+
+#[tokio::test]
+async fn writes_finish_with_reads_held_and_only_refresh_visible_resources() {
+    use crate::api::types::{ChangeTarget, ConfigurationReplacement, EditAndRetryRequest};
+    use crate::commands::RunActionKind;
+    use std::time::Duration;
+
+    let commands = [
+        AppCommand::RunAction {
+            run_id: "r".into(),
+            action: RunActionKind::Approve,
+        },
+        AppCommand::MoveItemLane {
+            project: "main".into(),
+            repository: "acme/web".into(),
+            number: 42,
+            item_key: "acme/web#42".into(),
+            to_lane: "done".into(),
+        },
+        AppCommand::DismissNeed {
+            id: "n".into(),
+            revision: "v".into(),
+        },
+        AppCommand::UndoDismissNeed {
+            id: "n".into(),
+            revision: "v".into(),
+        },
+        AppCommand::ResetCycleBudget {
+            ask_id: "ask".into(),
+        },
+        AppCommand::MergePull {
+            repository: "acme/web".into(),
+            pull_number: 42,
+            head: "a".into(),
+        },
+        AppCommand::ToggleLoopPause {
+            loop_name: "main/review".into(),
+            pause: true,
+        },
+        AppCommand::SaveConfigurationEntity {
+            kind: "worker".into(),
+            identifier: "test".into(),
+            replacement: ConfigurationReplacement {
+                expected: 17,
+                value: Some(json!({})),
+                text: None,
+                message: None,
+                save: None,
+                position: None,
+            },
+        },
+        AppCommand::SaveLoopText {
+            project: "main".into(),
+            name: "main/triage".into(),
+            expected: 17,
+            original_text: "agent: old".into(),
+            text: "agent: reviewer".into(),
+            message: None,
+        },
+        AppCommand::RunAgainUnchanged {
+            item_key: None,
+            run_id: "r".into(),
+            open_on_claim: true,
+            loaded: Some(EditAndRetryRequest {
+                task: "Review".into(),
+                agent: "reviewer".into(),
+            }),
+        },
+        create_issue(),
+    ];
+    for command in commands {
+        let (url, mut reads) = hold_reads().await;
+        let sink = Arc::new(RecordingSink::new());
+        let (mut actor, mut internal) = test_actor(sink.clone());
+        actor.client = Some(Arc::new(UsineClient::new_remote(url, "device").unwrap()));
+        actor.active_view.enter_project("main".into(), false);
+        if matches!(command, AppCommand::RunAction { .. }) {
+            actor.active_view.run_id = Some("r".into());
+            actor.active_view.run_last_seq = 7;
+            actor
+                .active_view
+                .unfolded_lanes
+                .insert(("main".into(), "done".into()));
+        }
+        let yaml = matches!(command, AppCommand::SaveLoopText { .. });
+        if yaml {
+            actor.active_view.enter_loops(Some("main".into()));
+        }
+        let config = matches!(command, AppCommand::SaveConfigurationEntity { .. });
+        if config {
+            actor
+                .active_view
+                .enter_config_section(ConfigSection::Workers);
+        }
+        let mut cmd_rx = mpsc::unbounded_channel().1;
+        actor.dispatch_mutation(command.clone());
+        tokio::time::timeout(Duration::from_secs(10), async {
+            let mut expected = HashSet::from(["/api/views/navigation", "/api/views/attention"]);
+            if !matches!(
+                command,
+                AppCommand::MoveItemLane { .. }
+                    | AppCommand::CreateIssue { .. }
+                    | AppCommand::SaveLoopText { .. }
+            ) {
+                expected.insert("/api/views/desk");
+            }
+            if config {
+                expected.extend([
+                    "/api/views/configuration",
+                    "/api/configuration/capabilities",
+                    "/api/agents",
+                    "/api/auth/session",
+                    "/api/workers",
+                    "/api/configuration/plugins",
+                ]);
+            } else if yaml {
+                expected.extend([
+                    "/api/views/configuration",
+                    "/api/configuration/capabilities",
+                ]);
+            } else {
+                expected.insert("/api/views/projects/main/board");
+            }
+            if matches!(command, AppCommand::RunAction { .. }) {
+                expected.extend([
+                    "/api/projects/main/lanes/done/items?offset=0",
+                    "/api/views/runs/r?after=7",
+                    "/api/runs/r/github-changes",
+                ]);
+            }
+            while !expected.is_empty() {
+                let path = tokio::select! {
+                    Some(event) = internal.recv() => {
+                        actor.handle_internal(event, &mut cmd_rx).await;
+                        continue;
+                    }
+                    Some(path) = reads.recv() => path,
+                };
+                assert!(
+                    expected.remove(path.as_str()),
+                    "{command:?}: unexpected GET {path}, waiting for {expected:?}"
+                );
+            }
+
+            let events = sink.snapshot();
+            if yaml {
+                assert!(
+                    events.iter().any(|event| matches!(event,
+                        BackendEvent::LoopTextSaved { project, name, revision: 18, text }
+                        if project == "main" && name == "main/triage" && text == "agent: reviewer"
+                    )),
+                    "{events:?}"
+                );
+            }
+            assert!(
+                events.iter().any(|event| matches!(
+                    (&command, event),
+                    (
+                        AppCommand::RunAction { .. },
+                        BackendEvent::RunActionFinished { error: None, .. }
+                    ) | (
+                        AppCommand::MoveItemLane { .. },
+                        BackendEvent::BoardMoveFinished { error: None, .. }
+                    ) | (
+                        AppCommand::DismissNeed { .. }
+                            | AppCommand::UndoDismissNeed { .. }
+                            | AppCommand::ResetCycleBudget { .. }
+                            | AppCommand::ToggleLoopPause { .. }
+                            | AppCommand::SaveLoopText { .. },
+                        BackendEvent::ActionFinished { error: None, .. }
+                    ) | (
+                        AppCommand::MergePull { .. },
+                        BackendEvent::MergePullFinished { error: None, .. }
+                    ) | (
+                        AppCommand::SaveConfigurationEntity { .. },
+                        BackendEvent::ConfigurationEntitySaved { result: Ok(_), .. }
+                    ) | (
+                        AppCommand::RunAgainUnchanged { .. },
+                        BackendEvent::RunAgainFinished { result: Ok(_), .. }
+                    ) | (
+                        AppCommand::CreateIssue { .. },
+                        BackendEvent::IssueCreated { result: Ok(_), .. }
+                    )
+                )),
+                "{command:?}: {events:?}"
+            );
+            assert_eq!(actor.config_save_in_flight, 0);
+            if matches!(command, AppCommand::RunAction { .. }) {
+                actor.handle_change_notice(ChangeNotice {
+                    revision: 1,
+                    reset: false,
+                    changes: ["project", "item", "attention", "navigation", "activity"]
+                        .into_iter()
+                        .map(|kind| ChangeTarget {
+                            kind: kind.into(),
+                            id: if kind == "item" {
+                                "acme/web#42"
+                            } else {
+                                "main"
+                            }
+                            .into(),
+                            repository: None,
+                        })
+                        .collect(),
+                });
+                actor.flush_pending_sse_plan();
+            }
+            if let Ok(path) = tokio::time::timeout(Duration::from_millis(50), reads.recv()).await {
+                panic!("{command:?}: unexpected extra GET {path:?}");
+            }
+        })
+        .await
+        .unwrap_or_else(|_| {
+            panic!(
+                "write or parallel reads stalled: {command:?}, {:?}",
+                sink.snapshot()
+            )
+        });
+    }
 }

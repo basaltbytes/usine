@@ -16,7 +16,7 @@ use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{
     empty_state, open_external_url, page_heading, page_scroll, panel_card, status_badge,
 };
-use crate::ui::stall::render_notice_action_button;
+use crate::ui::stall::{NoticeContext, render_notice_action_button};
 
 use providers::providers_section;
 
@@ -689,9 +689,13 @@ fn render_problem_actions(
     }
     let mut row_el = action_row();
     for (idx, action) in actions.into_iter().enumerate() {
-        if let Some(btn) =
-            render_notice_action_button(action, format!("setup-problem-action-{idx}"), size, theme)
-        {
+        if let Some(btn) = render_notice_action_button(
+            action,
+            format!("setup-problem-action-{idx}"),
+            size,
+            NoticeContext::Standalone,
+            theme,
+        ) {
             row_el = row_el.child(btn);
         }
     }
