@@ -209,3 +209,37 @@ fn empty_run_actions_show_the_first_access_refusal_and_ignore_state_refusals() {
         );
     }
 }
+
+#[test]
+fn losing_overview_access_limits_the_shell_to_tokens_and_connections() {
+    let (mut rt, _rx) = build_scene_runtime("run-drawer");
+    reader(&mut rt.state);
+    refresh(&mut rt);
+    assert!(rt.find("nav-overview").is_some());
+    assert!(rt.find("run-drawer").is_some());
+    assert!(rt.state.can_access_route(&Route::Overview));
+
+    rt.state.session_permissions.clear();
+    refresh(&mut rt);
+    assert!(!rt.state.can_access_route(&Route::Overview));
+    assert!(rt.state.can_access_route(&Route::Tokens));
+    let texts = collect_visible_text(&rt);
+    assert!(texts.iter().any(|t| t == "No project access"));
+    assert!(texts.iter().any(|t| t == "Ask an instance admin to grant you a role. You can still manage your tokens or sign out."));
+    for hidden in [
+        "nav-overview",
+        "nav-project-core",
+        "nav-conversations",
+        "nav-sign-out",
+        "run-drawer",
+        "toolbar-palette",
+    ] {
+        assert!(rt.find(hidden).is_none(), "{hidden}");
+    }
+    assert!(rt.find("nav-tokens").is_some());
+    click(&mut rt, "no-access-tokens");
+    assert_eq!(rt.state.route, Route::Tokens);
+    assert!(rt.find("tokens-content").is_some());
+    click(&mut rt, "sidebar-connections-btn");
+    assert!(rt.state.connections_modal_open);
+}

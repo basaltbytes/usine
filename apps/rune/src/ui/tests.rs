@@ -2392,12 +2392,12 @@ fn c5_non_admin_route_guards_palette_visibility_and_hidden_admin_links() {
         "read-only viewer must not see ProjectHistory in command palette"
     );
 
-    rt.state.session_permissions = vec![PermissionGrant {
+    rt.state.session_permissions.push(PermissionGrant {
         permission: "maintain".to_owned(),
         scope: PermissionScope::Project {
             project: "core".to_owned(),
         },
-    }];
+    });
     assert!(rt.state.can_access_route(&Route::ProjectHistory {
         project: "core".to_owned()
     }));

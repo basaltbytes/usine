@@ -17,7 +17,9 @@ use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::{
     board, boot,
-    components::{empty_state, keycap, open_external_url, toast_stack_overlay},
+    components::{
+        empty_state, keycap, open_external_url, page_frame, page_header, toast_stack_overlay,
+    },
     connections, conversations, first_launch, loops, notification_tray, overview, palette, run,
     settings, setup, task_detail, tasks, updates,
 };
@@ -67,33 +69,43 @@ pub fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     }
 
     let main_body = main_content(state, theme, cx, &mut overlays);
-    let toolbar = build_toolbar(state, theme);
+    let has_access = state.can_read_overview();
+    let toolbar = if has_access {
+        build_toolbar(state, theme)
+    } else {
+        Toolbar::new()
+    };
     let sb = sidebar::build_sidebar(state, theme);
 
     // Mount floating overlays in strict priority order:
     // page overlays -> ConversationPanel -> RunDrawer -> Board overlays (card menu, cancel dialog,
     // DraggedCard) -> NotificationTray -> CommandPalette -> modal dialogs -> ToastRegion.
-    conversations::mount_overlay(state, theme, &mut overlays);
-    run::drawer::mount_overlay(state, theme, &mut overlays);
-    if let Route::Board { project } = &state.route {
-        board::mount_overlays(state, project, theme, &mut overlays);
-    }
-    notification_tray::mount_overlay(state, theme, &mut overlays);
-    if state.palette_open {
-        overlays.push(palette::overlay(state, theme));
+    if has_access {
+        conversations::mount_overlay(state, theme, &mut overlays);
+        run::drawer::mount_overlay(state, theme, &mut overlays);
+        if let Route::Board { project } = &state.route {
+            board::mount_overlays(state, project, theme, &mut overlays);
+        }
+        notification_tray::mount_overlay(state, theme, &mut overlays);
+        if state.palette_open {
+            overlays.push(palette::overlay(state, theme));
+        }
     }
     connections::mount_connections_modal(state, theme, &mut overlays);
     updates::mount_updates_modal(state, theme, &mut overlays);
     dialogs::mount_sign_out_dialog(state, theme, &mut overlays);
     dialogs::mount_entity_leave_guard_dialog(state, theme, &mut overlays);
     loops::mount_leave_guard_dialog(state, theme, &mut overlays);
-    dialogs::mount_operation_confirm_dialog(state, theme, &mut overlays);
+    if has_access {
+        dialogs::mount_operation_confirm_dialog(state, theme, &mut overlays);
+    }
     if let Some(toasts) = toast_stack_overlay(state, theme) {
         overlays.push(toasts);
     }
 
-    let unread_indicator = state.needs_you_total() > 0
-        || (state.shows_conversations() && state.unread_conversations_count() > 0);
+    let unread_indicator = has_access
+        && (state.needs_you_total() > 0
+            || (state.shows_conversations() && state.unread_conversations_count() > 0));
 
     let shell = SplitView::new(main_body)
         .sidebar(&state.sidebar, |s: &mut AppState| &mut s.sidebar, sb)
@@ -139,6 +151,10 @@ pub fn on_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return true;
     }
 
+    if !state.can_read_overview() && ev.key != Key::Escape {
+        return false;
+    }
+
     if ev.is_command('k') {
         state.palette_open = !state.palette_open;
         if state.palette_open {
@@ -166,7 +182,7 @@ pub fn on_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return true;
     }
 
-    if state.palette_open {
+    if state.can_read_overview() && state.palette_open {
         return palette::handle_key(state, ev, tx);
     }
 
@@ -352,7 +368,13 @@ fn main_content(
     cx: &mut Cx<AppState>,
     overlays: &mut Vec<El>,
 ) -> El {
-    let page = if let Some(op_view) = state.route.operator_view()
+    let page = if !state.can_read_overview() {
+        if state.route == Route::Tokens {
+            settings::tokens::view(state, theme, overlays)
+        } else {
+            no_project_access(theme)
+        }
+    } else if let Some(op_view) = state.route.operator_view()
         && !state.shows_view(op_view)
     {
         page_not_shown_view(state, op_view, theme)
@@ -441,7 +463,9 @@ fn main_content(
         container = container.child(banner);
     }
 
-    if let Some(err) = &state.error_banner {
+    if state.can_read_overview()
+        && let Some(err) = &state.error_banner
+    {
         container = container.child(
             col().w_full().px(24.0).pt(12.0).child(
                 Callout::danger()
@@ -600,6 +624,33 @@ fn page_not_shown_view(state: &AppState, view: OperatorView, theme: &UsineTheme)
                 ),
                 theme,
             )),
+        )
+}
+
+fn no_project_access(theme: &UsineTheme) -> El {
+    let description = text(
+        "Ask an instance admin to grant you a role. You can still manage your tokens or sign out.",
+    )
+    .font(theme.kit.ty.ui)
+    .color(theme.colors.subtext0)
+    .wrap()
+    .w_full();
+    page_frame(col().key("no-project-access").items_start())
+        .child(page_header(
+            text("No project access"),
+            None,
+            Some(description),
+            None,
+            theme,
+        ))
+        .child(
+            Button::new("Tokens")
+                .variant(ButtonVariant::Contrast)
+                .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
+                    s.request_navigate_tx(Route::Tokens, tx)
+                })
+                .build(&theme.kit)
+                .key("no-access-tokens"),
         )
 }
 
