@@ -286,6 +286,7 @@ pub enum BackendEvent {
         bytes: Vec<u8>,
     },
     PreferencesLoaded {
+        reader: crate::config::ReaderMemory,
         folded_lanes: std::collections::BTreeMap<String, bool>,
     },
     ConversationEventsLoaded {

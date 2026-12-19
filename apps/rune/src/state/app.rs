@@ -92,6 +92,7 @@ impl AppState {
             board_ui: BoardUiState::default(),
             recent: Default::default(),
             active_task: None,
+            reader_memory: Default::default(),
             active_run: None,
             run_drawer: None,
             need_details_id: None,

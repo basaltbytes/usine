@@ -98,13 +98,7 @@ pub enum OutlineSelection {
     },
 }
 
-/// Disclosure state for expandable transcript rows (bursts, tools, delegations, raw output).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DisclosureState {
-    Closed,
-    Open,
-    Raw,
-}
+pub use usine_rune_core::config::DisclosureState;
 
 /// Which edit form intent is open on a Run (`Edit and retry` vs `Edit and run again`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

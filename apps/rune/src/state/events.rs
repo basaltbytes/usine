@@ -463,7 +463,11 @@ impl AppState {
                         .insert(key, OwnerAvatarEntry::Buffered(bytes));
                 }
             }
-            BackendEvent::PreferencesLoaded { folded_lanes } => {
+            BackendEvent::PreferencesLoaded {
+                folded_lanes,
+                reader,
+            } => {
+                self.reader_memory = reader;
                 for (key, folded) in folded_lanes {
                     self.board_ui.fold_overrides.entry(key).or_insert(folded);
                 }

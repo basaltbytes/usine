@@ -323,6 +323,7 @@ pub(crate) async fn run_actor(
     actor.emit_snapshot();
     actor.emit_connections_updated();
     actor.sink.emit(BackendEvent::PreferencesLoaded {
+        reader: crate::config::ReaderMemory::load(&actor.paths.data_dir),
         folded_lanes: actor.persisted.folded_lanes.clone(),
     });
     actor.start_updater();
@@ -587,6 +588,11 @@ impl RuntimeActor {
                 self.active_view
                     .unfolded_lanes
                     .insert((project.clone(), lane.clone()));
+            }
+            AppCommand::SaveReaderMemory(memory) => {
+                if let Err(error) = memory.save(&self.paths.data_dir) {
+                    warn!(%error, "Failed to save run reading positions");
+                }
             }
             AppCommand::SetLaneFolded {
                 project,

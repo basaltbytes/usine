@@ -144,6 +144,7 @@ pub struct AppState {
     pub expanded_history_lanes: HashSet<String>,
     pub lane_move_open: Option<String>,
     pub board_ui: BoardUiState,
+    reader_memory: usine_rune_core::config::ReaderMemory,
     recent: recent::Recent,
     pub active_task: Option<TaskState>,
     pub active_run: Option<RunState>,

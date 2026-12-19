@@ -15,6 +15,8 @@ use uuid::Uuid;
 use crate::version_gate::{CLIENT_VERSION, UpdateChannel, default_update_channel};
 
 mod connections;
+mod reader;
+pub use reader::{DisclosureState, ReaderBookmark, ReaderMemory, ReadingAnchor};
 mod server_discovery;
 
 pub use crate::env::{REMOTE_TOKEN_ENV, SERVER_ENTRY_ENV};
