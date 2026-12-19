@@ -92,7 +92,7 @@ impl RuntimeActor {
                         loops = view.loops_open, setup = view.setup_open,
                         configuration = ?view.config_section, conversation = view.conversation_id.is_some(),
                         "Dispatching post-write refresh for active views");
-                    self.dispatch_refresh_plan(plan, false, true);
+                    self.dispatch_refresh_plan(plan, RefreshSource::AfterWrite);
                 }
             }
             InternalEvent::ConversationSelected {
@@ -119,14 +119,13 @@ impl RuntimeActor {
             InternalEvent::ProviderLoginsActive { generation, active } if generation == current => {
                 self.provider_login_polling = active;
             }
-            InternalEvent::TaskCanonicalized {
+            InternalEvent::TaskFetched {
                 generation,
                 requested,
-                canonical,
+                task,
+                source,
             } if generation == current => {
-                if self.active_view.task.as_ref() == Some(&requested) {
-                    self.active_view.task = Some(canonical);
-                }
+                self.on_task_fetched(requested, *task, source);
             }
             InternalEvent::SetupActivated { generation } if generation == current => {
                 self.bootstrap_member_absent = false;
@@ -141,11 +140,11 @@ impl RuntimeActor {
                         agents: true,
                         conversation_status: true,
                         conversations: true,
+                        unread: true,
                         setup: true,
                         ..Default::default()
                     },
-                    false,
-                    true,
+                    RefreshSource::AfterWrite,
                 );
             }
             InternalEvent::WalkthroughReviewSaveDone {

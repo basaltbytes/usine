@@ -5,8 +5,24 @@
 //! while a slot is already in flight.
 
 use std::collections::HashMap;
+use std::time::Duration;
+
+use tokio::time::Instant;
 
 use crate::commands::TaskKey;
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct PullKey {
+    pub repository: String,
+    pub number: u64,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum MergeOrigin {
+    #[default]
+    Automatic,
+    Operator,
+}
 
 /// Logical read slot governed by single-flight deduplication.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -18,6 +34,9 @@ pub(crate) enum RefreshSlot {
     Project(String),
     UnfoldedLane(String, String),
     Task(TaskKey),
+    TaskItem(TaskKey),
+    TaskPrItem { task: TaskKey, pull: u64 },
+    MergeCheck(PullKey),
     Run(String),
     RunGitHubChanges(String),
     Capabilities,
@@ -46,9 +65,47 @@ pub(crate) enum RefreshSlot {
     PluginOperations,
 }
 
-/// Per-slot refresh flags merged across coalesced requests while a slot is in flight.
+impl RefreshSlot {
+    fn interval(&self) -> Duration {
+        match self {
+            Self::Run(_) | Self::ActiveConversation => Duration::from_millis(250),
+            Self::Desk
+            | Self::Overview
+            | Self::Attention
+            | Self::Project(_)
+            | Self::UnfoldedLane(..)
+            | Self::Task(_)
+            | Self::TaskItem(_)
+            | Self::TaskPrItem { .. }
+            | Self::MergeCheck(_)
+            | Self::RunGitHubChanges(_)
+            | Self::Conversations
+            | Self::UnreadConversations => Duration::from_secs(1),
+            Self::Statistics | Self::RunStatistics => Duration::from_secs(10),
+            _ => Duration::ZERO,
+        }
+    }
+
+    pub(crate) fn can_run_live(&self, visible: bool) -> bool {
+        visible || matches!(self, Self::Attention | Self::UnreadConversations)
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum RefreshSource {
+    #[default]
+    Direct,
+    AfterWrite,
+    Live,
+}
+
+/// Per-slot refresh flags merged across coalesced requests while a slot is in flight.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct SlotOptions {
+    /// Only event-stream reads wait for the interval and a visible window.
+    pub source: RefreshSource,
+    pub merge_head: Option<String>,
+    pub merge_origin: MergeOrigin,
     /// Upgrades a [`RefreshSlot::Overview`] fetch from `shell` view to `full` view.
     pub overview_full: bool,
     /// Upgrades a [`RefreshSlot::Project`] fetch from `board` view to `full` view.
@@ -61,6 +118,13 @@ pub(crate) struct SlotOptions {
 
 impl SlotOptions {
     pub(crate) fn merge(&mut self, other: Self) {
+        if other.source != RefreshSource::Live {
+            self.source = RefreshSource::Direct;
+        }
+        self.merge_head = other.merge_head;
+        if other.merge_origin == MergeOrigin::Operator {
+            self.merge_origin = MergeOrigin::Operator;
+        }
         self.overview_full |= other.overview_full;
         self.project_full |= other.project_full;
         self.full_reload |= other.full_reload;
@@ -68,76 +132,103 @@ impl SlotOptions {
     }
 }
 
-#[derive(Debug)]
+#[derive(Default, Debug)]
 struct SlotState {
-    pending: bool,
-    pending_options: SlotOptions,
+    last_start: Option<Instant>,
+    in_flight: bool,
+    pending: Option<SlotOptions>,
 }
 
-/// Tracks active and pending single-flight refresh slots for the runtime actor.
+impl SlotState {
+    fn deadline(&self, slot: &RefreshSlot, visible: bool, now: Instant) -> Option<Instant> {
+        let options = self.pending.as_ref()?;
+        if self.in_flight {
+            return None;
+        }
+        if options.source != RefreshSource::Live {
+            return Some(now);
+        }
+        if !slot.can_run_live(visible) {
+            return None;
+        }
+        Some(self.last_start.map_or(now, |start| start + slot.interval()))
+    }
+
+    fn start(&mut self, slot: &RefreshSlot, visible: bool, now: Instant) -> Option<SlotOptions> {
+        if self.deadline(slot, visible, now)? > now {
+            return None;
+        }
+        self.in_flight = true;
+        self.last_start = Some(now);
+        self.pending.take()
+    }
+}
+
+/// A pending request stays in its slot while hidden, in flight, or waiting for its interval.
 #[derive(Default, Debug)]
 pub(crate) struct RefreshCoordinator {
-    in_flight: HashMap<RefreshSlot, SlotState>,
+    slots: HashMap<RefreshSlot, SlotState>,
 }
 
 impl RefreshCoordinator {
-    /// Requests a refresh for `slot` with `options`.
-    ///
-    /// Returns `true` when no fetch is currently in flight for `slot` (the caller must spawn it).
-    /// Returns `false` when `slot` is already running, recording a single pending trailing
-    /// follow-up and merging `options` into the queued follow-up.
-    pub(crate) fn request(&mut self, slot: RefreshSlot, options: SlotOptions) -> bool {
-        if let Some(state) = self.in_flight.get_mut(&slot) {
-            state.pending = true;
-            state.pending_options.merge(options);
-            false
-        } else {
-            self.in_flight.insert(
-                slot,
-                SlotState {
-                    pending: false,
-                    pending_options: SlotOptions::default(),
-                },
-            );
-            true
+    pub(crate) fn request(
+        &mut self,
+        slot: &RefreshSlot,
+        options: SlotOptions,
+        visible: bool,
+    ) -> Option<SlotOptions> {
+        let state = self.slots.entry(slot.clone()).or_default();
+        match &mut state.pending {
+            Some(pending) => pending.merge(options),
+            None => state.pending = Some(options),
+        }
+        state.start(slot, visible, Instant::now())
+    }
+
+    pub(crate) fn complete(&mut self, slot: &RefreshSlot) {
+        if let Some(state) = self.slots.get_mut(slot) {
+            state.in_flight = false;
         }
     }
 
-    /// Marks the active fetch for `slot` complete.
-    ///
-    /// If one or more requests arrived while `slot` was in flight, clears the pending flag and
-    /// returns `Some(merged_options)` while keeping `slot` reserved in flight so the caller can
-    /// spawn one trailing follow-up (or call [`Self::release`] if `slot` is no longer relevant).
-    /// Otherwise removes `slot` from `in_flight` and returns `None`.
-    pub(crate) fn complete(&mut self, slot: &RefreshSlot) -> Option<SlotOptions> {
-        let next = self.in_flight.get_mut(slot).and_then(|state| {
-            if state.pending {
-                state.pending = false;
-                Some(std::mem::take(&mut state.pending_options))
-            } else {
-                None
+    pub(crate) fn next_deadline(&self, visible: bool) -> Option<Instant> {
+        let now = Instant::now();
+        self.slots
+            .iter()
+            .filter_map(|(slot, state)| {
+                if state.in_flight || state.pending.is_none() {
+                    return None;
+                }
+                state
+                    .deadline(slot, visible, now)
+                    .or_else(|| Some(now + Duration::from_millis(250)))
+            })
+            .min()
+    }
+
+    pub(crate) fn take_ready(&mut self, visible: bool) -> Vec<(RefreshSlot, SlotOptions)> {
+        let now = Instant::now();
+        let mut ready = Vec::new();
+        self.slots.retain(|slot, state| {
+            if let Some(options) = state.start(slot, visible, now) {
+                ready.push((slot.clone(), options));
             }
+            state.in_flight
+                || state.pending.is_some()
+                || state
+                    .last_start
+                    .is_some_and(|start| start + slot.interval() > now)
         });
-        if next.is_none() {
-            self.in_flight.remove(slot);
-        }
-        next
+        ready
     }
 
-    /// Releases a reserved in-flight slot without spawning a follow-up (for example when the
-    /// active route moved away before a queued trailing refresh could start).
-    pub(crate) fn release(&mut self, slot: &RefreshSlot) {
-        self.in_flight.remove(slot);
-    }
-
-    /// Drops all tracked slots on server stop, restart, or generation bump.
     pub(crate) fn clear(&mut self) {
-        self.in_flight.clear();
+        self.slots.clear();
     }
 
     #[cfg(test)]
     pub(crate) fn in_flight_count(&self) -> usize {
-        self.in_flight.len()
+        self.slots.values().filter(|state| state.in_flight).count()
     }
 }
 
@@ -150,101 +241,102 @@ mod tests {
 
     use super::*;
 
-    #[test]
-    fn ten_rapid_requests_coalesce_to_one_in_flight_and_one_trailing_followup() {
-        let mut coord = RefreshCoordinator::default();
-        let slot = RefreshSlot::Project("alpha".to_owned());
-
-        // First request spawns immediately.
-        assert!(coord.request(slot.clone(), SlotOptions::default()));
-        assert_eq!(coord.in_flight_count(), 1);
-
-        // Nine more rapid requests while in flight must NOT spawn; options merge into trailing.
-        for i in 0..9 {
-            let opts = SlotOptions {
-                project_full: i == 4,
-                ..SlotOptions::default()
-            };
-            assert!(!coord.request(slot.clone(), opts));
+    fn live() -> SlotOptions {
+        SlotOptions {
+            source: RefreshSource::Live,
+            ..SlotOptions::default()
         }
-        assert_eq!(coord.in_flight_count(), 1);
-
-        // First completion returns exactly ONE trailing follow-up with upgraded `project_full`.
-        let trailing = coord.complete(&slot).expect("trailing follow-up expected");
-        assert!(trailing.project_full);
-        assert_eq!(coord.in_flight_count(), 1);
-
-        // Second completion clears the slot with no further follow-up.
-        assert!(coord.complete(&slot).is_none());
-        assert_eq!(coord.in_flight_count(), 0);
-
-        // Next request dispatches immediately again.
-        assert!(coord.request(slot, SlotOptions::default()));
-        assert_eq!(coord.in_flight_count(), 1);
     }
 
-    #[test]
-    fn run_slot_merges_full_reload_and_distinct_keys_run_independently() {
+    #[tokio::test(start_paused = true)]
+    async fn sustained_notices_are_limited_independently_per_view() {
         let mut coord = RefreshCoordinator::default();
-        let run_a = RefreshSlot::Run("run-a".to_owned());
-        let run_b = RefreshSlot::Run("run-b".to_owned());
-
-        assert!(coord.request(run_a.clone(), SlotOptions::default()));
-        // Distinct run ID dispatches immediately without waiting on run_a.
-        assert!(coord.request(run_b.clone(), SlotOptions::default()));
-        assert_eq!(coord.in_flight_count(), 2);
-
-        // Queued tail + queued full reload coalesce to `full_reload = true`.
-        assert!(!coord.request(run_a.clone(), SlotOptions::default()));
-        assert!(!coord.request(
-            run_a.clone(),
-            SlotOptions {
-                full_reload: true,
-                ..SlotOptions::default()
-            },
-        ));
-        assert!(!coord.request(run_a.clone(), SlotOptions::default()));
-
-        let next = coord.complete(&run_a).expect("trailing run_a follow-up");
-        assert!(next.full_reload);
-
-        // Releasing an irrelevant slot removes it immediately so future opens are unblocked.
-        coord.release(&run_a);
-        assert_eq!(coord.in_flight_count(), 1);
-        assert!(coord.request(run_a, SlotOptions::default()));
-
-        // Clearing removes everything.
-        coord.clear();
-        assert_eq!(coord.in_flight_count(), 0);
+        let slots = [
+            RefreshSlot::Desk,
+            RefreshSlot::Run("a".into()),
+            RefreshSlot::Statistics,
+            RefreshSlot::Session,
+        ];
+        let mut starts = [0; 4];
+        for tick in 0..100 {
+            if tick % 2 == 0 {
+                for (i, slot) in slots.iter().enumerate() {
+                    if coord.request(slot, live(), true).is_some() {
+                        starts[i] += 1;
+                    }
+                }
+            }
+            for (slot, _) in coord.take_ready(true) {
+                let index = slots.iter().position(|s| s == &slot).expect("known read");
+                starts[index] += 1;
+            }
+            for slot in &slots {
+                coord.complete(slot);
+            }
+            tokio::time::advance(Duration::from_millis(50)).await;
+        }
+        assert_eq!(starts, [5, 20, 1, 50]);
     }
 
-    #[test]
-    fn overview_slot_upgrades_shell_to_full_and_run_github_changes_is_independent() {
+    #[tokio::test(start_paused = true)]
+    async fn manual_reload_takes_pending_options_and_restarts_the_interval() {
         let mut coord = RefreshCoordinator::default();
-        assert!(coord.request(RefreshSlot::Overview, SlotOptions::default()));
-        assert!(!coord.request(RefreshSlot::Overview, SlotOptions::default()));
-        assert!(!coord.request(
-            RefreshSlot::Overview,
-            SlotOptions {
-                overview_full: true,
-                upgrade_member_if_ready: true,
-                ..SlotOptions::default()
-            },
-        ));
-        let trailing = coord
-            .complete(&RefreshSlot::Overview)
-            .expect("trailing overview follow-up");
-        assert!(trailing.overview_full);
-        assert!(trailing.upgrade_member_if_ready);
+        let slot = RefreshSlot::Project("alpha".into());
+        assert!(coord.request(&slot, live(), true).is_some());
+        coord.complete(&slot);
+        tokio::time::advance(Duration::from_millis(100)).await;
+        assert!(
+            coord
+                .request(
+                    &slot,
+                    SlotOptions {
+                        project_full: true,
+                        ..live()
+                    },
+                    true
+                )
+                .is_none()
+        );
+        let reload = coord
+            .request(&slot, SlotOptions::default(), true)
+            .expect("immediate reload");
+        assert!(reload.project_full);
+        assert!(coord.request(&slot, live(), true).is_none());
+        coord.complete(&slot);
+        assert_eq!(
+            coord.next_deadline(true),
+            Some(Instant::now() + Duration::from_secs(1))
+        );
+        tokio::time::advance(Duration::from_secs(1)).await;
+        assert_eq!(coord.take_ready(true), vec![(slot, live())]);
+    }
 
-        // RunGitHubChanges does not block Run tailing on the same run ID.
-        let run_slot = RefreshSlot::Run("run-1".to_owned());
-        let gh_slot = RefreshSlot::RunGitHubChanges("run-1".to_owned());
-        assert!(coord.request(gh_slot.clone(), SlotOptions::default()));
-        assert!(coord.request(run_slot.clone(), SlotOptions::default()));
-        assert!(coord.complete(&run_slot).is_none());
-        assert!(coord.request(run_slot, SlotOptions::default()));
-        assert!(coord.complete(&gh_slot).is_none());
+    #[tokio::test(start_paused = true)]
+    async fn slow_reads_start_one_merged_followup_at_completion() {
+        let mut coord = RefreshCoordinator::default();
+        let slot = RefreshSlot::Overview;
+        assert!(coord.request(&slot, live(), true).is_some());
+        for i in 0..10 {
+            assert!(
+                coord
+                    .request(
+                        &slot,
+                        SlotOptions {
+                            overview_full: i == 2,
+                            upgrade_member_if_ready: i == 3,
+                            ..live()
+                        },
+                        true
+                    )
+                    .is_none()
+            );
+        }
+        tokio::time::advance(Duration::from_secs(2)).await;
+        assert!(coord.take_ready(true).is_empty());
+        coord.complete(&slot);
+        let ready = coord.take_ready(true);
+        assert_eq!(ready.len(), 1);
+        assert!(ready[0].1.overview_full && ready[0].1.upgrade_member_if_ready);
     }
 
     #[tokio::test]
@@ -283,7 +375,7 @@ mod tests {
         };
 
         let slot = RefreshSlot::Attention;
-        assert!(coord.request(slot.clone(), SlotOptions::default()));
+        assert!(coord.request(&slot, SlotOptions::default(), true).is_some());
         spawn_slot(
             slot.clone(),
             SlotOptions::default(),
@@ -294,7 +386,7 @@ mod tests {
 
         // Ten concurrent SSE bursts hit while the first request is in flight.
         for _ in 0..10 {
-            assert!(!coord.request(slot.clone(), SlotOptions::default()));
+            assert!(!coord.request(&slot, SlotOptions::default(), true).is_some());
         }
 
         // Release first flight and drive completions to idle.
@@ -302,7 +394,8 @@ mod tests {
         let mut completions = 0usize;
         while let Some(finished) = done_rx.recv().await {
             completions += 1;
-            if let Some(next_opts) = coord.complete(&finished) {
+            coord.complete(&finished);
+            if let Some((_, next_opts)) = coord.take_ready(true).pop() {
                 spawn_slot(finished, next_opts, None, None);
             } else {
                 break;

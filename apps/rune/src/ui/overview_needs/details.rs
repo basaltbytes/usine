@@ -10,6 +10,7 @@ use crate::state::{AppState, NeedStatus};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::open_external_url;
 use crate::ui::markdown::plain_markdown_el;
+use crate::ui::stall::NoticeContext;
 
 fn item_url(need: &NeedView) -> Option<String> {
     need.item_url()
@@ -121,7 +122,7 @@ pub(in crate::ui) fn mount_details(state: &AppState, theme: &UsineTheme, overlay
         ));
     if !notice.actions.is_empty() {
         let status = state.need_status(need);
-        let primary = primary_action_button(need, status, &mut notice.actions, theme)
+        let primary = primary_action_button(need, status, &mut notice.actions, None, theme)
             .map(|button| button.key("need-details-primary"));
         let actions = notice
             .actions
@@ -133,7 +134,11 @@ pub(in crate::ui) fn mount_details(state: &AppState, theme: &UsineTheme, overlay
                     action,
                     format!("need-details-action-{idx}"),
                     ControlSize::Small,
-                    status.busy(),
+                    if status.busy() {
+                        NoticeContext::Pending
+                    } else {
+                        NoticeContext::Standalone
+                    },
                     theme,
                 )
             });

@@ -177,7 +177,7 @@ pub fn render_need_row(need: &NeedView, state: &AppState, compact: bool, theme: 
     };
     let (title, detail_line) = resolve_need_copy(need, state);
     let meta = need_meta_row(need, state, theme);
-    let actions = build_active_need_actions(need, state, prefix, compact, theme);
+    let actions = build_active_need_actions(need, state, prefix, &title, compact, theme);
 
     let mut body = col()
         .grow(1.0)

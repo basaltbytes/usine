@@ -10,6 +10,7 @@ use usine_rune_core::commands::{AppCommand, RunActionKind};
 
 use crate::state::{AppState, NeedAction, OperationCall, OperationStatus};
 use crate::theme::{UsineTheme, icons};
+use crate::ui::palette::page;
 
 /// Controls sizing and key namespace for a rendered [`stall_action_button`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -292,11 +293,17 @@ pub fn stall_action_button(
                 action,
                 format!("{prefix}-action-{item_key}-{}", stalled.loop_name),
                 size,
-                false,
+                NoticeContext::Standalone,
                 theme,
             )
         }),
     }
+}
+
+pub(crate) enum NoticeContext<'a> {
+    Standalone,
+    Need(&'a str),
+    Pending,
 }
 
 /// Renders a server-declared [`Action`] (`Action::Open` or `Action::Operation`) as a button wired
@@ -306,9 +313,10 @@ pub(crate) fn render_notice_action_button(
     action: Action,
     key: String,
     size: ControlSize,
-    entry_busy: bool,
+    context: NoticeContext<'_>,
     theme: &UsineTheme,
 ) -> Option<El> {
+    let entry_busy = matches!(context, NoticeContext::Pending);
     match &action {
         Action::Open { label, .. } => {
             let label = label.clone();
@@ -353,10 +361,22 @@ pub(crate) fn render_notice_action_button(
                 can.reason_plain()
                     .unwrap_or_else(|| "Action is not permitted".to_owned())
             });
+            let command = match context {
+                NoticeContext::Need(title) if !status.busy() && page::collecting() => {
+                    Some(format!("{label} · {title}"))
+                }
+                _ => None,
+            };
             if !disabled {
-                btn = btn.on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                let handler = move |s: &mut AppState, tx: &mut Tx| {
                     s.trigger_operation_action(action.clone(), tx);
+                };
+                btn = btn.on_press_tx(match command {
+                    Some(title) => page::action_tx(title, handler),
+                    None => handler,
                 });
+            } else if let Some(title) = command {
+                page::denied(title, can);
             }
             let reason = match status {
                 OperationStatus::Failed(message) => Some(message.to_owned()),

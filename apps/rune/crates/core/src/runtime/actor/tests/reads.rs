@@ -103,7 +103,7 @@ async fn missing_task_and_unavailable_description_report_different_failures() {
     })
     .await;
     let (tx, mut events) = mpsc::unbounded_channel();
-    let (mut actor, _internal) = test_actor(Arc::new(EventChannel(tx)));
+    let (mut actor, mut internal) = test_actor(Arc::new(EventChannel(tx)));
     actor.client = Some(Arc::new(UsineClient::new(&url, "token").unwrap()));
     let mut commands = mpsc::unbounded_channel().1;
     tokio::time::timeout(Duration::from_secs(6), async {
@@ -119,6 +119,7 @@ async fn missing_task_and_unavailable_description_report_different_failures() {
         ));
 
         actor.handle_command(open(2), &mut commands).await;
+        finish_reads(&mut actor, &mut internal).await;
         assert!(matches!(
             events.recv().await,
             Some(BackendEvent::TaskLoaded { task, .. }) if task.number == 2

@@ -1,6 +1,7 @@
 //! Headless layout, essential-mode invariant, keyboard shortcut, and command dispatch tests.
 
 mod access;
+mod palette;
 
 use std::path::PathBuf;
 
@@ -62,7 +63,7 @@ fn build_scene_runtime(
 #[test]
 fn all_debug_scenes_layout_and_render_without_panicking() {
     let list = scenes();
-    assert_eq!(list.len(), 59, "expected all 59 registered debug scenes");
+    assert_eq!(list.len(), 60, "expected all 60 registered debug scenes");
 
     for (name, _) in list {
         let (rt, _rx) = build_scene_runtime(name);
@@ -345,7 +346,7 @@ fn loops_view_shows_agent_name_as_plain_text_without_agent_page_links() {
 
 #[test]
 fn keyboard_shortcuts_toggle_palette_sidebar_and_dispatch_commands() {
-    let (mut rt, mut rx) = build_scene_runtime("overview");
+    let (mut rt, mut rx) = build_scene_runtime("tasks");
 
     // ⌘K opens command palette
     assert!(!rt.state.palette_open);
@@ -2445,7 +2446,7 @@ fn c5_non_admin_route_guards_palette_visibility_and_hidden_admin_links() {
     // Non-admin catalog excludes configuration references.
     assert!(!rt.state.reference_catalog().shows_configuration);
 
-    // Admin-only routes & ProjectHistory (without maintain) are blocked with zero backend requests.
+    // Leaving Overview stops run statistics, even when the destination is restricted.
     for blocked in [
         Route::InstanceSettings,
         Route::Agents,
@@ -2464,10 +2465,14 @@ fn c5_non_admin_route_guards_palette_visibility_and_hidden_admin_links() {
         },
     ] {
         assert!(!rt.state.can_access_route(&blocked));
+        let leaving_overview = rt.state.route == Route::Overview;
         rt.state.navigate(blocked.clone());
+        if leaving_overview {
+            assert!(matches!(rx.try_recv(), Ok(AppCommand::CloseRunStatistics)));
+        }
         assert!(
             rx.try_recv().is_err(),
-            "non-admin navigating to {blocked:?} must fire ZERO backend commands"
+            "blocked route {blocked:?} must not request data"
         );
     }
 

@@ -10,6 +10,10 @@ Configuration forms preserve keys that the server supplies even when the desktop
 
 **Factory setup** supports GitHub App recovery and optional supervisor configuration. [Edit configuration](../docs/src/content/docs/guides/use-the-desktop-app.md#edit-configuration) covers loop repairs, scheduled and plugin triggers, plugin settings, and switching between forms and YAML or Markdown.
 
+## Command palette
+
+Press **Command+K** on macOS or **Ctrl+K** on Windows and Linux. [On this page](../docs/src/content/docs/guides/use-the-desktop-app.md#find-page-actions) lists commands from the active page or run drawer. Use `--scene task-palette` to inspect task moves, merge, and history actions.
+
 ## Action feedback
 
 On **Overview** and in the notification tray, a pending action disables the other buttons on that entry. A successful action removes the entry immediately. After a board move succeeds, you can move another card while the board syncs. See [Find page actions](../docs/src/content/docs/guides/use-the-desktop-app.md#find-page-actions).
@@ -29,6 +33,10 @@ The board supports GitHub issue creation in a project repository, with optional 
 ## Needs attention
 
 [Review items that need attention](../docs/src/content/docs/guides/use-the-desktop-app.md#review-items-that-need-attention) on Overview or in the notification tray. Both group entries by kind, show relative times, and link to the full Markdown notice and the source item. Operation buttons share pending state across views and show errors inline. Overview also shows approval reasons for running and recent runs.
+
+## Live updates
+
+The runtime combines change notices and limits how often each read starts. Run transcripts and active conversations update at most every 250 ms, board and task views every second, and statistics every 10 seconds. While the window is hidden, the runtime keeps attention and unread counts up to date and queues one refresh per affected view. See [Live updates](../docs/src/content/docs/guides/use-the-desktop-app.md#live-updates).
 
 ## Architecture
 

@@ -1,294 +1,35 @@
 use std::sync::atomic::AtomicUsize;
 use std::sync::{Arc, Mutex};
 
-use tokio::sync::{Barrier, Notify, mpsc};
+use tokio::sync::{Notify, mpsc};
 
 use super::*;
 use crate::api::types::{
-    AgentBrain, Can, MergeCan, RunCan, RunDurationView, RunStateView, RunUsageView, RunView,
-    TaskItemView, TaskLaneRef, TaskPullRequestMeta, TranscriptEventView,
+    AgentBrain, Can, RunCan, RunDurationView, RunStateView, RunUsageView, RunView,
+    TranscriptEventView,
 };
 use std::collections::VecDeque;
 
 struct RecordingSink {
     events: Mutex<Vec<BackendEvent>>,
-    notify: Notify,
 }
 
 impl RecordingSink {
     fn new() -> Self {
         Self {
             events: Mutex::new(Vec::new()),
-            notify: Notify::new(),
         }
     }
 
     fn snapshot(&self) -> Vec<BackendEvent> {
         self.events.lock().expect("lock").clone()
     }
-
-    async fn wait_for_len(&self, expected: usize) -> Vec<BackendEvent> {
-        loop {
-            let current = self.snapshot();
-            if current.len() >= expected {
-                return current;
-            }
-            self.notify.notified().await;
-        }
-    }
 }
 
 impl EventSink for RecordingSink {
     fn emit(&self, event: BackendEvent) {
         self.events.lock().expect("lock").push(event);
-        self.notify.notify_waiters();
     }
-}
-
-struct FakeTaskFetcher {
-    task_result: Result<TaskView, String>,
-    parallel_barrier: Option<Arc<Barrier>>,
-    release_secondary: Arc<Notify>,
-    secondary_calls: AtomicUsize,
-}
-
-impl TaskFetcher for FakeTaskFetcher {
-    async fn fetch_task_view(
-        &self,
-        _repository: String,
-        _number: u64,
-    ) -> Result<TaskView, ApiError> {
-        match &self.task_result {
-            Ok(task) => Ok(task.clone()),
-            Err(msg) => Err(ApiError::Http {
-                status: 500,
-                code: Some("TaskReadFailed".to_owned()),
-                message: msg.clone(),
-            }),
-        }
-    }
-
-    async fn fetch_item_view(&self, repository: String, number: u64) -> Result<ItemView, ApiError> {
-        self.secondary_calls.fetch_add(1, Ordering::SeqCst);
-        if let Some(barrier) = &self.parallel_barrier {
-            barrier.wait().await;
-        }
-        self.release_secondary.notified().await;
-        Ok(ItemView {
-            item_key: format!("{repository}#{number}"),
-            repository,
-            kind: if number == 188 {
-                "pr".to_owned()
-            } else {
-                "issue".to_owned()
-            },
-            number,
-            title: format!("Item #{number}"),
-            url: format!("https://github.com/acme/core/issues/{number}"),
-            state: "open".to_owned(),
-            labels: Vec::new(),
-            author: Some("operator".to_owned()),
-            entries: Vec::new(),
-            entries_total: 0,
-            omitted: 0,
-            next: None,
-        })
-    }
-
-    async fn fetch_merge_check(
-        &self,
-        _repository: String,
-        pull_number: u64,
-        head: Option<String>,
-    ) -> Result<PullRequestMergeCheckView, ApiError> {
-        self.secondary_calls.fetch_add(1, Ordering::SeqCst);
-        if let Some(barrier) = &self.parallel_barrier {
-            barrier.wait().await;
-        }
-        self.release_secondary.notified().await;
-        Ok(PullRequestMergeCheckView {
-            pull_request: pull_number,
-            head: Some(head.unwrap_or_else(|| "deadbeef".to_owned())),
-            method: Some("squash".to_owned()),
-            can: MergeCan {
-                merge: Can::allowed(),
-            },
-        })
-    }
-}
-
-fn sample_task_with_pr() -> TaskView {
-    TaskView {
-        repository: "acme/core".to_owned(),
-        number: 142,
-        title: "Coalesce SSE refreshes".to_owned(),
-        current: "acme/core#188".to_owned(),
-        lane: TaskLaneRef {
-            id: "reviewing".to_owned(),
-            name: "Reviewing".to_owned(),
-        },
-        needs_you: false,
-        items: vec![
-            TaskItemView {
-                item_key: "acme/core#142".to_owned(),
-                kind: "issue".to_owned(),
-                number: 142,
-                title: "Issue #142".to_owned(),
-                url: "https://github.com/acme/core/issues/142".to_owned(),
-                state: "issue-open".to_owned(),
-                labels: Vec::new(),
-                conflicting: false,
-                pull_request: None,
-            },
-            TaskItemView {
-                item_key: "acme/core#188".to_owned(),
-                kind: "pr".to_owned(),
-                number: 188,
-                title: "PR #188".to_owned(),
-                url: "https://github.com/acme/core/pull/188".to_owned(),
-                state: "pr-open".to_owned(),
-                labels: Vec::new(),
-                conflicting: false,
-                pull_request: Some(TaskPullRequestMeta {
-                    base: "main".to_owned(),
-                    head: "a91f4c82".to_owned(),
-                    checks: Some("SUCCESS".to_owned()),
-                    review: None,
-                }),
-            },
-        ],
-        runs: Vec::new(),
-        runs_total: Some(0),
-        comment_runs: Vec::new(),
-        opened_by: None,
-        issues: Vec::new(),
-        comments: Vec::new(),
-        attempt_changes: Vec::new(),
-        run_lanes: Vec::new(),
-        outputs: Vec::new(),
-        merges: Vec::new(),
-    }
-}
-
-#[tokio::test]
-async fn fetch_task_emits_task_loaded_immediately_before_parallel_secondary_reads() {
-    // 4 parties: issue item + PR item + merge check + test coordinator.
-    // Reaching the barrier proves all 3 secondary reads started concurrently in parallel!
-    let barrier = Arc::new(Barrier::new(4));
-    let release = Arc::new(Notify::new());
-    let fetcher = Arc::new(FakeTaskFetcher {
-        task_result: Ok(sample_task_with_pr()),
-        parallel_barrier: Some(Arc::clone(&barrier)),
-        release_secondary: Arc::clone(&release),
-        secondary_calls: AtomicUsize::new(0),
-    });
-    let sink = Arc::new(RecordingSink::new());
-    let sink_dyn: Arc<dyn EventSink> = sink.clone();
-    let generation = Arc::new(AtomicU64::new(1));
-    let (internal_tx, mut internal_rx) = mpsc::unbounded_channel();
-
-    // Request via PR #188 so canonicalization to issue #142 is also verified.
-    let requested_key = TaskKey {
-        repository: "acme/core".to_owned(),
-        number: 188,
-    };
-    fetch_task_with(
-        Arc::clone(&fetcher),
-        sink_dyn,
-        generation,
-        1,
-        internal_tx,
-        requested_key.clone(),
-    )
-    .await;
-
-    // TaskLoaded MUST already be emitted even though all secondary reads are still blocked!
-    let initial_events = sink.snapshot();
-    assert_eq!(initial_events.len(), 1);
-    assert!(matches!(
-        &initial_events[0],
-        BackendEvent::TaskLoaded {
-            key,
-            task,
-            item: None,
-            merge: None,
-        } if *key == requested_key && task.number == 142
-    ));
-
-    // TaskCanonicalized must have been dispatched to the actor.
-    let canonical_ev = internal_rx.try_recv().expect("TaskCanonicalized expected");
-    assert!(matches!(
-        canonical_ev,
-        InternalEvent::TaskCanonicalized {
-            generation: 1,
-            requested,
-            canonical,
-        } if requested.number == 188 && canonical.number == 142
-    ));
-
-    // Wait for all 3 secondary fetches to enter simultaneously, then release them.
-    barrier.wait().await;
-    assert_eq!(fetcher.secondary_calls.load(Ordering::SeqCst), 3);
-    release.notify_waiters();
-
-    let all_events = sink.wait_for_len(4).await;
-    assert!(all_events.iter().any(|ev| matches!(
-        ev,
-        BackendEvent::TaskItemLoaded { key, item } if key.number == 142 && item.number == 142
-    )));
-    assert!(all_events.iter().any(|ev| matches!(
-        ev,
-        BackendEvent::TaskPrItemLoaded {
-            key,
-            pull_number: 188,
-            item,
-        } if key.number == 142 && item.number == 188
-    )));
-    assert!(all_events.iter().any(|ev| matches!(
-        ev,
-        BackendEvent::MergeCheckLoaded {
-            repository,
-            pull_number: 188,
-            merge,
-        } if repository == "acme/core" && merge.head.as_deref() == Some("a91f4c82")
-    )));
-}
-
-#[tokio::test]
-async fn fetch_task_emits_task_load_failed_on_error_without_secondary_reads() {
-    let fetcher = Arc::new(FakeTaskFetcher {
-        task_result: Err("backend timed out".to_owned()),
-        parallel_barrier: None,
-        release_secondary: Arc::new(Notify::new()),
-        secondary_calls: AtomicUsize::new(0),
-    });
-    let sink = Arc::new(RecordingSink::new());
-    let sink_dyn: Arc<dyn EventSink> = sink.clone();
-    let generation = Arc::new(AtomicU64::new(1));
-    let (internal_tx, _internal_rx) = mpsc::unbounded_channel();
-
-    let key = TaskKey {
-        repository: "acme/core".to_owned(),
-        number: 142,
-    };
-    fetch_task_with(
-        Arc::clone(&fetcher),
-        sink_dyn,
-        generation,
-        1,
-        internal_tx,
-        key.clone(),
-    )
-    .await;
-
-    let events = sink.snapshot();
-    assert_eq!(events.len(), 1);
-    assert!(matches!(
-        &events[0],
-        BackendEvent::TaskLoadFailed { key: failed_key, error: ReadError::Failed(error) }
-            if *failed_key == key && error.contains("backend timed out")
-    ));
-    assert_eq!(fetcher.secondary_calls.load(Ordering::SeqCst), 0);
 }
 
 fn sample_transcript_event(seq: u64) -> TranscriptEventView {

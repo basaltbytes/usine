@@ -185,6 +185,12 @@ pub(crate) fn scene_task(state: &mut AppState) {
     }
 }
 
+pub(crate) fn scene_task_palette(state: &mut AppState) {
+    scene_task(state);
+    state.palette_open = true;
+    state.palette_query.focused = true;
+}
+
 pub(crate) fn scene_task_files(state: &mut AppState) {
     scene_task(state);
     if let Some(ts) = state.active_task.as_mut() {

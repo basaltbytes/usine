@@ -1,6 +1,6 @@
 //! Async HTTP read helpers and shared actor/fetch context.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -12,9 +12,8 @@ use tracing::{debug, warn};
 use crate::api::client::{ApiError, UsineClient};
 use crate::api::types::{
     ChangeNotice, ConfigProblem, ConversationEventEntry, ConversationEventsResponse,
-    ConversationView, FactoryOverview, FileChangesScope, ItemView, LoopDraftRequest,
-    LoopPreviewRequest, PullRequestMergeCheckView, RunDetailView, StatisticsWindow, TaskView,
-    is_open_item_state, is_pr_kind,
+    ConversationView, FactoryOverview, FileChangesScope, LoopDraftRequest, LoopPreviewRequest,
+    RunDetailView, StatisticsWindow, TaskView,
 };
 use crate::auth_flow::LoopbackCallbackServer;
 use crate::commands::{
@@ -23,7 +22,7 @@ use crate::commands::{
 use crate::runtime::browser_auth::{
     BrowserAuthExchangedEvent, BrowserAuthPreparedEvent, RedactedUrl,
 };
-use crate::runtime::refresh::RefreshSlot;
+use crate::runtime::refresh::{RefreshSlot, RefreshSource};
 use crate::version_gate::UpdateChannel;
 
 /// Internal notifications sent from async fetch/SSE/timer tasks back to the runtime actor.
@@ -74,10 +73,11 @@ pub(crate) enum InternalEvent {
         generation: u64,
         active: bool,
     },
-    TaskCanonicalized {
+    TaskFetched {
         generation: u64,
         requested: TaskKey,
-        canonical: TaskKey,
+        task: Box<TaskView>,
+        source: RefreshSource,
     },
     WalkthroughReviewSaveDone {
         generation: u64,
@@ -148,6 +148,12 @@ pub(crate) struct RevisionsFilter {
     pub identifier: Option<String>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct PullRevision {
+    pub state: String,
+    pub head: Option<String>,
+}
+
 /// Snapshot of active route selections used by SSE invalidation and post-mutation refreshes.
 #[derive(Clone, Debug)]
 pub(crate) struct ActiveView {
@@ -157,6 +163,8 @@ pub(crate) struct ActiveView {
     pub project_full: bool,
     pub unfolded_lanes: HashSet<(String, String)>,
     pub task: Option<TaskKey>,
+    pub newest_pull: Option<u64>,
+    pub open_pulls: HashMap<u64, PullRevision>,
     pub run_id: Option<String>,
     pub run_last_seq: u64,
     pub conversation_id: Option<String>,
@@ -181,6 +189,8 @@ impl Default for ActiveView {
             project_full: false,
             unfolded_lanes: HashSet::new(),
             task: None,
+            newest_pull: None,
+            open_pulls: HashMap::new(),
             run_id: None,
             run_last_seq: 0,
             conversation_id: None,
@@ -199,6 +209,11 @@ impl Default for ActiveView {
 }
 
 impl ActiveView {
+    fn leave_overview(&mut self) {
+        self.overview_open = false;
+        self.run_statistics_active = false;
+    }
+
     pub fn enter_overview(&mut self) {
         self.overview_open = true;
         self.board_or_tasks_open = false;
@@ -211,7 +226,7 @@ impl ActiveView {
     pub fn enter_project(&mut self, project: String, full: bool) {
         self.project = Some(project);
         self.project_full = full;
-        self.overview_open = false;
+        self.leave_overview();
         self.board_or_tasks_open = true;
         self.loops_open = false;
         self.conversations_open = false;
@@ -219,10 +234,18 @@ impl ActiveView {
         self.config_section = None;
     }
 
+    pub fn clear_task_pulls(&mut self) {
+        self.newest_pull = None;
+        self.open_pulls.clear();
+    }
+
     pub fn enter_task(&mut self, key: TaskKey) {
+        if self.task.as_ref() != Some(&key) {
+            self.clear_task_pulls();
+        }
         self.task = Some(key);
         self.project_full = false;
-        self.overview_open = false;
+        self.leave_overview();
         self.board_or_tasks_open = false;
         self.loops_open = false;
         self.conversations_open = false;
@@ -234,7 +257,7 @@ impl ActiveView {
         if let Some(p) = project {
             self.project = Some(p);
         }
-        self.overview_open = false;
+        self.leave_overview();
         self.board_or_tasks_open = false;
         self.loops_open = true;
         self.conversations_open = false;
@@ -243,7 +266,7 @@ impl ActiveView {
     }
 
     pub fn enter_conversations(&mut self) {
-        self.overview_open = false;
+        self.leave_overview();
         self.board_or_tasks_open = false;
         self.loops_open = false;
         self.conversations_open = true;
@@ -252,7 +275,7 @@ impl ActiveView {
     }
 
     pub fn enter_setup(&mut self) {
-        self.overview_open = false;
+        self.leave_overview();
         self.board_or_tasks_open = false;
         self.loops_open = false;
         self.conversations_open = false;
@@ -261,7 +284,7 @@ impl ActiveView {
     }
 
     pub fn enter_config_section(&mut self, section: ConfigSection) {
-        self.overview_open = false;
+        self.leave_overview();
         self.board_or_tasks_open = false;
         self.loops_open = false;
         self.conversations_open = false;
@@ -381,7 +404,13 @@ impl ActiveView {
                         .unfolded_lanes
                         .contains(&(project.clone(), lane.clone()))
             }
-            RefreshSlot::Task(key) => self.task.as_ref() == Some(key),
+            RefreshSlot::Task(key) | RefreshSlot::TaskItem(key) => self.task.as_ref() == Some(key),
+            RefreshSlot::TaskPrItem { task, pull } => {
+                self.task.as_ref() == Some(task) && self.newest_pull == Some(*pull)
+            }
+            RefreshSlot::MergeCheck(pull) => self.task.as_ref().is_some_and(|task| {
+                task.repository == pull.repository && self.open_pulls.contains_key(&pull.number)
+            }),
             RefreshSlot::Run(run_id) | RefreshSlot::RunGitHubChanges(run_id) => {
                 self.run_id.as_deref() == Some(run_id.as_str())
             }

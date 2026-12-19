@@ -368,6 +368,7 @@ impl std::fmt::Debug for AppCommand {
                 .debug_struct("LoadStatistics")
                 .field("window", window)
                 .finish(),
+            Self::CloseRunStatistics => f.write_str("CloseRunStatistics"),
             Self::LoadRunStatistics { window } => f
                 .debug_struct("LoadRunStatistics")
                 .field("window", window)

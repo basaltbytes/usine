@@ -149,6 +149,14 @@ Changes to `settings.web_pages` apply live without restarting the app. See [Esse
 
 If you see **No project access**, ask an instance admin to grant you a role. You can still open **Tokens** to manage your tokens and **Connections…** to switch instances, even in essential mode.
 
+## Live updates
+
+During a run, the app combines repeated updates. It refreshes the transcript and active conversation up to four times per second, the board and task details once per second, and statistics once every 10 seconds. Close **Details** under **Statistics** to stop updates to run statistics. Opening a page, requesting a refresh, or saving a change bypasses these intervals.
+
+When you hide the window, only **Needs attention** and the unread conversation count keep updating. Show the window to refresh each affected view once. Updates continue when you minimize the window or cover it with another window.
+
+On a task page, the app checks each open pull request when you open the task and when the pull request’s head commit or state changes. Select **Re-check merge eligibility** beside the pull request to check it again.
+
 ## Check when a page last updated
 
 Look for **Last updated** at the bottom of the page header. It shows the local time of the latest successful read. On **Loops**, it appears below the loop counts. **Setup** and **Conversations** omit this line.
@@ -161,9 +169,15 @@ If a read keeps failing for more than a minute, the header shows the latest erro
 
 ## Find page actions
 
+Press **Command+K** on macOS or **Ctrl+K** on Windows and Linux to open the command palette. **On this page** lists actions for the current page or open run drawer above the navigation shortcuts. Type to filter the list, use the arrow keys to select an action, and press **Enter**. Press **Esc** to close the palette.
+
+For example, on a task, search for **Move to** and select a lane. While a move saves, **Move to** is unavailable for other tasks in the project. On the **Result** tab, you can also run actions from the newest run in **History**. On **Overview**, search for the title of a notice to find its actions. The palette keeps the same confirmation steps as the page. If a permission blocks an action, the disabled entry shows the reason.
+
+In project settings, admins can select **New repository** to register a repository with the instance. Add it to the project under **Identity & repositories** and save the changes.
+
 Look to the right of the page heading for actions such as **New loop**, **Merge**, or **Activate factory**. On a run page, the heading shows the loop name. The run status and links to related work appear below it.
 
-If your permissions prevent all actions on a run, the run page and drawer show the server's explanation in place of the action buttons. When you can intervene in a live session, you can message the agent from the run page or the **Transcript** tab in the drawer.
+If your permissions prevent all actions on a run, the run page and drawer show the server's explanation in place of the action buttons. The palette shows the same explanation under **Run actions**. When you can intervene in a live session, you can message the agent from the run page or the **Transcript** tab in the drawer.
 
 On **Board** and **Loops**, a divider separates the fixed heading and actions from the content you can scroll.
 
