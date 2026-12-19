@@ -27,6 +27,14 @@ pub(crate) use crate::ui::statistics::charts::{
 pub use crate::ui::statistics::charts::{ChartHoverState, ShareBarHoverState};
 pub use agents::agent_models_section;
 
+fn right_cell(value: String, color: rune::Color, theme: &UsineTheme) -> El {
+    text(value)
+        .align(rune::Align::End)
+        .font(theme.body_sm())
+        .color(color)
+        .single_line()
+}
+
 /// Compact hashable fingerprint of the active [`UsineTheme`] for `rune::memo` version keys.
 pub(crate) fn theme_fingerprint(theme: &UsineTheme) -> [u32; 8] {
     let bg = theme.colors.mantle;

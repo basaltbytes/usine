@@ -1,6 +1,7 @@
-use super::{detail_card, right_cell, right_head};
+use super::detail_card;
 use crate::theme::UsineTheme;
-use crate::ui::components::inset_header_corners;
+use crate::ui::components::{Column, data_table};
+use crate::ui::statistics::right_cell;
 use crate::ui::statistics::{count_label, format_int, span_label};
 use rune::{El, col, el, row, text};
 use usine_rune_core::api::types::{RunStatisticsView, WorkerUtilizationView};
@@ -71,88 +72,44 @@ pub(super) fn render_machine_starts_card(runs: &RunStatisticsView, theme: &Usine
     let omitted = total.saturating_sub(MAX_VISIBLE_MACHINE_STARTS);
     let visible = &runs.machine_starts[omitted..];
 
-    let header = row()
-        .w_full()
-        .px(12.0)
-        .py(8.0)
-        .gap(10.0)
-        .center_y()
-        .corners(inset_header_corners(theme.kit.radius.sm))
-        .fill(theme.colors.surface0.alpha(0.32))
-        .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
-        .child(
-            text("Day")
-                .w(110.0)
-                .font(theme.kit.ty.small_medium)
-                .color(theme.colors.subtext0),
-        )
-        .child(
-            row().grow(1.0).min_w(120.0).child(
-                text("Worker")
-                    .font(theme.kit.ty.small_medium)
-                    .color(theme.colors.subtext0),
-            ),
-        )
-        .child(
-            row().grow(1.0).min_w(100.0).child(
-                text("Provider")
-                    .font(theme.kit.ty.small_medium)
-                    .color(theme.colors.subtext0),
-            ),
-        )
-        .child(right_head("Starts", 72.0, theme));
-
-    let mut table = col()
-        .key("stats-machine-starts-table")
-        .w_full()
-        .radius(theme.kit.radius.sm)
-        .fill(theme.colors.crust.alpha(0.42))
-        .border_layout()
-        .border(1.0, theme.colors.border_subtle)
-        .clip_soft(0.0)
-        .child(header);
-
-    for (idx, entry) in visible.iter().enumerate() {
-        let mut r = row()
-            .w_full()
-            .px(12.0)
-            .py(7.0)
-            .gap(10.0)
-            .center_y()
-            .child(
+    let table = data_table(
+        "stats-machine-starts",
+        [
+            Column::Left("Day", 110.0),
+            Column::Flex("Worker", 120.0),
+            Column::Left("Provider", 140.0),
+            Column::Right("Starts", 72.0),
+        ],
+    )
+    .nested();
+    let mut rows = Vec::new();
+    for entry in visible {
+        let r = table.row(
+            row().py(7.0).center_y(),
+            [
                 text(entry.day.clone())
-                    .w(110.0)
                     .font(theme.mono_sm())
                     .color(theme.colors.subtext1),
-            )
-            .child(
-                row().grow(1.0).min_w(120.0).child(
+                row().child(
                     text(entry.worker.clone())
                         .font(theme.mono_sm())
                         .color(theme.colors.text)
                         .truncate(),
                 ),
-            )
-            .child(
-                row().grow(1.0).min_w(100.0).child(
+                row().child(
                     text(entry.provider.clone())
-                        .font(theme.kit.ty.small)
+                        .font(theme.body_sm())
                         .color(theme.colors.subtext0)
                         .truncate(),
                 ),
-            )
-            .child(right_cell(
-                format_int(entry.count),
-                72.0,
-                theme.colors.text,
-                theme,
-            ));
-        if idx + 1 < visible.len() {
-            r = r.border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle);
-        }
-        table = table.child(r);
+                right_cell(format_int(entry.count), theme.colors.text, theme),
+            ],
+        );
+        rows.push(r);
     }
-
+    let table = table
+        .build(rows, theme)
+        .fill(theme.colors.crust.alpha(0.42));
     let body = if omitted > 0 {
         let note = if omitted == 1 {
             "+1 earlier entry".to_owned()
@@ -162,7 +119,7 @@ pub(super) fn render_machine_starts_card(runs: &RunStatisticsView, theme: &Usine
         col().w_full().gap(6.0).child(table).child(
             text(note)
                 .key("stats-machine-starts-omitted")
-                .font(theme.kit.ty.small)
+                .font(theme.body_sm())
                 .color(theme.colors.overlay0),
         )
     } else {
