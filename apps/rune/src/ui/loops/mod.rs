@@ -20,7 +20,7 @@ use usine_rune_core::flow::{EntitySaveStatus, project_loops, project_quarantined
 
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{empty_state, page_frame, page_header};
+use crate::ui::components::{empty_state, page_frame, page_header, page_status, status_band};
 use crate::ui::loops::state::{
     FlowSceneData, discard_flow_changes, open_new_loop_modal, request_view_mode, save_flow_changes,
 };
@@ -40,13 +40,18 @@ pub fn view(
     overlays: &mut Vec<El>,
 ) -> El {
     if state.entity_editor.kind == "loop" {
-        return list::repair(state, project_id, theme);
+        return col()
+            .grow(1.0)
+            .min_h(0.0)
+            .w_full()
+            .child(status_band(state, theme))
+            .child(list::repair(state, project_id, theme));
     }
     let scene = state
         .loops_ui
         .build_scene_data(project_id, state.configuration.as_ref());
 
-    let header = header_bar(state, project_id, theme);
+    let header = header_bar(state, theme);
     let failures_banner = draft_failures_banner(state, project_id, theme);
 
     let workspace = match state.loops_ui.view_mode {
@@ -78,32 +83,7 @@ pub fn view(
     page.child(workspace)
 }
 
-fn header_bar(state: &AppState, project_id: &str, theme: &UsineTheme) -> El {
-    let config = state.configuration.as_ref();
-    let loops_count = config
-        .map(|c| project_loops(c, project_id))
-        .unwrap_or_default();
-    let paused_count = loops_count.iter().filter(|l| l.paused).count();
-    let quarantined_count = config
-        .map(|c| project_quarantined(c, project_id).len())
-        .unwrap_or(0);
-
-    let mut summary_parts = vec![format!(
-        "{} {}",
-        loops_count.len(),
-        if loops_count.len() == 1 {
-            "loop"
-        } else {
-            "loops"
-        }
-    )];
-    if paused_count > 0 {
-        summary_parts.push(format!("{paused_count} paused"));
-    }
-    if quarantined_count > 0 {
-        summary_parts.push(format!("{quarantined_count} not loaded"));
-    }
-
+fn header_bar(state: &AppState, theme: &UsineTheme) -> El {
     let mode_idx = match state.loops_ui.view_mode {
         LoopsViewMode::Flow => 0,
         LoopsViewMode::List => 1,
@@ -121,11 +101,6 @@ fn header_bar(state: &AppState, project_id: &str, theme: &UsineTheme) -> El {
         })
         .build(&theme.kit)
         .key("loops-view-switch");
-
-    let left = text(summary_parts.join(", "))
-        .font(theme.kit.ty.ui)
-        .color(theme.colors.subtext0)
-        .truncate();
 
     let dirty = state.loops_ui.has_unsaved_changes();
     let dirty_total =
@@ -192,7 +167,7 @@ fn header_bar(state: &AppState, project_id: &str, theme: &UsineTheme) -> El {
     page_frame(col()).pb(20.0).child(page_header(
         text("Loops"),
         None,
-        Some(left),
+        Some(page_status(state, theme)),
         Some(right),
         theme,
     ))

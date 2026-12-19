@@ -63,18 +63,19 @@ fn page_titles_actions_and_content_align_at_both_widths() {
             let context = format!("{scene} {size:?}");
             let main = keyed(&elements, "main-pane");
             let toolbar = keyed(&elements, "toolbar");
-            let page_top = if matches!(scene, "setup" | "conversations") {
-                bottom(toolbar) + 1.0
-            } else {
-                let status = keyed(&elements, "page-status");
-                let top = if scene == "setup-banner" {
-                    bottom(keyed(&elements, "setup-banner"))
-                } else {
+            let page_top =
+                if matches!(scene, "setup" | "conversations") || scene.starts_with("loops") {
                     bottom(toolbar) + 1.0
+                } else {
+                    let status = keyed(&elements, "page-status");
+                    let top = if scene == "setup-banner" {
+                        bottom(keyed(&elements, "setup-banner"))
+                    } else {
+                        bottom(toolbar) + 1.0
+                    };
+                    assert_eq!(status.rect[1], top, "{context}");
+                    bottom(status)
                 };
-                assert_eq!(status.rect[1], top, "{context}");
-                bottom(status)
-            };
             let page_top = if scene == "task-refresh-failed" {
                 let error = keyed(&elements, "task-refresh-error");
                 assert_eq!(error.rect[1], page_top + 20.0, "{context}");

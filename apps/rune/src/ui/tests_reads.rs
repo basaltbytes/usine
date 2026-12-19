@@ -150,6 +150,14 @@ fn setup_banner_opens_setup_and_tracks_overview_readiness() {
     assert!(rt.find("setup-banner").is_none());
 }
 
+fn poll_at(rt: &mut Runtime<AppState>, now: f64) {
+    rt.poll = None;
+    if super::live_clock::poll_live_timers(&mut rt.state, now, &mut Tx::at(now)) {
+        rt.invalidate();
+    }
+    rt.frame(0.0);
+}
+
 fn status(rt: &Runtime<AppState>) -> String {
     rt.elements()
         .into_iter()
@@ -169,14 +177,17 @@ fn refresh_warning_uses_first_failure_time_and_latest_message_until_the_read_rec
         error: ReadError::Failed(message.into()),
     };
     rt.update(|s, tx| s.apply_backend_event(fail("timeout"), tx));
-    rt.frame(40.0);
-    rt.update(|s, tx| {
-        s.apply_backend_event(fail("server busy"), tx);
-        s.apply_backend_event(BackendEvent::DeskLoaded(Default::default()), tx);
+    poll_at(&mut rt, 40.0);
+    rt.update(|s, _| {
+        s.apply_backend_event(fail("server busy"), &mut Tx::at(40.0));
+        s.apply_backend_event(
+            BackendEvent::DeskLoaded(Default::default()),
+            &mut Tx::at(40.0),
+        );
     });
-    rt.frame(19.0);
+    poll_at(&mut rt, 59.0);
     assert!(!status(&rt).contains("Refresh failing"));
-    rt.frame(1.1);
+    poll_at(&mut rt, 60.1);
     assert!(
         status(&rt).contains(
             "Refresh failing for over a minute: server busy. Showing last available data."
@@ -201,17 +212,19 @@ fn disconnect_polls_the_active_view_each_minute_until_reconnected() {
             .count()
     };
     rt.update(|s, tx| s.apply_backend_event(BackendEvent::SseConnectionChanged(false), tx));
-    rt.frame(30.0);
+    poll_at(&mut rt, 30.0);
     assert!(status(&rt).contains("Live updates disconnected. Checking every minute."));
-    rt.update(|s, tx| s.apply_backend_event(BackendEvent::SseConnectionChanged(false), tx));
-    rt.frame(29.0);
+    rt.update(|s, _| {
+        s.apply_backend_event(BackendEvent::SseConnectionChanged(false), &mut Tx::at(30.0))
+    });
+    poll_at(&mut rt, 59.0);
     assert_eq!(refreshes(), 0);
-    rt.frame(1.1);
+    poll_at(&mut rt, 60.1);
     assert_eq!(refreshes(), 1);
-    rt.frame(60.1);
+    poll_at(&mut rt, 120.2);
     assert_eq!(refreshes(), 1);
     rt.update(|s, tx| s.apply_backend_event(BackendEvent::SseConnectionChanged(true), tx));
-    rt.frame(61.0);
+    poll_at(&mut rt, 181.0);
     assert_eq!(refreshes(), 0);
     assert!(!status(&rt).contains("disconnected"));
 }
@@ -225,7 +238,7 @@ fn refresh_warnings_do_not_follow_navigation_or_late_responses() {
         error: ReadError::Failed("board unavailable".into()),
     };
     rt.update(|s, tx| s.apply_backend_event(fail(), tx));
-    rt.frame(61.0);
+    poll_at(&mut rt, 61.0);
     assert!(status(&rt).contains("board unavailable"));
     rt.update(|s, tx| {
         s.navigate(Route::Tasks {
@@ -233,6 +246,6 @@ fn refresh_warnings_do_not_follow_navigation_or_late_responses() {
         });
         s.apply_backend_event(fail(), tx);
     });
-    rt.frame(61.0);
+    poll_at(&mut rt, 122.0);
     assert!(!status(&rt).contains("board unavailable"));
 }

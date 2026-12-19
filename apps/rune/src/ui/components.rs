@@ -3,6 +3,8 @@
 mod gate;
 mod labels;
 mod link_routing;
+mod status;
+pub use status::{page_status, status_band};
 pub(crate) mod read;
 
 pub use gate::{gate_card, gate_screen};

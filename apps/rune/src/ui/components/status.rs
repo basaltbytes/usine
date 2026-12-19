@@ -1,9 +1,9 @@
-use rune::{El, col, text};
+use rune::{El, text};
 
 use crate::state::AppState;
 use crate::theme::UsineTheme;
 
-pub(super) fn page_status(state: &AppState, theme: &UsineTheme) -> El {
+pub fn page_status(state: &AppState, theme: &UsineTheme) -> El {
     let mut line = match &state.refresh.last_updated {
         Some(time) => format!("Last updated {time}"),
         None => "Waiting for the first refresh".to_owned(),
@@ -17,11 +17,21 @@ pub(super) fn page_status(state: &AppState, theme: &UsineTheme) -> El {
             error.trim_end_matches('.')
         ));
     }
-    col().key("page-status").w_full().px(24.0).pt(10.0).child(
-        text(line)
-            .role("status")
-            .font(theme.kit.ty.small)
-            .color(theme.colors.subtext0)
-            .wrap(),
-    )
+    text(line)
+        .key("refresh-status")
+        // The previous page's timestamp must disappear as soon as navigation commits.
+        .instant_changes()
+        .role("status")
+        .font(theme.kit.ty.small)
+        .color(theme.colors.subtext0)
+        .wrap()
+}
+
+pub fn status_band(state: &AppState, theme: &UsineTheme) -> El {
+    rune::col()
+        .key("page-status")
+        .w_full()
+        .px(24.0)
+        .pt(10.0)
+        .child(page_status(state, theme))
 }
