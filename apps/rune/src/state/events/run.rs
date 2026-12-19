@@ -2,6 +2,7 @@
 
 use rune::TextEdit;
 use usine_rune_core::api::types::{RunAgainResult, RunDetailView, RunGitHubChangesView};
+use usine_rune_core::commands::AttentionTarget;
 
 use crate::state::{AppState, Route};
 
@@ -84,6 +85,7 @@ impl AppState {
         label: String,
         error: Option<String>,
     ) {
+        self.finish_need_action(AttentionTarget::Run(run_id.clone()), error.is_none());
         self.board_ui.pending_run_actions.remove(&run_id);
         if let Some(drawer) = self.run_drawer.as_mut()
             && drawer.run_id == run_id

@@ -1014,10 +1014,13 @@ async fn local_setup_manifest_polling_personal_cutover_and_first_member_enrolmen
             ("GET", "/api/auth/info") => {
                 MockReply::json(200, json!({ "github": true, "uiUrl": null }))
             }
-            ("GET", "/api/views/overview") => MockReply::json(
+            ("GET", "/api/views/overview" | "/api/views/navigation") => MockReply::json(
                 200,
                 json!({ "_tag": "NeedsSetup", "webPages": "essential" }),
             ),
+            ("GET", "/api/views/attention") => {
+                MockReply::json(200, json!({ "needsYou": [], "dismissedNeeds": [] }))
+            }
             ("GET", "/api/views/desk") => MockReply::json(200, json!({})),
             ("GET", "/api/providers") => {
                 MockReply::json(200, json!({ "targets": [], "logins": [] }))
@@ -1041,7 +1044,10 @@ async fn local_setup_manifest_polling_personal_cutover_and_first_member_enrolmen
                     }),
                 )
             }
-            ("POST", "/api/setup/identity") => MockReply::json(200, json!({ "_tag": "Saved" })),
+            ("POST", "/api/setup/identity") => {
+                s.setup_tag = "Repositories".to_owned();
+                MockReply::json(200, json!({ "_tag": "Saved" }))
+            }
             ("POST", "/api/auth/link") => {
                 MockReply::json(200, json!({ "url": "one-time-link-token" }))
             }
@@ -1236,6 +1242,15 @@ async fn local_setup_manifest_polling_personal_cutover_and_first_member_enrolmen
         .await;
 
         // 4. SaveSetupIdentity("personal") cuts over client from admin token to member token.
+        st.lock().expect("lock").setup_tag = "PersonalReady".to_owned();
+        let idx = sink.len();
+        handle.send(AppCommand::OpenSetup);
+        sink.wait_for(idx, |ev| {
+            matches!(ev, BackendEvent::SetupLoaded { setup, .. } if setup.tag() == "PersonalReady")
+                .then_some(())
+        })
+        .await;
+
         let req_count_before = recorded.lock().expect("lock").len();
         let idx = sink.len();
         handle.send(AppCommand::SaveSetupIdentity {
@@ -1259,7 +1274,16 @@ async fn local_setup_manifest_polling_personal_cutover_and_first_member_enrolmen
         })
         .await;
         sink.wait_for(idx, |ev| {
-            matches!(ev, BackendEvent::OverviewLoaded(_)).then_some(())
+            matches!(ev, BackendEvent::OverviewShellLoaded(_)).then_some(())
+        })
+        .await;
+        sink.wait_for(idx, |ev| {
+            matches!(ev, BackendEvent::AttentionLoaded { .. }).then_some(())
+        })
+        .await;
+        sink.wait_for(idx, |ev| {
+            matches!(ev, BackendEvent::SetupLoaded { setup, .. } if setup.tag() == "Repositories")
+                .then_some(())
         })
         .await;
 

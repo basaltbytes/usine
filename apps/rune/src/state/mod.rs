@@ -45,6 +45,7 @@ use crate::ui::live_clock::LiveClockStore;
 
 pub use crate::ui::scenes::scenes;
 pub use attachments::{Composer, DraftFiles};
+pub use attention::NeedAction;
 pub use board::{
     BoardCancelConfirm, BoardDragState, BoardMenuSub, BoardMovePhase, BoardUiState,
     FoldedLaneState, IssueDraft, IssueMenu, IssuePhase, TaskRunHistoryCache, TrackedBoardMove,
@@ -145,6 +146,7 @@ pub struct AppState {
     pub need_details_id: Option<String>,
     attention_first_seen: HashMap<String, String>,
     pub notification_tray_open: bool,
+    pub pending_needs: Vec<NeedAction>,
     pub tray_confirm_cancel: Option<String>,
     pub overview_confirm_cancel: Option<String>,
     pub configuration: Option<ConfigurationView>,
@@ -205,6 +207,7 @@ pub struct AppState {
     pub is_scene_fixture: bool,
     desk_loaded: bool,
     pub dismissed_expanded: bool,
+    pub tray_dismissed_expanded: bool,
     pub live_clocks: LiveClockStore,
     pub deterministic_now_ms: Option<i64>,
     pub(crate) empty_diff_state: DiffState,

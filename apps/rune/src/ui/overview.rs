@@ -8,7 +8,7 @@ mod running;
 mod workers;
 
 use chrono::{DateTime, Utc};
-use rune::{Align, Cursor, El, TextStyle, col, icon, row, text};
+use rune::{Align, Cursor, El, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 use std::collections::HashMap;
 use usine_rune_core::api::types::{
@@ -19,7 +19,7 @@ use usine_rune_core::api::types::{
 use crate::state::{AppState, Route, full_time_label};
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{
-    empty_state, item_mark_el, page_header, page_scroll, panel_card, section_heading,
+    Column, data_table, empty_state, item_mark_el, page_header, page_scroll, section_heading,
 };
 use crate::ui::live_clock::LiveClockKind;
 use crate::ui::overview_needs::attention_section;
@@ -406,7 +406,7 @@ fn clickable_task_cell(
         ))
         .child(
             text(origin.title.clone())
-                .font(theme.kit.ty.ui_medium)
+                .font(theme.body_sm())
                 .color(theme.colors.text)
                 .group_color(theme.colors.mauve)
                 .truncate()
@@ -415,21 +415,6 @@ fn clickable_task_cell(
                 .min_w(0.0)
                 .help(origin.title.clone()),
         )
-}
-
-const STALLED_COL_ITEM: f32 = 232.0;
-const STALLED_COL_LOOP: f32 = 124.0;
-const STALLED_COL_ACTION: f32 = 156.0;
-
-fn overview_table_header(key: &str, theme: &UsineTheme) -> El {
-    row()
-        .key(key)
-        .w_full()
-        .h(32.0)
-        .px(14.0)
-        .gap(12.0)
-        .center_y()
-        .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
 }
 
 fn stalled_section(
@@ -458,43 +443,16 @@ fn stalled_section(
         );
     }
 
-    let head_style = theme.kit.ty.small_medium;
-    let muted = theme.colors.subtext0;
-    let table_head = overview_table_header("overview-stalled-header", theme)
-        .child(
-            text("Item")
-                .w(STALLED_COL_ITEM)
-                .shrink_by(0.0)
-                .font(head_style)
-                .color(muted),
-        )
-        .child(
-            text("Loop")
-                .w(STALLED_COL_LOOP)
-                .shrink_by(0.0)
-                .font(head_style)
-                .color(muted),
-        )
-        .child(
-            text("Reason")
-                .grow(1.0)
-                .shrink()
-                .min_w(160.0)
-                .font(head_style)
-                .color(muted),
-        )
-        .child(
-            row()
-                .w(STALLED_COL_ACTION)
-                .shrink_by(0.0)
-                .justify_end()
-                .child(text("Action").font(head_style).color(muted)),
-        );
-
-    let reason_style = TextStyle::new(12.0, 400.0).lh(20.0);
-    let loop_style = TextStyle::new(12.0, 500.0).lh(20.0);
-
-    let mut table_inner = col().w_full().min_w(740.0).child(table_head);
+    let table = data_table(
+        "overview-stalled",
+        [
+            Column::Flex("Item", 232.0),
+            Column::Left("Loop", 124.0),
+            Column::Left("Reason", 216.0),
+            Column::Right("Action", 156.0),
+        ],
+    );
+    let mut rows = Vec::new();
     for (idx, item) in stalled.iter().enumerate() {
         let harness = item
             .stall_run()
@@ -517,81 +475,51 @@ fn stalled_section(
         let origin_num = origin.number;
         let run_id = item.run_id().map(ToOwned::to_owned);
 
-        let mut r = row()
-            .key(format!("stalled-{idx}-{}", item.item.item_key))
-            .w_full()
-            .px(14.0)
-            .py(11.0)
-            .gap(12.0)
-            .items_start()
-            .hover(theme.colors.surface0.alpha(0.65))
-            .cursor(Cursor::Pointer)
-            .on_press({
-                let project = project.clone();
-                let repo = repo.clone();
-                move |s: &mut AppState| {
-                    if let Some(rid) = &run_id {
-                        s.open_run_drawer(rid.clone());
-                    } else {
-                        s.navigate(Route::TaskDetail {
-                            project: project.clone(),
-                            repository: repo.clone(),
-                            number: origin_num,
-                        });
+        let r = table.row(
+            row()
+                .key(format!("stalled-{idx}-{}", item.item.item_key))
+                .py(11.0)
+                .items_start()
+                .hover(theme.colors.surface0.alpha(0.65))
+                .cursor(Cursor::Pointer)
+                .on_press({
+                    let project = project.clone();
+                    let repo = repo.clone();
+                    move |s: &mut AppState| {
+                        if let Some(rid) = &run_id {
+                            s.open_run_drawer(rid.clone());
+                        } else {
+                            s.navigate(Route::TaskDetail {
+                                project: project.clone(),
+                                repository: repo.clone(),
+                                number: origin_num,
+                            });
+                        }
                     }
-                }
-            })
-            .child(
-                row()
-                    .w(STALLED_COL_ITEM)
-                    .shrink_by(0.0)
-                    .child(clickable_task_cell(
-                        lookup,
-                        &item.repository,
-                        Some(&item.item),
-                        "",
-                        theme,
-                    )),
-            )
-            .child(
+                }),
+            [
+                row().child(clickable_task_cell(
+                    lookup,
+                    &item.repository,
+                    Some(&item.item),
+                    "",
+                    theme,
+                )),
                 text(short_loop_name(&item.loop_name).to_owned())
-                    .w(STALLED_COL_LOOP)
-                    .shrink_by(0.0)
-                    .font(loop_style)
+                    .font(theme.body_sm())
                     .color(theme.colors.mauve)
                     .truncate()
                     .help(item.loop_name.clone()),
-            )
-            .child(
                 text(sentence)
-                    .font(reason_style)
+                    .font(theme.body_sm())
                     .color(theme.colors.subtext1)
-                    .wrap()
-                    .grow(1.0)
-                    .shrink()
-                    .min_w(160.0),
-            )
-            .child(
-                row()
-                    .w(STALLED_COL_ACTION)
-                    .shrink_by(0.0)
-                    .justify_end()
-                    .children(action),
-            );
-
-        if idx > 0 {
-            r = r.border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle);
-        }
-        table_inner = table_inner.child(r);
+                    .wrap(),
+                row().justify_end().children(action),
+            ],
+        );
+        rows.push(r);
     }
-
-    let table = panel_card(theme)
-        .padding(0.0)
-        .gap(0.0)
-        .clip_soft(0.0)
-        .child(col().w_full().scroll_x().child(table_inner));
-
-    section.child(table)
+    section.child(table.build(rows, theme))
 }
 
 fn inline_pill(label: &str, tone: rune::Color, tooltip: Option<String>, theme: &UsineTheme) -> El {
@@ -772,9 +700,9 @@ mod tests {
     #[test]
     fn overview_tables_render_column_headers_for_running_stalled_and_recent_runs() {
         let (rt, _rx) = build_overview_runtime();
-        assert!(rt.find("overview-running-header").is_some());
-        assert!(rt.find("overview-stalled-header").is_some());
-        assert!(rt.find("overview-recent-runs-header").is_some());
+        assert!(rt.find("overview-running-table-header").is_some());
+        assert!(rt.find("overview-stalled-table-header").is_some());
+        assert!(rt.find("overview-recent-runs-table-header").is_some());
 
         let texts = collect_text(&rt);
         for heading in [

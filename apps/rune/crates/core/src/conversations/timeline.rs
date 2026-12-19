@@ -11,7 +11,7 @@ use crate::transcript::tool::{
     ToolCallEntry, ToolPresentation, ToolStart, ToolState, burst_summary, call_activity_label,
 };
 
-/// Optimistic unsent member message appended as a synthetic queued turn while a POST is in flight.
+/// Member message shown as a queued turn until its server copy arrives.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PendingMessage {
     pub body: String,
@@ -125,17 +125,17 @@ pub fn summarize_tool_call(call: &ToolCallEntry) -> ToolPresentation {
 }
 
 /// Projects a [`ConversationView`] and its ordered turn events into render-ready [`ConversationTurn`]
-/// entries, optionally appending a synthetic optimistic turn for an in-flight `pending_message`.
-pub fn build_conversation_timeline(
+/// entries, appending local messages still waiting for a server copy.
+pub fn build_conversation_timeline<'a>(
     detail: &ConversationView,
     events: &[ConversationTurnEventView],
     current_login: Option<&str>,
-    pending_message: Option<&PendingMessage>,
+    pending_messages: impl IntoIterator<Item = &'a PendingMessage>,
 ) -> Vec<ConversationTurn> {
     let mut turns: Vec<&TurnView> = detail.turns.iter().collect();
     turns.sort_by_key(|turn| turn.message);
 
-    let mut out = Vec::with_capacity(turns.len() + usize::from(pending_message.is_some()));
+    let mut out = Vec::with_capacity(turns.len());
     let mut any_prior_active = false;
 
     for turn in turns {
@@ -187,14 +187,15 @@ pub fn build_conversation_timeline(
         });
     }
 
-    if let Some(pending) = pending_message {
+    for (index, pending) in pending_messages.into_iter().enumerate() {
         let next_seq = detail
             .messages
             .iter()
             .map(|m| m.sequence)
             .max()
             .unwrap_or(0)
-            + 1;
+            + 1
+            + index as u64;
         let own = current_login.is_none_or(|login| login.eq_ignore_ascii_case(&pending.author));
         out.push(ConversationTurn {
             turn_id: format!("pending:{next_seq}"),

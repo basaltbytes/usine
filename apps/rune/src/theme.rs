@@ -231,6 +231,10 @@ impl UsineTheme {
         TextStyle::new(16.0, 600.0).lh(24.0).tracking(-0.1)
     }
 
+    pub fn body_sm(&self) -> TextStyle {
+        self.tabular_xs()
+    }
+
     pub fn mono_md(&self) -> TextStyle {
         TextStyle::new(13.0, 500.0).mono().lh(20.0)
     }

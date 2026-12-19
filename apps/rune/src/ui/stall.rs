@@ -8,7 +8,7 @@ use usine_rune_core::api::types::{
 };
 use usine_rune_core::commands::{AppCommand, RunActionKind};
 
-use crate::state::{AppState, OperationCall, OperationStatus};
+use crate::state::{AppState, NeedAction, OperationCall, OperationStatus};
 use crate::theme::{UsineTheme, icons};
 
 /// Controls sizing and key namespace for a rendered [`stall_action_button`].
@@ -130,13 +130,7 @@ pub fn stall_action_button(
                     .control_size(size)
                     .disabled(pending)
                     .on_press(move |s: &mut AppState| {
-                        s.board_ui
-                            .pending_run_actions
-                            .insert(rid.clone(), "Approving…".to_owned());
-                        s.send(AppCommand::RunAction {
-                            run_id: rid.clone(),
-                            action: RunActionKind::Approve,
-                        });
+                        s.start_need_action(NeedAction::Approve(rid.clone()));
                     })
                     .build(&theme.kit)
                     .key(format!("{prefix}-approve-{}", run.id)),
@@ -190,13 +184,7 @@ pub fn stall_action_button(
                     .help(tip)
                     .disabled(pending)
                     .on_press(move |s: &mut AppState| {
-                        s.board_ui
-                            .pending_run_actions
-                            .insert(rid.clone(), "Retrying…".to_owned());
-                        s.send(AppCommand::RunAction {
-                            run_id: rid.clone(),
-                            action: RunActionKind::Retry,
-                        });
+                        s.start_need_action(NeedAction::Retry(rid.clone()));
                     })
                     .build(&theme.kit)
                     .key(format!("{prefix}-retry-{}", run.id)),
@@ -204,20 +192,26 @@ pub fn stall_action_button(
         }
         StallReasonView::CycleBudgetUsedUp { ask } => {
             let ask_id = ask.id.clone();
+            let pending = state
+                .pending_needs
+                .contains(&NeedAction::Reset(ask_id.clone()));
             Some(
-                Button::new("Reset cycle budget")
-                    .variant(ButtonVariant::Outline)
-                    .control_size(size)
-                    .on_press(move |s: &mut AppState| {
-                        s.send(AppCommand::ResetCycleBudget {
-                            ask_id: ask_id.clone(),
-                        });
-                    })
-                    .build(&theme.kit)
-                    .key(format!(
-                        "{prefix}-reset-budget-{item_key}-{}-{}",
-                        stalled.loop_name, ask.id
-                    )),
+                Button::new(if pending {
+                    "Resetting…"
+                } else {
+                    "Reset cycle budget"
+                })
+                .disabled(pending)
+                .variant(ButtonVariant::Outline)
+                .control_size(size)
+                .on_press(move |s: &mut AppState| {
+                    s.start_need_action(NeedAction::Reset(ask_id.clone()));
+                })
+                .build(&theme.kit)
+                .key(format!(
+                    "{prefix}-reset-budget-{item_key}-{}-{}",
+                    stalled.loop_name, ask.id
+                )),
             )
         }
         StallReasonView::RunFailed {
@@ -240,13 +234,7 @@ pub fn stall_action_button(
                     .control_size(size)
                     .disabled(pending)
                     .on_press(move |s: &mut AppState| {
-                        s.board_ui
-                            .pending_run_actions
-                            .insert(rid.clone(), "Retrying…".to_owned());
-                        s.send(AppCommand::RunAction {
-                            run_id: rid.clone(),
-                            action: RunActionKind::RetryWithCurrentAgent,
-                        });
+                        s.start_need_action(NeedAction::RetryWithCurrentAgent(rid.clone()));
                     })
                     .build(&theme.kit)
                     .key(format!("{prefix}-retry-{}", run.id)),
@@ -260,13 +248,7 @@ pub fn stall_action_button(
                         .help(tip)
                         .disabled(pending)
                         .on_press(move |s: &mut AppState| {
-                            s.board_ui
-                                .pending_run_actions
-                                .insert(rid.clone(), "Retrying…".to_owned());
-                            s.send(AppCommand::RunAction {
-                                run_id: rid.clone(),
-                                action: RunActionKind::Retry,
-                            });
+                            s.start_need_action(NeedAction::Retry(rid.clone()));
                         })
                         .build(&theme.kit)
                         .key(format!("{prefix}-retry-{}", run.id)),
@@ -286,11 +268,7 @@ pub fn stall_action_button(
                         s.board_ui
                             .pending_run_actions
                             .insert(ik.clone(), "Opening a run…".to_owned());
-                        s.send(AppCommand::RunAgainUnchanged {
-                            item_key: Some(ik.clone()),
-                            run_id: rid.clone(),
-                            open_on_claim: true,
-                        });
+                        s.run_again_unchanged(&rid, Some(ik.clone()));
                     })
                     .build(&theme.kit)
                     .key(format!("{prefix}-run-again-{}", run.id)),
@@ -318,6 +296,7 @@ pub fn stall_action_button(
                 action,
                 format!("{prefix}-action-{item_key}-{}", stalled.loop_name),
                 size,
+                false,
                 theme,
             )
         }),
@@ -331,6 +310,7 @@ pub(crate) fn render_notice_action_button(
     action: Action,
     key: String,
     size: ControlSize,
+    disable_open: bool,
     theme: &UsineTheme,
 ) -> Option<El> {
     match &action {
@@ -339,6 +319,7 @@ pub(crate) fn render_notice_action_button(
             let action_c = action.clone();
             Some(
                 Button::new(label)
+                    .disabled(disable_open)
                     .icon(&icons::EXTERNAL)
                     .variant(ButtonVariant::Neutral)
                     .control_size(size)

@@ -196,11 +196,7 @@ pub fn mount_card_menu(
                     s.board_ui
                         .pending_run_actions
                         .insert(item_key.clone(), "Opening a run…".to_owned());
-                    s.send(AppCommand::RunAgainUnchanged {
-                        item_key: Some(item_key.clone()),
-                        run_id: rid.clone(),
-                        open_on_claim: true,
-                    });
+                    s.run_again_unchanged(&rid, Some(item_key.clone()));
                 },
             ));
         }

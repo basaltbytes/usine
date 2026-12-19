@@ -6,9 +6,10 @@ use usine_rune_core::api::types::{AgentModelsView, ModelOutcomeView, OperatorVie
 
 use crate::state::{AppState, Route, format_cost, format_tokens};
 use crate::theme::UsineTheme;
-use crate::ui::components::{brand_mark_el, inset_header_corners};
+use crate::ui::components::{Column, brand_mark_el, data_table};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::status_pill;
+use crate::ui::statistics::right_cell;
 use crate::ui::statistics::{
     count_label, format_int, percent_label, span_label, theme_fingerprint,
 };
@@ -122,40 +123,20 @@ pub(crate) fn model_comparison_table(
         );
     }
 
-    let header = row()
-        .w_full()
-        .px(12.0)
-        .py(8.0)
-        .gap(10.0)
-        .center_y()
-        .corners(inset_header_corners(theme.kit.radius.sm))
-        .fill(theme.colors.surface0.alpha(0.32))
-        .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
-        .child(
-            row().grow(1.0).min_w(210.0).child(
-                text("Harness / Model")
-                    .font(theme.kit.ty.small_medium)
-                    .color(theme.colors.subtext0),
-            ),
-        )
-        .child(right_header_cell("Tasks", 74.0, theme))
-        .child(right_header_cell("First-time right", 132.0, theme))
-        .child(right_header_cell("Median rounds", 92.0, theme))
-        .child(right_header_cell("Median time", 90.0, theme))
-        .child(right_header_cell("Median tokens", 94.0, theme))
-        .child(right_header_cell("Est. cost", 84.0, theme));
-
-    let mut table = col()
-        .key(format!("{safe_prefix}-table"))
-        .w_full()
-        .min_w(820.0)
-        .radius(theme.kit.radius.sm)
-        .fill(theme.colors.crust.alpha(0.42))
-        .border_layout()
-        .border(1.0, theme.colors.border_subtle)
-        .clip_soft(0.0)
-        .child(header);
-
+    let table = data_table(
+        &safe_prefix,
+        [
+            Column::Flex("Harness / Model", 210.0),
+            Column::Right("Tasks", 74.0),
+            Column::Right("First-time right", 132.0),
+            Column::Right("Median rounds", 92.0),
+            Column::Right("Median time", 90.0),
+            Column::Right("Median tokens", 94.0),
+            Column::Right("Est. cost", 84.0),
+        ],
+    )
+    .nested();
+    let mut rows = Vec::new();
     for (idx, outcome) in models.iter().enumerate() {
         let is_configured =
             configured.is_some_and(|(h, m)| h == outcome.harness && m == outcome.model);
@@ -166,7 +147,7 @@ pub(crate) fn model_comparison_table(
             .and_then(|h| h.mark.as_ref())
             .map(brand_mark_el);
 
-        let mut model_cell = row().grow(1.0).shrink().min_w(210.0).gap(8.0).center_y();
+        let mut model_cell = row().gap(8.0).center_y();
         if let Some(mark_el) = brand_mark {
             model_cell = model_cell.child(mark_el);
         }
@@ -193,7 +174,7 @@ pub(crate) fn model_comparison_table(
                 )
                 .child(
                     text(harness_label.to_owned())
-                        .font(theme.kit.ty.small)
+                        .font(theme.body_sm())
                         .color(theme.colors.subtext0)
                         .single_line(),
                 ),
@@ -218,8 +199,6 @@ pub(crate) fn model_comparison_table(
             format_int(outcome.tasks),
         );
         let ftr_cell = row()
-            .w(132.0)
-            .shrink_by(0.0)
             .gap(8.0)
             .justify_end()
             .center_y()
@@ -240,7 +219,7 @@ pub(crate) fn model_comparison_table(
             )
             .child(
                 text(ftr_pct)
-                    .font(theme.tabular_sm())
+                    .font(theme.body_sm())
                     .color(theme.colors.text)
                     .single_line(),
             );
@@ -256,54 +235,46 @@ pub(crate) fn model_comparison_table(
             .unwrap_or_else(|| "—".to_owned());
 
         let safe_model = sanitize_key_segment(&format!("{}-{}", outcome.harness, outcome.model));
-        let mut row_el = row()
-            .key(format!("{safe_prefix}-row-{idx}-{safe_model}"))
-            .w_full()
-            .px(12.0)
-            .py(10.0)
-            .gap(10.0)
-            .center_y()
-            .hover(theme.colors.surface0.alpha(0.45))
-            .help(row_tooltip)
-            .child(model_cell)
-            .child(right_value_cell(tasks_text, 74.0, theme.colors.text, theme))
-            .child(ftr_cell)
-            .child(right_value_cell(
-                format_rounds(outcome.median_rounds),
-                92.0,
-                theme.colors.subtext1,
-                theme,
-            ))
-            .child(right_value_cell(
-                span_label(outcome.median_millis),
-                90.0,
-                theme.colors.subtext1,
-                theme,
-            ))
-            .child(right_value_cell(
-                tokens_str,
-                94.0,
-                theme.colors.subtext1,
-                theme,
-            ))
-            .child(right_value_cell(
-                cost_str,
-                84.0,
-                if outcome.cost.is_some() {
-                    theme.colors.text
-                } else {
-                    theme.colors.overlay0
-                },
-                theme,
-            ));
-
-        if idx + 1 < models.len() {
-            row_el = row_el.border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle);
-        }
-        table = table.child(row_el);
+        let r = table.row(
+            row()
+                .key(format!("{safe_prefix}-row-{idx}-{safe_model}"))
+                .py(10.0)
+                .center_y()
+                .hover(theme.colors.surface0.alpha(0.45))
+                .help(row_tooltip),
+            [
+                model_cell,
+                right_cell(tasks_text, theme.colors.text, theme),
+                ftr_cell,
+                right_cell(
+                    format_rounds(outcome.median_rounds),
+                    theme.colors.subtext1,
+                    theme,
+                ),
+                right_cell(
+                    span_label(outcome.median_millis),
+                    theme.colors.subtext1,
+                    theme,
+                ),
+                right_cell(tokens_str, theme.colors.subtext1, theme),
+                right_cell(
+                    cost_str,
+                    if outcome.cost.is_some() {
+                        theme.colors.text
+                    } else {
+                        theme.colors.overlay0
+                    },
+                    theme,
+                ),
+            ],
+        );
+        rows.push(r);
     }
-
-    container.child(col().w_full().scroll_x().child(table))
+    container.child(
+        table
+            .build(rows, theme)
+            .fill(theme.colors.crust.alpha(0.42)),
+    )
 }
 
 /// Renders one `AgentModelsView` block for the Overview Statistics Models section, linking the
@@ -437,22 +408,4 @@ pub(crate) fn overview_agent_models_card(
                 theme,
             ))
     })
-}
-
-fn right_header_cell(label: &str, width: f32, theme: &UsineTheme) -> El {
-    row().w(width).shrink_by(0.0).justify_end().child(
-        text(label.to_owned())
-            .font(theme.kit.ty.small_medium)
-            .color(theme.colors.subtext0)
-            .single_line(),
-    )
-}
-
-fn right_value_cell(value: String, width: f32, color: rune::Color, theme: &UsineTheme) -> El {
-    row().w(width).shrink_by(0.0).justify_end().child(
-        text(value)
-            .font(theme.tabular_sm())
-            .color(color)
-            .single_line(),
-    )
 }

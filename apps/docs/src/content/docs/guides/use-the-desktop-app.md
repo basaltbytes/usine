@@ -167,6 +167,8 @@ If your permissions prevent all actions on a run, the run page and drawer show t
 
 On **Board** and **Loops**, a divider separates the fixed heading and actions from the content you can scroll.
 
+When you move a card on the **Board**, it appears in the destination lane immediately. You can move another card in the same project as soon as the server confirms the move, even while the board syncs. If the move fails, the card returns to its original lane.
+
 In project and instance settings, use the tabs below the heading to switch between **General**, **Access**, and **History**. Your permissions determine which tabs appear. Lists use the available width. Editors stay in a narrower column on wide windows.
 
 ## Review items that need attention
@@ -175,9 +177,17 @@ Open **Overview** or select the bell in the toolbar. **Needs attention** groups 
 
 Select **Details** to read the full notice with Markdown formatting. Select a linked heading to open the issue or pull request in your browser. For an exhausted cycle budget, you can also select **Open item**.
 
+When you approve, cancel, or retry a run, the selected button shows progress, such as **Approving…**. The same applies when you dismiss an entry or reset a cycle budget. Until the server responds, you can’t repeat the action or select another built-in action on that entry. On success, the entry disappears. If the action fails, the app shows the error and enables the buttons again. To restore a dismissed entry, expand **Dismissed** and select **Undo**.
+
 While an operation runs, its button shows a spinner and other operations on the same target are disabled. If the operation fails or you lack permission, the reason appears beside the button. If the server restarts during an operation, the buttons become available again. Check the result before you retry.
 
 On **Overview**, **Running** and **Recent runs** show the approval reason when the run has one. Hover over the reason to read the full text.
+
+## Read tables
+
+Tables on **Overview**, **Tasks**, and settings pages use the full width of their cards. In a narrow window, scroll horizontally inside a card to see the remaining columns.
+
+On **Tasks**, hover over a shortened title to see the full title. The column headings stay visible as you scroll down the list.
 
 ## Configure the supervisor and loop access
 
@@ -203,7 +213,7 @@ Hover over a board title, repository, loop, or worker name to read the full text
 
 ## Message the supervisor
 
-Open **Conversations** to start a thread or reply to a message. To ask about a specific run, open the run drawer and use **Message the supervisor about this run**. Press **Enter** to send or **Shift+Enter** to start a new line.
+Open **Conversations** to start a thread or reply to a message. To ask about a specific run, open the run drawer and use **Message the supervisor about this run**. Press **Enter** to send or **Shift+Enter** to start a new line. Your message stays visible while the thread refreshes.
 
 The scope picker lists only the projects and instance where you can post. Posting requires **operate** access to the selected scope. If you lack access, the app shows a read-only notice in place of the message box and attachment controls.
 

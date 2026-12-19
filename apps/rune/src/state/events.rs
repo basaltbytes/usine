@@ -296,6 +296,9 @@ impl AppState {
                 prepend_earlier,
                 earlier_attempt_id,
             } => self.on_run_loaded(detail, append_tail, prepend_earlier, earlier_attempt_id),
+            BackendEvent::AttentionActionFinished { target, success } => {
+                self.finish_need_action(target, success)
+            }
             BackendEvent::RunActionFinished {
                 run_id,
                 label,
@@ -344,6 +347,15 @@ impl AppState {
                 self.loops_ui
                     .handle_entity_reloaded(&project, entity, self.configuration.as_ref());
             }
+            BackendEvent::LoopTextSaved {
+                project,
+                name,
+                revision,
+                text,
+            } => {
+                self.loops_ui
+                    .handle_loop_text_saved(&project, name, revision, text);
+            }
             BackendEvent::LoopCheckLoaded {
                 request_id,
                 name,
@@ -384,10 +396,6 @@ impl AppState {
                 self.loops_ui.handle_loop_create_failed(&project, &message);
                 self.push_toast(format!("Create loop: {message}"), true);
             }
-            BackendEvent::LoopTextSaved { project, entity } => {
-                self.loops_ui
-                    .handle_entity_reloaded(&project, entity, self.configuration.as_ref());
-            }
             BackendEvent::LoopDeleted { project, name } => {
                 let short = usine_rune_core::flow::short_name(&name).to_owned();
                 self.loops_ui.handle_loop_deleted(&project, &name);
@@ -421,8 +429,11 @@ impl AppState {
             BackendEvent::ConversationStartFailed { message, not_ready } => {
                 self.on_conversation_start_failed(message, not_ready);
             }
-            BackendEvent::ConversationMessagePosted { conversation_id } => {
-                self.on_conversation_message_posted(conversation_id);
+            BackendEvent::ConversationMessagePosted {
+                conversation_id,
+                sequence,
+            } => {
+                self.on_conversation_message_posted(conversation_id, sequence);
             }
             BackendEvent::ConversationPostFailed {
                 conversation_id,
@@ -719,11 +730,7 @@ impl AppState {
                 operation: _,
                 label,
                 result,
-            } => {
-                self.operations
-                    .finish(request_id, result.as_ref().err().map(String::as_str));
-                self.on_operation_result(label, result);
-            }
+            } => self.on_operation_result(request_id, label, result),
             BackendEvent::PluginsLoaded(result) => self.on_plugins_loaded(result),
             BackendEvent::PluginPreflightLoaded { name, result } => {
                 self.on_plugin_preflight_loaded(name, result);

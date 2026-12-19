@@ -2,8 +2,11 @@ use rune::{Cursor, El, Tx, col, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Dialog};
 use usine_rune_core::api::types::NeedView;
 
-use super::{need_accent_color, render_notice_action_button, resolve_need_copy};
-use crate::state::AppState;
+use super::{
+    actions::primary_action_button, need_accent_color, render_notice_action_button,
+    resolve_need_copy,
+};
+use crate::state::{AppState, NeedAction};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::open_external_url;
 use crate::ui::markdown::plain_markdown_el;
@@ -47,11 +50,13 @@ pub(super) fn reading_actions(
     need: &NeedView,
     prefix: &str,
     key: &str,
+    pending: Option<&NeedAction>,
     theme: &UsineTheme,
 ) -> Vec<El> {
     let id = need.attention_id();
     let mut actions = vec![
         Button::new("Details")
+            .disabled(pending.is_some())
             .variant(ButtonVariant::Neutral)
             .control_size(ControlSize::Small)
             .on_press(move |s: &mut AppState| {
@@ -67,6 +72,7 @@ pub(super) fn reading_actions(
     {
         actions.push(
             Button::new("Open item")
+                .disabled(pending.is_some())
                 .variant(ButtonVariant::Neutral)
                 .icon(&icons::EXTERNAL)
                 .control_size(ControlSize::Small)
@@ -90,7 +96,7 @@ pub(in crate::ui) fn mount_details(state: &AppState, theme: &UsineTheme, overlay
     else {
         return;
     };
-    let notice = need.notice().unwrap_or_default();
+    let mut notice = need.notice().unwrap_or_default();
     let message = if notice.message.is_empty() {
         resolve_need_copy(need, state).1
     } else {
@@ -114,6 +120,9 @@ pub(in crate::ui) fn mount_details(state: &AppState, theme: &UsineTheme, overlay
             theme,
         ));
     if !notice.actions.is_empty() {
+        let pending = state.pending_need(need);
+        let primary = primary_action_button(need, pending, &mut notice.actions, theme)
+            .map(|button| button.key("need-details-primary"));
         let actions = notice
             .actions
             .into_iter()
@@ -124,6 +133,7 @@ pub(in crate::ui) fn mount_details(state: &AppState, theme: &UsineTheme, overlay
                     action,
                     format!("need-details-action-{idx}"),
                     ControlSize::Small,
+                    pending.is_some(),
                     theme,
                 )
             });
@@ -133,6 +143,7 @@ pub(in crate::ui) fn mount_details(state: &AppState, theme: &UsineTheme, overlay
                 .gap(6.0)
                 .center_y()
                 .flex_wrap()
+                .children(primary)
                 .children(actions),
         );
     }
@@ -169,6 +180,77 @@ mod tests {
             need_groups(state, needs, state.notification_tray_open, &state.theme),
             overlays,
         )
+    }
+
+    #[test]
+    fn details_sends_approval_once_and_tracks_declared_operations_independently() {
+        use tokio::sync::mpsc;
+        use usine_rune_core::commands::{AppCommand, BackendEvent, RunActionKind};
+
+        let (sender, mut rx) = mpsc::unbounded_channel();
+        let mut state = AppState::new(Default::default(), Some(sender));
+        seed_ready_base(&mut state);
+        let need = NeedView::from_raw(json!({
+            "_tag": "ApprovalNeed", "id": "approval", "runId": "run-142",
+            "can": {"approve": {"allowed": true}},
+            "notice": {"title": "Review this run", "message": "Read the changes.", "actions": [
+                {"_tag":"Operation", "label":"Approve", "operation":"usine.approve",
+                    "parameters":{"runId":"run-142"}},
+                {"_tag":"Operation", "label":"Check", "operation":"acme.check",
+                    "parameters":{"runId":"run-142"}}
+            ]}
+        }));
+        state
+            .overview
+            .as_mut()
+            .expect("ready overview")
+            .set_attention(vec![need], vec![]);
+        state.sync_attention();
+        let mut rt = Runtime::new(state, view, (800.0, 680.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.click("need-details-approval");
+        rt.settle_all();
+        rt.click("need-details-primary");
+        assert!(matches!(rx.try_recv(), Ok(AppCommand::RunAction {
+            action: RunActionKind::Approve, run_id
+        }) if run_id == "run-142"));
+        rt.click("need-details-primary");
+        rt.click("need-details-action-0");
+        let Ok(AppCommand::CallOperation {
+            request_id,
+            operation,
+            ..
+        }) = rx.try_recv()
+        else {
+            panic!("expected the declared check operation");
+        };
+        assert_eq!(operation, "acme.check");
+        rt.click("need-details-action-0");
+        assert!(rx.try_recv().is_err());
+        rt.update(|s, tx| {
+            s.apply_backend_event(
+                BackendEvent::OperationResult {
+                    request_id,
+                    operation,
+                    label: "Check".into(),
+                    result: Err("Check failed".into()),
+                },
+                tx,
+            )
+        });
+        rt.frame(1.0 / 60.0);
+        rt.settle_all();
+        for label in ["Approving…", "Check failed"] {
+            assert!(
+                rt.elements()
+                    .iter()
+                    .any(|el| el.path.contains("need-details-dialog")
+                        && (el.text.as_deref() == Some(label)
+                            || el.label.as_deref() == Some(label))),
+                "missing {label}"
+            );
+        }
     }
 
     #[test]

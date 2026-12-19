@@ -710,6 +710,7 @@ fn render_problem_actions(
             action,
             format!("setup-problem-action-{idx}"),
             size,
+            false,
             theme,
         ) {
             row_el = row_el.child(btn);

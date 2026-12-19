@@ -5,7 +5,7 @@ use rune_kit::{Placement, Popover, ScrollBar};
 
 use crate::state::{AppState, Route};
 use crate::theme::{ThemedPopover, UsineTheme, icons};
-use crate::ui::overview_needs::need_groups;
+use crate::ui::overview_needs::{DismissedList, need_groups, render_dismissed_card};
 
 /// Renders the topbar Attention Bell button with a peach count badge when needs are present.
 pub fn bell_button(state: &AppState, theme: &UsineTheme) -> El {
@@ -100,7 +100,7 @@ pub fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El
                 .color(theme.colors.needs_you),
         );
 
-    let body_content = if needs.is_empty() {
+    let mut body_content = if needs.is_empty() {
         col()
             .key("notification-tray-empty")
             .w_full()
@@ -114,6 +114,20 @@ pub fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El
     } else {
         need_groups(state, needs, true, theme)
     };
+
+    if let Some(overview) = &state.overview
+        && !overview.dismissed_needs().is_empty()
+    {
+        let dismissed = overview.dismissed_needs();
+        body_content =
+            body_content.child(DismissedList::Tray.toggle_button(dismissed.len(), state, theme));
+        if DismissedList::Tray.expanded(state) {
+            for need in dismissed {
+                body_content =
+                    body_content.child(render_dismissed_card(need, state, "tray-need", theme));
+            }
+        }
+    }
 
     let scrollable_body = col()
         .key("notification-tray-scroll")
@@ -297,6 +311,54 @@ mod tests {
         click(&mut rt, "notification-tray-view-all");
         assert!(!rt.state.notification_tray_open);
         assert_eq!(rt.state.route, Route::Overview);
+    }
+
+    #[test]
+    fn tray_undo_stays_pending_until_the_matching_dismissal_is_restored() {
+        use usine_rune_core::api::types::AttentionRef;
+        use usine_rune_core::commands::{AttentionTarget, BackendEvent};
+        let (mut rt, mut rx) = setup_tray_runtime();
+        rt.update(|s, tx| {
+            s.apply_backend_event(
+                BackendEvent::AttentionLoaded {
+                    needs_you: Vec::new(),
+                    dismissed_needs: vec![NeedView::from_raw(json!({
+                        "_tag":"ApprovalNeed", "id":"approval", "runId":"r",
+                        "attention":{"id":"a","revision":"v"}
+                    }))],
+                },
+                tx,
+            )
+        });
+        rt.frame(1.0 / 60.0);
+        rt.click("toolbar-notifications");
+        rt.click("tray-toggle-dismissed");
+        assert!(!rt.state.dismissed_expanded);
+        rt.click("tray-need-undo-approval");
+        assert!(
+            matches!(rx.try_recv(),Ok(AppCommand::UndoDismissNeed { id, revision }) if id=="a" && revision=="v")
+        );
+        assert!(collect_text(&rt).iter().any(|label| label == "Undoing…"));
+        let finished = |revision: &str, success| BackendEvent::AttentionActionFinished {
+            target: AttentionTarget::Entry(AttentionRef {
+                id: "a".into(),
+                revision: revision.into(),
+            }),
+            success,
+        };
+        rt.update(|s, tx| s.apply_backend_event(finished("older", true), tx));
+        rt.frame(1.0 / 60.0);
+        assert!(collect_text(&rt).iter().any(|label| label == "Undoing…"));
+        rt.update(|s, tx| s.apply_backend_event(finished("v", false), tx));
+        rt.frame(1.0 / 60.0);
+        rt.click("tray-need-undo-approval");
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(AppCommand::UndoDismissNeed { .. })
+        ));
+        rt.update(|s, tx| s.apply_backend_event(finished("v", true), tx));
+        rt.frame(1.0 / 60.0);
+        assert!(rt.find("tray-need-undo-approval").is_none());
     }
 
     #[test]

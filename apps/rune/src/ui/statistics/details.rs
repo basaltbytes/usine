@@ -551,21 +551,3 @@ fn detail_card(title: &str, trailing: Option<El>, body: El, theme: &UsineTheme) 
         .child(header)
         .child(body)
 }
-
-fn right_head(label: &str, width: f32, theme: &UsineTheme) -> El {
-    row().w(width).shrink_by(0.0).justify_end().child(
-        text(label.to_owned())
-            .font(theme.kit.ty.small_medium)
-            .color(theme.colors.subtext0)
-            .single_line(),
-    )
-}
-
-fn right_cell(value: String, width: f32, color: Color, theme: &UsineTheme) -> El {
-    row().w(width).shrink_by(0.0).justify_end().child(
-        text(value)
-            .font(theme.tabular_sm())
-            .color(color)
-            .single_line(),
-    )
-}

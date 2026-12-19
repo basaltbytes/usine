@@ -11,7 +11,7 @@ use crate::theme::UsineTheme;
 
 const SIZES: [(f32, f32); 2] = [(1360.0, 860.0), (960.0, 620.0)];
 
-fn keyed<'a>(elements: &'a [ElementInfo], key: &str) -> &'a ElementInfo {
+pub(super) fn keyed<'a>(elements: &'a [ElementInfo], key: &str) -> &'a ElementInfo {
     elements
         .iter()
         .find(|e| e.key.as_deref() == Some(key))
@@ -244,16 +244,9 @@ fn check_page_content(scene: &str, elements: &[ElementInfo], header: &ElementInf
             assert!(keyed(elements, "run-page-task-link").rect[1] >= bottom(title));
         }
         "tasks" => {
-            let viewport = keyed(elements, "tasks-table-x-scroll");
-            assert_eq!(viewport.rect[0], title.rect[0], "{context}");
-            assert_eq!(viewport.rect[2], header.rect[2], "{context}");
-            if header.rect[2] == 1067.0 {
-                assert_eq!(
-                    keyed(elements, "tasks-table").rect[2],
-                    header.rect[2],
-                    "{context}"
-                );
-            }
+            let card = keyed(elements, "tasks-table");
+            assert_eq!(card.rect[0], title.rect[0], "{context}");
+            assert_eq!(card.rect[2], header.rect[2], "{context}");
         }
         _ => {}
     }
@@ -299,7 +292,7 @@ fn conversations_pane_header_dividers_meet() {
     }
 }
 
-fn ancestors<'a>(
+pub(super) fn ancestors<'a>(
     elements: &'a [ElementInfo],
     el: &ElementInfo,
 ) -> impl Iterator<Item = usize> + 'a {
@@ -558,5 +551,152 @@ fn check_colors(rt: &mut Runtime<AppState>, elements: &[ElementInfo], context: &
             "{context} {} solid accent",
             el.path
         );
+    }
+}
+
+#[test]
+fn table_elapsed_times_keep_their_width_when_digits_change() {
+    let style = UsineTheme::mocha().body_sm();
+    let width = |label: &str| rune::text::measure(label, &[], style, None).0;
+    assert_eq!(width("1m 11s"), width("8m 08s"));
+}
+
+#[test]
+fn table_headers_and_dividers_fill_their_cards() {
+    let colors = UsineTheme::mocha().colors;
+    for size in SIZES {
+        for &(scene, _) in scenes() {
+            let (rt, _rx) = mount_scene(scene, size, |_| {});
+            let elements = rt.elements();
+            for (header_index, header) in elements.iter().enumerate() {
+                let Some(prefix) = header
+                    .key
+                    .as_deref()
+                    .and_then(|k| k.strip_suffix("-table-header"))
+                else {
+                    continue;
+                };
+                let context = format!("{scene} {size:?} {}", header.path);
+                let key = format!("{prefix}-table");
+                let card = ancestors(&elements, header)
+                    .map(|i| &elements[i])
+                    .find(|e| e.key.as_deref() == Some(&key))
+                    .unwrap_or_else(|| panic!("{context} missing card"));
+                assert_eq!(header.rect[3], 32.0, "{context}");
+                assert_eq!([header.inset[0], header.inset[2]], [12.0; 2], "{context}");
+                assert_eq!(header.fill, colors.surface0.alpha(0.32), "{context}");
+                assert_eq!(header.border_color, Some(colors.border_subtle), "{context}");
+                let inner = card.rect[2] - card.inset[0] - card.inset[2];
+                assert!(
+                    header.rect[2] >= inner - 2.0,
+                    "{context} {:?} inside {:?}",
+                    header.rect,
+                    card.rect
+                );
+                let last = elements
+                    .iter()
+                    .rfind(|e| e.parent == Some(header_index))
+                    .unwrap_or_else(|| panic!("{context} missing header cells"));
+                let right = edges(header.rect)[2];
+                assert!(
+                    (edges(last.rect)[2] - (right - header.inset[2])).abs() <= 2.0,
+                    "{context} last cell {:?} inside {:?}",
+                    last.rect,
+                    header.rect
+                );
+                let row_prefix = format!("{key}-row-");
+                let mut rows = elements
+                    .iter()
+                    .filter_map(|e| {
+                        let index = e
+                            .key
+                            .as_deref()?
+                            .strip_prefix(&row_prefix)?
+                            .parse::<usize>()
+                            .ok()?;
+                        e.path.starts_with(&card.path).then_some((index, e))
+                    })
+                    .peekable();
+                assert!(rows.peek().is_some(), "{context} missing rows");
+                for (index, row) in rows {
+                    assert!(
+                        (edges(row.rect)[2] - right).abs() <= 2.0,
+                        "{context} row {:?}",
+                        row.rect
+                    );
+                    if index > 0 {
+                        assert_eq!(
+                            row.border_color,
+                            Some(colors.border_subtle),
+                            "{context} {}",
+                            row.path
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn tasks_scroll_horizontally_inside_the_card_only_in_narrow_windows() {
+    let [wide, narrow] = SIZES.map(|size| {
+        let (mut rt, _rx) = mount_scene("tasks", size, |_| {});
+        let elements = rt.elements();
+        let card = keyed(&elements, "tasks-table");
+        let viewport = keyed(&elements, "tasks-table-x-scroll");
+        let header = keyed(&elements, "tasks-table-header");
+        assert!(viewport.scroll_axes[0] && viewport.path.starts_with(&card.path));
+        assert_eq!(viewport.rect[2], card.rect[2] - 2.0);
+        let columns: BTreeMap<_, _> = elements
+            .iter()
+            .filter(|e| e.path.starts_with(&header.path))
+            .filter_map(|e| Some((e.text.clone()?, e.rect[2])))
+            .collect();
+        let task_title = &rt.state.projects_full["core"]
+            .board
+            .lanes
+            .iter()
+            .flat_map(|lane| lane.items())
+            .find(|task| task.number == 142)
+            .expect("running task")
+            .title;
+        let title = elements
+            .iter()
+            .find(|e| e.text.as_ref() == Some(task_title))
+            .expect("task title");
+        assert!(title.truncate && title.text_cut, "{size:?} {title:?}");
+        assert_eq!(title.help.as_ref(), Some(task_title));
+        if size.0 == 1360.0 {
+            for (i, area) in elements
+                .iter()
+                .enumerate()
+                .filter(|(_, el)| el.scroll_axes[0])
+            {
+                for child in elements.iter().filter(|e| e.parent == Some(i)) {
+                    assert!(
+                        edges(child.rect)[2] <= edges(area.rect)[2],
+                        "{} inside {}",
+                        child.path,
+                        area.path
+                    );
+                }
+            }
+        }
+        rt.update(|_, tx| tx.scroll_to_instant("tasks-table-x-scroll", 100.0, 0.0));
+        rt.frame(1.0 / 60.0);
+        let after = rt.elements();
+        let x = header.rect[0] - if size.0 == 960.0 { 100.0 } else { 0.0 };
+        assert_eq!(keyed(&after, "tasks-table").rect, card.rect);
+        assert_eq!(keyed(&after, "tasks-table-header").rect[0], x);
+        assert_eq!(keyed(&after, "tasks-table-row-0").rect[0], x);
+        columns
+    });
+    assert_eq!(narrow["Task"], 240.0);
+    assert!(wide["Task"] > narrow["Task"]);
+    for (name, width) in wide {
+        if name != "Task" {
+            assert_eq!(narrow[&name], width, "{name}");
+        }
     }
 }
