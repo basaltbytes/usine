@@ -273,6 +273,17 @@ fn loop_edits_preserve_unrecognized_fields_on_options_and_nested_objects() {
     expected["priority"] = json!({"_tag": "Some", "value": 3, "extra": ["low"]});
     let patched = crate::flow::model::codec::patch_flow_loop_value(&raw, &raw, &original, &edited);
     assert_eq!(patched, expected);
+
+    let mut switched = read_flow_loop(name, &patched).expect("patched loop");
+    switched.priority = None;
+    switched.stream = FlowStream::Pr;
+    let saved = write_flow_loop(&switched);
+    assert_eq!(saved["priority"], json!({"_tag": "None", "extra": ["low"]}));
+    assert_eq!(saved["trigger"]["on"], "pr");
+    assert_eq!(
+        saved["labels"]["value"]["onGreen"],
+        json!({"add": [], "remove": ["agent-in-progress"]})
+    );
 }
 
 #[test]

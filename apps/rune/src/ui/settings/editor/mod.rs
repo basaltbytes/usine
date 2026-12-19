@@ -3,7 +3,6 @@
 //! validation diagnostics, preflight/restart notices, delete confirmation, and 2-step create).
 
 use serde_json::{Map, Value};
-use usine_rune_core::api::types::PermissionScope;
 
 mod create;
 mod diagnostics;
@@ -55,19 +54,4 @@ pub(super) fn ensure_nested_object<'a>(
         Some(obj) => obj,
         None => unreachable!("nested entry was just initialized as an object"),
     }
-}
-
-pub(super) fn scope_value(base: &Value, scope: PermissionScope) -> Value {
-    let mut target = base.as_object().cloned().unwrap_or_default();
-    match scope {
-        PermissionScope::Instance => {
-            target.insert("_tag".into(), Value::from("Instance"));
-            target.remove("project");
-        }
-        PermissionScope::Project { project } => {
-            target.insert("_tag".into(), Value::from("Project"));
-            target.insert("project".into(), Value::String(project));
-        }
-    }
-    Value::Object(target)
 }

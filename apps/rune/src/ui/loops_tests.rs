@@ -266,6 +266,58 @@ fn clicking_loop_header_opens_drawer_and_close_or_escape_dismisses_it() {
 }
 
 #[test]
+fn drawer_keeps_unknown_option_fields_when_editing_check_and_priority() {
+    use serde_json::json;
+    use usine_rune_core::flow::read_flow_loop;
+
+    let (mut rt, mut rx) = build_loops_runtime("loops");
+    rt.set_paint_keep_strict(true);
+    let id = "core/review";
+    let (stored, flow) = rt
+        .state
+        .loops_ui
+        .stored_loops
+        .get_mut(id)
+        .expect("review loop");
+    stored.value["check"] = json!({"_tag": "None", "notify": true});
+    stored.value["priority"] = json!({"_tag": "None", "queue": "fast"});
+    *flow = read_flow_loop(id, &stored.value).expect("review loop with extra fields");
+    rt.state.loops_ui.drawer_sections_open = [false, false, false, true];
+    crate::ui::loops::open_loop_drawer(&mut rt.state, id);
+    rt.invalidate();
+    rt.frame(0.0);
+    rt.settle_all();
+
+    rt.click("drawer-check-input");
+    rt.paste("usine/check");
+    rt.frame(1.0 / 60.0);
+    rt.click("drawer-priority-input");
+    rt.paste("7");
+    rt.frame(1.0 / 60.0);
+
+    let mut draft = None;
+    while let Ok(command) = rx.try_recv() {
+        if let AppCommand::CheckLoopDraft { name, value, .. } = command
+            && name == id
+        {
+            draft = value;
+        }
+    }
+    let saved = draft.expect("edited loop sent for validation");
+    assert_eq!(
+        saved["check"],
+        json!({"_tag": "Some", "value": "usine/check", "notify": true})
+    );
+    assert_eq!(
+        saved["priority"],
+        json!({"_tag": "Some", "value": 7, "queue": "fast"})
+    );
+    assert_eq!(rt.paint_keep_mismatches(), 0);
+    assert!(rt.live_only_warnings().is_empty());
+    assert!(rune::memo::region_warnings().is_empty());
+}
+
+#[test]
 fn editing_drawer_field_marks_dirty_dispatches_check_and_discard_reverts() {
     let (mut rt, mut rx) = build_loops_runtime("loops-drawer");
     while rx.try_recv().is_ok() {}

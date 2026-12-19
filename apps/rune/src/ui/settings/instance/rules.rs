@@ -9,10 +9,11 @@ use usine_rune_core::flow::{field_value, with_field};
 use crate::state::{AppState, CreateEntityStep, HistoryUiState, Route};
 use crate::theme::UsineTheme;
 use crate::ui::markdown::sanitize_key_segment;
+use crate::ui::settings::access::scope_value;
 use crate::ui::settings::editor::{
     EditorLayout, EntityEditorConfig, PageKind, choice_pills, create_entity_panel,
     dispatch_entity_save, entity_editor_shell, field_block, field_divider, field_problem,
-    field_row, scope_value, settings_card, settings_page, status_pill, toggle_switch,
+    field_row, settings_card, settings_page, status_pill, toggle_switch,
 };
 use crate::ui::settings::tabs::instance_settings_tabs;
 

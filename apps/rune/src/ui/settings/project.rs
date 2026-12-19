@@ -440,7 +440,8 @@ mod tests {
                         { "label": " ready " },
                         { "label": "READY" },
                         { "state": "issue-open" },
-                        { "state": "invalid-state" }
+                        { "state": "invalid-state" },
+                        { "milestone": "v1" }
                     ]
                 }
             ],
@@ -461,7 +462,7 @@ mod tests {
             obj["lanes"],
             json!([{
                 "name": "Ready",
-                "sources": [{ "label": "ready" }, { "state": "issue-open" }]
+                "sources": [{ "label": "ready" }, { "state": "issue-open" }, { "milestone": "v1" }]
             }])
         );
         assert_eq!(obj["release_branches"], json!(["changeset-release/*"]));

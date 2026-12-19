@@ -10,8 +10,7 @@ use crate::theme::{UsineTheme, icons};
 use crate::ui::components::empty_state;
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
-    PageKind, scope_value, set_optional, settings_card, settings_page, settings_page_header,
-    status_pill,
+    PageKind, set_optional, settings_card, settings_page, settings_page_header, status_pill,
 };
 use crate::ui::settings::tabs::{instance_settings_tabs, project_settings_tabs};
 use editor::{binding_create_panel, binding_detail_page};
@@ -200,6 +199,16 @@ pub(crate) struct ResolvedBindingDraft {
     pub member_raw: String,
     pub scope: PermissionScope,
     pub role: String,
+}
+
+pub(super) fn scope_value(base: &Value, scope: PermissionScope) -> Value {
+    let Ok(Value::Object(fields)) = serde_json::to_value(scope) else {
+        unreachable!("PermissionScope serializes as a tagged object");
+    };
+    let mut target = base.as_object().cloned().unwrap_or_default();
+    target.remove("project");
+    target.extend(fields);
+    Value::Object(target)
 }
 
 fn scope_from_value(value: &Value, default_project: Option<&str>) -> PermissionScope {

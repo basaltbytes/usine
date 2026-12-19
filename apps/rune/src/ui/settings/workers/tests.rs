@@ -1,18 +1,20 @@
 use std::path::PathBuf;
 
 use rune::{Cx, El, Env, Runtime, col};
-use serde_json::json;
+use serde_json::{Value, json};
 use tokio::sync::mpsc;
 use usine_rune_core::api::types::{
-    ConfigurationCapabilitiesView, ConfigurationEntityKey, ConfigurationEntityView,
-    ContainerLimitsView, ContainerView, HarnessPreflightView, HarnessPresentationView, MachineView,
-    PreflightCheckView, ProvisioningPauseView, RemovedWorkerView, WorkerConfigurationView,
-    WorkerSlots, WorkersResponse,
+    ConfigurationCapabilitiesView, ConfigurationDraft, ConfigurationEntityKey,
+    ConfigurationEntityView, ContainerLimitsView, ContainerView, HarnessPreflightView,
+    HarnessPresentationView, MachineView, PreflightCheckView, ProvisioningPauseView,
+    RemovedWorkerView, WorkerConfigurationView, WorkerSlots, WorkersResponse,
 };
 use usine_rune_core::commands::{AppCommand, ConfigurationWriteError};
 
-use super::{build_worker_json, detail_view, list_view, validate_worker_numeric_fields};
-use crate::state::{AppState, Route};
+use super::{
+    WorkerMode, build_worker_json, detail_view, list_view, validate_worker_numeric_fields,
+};
+use crate::state::{AppState, CreateEntityStep, Route};
 
 fn collect_texts(rt: &Runtime<AppState>) -> Vec<String> {
     let mut out = Vec::new();
@@ -39,7 +41,7 @@ fn new_workers_omit_inactive_fields_and_false_paused() {
             "worker_url": "https://stale.example"
         }),
         "local",
-        true,
+        WorkerMode::Create,
     );
     assert_eq!(
         local,
@@ -54,11 +56,11 @@ fn new_workers_omit_inactive_fields_and_false_paused() {
     let local_paused = build_worker_json(
         &json!({ "kind": "local", "max_concurrent_attempts": 1, "paused": true }),
         "local",
-        true,
+        WorkerMode::Create,
     );
     assert_eq!(local_paused["paused"], json!(true));
 
-    // 3. SSH provisioned worker: destination/port omitted, empty container/timings omitted
+    // 3. A provisioned worker omits settings for a long-lived SSH machine.
     let ssh_prov = build_worker_json(
         &json!({
             "kind": "ssh",
@@ -67,6 +69,7 @@ fn new_workers_omit_inactive_fields_and_false_paused() {
             "root": "/srv/usine",
             "destination": "should-be-dropped",
             "port": 2222,
+            "tailnet": { "gateway_address": "100.64.0.1" },
             "identity_file": "  ",
             "provisioner": {
                 "provider": "hetzner",
@@ -89,12 +92,13 @@ fn new_workers_omit_inactive_fields_and_false_paused() {
             }
         }),
         "eu-1",
-        true,
+        WorkerMode::Create,
     );
     let obj = ssh_prov.as_object().expect("ssh obj");
     assert!(obj.get("paused").is_none());
     assert!(obj.get("destination").is_none());
     assert!(obj.get("port").is_none());
+    assert!(obj.get("tailnet").is_none());
     assert!(obj.get("identity_file").is_none());
     assert_eq!(obj["root"], json!("/srv/usine"));
     assert_eq!(obj["container"], json!({ "cpus": 2.0 }));
@@ -139,7 +143,7 @@ fn new_workers_omit_inactive_fields_and_false_paused() {
             "root": "/should-not-exist"
         }),
         "cf-1",
-        true,
+        WorkerMode::Create,
     );
     assert_eq!(
         cf,
@@ -173,31 +177,141 @@ fn ssh_worker_edits_preserve_unrecognized_fields_in_nested_blocks() {
         "gateway": {"domain": "gw.internal", "destination": "gw", "admin_token_env": "ADMIN", "version": 2}
     });
     form["max_concurrent_attempts"] = json!(4);
-    assert_eq!(build_worker_json(&form, "runner", false), form);
+    assert_eq!(build_worker_json(&form, "runner", WorkerMode::Edit), form);
 
     let mut cleared = form.clone();
     cleared["identity_file"] = json!(" ");
     form.as_object_mut()
         .expect("worker object")
         .remove("identity_file");
-    assert_eq!(build_worker_json(&cleared, "runner", false), form);
+    assert_eq!(
+        build_worker_json(&cleared, "runner", WorkerMode::Edit),
+        form
+    );
+}
+
+fn save_runner(rt: &mut Runtime<AppState>, rx: &mut mpsc::UnboundedReceiver<AppCommand>) -> Value {
+    rt.click("entity-save-worker-runner");
+    rt.frame(1.0 / 60.0);
+    let AppCommand::SaveConfigurationEntity { replacement, .. } = rx.try_recv().expect("save")
+    else {
+        panic!("expected SaveConfigurationEntity");
+    };
+    assert_eq!(rt.paint_keep_mismatches(), 0);
+    assert!(rt.live_only_warnings().is_empty());
+    assert!(rune::memo::region_warnings().is_empty());
+    replacement.value.expect("worker JSON")
+}
+
+#[test]
+fn create_panel_excludes_stale_template_fields_from_worker_draft_and_save() {
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let mut state = AppState::new(PathBuf::from("/tmp/usine-worker-create"), Some(tx));
+    state.route = Route::Workers;
+    let ed = &mut state.entity_editor;
+    ed.start_create("worker", None, None);
+    ed.identifier = "runner".into();
+    ed.create_step = CreateEntityStep::Form;
+    ed.form_value = json!({
+        "kind": "local", "max_concurrent_attempts": 2, "destination": "stale@host",
+        "worker_url": "https://stale.example"
+    });
+
+    let mut rt = Runtime::new(state, workers_list, (1120.0, 820.0), Env::new(true, 1.0));
+    rt.set_paint_keep_strict(true);
+    rt.frame(0.0);
+    rt.settle_all();
+    rt.click("worker-paused-runner");
+    rt.frame(1.0 / 60.0);
+    for now in [0.0, 0.4] {
+        crate::ui::settings::editor::poll_draft(&mut rt.state, now, &mut rune::Tx::at(now));
+    }
+    let AppCommand::CheckConfigurationDraft {
+        draft: ConfigurationDraft::Form { value },
+        ..
+    } = rx.try_recv().expect("draft")
+    else {
+        panic!("expected a form draft");
+    };
+    let expected = json!({
+        "name": "runner", "kind": "local", "max_concurrent_attempts": 2, "paused": true
+    });
+    assert_eq!(value, expected);
+    assert_eq!(save_runner(&mut rt, &mut rx), expected);
+}
+
+fn save_tailnet_worker_after_click(control: &str) -> Value {
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let mut state = AppState::new(PathBuf::from("/tmp/usine-worker-tailnet"), Some(tx));
+    state.route = Route::WorkerDetail {
+        worker: "runner".into(),
+    };
+    let ed = &mut state.entity_editor;
+    ed.kind = "worker".into();
+    ed.identifier = "runner".into();
+    ed.editing = true;
+    ed.form_value = json!({
+        "name": "runner", "kind": "ssh", "max_concurrent_attempts": 3, "paused": true,
+        "root": "/srv", "destination": "remote", "port": 22, "identity_file": "key",
+        "min_free_disk_gib": 15, "container": {"cpus": 2},
+        "gateway": {"domain": "gw.internal", "destination": "gw", "admin_token_env": "ADMIN"},
+        "tailnet": {"gateway_address": "100.64.0.1"}
+    });
+    ed.entity = Some(ConfigurationEntityView {
+        key: ConfigurationEntityKey::new("worker", "runner"),
+        value: ed.form_value.clone(),
+        text: "name: runner\nkind: ssh\n".into(),
+        number: 2,
+        quarantine: None,
+        can: None,
+    });
+
+    fn view(state: &AppState, _cx: &mut Cx<AppState>) -> El {
+        col()
+            .w(1040.0)
+            .h(2600.0)
+            .child(detail_view(state, "runner", &state.theme, &mut Vec::new()))
+    }
+    let mut rt = Runtime::new(state, view, (1040.0, 2600.0), Env::new(true, 1.0));
+    rt.set_paint_keep_strict(true);
+    rt.frame(0.0);
+    rt.settle_all();
+    rt.click(control);
+    rt.frame(1.0 / 60.0);
+    save_runner(&mut rt, &mut rx)
 }
 
 #[test]
 fn switching_from_ssh_to_local_keeps_shared_fields_and_drops_ssh_configuration() {
-    let mut form = json!({
-        "name": "runner", "kind": "ssh", "max_concurrent_attempts": 3, "paused": true,
-        "root": "/srv", "destination": "remote", "port": 22, "identity_file": "key",
-        "min_free_disk_gib": 15, "container": {"cpus": 2}, "gateway": {"domain": "gw"},
-        "tailnet": {"gateway_address": "100.64.0.1"}
-    });
-    super::serialize::set_worker_kind(form.as_object_mut().expect("worker object"), "local");
     assert_eq!(
-        build_worker_json(&form, "runner", false),
+        save_tailnet_worker_after_click("worker-kind-runner-local"),
         json!({
             "name": "runner", "kind": "local", "max_concurrent_attempts": 3, "paused": true
         })
     );
+}
+
+#[test]
+fn disabling_gateway_drops_worker_tailnet_and_keeps_ssh_destination() {
+    let saved = save_tailnet_worker_after_click("worker-gateway-toggle-runner");
+    assert_eq!(saved["destination"], "remote");
+    assert!(saved.get("gateway").is_none());
+    assert!(saved.get("tailnet").is_none());
+}
+
+#[test]
+fn choosing_provisioner_drops_worker_tailnet_and_keeps_gateway() {
+    let saved = save_tailnet_worker_after_click("worker-ssh-mode-runner-boat");
+    assert_eq!(saved["provisioner"]["provider"], "boat");
+    assert_eq!(saved["gateway"]["domain"], "gw.internal");
+    assert!(saved.get("tailnet").is_none());
+}
+
+fn workers_list(state: &AppState, _cx: &mut Cx<AppState>) -> El {
+    col()
+        .w(1120.0)
+        .h(820.0)
+        .child(list_view(state, &state.theme, &mut Vec::new()))
 }
 
 #[test]
@@ -226,15 +340,7 @@ fn workers_list_renders_slots_preflight_button_and_removed_workers() {
         }],
     });
 
-    fn view(state: &AppState, _cx: &mut Cx<AppState>) -> El {
-        let mut overlays = Vec::new();
-        col()
-            .w(1120.0)
-            .h(820.0)
-            .child(list_view(state, &state.theme, &mut overlays))
-    }
-
-    let mut rt = Runtime::new(state, view, (1120.0, 820.0), Env::new(true, 1.0));
+    let mut rt = Runtime::new(state, workers_list, (1120.0, 820.0), Env::new(true, 1.0));
     rt.frame(0.0);
     rt.settle_all();
 
@@ -650,7 +756,11 @@ fn workers_toggles_prune_stale_form_inputs_and_invalid_numeric_blocks_save() {
     rt.frame(1.0 / 60.0);
     rt.state.entity_editor.form_value["max_concurrent_attempts"] = json!("not-a-number");
     rt.state.entity_editor.form_value["port"] = json!("abc");
-    let built = build_worker_json(&rt.state.entity_editor.form_value, "ssh-box", false);
+    let built = build_worker_json(
+        &rt.state.entity_editor.form_value,
+        "ssh-box",
+        WorkerMode::Edit,
+    );
     assert_eq!(built["max_concurrent_attempts"], json!("not-a-number"));
     assert_eq!(built["port"], json!("abc"));
 

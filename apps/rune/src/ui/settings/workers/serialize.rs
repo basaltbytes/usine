@@ -486,12 +486,17 @@ pub(super) fn set_worker_kind(worker: &mut Map<String, Value>, kind: &str) {
     remove_inactive_fields(worker, previous.as_ref().and_then(Value::as_str), kind);
 }
 
-pub(crate) fn build_worker_json(form: &Value, name: &str, creating: bool) -> Value {
+pub(crate) enum WorkerMode {
+    Create,
+    Edit,
+}
+
+pub(crate) fn build_worker_json(form: &Value, name: &str, mode: WorkerMode) -> Value {
     let mut worker = form.as_object().cloned().unwrap_or_default();
     let kind = form.get("kind").and_then(Value::as_str).unwrap_or("local");
     worker.insert("name".into(), Value::from(name.trim()));
     worker.insert("kind".into(), Value::from(kind));
-    if creating {
+    if matches!(mode, WorkerMode::Create) {
         remove_inactive_fields(&mut worker, None, kind);
     }
     let attempts =
