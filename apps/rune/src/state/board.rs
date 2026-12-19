@@ -244,7 +244,6 @@ impl AppState {
                 tx.instant();
             }
             self.board_ui.reconcile_moves(&project, &self.folded_lanes);
-            self.loaded_boards.insert(id.clone());
             self.projects.insert(id, project);
         }
     }
@@ -253,7 +252,7 @@ impl AppState {
         let loaded = if full {
             self.projects_full.contains_key(project)
         } else {
-            self.loaded_boards.contains(project)
+            self.refresh.board_updated.contains_key(project)
         };
         if !loaded && self.route.shows_project_read(project, full) {
             self.project_error = Some(error);

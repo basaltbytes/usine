@@ -19,8 +19,6 @@ pub fn page_status(state: &AppState, theme: &UsineTheme) -> El {
     }
     text(line)
         .key("refresh-status")
-        // The previous page's timestamp must disappear as soon as navigation commits.
-        .instant_changes()
         .role("status")
         .font(theme.kit.ty.small)
         .color(theme.colors.subtext0)

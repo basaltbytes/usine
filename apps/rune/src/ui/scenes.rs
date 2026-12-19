@@ -482,7 +482,14 @@ pub(crate) fn seed_ready_base(state: &mut AppState) {
     state.server = ready_server("/Users/operator/usine-factory");
     state.sse_live = true;
     state.refresh.last_updated = Some("21:22:57".to_owned());
-    state.loaded_boards.insert("core".to_owned());
+    state
+        .refresh
+        .board_updated
+        .insert("core".into(), "21:22:57".into());
+    state
+        .refresh
+        .tasks_updated
+        .insert("core".into(), "21:22:57".into());
     state.projects.insert("core".to_owned(), project.clone());
     let mut full_project = project.clone();
     for lane in &mut full_project.board.lanes {

@@ -129,8 +129,6 @@ pub struct AppState {
     pub desk: DeskView,
     /// Lightweight `X-Usine-View: board` project projections (used by Board and metadata lookups).
     pub projects: HashMap<String, ProjectView>,
-    /// Overview also seeds the project cache, before the first board read.
-    pub loaded_boards: HashSet<String>,
     pub project_error: Option<ReadError>,
     /// Complete `X-Usine-View: full` project projections (used by Tasks and reference chips so
     /// board-only SSE refreshes never wipe folded/settled tasks).

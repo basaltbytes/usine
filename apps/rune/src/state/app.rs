@@ -85,7 +85,6 @@ impl AppState {
             overview: None,
             desk: DeskView::default(),
             projects: HashMap::new(),
-            loaded_boards: HashSet::new(),
             project_error: None,
             projects_full: HashMap::new(),
             folded_lanes: HashMap::new(),
@@ -193,7 +192,6 @@ impl AppState {
         self.overview = None;
         self.desk = DeskView::default();
         self.projects.clear();
-        self.loaded_boards.clear();
         self.project_error = None;
         self.projects_full.clear();
         self.folded_lanes.clear();

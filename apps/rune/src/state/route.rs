@@ -280,7 +280,7 @@ impl AppState {
     /// Transitions the active route and dispatches the corresponding backend load command.
     pub fn navigate(&mut self, route: Route) {
         if route != self.route {
-            self.refresh.change_page();
+            self.refresh.change_page(&route);
         }
         self.project_error = None;
         self.lane_move_open = None;
@@ -715,7 +715,7 @@ impl AppState {
     pub(super) fn sync_route_after_overview(&mut self, was_needs_setup: bool, needs_setup: bool) {
         if needs_setup && self.route == Route::Overview {
             self.entity_editor.reset();
-            self.refresh.change_page();
+            self.refresh.change_page(&Route::Setup);
             self.route = Route::Setup;
             self.send(AppCommand::OpenSetup);
         } else if was_needs_setup && !needs_setup && self.route == Route::Setup {

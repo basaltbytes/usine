@@ -26,7 +26,8 @@ fn board_and_tasks_report_initial_errors_and_retry_the_matching_read() {
     for full in [false, true] {
         let scene = if full { "tasks" } else { "board" };
         let (mut rt, mut commands) = mount_scene(scene, SIZE, |s| {
-            s.loaded_boards.clear();
+            s.refresh.board_updated.clear();
+            s.refresh.tasks_updated.clear();
             s.projects_full.clear();
         });
         let fail = |error| BackendEvent::ProjectLoadFailed {
@@ -248,4 +249,44 @@ fn refresh_warnings_do_not_follow_navigation_or_late_responses() {
     });
     poll_at(&mut rt, 122.0);
     assert!(!status(&rt).contains("board unavailable"));
+}
+
+#[test]
+fn returning_to_a_cached_projection_restores_its_own_timestamp() {
+    let (mut rt, _) = mount_scene("overview", SIZE, |_| {});
+    rt.update(|s, _| {
+        s.refresh
+            .tasks_updated
+            .insert("core".into(), "10:12:34".into());
+        s.navigate(Route::Tasks {
+            project: "core".into(),
+        });
+    });
+    rt.frame(0.0);
+    assert!(status(&rt).starts_with("Last updated 10:12:34"));
+    rt.update(|s, _| {
+        s.navigate(Route::Board {
+            project: "core".into(),
+        })
+    });
+    rt.frame(0.0);
+    assert!(status(&rt).starts_with("Last updated 21:22:57"));
+}
+
+#[test]
+fn full_overview_refresh_recovers_the_attention_list() {
+    let (mut rt, _) = mount_scene("overview", SIZE, |_| {});
+    rt.update(|s, tx| {
+        s.apply_backend_event(BackendEvent::AttentionLoadFailed("offline".into()), tx)
+    });
+    poll_at(&mut rt, 61.0);
+    assert!(status(&rt).contains("offline"));
+    rt.update(|s, tx| {
+        s.apply_backend_event(
+            BackendEvent::OverviewLoaded(s.overview.clone().unwrap()),
+            tx,
+        );
+    });
+    rt.frame(0.0);
+    assert!(!status(&rt).contains("Refresh failing"));
 }

@@ -1,5 +1,7 @@
 //! Active page reads and the two deadlines that can change refresh status while idle.
 
+use std::collections::HashMap;
+
 use chrono::{DateTime, Local};
 use rune::{Tx, WakeKey};
 use usine_rune_core::api::types::OperatorView;
@@ -50,14 +52,24 @@ struct Failure {
 #[derive(Default)]
 pub struct RefreshStatus {
     pub last_updated: Option<String>,
+    // Overview seeds projects before the first board read. Only a successful read of
+    // the corresponding projection gives its cached data a timestamp.
+    pub board_updated: HashMap<String, String>,
+    pub tasks_updated: HashMap<String, String>,
+    overview_updated: Option<String>,
     // Most recent last. A successful sibling read doesn't end another read's outage.
     failures: Vec<Failure>,
     next_poll: Option<f64>,
 }
 
 impl RefreshStatus {
-    pub(super) fn change_page(&mut self) {
-        self.last_updated = None;
+    pub(super) fn change_page(&mut self, route: &Route) {
+        self.last_updated = match route {
+            Route::Board { project } => self.board_updated.get(project).cloned(),
+            Route::Tasks { project } => self.tasks_updated.get(project).cloned(),
+            Route::Overview => self.overview_updated.clone(),
+            _ => None,
+        };
         self.failures.clear();
     }
 
@@ -83,9 +95,6 @@ impl RefreshStatus {
                 warn_at,
                 visible: now >= warn_at,
             });
-        } else {
-            let time = DateTime::<Local>::from(rune::time::system_now());
-            self.last_updated = Some(time.format("%H:%M:%S").to_string());
         }
     }
 
@@ -138,8 +147,32 @@ impl AppState {
     }
 
     pub(super) fn observe_refresh(&mut self, event: &BackendEvent, tx: &Tx) {
+        let time = std::cell::LazyCell::new(local_time);
+        match event {
+            BackendEvent::ProjectLoaded(project) => {
+                self.refresh
+                    .board_updated
+                    .insert(project.project_id().into_owned(), time.clone());
+            }
+            BackendEvent::ProjectFullLoaded(project) => {
+                self.refresh
+                    .tasks_updated
+                    .insert(project.project_id().into_owned(), time.clone());
+            }
+            BackendEvent::OverviewLoaded(_) => {
+                self.refresh.overview_updated = Some(time.clone());
+                // A full overview includes the attention list. A navigation shell doesn't.
+                self.refresh
+                    .failures
+                    .retain(|f| f.source != Source::Attention);
+            }
+            _ => {}
+        }
         if let Some((source, error)) = self.page_read(event) {
             self.refresh.record(source, error, tx.clock());
+            if error.is_none() {
+                self.refresh.last_updated = Some(time.clone());
+            }
         }
     }
 
@@ -302,6 +335,12 @@ impl AppState {
         };
         Some(result)
     }
+}
+
+fn local_time() -> String {
+    DateTime::<Local>::from(rune::time::system_now())
+        .format("%H:%M:%S")
+        .to_string()
 }
 
 fn failure<T>(result: &Result<T, String>) -> Option<&str> {

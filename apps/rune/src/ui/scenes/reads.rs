@@ -4,13 +4,15 @@ use usine_rune_core::commands::ReadError;
 
 pub(super) fn board_missing(state: &mut AppState) {
     scene_board(state);
-    state.loaded_boards.clear();
+    state.refresh.board_updated.clear();
+    state.refresh.last_updated = None;
     state.project_error = Some(ReadError::NotFound);
 }
 
 pub(super) fn board_failed(state: &mut AppState) {
     scene_board(state);
-    state.loaded_boards.clear();
+    state.refresh.board_updated.clear();
+    state.refresh.last_updated = None;
     state.project_error = Some(ReadError::Failed(
         "HTTP 500: Project unavailable".to_owned(),
     ));
