@@ -480,6 +480,17 @@ fn full_overview_refresh_recovers_the_attention_list() {
 }
 
 #[test]
+fn pruned_task_output_shows_a_badge_in_place_of_download_and_preview() {
+    let (rt, _) = mount_scene("task", SIZE, |s| {
+        let task = s.active_task.as_mut().unwrap().task.as_mut().unwrap();
+        task.outputs[0].pruned_at = Some("2026-12-09T00:00:00Z".into());
+    });
+    assert!(shows(&rt, "Pruned"));
+    assert!(rt.find("task-output-download-0").is_none());
+    assert!(rt.find("task-output-preview-0").is_none());
+}
+
+#[test]
 fn truncated_descriptions_link_to_their_own_items_and_local_folding_does_not_imply_truncation() {
     let (mut rt, _) = mount_scene("task-truncated", SIZE, |_| {});
     assert!(shows(&rt, "The rest is on GitHub"));
