@@ -495,6 +495,13 @@ fn chapter_row_memo_version(
         .map(|o| o.projects().len())
         .hash(&mut hasher);
     let selected_error = run_state.selected_error.as_deref();
+    // Show all adds a panel disclosure without changing the enclosing tool disclosure.
+    if matches!(
+        row_item,
+        ChapterRow::Burst { .. } | ChapterRow::Delegation { .. }
+    ) {
+        run_state.disclosures.len().hash(&mut hasher);
+    }
 
     match row_item {
         ChapterRow::Message {
