@@ -45,6 +45,7 @@ impl FetchCtx {
                 self.send_internal(InternalEvent::SetupStateObserved {
                     generation: self.my_gen,
                     tag,
+                    can_activate: setup.can_activate(),
                 });
                 let complete = providers.is_some();
                 self.emit(BackendEvent::SetupLoaded {

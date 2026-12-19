@@ -1025,6 +1025,9 @@ async fn local_setup_manifest_polling_personal_cutover_and_first_member_enrolmen
             ("GET", "/api/providers") => {
                 MockReply::json(200, json!({ "targets": [], "logins": [] }))
             }
+            ("GET", "/api/conversations/status") => MockReply::json(200, json!({
+                "state": "setup-required", "reason": "Model unavailable."
+            })),
             ("GET", "/api/setup") => {
                 let tag = s.setup_tag.clone();
                 MockReply::json(200, json!({ "_tag": tag, "problems": [] }))
@@ -1284,6 +1287,13 @@ async fn local_setup_manifest_polling_personal_cutover_and_first_member_enrolmen
         sink.wait_for(idx, |ev| {
             matches!(ev, BackendEvent::SetupLoaded { setup, .. } if setup.tag() == "Repositories")
                 .then_some(())
+        })
+        .await;
+
+        sink.wait_for(idx, |ev| {
+            matches!(ev, BackendEvent::ConversationStatusLoaded(status)
+                if status.reason.as_deref() == Some("Model unavailable."))
+            .then_some(())
         })
         .await;
 

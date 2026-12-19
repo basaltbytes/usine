@@ -267,7 +267,14 @@ impl RuntimeActor {
             } if generation == current => {
                 self.on_setup_manifest_prepared(seq, result);
             }
-            InternalEvent::SetupStateObserved { generation, tag } if generation == current => {
+            InternalEvent::SetupStateObserved {
+                generation,
+                tag,
+                can_activate,
+            } if generation == current => {
+                if can_activate {
+                    self.navigate_slot(RefreshSlot::ConversationStatus, SlotOptions::default());
+                }
                 self.on_setup_state_observed(tag);
             }
             _ => {

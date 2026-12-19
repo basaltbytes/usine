@@ -112,6 +112,13 @@ static SCENES: &[SceneEntry] = &[
         permissions::read_only_conversation,
     ),
     ("setup", scene_setup),
+    ("setup-supervisor-ready", |s| setup::supervisor(s, None)),
+    ("setup-supervisor-not-ready", |s| {
+        setup::supervisor(
+            s,
+            Some("Sign in to the model provider on the local worker."),
+        )
+    }),
     ("setup-workflows-withheld", setup::workflows_withheld),
     ("setup-access-problems", setup::access_problems),
     ("setup-no-owner", |s| setup::owners(s, &[], &[])),

@@ -720,6 +720,28 @@ mod tests {
     }
 
     #[test]
+    fn supervisor_status_explains_why_the_configured_model_is_not_ready() {
+        use crate::ui::tests_layout::mount_scene;
+        let (mut rt, _) = mount_scene("setup-supervisor-ready", (960.0, 620.0), |_| {});
+        assert!(visible_texts(&rt).iter().any(|t| t == "Ready"));
+        rt.update(|s, tx| {
+            s.apply_backend_event(
+                BackendEvent::ConversationStatusLoaded(
+                    serde_json::from_value(json!({
+                        "state": "setup-required", "reason": "Model unavailable."
+                    }))
+                    .unwrap(),
+                ),
+                tx,
+            );
+        });
+        rt.frame(1.0 / 60.0);
+        let texts = visible_texts(&rt);
+        assert!(texts.iter().any(|t| t == "Not ready"));
+        assert!(texts.iter().any(|t| t == "Model unavailable."));
+    }
+
+    #[test]
     fn supervisor_setup_saves_the_chosen_brain_without_changing_other_settings() {
         use usine_rune_core::api::types::{ConfigurationEntityKey, ConfigurationEntityView};
         let (mut rt, mut rx) = build_setup_runtime(|s| {

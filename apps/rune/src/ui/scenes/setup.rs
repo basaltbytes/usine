@@ -1,6 +1,6 @@
-use super::{AppState, scene_setup};
+use super::{AppState, scene_instance_settings, scene_setup};
 use serde_json::json;
-use usine_rune_core::api::types::SetupStateView;
+use usine_rune_core::api::types::{ConversationStatusView, SetupStateView};
 
 pub(super) fn owners(state: &mut AppState, accounts: &[(&str, &str)], repositories: &[&str]) {
     scene_setup(state);
@@ -55,5 +55,25 @@ pub(super) fn workflows_withheld(state: &mut AppState) {
     scene_setup(state);
     state.setup = Some(SetupStateView {
         raw: json!({"_tag":"PersonalReady","login":"operator","source":"gh","workflows":"withheld"}),
+    });
+}
+
+pub(super) fn supervisor(state: &mut AppState, reason: Option<&str>) {
+    scene_instance_settings(state);
+    scene_setup(state);
+    state.setup = Some(SetupStateView {
+        raw: json!({"_tag":"Ready","problems":[]}),
+    });
+    state.conversation_status = Some(ConversationStatusView {
+        state: if reason.is_some() {
+            "setup-required"
+        } else {
+            "ready"
+        }
+        .into(),
+        reason: reason.map(str::to_owned),
+        placement: None,
+        tools: None,
+        refusal: None,
     });
 }

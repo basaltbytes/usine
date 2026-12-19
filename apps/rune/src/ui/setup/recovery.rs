@@ -6,6 +6,7 @@ use usine_rune_core::commands::AppCommand;
 use super::{muted_small, nested_card, title_text};
 use crate::state::{AppState, SetupReplacement};
 use crate::theme::UsineTheme;
+use crate::ui::components::status_badge;
 use crate::ui::settings::{editor, instance};
 
 pub(super) fn restore(state: &AppState, theme: &UsineTheme) -> El {
@@ -95,12 +96,38 @@ pub(super) fn supervisor(state: &AppState, theme: &UsineTheme) -> El {
         references: Vec::new(),
         allow_text_toggle: false,
     };
+    let status = state.conversation_status.as_ref().map(|status| {
+        let ready = status.is_ready();
+        let badge = if ready {
+            status_badge("live", Some("Ready"), theme)
+        } else {
+            status_badge("needs-you", Some("Not ready"), theme)
+        };
+        let mut line = row()
+            .w_full()
+            .center_y()
+            .gap(8.0)
+            .child(badge.shrink_by(0.0));
+        if !ready && let Some(reason) = &status.reason {
+            line = line.child(col().grow(1.0).min_w(0.0).child(muted_small(reason, theme)));
+        }
+        line.key("setup-supervisor-status")
+    });
+    let form = col()
+        .w_full()
+        .gap(12.0)
+        .children(status)
+        .child(instance::supervisor_fields(
+            state,
+            ed.saving || ed.entity.is_none(),
+            theme,
+        ));
     editor::entity_editor_shell(
         state,
         &cfg,
         editor::EditorLayout::Embedded(vec![]),
         None,
-        instance::supervisor_fields(state, ed.saving || ed.entity.is_none(), theme),
+        form,
         |s| {
             let ed = &s.entity_editor;
             let value = instance::serialize_settings_value(&ed.form_value, &ed.form_inputs);
