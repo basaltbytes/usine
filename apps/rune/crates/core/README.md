@@ -14,4 +14,6 @@ If an instance or project omits `can.converse`, the client treats that scope as 
 
 The client restores GitHub App credentials and requests a backup before replacing an App. The configuration client reads server templates and checks drafts without saving them. The loop codec preserves registered stream names, trigger settings, and explicit backfill choices. Loop and board lane edits retain additional server fields in nested objects, including outcomes and lane sources.
 
+The configuration client decodes each stream's CEL environment from `GET /api/configuration/capabilities`. The Flow editor groups field paths by variable and nested object in declaration order. List members use `[0]` as an editable index.
+
 The actor returns the request ID from each `CallOperation` in its `OperationResult`, including when the local server is offline. The desktop client uses the ID to match concurrent calls to the same operation on different runs.

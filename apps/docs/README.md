@@ -8,7 +8,7 @@ The desktop guide covers [Windows installation and updates](src/content/docs/gui
 
 The [loop reference](src/content/docs/reference/configuration/loops.md) describes cycle refunds. The [background work settings](src/content/docs/reference/configuration/settings.md#background-work) explain how to return an answer while work is running.
 
-The [desktop guide](src/content/docs/guides/use-the-desktop-app.md#configure-the-supervisor-and-loop-access) covers supervisor rules, standing instructions, and loop item access.
+The [desktop guide](src/content/docs/guides/use-the-desktop-app.md#configure-the-supervisor-and-loop-access) covers supervisor rules, standing instructions, loop item access, and [expression fields for loop streams](src/content/docs/guides/use-the-desktop-app.md#edit-configuration).
 
 The [upgrade guide](src/content/docs/guides/upgrade-an-instance.md) explains how to refresh the release that a managed server offers.
 

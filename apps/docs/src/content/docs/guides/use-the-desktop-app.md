@@ -233,6 +233,8 @@ When you save a form, the app keeps settings it doesn't display, including neste
 
 - In **Loops > List**, select **Open loop** under **Not loaded** to repair the YAML frontmatter or Markdown prompt. Save the correction, or select **Delete** and confirm to remove the loop.
 - In the loop editor, choose a stream under **Runs on**. For **Schedule**, enter a cron expression and time zone. Plugin streams show their declared settings. For item streams, use **Backfill** to include or skip existing items, or keep the stream default.
+- Select **Fields** beside a trigger condition, approval condition, or prompt to search the fields that the server provides for the selected stream, including plugin streams. Select a path to insert it at the cursor. In a prompt, the app adds `{{ }}` around a new expression. Replace `[0]` with the list index you need.
+- To copy a path, select **Copy field** beside **Repositories**, or choose a stream under **Copy a loop field** in the label form. Select a path to copy it to the clipboard.
 - In **Plugins**, open a plugin and edit its settings. For each secret, enter the name of the environment variable that holds it on the server. Keep secret values out of the configuration.
 
 Hover over a board title, repository, loop, or worker name to read the full text. Hover over a label to read its GitHub description or over a machine's elapsed time to see the timestamp.
