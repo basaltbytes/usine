@@ -2,6 +2,7 @@
 
 mod app;
 mod attachments;
+mod attention;
 mod board;
 mod conversations;
 mod events;
@@ -42,6 +43,7 @@ use crate::ui::live_clock::LiveClockStore;
 
 pub use crate::ui::scenes::scenes;
 pub use attachments::{Composer, DraftFiles};
+pub use attention::NeedAction;
 pub use board::{
     BoardCancelConfirm, BoardDragState, BoardMenuSub, BoardMovePhase, BoardUiState,
     FoldedLaneState, IssueDraft, IssueMenu, IssuePhase, TaskRunHistoryCache, TrackedBoardMove,
@@ -139,6 +141,7 @@ pub struct AppState {
     pub active_run: Option<RunState>,
     pub run_drawer: Option<RunDrawerState>,
     pub notification_tray_open: bool,
+    pub pending_needs: Vec<NeedAction>,
     pub tray_confirm_cancel: Option<String>,
     pub overview_confirm_cancel: Option<String>,
     pub configuration: Option<ConfigurationView>,

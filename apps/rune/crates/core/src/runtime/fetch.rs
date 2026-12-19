@@ -49,7 +49,8 @@ pub(crate) enum InternalEvent {
         detail: Option<Box<ConversationView>>,
         events: Option<(Vec<ConversationEventEntry>, u64)>,
     },
-    ConversationsChanged {
+    RefreshAfterWrite {
+        plan: crate::runtime::invalidation::RefreshPlan,
         generation: u64,
     },
     ConversationSelected {

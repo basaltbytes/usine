@@ -73,7 +73,9 @@ where
     (format!("http://127.0.0.1:{port}"), recorded)
 }
 
-async fn read_http_request(socket: &mut tokio::net::TcpStream) -> Option<RecordedRequest> {
+pub(crate) async fn read_http_request(
+    socket: &mut tokio::net::TcpStream,
+) -> Option<RecordedRequest> {
     let mut buf = Vec::new();
     let mut tmp = [0u8; 4096];
     let header_end = loop {

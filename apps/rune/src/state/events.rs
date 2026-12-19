@@ -289,6 +289,9 @@ impl AppState {
                 prepend_earlier,
                 earlier_attempt_id,
             } => self.on_run_loaded(detail, append_tail, prepend_earlier, earlier_attempt_id),
+            BackendEvent::AttentionActionFinished { target, success } => {
+                self.finish_need_action(target, success)
+            }
             BackendEvent::RunActionFinished {
                 run_id,
                 label,
@@ -376,10 +379,6 @@ impl AppState {
             BackendEvent::LoopCreateFailed { project, message } => {
                 self.loops_ui.handle_loop_create_failed(&project, &message);
                 self.push_toast(format!("Create loop: {message}"), true);
-            }
-            BackendEvent::LoopTextSaved { project, entity } => {
-                self.loops_ui
-                    .handle_entity_reloaded(&project, entity, self.configuration.as_ref());
             }
             BackendEvent::LoopDeleted { project, name } => {
                 let short = usine_rune_core::flow::short_name(&name).to_owned();

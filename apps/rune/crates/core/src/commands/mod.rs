@@ -16,6 +16,13 @@ use crate::api::types::{
 pub use app_command::AppCommand;
 pub use backend_event::{BackendEvent, EventSink};
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AttentionTarget {
+    Run(String),
+    CycleBudget(String),
+    Entry(crate::api::types::AttentionRef),
+}
+
 /// Alias for [`InstanceTokenView`] used by desktop connection token metadata events.
 pub type TokenView = InstanceTokenView;
 

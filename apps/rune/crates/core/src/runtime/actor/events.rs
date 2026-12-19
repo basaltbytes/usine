@@ -65,8 +65,8 @@ impl RuntimeActor {
                     );
                 }
             }
-            InternalEvent::ConversationsChanged { generation } if generation == current => {
-                self.refresh_conversations();
+            InternalEvent::RefreshAfterWrite { generation, plan } if generation == current => {
+                self.dispatch_refresh_plan(plan, false, true);
             }
             InternalEvent::ConversationSelected {
                 generation,
@@ -103,18 +103,23 @@ impl RuntimeActor {
             }
             InternalEvent::SetupActivated { generation } if generation == current => {
                 self.bootstrap_member_absent = false;
-                self.dispatch_refresh_slot(RefreshSlot::Session, SlotOptions::default());
-                self.dispatch_refresh_slot(
-                    RefreshSlot::Overview,
-                    SlotOptions {
-                        overview_full: true,
-                        upgrade_member_if_ready: true,
-                        ..SlotOptions::default()
+                self.dispatch_refresh_plan(
+                    RefreshPlan {
+                        session: true,
+                        overview_shell: true,
+                        attention: true,
+                        desk: true,
+                        capabilities: true,
+                        plugin_operations: true,
+                        agents: true,
+                        conversation_status: true,
+                        conversations: true,
+                        setup: true,
+                        ..Default::default()
                     },
+                    false,
+                    true,
                 );
-                self.dispatch_refresh_slot(RefreshSlot::Desk, SlotOptions::default());
-                self.load_instance_details();
-                self.dispatch_refresh_slot(RefreshSlot::Setup, SlotOptions::default());
             }
             InternalEvent::WalkthroughReviewSaveDone {
                 generation,

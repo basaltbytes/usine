@@ -447,6 +447,73 @@ async fn sse_notices_coalesce_within_window_and_route_intents_track_focus() {
     assert!(actor.overview_loaded);
 }
 
+fn test_actor(sink: Arc<dyn EventSink>) -> (RuntimeActor, mpsc::UnboundedReceiver<InternalEvent>) {
+    let (internal_tx, internal_rx) = mpsc::unbounded_channel();
+    let root = std::env::temp_dir().join("usine-rune-actor-test");
+    let paths = DesktopPaths::from_roots(
+        root.join("config"),
+        root.join("cache"),
+        root.join("data"),
+        root.join("instance"),
+    );
+
+    let actor = RuntimeActor {
+        options: LaunchOptions::default(),
+        paths,
+        persisted: PersistedConfig::default(),
+        secret_store: Arc::new(MemorySecretStore::persistent()),
+        client_version: CLIENT_VERSION.to_owned(),
+        client_contract: None,
+        supported_api_major: None,
+        active_target: ActiveTarget::Local {
+            connection_id: None,
+            instance_dir: root.join("instance"),
+        },
+        instance_dir: root.join("instance"),
+        sink,
+        active_pid: Arc::new(AtomicU32::new(0)),
+        generation: Arc::new(AtomicU64::new(1)),
+        server: None,
+        client: None,
+        snapshot: ServerSnapshot::idle(root.join("instance")),
+        crash_window: CrashWindow::default(),
+        sse_shutdown: None,
+        sse_task: None,
+        seen_initial_sse_reset: true,
+        had_sse_disconnect: false,
+        active_view: ActiveView::default(),
+        internal_tx,
+        allow_volatile_fallback: true,
+        bootstrap_member_absent: false,
+        provider_login_polling: false,
+        url_scheme_registered: false,
+        verified_version: None,
+        remote_pool: Default::default(),
+        browser_auth_seq: 0,
+        pending_browser_auth: None,
+        setup_manifest_seq: 0,
+        pending_setup_manifest: None,
+        setup_needs_installation: false,
+        last_setup_tag: None,
+        pending_loop_checks: HashMap::new(),
+        review_saves: ReviewSaveQueue::default(),
+        refreshes: RefreshCoordinator::default(),
+        pending_sse_plan: None,
+        sse_flush_deadline: None,
+        overview_loaded: true,
+        initial_reads: None,
+        avatar_client: None,
+        in_flight_avatars: HashSet::new(),
+        config_save_in_flight: 0,
+        deferred_commands: VecDeque::new(),
+        headless: true,
+        updater: None,
+        preconnected_local: None,
+        updater_override: None,
+    };
+    (actor, internal_rx)
+}
+
 mod conversations;
 mod mutations;
 

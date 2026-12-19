@@ -317,7 +317,6 @@ impl FetchCtx {
                 warn!(error = %err, "Failed to fetch /api/configuration");
             }
         }
-        self.fetch_capabilities().await;
     }
 
     /// Loads configuration, head revision, project entity, and every non-schedule loop entity
@@ -333,8 +332,6 @@ impl FetchCtx {
                 return;
             }
         };
-
-        self.fetch_capabilities().await;
 
         let mut head_number = match self.client.configuration_head().await {
             Ok(head) => head.number,

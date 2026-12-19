@@ -209,6 +209,40 @@ fn make_task(num: u64, title: &str, labels: &[&str]) -> BoardTaskView {
 }
 
 #[test]
+fn second_card_move_waits_for_the_write_but_not_for_the_board_reload() {
+    let (mut rt, mut rx) = build_board_runtime();
+    let project = rt.state.project_by_id("core").unwrap();
+    let ready = project
+        .board
+        .lanes
+        .iter()
+        .find(|lane| lane.id() == "ready")
+        .unwrap();
+    let first = ready.items()[0].clone();
+    let second = ready.items()[1].clone();
+    drain_commands(&mut rx);
+    super::commit_board_move(&mut rt.state, "core", &first, "working");
+    super::commit_board_move(&mut rt.state, "core", &second, "working");
+    assert!(
+        matches!(rx.try_recv(),Ok(AppCommand::MoveItemLane { item_key, .. }) if item_key == first.item_key)
+    );
+    assert!(rx.try_recv().is_err());
+
+    apply_event(
+        &mut rt,
+        BackendEvent::BoardMoveFinished {
+            project: "core".into(),
+            item_key: first.item_key,
+            error: None,
+        },
+    );
+    super::commit_board_move(&mut rt.state, "core", &second, "working");
+    assert!(
+        matches!(rx.try_recv(),Ok(AppCommand::MoveItemLane { item_key, .. }) if item_key == second.item_key)
+    );
+}
+
+#[test]
 fn board_optimistic_dnd_move_and_rollback_with_zero_live_only_warnings() {
     let (mut rt, mut rx) = build_board_runtime();
 
@@ -706,7 +740,7 @@ fn card_menu_open_run_lazy_history_cancel_dialog_run_again_and_move_to() {
     let again_cmds = drain_commands(&mut rx);
     assert!(again_cmds.iter().any(|c| matches!(
         c,
-        AppCommand::RunAgainUnchanged { item_key: Some(ik), run_id, open_on_claim: true }
+        AppCommand::RunAgainUnchanged { item_key: Some(ik), run_id, open_on_claim: true, .. }
             if ik == "acme/core#139" && run_id == "run-139"
     )));
     apply_event(

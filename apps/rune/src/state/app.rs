@@ -94,6 +94,7 @@ impl AppState {
             active_run: None,
             run_drawer: None,
             notification_tray_open: false,
+            pending_needs: Vec::new(),
             tray_confirm_cancel: None,
             overview_confirm_cancel: None,
             configuration: None,
@@ -200,6 +201,7 @@ impl AppState {
         self.active_run = None;
         self.run_drawer = None;
         self.notification_tray_open = false;
+        self.pending_needs.clear();
         self.tray_confirm_cancel = None;
         self.overview_confirm_cancel = None;
         self.configuration = None;

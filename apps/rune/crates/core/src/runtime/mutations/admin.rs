@@ -1,13 +1,32 @@
 use super::*;
 
-impl FetchCtx {
-    fn conversations_changed(&self) {
-        self.send_internal(InternalEvent::ConversationsChanged {
-            generation: self.my_gen,
-        });
+impl RefreshPlan {
+    fn conversation(view: &ActiveView, id: &str) -> Self {
+        Self {
+            active_conversation: view.conversation_id.as_deref() == Some(id),
+            conversations: true,
+            supervisor_grants: true,
+            supervisor_actions: true,
+            ..Self::default()
+        }
     }
 
-    pub(super) async fn execute_admin_mutation(&self, cmd: AppCommand, view: ActiveView) {
+    fn credentials(view: &ActiveView) -> Self {
+        Self {
+            setup: view.setup_open,
+            providers: !view.setup_open,
+            ..Self::default()
+        }
+    }
+}
+
+impl FetchCtx {
+    pub(super) async fn execute_admin_mutation(
+        &self,
+        cmd: AppCommand,
+        view: ActiveView,
+    ) -> RefreshPlan {
+        let mut plan = RefreshPlan::default();
         match cmd {
             AppCommand::DownloadAttachment {
                 conversation_id,
@@ -41,15 +60,15 @@ impl FetchCtx {
                         let cid = conv.conversation.id.clone();
                         self.send_internal(InternalEvent::ConversationSelected {
                             generation: self.my_gen,
-                            conversation_id: cid.clone(),
+                            conversation_id: cid,
                         });
                         self.emit(BackendEvent::ConversationCreated {
                             conversation: conv,
                             origin,
                         });
                         self.finish_action("Start conversation", Ok(()));
-                        self.conversations_changed();
-                        self.fetch_conversation(&cid, 0).await;
+                        plan.conversations = true;
+                        plan.active_conversation = true;
                     }
                     Err(err) => {
                         let not_ready = is_supervisor_not_ready(&err);
@@ -82,6 +101,7 @@ impl FetchCtx {
                     .client
                     .send_conversation_message(&conversation_id, &body, &uploads)
                     .await;
+                let success = res.is_ok();
                 match res {
                     Ok(sequence) => {
                         self.emit(BackendEvent::ConversationMessagePosted {
@@ -98,14 +118,8 @@ impl FetchCtx {
                         self.finish_action("Send message", Err(err));
                     }
                 }
-                if view.conversation_id.as_deref() == Some(conversation_id.as_str()) {
-                    self.fetch_conversation(&conversation_id, view.conversation_next_event)
-                        .await;
-                }
-                self.conversations_changed();
-                if view.is_supervisor_permissions_active() {
-                    self.fetch_supervisor_grants().await;
-                    self.fetch_supervisor_actions().await;
+                if success {
+                    plan = RefreshPlan::conversation(&view, &conversation_id);
                 }
             }
             AppCommand::CancelConversationTurn {
@@ -117,6 +131,7 @@ impl FetchCtx {
                     .client
                     .cancel_conversation_turn(&conversation_id, &turn_id)
                     .await;
+                let success = res.is_ok();
                 match res {
                     Ok(_) => self.finish_action("Cancel turn", Ok(())),
                     Err(err) => {
@@ -128,14 +143,8 @@ impl FetchCtx {
                         self.finish_action("Cancel turn", Err(err));
                     }
                 }
-                if view.conversation_id.as_deref() == Some(conversation_id.as_str()) {
-                    self.fetch_conversation(&conversation_id, view.conversation_next_event)
-                        .await;
-                }
-                self.conversations_changed();
-                if view.is_supervisor_permissions_active() {
-                    self.fetch_supervisor_grants().await;
-                    self.fetch_supervisor_actions().await;
+                if success {
+                    plan = RefreshPlan::conversation(&view, &conversation_id);
                 }
             }
             AppCommand::AnswerPermissionRequest {
@@ -148,6 +157,7 @@ impl FetchCtx {
                     .client
                     .answer_permission_request(&conversation_id, &request_id, answer)
                     .await;
+                let success = res.is_ok();
                 match res {
                     Ok(_) => self.finish_action("Answer permission request", Ok(())),
                     Err(err) => {
@@ -159,14 +169,8 @@ impl FetchCtx {
                         self.finish_action("Answer permission request", Err(err));
                     }
                 }
-                if view.conversation_id.as_deref() == Some(conversation_id.as_str()) {
-                    self.fetch_conversation(&conversation_id, view.conversation_next_event)
-                        .await;
-                }
-                self.conversations_changed();
-                if view.is_supervisor_permissions_active() {
-                    self.fetch_supervisor_grants().await;
-                    self.fetch_supervisor_actions().await;
+                if success {
+                    plan = RefreshPlan::conversation(&view, &conversation_id);
                 }
             }
             AppCommand::MarkConversationRead {
@@ -185,21 +189,21 @@ impl FetchCtx {
                         "Failed to mark conversation read"
                     );
                 } else {
-                    self.conversations_changed();
+                    plan.conversations = true;
                 }
             }
             AppCommand::SaveSetupIdentity { identity } => {
-                self.execute_save_setup_identity(&identity).await;
+                plan = self.execute_save_setup_identity(&identity).await;
             }
             AppCommand::RestoreSetup { credentials } => {
                 let result = self.client.restore_setup(&credentials).await;
                 self.finish_action("Restore GitHub App credentials", result.map(|_| ()));
-                self.fetch_setup().await;
+                plan.setup = true;
             }
             AppCommand::ReplaceSetupApp => {
                 let result = self.client.replace_setup_app().await;
                 self.finish_action("Set aside GitHub App credentials", result.map(|_| ()));
-                self.fetch_setup().await;
+                plan.setup = true;
             }
             AppCommand::ActivateSetup => {
                 self.execute_activate_setup().await;
@@ -214,7 +218,7 @@ impl FetchCtx {
                     .save_provider_key(&target, &provider, &key)
                     .await;
                 self.finish_action("Save credential", res.map(|_| ()));
-                self.refresh_providers_for_view(&view).await;
+                plan = RefreshPlan::credentials(&view);
             }
             AppCommand::StartProviderLogin { target, provider } => {
                 let res = self.client.start_provider_login(&target, &provider).await;
@@ -226,22 +230,22 @@ impl FetchCtx {
                         active: true,
                     });
                 }
-                self.refresh_providers_for_view(&view).await;
+                plan = RefreshPlan::credentials(&view);
             }
             AppCommand::SubmitProviderCode { id, code } => {
                 let res = self.client.submit_provider_code(&id, &code).await;
                 self.finish_action("Submit sign-in code", res.map(|_| ()));
-                self.refresh_providers_for_view(&view).await;
+                plan = RefreshPlan::credentials(&view);
             }
             AppCommand::CancelProviderLogin { id } => {
                 let res = self.client.cancel_provider_login(&id).await;
                 self.finish_action("Cancel sign-in", res.map(|_| ()));
-                self.refresh_providers_for_view(&view).await;
+                plan = RefreshPlan::credentials(&view);
             }
             AppCommand::DisconnectProvider { target, provider } => {
                 let res = self.client.disconnect_provider(&target, &provider).await;
                 self.finish_action("Disconnect credential", res.map(|_| ()));
-                self.refresh_providers_for_view(&view).await;
+                plan = RefreshPlan::credentials(&view);
             }
             AppCommand::SaveConfigurationEntity {
                 kind,
@@ -265,9 +269,9 @@ impl FetchCtx {
                     result: mapped,
                 });
                 if succeeded {
-                    self.refresh_after_configuration_write(&kind, &view).await;
+                    plan = RefreshPlan::configuration_write(&kind, &view);
                 } else if is_stale {
-                    self.fetch_configuration().await;
+                    plan.configuration = true;
                 }
             }
             AppCommand::RegisterConfigurationRepository { repository } => {
@@ -299,8 +303,7 @@ impl FetchCtx {
                     result: mapped,
                 });
                 if succeeded {
-                    self.refresh_after_configuration_write("repository", &view)
-                        .await;
+                    plan = RefreshPlan::configuration_write("repository", &view);
                 }
             }
             AppCommand::DeleteConfigurationEntity {
@@ -324,7 +327,7 @@ impl FetchCtx {
                     result: mapped,
                 });
                 if succeeded {
-                    self.refresh_after_configuration_write(&kind, &view).await;
+                    plan = RefreshPlan::configuration_write(&kind, &view);
                 }
             }
             AppCommand::RevertConfigurationRevision { number, mut write } => {
@@ -345,8 +348,7 @@ impl FetchCtx {
                     result: mapped,
                 });
                 if succeeded {
-                    self.refresh_after_configuration_write("revision", &view)
-                        .await;
+                    plan = RefreshPlan::configuration_write("revision", &view);
                 }
             }
             AppCommand::RunWorkerPreflight { worker } => {
@@ -357,10 +359,12 @@ impl FetchCtx {
                     .await
                     .map_err(|err| err.to_string());
                 self.emit(BackendEvent::WorkerPreflightFinished { worker, result });
-                self.fetch_workers().await;
-                self.fetch_configuration().await;
-                self.fetch_overview(false).await;
-                self.fetch_desk().await;
+                plan = RefreshPlan {
+                    workers: true,
+                    configuration: true,
+                    desk: true,
+                    ..RefreshPlan::navigation()
+                };
             }
             AppCommand::DiscardWorkerLeftovers { worker } => {
                 let _ = self.ensure_member_session().await;
@@ -368,10 +372,12 @@ impl FetchCtx {
                 let error = res.as_ref().err().map(ToString::to_string);
                 self.emit(BackendEvent::WorkerLeftoversDiscarded { worker, error });
                 self.finish_action("Discard worker leftovers", res.map(|_| ()));
-                self.fetch_workers().await;
-                self.fetch_configuration().await;
-                self.fetch_overview(false).await;
-                self.fetch_desk().await;
+                plan = RefreshPlan {
+                    workers: true,
+                    configuration: true,
+                    desk: true,
+                    ..RefreshPlan::navigation()
+                };
             }
             AppCommand::AddMember { login } => {
                 let _ = self.ensure_member_session().await;
@@ -386,7 +392,7 @@ impl FetchCtx {
                 self.emit(BackendEvent::MemberAdded { login, error });
                 self.finish_action("Add member", res.map(|_| ()));
                 if ok {
-                    self.fetch_members().await;
+                    plan.members = true;
                 }
             }
             AppCommand::RemoveMember { id } => {
@@ -397,7 +403,7 @@ impl FetchCtx {
                 self.emit(BackendEvent::MemberRemoved { id, error });
                 self.finish_action("Remove member", res.map(|_| ()));
                 if ok {
-                    self.fetch_members().await;
+                    plan.members = true;
                 }
             }
             AppCommand::CheckUpgrade => {
@@ -418,7 +424,7 @@ impl FetchCtx {
                 let error = res.as_ref().err().map(ToString::to_string);
                 self.emit(BackendEvent::UpgradeStarted { error });
                 self.finish_action("Start upgrade", res.map(|_| ()));
-                self.fetch_upgrade().await;
+                plan.upgrade = true;
             }
             AppCommand::CancelUpgrade => {
                 let _ = self.ensure_member_session().await;
@@ -426,7 +432,7 @@ impl FetchCtx {
                 let error = res.as_ref().err().map(ToString::to_string);
                 self.emit(BackendEvent::UpgradeCancelled { error });
                 self.finish_action("Cancel upgrade", res.map(|_| ()));
-                self.fetch_upgrade().await;
+                plan.upgrade = true;
             }
             AppCommand::RevokeStandingGrant { grant_id } => {
                 let _ = self.ensure_member_session().await;
@@ -443,8 +449,8 @@ impl FetchCtx {
                     }
                 };
                 self.emit(BackendEvent::StandingGrantRevoked { grant_id, result });
-                self.fetch_supervisor_grants().await;
-                self.fetch_supervisor_actions().await;
+                plan.supervisor_grants = true;
+                plan.supervisor_actions = true;
             }
             AppCommand::CreateToken(request) => {
                 let _ = self.ensure_member_session().await;
@@ -464,7 +470,7 @@ impl FetchCtx {
                 };
                 self.emit(BackendEvent::TokenCreated { name, result });
                 if ok {
-                    self.fetch_tokens().await;
+                    plan.tokens = true;
                 }
             }
             AppCommand::UpdateTokenScopes { id, request } => {
@@ -475,7 +481,7 @@ impl FetchCtx {
                 self.emit(BackendEvent::TokenScopesUpdated { id, error });
                 self.finish_action("Update token scopes", res.map(|_| ()));
                 if ok {
-                    self.fetch_tokens().await;
+                    plan.tokens = true;
                 }
             }
             AppCommand::RevokeToken { id } => {
@@ -486,7 +492,7 @@ impl FetchCtx {
                 self.emit(BackendEvent::TokenRevoked { id, error });
                 self.finish_action("Revoke token", res.map(|_| ()));
                 if ok {
-                    self.fetch_tokens().await;
+                    plan.tokens = true;
                 }
             }
             AppCommand::CallOperation {
@@ -514,22 +520,9 @@ impl FetchCtx {
                             result: Ok(msg),
                         });
                         self.finish_action(&action_label, Ok(()));
-                        self.fetch_attention().await;
-                        self.fetch_overview(false).await;
-                        self.fetch_desk().await;
-                        if let Some(project) = view.project.as_deref() {
-                            self.fetch_project_for_view(project, view.project_full)
-                                .await;
-                        }
-                        if let Some(task_key) = view.task.clone() {
-                            self.fetch_task(task_key).await;
-                        }
-                        if let Some(run_id) = view.run_id.as_deref() {
-                            self.fetch_run(run_id, None).await;
-                        }
-                        if view.is_configuration_active() {
-                            self.fetch_plugins().await;
-                        }
+                        plan = RefreshPlan::work();
+                        plan.run_tail = true;
+                        plan.plugins = true;
                     }
                     Err(err) => {
                         let action_label = if label.trim().is_empty() {
@@ -559,12 +552,12 @@ impl FetchCtx {
                 }
                 self.emit(BackendEvent::PluginPreflightLoaded { name, result });
                 if ok {
-                    self.fetch_plugins().await;
-                    self.fetch_attention().await;
-                    self.fetch_overview(false).await;
+                    plan = RefreshPlan::navigation();
+                    plan.plugins = true;
                 }
             }
             _ => {}
         }
+        plan
     }
 }

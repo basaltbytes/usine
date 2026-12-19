@@ -71,6 +71,12 @@ impl RuntimeActor {
         let Some(ctx) = self.fetch_ctx() else {
             return;
         };
+        if matches!(
+            slot,
+            RefreshSlot::Configuration | RefreshSlot::FlowProject(_)
+        ) {
+            self.dispatch_refresh_slot(RefreshSlot::Capabilities, SlotOptions::default());
+        }
         if self.refreshes.request(slot.clone(), options) {
             self.spawn_refresh_slot(ctx, slot, options);
         }
@@ -126,7 +132,7 @@ impl RuntimeActor {
             _ => false,
         };
 
-        let overview_full = options.overview_full || !self.overview_loaded;
+        let overview_full = options.overview_full;
         let statistics_window = self.active_view.statistics_window;
         let run_statistics_window = self.active_view.run_statistics_window;
         let revisions_filter = self.active_view.revisions_filter.clone();
@@ -373,6 +379,15 @@ impl RuntimeActor {
         if plan.plugins && (!respect_route_focus || self.active_view.is_configuration_active()) {
             self.dispatch_refresh_slot(RefreshSlot::Plugins, SlotOptions::default());
         }
+        if plan.plugin_operations {
+            self.dispatch_refresh_slot(RefreshSlot::PluginOperations, SlotOptions::default());
+        }
+        if plan.members && self.active_view.is_slot_relevant(&RefreshSlot::Members) {
+            self.dispatch_refresh_slot(RefreshSlot::Members, SlotOptions::default());
+        }
+        if plan.tokens && self.active_view.is_tokens_active() {
+            self.dispatch_refresh_slot(RefreshSlot::Tokens, SlotOptions::default());
+        }
         if plan.agents {
             self.dispatch_refresh_slot(RefreshSlot::Agents, SlotOptions::default());
         }
@@ -453,6 +468,7 @@ impl RuntimeActor {
             supervisor_actions: self.active_view.is_supervisor_permissions_active(),
             setup: self.active_view.setup_open,
             providers: self.active_view.is_providers_active(),
+            ..Default::default()
         };
         self.dispatch_refresh_plan(plan, full_run_reload, false);
         if self.active_view.is_members_active() {

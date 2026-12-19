@@ -1,6 +1,19 @@
 use super::*;
+use crate::api::types::AttentionRef;
+use crate::commands::AttentionTarget;
 
 impl RuntimeActor {
+    fn attention_offline(&self, target: AttentionTarget) {
+        self.sink.emit(BackendEvent::AttentionActionFinished {
+            target,
+            success: false,
+        });
+        self.sink.emit(BackendEvent::ActionFinished {
+            label: "Server action".to_owned(),
+            error: Some("Local server is not running".to_owned()),
+        });
+    }
+
     pub(super) fn dispatch_mutation(&mut self, mutation: AppCommand) {
         if matches!(
             mutation,
@@ -21,15 +34,28 @@ impl RuntimeActor {
             }
             let view = self.active_view.clone();
             tokio::spawn(async move {
-                ctx.execute_mutation(mutation, view).await;
+                let plan = ctx.execute_mutation(mutation, view).await;
                 if tracks_config_write {
                     ctx.send_internal(InternalEvent::ConfigWriteDone {
                         generation: ctx.my_gen,
                     });
                 }
+                if !plan.is_empty() {
+                    ctx.send_internal(InternalEvent::RefreshAfterWrite {
+                        generation: ctx.my_gen,
+                        plan,
+                    });
+                }
             });
         } else {
             match mutation {
+                AppCommand::DismissNeed { id, revision }
+                | AppCommand::UndoDismissNeed { id, revision } => {
+                    self.attention_offline(AttentionTarget::Entry(AttentionRef { id, revision }));
+                }
+                AppCommand::ResetCycleBudget { ask_id } => {
+                    self.attention_offline(AttentionTarget::CycleBudget(ask_id));
+                }
                 AppCommand::CheckUpgrade => {
                     self.sink.emit(BackendEvent::UpgradeLoaded(Err(
                         "Local server is not running".to_owned(),
@@ -61,6 +87,7 @@ impl RuntimeActor {
                     item_key,
                     run_id,
                     open_on_claim,
+                    ..
                 } => {
                     self.sink.emit(BackendEvent::RunAgainFinished {
                         item_key,

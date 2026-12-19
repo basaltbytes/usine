@@ -329,6 +329,24 @@ impl RunState {
 }
 
 impl AppState {
+    pub fn run_again_unchanged(&self, run_id: &str, item_key: Option<String>) {
+        let loaded = self
+            .active_run
+            .as_ref()
+            .and_then(|state| state.detail.as_ref())
+            .filter(|detail| detail.run.id == run_id)
+            .map(|detail| usine_rune_core::api::types::EditAndRetryRequest {
+                task: detail.run.task.clone(),
+                agent: detail.run.agent.clone(),
+            });
+        self.send(usine_rune_core::commands::AppCommand::RunAgainUnchanged {
+            run_id: run_id.to_owned(),
+            loaded,
+            item_key,
+            open_on_claim: true,
+        });
+    }
+
     /// Recomputes and stores the cached [`ReaderDocument`] on `self.active_run` when loaded.
     pub fn rebuild_active_run_document_cache(&mut self) {
         if let Some(rs) = self.active_run.as_ref()
