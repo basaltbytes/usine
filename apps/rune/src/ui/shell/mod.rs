@@ -795,6 +795,12 @@ mod tests {
         rt.frame(1.0 / 60.0);
         assert!(rt.state.pending_operation_confirm.is_none());
         let cmd = rx.try_recv().expect("immediate CallOperation command");
+        let AppCommand::CallOperation {
+            request_id: id1, ..
+        } = cmd
+        else {
+            panic!("expected operation")
+        };
         assert!(matches!(
             cmd,
             AppCommand::CallOperation {
@@ -806,6 +812,18 @@ mod tests {
                 && label == "Refresh source"
                 && repository.as_deref() == Some("acme/core")
         ));
+
+        rt.update(|s, rtx| {
+            s.apply_backend_event(
+                BackendEvent::OperationResult {
+                    request_id: id1,
+                    operation: "github.poll".to_owned(),
+                    label: "Refresh source".to_owned(),
+                    result: Err("upstream timeout".to_owned()),
+                },
+                rtx,
+            );
+        });
 
         // 3. Confirmed operation opens dialog; Cancel clears without dispatching.
         let confirmed_action = Action::Operation {
@@ -844,6 +862,12 @@ mod tests {
         rt.frame(1.0 / 60.0);
         assert!(rt.state.pending_operation_confirm.is_none());
         let cmd = rx.try_recv().expect("confirmed CallOperation command");
+        let AppCommand::CallOperation {
+            request_id: id2, ..
+        } = cmd
+        else {
+            panic!("expected operation")
+        };
         assert!(matches!(
             cmd,
             AppCommand::CallOperation {
@@ -860,6 +884,7 @@ mod tests {
         rt.update(|s, rtx| {
             s.apply_backend_event(
                 BackendEvent::OperationResult {
+                    request_id: id2,
                     operation: "github.reset_cursor".to_owned(),
                     label: "Reset source cursor".to_owned(),
                     result: Ok(Message {
@@ -867,14 +892,6 @@ mod tests {
                         data: json!({}),
                         message: "Cursor reset for acme/core.".to_owned(),
                     }),
-                },
-                rtx,
-            );
-            s.apply_backend_event(
-                BackendEvent::OperationResult {
-                    operation: "github.reset_cursor".to_owned(),
-                    label: "Reset source cursor".to_owned(),
-                    result: Err("upstream timeout".to_owned()),
                 },
                 rtx,
             );
@@ -887,7 +904,7 @@ mod tests {
                 .any(|t| !t.options.is_error && t.options.title == "Cursor reset for acme/core.")
         );
         assert!(rt.state.toast_stack.entries().iter().any(|t| {
-            t.options.is_error && t.options.title == "Reset source cursor failed: upstream timeout"
+            t.options.is_error && t.options.title == "Refresh source failed: upstream timeout"
         }));
     }
 }

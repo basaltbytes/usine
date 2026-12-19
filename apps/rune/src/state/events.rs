@@ -710,10 +710,14 @@ impl AppState {
                 self.server_versions = Some(versions);
             }
             BackendEvent::OperationResult {
+                request_id,
                 operation: _,
                 label,
                 result,
-            } => self.on_operation_result(label, result),
+            } => {
+                self.operations.finish(request_id, result.as_ref().err());
+                self.on_operation_result(label, result);
+            }
             BackendEvent::PluginsLoaded(result) => self.on_plugins_loaded(result),
             BackendEvent::PluginPreflightLoaded { name, result } => {
                 self.on_plugin_preflight_loaded(name, result);

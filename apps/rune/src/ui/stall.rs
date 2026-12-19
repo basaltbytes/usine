@@ -1,14 +1,14 @@
 //! Shared stall reason note and action button (`StallAction`) reused across the Kanban Board,
 //! Overview `Stalled` table, and `TaskDetail` screen.
 
-use rune::{El, Span, Tx, col, rich, text};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune::{El, Span, Tx, col, rich, row, text};
+use rune_kit::{Button, ButtonVariant, ControlSize, Spinner};
 use usine_rune_core::api::types::{
     Action, AgentBrain, AttemptOutcomeView, FailureView, StallReasonView, StalledItemView,
 };
 use usine_rune_core::commands::{AppCommand, RunActionKind};
 
-use crate::state::AppState;
+use crate::state::{AppState, OperationCall, OperationStatus};
 use crate::theme::{UsineTheme, icons};
 
 /// Controls sizing and key namespace for a rendered [`stall_action_button`].
@@ -314,6 +314,7 @@ pub fn stall_action_button(
         }
         _ => stalled.action.clone().and_then(|action| {
             render_notice_action_button(
+                state,
                 action,
                 format!("{prefix}-action-{item_key}-{}", stalled.loop_name),
                 size,
@@ -326,6 +327,7 @@ pub fn stall_action_button(
 /// Renders a server-declared [`Action`] (`Action::Open` or `Action::Operation`) as a button wired
 /// to [`AppState::trigger_operation_action`].
 pub(crate) fn render_notice_action_button(
+    state: &AppState,
     action: Action,
     key: String,
     size: ControlSize,
@@ -347,22 +349,58 @@ pub(crate) fn render_notice_action_button(
                     .key(key),
             )
         }
-        Action::Operation { label, can, .. } => {
-            let label = label.clone();
-            let allowed = can.allowed;
-            let refusal = can.reason_plain();
-            let action_c = action.clone();
-            let mut btn = Button::new(label)
+        Action::Operation {
+            label,
+            can,
+            operation,
+            parameters,
+            repository,
+            ..
+        } => {
+            let call = OperationCall {
+                label: label.clone(),
+                operation: operation.clone(),
+                parameters: parameters.clone(),
+                repository: repository.clone(),
+            };
+            let status = state.operations.status(&call);
+            let disabled = !can.allowed || status.busy();
+            let mut btn = Button::new(label.clone())
                 .variant(ButtonVariant::Outline)
                 .control_size(size)
-                .disabled(!allowed);
-            if let Some(reason) = refusal {
-                btn = btn.help(reason);
+                .disabled(disabled);
+            if matches!(status, OperationStatus::Pending) {
+                btn = btn.leading(Spinner::new().size(12.0).build(&theme.kit));
             }
-            if allowed {
+            let refusal = can.reason_plain();
+            if !disabled {
                 btn = btn.on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
-                    s.trigger_operation_action(action_c.clone(), tx);
+                    s.trigger_operation_action(action.clone(), tx);
                 });
+            }
+            let reason = match status {
+                OperationStatus::Failed(message) => Some(message.to_owned()),
+                _ => refusal,
+            };
+            if let Some(message) = reason {
+                return Some(
+                    row()
+                        .gap(6.0)
+                        .center_y()
+                        .flex_wrap()
+                        .shrink()
+                        .min_w(0.0)
+                        .child(btn.help(message.clone()).build(&theme.kit).key(key))
+                        .child(
+                            text(message)
+                                .role("alert")
+                                .font(theme.kit.ty.small)
+                                .color(theme.colors.run_failed)
+                                .wrap()
+                                .shrink()
+                                .min_w(0.0),
+                        ),
+                );
             }
             Some(btn.build(&theme.kit).key(key))
         }

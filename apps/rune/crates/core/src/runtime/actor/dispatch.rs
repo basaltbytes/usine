@@ -273,10 +273,14 @@ impl RuntimeActor {
                     });
                 }
                 AppCommand::CallOperation {
-                    operation, label, ..
+                    request_id,
+                    operation,
+                    label,
+                    ..
                 } => {
                     let message = "Local server is not running".to_owned();
                     self.sink.emit(BackendEvent::OperationResult {
+                        request_id,
                         operation,
                         label: label.clone(),
                         result: Err(message.clone()),

@@ -382,6 +382,7 @@ pub(super) fn build_active_need_actions(
 
     for (a_idx, action) in need.actions().into_iter().enumerate() {
         if let Some(btn) = render_notice_action_button(
+            state,
             action,
             format!("{prefix}-notice-action-{need_id}-{a_idx}"),
             ControlSize::Small,

@@ -387,6 +387,7 @@ pub enum BackendEvent {
     SetupIdentityOutcomeLoaded(SetupIdentityOutcome),
     VersionsLoaded(ApiVersions),
     OperationResult {
+        request_id: u64,
         operation: String,
         label: String,
         result: Result<Message, String>,

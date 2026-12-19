@@ -227,7 +227,7 @@ fn github_identity_section(
         "PersonalReady" | "PersonalUnavailable" => {
             append_personal_identity(card, state, setup_view, theme)
         }
-        "NeedsInstallation" => append_needs_installation(card, setup_view, theme),
+        "NeedsInstallation" => append_needs_installation(card, state, setup_view, theme),
         "Repositories" => append_repositories_state(card, state, setup_view, theme),
         "MissingKey" => {
             let msg = setup_view
@@ -255,6 +255,7 @@ fn github_identity_section(
             );
             append_problem_warning(
                 card,
+                state,
                 setup_view,
                 "GitHub App access",
                 "setup-ready-problems",
@@ -271,6 +272,7 @@ fn github_identity_section(
         ),
         _ => append_problem_warning(
             card,
+            state,
             setup_view,
             "GitHub setup",
             "setup-unknown-problems",
@@ -516,7 +518,12 @@ fn append_personal_identity(
     card
 }
 
-fn append_needs_installation(mut card: El, setup_view: &SetupStateView, theme: &UsineTheme) -> El {
+fn append_needs_installation(
+    mut card: El,
+    state: &AppState,
+    setup_view: &SetupStateView,
+    theme: &UsineTheme,
+) -> El {
     let problems = setup_view.problem_messages();
     let description = if problems.is_empty() {
         "The GitHub App credentials are saved. Install the App on the account that owns your repositories.".to_owned()
@@ -532,6 +539,7 @@ fn append_needs_installation(mut card: El, setup_view: &SetupStateView, theme: &
             theme,
         ))
         .children(render_problem_actions(
+            state,
             setup_view,
             ControlSize::Regular,
             theme,
@@ -568,10 +576,11 @@ fn append_repositories_state(
                 "setup-repositories-ready",
                 theme,
             ))
-            .children(render_problem_actions(setup_view, ControlSize::Small, theme));
+            .children(render_problem_actions(state, setup_view, ControlSize::Small, theme));
     }
     append_problem_warning(
         card,
+        state,
         setup_view,
         "Repository setup",
         "setup-repositories-warning",
@@ -655,6 +664,7 @@ fn first_member_card(state: &AppState, setup_view: &SetupStateView, theme: &Usin
 
 fn append_problem_warning(
     mut card: El,
+    state: &AppState,
     setup_view: &SetupStateView,
     title: &str,
     callout_key: &str,
@@ -671,10 +681,16 @@ fn append_problem_warning(
             theme,
         ));
     }
-    card.children(render_problem_actions(setup_view, action_size, theme))
+    card.children(render_problem_actions(
+        state,
+        setup_view,
+        action_size,
+        theme,
+    ))
 }
 
 fn render_problem_actions(
+    state: &AppState,
     setup_view: &SetupStateView,
     size: ControlSize,
     theme: &UsineTheme,
@@ -689,9 +705,13 @@ fn render_problem_actions(
     }
     let mut row_el = action_row();
     for (idx, action) in actions.into_iter().enumerate() {
-        if let Some(btn) =
-            render_notice_action_button(action, format!("setup-problem-action-{idx}"), size, theme)
-        {
+        if let Some(btn) = render_notice_action_button(
+            state,
+            action,
+            format!("setup-problem-action-{idx}"),
+            size,
+            theme,
+        ) {
             row_el = row_el.child(btn);
         }
     }

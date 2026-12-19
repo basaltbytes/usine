@@ -769,6 +769,9 @@ mod tests {
         let cmd = rx
             .try_recv()
             .expect("clicking Send again must dispatch CallOperation");
+        let AppCommand::CallOperation { request_id, .. } = cmd else {
+            panic!("expected operation");
+        };
         assert!(matches!(
             cmd,
             AppCommand::CallOperation {
@@ -781,5 +784,36 @@ mod tests {
                 && parameters.get("runId").and_then(|v| v.as_str()) == Some("run-17")
                 && parameters.get("applicationId").and_then(|v| v.as_i64()) == Some(17)
         ));
+
+        rt.update(|s, tx| {
+            s.apply_backend_event(
+                usine_rune_core::commands::BackendEvent::OperationResult {
+                    request_id,
+                    operation: "usine.retry_effect".into(),
+                    label: "Send again".into(),
+                    result: Err("Delivery refused".into()),
+                },
+                tx,
+            );
+        });
+        rt.frame(1.0 / 60.0);
+        rt.settle_all();
+        assert!(
+            collect_text(&rt)
+                .iter()
+                .any(|text| text == "Delivery refused")
+        );
+        rt.click(send_again_key);
+        rt.frame(1.0 / 60.0);
+        rt.settle_all();
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(AppCommand::CallOperation { .. })
+        ));
+        assert!(
+            !collect_text(&rt)
+                .iter()
+                .any(|text| text == "Delivery refused")
+        );
     }
 }

@@ -6,6 +6,7 @@ mod board;
 mod conversations;
 mod events;
 mod formatting;
+mod operations;
 mod route;
 mod run;
 mod settings;
@@ -51,6 +52,7 @@ pub use formatting::{
     clock_label, clock_seconds_label, day_time_label, duration_label_web, elapsed_label,
     format_cost, format_duration_ms, format_tokens, full_time_label, relative_time,
 };
+pub use operations::{OperationCall, OperationStatus};
 pub use route::Route;
 pub use run::{
     AttemptCacheFingerprint, DisclosureState, OutlineSelection, ReaderDocumentCacheKey,
@@ -58,9 +60,8 @@ pub use run::{
 };
 pub use settings::{
     AccessUiState, ConfigCatalogState, CreateEntityStep, EntityEditorState, HistoryUiState,
-    MembersUiState, PendingConnectionSwitch, PendingEditorLeave, PendingOperationConfirm,
-    StatisticsBreakdownTab, StatisticsUiState, TokenOperationsEditMode, TokensUiState,
-    UpgradeUiState, WorkersUiState,
+    MembersUiState, PendingConnectionSwitch, PendingEditorLeave, StatisticsBreakdownTab,
+    StatisticsUiState, TokenOperationsEditMode, TokensUiState, UpgradeUiState, WorkersUiState,
 };
 pub use task::{
     BlobLoadCache, CachedFileDiff, PrCompareChoice, PrFilesCache, RunTextCache, StepOutputCache,
@@ -150,7 +151,8 @@ pub struct AppState {
     pub plugins_error: Option<String>,
     pub plugin_preflight_busy: HashSet<String>,
     pub plugin_operations: Vec<PluginOperationView>,
-    pub pending_operation_confirm: Option<PendingOperationConfirm>,
+    pub pending_operation_confirm: Option<OperationCall>,
+    pub(crate) operations: operations::Operations,
     pub agents: Vec<String>,
     pub last_updated: Option<String>,
     pub selected_loop: Option<String>,

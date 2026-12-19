@@ -19,9 +19,8 @@ use usine_rune_core::version_gate::{
 
 use super::{
     AccessUiState, AppState, BoardUiState, ConfigCatalogState, ConversationPanelState,
-    ConversationUiState, EntityEditorState, HistoryUiState, MembersUiState, OwnerAvatarEntry,
-    PendingOperationConfirm, Route, StatisticsUiState, TokensUiState, UpgradeUiState,
-    WorkersUiState,
+    ConversationUiState, EntityEditorState, HistoryUiState, MembersUiState, OperationCall,
+    OwnerAvatarEntry, Route, StatisticsUiState, TokensUiState, UpgradeUiState, WorkersUiState,
 };
 use crate::theme::UsineTheme;
 use crate::ui::live_clock::LiveClockStore;
@@ -106,6 +105,7 @@ impl AppState {
             plugin_preflight_busy: HashSet::new(),
             plugin_operations: Vec::new(),
             pending_operation_confirm: None,
+            operations: Default::default(),
             agents: Vec::new(),
             last_updated: None,
             selected_loop: None,
@@ -212,6 +212,7 @@ impl AppState {
         self.plugin_preflight_busy.clear();
         self.plugin_operations.clear();
         self.pending_operation_confirm = None;
+        self.operations.clear();
         self.agents.clear();
         self.last_updated = None;
         self.selected_loop = None;
@@ -303,20 +304,18 @@ impl AppState {
                     self.push_toast_tx(reason, true, tx);
                     return;
                 }
+                let call = OperationCall {
+                    label,
+                    operation,
+                    parameters,
+                    repository,
+                };
                 if confirm {
-                    self.pending_operation_confirm = Some(PendingOperationConfirm {
-                        label,
-                        operation,
-                        parameters,
-                        repository,
-                    });
+                    if !self.operations.status(&call).busy() {
+                        self.pending_operation_confirm = Some(call);
+                    }
                 } else {
-                    self.send(AppCommand::CallOperation {
-                        operation,
-                        parameters,
-                        repository,
-                        label,
-                    });
+                    self.call_operation(call);
                 }
             }
             Action::Unknown => {}
