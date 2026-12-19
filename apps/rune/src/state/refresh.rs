@@ -63,6 +63,12 @@ pub struct RefreshStatus {
 }
 
 impl RefreshStatus {
+    pub(super) fn stop_polling(&mut self, reason: &'static str) {
+        if self.next_poll.take().is_some() {
+            tracing::info!(reason, "Stopped fallback polling");
+        }
+    }
+
     pub(super) fn change_page(&mut self, route: &Route) {
         self.last_updated = match route {
             Route::Board { project } => self.board_updated.get(project).cloned(),
@@ -115,14 +121,20 @@ impl RefreshStatus {
 
 impl AppState {
     pub(super) fn sync_refresh_wake(&mut self, tx: &mut Tx) {
-        if self.sse_live
-            || self.server.phase != ServerPhase::Ready
-            || self.signed_out
-            || self.cmd_tx.is_none()
-        {
-            self.refresh.next_poll = None;
-        } else {
-            self.refresh.next_poll.get_or_insert(tx.clock() + MINUTE);
+        if self.sse_live {
+            self.refresh.stop_polling("live updates connected");
+        } else if self.server.phase != ServerPhase::Ready {
+            self.refresh.stop_polling("server unavailable");
+        } else if self.signed_out {
+            self.refresh.stop_polling("signed out");
+        } else if self.cmd_tx.is_none() {
+            self.refresh.stop_polling("backend unavailable");
+        } else if self.refresh.next_poll.is_none() {
+            self.refresh.next_poll = Some(tx.clock() + MINUTE);
+            tracing::info!(
+                interval_seconds = MINUTE,
+                "Live updates disconnected, starting fallback polling"
+            );
         }
         self.refresh.schedule(tx);
     }
@@ -138,6 +150,7 @@ impl AppState {
         let poll_due = self.refresh.next_poll.is_some_and(|at| now >= at);
         if poll_due {
             self.refresh.next_poll = Some(now + MINUTE);
+            tracing::info!(route = ?self.route, "Fallback poll requested a refresh");
             self.send(AppCommand::RefreshAll);
         }
         if changed || poll_due {

@@ -1,5 +1,5 @@
 use rune::{Runtime, Tx};
-use usine_rune_core::commands::{AppCommand, BackendEvent, ReadError};
+use usine_rune_core::commands::{AppCommand, BackendEvent, ReadError, TaskKey};
 
 use super::tests_layout::mount_scene;
 use crate::state::{AppState, Route};
@@ -77,6 +77,26 @@ fn board_and_tasks_report_initial_errors_and_retry_the_matching_read() {
 }
 
 #[test]
+fn successful_background_read_restores_the_board_and_shows_its_first_update_time() {
+    let (mut rt, _) = mount_scene("board-error", SIZE, |_| {});
+    assert!(shows(&rt, "Could not load project"));
+    assert_eq!(status(&rt), "Waiting for the first refresh");
+
+    rt.update(|s, tx| {
+        let board = s.project_by_id("core").unwrap().clone();
+        s.apply_backend_event(BackendEvent::ProjectLoaded(board), tx);
+    });
+    rt.frame(0.0);
+    assert!(rt.find("board-page").is_some());
+    assert!(rt.find("project-load-error-panel").is_none());
+    let line = status(&rt);
+    let time = line
+        .strip_prefix("Last updated ")
+        .expect("first update time");
+    assert!(chrono::NaiveTime::parse_from_str(time, "%H:%M:%S").is_ok());
+}
+
+#[test]
 fn missing_task_replaces_cached_task_and_returns_to_its_project_board() {
     let (mut rt, _) = mount_scene("task", SIZE, |s| {
         let key = s.active_task.as_ref().unwrap().key.clone();
@@ -130,6 +150,54 @@ fn failed_description_keeps_the_task_and_clears_on_item_success() {
     });
     rt.frame(0.0);
     assert!(!shows(&rt, message));
+
+    click(&mut rt, "task-tab-issue");
+    assert!(rt.find("task-issue-tab").is_some());
+    let task = rt.state.active_task.as_ref().unwrap();
+    let key = task.key.clone();
+    let item = task.item.clone().unwrap();
+    rt.update(|s, tx| {
+        s.apply_backend_event(
+            BackendEvent::TaskDescriptionFailed {
+                key: key.clone(),
+                number: item.number,
+                error: "GitHub unavailable".into(),
+            },
+            tx,
+        );
+    });
+    rt.frame(0.0);
+    assert!(shows(&rt, message));
+    assert!(rt.find("task-detail-content").is_some());
+    assert!(rt.find("task-issue-tab").is_none());
+    rt.update(|s, tx| s.apply_backend_event(BackendEvent::TaskItemLoaded { key, item }, tx));
+    rt.settle_all();
+    rt.frame(0.0);
+    assert!(!shows(&rt, message));
+    assert!(rt.find("task-issue-tab").is_some());
+}
+
+#[test]
+fn late_description_failure_for_the_same_issue_number_in_another_repository_is_ignored() {
+    let (mut rt, _) = mount_scene("task", SIZE, |_| {});
+    click(&mut rt, "task-tab-issue");
+    rt.update(|s, tx| {
+        let number = s.active_task.as_ref().unwrap().key.number;
+        s.apply_backend_event(
+            BackendEvent::TaskDescriptionFailed {
+                key: TaskKey {
+                    repository: "acme/other".into(),
+                    number,
+                },
+                number,
+                error: "other repository unavailable".into(),
+            },
+            tx,
+        );
+    });
+    poll_at(&mut rt, 61.0);
+    assert!(rt.find("task-issue-tab").is_some());
+    assert!(!status(&rt).contains("other repository unavailable"));
 }
 
 #[test]
@@ -149,6 +217,20 @@ fn setup_banner_opens_setup_and_tracks_overview_readiness() {
     rt.frame(0.0);
     assert_eq!(rt.state.route, Route::Overview);
     assert!(rt.find("setup-banner").is_none());
+}
+
+#[test]
+fn setup_banner_waits_for_confirmation_before_discarding_settings_edits() {
+    let (mut rt, _) = mount_scene("instance-settings", SIZE, |s| {
+        super::scenes::detail::scene_setup(s);
+        s.route = Route::InstanceSettings;
+        s.entity_editor.changed();
+    });
+    click(&mut rt, "finish-setup");
+    assert_eq!(rt.state.route, Route::InstanceSettings);
+    assert!(shows(&rt, "Unsaved changes"));
+    click(&mut rt, "entity-leave-guard-discard-btn");
+    assert_eq!(rt.state.route, Route::Setup);
 }
 
 fn poll_at(rt: &mut Runtime<AppState>, now: f64) {
@@ -205,6 +287,51 @@ fn refresh_warning_uses_first_failure_time_and_latest_message_until_the_read_rec
 }
 
 #[test]
+fn active_page_warns_when_its_project_desk_run_configuration_or_flow_read_fails() {
+    let message = "service unavailable";
+    for (scene, event) in [
+        (
+            "task",
+            BackendEvent::ProjectLoadFailed {
+                project: "core".into(),
+                full: false,
+                error: ReadError::Failed(message.into()),
+            },
+        ),
+        ("overview", BackendEvent::DeskLoadFailed(message.into())),
+        (
+            "run",
+            BackendEvent::RunLoadFailed {
+                run_id: "run-142".into(),
+                error: message.into(),
+            },
+        ),
+        (
+            "instance-settings",
+            BackendEvent::ConfigurationLoadFailed(message.into()),
+        ),
+        (
+            "loops",
+            BackendEvent::FlowProjectLoaded {
+                project: "core".into(),
+                head_number: 12,
+                project_entity: None,
+                loop_entities: vec![],
+                error: Some(message.into()),
+            },
+        ),
+    ] {
+        let (mut rt, _) = mount_scene(scene, SIZE, |_| {});
+        rt.update(|s, tx| s.apply_backend_event(event, tx));
+        poll_at(&mut rt, 61.0);
+        assert!(
+            status(&rt).contains("Refresh failing for over a minute: service unavailable."),
+            "{scene}"
+        );
+    }
+}
+
+#[test]
 fn disconnect_polls_the_active_view_each_minute_until_reconnected() {
     let (mut rt, mut commands) = mount_scene("board", SIZE, |_| {});
     let mut refreshes = || {
@@ -249,6 +376,23 @@ fn refresh_warnings_do_not_follow_navigation_or_late_responses() {
     });
     poll_at(&mut rt, 122.0);
     assert!(!status(&rt).contains("board unavailable"));
+
+    rt.update(|s, tx| {
+        s.navigate(Route::Board {
+            project: "core".into(),
+        });
+        s.apply_backend_event(
+            BackendEvent::ProjectLoadFailed {
+                project: "core".into(),
+                full: true,
+                error: ReadError::Failed("tasks unavailable".into()),
+            },
+            tx,
+        );
+    });
+    poll_at(&mut rt, 183.0);
+    assert!(rt.find("board-page").is_some());
+    assert!(!status(&rt).contains("tasks unavailable"));
 }
 
 #[test]

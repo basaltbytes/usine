@@ -215,6 +215,7 @@ impl AppState {
         self.plugin_operations.clear();
         self.pending_operation_confirm = None;
         self.agents.clear();
+        self.refresh.stop_polling("instance reset");
         self.refresh = Default::default();
         self.selected_loop = None;
         self.loops_ui = crate::ui::loops::LoopsUiState::default();

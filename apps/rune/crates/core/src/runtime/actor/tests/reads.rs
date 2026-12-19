@@ -132,3 +132,71 @@ async fn missing_task_and_unavailable_description_report_different_failures() {
     .await
     .expect("task and description responses");
 }
+
+#[tokio::test]
+async fn run_failure_reaches_the_current_session_but_not_its_replacement() {
+    let (url, _) = spawn_mock_http(|request| match request.target.as_str() {
+        "/api/views/runs/run-1" => MockResponse::json(503, &json!({"message":"Run unavailable"})),
+        _ => MockResponse::json(404, &json!({})),
+    })
+    .await;
+    let (tx, mut events) = mpsc::unbounded_channel();
+    let (mut actor, _internal) = test_actor(Arc::new(EventChannel(tx)));
+    actor.client = Some(Arc::new(UsineClient::new(&url, "token").unwrap()));
+    let session = actor.fetch_ctx().unwrap();
+    session.fetch_run("run-1", None).await;
+    assert!(matches!(
+        events.try_recv(),
+        Ok(BackendEvent::RunLoadFailed { run_id, error })
+            if run_id == "run-1" && error.contains("Run unavailable")
+    ));
+
+    actor.bump_gen();
+    session.fetch_run("run-1", None).await;
+    assert!(events.is_empty());
+}
+
+#[tokio::test]
+async fn desk_and_settings_failures_report_the_server_message() {
+    let (url, _) = spawn_mock_http(|request| match request.target.as_str() {
+        "/api/views/desk" => MockResponse::json(503, &json!({"message":"Desk unavailable"})),
+        "/api/views/configuration" => {
+            MockResponse::json(503, &json!({"message":"Settings unavailable"}))
+        }
+        _ => MockResponse::json(200, &json!({})),
+    })
+    .await;
+    let sink = Arc::new(RecordingSink::new());
+    let (mut actor, _internal) = test_actor(sink.clone());
+    actor.client = Some(Arc::new(UsineClient::new(&url, "token").unwrap()));
+    let session = actor.fetch_ctx().unwrap();
+    session.fetch_desk().await;
+    session.fetch_configuration().await;
+    let events = sink.snapshot();
+    assert!(events.iter().any(|e| matches!(e,
+        BackendEvent::DeskLoadFailed(error) if error.contains("Desk unavailable")
+    )));
+    assert!(events.iter().any(|e| matches!(e,
+        BackendEvent::ConfigurationLoadFailed(error) if error.contains("Settings unavailable")
+    )));
+}
+
+#[tokio::test]
+async fn loops_reports_a_failed_project_read_alongside_the_loaded_revision() {
+    let (url, _) = spawn_mock_http(|request| match request.target.as_str() {
+        "/api/configuration/head" => MockResponse::json(200, &json!({"number":12})),
+        "/api/configuration/entities/project/core" => {
+            MockResponse::json(503, &json!({"message":"Project unavailable"}))
+        }
+        _ => MockResponse::json(200, &json!({})),
+    })
+    .await;
+    let sink = Arc::new(RecordingSink::new());
+    let (mut actor, _internal) = test_actor(sink.clone());
+    actor.client = Some(Arc::new(UsineClient::new(&url, "token").unwrap()));
+    actor.fetch_ctx().unwrap().fetch_flow_project("core").await;
+    assert!(sink.snapshot().iter().any(|e| matches!(e,
+        BackendEvent::FlowProjectLoaded { project, head_number: 12, error: Some(error), .. }
+            if project == "core" && error.contains("Project unavailable")
+    )));
+}
