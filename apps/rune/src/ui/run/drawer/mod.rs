@@ -15,10 +15,10 @@ use crate::ui::components::{
 };
 use crate::ui::run::parts::{
     ResolvedTaskHeading, RunTarget, contextual_actions_el, duration_fact_el, edit_and_retry_el,
-    event_document_el, latest_run_message_el, personal_token_badge_el, provider_retry_banner_el,
-    resolve_run_task_heading, result_message_el, run_issues_strip_el, run_item_ref_el,
-    run_markdown_el, run_state_line_el, run_summary_el, run_verdict_el, run_who_el,
-    short_loop_name, usage_fact_el, verdict_for_run, wait_line,
+    event_document_el, latest_run_message_el, personal_token_badge_el, personal_token_warning_el,
+    provider_retry_banner_el, resolve_run_task_heading, result_message_el, run_issues_strip_el,
+    run_item_ref_el, run_markdown_el, run_state_line_el, run_summary_el, run_verdict_el,
+    run_who_el, short_loop_name, usage_fact_el, verdict_for_run, wait_line,
 };
 use crate::ui::transcript::{
     ConversationParams, conversation_view, current_activity_el, reader_document_for,
@@ -217,7 +217,12 @@ fn loaded_drawer_card(
             theme,
         ));
     }
-    header = header.child(facts);
+    header = header.child(facts).children(
+        detail
+            .personal_token
+            .as_ref()
+            .map(|token| personal_token_warning_el(token, theme)),
+    );
 
     if let Some(issues_strip) = run_issues_strip_el(&run.issues, "run-drawer", theme) {
         header = header.child(issues_strip);

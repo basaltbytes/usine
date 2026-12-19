@@ -360,6 +360,21 @@ fn drawer_opens_switches_expands_and_closes() {
 }
 
 #[test]
+fn drawer_warns_that_read_access_relies_on_the_hook_for_a_personal_token() {
+    let mut detail = sample_detail("run-token", "Running");
+    detail.personal_token = Some(usine_rune_core::api::types::PersonalTokenNotice {
+        login: "alice".into(),
+        permissions: "read".into(),
+    });
+    let (rt, _rx) = setup_drawer_runtime(detail);
+    let texts = collect_text(&rt);
+    assert!(texts.iter().any(|t| t == "Running, attempt 1"));
+    assert!(texts.iter().any(|t| t == "Personal token @alice · read"));
+    assert!(texts.iter().any(|t| t == "Attempts use alice's GitHub token: access to every repository alice can access, no expiry"));
+    assert!(texts.iter().any(|t| t == "With permissions: read, only the pre-push hook stops pushes; nothing stops writes through the GitHub API"));
+}
+
+#[test]
 fn drawer_switches_all_four_tabs_and_toggles_raw_trigger() {
     let (mut rt, _rx) = setup_drawer_runtime(sample_detail("run-1", "Succeeded"));
     let initial_text = collect_text(&rt);

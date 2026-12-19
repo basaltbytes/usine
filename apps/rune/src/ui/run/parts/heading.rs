@@ -1,6 +1,7 @@
 //! Task heading resolution, Run verdict, Run who (harness/agent/model), and live Duration.
 
 use rune::{Cursor, El, Tx, icon, row, text};
+use rune_kit::Callout;
 use serde_json::Value;
 use usine_rune_core::api::types::{
     AgentBrain, AttemptOutcomeView, FactoryOverview, ItemRef, PersonalTokenNotice, RunDetailView,
@@ -543,4 +544,23 @@ pub fn personal_token_badge_el(pt: &PersonalTokenNotice, key: &str, theme: &Usin
                 .font(theme.kit.ty.small)
                 .color(theme.colors.subtext0),
         )
+}
+
+pub fn personal_token_warning_el(pt: &PersonalTokenNotice, theme: &UsineTheme) -> El {
+    let login = &pt.login;
+    let mut warning = Callout::warning()
+        .icon(&icons::KEY)
+        .description(format!(
+            "Attempts use {login}'s GitHub token: access to every repository {login} can access, no expiry"
+        ));
+    if pt.permissions == "read" {
+        warning = warning.child(
+            text("With permissions: read, only the pre-push hook stops pushes; nothing stops writes through the GitHub API")
+                .font(theme.kit.ty.small)
+                .color(theme.colors.text)
+                .wrap()
+                .w_full(),
+        );
+    }
+    warning.build(&theme.kit).key("run-personal-token-warning")
 }

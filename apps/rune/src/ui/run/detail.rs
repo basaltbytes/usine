@@ -17,10 +17,10 @@ use crate::ui::components::{
 use crate::ui::run::outline;
 use crate::ui::run::parts::{
     RunTarget, contextual_actions_el, duration_fact_el, edit_and_retry_el,
-    event_document_for_target, personal_token_badge_el, resolve_run_task_heading,
-    result_message_el, run_issues_strip_el, run_item_ref_el, run_markdown_el, run_state_line_el,
-    run_summary_el, run_verdict_with_font, run_who_el, short_loop_name, usage_fact_el,
-    verdict_for_run,
+    event_document_for_target, personal_token_badge_el, personal_token_warning_el,
+    resolve_run_task_heading, result_message_el, run_issues_strip_el, run_item_ref_el,
+    run_markdown_el, run_state_line_el, run_summary_el, run_verdict_with_font, run_who_el,
+    short_loop_name, usage_fact_el, verdict_for_run,
 };
 use crate::ui::transcript::{
     ConversationParams, conversation_view, reader_document_for, session_composer_view,
@@ -299,6 +299,12 @@ fn workspace_header(
             actions,
             theme,
         ))
+        .children(
+            detail
+                .personal_token
+                .as_ref()
+                .map(|token| personal_token_warning_el(token, theme)),
+        )
         .children(details);
 
     if let Some(issues_strip) = run_issues_strip_el(&run.issues, "run-page", theme) {
@@ -2269,5 +2275,7 @@ mod tests {
         assert!(texts.iter().any(|t| t == "#309"));
         assert!(texts.iter().any(|t| t == "Follow up on snapshot pruning"));
         assert!(texts.iter().any(|t| t == "Personal token @alice · write"));
+        assert!(texts.iter().any(|t| t == "Attempts use alice's GitHub token: access to every repository alice can access, no expiry"));
+        assert!(!texts.iter().any(|t| t.contains("pre-push hook")));
     }
 }

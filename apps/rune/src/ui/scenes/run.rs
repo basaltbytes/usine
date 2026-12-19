@@ -1,8 +1,8 @@
 use super::{detail::sample_run_detail, seed_ready_base};
 use crate::state::{AppState, Route, RunState};
 use usine_rune_core::api::types::{
-    AttemptOutcomeView, Can, MachineQuotaWaitView, MachineView, ProviderRetryView, RunDetailView,
-    UnconfirmedStopView, UpgradeWaitView,
+    AttemptOutcomeView, Can, MachineQuotaWaitView, MachineView, PersonalTokenNotice,
+    ProviderRetryView, RunDetailView, UnconfirmedStopView, UpgradeWaitView,
 };
 
 pub(super) fn waiting(
@@ -114,5 +114,19 @@ pub(super) fn ended(state: &mut AppState, outcome: AttemptOutcomeView) {
             last.ended_at = Some("2026-12-08T21:40:00Z".into());
         }
         run.selection = Some(crate::state::OutlineSelection::Task);
+    }
+}
+
+pub(super) fn token(state: &mut AppState, permissions: &str) {
+    super::scene_run(state);
+    if let Some(detail) = state
+        .active_run
+        .as_mut()
+        .and_then(|run| run.detail.as_mut())
+    {
+        detail.personal_token = Some(PersonalTokenNotice {
+            login: "operator".into(),
+            permissions: permissions.into(),
+        });
     }
 }

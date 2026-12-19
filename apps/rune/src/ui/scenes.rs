@@ -109,6 +109,8 @@ static SCENES: &[SceneEntry] = &[
     ("run-capacity-probe", |s| run::capacity(s, true)),
     ("run-without-intervene", permissions::run_without_intervene),
     ("run-access-denied", permissions::run_access_denied),
+    ("run-token-read", |s| run::token(s, "read")),
+    ("run-token-write", |s| run::token(s, "write")),
     ("run-tools", scene_run_tools),
     ("loops", scene_loops),
     ("loops-drawer", scene_loops_drawer),

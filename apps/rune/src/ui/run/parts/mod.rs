@@ -23,8 +23,9 @@ pub use actions::{ActionPlan, PlannedAction, action_plan, contextual_actions_el}
 pub use edit_form::{edit_and_retry_el, edit_applies};
 pub use heading::{
     EventItemSnapshot, ResolvedTaskHeading, decode_event_item, duration_fact_el,
-    personal_token_badge_el, resolve_run_task_heading, run_issues_strip_el, run_item_ref_el,
-    run_verdict_el, run_verdict_with_font, run_who_el, verdict_for_run,
+    personal_token_badge_el, personal_token_warning_el, resolve_run_task_heading,
+    run_issues_strip_el, run_item_ref_el, run_verdict_el, run_verdict_with_font, run_who_el,
+    verdict_for_run,
 };
 pub use result::{out_of_memory_el, result_message_el, salvage_line_el};
 pub use state_line::{run_state_line_el, wait_line};
