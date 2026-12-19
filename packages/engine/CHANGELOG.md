@@ -1,5 +1,64 @@
 # @usine/engine
 
+## 0.10.0
+
+### Minor Changes
+
+- 473b47b: `ItemProjectionReader.unsettled` and `TriggerIntake.unsettled` return item keys and stored payloads together. `GitHubPolling.checkOpenIssues` compares the stored update times with GitHub and reports changed and missing issues separately in one batched check.
+- 94fdae5: `ItemProjectionReader.unsettled(repository, source)` replaces `openIssues(repository)`: it returns the keys of the open items of any stream in a repository, lowest number first, so a trigger source can report the items that disappeared from its tool.
+- 499b12f: Open runs reserve their item while waiting for approval, a worker or CI. Shared loops can run together until a writer queues ahead of them. A matching CI fix can start while its source waits. Queued trigger matches use the current item access mode and their saved task. Retry and run again identify the run and loop that block them.
+- 249ba15: Loops can declare named outcomes without labels and use `github.labels` or `webhook.post` at nine moments, including the four ways a run closes. An instance administrator configures webhook endpoints and secrets. Needs attention offers **Send again** for failed webhook deliveries and **Retry label change** for failed closing labels. Each retry uses the original arguments and delivery key. If usine cannot prepare a moment’s effects, **Loop effects skipped** shows why.
+  
+  The engine replaces its label-specific port with `LoopEffects`, `EffectRunner`, and `EffectApplications` from `@usine/engine/effects`. CI waits store bound effects. Existing label declarations, saved CI waits, and label history carry forward.
+- 94fdae5: `LoopSubscriptions` (`@usine/engine/loop-subscriptions`) stores when each loop last became subscribed to its stream, with its trigger key, in the new table `usine_loop_subscriptions`. `subscribe(triggers)` returns each loop's `since`, which moves when the loop is first recorded or its key changes, and `since(loop)` reads it. `LoopControl.unpause` moves `since` too. The engine layers provide `LoopSubscriptions`.
+- 1736da4: Loops can give agents plugin tools through `tools`, restrict each tool with `with`, and set a per-attempt `tool_budget`. Handlers use the plugin’s credentials on the server. The run page shows actions alongside loop effects. Failed actions appear in Needs attention without a retry option.
+- db87691: Set `charge: false` on a successful loop outcome to refund its cycle. CI fixes qualify when every failed check run and commit status also fails on the base head. Setup requests optional read access to commit statuses for CI refunds on private repositories. Each loop can refund up to three runs per item between budget resets. The fix task names those checks and the base commit. Needs attention and the desk show refunded runs separately.
+- 3f9b7bd: Project operators can rerun GitHub Actions workflows from **Needs attention**, `usine rerun-workflow`, or a supervisor permission request. The new `operator.rerunWorkflow` endpoint supports all jobs or failed jobs and their dependents. The GitHub App needs the optional `actions: write` permission. After incomplete CI passes on the same head, usine applies the recorded completion labels and resolves the failure.
+- c095ea5: `CycleBudgetReset` has `ciSeen`, which callers state, and `CycleBudgets.markResetsSeen` records that a CI reconcile has seen pending resets, each for its item and generation only. A migration adds `reset_ci_seen` to `usine_item_cycle_budgets`; `CycleBudgets.reset` sets it to false with `reset_pending`, and a reset that is pending at the upgrade starts unseen. `CycleBudgets.acknowledgeReset` leaves a reset that no CI reconcile has seen pending.
+- db87691: Needs attention lists a session’s remaining background work after its answer has waited 15 minutes. Operators can select **Return the answer now** to stop that work and return the stored answer. The default wait remains unlimited.
+- 58faf80: Install `@usine/plugin-sentry` to trigger triage on new errors, regressions, and escalations. Agents can inspect events, archive noise, and resolve issues with server-side tools. Loops can react to closed runs and new needs through `usine.run` and `usine.need`. Plugins can subscribe to run closures and need changes across the instance. Sources can read a previously stored item with `intake.previous` and return `CurrentItem.Superseded()` to skip a queued event without removing its item.
+- 7555b53: Loops can select a work repository by name or expression. Sources own their item keys and describe the items shown on run pages. The SQLite upgrade preserves existing item history, pending resets, and step outputs. `CodeHost` supplies repository URLs and attempt credentials. Agents report issues they open with `[usine:issue <number>]`. usine verifies the issues and links them to the originating run and item. If verification fails, the attempt stops without an automatic retry to avoid opening duplicates.
+
+### Patch Changes
+
+- ef995b1: The HTTP contract that clients use is in the new package `@usine/api`, published at its own version, 0.1.0, which depends only on `@usine/core` and `effect`. `UsineApi` at its root is the whole instance API; `@usine/api/operator`, `/auth`, `/setup`, `/providers` and `/changes` hold the groups, and `/overview`, `/board`, `/task`, `/run`, `/transcript`, `/desk`, `/needs`, `/configuration`, `/statistics`, `/conversation`, `/workers`, `/upgrade` and `/github` hold the view schemas. `@usine/orchestrator/operator` no longer re-exports the view schemas, and `@usine/orchestrator/operator/http` keeps only server helpers. `@usine/core` adds `attention`, `checks`, `configuration`, `expression`, `trigger`, `files`, `pull-request` and `run/submission`, and takes the schemas that views embed from `@usine/config`, `@usine/engine`, `@usine/executor`, `@usine/agents`, `@usine/expression` and `@usine/github`, which re-export them. `ProviderStatus` and `ProviderLoginView` move from `@usine/gateway` to `@usine/api/providers`. The server answers the sign-in, setup and provider endpoints from their declared groups, so each answer is encoded with its declared schema. The wire JSON, cookies, redirects and the OpenAPI document are unchanged, with two differences in status on those endpoints: a request body over 4 MiB gets HTTP 413 with an empty body instead of HTTP 400 with an `AuthenticationError` body, and a body that doesn't decode gets HTTP 400 before the HTTP 409 and HTTP 503 checks, such as adding a member while the instance acts as a personal identity, or a setup or provider request while the server has no setup or provider service.
+- 905f42e: Each object that the operator API returns says what the caller may do with it now, in `can`: one entry per operation, allowed, or refused with a `Message` (a code, its data, and a sentence) that says why. A refused permission comes before a refused state. Runs replace `canApprove`, `canRetry`, `canResolveFailure`, `canApplyCiLabels`, `canCancel`, and `canRunAgain` with `can` entries for every run operation, and add `failureUnresolved`. Board cards carry `move`, stalled items the action that unblocks them, needs their dismissal and the operations of their buttons, loops `pause` and `unpause`, workers `runPreflight`, projects the configuration entities the member may create there and whether they may talk to the supervisor, and `GET /api/auth/session` the instance's `can` and the `grantable` grants of a token. `mergeCheck` answers `{ pullRequest, head, method, can: { merge } }`: it refuses a member without maintain with `access.denied` before it reads GitHub, and otherwise with one `merge.*` code per refusal or `merge.no_method`; `mergePullRequest` refuses with `MergeRefused` and the same code. A member's change stream sends a reset when their permissions change. A configuration entity's and a revision's entries follow the rule that the editor checks when it saves: a project's maintainer may change only its lanes, and creating or deleting a project needs instance admin. `GET /api/auth/session` becomes stale on a configuration change. `@usine/core` adds `@usine/core/message`, `@usine/core/can`, and `@usine/core/display` (`Notice`, `OpenAction`, `Field`), and `RunState.operatorActions` names its keys by operation. `boardTaskRuns` moves to `@usine/api/board`.
+- 94fdae5: A migration renames the sources of the stored GitHub item projections from `issue` and `pr` to `github.issue` and `github.pr`, the names of their streams, and the open-issue check reads `github.issue`.
+- 94fdae5: A data migration moves the GitHub poll cursors (`github-poll:<repository>`) and the webhook delivery cursor (`github-deliveries:<installation>`) to `plugin:github:poll:<repository>` and `plugin:github:deliveries:<installation>`, where the `github` plugin's cursors live, so no repository is polled from scratch after the upgrade.
+- 94fdae5: Schemas that a plugin names are now declared in `@usine/core` and re-exported from their former subpaths, so imports don't change: `Source` and `Environment` with its parts from `@usine/expression/expression-engine`, the submission results and `RevokeScope` from `@usine/engine/engine`, `CursorKey` from `@usine/engine/cursor`, `DeclaredLabel` and `GitHubLabelColor` from `@usine/config/label`, and `RepositoryLabel`, `RepositoryLabelName`, and `RepositoryLabelColor` from `@usine/github/polling`. `@usine/expression` now depends on `@usine/core`.
+- 28a98b1: Transcript entries refresh the open run, desk, and statistics without reloading boards, tasks, attention, and navigation on every entry. Needs attention still refreshes when a worker stops responding or recovers, a background wait changes, or a pool reports its limits. Applied interventions still refresh those views immediately. Increases in token usage refresh them at most once every 30 seconds per attempt.
+- 586f618: `usine upgrade` checks the plugins that the instance declares before it installs: it reads each plugin's peer range on `@usine/plugin` from the installed package, or from the npm registry when the package isn't installed, and compares it with the `@usine/plugin` version of the target release. During 0.x and 1.x, it refuses a release that a declared plugin doesn't accept and names the plugin. From 2.0.0, it writes an `overrides` entry in the instance's `package.json` for each plugin of the previous major that the release serves through an adapter, so that npm installs the plugin without `--legacy-peer-deps` or `--force`, and says which plugins run through the adapter. It removes an entry when the plugin accepts the release or isn't declared, and updates the entries also when `@usine/server` is already at the target release. `usine upgrade --check` lists these plugins. `@usine/engine/local-sqlite` exports `runtimeStoreReaderLayer`, a read-only `SqlClient` over an existing runtime store.
+- 0937b22: A retry can report an issue that an earlier attempt of the same run opened. Verification rejects issues created between attempts or during overlapping work by the same agent on the same item in another run. Comments and reviews still belong to individual attempts.
+- Updated dependencies [ef995b1]
+- Updated dependencies [905f42e]
+- Updated dependencies [5cf410b]
+- Updated dependencies [b26993c]
+- Updated dependencies [94fdae5]
+- Updated dependencies [33f1ddd]
+- Updated dependencies [b26993c]
+- Updated dependencies [249ba15]
+- Updated dependencies [499b12f]
+- Updated dependencies [905f42e]
+- Updated dependencies [b26993c]
+- Updated dependencies [5cf410b]
+- Updated dependencies [693902a]
+- Updated dependencies [1736da4]
+- Updated dependencies [586f618]
+- Updated dependencies [db87691]
+- Updated dependencies [3f9b7bd]
+- Updated dependencies [db87691]
+- Updated dependencies [58faf80]
+- Updated dependencies [026a1a1]
+- Updated dependencies [7555b53]
+- Updated dependencies [cfdb0ee]
+- Updated dependencies [1e1b721]
+- Updated dependencies [93a9fa8]
+- Updated dependencies [50e4ee3]
+- Updated dependencies [28a98b1]
+- Updated dependencies [0937b22]
+- Updated dependencies [b26993c]
+  - @usine/core@0.11.0
+
 ## 0.9.1
 
 ### Patch Changes

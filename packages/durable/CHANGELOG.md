@@ -1,5 +1,52 @@
 # @usine/durable
 
+## 0.6.0
+
+### Minor Changes
+
+- 1736da4: Loops can give agents plugin tools through `tools`, restrict each tool with `with`, and set a per-attempt `tool_budget`. Handlers use the plugin’s credentials on the server. The run page shows actions alongside loop effects. Failed actions appear in Needs attention without a retry option.
+- 7555b53: Loops can select a work repository by name or expression. Sources own their item keys and describe the items shown on run pages. The SQLite upgrade preserves existing item history, pending resets, and step outputs. `CodeHost` supplies repository URLs and attempt credentials. Agents report issues they open with `[usine:issue <number>]`. usine verifies the issues and links them to the originating run and item. If verification fails, the attempt stops without an automatic retry to avoid opening duplicates.
+
+### Patch Changes
+
+- db87691: Needs attention lists a session’s remaining background work after its answer has waited 15 minutes. Operators can select **Return the answer now** to stop that work and return the stored answer. The default wait remains unlimited.
+- 0937b22: A retry can report an issue that an earlier attempt of the same run opened. Verification rejects issues created between attempts or during overlapping work by the same agent on the same item in another run. Comments and reviews still belong to individual attempts.
+- Updated dependencies [ef995b1]
+- Updated dependencies [68fd65f]
+- Updated dependencies [905f42e]
+- Updated dependencies [5cf410b]
+- Updated dependencies [14edee7]
+- Updated dependencies [d4f63fe]
+- Updated dependencies [b26993c]
+- Updated dependencies [94fdae5]
+- Updated dependencies [33f1ddd]
+- Updated dependencies [b26993c]
+- Updated dependencies [93a9fa8]
+- Updated dependencies [3609688]
+- Updated dependencies [249ba15]
+- Updated dependencies [499b12f]
+- Updated dependencies [905f42e]
+- Updated dependencies [b26993c]
+- Updated dependencies [5cf410b]
+- Updated dependencies [693902a]
+- Updated dependencies [1736da4]
+- Updated dependencies [586f618]
+- Updated dependencies [db87691]
+- Updated dependencies [3f9b7bd]
+- Updated dependencies [db87691]
+- Updated dependencies [58faf80]
+- Updated dependencies [026a1a1]
+- Updated dependencies [7555b53]
+- Updated dependencies [cfdb0ee]
+- Updated dependencies [1e1b721]
+- Updated dependencies [93a9fa8]
+- Updated dependencies [50e4ee3]
+- Updated dependencies [28a98b1]
+- Updated dependencies [0937b22]
+- Updated dependencies [b26993c]
+  - @usine/core@0.11.0
+  - @usine/agents@0.9.0
+
 ## 0.5.0
 
 ### Minor Changes
