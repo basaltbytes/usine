@@ -155,6 +155,12 @@ On **Board** and **Loops**, a divider separates the fixed heading and actions fr
 
 In project and instance settings, use the tabs below the heading to switch between **General**, **Access**, and **History**. Your permissions determine which tabs appear. Lists use the available width. Editors stay in a narrower column on wide windows.
 
+## Read tables
+
+Tables on **Overview**, **Tasks**, and settings pages use the full width of their cards. In a narrow window, scroll horizontally inside a card to see the remaining columns.
+
+On **Tasks**, hover over a shortened title to see the full title. The column headings stay visible as you scroll down the list.
+
 ## Configure the supervisor and loop access
 
 As an instance admin, open **Instance > Settings**. Enter Markdown in **Supervisor persona** to give the supervisor [standing instructions](/reference/configuration/settings/#standing-instructions). Turning off the supervisor preserves the instructions. Clear the field and save to remove them.
