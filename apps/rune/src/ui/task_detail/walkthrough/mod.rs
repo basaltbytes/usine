@@ -391,6 +391,7 @@ pub fn view(
 
                 let right_scroll = col()
                     .key("walkthrough-nav-scroll")
+                    .fill(theme.colors.mantle)
                     .w(268.0)
                     .h_full()
                     .min_h(0.0)

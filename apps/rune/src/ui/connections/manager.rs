@@ -8,7 +8,7 @@ use usine_rune_core::commands::{AppCommand, TokenView};
 use usine_rune_core::config::SavedConnection;
 
 use crate::state::{AppState, PendingConnectionSwitch};
-use crate::theme::{UsineTheme, icons, tone_border};
+use crate::theme::{ThemedOverlay, UsineTheme, icons, tone_border};
 
 use super::{
     base_row, format_token_expiry, is_remote_connection, keychain_notice_callout, labeled_input,
@@ -59,7 +59,6 @@ pub fn mount_connections_modal(state: &AppState, theme: &UsineTheme, overlays: &
     Dialog::new("connections-modal", "Connections")
         .open(true)
         .description("Switch between local folders and remote usine instances.")
-        .width(540.0)
         .fit()
         .body_padded(true)
         .body_scrollable(true)
@@ -69,7 +68,7 @@ pub fn mount_connections_modal(state: &AppState, theme: &UsineTheme, overlays: &
             s.renaming_connection_id = None;
         })
         .child(body)
-        .build(&theme.kit, overlays);
+        .mount(theme, overlays);
 }
 
 pub(super) fn device_token_card(

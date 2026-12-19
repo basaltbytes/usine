@@ -8,7 +8,7 @@ use usine_rune_core::commands::AppCommand;
 use usine_rune_core::flow::{project_loops, project_quarantined};
 
 use crate::state::AppState;
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{ThemedOverlay, UsineTheme, icons};
 
 /// Mounts the `New loop` dialog into `overlays` when open.
 pub fn mount_new_loop_dialog(
@@ -168,13 +168,12 @@ pub fn mount_new_loop_dialog(
 
     Dialog::new("new-loop-dialog", "New loop")
         .open(true)
-        .width(460.0)
         .fit()
         .body_padded(true)
         .on_close(|s: &mut AppState| s.loops_ui.new_loop = None)
         .child(body)
         .footer(footer)
-        .build(&theme.kit, overlays);
+        .mount(theme, overlays);
 
     // Mount the Select dropdown overlay AFTER the Dialog so it paints above the modal scrim.
     if has_agents {

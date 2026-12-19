@@ -1,6 +1,6 @@
 use super::WalkthroughStrings;
 use crate::state::{AppState, TaskState};
-use crate::theme::{ThemedPopover, UsineTheme, icons, tone_border};
+use crate::theme::{ThemedOverlay, UsineTheme, icons, tone_border};
 use crate::ui::run::parts::short_prefix;
 use crate::ui::task_detail::outputs;
 use rune::{Color, Cursor, El, col, icon, row, text};

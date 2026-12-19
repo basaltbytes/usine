@@ -4,10 +4,10 @@
 mod typography;
 
 use rune::color::srgb_decode;
-use rune::{Color, El, TextStyle};
+use rune::{Color, El, Shadow, TextStyle};
 use rune_kit::{
-    DialogMetrics, Kit, PaletteFocus, PaletteSeed, Popover, ScrollBarStyle, SegmentedMetrics,
-    StateColors, SwitchMetrics, TextAreaMetrics,
+    Dialog, DialogMetrics, IconButtonMetrics, Kit, PaletteFocus, PaletteSeed, Popover,
+    ScrollBarStyle, SegmentedMetrics, StateColors, SwitchMetrics, TextAreaMetrics,
 };
 
 pub const RADIUS_XXS: f32 = 2.0;
@@ -109,16 +109,48 @@ pub struct UsineTheme {
     pub colors: UsineColors,
 }
 
-pub trait ThemedPopover {
+/// Front to back, as expected by Kit::elevate.
+pub fn raised_shadow() -> [Shadow; 2] {
+    [
+        Shadow {
+            x: 0.0,
+            y: 2.0,
+            blur: 6.0,
+            spread: -2.0,
+            color: Color::BLACK.alpha(0.35),
+            inset: false,
+        },
+        Shadow {
+            x: 0.0,
+            y: 8.0,
+            blur: 24.0,
+            spread: -6.0,
+            color: Color::BLACK.alpha(0.50),
+            inset: false,
+        },
+    ]
+}
+
+pub const DIALOG_WIDTH: f32 = 520.0;
+
+pub trait ThemedOverlay {
     fn mount(self, theme: &UsineTheme, overlays: &mut Vec<El>);
 }
 
-impl ThemedPopover for Popover {
+impl ThemedOverlay for Dialog {
+    fn mount(self, theme: &UsineTheme, overlays: &mut Vec<El>) {
+        self.width(DIALOG_WIDTH)
+            .footer_fill(theme.colors.mantle)
+            .build(&theme.overlay_kit(), overlays);
+    }
+}
+
+impl ThemedOverlay for Popover {
     fn mount(self, theme: &UsineTheme, overlays: &mut Vec<El>) {
         // Rune Kit appends the surface after any anchor and dismiss layers, with a fixed 0.5 alpha.
         let start = overlays.len();
         // Popover reads the kit's medium radius for both its surface and arrow.
-        let mut kit = theme.kit.clone();
+        let mut kit = theme.overlay_kit();
         kit.radius.md = kit.radius.lg;
         self.build_overlay(&kit, overlays);
         if let Some(surface) = overlays[start..].last_mut() {
@@ -128,6 +160,18 @@ impl ThemedPopover for Popover {
 }
 
 impl UsineTheme {
+    fn overlay_kit(&self) -> Kit {
+        let mut kit = self.kit.clone();
+        kit.c.layer_01 = self.colors.base;
+        kit.c.surface_raised = self.colors.base;
+        kit.elevation.md = kit.elevation.overlay.clone();
+        // Both Dialog and Popover request a regular icon button for the close action.
+        let mut buttons = IconButtonMetrics::kit(&kit);
+        buttons.regular = buttons.small;
+        kit.metrics.icon_button = Some(buttons);
+        kit
+    }
+
     /// Builds the Catppuccin Mocha desktop theme.
     pub fn mocha() -> Self {
         let colors = UsineColors::mocha();
@@ -203,6 +247,7 @@ impl UsineTheme {
         kit.c.surface_raised_base = colors.surface0;
         kit.c.surface_raised_hover = colors.surface1;
         kit.c.scrim = colors.overlay_scrim;
+        kit.elevation.overlay = raised_shadow().into();
 
         kit.c.success = make_state(colors.run_succeeded);
         kit.c.warning = make_state(colors.warning);

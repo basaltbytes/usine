@@ -8,7 +8,7 @@ use usine_rune_core::commands::AppCommand;
 use usine_rune_core::flow::{FlowStream, short_name};
 
 use crate::state::AppState;
-use crate::theme::{UsineTheme, icons, tone_border};
+use crate::theme::{ThemedOverlay, UsineTheme, icons, tone_border};
 use crate::ui::loops::nodes::{stream_icon, stream_short_label};
 
 /// Mounts the `LoopPreview` / `ResumeLoop` dialog into `overlays` when open.
@@ -91,14 +91,13 @@ pub fn mount_preview_dialog(state: &AppState, theme: &UsineTheme, overlays: &mut
 
     Dialog::new("loop-preview-dialog", title)
         .open(true)
-        .width(720.0)
         .height(560.0)
         .body_padded(true)
         .body_scrollable(true)
         .on_close(|s: &mut AppState| s.loops_ui.preview = None)
         .child(body)
         .footer(footer)
-        .build(&theme.kit, overlays);
+        .mount(theme, overlays);
 }
 
 fn preview_loaded_body(

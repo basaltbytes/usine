@@ -5,7 +5,7 @@ use rune_kit::{Placement, Popover, ScrollBar};
 use usine_rune_core::api::types::NeedView;
 
 use crate::state::{AppState, Route};
-use crate::theme::{ThemedPopover, UsineTheme, icons};
+use crate::theme::{ThemedOverlay, UsineTheme, icons};
 use crate::ui::overview_needs::{
     DismissedList, need_kind_label, render_dismissed_card, render_need_row,
 };
@@ -179,6 +179,7 @@ pub fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El
 
     let footer = row()
         .key("notification-tray-footer")
+        .fill(theme.colors.mantle)
         .w_full()
         .px(16.0)
         .py(8.0)

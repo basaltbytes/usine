@@ -23,7 +23,7 @@ pub(crate) use link_routing::{is_http_or_https_url, is_root_relative_link};
 pub use link_routing::{open_external_url, open_markdown_link, resolve_in_app_route};
 
 use rune::{
-    Area, Color, Cursor, Cycle, El, FillRule, Icon, MotionIntent, Path, ScrollSpec, Shadow, Shape,
+    Area, Color, Cursor, Cycle, El, FillRule, Icon, MotionIntent, Path, ScrollSpec, Shape,
     ShapeGradient, Tx, canvas, col, el, icon, row, text,
 };
 use rune_kit::toast_stack::VISIBLE as MAX_VISIBLE_TOASTS;
@@ -342,22 +342,21 @@ pub fn brand_mark_el(mark: &BrandMark, theme: &UsineTheme) -> El {
 
 /// Applies the dual-layer `--shadow-raised` elevation token matching `apps/web/src/index.css`.
 pub fn with_raised_shadow(el: El) -> El {
-    el.box_shadow(Shadow {
-        x: 0.0,
-        y: 8.0,
-        blur: 24.0,
-        spread: -6.0,
-        color: Color::BLACK.alpha(0.50),
-        inset: false,
-    })
-    .box_shadow(Shadow {
-        x: 0.0,
-        y: 2.0,
-        blur: 6.0,
-        spread: -2.0,
-        color: Color::BLACK.alpha(0.35),
-        inset: false,
-    })
+    crate::theme::raised_shadow()
+        .into_iter()
+        .rev()
+        .fold(el, El::box_shadow)
+}
+
+pub fn overlay_surface(frame: El, theme: &UsineTheme) -> El {
+    with_raised_shadow(
+        frame
+            .fill(theme.colors.base)
+            .radius(theme.kit.radius.lg)
+            .clip_rounded(theme.kit.radius.lg)
+            .border(1.0, theme.colors.border_overlay)
+            .border_layout(),
+    )
 }
 
 /// Renders a GitHub repository mark (`owner/repo`): a rounded `4px` avatar image when `pixels` is

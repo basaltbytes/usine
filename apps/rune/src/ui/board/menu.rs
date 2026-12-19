@@ -13,7 +13,7 @@ use usine_rune_core::api::types::{
 use usine_rune_core::commands::{AppCommand, RunActionKind};
 
 use crate::state::{AppState, BoardCancelConfirm, BoardMenuSub, elapsed_label, full_time_label};
-use crate::theme::{ThemedPopover, UsineTheme, icons};
+use crate::theme::{ThemedOverlay, UsineTheme, icons};
 use crate::ui::board::card::{current_run, origin_number, retry_description};
 use crate::ui::board::commit_board_move;
 use crate::ui::components::{item_state_icon, open_external_url, usine_mark_running_el};
@@ -672,7 +672,6 @@ pub fn mount_cancel_dialog(
 
     Dialog::new("board-cancel-run-dialog", title)
         .open(true)
-        .width(420.0)
         .fit()
         .body_padded(true)
         .on_close(|s: &mut AppState| s.board_ui.confirm_cancel = None)
@@ -683,5 +682,5 @@ pub fn mount_cancel_dialog(
                 .wrap(),
         )
         .footer(footer)
-        .build(&theme.kit, overlays);
+        .mount(theme, overlays);
 }

@@ -15,6 +15,7 @@ use usine_rune_core::commands::AppCommand;
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::keycap;
+use crate::ui::components::overlay_surface;
 use crate::ui::run::parts::{short_loop_name, short_prefix};
 
 const MAX_DYNAMIC_TASK_RESULTS: usize = 12;
@@ -190,19 +191,14 @@ pub(crate) fn overlay(state: &AppState, theme: &UsineTheme, page: PageCommands) 
         }
     }
 
-    let modal_panel = col()
+    let modal_panel = overlay_surface(col(), theme)
         .key("command-palette-panel")
         .role("dialog")
         .label("Command palette")
         .hit()
         .on_press(|_: &mut AppState| {})
-        .border_layout()
-        .w(540.0)
+        .w(crate::theme::DIALOG_WIDTH)
         .max_h(440.0)
-        .radius(theme.kit.radius.lg)
-        .fill(theme.colors.mantle)
-        .border(1.0, theme.colors.border_strong)
-        .clip_rounded(theme.kit.radius.lg)
         .child(
             row()
                 .w_full()
@@ -232,7 +228,7 @@ pub(crate) fn overlay(state: &AppState, theme: &UsineTheme, page: PageCommands) 
                 .py(8.0)
                 .gap(12.0)
                 .center_y()
-                .fill(theme.colors.crust)
+                .fill(theme.colors.mantle)
                 .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
                 .child(keycap("↑↓", theme))
                 .child(

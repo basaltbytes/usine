@@ -16,6 +16,7 @@ use usine_rune_core::flow::{EntitySaveStatus, FlowLoop, ProblemPlace, problem_pl
 
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons, tone_border};
+use crate::ui::components::overlay_surface;
 use crate::ui::components::status_badge;
 use crate::ui::loops::nodes::{stream_icon, stream_short_label};
 use crate::ui::loops::state::{
@@ -264,26 +265,17 @@ pub fn loop_drawer(
         .child(body.pb(24.0))
         .scroll_bar_styled(theme.scroll_bar());
 
-    let inner = col()
-        .w_full()
-        .h_full()
-        .radius(theme.kit.radius.lg)
-        .clip_rounded(theme.kit.radius.lg)
-        .child(header)
-        .child(scroll);
-
-    Some(crate::ui::loops::nodes::with_raised_shadow(
-        col()
+    Some(
+        overlay_surface(col(), theme)
             .key("flow-loop-drawer")
+            .role("dialog")
+            .label("Loop editor")
             .pin(None, Some(12.0), Some(16.0), Some(16.0))
             .w(DRAWER_WIDTH)
             .min_h(0.0)
-            .radius(theme.kit.radius.lg)
-            .fill(theme.colors.base)
-            .border(1.0, theme.colors.border_overlay)
-            .border_layout()
-            .child(inner),
-    ))
+            .child(header)
+            .child(scroll),
+    )
 }
 
 fn drawer_header(

@@ -11,7 +11,7 @@ use usine_rune_core::updater::{InstallSource, UpdaterStatus};
 use usine_rune_core::version_gate::{ChannelMismatchHint, UpdateChannel};
 
 use crate::state::AppState;
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{ThemedOverlay, UsineTheme, icons};
 use crate::ui::components::{open_external_url, usine_mark_el};
 
 /// Opens the Desktop updates dialog and closes mutually-exclusive overlays.
@@ -176,7 +176,6 @@ pub fn mount_updates_modal(state: &AppState, theme: &UsineTheme, overlays: &mut 
 
     Dialog::new("updates-modal", "Desktop updates")
         .open(true)
-        .width(520.0)
         .fit()
         .body_padded(true)
         .body_scrollable(true)
@@ -184,7 +183,7 @@ pub fn mount_updates_modal(state: &AppState, theme: &UsineTheme, overlays: &mut 
             s.updates_modal_open = false;
         })
         .child(body)
-        .build(&theme.kit, overlays);
+        .mount(theme, overlays);
 }
 
 fn version_and_source_card(state: &AppState, theme: &UsineTheme) -> El {

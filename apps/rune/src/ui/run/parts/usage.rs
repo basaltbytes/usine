@@ -5,7 +5,7 @@ use rune_kit::{Placement, Popover};
 use usine_rune_core::api::types::{AgentSessionView, AttemptView, RunUsageView, SessionUsageView};
 
 use crate::state::{AppState, format_tokens};
-use crate::theme::{ThemedPopover, UsineTheme};
+use crate::theme::{ThemedOverlay, UsineTheme};
 
 use super::{RunTarget, cost_cell_el, format_commas};
 
