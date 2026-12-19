@@ -8,7 +8,7 @@ use usine_rune_core::api::types::{
 use usine_rune_core::commands::AppCommand;
 
 use crate::state::{AppState, full_time_label};
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{brand_mark_el, empty_state, open_external_url, usine_mark_running_el};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{settings_card, status_pill};
@@ -398,7 +398,7 @@ fn provider_login_panel(state: &AppState, login: &ProviderLoginView, theme: &Usi
         .gap(10.0)
         .radius(theme.kit.radius.sm)
         .fill(theme.colors.mantle)
-        .border(1.0, theme.colors.mauve.alpha(0.38));
+        .border(1.0, tone_border(theme.colors.mauve));
 
     match status {
         "starting" => {

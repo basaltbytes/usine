@@ -3,7 +3,7 @@
 pub(crate) mod codec;
 mod trigger;
 
-pub use codec::{read_flow_loop, write_flow_loop, write_flow_loop_labels};
+pub use codec::{encode_option, read_flow_loop, write_flow_loop, write_flow_loop_labels};
 
 use serde_json::{Value, json};
 
@@ -96,6 +96,7 @@ impl LabelChange {
 /// One named successful outcome of a loop and its declared label changes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FlowOutcome {
+    pub(crate) extra: serde_json::Map<String, Value>,
     pub charge: Option<bool>,
     pub name: String,
     pub when: String,

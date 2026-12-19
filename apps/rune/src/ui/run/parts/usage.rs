@@ -5,7 +5,7 @@ use rune_kit::{Placement, Popover};
 use usine_rune_core::api::types::{AgentSessionView, AttemptView, RunUsageView, SessionUsageView};
 
 use crate::state::{AppState, format_tokens};
-use crate::theme::UsineTheme;
+use crate::theme::{ThemedPopover, UsineTheme};
 
 use super::{RunTarget, cost_cell_el, format_commas};
 
@@ -69,7 +69,7 @@ pub fn usage_fact_el(
             .open(true)
             .on_close(move |s: &mut AppState| target.set_usage_open(s, false))
             .child(breakdown)
-            .build_overlay(&theme.kit, layer);
+            .mount(theme, layer);
     }
 
     trigger

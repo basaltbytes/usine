@@ -159,6 +159,8 @@ The page header shows **Last updated** and the local time of the latest successf
 
 Look to the right of the page heading for actions such as **New loop**, **Merge**, or **Activate factory**. On a run page, the heading shows the loop name. The run status and links to related work appear below it.
 
+On **Board** and **Loops**, a divider separates the fixed heading and actions from the content you can scroll.
+
 In project and instance settings, use the tabs below the heading to switch between **General**, **Access**, and **History**. Your permissions determine which tabs appear. Lists use the available width. Editors stay in a narrower column on wide windows.
 
 ## Configure the supervisor and loop access
@@ -174,6 +176,8 @@ For an issue or pull request loop, set [**Item access**](/reference/configuratio
 ## Edit configuration
 
 The server supplies the starting configuration for new entities. In an editor, select **Edit as text** to work in YAML or Markdown. The server checks your draft as you type. If the text has errors, correct them before selecting **Edit as form**. Select **View history** to see revisions for the open entity.
+
+When you save a form, the app keeps settings it doesn't display, including nested settings added in newer server versions. Clear an optional field to remove it. Changing a worker's kind keeps shared settings such as the concurrency limit and pause status. For example, switching from **SSH** to **Local** removes the SSH destination, port, and identity file.
 
 - In **Loops > List**, select **Open loop** under **Not loaded** to repair the YAML frontmatter or Markdown prompt. Save the correction, or select **Delete** and confirm to remove the loop.
 - In the loop editor, choose a stream under **Runs on**. For **Schedule**, enter a cron expression and time zone. Plugin streams show their declared settings. For item streams, use **Backfill** to include or skip existing items, or keep the stream default.

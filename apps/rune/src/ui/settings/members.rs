@@ -10,8 +10,8 @@ use usine_rune_core::api::types::{
 use usine_rune_core::commands::AppCommand;
 
 use crate::state::{AppState, Route};
-use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{empty_state, loading_skeleton_panel};
+use crate::theme::{UsineTheme, icons, tone_border};
+use crate::ui::components::{empty_state, inset_header_corners, loading_skeleton_panel};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
     PageKind, field_block, settings_card, settings_page, settings_page_header, status_pill,
@@ -90,7 +90,7 @@ fn add_member_card(state: &AppState, theme: &UsineTheme) -> El {
             .gap(8.0)
             .radius(theme.kit.radius.md)
             .fill(theme.colors.mantle)
-            .border(1.0, theme.colors.warning.alpha(0.38))
+            .border(1.0, tone_border(theme.colors.warning))
             .child(
                 row()
                     .gap(8.0)
@@ -210,7 +210,7 @@ fn binding_chip(binding: &RoleBindingView, theme: &UsineTheme) -> El {
         .center_y()
         .radius(999.0)
         .fill(tone.alpha(0.13))
-        .border(1.0, tone.alpha(0.32))
+        .border(1.0, tone_border(tone))
         .hover_fill(tone.alpha(0.22))
         .cursor(Cursor::Pointer)
         .focusable(true)
@@ -427,6 +427,7 @@ fn members_table_card(state: &AppState, theme: &UsineTheme) -> El {
                 .px(12.0)
                 .py(8.0)
                 .gap(14.0)
+                .corners(inset_header_corners(theme.kit.radius.sm))
                 .fill(theme.colors.surface0.alpha(0.32))
                 .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
                 .child(
@@ -471,6 +472,7 @@ fn members_table_card(state: &AppState, theme: &UsineTheme) -> El {
             .key("members-table")
             .w_full()
             .radius(theme.kit.radius.sm)
+            .border_layout()
             .border(1.0, theme.colors.border_subtle)
             .clip_soft(0.0)
             .child(col().w_full().scroll_x().child(table_inner));

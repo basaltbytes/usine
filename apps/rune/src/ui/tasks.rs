@@ -23,7 +23,7 @@ use usine_rune_core::api::types::{
 use crate::state::{
     AppState, Route, duration_label_web, format_cost, format_tokens, full_time_label, relative_time,
 };
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{ThemedPopover, UsineTheme, icons, tone_border};
 use crate::ui::components::{
     empty_state, item_mark_el, item_state_icon, page_frame, page_header, page_scroll,
     repository_mark_with_pixels, state_dot, usine_mark_running_el,
@@ -257,6 +257,7 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &m
     let mut top_section = page_frame(col().key("tasks-page-content"))
         .shrink_by(0.0)
         .pb(12.0)
+        .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
         .child(header);
 
     if show_repository {
@@ -459,7 +460,7 @@ fn repo_filter_pill(
         .border(
             1.0,
             if active {
-                theme.colors.mauve.alpha(0.45)
+                tone_border(theme.colors.mauve)
             } else {
                 theme.colors.border_subtle
             },
@@ -661,7 +662,7 @@ fn mount_pool_popover(
         .open(true)
         .on_close(|s: &mut AppState| s.tasks_pool_popover = None)
         .child(body)
-        .build_overlay(&theme.kit, overlays);
+        .mount(theme, overlays);
 }
 
 #[cfg(test)]

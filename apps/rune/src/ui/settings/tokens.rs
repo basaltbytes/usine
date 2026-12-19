@@ -6,7 +6,7 @@ mod active;
 mod scopes;
 
 use crate::state::{AppState, TokenOperationsEditMode};
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::settings::editor::{
     PageKind, field_block, field_divider, settings_card, settings_page, settings_page_header,
 };
@@ -209,7 +209,7 @@ fn created_secret_banner(secret: &str, theme: &UsineTheme) -> El {
         .gap(12.0)
         .radius(theme.kit.radius.md)
         .fill(theme.colors.run_succeeded.alpha(0.08))
-        .border(1.0, theme.colors.run_succeeded.alpha(0.45))
+        .border(1.0, tone_border(theme.colors.run_succeeded))
         .child(
             row()
                 .w_full()
@@ -276,7 +276,7 @@ fn created_secret_banner(secret: &str, theme: &UsineTheme) -> El {
                 .py(10.0)
                 .radius(theme.kit.radius.sm)
                 .fill(theme.colors.crust)
-                .border(1.0, theme.colors.run_succeeded.alpha(0.28))
+                .border(1.0, tone_border(theme.colors.run_succeeded))
                 .child(
                     text(secret.to_owned())
                         .font(theme.mono_table())

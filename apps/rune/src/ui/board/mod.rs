@@ -24,7 +24,7 @@ use usine_rune_core::api::types::{
 use usine_rune_core::commands::AppCommand;
 
 use crate::state::{AppState, BoardMovePhase, TrackedBoardMove};
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::board::card::task_stall;
 use crate::ui::board::column::{BoardColumnParams, board_column};
 use crate::ui::components::{empty_state, page_frame, page_header, repository_mark_with_pixels};
@@ -346,7 +346,7 @@ fn board_header(
                 .center_y()
                 .radius(999.0)
                 .fill(theme.colors.needs_you.alpha(0.13))
-                .border(1.0, theme.colors.needs_you.alpha(0.30))
+                .border(1.0, tone_border(theme.colors.needs_you))
                 .child(
                     el().size(6.0, 6.0)
                         .radius(3.0)
@@ -363,13 +363,15 @@ fn board_header(
 
     let actions = (!state.in_setup() && issue::allowed(project))
         .then(|| issue::new_issue_button(project, theme));
-    page_frame(col()).child(page_header(
-        text(project.display_name().to_owned()).truncate(),
-        Some((mark, 20.0)),
-        Some(meta),
-        actions,
-        theme,
-    ))
+    page_frame(col())
+        .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
+        .child(page_header(
+            text(project.display_name().to_owned()).truncate(),
+            Some((mark, 20.0)),
+            Some(meta),
+            actions,
+            theme,
+        ))
 }
 
 fn projection_failures_banner(project: &ProjectView, theme: &UsineTheme) -> El {
@@ -405,7 +407,7 @@ fn projection_failures_banner(project: &ProjectView, theme: &UsineTheme) -> El {
             .items_start()
             .radius(theme.kit.radius.md)
             .fill(theme.colors.run_failed.alpha(0.08))
-            .border(1.0, theme.colors.run_failed.alpha(0.25))
+            .border(1.0, tone_border(theme.colors.run_failed))
             .child(icon(&icons::ALERT, 14.0).color(theme.colors.run_failed))
             .child(content),
     )
@@ -425,7 +427,7 @@ fn move_error_banner(project_id: &str, message: &str, theme: &UsineTheme) -> El 
             .justify_between()
             .radius(theme.kit.radius.md)
             .fill(theme.colors.run_failed.alpha(0.08))
-            .border(1.0, theme.colors.run_failed.alpha(0.25))
+            .border(1.0, tone_border(theme.colors.run_failed))
             .child(
                 row()
                     .gap(8.0)

@@ -217,7 +217,7 @@ fn trigger_label_chips(
             .center_y()
             .radius(999.0)
             .fill(accent.alpha(0.12))
-            .border(1.0, accent.alpha(0.38))
+            .border(1.0, theme.colors.border_strong)
             .child(
                 text(name.clone())
                     .font(theme.kit.ty.small_medium)

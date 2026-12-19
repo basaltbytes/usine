@@ -15,7 +15,7 @@ use usine_rune_core::conversations::{
 };
 
 use crate::state::{AppState, DisclosureState};
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{open_external_url, usine_mark_running_el};
 use crate::ui::conversations::{scope_display_name, scope_mark_el};
 use crate::ui::markdown::sanitize_key_segment;
@@ -42,10 +42,10 @@ pub fn permission_request_card(
         theme.colors.border_subtle
     } else {
         match tone {
-            RequestTone::Waiting => theme.colors.needs_you.alpha(0.45),
-            RequestTone::Running => theme.colors.run_active.alpha(0.38),
-            RequestTone::Ran => theme.colors.run_succeeded.alpha(0.28),
-            RequestTone::Failed | RequestTone::Interrupted => theme.colors.run_failed.alpha(0.40),
+            RequestTone::Waiting => tone_border(theme.colors.needs_you),
+            RequestTone::Running => tone_border(theme.colors.run_active),
+            RequestTone::Ran => tone_border(theme.colors.run_succeeded),
+            RequestTone::Failed | RequestTone::Interrupted => tone_border(theme.colors.run_failed),
             RequestTone::Denied => theme.colors.border_subtle,
         }
     };
@@ -449,7 +449,7 @@ fn request_footer(
                         .padding(10.0)
                         .radius(theme.kit.radius.sm)
                         .fill(theme.colors.run_failed.alpha(0.09))
-                        .border(1.0, theme.colors.run_failed.alpha(0.30))
+                        .border(1.0, tone_border(theme.colors.run_failed))
                         .scroll(ScrollSpec {
                             stick_bottom: false,
                         })

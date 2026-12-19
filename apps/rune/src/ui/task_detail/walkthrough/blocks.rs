@@ -3,7 +3,8 @@
 mod cards;
 mod tables;
 
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{UsineTheme, icons, tone_border};
+use crate::ui::components::inset_header_corners;
 use crate::ui::task_detail::walkthrough::{WalkthroughCtx, code, diagram, files, inline, mermaid};
 use cards::{render_cards, render_patterns, render_tests};
 use rune::{El, TextStyle, col, icon, row, text};
@@ -80,7 +81,7 @@ fn render_callout(
             .gap(8.0)
             .radius(theme.kit.radius.md)
             .fill(theme.colors.mauve.alpha(0.10))
-            .border(1.0, theme.colors.mauve.alpha(0.35))
+            .border(1.0, tone_border(theme.colors.mauve))
             .child(
                 row()
                     .gap(7.0)
@@ -100,7 +101,7 @@ fn render_callout(
             .gap(8.0)
             .radius(theme.kit.radius.md)
             .fill(theme.colors.warning.alpha(0.10))
-            .border(1.0, theme.colors.warning.alpha(0.35))
+            .border(1.0, tone_border(theme.colors.warning))
             .child(
                 row()
                     .gap(7.0)
@@ -134,6 +135,7 @@ fn render_fields(ctx: &WalkthroughCtx<'_>, rows: &[FieldRow], block_key: &str) -
         .px(12.0)
         .py(8.0)
         .gap(12.0)
+        .corners(inset_header_corners(theme.kit.radius.md))
         .fill(theme.colors.mantle)
         .child(
             col().w(176.0).shrink_by(0.0).clip_soft(0.0).child(
@@ -163,6 +165,7 @@ fn render_fields(ctx: &WalkthroughCtx<'_>, rows: &[FieldRow], block_key: &str) -
         .radius(theme.kit.radius.md)
         .clip_rounded(theme.kit.radius.md)
         .fill(theme.colors.base)
+        .border_layout()
         .border(1.0, theme.colors.border_subtle)
         .child(header);
 
@@ -322,6 +325,7 @@ fn render_fence(lang: &str, source: &str, block_key: &str, theme: &UsineTheme) -
         .radius(theme.kit.radius.md)
         .clip_rounded(theme.kit.radius.md)
         .fill(theme.colors.crust)
+        .border_layout()
         .border(1.0, theme.colors.border_subtle);
 
     if !lang.is_empty() {
@@ -330,6 +334,7 @@ fn render_fence(lang: &str, source: &str, block_key: &str, theme: &UsineTheme) -
                 .w_full()
                 .px(12.0)
                 .py(5.0)
+                .corners(inset_header_corners(theme.kit.radius.md))
                 .fill(theme.colors.mantle)
                 .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
                 .child(

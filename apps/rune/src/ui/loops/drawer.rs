@@ -15,7 +15,7 @@ use usine_rune_core::commands::AppCommand;
 use usine_rune_core::flow::{EntitySaveStatus, FlowLoop, ProblemPlace, problem_place};
 
 use crate::state::AppState;
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::status_badge;
 use crate::ui::loops::nodes::{stream_icon, stream_short_label};
 use crate::ui::loops::state::{
@@ -133,7 +133,7 @@ pub fn loop_drawer(
                 .gap(4.0)
                 .radius(6.0)
                 .fill(theme.colors.run_failed.alpha(0.12))
-                .border(1.0, theme.colors.run_failed.alpha(0.4))
+                .border(1.0, tone_border(theme.colors.run_failed))
                 .child(
                     text("The server refused this loop:")
                         .font(theme.kit.ty.small_medium)
@@ -165,7 +165,7 @@ pub fn loop_drawer(
                         .gap(8.0)
                         .radius(8.0)
                         .fill(theme.colors.run_failed.alpha(0.12))
-                        .border(1.0, theme.colors.run_failed.alpha(0.45))
+                        .border(1.0, tone_border(theme.colors.run_failed))
                         .child(
                             text(format!("Delete {}?", flow.short_name))
                                 .font(theme.kit.ty.body_medium)
@@ -289,8 +289,8 @@ pub fn loop_drawer(
     let inner = col()
         .w_full()
         .h_full()
-        .radius(12.0)
-        .clip_rounded(12.0)
+        .radius(11.0)
+        .clip_rounded(11.0)
         .child(header)
         .child(scroll);
 
@@ -302,7 +302,8 @@ pub fn loop_drawer(
             .min_h(0.0)
             .radius(12.0)
             .fill(theme.colors.base)
-            .border(1.0, rune::Color::WHITE.alpha(0.12))
+            .border(1.0, theme.colors.border_overlay)
+            .border_layout()
             .child(inner),
     ))
 }
@@ -559,7 +560,7 @@ fn yaml_mode_panel(
             .gap(4.0)
             .radius(6.0)
             .fill(theme.colors.run_failed.alpha(0.12))
-            .border(1.0, theme.colors.run_failed.alpha(0.35));
+            .border(1.0, tone_border(theme.colors.run_failed));
         for p in problems {
             let path = p.path_strings().join(".");
             let line = if path.is_empty() {

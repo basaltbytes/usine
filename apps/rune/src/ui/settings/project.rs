@@ -7,6 +7,7 @@ use rune::{El, col, row, text};
 use serde_json::{Map, Value, json};
 use std::collections::HashSet;
 use usine_rune_core::api::types::ConfigProjectView;
+use usine_rune_core::flow::{FlowLane, FlowLaneSource, lanes_array_json};
 
 use crate::state::{AppState, Route};
 use crate::theme::UsineTheme;
@@ -67,76 +68,10 @@ fn form_project_repositories(form: &Value) -> Vec<String> {
         .unwrap_or_default()
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-enum LaneSourceDraft {
-    Label(String),
-    State(String),
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct LaneDraft {
-    name: String,
-    sources: Vec<LaneSourceDraft>,
-}
-
-fn form_project_lanes(form: &Value) -> Vec<LaneDraft> {
-    let Some(arr) = form.get("lanes").and_then(Value::as_array) else {
-        return Vec::new();
-    };
-    arr.iter()
-        .map(|lane| {
-            let name = lane
-                .get("name")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_owned();
-            let sources = lane
-                .get("sources")
-                .and_then(Value::as_array)
-                .map(|list| {
-                    list.iter()
-                        .filter_map(|src| {
-                            if let Some(lbl) = src.get("label").and_then(Value::as_str) {
-                                Some(LaneSourceDraft::Label(lbl.to_owned()))
-                            } else {
-                                src.get("state")
-                                    .and_then(Value::as_str)
-                                    .map(|st| LaneSourceDraft::State(st.to_owned()))
-                            }
-                        })
-                        .collect()
-                })
-                .unwrap_or_default();
-            LaneDraft { name, sources }
-        })
-        .collect()
-}
-
-fn lane_drafts_to_value(lanes: &[LaneDraft]) -> Value {
-    Value::Array(
-        lanes
-            .iter()
-            .map(|lane| {
-                let sources: Vec<Value> = lane
-                    .sources
-                    .iter()
-                    .filter_map(|src| match src {
-                        LaneSourceDraft::Label(l) => {
-                            let trimmed = l.trim();
-                            (!trimmed.is_empty()).then(|| json!({ "label": trimmed }))
-                        }
-                        LaneSourceDraft::State(st) => LANE_ITEM_STATES
-                            .contains(&st.as_str())
-                            .then(|| json!({ "state": st })),
-                    })
-                    .collect();
-                json!({
-                    "name": lane.name,
-                    "sources": sources,
-                })
-            })
-            .collect(),
-    )
+fn form_project_lanes(form: &Value) -> Vec<FlowLane> {
+    form.get("lanes")
+        .and_then(|lanes| serde_json::from_value(lanes.clone()).ok())
+        .unwrap_or_default()
 }
 
 fn clear_lane_inputs(state: &mut AppState) {
@@ -146,13 +81,10 @@ fn clear_lane_inputs(state: &mut AppState) {
         .retain(|k, _| !k.starts_with("project.lane."));
 }
 
-/// Builds the strict `ProjectEntity` JSON payload for `PUT /api/configuration/entities/project/:id`.
-///
-/// Only emits keys accepted by `ProjectEntity` (`onExcessProperty: "error"`): `id`, `name`,
-/// `repositories`, `lanes`, and optional `release_branches`. Project labels are stored as separate
-/// `label` entities and are intentionally excluded from `project` entity payloads.
+/// Project labels are managed as separate entities.
 pub(crate) fn build_project_json(form: &Value, id: &str) -> Value {
-    let mut out = Map::new();
+    let mut out = form.as_object().cloned().unwrap_or_default();
+    out.remove("labels");
     out.insert("id".to_owned(), Value::String(id.trim().to_owned()));
     out.insert(
         "name".to_owned(),
@@ -173,40 +105,24 @@ pub(crate) fn build_project_json(form: &Value, id: &str) -> Value {
         .collect();
     out.insert("repositories".to_owned(), Value::Array(repos));
 
-    let lanes: Vec<Value> = form_project_lanes(form)
-        .into_iter()
-        .map(|lane| {
-            let mut seen_sources: HashSet<String> = HashSet::new();
-            let sources: Vec<Value> = lane
-                .sources
-                .into_iter()
-                .filter_map(|src| match src {
-                    LaneSourceDraft::Label(label) => {
-                        let trimmed = label.trim().to_owned();
-                        if trimmed.is_empty() {
-                            return None;
-                        }
-                        let key = format!("label:{}", trimmed.to_ascii_lowercase());
-                        seen_sources
-                            .insert(key)
-                            .then(|| json!({ "label": trimmed }))
-                    }
-                    LaneSourceDraft::State(st) => {
-                        if !LANE_ITEM_STATES.contains(&st.as_str()) {
-                            return None;
-                        }
-                        let key = format!("state:{st}");
-                        seen_sources.insert(key).then(|| json!({ "state": st }))
-                    }
-                })
-                .collect();
-            json!({
-                "name": lane.name.trim(),
-                "sources": sources,
-            })
-        })
-        .collect();
-    out.insert("lanes".to_owned(), Value::Array(lanes));
+    let mut lanes = form_project_lanes(form);
+    for lane in &mut lanes {
+        lane.name = lane.name.trim().to_owned();
+        let mut seen_sources = HashSet::new();
+        lane.sources.retain_mut(|source| match source {
+            FlowLaneSource::Label { label, .. } => {
+                *label = label.trim().to_owned();
+                !label.is_empty()
+                    && seen_sources.insert(format!("label:{}", label.to_ascii_lowercase()))
+            }
+            FlowLaneSource::State { state, .. } => {
+                LANE_ITEM_STATES.contains(&state.as_str())
+                    && seen_sources.insert(format!("state:{state}"))
+            }
+            FlowLaneSource::Other(_) => true,
+        });
+    }
+    out.insert("lanes".to_owned(), lanes_array_json(&lanes));
 
     if let Some(branches) = form.get("release_branches").and_then(Value::as_array) {
         let cleaned: Vec<Value> = branches
@@ -216,7 +132,9 @@ pub(crate) fn build_project_json(form: &Value, id: &str) -> Value {
             .filter(|s| !s.is_empty())
             .map(|s| Value::String(s.to_owned()))
             .collect();
-        if !cleaned.is_empty() {
+        if cleaned.is_empty() {
+            out.remove("release_branches");
+        } else {
             out.insert("release_branches".to_owned(), Value::Array(cleaned));
         }
     }
@@ -305,26 +223,7 @@ fn project_read_body(state: &AppState, project_id: &str, theme: &UsineTheme) -> 
     );
 
     let lanes = cfg_proj
-        .map(|p| {
-            p.lanes
-                .iter()
-                .map(|l| LaneDraft {
-                    name: l.name.clone(),
-                    sources: l
-                        .sources
-                        .iter()
-                        .map(|s| match s {
-                            usine_rune_core::api::types::ConfigLaneSourceView::Label { label } => {
-                                LaneSourceDraft::Label(label.clone())
-                            }
-                            usine_rune_core::api::types::ConfigLaneSourceView::State { state } => {
-                                LaneSourceDraft::State(state.clone())
-                            }
-                        })
-                        .collect(),
-                })
-                .collect::<Vec<_>>()
-        })
+        .map(|p| p.lanes.iter().map(FlowLane::from).collect())
         .unwrap_or_else(|| form_project_lanes(&state.entity_editor.form_value));
 
     let mut lanes_list = col().w_full().gap(8.0);
@@ -339,11 +238,12 @@ fn project_read_body(state: &AppState, project_id: &str, theme: &UsineTheme) -> 
             let mut chips = row().gap(6.0).flex_wrap().center_y();
             for (s_idx, src) in lane.sources.iter().enumerate() {
                 match src {
-                    LaneSourceDraft::Label(lbl) => {
+                    FlowLaneSource::Other(_) => continue,
+                    FlowLaneSource::Label { label: lbl, .. } => {
                         let hex = color_map.get(&lbl.to_ascii_lowercase()).map(String::as_str);
                         chips = chips.child(github_label_chip(lbl, hex, theme));
                     }
-                    LaneSourceDraft::State(st) => {
+                    FlowLaneSource::State { state: st, .. } => {
                         chips = chips.child(state_source_chip(
                             format!("ro-lane-{idx}-st-{s_idx}"),
                             st,
@@ -528,7 +428,7 @@ mod tests {
     }
 
     #[test]
-    fn build_project_json_emits_only_strict_schema_fields() {
+    fn build_project_json_normalizes_sources_and_omits_separate_labels() {
         let raw = json!({
             "id": "wrong-id",
             "name": "  Core App  ",
@@ -540,7 +440,8 @@ mod tests {
                         { "label": " ready " },
                         { "label": "READY" },
                         { "state": "issue-open" },
-                        { "state": "invalid-state" }
+                        { "state": "invalid-state" },
+                        { "milestone": "v1" }
                     ]
                 }
             ],
@@ -551,9 +452,9 @@ mod tests {
 
         let built = build_project_json(&raw, "core");
         let obj = built.as_object().expect("project JSON object");
-        assert_eq!(obj.len(), 5);
+        assert_eq!(obj.len(), 6);
         assert!(obj.get("labels").is_none());
-        assert!(obj.get("extra_unknown").is_none());
+        assert_eq!(obj["extra_unknown"], 42);
         assert_eq!(obj["id"], json!("core"));
         assert_eq!(obj["name"], json!("Core App"));
         assert_eq!(obj["repositories"], json!(["acme/web", "acme/api"]));
@@ -561,7 +462,7 @@ mod tests {
             obj["lanes"],
             json!([{
                 "name": "Ready",
-                "sources": [{ "label": "ready" }, { "state": "issue-open" }]
+                "sources": [{ "label": "ready" }, { "state": "issue-open" }, { "milestone": "v1" }]
             }])
         );
         assert_eq!(obj["release_branches"], json!(["changeset-release/*"]));
@@ -642,7 +543,8 @@ mod tests {
                 "id": "core",
                 "name": "Core Platform",
                 "repositories": ["acme/core"],
-                "lanes": [{ "name": "Ready", "sources": [{ "label": "ready" }] }]
+                "extra": true,
+                "lanes": [{ "name": "Ready", "color": "blue", "sources": [{ "label": "ready", "priority": 3 }] }]
             }),
             text: "id: core\nname: Core Platform\n".to_owned(),
             number: 3,
@@ -701,9 +603,11 @@ mod tests {
                 assert_eq!(kind, "project");
                 assert_eq!(identifier, "core");
                 let val = replacement.value.expect("json value");
+                assert_eq!(val["extra"], true);
+                assert_eq!(val["lanes"][0]["color"], "blue");
                 assert_eq!(
                     val["lanes"][0]["sources"],
-                    json!([{ "label": "ready" }, { "state": "pr-open" }])
+                    json!([{ "label": "ready", "priority": 3 }, { "state": "pr-open" }])
                 );
             }
             _ => panic!("expected SaveConfigurationEntity"),

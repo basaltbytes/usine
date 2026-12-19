@@ -12,7 +12,7 @@ use usine_rune_core::api::types::{
 use usine_rune_core::commands::AppCommand;
 
 use crate::state::{AppState, day_time_label};
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::status_pill;
 
@@ -295,7 +295,7 @@ pub(super) fn slot_cells_el(slots: &WorkerSlots, theme: &UsineTheme) -> El {
                 .border(
                     1.0,
                     if filled {
-                        theme.colors.run_active
+                        tone_border(theme.colors.run_active)
                     } else {
                         theme.colors.border_strong
                     },

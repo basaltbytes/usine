@@ -13,7 +13,7 @@ use usine_rune_core::api::types::{
 };
 
 use crate::state::{AppState, BoardDragState, BoardMovePhase, Route, full_time_label};
-use crate::theme::UsineTheme;
+use crate::theme::{UsineTheme, tone_border};
 use crate::ui::board::{commit_board_move, menu::card_menu_trigger};
 use crate::ui::components::{
     item_mark_el, project_label_chip, repository_mark_with_pixels, with_raised_shadow,
@@ -286,16 +286,10 @@ pub fn dragged_card_overlay(
 
 fn card_frame(needs_you: bool, elevated: bool, theme: &UsineTheme) -> El {
     let border_color = if needs_you {
-        theme.colors.needs_you.alpha(0.45)
+        tone_border(theme.colors.needs_you)
     } else {
         theme.colors.border_subtle
     };
-    let hover_border = if needs_you {
-        theme.colors.needs_you.alpha(0.65)
-    } else {
-        theme.colors.text.alpha(0.15)
-    };
-
     let mut frame = col()
         .w_full()
         .py(10.0)
@@ -303,8 +297,8 @@ fn card_frame(needs_you: bool, elevated: bool, theme: &UsineTheme) -> El {
         .fill(theme.colors.mantle)
         .border(1.0, border_color);
 
-    if !elevated {
-        frame = frame.hover_border(hover_border);
+    if !elevated && !needs_you {
+        frame = frame.hover_border(theme.colors.border_strong);
     }
     frame
 }

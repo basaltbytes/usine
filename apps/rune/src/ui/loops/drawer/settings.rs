@@ -6,8 +6,9 @@ use rune_kit::{
     Button, ButtonVariant, Checkbox, ControlSize, NumberField, NumberFieldState, SegmentedControl,
     Select, SelectAppearance, SelectOption, Switch, TextInput,
 };
-use serde_json::{Value, json};
+use serde_json::Value;
 use usine_rune_core::api::types::ConfigProblem;
+use usine_rune_core::flow::model::encode_option;
 use usine_rune_core::flow::{
     FlowCi, FlowLabels, FlowLoop, FlowSelector, FlowStream, LabelChange, short_name,
 };
@@ -398,17 +399,17 @@ pub fn settings_section(
     // 4. Check run (PR loops only)
     if flow.stream == FlowStream::Pr {
         let loop_id_chk = flow.id.clone();
+        let check = flow.raw["check"].clone();
         let check_input = TextInput::new(&state.loops_ui.check_edit)
             .placeholder("e.g. usine/review (blank for none)")
             .width(None)
             .on_edit(|s: &mut AppState| &mut s.loops_ui.check_edit)
             .on_change(move |s: &mut AppState, _| {
                 let trimmed = s.loops_ui.check_edit.text.trim().to_owned();
-                let val = if trimmed.is_empty() {
-                    json!({ "_tag": "None" })
-                } else {
-                    json!({ "_tag": "Some", "value": trimmed })
-                };
+                let val = encode_option(
+                    &check,
+                    (!trimmed.is_empty()).then_some(Value::String(trimmed)),
+                );
                 edit_loop_field_and_check(s, &loop_id_chk, "check", Some(val));
             })
             .build(&theme.kit)
@@ -431,19 +432,20 @@ pub fn settings_section(
 
     // 5. Priority & Step
     let loop_id_pri = flow.id.clone();
+    let priority = flow.raw["priority"].clone();
     let priority_input = TextInput::new(&state.loops_ui.priority_edit)
         .placeholder("0 (int or CEL)")
         .width(None)
         .on_edit(|s: &mut AppState| &mut s.loops_ui.priority_edit)
         .on_change(move |s: &mut AppState, _| {
             let trimmed = s.loops_ui.priority_edit.text.trim().to_owned();
-            let val = if trimmed.is_empty() {
-                json!({ "_tag": "None" })
-            } else if let Ok(n) = trimmed.parse::<i64>() {
-                json!({ "_tag": "Some", "value": n })
-            } else {
-                json!({ "_tag": "Some", "value": trimmed })
-            };
+            let value = (!trimmed.is_empty()).then(|| {
+                trimmed
+                    .parse::<i64>()
+                    .map(Value::from)
+                    .unwrap_or(Value::String(trimmed))
+            });
+            let val = encode_option(&priority, value);
             edit_loop_field_and_check(s, &loop_id_pri, "priority", Some(val));
         })
         .build(&theme.kit)

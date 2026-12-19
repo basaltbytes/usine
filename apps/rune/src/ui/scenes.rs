@@ -20,8 +20,8 @@ use usine_rune_core::commands::{LogLine, LogStream, ServerPhase, ServerSnapshot}
 
 use self::detail::{
     scene_conversations, scene_loops, scene_loops_drawer, scene_loops_label_edit, scene_loops_list,
-    scene_notification_tray, scene_run, scene_run_drawer, scene_setup, scene_task,
-    scene_task_files, scene_task_walkthrough,
+    scene_notification_tray, scene_run, scene_run_drawer, scene_run_tools, scene_setup, scene_task,
+    scene_task_files, scene_task_walkthrough, scene_walkthrough_tables,
 };
 use self::full::{
     scene_access, scene_agent_detail, scene_agents, scene_history, scene_instance_settings,
@@ -55,7 +55,9 @@ static SCENES: &[SceneEntry] = &[
     ("task", scene_task),
     ("task-files", scene_task_files),
     ("task-walkthrough", scene_task_walkthrough),
+    ("walkthrough-tables", scene_walkthrough_tables),
     ("run", scene_run),
+    ("run-tools", scene_run_tools),
     ("loops", scene_loops),
     ("loops-drawer", scene_loops_drawer),
     ("loops-label-edit", scene_loops_label_edit),

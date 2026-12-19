@@ -217,14 +217,44 @@ fn loop_drafts_handle_field_edits_invalid_body_undo_and_reload() {
 }
 
 #[test]
+fn editing_a_label_preserves_loaded_fields_and_clears_the_description() {
+    let raw = json!({
+        "name": "review", "color": "aabbcc", "description": "old",
+        "rank": 4, "policy": {"notify": true}
+    });
+    let label: LabelFields = serde_json::from_value(raw.clone()).expect("label");
+    let mut drafts = FlowDrafts::new("usine");
+    drafts.edit_label_entry(
+        &[label],
+        Some("review"),
+        Some(LabelFields {
+            name: "review".into(),
+            color: Some("112233".into()),
+            ..LabelFields::default()
+        }),
+        None,
+    );
+    let saves = plan_flow_saves(&drafts);
+    assert_eq!(saves[0].base.value.as_ref(), Some(&raw));
+    assert_eq!(
+        saves[0].payload,
+        EntitySavePayload::Value(json!({
+            "name": "review", "color": "112233", "rank": 4, "policy": {"notify": true}
+        }))
+    );
+}
+
+#[test]
 fn plans_saves_in_strict_dependency_order_for_renames_case_changes_and_chains() {
     let declared = vec![
         LabelFields {
+            extra: Default::default(),
             name: "ready-for-agent".to_owned(),
             color: Some("1f883d".to_owned()),
             description: None,
         },
         LabelFields {
+            extra: Default::default(),
             name: "needs-design".to_owned(),
             color: Some("c5def5".to_owned()),
             description: None,
@@ -245,6 +275,7 @@ fn plans_saves_in_strict_dependency_order_for_renames_case_changes_and_chains() 
         &stored_loops,
         Some("ready-for-agent"),
         LabelFields {
+            extra: Default::default(),
             name: "ready-for-dev".to_owned(),
             color: Some("1f883d".to_owned()),
             description: None,
@@ -258,6 +289,7 @@ fn plans_saves_in_strict_dependency_order_for_renames_case_changes_and_chains() 
         &stored_loops,
         None,
         LabelFields {
+            extra: Default::default(),
             name: "needs-triage".to_owned(),
             color: None,
             description: Some("Not looked at yet".to_owned()),
@@ -303,6 +335,7 @@ fn plans_saves_in_strict_dependency_order_for_renames_case_changes_and_chains() 
         &declared,
         Some("needs-design"),
         Some(LabelFields {
+            extra: Default::default(),
             name: "Needs-Design".to_owned(),
             color: Some("c5def5".to_owned()),
             description: None,
@@ -320,6 +353,7 @@ fn plans_saves_in_strict_dependency_order_for_renames_case_changes_and_chains() 
         &declared,
         Some("needs-design"),
         Some(LabelFields {
+            extra: Default::default(),
             name: "design".to_owned(),
             color: Some("c5def5".to_owned()),
             description: None,
@@ -330,6 +364,7 @@ fn plans_saves_in_strict_dependency_order_for_renames_case_changes_and_chains() 
         &declared,
         Some("ready-for-agent"),
         Some(LabelFields {
+            extra: Default::default(),
             name: "needs-design".to_owned(),
             color: Some("1f883d".to_owned()),
             description: None,
@@ -462,6 +497,7 @@ async fn execute_flow_saves_auto_retries_unchanged_entities_and_gates_dependents
 
     // 3. Partial rename recovery: new label saved, loop invalid -> old label stays pending delete.
     let declared = vec![LabelFields {
+        extra: Default::default(),
         name: "ready-for-agent".to_owned(),
         color: Some("1f883d".to_owned()),
         description: None,
@@ -477,6 +513,7 @@ async fn execute_flow_saves_auto_retries_unchanged_entities_and_gates_dependents
         &[(start_stored.clone(), start_flow)],
         Some("ready-for-agent"),
         LabelFields {
+            extra: Default::default(),
             name: "ready-for-dev".to_owned(),
             color: Some("1f883d".to_owned()),
             description: None,
@@ -572,6 +609,7 @@ fn drafts_rename_label_updates_github_labels_effects_and_preserves_plugin_fields
     };
     let flow = read_flow_loop("usine/triage", &raw).expect("decode flow");
     let declared = vec![LabelFields {
+        extra: Default::default(),
         name: "needs-triage".to_owned(),
         color: Some("1d76db".to_owned()),
         description: None,
@@ -587,6 +625,7 @@ fn drafts_rename_label_updates_github_labels_effects_and_preserves_plugin_fields
         &[(stored.clone(), flow.clone())],
         Some("needs-triage"),
         LabelFields {
+            extra: Default::default(),
             name: "triage-queue".to_owned(),
             color: Some("1d76db".to_owned()),
             description: None,

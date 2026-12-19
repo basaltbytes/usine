@@ -1,4 +1,5 @@
 use super::*;
+use crate::theme::tone_border;
 
 pub(super) fn render_turn(
     state: &AppState,
@@ -438,7 +439,7 @@ pub(super) fn render_turn_state_footer(
                     .gap(4.0)
                     .radius(theme.kit.radius.sm)
                     .fill(theme.colors.run_failed.alpha(0.08))
-                    .border(1.0, theme.colors.run_failed.alpha(0.30))
+                    .border(1.0, tone_border(theme.colors.run_failed))
                     .child(
                         row()
                             .gap(6.0)

@@ -52,6 +52,7 @@ pub(crate) fn scene_loops(state: &mut AppState) {
     };
 
     let decl_label = |name: &str, color: &str, desc: &str| DeclaredLabelView {
+        extra: Default::default(),
         name: name.to_owned(),
         color: Some(color.to_owned()),
         description: Some(desc.to_owned()),

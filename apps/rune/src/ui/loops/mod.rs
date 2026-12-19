@@ -19,8 +19,9 @@ use usine_rune_core::commands::AppCommand;
 use usine_rune_core::flow::{EntitySaveStatus, project_loops, project_quarantined, short_name};
 
 use crate::state::AppState;
-use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{empty_state, page_frame, page_header, page_status, status_band};
+use crate::theme::{UsineTheme, icons, tone_border};
+use crate::ui::components::status::{page_status, status_band};
+use crate::ui::components::{empty_state, page_frame, page_header};
 use crate::ui::loops::state::{
     FlowSceneData, discard_flow_changes, open_new_loop_modal, request_view_mode, save_flow_changes,
 };
@@ -164,13 +165,16 @@ fn header_bar(state: &AppState, theme: &UsineTheme) -> El {
             .motion(rune::Spring::NONE),
     );
 
-    page_frame(col()).pb(20.0).child(page_header(
-        text("Loops"),
-        None,
-        Some(page_status(state, theme)),
-        Some(right),
-        theme,
-    ))
+    page_frame(col())
+        .pb(20.0)
+        .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
+        .child(page_header(
+            text("Loops"),
+            None,
+            Some(page_status(state, theme)),
+            Some(right),
+            theme,
+        ))
 }
 
 fn draft_failures_banner(state: &AppState, project_id: &str, theme: &UsineTheme) -> Option<El> {
@@ -305,7 +309,7 @@ fn draft_failures_banner(state: &AppState, project_id: &str, theme: &UsineTheme)
         .py(10.0)
         .gap(8.0)
         .fill(theme.colors.run_failed.alpha(0.12))
-        .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.run_failed.alpha(0.35));
+        .border_sides([0.0, 0.0, 1.0, 0.0], tone_border(theme.colors.run_failed));
     for r in rows {
         banner = banner.child(r);
     }
@@ -519,7 +523,7 @@ fn quarantined_strip(loops: &[&QuarantinedLoopView], theme: &UsineTheme) -> El {
                 .gap(3.0)
                 .radius(6.0)
                 .fill(theme.colors.base)
-                .border(1.0, theme.colors.run_failed.alpha(0.45))
+                .border(1.0, tone_border(theme.colors.run_failed))
                 .child(
                     row()
                         .w_full()
