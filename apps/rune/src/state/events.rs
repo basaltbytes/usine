@@ -294,10 +294,7 @@ impl AppState {
                 attempt_id,
                 before,
                 error,
-            } => {
-                self.earlier_page_failed(&run_id, &attempt_id, before);
-                self.push_toast(format!("Load earlier transcript: {error}"), true);
-            }
+            } => self.on_earlier_transcript_failed(&run_id, &attempt_id, before, &error),
             BackendEvent::RunLoaded {
                 detail,
                 append_tail,

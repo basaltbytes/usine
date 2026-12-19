@@ -86,7 +86,7 @@ impl Reader {
         }
     }
 
-    fn page_failed(&mut self, attempt: &str, before: u64) {
+    pub(super) fn page_failed(&mut self, attempt: &str, before: u64) {
         if let Restore::Paging {
             anchor,
             before: requested,
@@ -251,14 +251,6 @@ impl AppState {
         }
         run.at_bottom = false;
         self.resume_restore();
-    }
-
-    pub(super) fn earlier_page_failed(&mut self, id: &str, attempt: &str, before: u64) {
-        if let Some(run) = &mut self.active_run
-            && run.detail.as_ref().is_some_and(|d| d.run.id == id)
-        {
-            run.reader.page_failed(attempt, before);
-        }
     }
 
     pub(super) fn resume_restore(&mut self) {

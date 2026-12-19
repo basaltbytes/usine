@@ -59,6 +59,21 @@ impl AppState {
         }
     }
 
+    pub(super) fn on_earlier_transcript_failed(
+        &mut self,
+        run_id: &str,
+        attempt_id: &str,
+        before: u64,
+        error: &str,
+    ) {
+        if let Some(run) = &mut self.active_run
+            && run.detail.as_ref().is_some_and(|d| d.run.id == run_id)
+        {
+            run.reader.page_failed(attempt_id, before);
+        }
+        self.push_toast(format!("Load earlier transcript: {error}"), true);
+    }
+
     pub(super) fn on_run_loaded(
         &mut self,
         detail: RunDetailView,
