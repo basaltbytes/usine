@@ -6,6 +6,7 @@ mod list;
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::brand_mark_el;
+use crate::ui::components::compact_empty_state;
 use crate::ui::markdown::{plain_markdown_el, sanitize_key_segment};
 use crate::ui::settings::editor::{
     EditorLayout, EntityEditorConfig, PageKind, dispatch_entity_save, entity_editor_shell,
@@ -333,9 +334,7 @@ fn agent_read_body(
     );
 
     let persona_body = if persona.trim().is_empty() {
-        text("No persona instructions.")
-            .font(theme.kit.ty.small)
-            .color(theme.colors.overlay0)
+        compact_empty_state("No persona instructions.", theme)
     } else {
         plain_markdown_el(
             persona,
@@ -367,9 +366,7 @@ fn loop_links_row(
 ) -> El {
     let safe_agent = sanitize_key_segment(agent_name);
     if references.is_empty() {
-        return text("No loop uses this agent.")
-            .font(theme.kit.ty.small)
-            .color(theme.colors.overlay0);
+        return compact_empty_state("No loop uses this agent.", theme);
     }
 
     let mut chips = row().gap(6.0).flex_wrap().center_y();

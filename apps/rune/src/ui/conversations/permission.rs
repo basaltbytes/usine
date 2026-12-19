@@ -16,7 +16,9 @@ use usine_rune_core::conversations::{
 
 use crate::state::{AppState, DisclosureState};
 use crate::theme::{UsineTheme, icons, tone_border};
-use crate::ui::components::{open_external_url, panel_card, usine_mark_running_el};
+use crate::ui::components::{
+    compact_empty_state, open_external_url, panel_card, usine_mark_running_el,
+};
 use crate::ui::conversations::{scope_display_name, scope_mark_el};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::transcript::tool::{DisclosureScope, code_panel_el};
@@ -163,9 +165,7 @@ fn arguments_section(
     theme: &UsineTheme,
 ) -> El {
     if rows.is_empty() {
-        return text("No arguments")
-            .font(theme.kit.ty.small)
-            .color(theme.colors.subtext0);
+        return compact_empty_state("No arguments", theme);
     }
 
     let dkey = format!("perm-args:{safe_id}");

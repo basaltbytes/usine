@@ -16,6 +16,8 @@ mod tests;
 
 use crate::state::{AppState, TaskState, full_time_label};
 use crate::theme::{UsineTheme, icons};
+use crate::ui::components::compact_empty_state;
+use crate::ui::components::loading_skeleton_panel;
 use crate::ui::components::panel_card;
 use crate::ui::task_detail::outputs;
 use controls::{reset_banner_view, stale_banner_view};
@@ -226,11 +228,7 @@ pub fn view(
 ) -> El {
     let Some(selected) = outputs::selected_walkthrough(walkthroughs, task_state) else {
         return single_column_walkthrough(
-            col().child(
-                text("No walkthrough available.")
-                    .font(theme.kit.ty.ui)
-                    .color(theme.colors.subtext0),
-            ),
+            col().child(compact_empty_state("No walkthrough available.", theme)),
             theme,
         );
     };
@@ -281,7 +279,15 @@ pub fn view(
             if let Some(banner) = stale_banner_view(selected, pr_head, 0, default_strings, theme) {
                 inner = inner.child(banner);
             }
-            single_column_walkthrough(inner.child(loading_skeleton(theme)), theme)
+            single_column_walkthrough(
+                inner.child(loading_skeleton_panel(
+                    "Loading walkthrough…",
+                    "Fetching the selected walkthrough.",
+                    4,
+                    theme,
+                )),
+                theme,
+            )
         }
         Some(c) if c.error.is_some() => {
             let err = c.error.clone().unwrap_or_default();
@@ -517,35 +523,4 @@ pub fn view(
             )
         }
     }
-}
-
-fn loading_skeleton(theme: &UsineTheme) -> El {
-    col()
-        .key("task-walkthrough-loading")
-        .w_full()
-        .gap(12.0)
-        .py(4.0)
-        .child(
-            row()
-                .gap(8.0)
-                .center_y()
-                .child(icon(&icons::REFRESH, 14.0).color(theme.colors.subtext0))
-                .child(
-                    text("Loading walkthrough…")
-                        .font(theme.kit.ty.ui)
-                        .color(theme.colors.subtext0),
-                ),
-        )
-        .child(
-            el().w_full()
-                .h(32.0)
-                .radius(theme.kit.radius.md)
-                .fill(theme.colors.surface0.alpha(0.50)),
-        )
-        .child(
-            el().w_full()
-                .h(96.0)
-                .radius(theme.kit.radius.md)
-                .fill(theme.colors.surface0.alpha(0.40)),
-        )
 }

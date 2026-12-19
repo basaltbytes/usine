@@ -17,7 +17,7 @@ use crate::theme::{ThemedOverlay, UsineTheme, icons};
 use crate::ui::board::card::{current_run, origin_number, retry_description};
 use crate::ui::board::commit_board_move;
 use crate::ui::components::{
-    item_state_icon, open_external_url, surface_card, usine_mark_running_el,
+    compact_empty_state, item_state_icon, open_external_url, surface_card, usine_mark_running_el,
 };
 
 /// Formats an item kind + number for sentences, e.g. `issue #142` or `pull request #188`.
@@ -443,13 +443,7 @@ fn run_history_section(
             .filter(|r| Some(r.id.as_str()) != displayed_id)
             .collect();
         if past_runs.is_empty() {
-            sub_list = sub_list.child(
-                row().w_full().h(26.0).px(8.0).center_y().child(
-                    text("No earlier runs")
-                        .font(theme.kit.ty.small)
-                        .color(theme.colors.subtext0),
-                ),
-            );
+            sub_list = sub_list.child(compact_empty_state("No earlier runs", theme));
         } else {
             for r in past_runs {
                 let rid = r.id.clone();

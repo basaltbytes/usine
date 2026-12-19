@@ -24,8 +24,9 @@ use crate::state::{
 };
 use crate::theme::{ThemedOverlay, UsineTheme, icons, tone_border};
 use crate::ui::components::{
-    Column, DataTable, data_table, empty_state, item_mark_el, item_state_icon, page_frame,
-    page_header, page_scroll, repository_mark_with_pixels, state_dot, usine_mark_running_el,
+    Column, DataTable, data_table, empty_state, item_mark_el, item_state_icon,
+    loading_skeleton_panel, page_frame, page_header, page_scroll, repository_mark_with_pixels,
+    state_dot, usine_mark_running_el,
 };
 use crate::ui::live_clock::duration_placeholder;
 use crate::ui::run::parts::{format_commas, short_loop_name, short_prefix};
@@ -67,11 +68,10 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &m
             state,
             "tasks-loading-scroll",
             "Tasks",
-            empty_state(
-                &icons::TASKS,
+            loading_skeleton_panel(
                 "Loading tasks…",
                 "Fetching full project task history.",
-                None,
+                4,
                 theme,
             ),
             theme,

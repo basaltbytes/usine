@@ -7,6 +7,7 @@ mod machines;
 
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
+use crate::ui::components::compact_empty_state;
 use crate::ui::components::loading_skeleton_panel;
 use crate::ui::components::panel_card;
 use crate::ui::components::surface_card;
@@ -224,9 +225,7 @@ fn render_run_details(state: &AppState, runs: &RunStatisticsView, theme: &UsineT
         &format!("Runs closed per {period_word}"),
         None,
         if closed == 0 {
-            text(format!("No closed runs {phrase}."))
-                .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0)
+            compact_empty_state(format!("No closed runs {phrase}."), theme)
         } else {
             throughput_chart(
                 data_revision,
@@ -240,9 +239,7 @@ fn render_run_details(state: &AppState, runs: &RunStatisticsView, theme: &UsineT
     );
 
     let attention_body = if attention.approvals + attention.failures == 0 {
-        text(format!("No approvals or failures {phrase}."))
-            .font(theme.kit.ty.small)
-            .color(theme.colors.subtext0)
+        compact_empty_state(format!("No approvals or failures {phrase}."), theme)
     } else {
         col()
             .w_full()
@@ -304,9 +301,7 @@ fn render_run_details(state: &AppState, runs: &RunStatisticsView, theme: &UsineT
         "Attempts per run",
         None,
         if runs.attempts_per_run.is_empty() {
-            text(format!("No closed runs with an attempt {phrase}."))
-                .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0)
+            compact_empty_state(format!("No closed runs with an attempt {phrase}."), theme)
         } else {
             render_attempts_distribution(&runs.attempts_per_run, theme)
         },
@@ -317,9 +312,7 @@ fn render_run_details(state: &AppState, runs: &RunStatisticsView, theme: &UsineT
         "Queue wait",
         None,
         if runs.queue_wait.is_empty() {
-            text(format!("No attempts started {phrase}."))
-                .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0)
+            compact_empty_state(format!("No attempts started {phrase}."), theme)
         } else {
             let mut list = col().w_full().gap(8.0);
             for item in &runs.queue_wait {
@@ -352,9 +345,7 @@ fn render_run_details(state: &AppState, runs: &RunStatisticsView, theme: &UsineT
         "Worker utilization",
         None,
         if runs.utilization.is_empty() {
-            text("No configured workers in this window.")
-                .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0)
+            compact_empty_state("No configured workers in this window.", theme)
         } else {
             render_utilization_meters(&runs.utilization, theme)
         },

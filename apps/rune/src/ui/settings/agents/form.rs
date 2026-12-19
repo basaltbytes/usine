@@ -5,6 +5,7 @@ use super::{
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::brand_mark_el;
+use crate::ui::components::compact_empty_state;
 use crate::ui::components::surface_card;
 use crate::ui::markdown::{plain_markdown_el, sanitize_key_segment};
 use crate::ui::settings::editor::{
@@ -32,9 +33,7 @@ fn harness_selector(
     }
 
     if options.is_empty() {
-        return text("No harnesses reported by server capabilities yet.")
-            .font(theme.kit.ty.small)
-            .color(theme.colors.subtext0);
+        return compact_empty_state("No harnesses reported by server capabilities yet.", theme);
     }
 
     let mut group = surface_card(row(), theme)

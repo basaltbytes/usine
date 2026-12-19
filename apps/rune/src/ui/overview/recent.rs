@@ -2,7 +2,9 @@ use super::{OriginLookup, clickable_task_cell};
 use crate::state::{AppState, duration_label_web, full_time_label};
 use crate::theme::UsineTheme;
 use crate::ui::components::read::DetailPrefetch;
-use crate::ui::components::{Column, data_table, item_mark_el, section_heading};
+use crate::ui::components::{
+    Column, compact_empty_state, data_table, item_mark_el, section_heading,
+};
 use crate::ui::live_clock::LiveClockKind;
 use crate::ui::run::parts::{run_verdict_el, short_loop_name};
 use chrono::{DateTime, Utc};
@@ -53,11 +55,7 @@ pub(super) fn recent_runs_section(
         .child(section_heading("Recent runs", None, None, theme));
 
     if outcomes.is_empty() {
-        return section.child(
-            text("No recent runs")
-                .font(theme.kit.ty.ui)
-                .color(theme.colors.subtext0),
-        );
+        return section.child(compact_empty_state("No recent runs", theme));
     }
 
     let table = data_table(

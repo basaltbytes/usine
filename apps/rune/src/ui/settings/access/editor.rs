@@ -4,6 +4,7 @@ use super::{
 };
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons, tone_border};
+use crate::ui::components::compact_empty_state;
 use crate::ui::components::surface_card;
 use crate::ui::settings::editor::{
     EditorLayout, EntityEditorConfig, choice_pills, create_entity_panel, dispatch_entity_save,
@@ -291,9 +292,7 @@ fn binding_form_body(
                 .center_y()
                 .flex_wrap()
                 .child(
-                    text("No enrolled members loaded. You can enter a GitHub user ID below or enroll members first.")
-                        .font(theme.kit.ty.small)
-                        .color(theme.colors.subtext0),
+                    compact_empty_state("No enrolled members loaded. You can enter a GitHub user ID below or enroll members first.", theme),
                 )
                 .child(
                     Button::new("Open Members")

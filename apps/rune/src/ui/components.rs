@@ -113,8 +113,8 @@ pub fn usine_mark_running_el(size: f32, theme: &UsineTheme) -> El {
 
 /// Renders subtle `Skeleton` shimmer lines alongside a clean loading header.
 pub fn loading_skeleton_panel(title: &str, subtitle: &str, lines: usize, theme: &UsineTheme) -> El {
-    let shimmer_color = theme.colors.surface0.alpha(0.70);
     panel_card(col(), theme)
+        .key("loading-skeleton")
         .w_full()
         .padding(16.0)
         .gap(12.0)
@@ -125,39 +125,46 @@ pub fn loading_skeleton_panel(title: &str, subtitle: &str, lines: usize, theme: 
                 .child(usine_mark_running_el(16.0, theme))
                 .child(
                     col()
+                        .grow(1.0)
+                        .min_w(0.0)
                         .gap(2.0)
                         .child(
                             text(title.to_owned())
+                                .wrap()
                                 .font(theme.kit.ty.ui_medium)
                                 .color(theme.colors.text),
                         )
                         .child(
                             text(subtitle.to_owned())
+                                .wrap()
                                 .font(theme.kit.ty.small)
                                 .color(theme.colors.subtext0),
                         ),
                 ),
         )
+        .child(loading_skeleton_row(lines, theme))
+}
+
+pub fn loading_skeleton_row(lines: usize, theme: &UsineTheme) -> El {
+    let shimmer = theme.colors.surface0.alpha(0.70);
+    col()
+        .w_full()
+        .gap(8.0)
         .child(
-            col()
-                .w_full()
-                .gap(12.0)
-                .child(
-                    Skeleton::new()
-                        .width(220.0)
-                        .height(14.0)
-                        .color(shimmer_color)
-                        .build(&theme.kit)
-                        .key("loading-skeleton-heading"),
-                )
-                .child(
-                    Skeleton::new()
-                        .lines(lines.max(2))
-                        .height(11.0)
-                        .color(shimmer_color)
-                        .build(&theme.kit)
-                        .key("loading-skeleton-lines"),
-                ),
+            Skeleton::new()
+                .width(180.0)
+                .height(14.0)
+                .color(shimmer)
+                .build(&theme.kit)
+                .key("loading-skeleton-heading"),
+        )
+        .child(
+            Skeleton::new()
+                .lines(lines)
+                .height(11.0)
+                .color(shimmer)
+                .build(&theme.kit)
+                .key("loading-skeleton-lines"),
         )
 }
 
@@ -625,7 +632,29 @@ pub fn surface_card(frame: El, theme: &UsineTheme) -> El {
         .border(1.0, theme.colors.border_subtle)
 }
 
-/// Clean centered empty state card.
+/// A single line of guidance in a card or list that already provides a frame.
+pub fn compact_empty_state(message: impl Into<String>, theme: &UsineTheme) -> El {
+    row()
+        .key("empty-state")
+        .w_full()
+        .gap(8.0)
+        .py(4.0)
+        .center_y()
+        .child(
+            icon(&icons::INFO, 14.0)
+                .color(theme.colors.subtext0)
+                .a11y_hidden(),
+        )
+        .child(
+            text(message.into())
+                .font(theme.kit.ty.small)
+                .color(theme.colors.subtext0)
+                .grow(1.0)
+                .min_w(0.0)
+                .wrap(),
+        )
+}
+
 pub fn empty_state(
     glyph: &'static Icon,
     title: &str,
@@ -634,6 +663,7 @@ pub fn empty_state(
     theme: &UsineTheme,
 ) -> El {
     let mut inner = panel_card(col(), theme)
+        .key("empty-state")
         .w_full()
         .py(24.0)
         .px(20.0)

@@ -15,6 +15,8 @@ use crate::state::{AppState, TrackedBoardMove};
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::board::card::{BoardCardParams, board_card, task_stall};
 use crate::ui::board::flow::{LaneFlow, flow_arrow};
+use crate::ui::components::compact_empty_state;
+use crate::ui::components::panel_card;
 use crate::ui::components::project_label_chip;
 use crate::ui::palette::page;
 
@@ -144,18 +146,11 @@ pub fn board_column(params: BoardColumnParams<'_>) -> El {
     let mut cards_col = col().w_full().gap(8.0).pb(4.0);
     if count == 0 && !is_loading_history {
         cards_col = cards_col.child(
-            row()
+            panel_card(col(), theme)
                 .key(format!("lane-empty-{}", lane.id()))
                 .w_full()
-                .px(12.0)
-                .py(8.0)
-                .radius(theme.kit.radius.md)
-                .border(1.0, theme.colors.border_input)
-                .child(
-                    text("No tasks")
-                        .font(theme.kit.ty.small)
-                        .color(theme.colors.subtext0),
-                ),
+                .padding(8.0)
+                .child(compact_empty_state("No tasks", theme)),
         );
     }
 

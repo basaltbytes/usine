@@ -8,7 +8,9 @@ use usine_rune_core::api::types::{AttemptOutcomeView, FailureView, RunDetailView
 
 use crate::state::{AppState, day_time_label, full_time_label, relative_time};
 use crate::theme::{UsineTheme, icons, tone_border};
-use crate::ui::components::{open_external_url, panel_card, state_dot, usine_mark_running_el};
+use crate::ui::components::{
+    compact_empty_state, open_external_url, panel_card, state_dot, usine_mark_running_el,
+};
 
 use super::{
     harness_label_for, out_of_memory_el, result_message_el, run_markdown_el, salvage_line_el,
@@ -397,9 +399,7 @@ pub(crate) fn latest_run_message_el(
 
 fn failed_summary_el(run: &RunView, state: &AppState, theme: &UsineTheme) -> El {
     let Some(attempt) = run.attempts.last() else {
-        return text("No attempt started")
-            .font(theme.kit.ty.ui)
-            .color(theme.colors.subtext0);
+        return compact_empty_state("No attempt started", theme);
     };
     let Some(AttemptOutcomeView::Failed {
         failure,
@@ -508,9 +508,7 @@ fn failed_summary_el(run: &RunView, state: &AppState, theme: &UsineTheme) -> El 
 
 fn canceled_summary_el(run: &RunView, theme: &UsineTheme) -> El {
     let Some(attempt) = run.attempts.last() else {
-        return text("No attempt started")
-            .font(theme.kit.ty.ui)
-            .color(theme.colors.subtext0);
+        return compact_empty_state("No attempt started", theme);
     };
 
     let mut stack = col()

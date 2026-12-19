@@ -9,6 +9,7 @@ use usine_rune_core::flow::{project_loops, project_quarantined};
 
 use crate::state::AppState;
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
+use crate::ui::components::compact_empty_state;
 
 /// Mounts the `New loop` dialog into `overlays` when open.
 pub fn mount_new_loop_dialog(
@@ -75,9 +76,7 @@ pub fn mount_new_loop_dialog(
 
     let has_agents = !agent_options.is_empty();
     let agent_field = if !has_agents {
-        text("No agents configured in the roster yet.")
-            .font(theme.kit.ty.small)
-            .color(theme.colors.warning)
+        compact_empty_state("No agents configured in the roster yet.", theme)
     } else {
         make_agent_select(agent_options.clone()).build_trigger(&theme.kit)
     };

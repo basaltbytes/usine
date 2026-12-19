@@ -4,6 +4,7 @@ mod header;
 
 use crate::state::{AppState, TaskState};
 use crate::theme::{UsineTheme, icons, tone_border};
+use crate::ui::components::compact_empty_state;
 use header::render_file_header;
 use rune::{Color, Cursor, El, KeyEvent, Tx, col, icon, row, text};
 use rune_kit::diff::{
@@ -371,13 +372,10 @@ pub fn file_changes_view(
     }
 
     if changes.files.is_empty() {
-        return stack.child(
-            row().w_full().padding(24.0).child(
-                text("No files changed in this comparison.")
-                    .font(theme.kit.ty.ui)
-                    .color(theme.colors.subtext0),
-            ),
-        );
+        return stack.child(row().w_full().padding(24.0).child(compact_empty_state(
+            "No files changed in this comparison.",
+            theme,
+        )));
     }
 
     let cache_key = (

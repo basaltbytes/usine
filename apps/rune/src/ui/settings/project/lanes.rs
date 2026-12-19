@@ -5,7 +5,9 @@ use super::{
 };
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons, tone_border};
-use crate::ui::components::{github_label_chip, item_state_icon, surface_card};
+use crate::ui::components::{
+    compact_empty_state, github_label_chip, item_state_icon, surface_card,
+};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{field_divider, field_problem, settings_card};
 use rune::{Color, Cursor, El, TextEdit, col, icon, row, text};
@@ -263,10 +265,7 @@ pub(super) fn board_lanes_card(state: &AppState, project_id: &str, theme: &Usine
                 .px(12.0)
                 .py(12.0)
                 .child(
-                    text("No board lanes configured. Add lanes to group issues and pull requests by label or GitHub state.")
-                        .font(theme.kit.ty.small)
-                        .color(theme.colors.subtext0)
-                        .wrap(),
+                    compact_empty_state("No board lanes configured. Add lanes to group issues and pull requests by label or GitHub state.", theme),
                 ),
         );
     } else {
@@ -395,11 +394,10 @@ pub(super) fn board_lanes_card(state: &AppState, project_id: &str, theme: &Usine
             // Active source chips
             let mut active_sources = row().w_full().gap(6.0).flex_wrap().center_y();
             if lane.sources.is_empty() {
-                active_sources = active_sources.child(
-                    text("No sources yet — add a label or item state below.")
-                        .font(theme.kit.ty.small)
-                        .color(theme.colors.overlay0),
-                );
+                active_sources = active_sources.child(compact_empty_state(
+                    "No sources yet — add a label or item state below.",
+                    theme,
+                ));
             } else {
                 for (s_idx, src) in lane.sources.iter().enumerate() {
                     let id_rm_src = project_id.to_owned();

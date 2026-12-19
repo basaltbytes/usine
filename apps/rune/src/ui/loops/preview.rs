@@ -9,6 +9,7 @@ use usine_rune_core::flow::{FlowStream, short_name};
 
 use crate::state::AppState;
 use crate::theme::{ThemedOverlay, UsineTheme, icons, tone_border};
+use crate::ui::components::compact_empty_state;
 use crate::ui::components::surface_card;
 use crate::ui::loops::nodes::{stream_icon, stream_short_label};
 
@@ -135,25 +136,19 @@ fn preview_loaded_body(
     );
 
     if !data.repositories_without_items.is_empty() {
-        out = out.child(
-            text(format!(
+        out = out.child(compact_empty_state(
+            format!(
                 "No stored items for this stream yet: {}.",
                 data.repositories_without_items.join(", ")
-            ))
-            .font(theme.kit.ty.small)
-            .color(theme.colors.subtext0)
-            .wrap(),
-        );
+            ),
+            theme,
+        ));
     }
 
     if data.items.is_empty() {
-        out = out.child(
-            surface_card(row(), theme).w_full().padding(16.0).child(
-                text("No stored items match this loop.")
-                    .font(theme.kit.ty.small)
-                    .color(theme.colors.overlay0),
-            ),
-        );
+        out = out.child(surface_card(row(), theme).w_full().padding(16.0).child(
+            compact_empty_state("No stored items match this loop.", theme),
+        ));
     } else {
         let mut table = surface_card(col(), theme)
             .w_full()

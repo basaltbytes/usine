@@ -12,7 +12,8 @@ use usine_rune_core::commands::AppCommand;
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{
-    Column, DataTable, data_table, empty_state, loading_skeleton_panel, panel_card,
+    Column, DataTable, compact_empty_state, data_table, empty_state, loading_skeleton_panel,
+    panel_card,
 };
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::palette::page::{self, PageButton};
@@ -279,11 +280,7 @@ fn member_row(
     );
 
     let bindings_col = if member_bindings.is_empty() {
-        col().child(
-            text("No bindings")
-                .font(theme.body_sm())
-                .color(theme.colors.subtext0),
-        )
+        col().child(compact_empty_state("No bindings", theme))
     } else {
         let mut chips = row().gap(6.0).flex_wrap().center_y();
         for binding in member_bindings {

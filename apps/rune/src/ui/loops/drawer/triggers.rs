@@ -14,6 +14,7 @@ use usine_rune_core::flow::{
 
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
+use crate::ui::components::compact_empty_state;
 use crate::ui::components::surface_card;
 use crate::ui::loops::nodes::lifted_accent_color;
 use crate::ui::loops::state::{
@@ -370,9 +371,7 @@ pub fn payload_field_picker(
     let mut list = col().w_full().gap(2.0);
     if filtered.is_empty() {
         list = list.child(
-            text("No matching field.")
-                .font(theme.kit.ty.small)
-                .color(theme.colors.overlay0)
+            compact_empty_state("No matching field.", theme)
                 .px(6.0)
                 .py(8.0),
         );

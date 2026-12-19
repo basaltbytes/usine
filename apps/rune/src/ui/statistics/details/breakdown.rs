@@ -1,7 +1,7 @@
 use super::{detail_card, median_label, outcome_total};
 use crate::state::{AppState, StatisticsBreakdownTab, format_cost, format_tokens};
 use crate::theme::UsineTheme;
-use crate::ui::components::{Column, brand_mark_el, data_table};
+use crate::ui::components::{Column, brand_mark_el, compact_empty_state, data_table};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::choice_pills;
 use crate::ui::statistics::models::harness_display_label;
@@ -105,9 +105,10 @@ pub(super) fn render_breakdown_card(
     };
 
     let body = if entries.is_empty() {
-        text(format!("No closed runs {}.", window_phrase(runs.window)))
-            .font(theme.kit.ty.small)
-            .color(theme.colors.subtext0)
+        compact_empty_state(
+            format!("No closed runs {}.", window_phrase(runs.window)),
+            theme,
+        )
     } else {
         let table = data_table(
             "stats-breakdown",

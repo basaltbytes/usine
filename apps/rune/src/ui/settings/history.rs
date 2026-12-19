@@ -13,7 +13,7 @@ use usine_rune_core::commands::AppCommand;
 use crate::state::{AppState, clock_label, full_time_label, relative_time};
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{
-    empty_state, loading_skeleton_panel, panel_card, usine_mark_running_el,
+    compact_empty_state, empty_state, loading_skeleton_panel, panel_card, usine_mark_running_el,
 };
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
@@ -139,11 +139,10 @@ fn render_revision_detail_body(
         .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle);
 
     if detail.changes.is_empty() {
-        body = body.child(
-            text("No entity changes recorded in this revision.")
-                .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0),
-        );
+        body = body.child(compact_empty_state(
+            "No entity changes recorded in this revision.",
+            theme,
+        ));
     } else {
         for (idx, change) in detail.changes.iter().enumerate() {
             let before = format_revision_value(change.before.as_ref());

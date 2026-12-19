@@ -4,7 +4,7 @@ use super::{
 };
 use crate::state::{format_cost, format_tokens};
 use crate::theme::{UsineTheme, icons, tone_border};
-use crate::ui::components::{Column, data_table, panel_card};
+use crate::ui::components::{Column, compact_empty_state, data_table, panel_card};
 use crate::ui::statistics::charts::{
     ChartHoverState, ShareBarHoverState, SparkReadoutKind, SparklineSpec, compute_spark_buckets,
     loop_share_parts, share_bar, sparkline_canvas, waiting_share_part,
@@ -363,11 +363,10 @@ pub(super) fn kpi_tokens_per_task_card(
                 )
                 .child(share_bar("stats-tokens-share", &parts, hover, theme));
         } else {
-            card = card.child(
-                text("No token reports in this window.")
-                    .font(theme.kit.ty.small)
-                    .color(theme.colors.subtext0),
-            );
+            card = card.child(compact_empty_state(
+                "No token reports in this window.",
+                theme,
+            ));
         }
 
         card
@@ -443,11 +442,10 @@ pub(super) fn time_per_task_card(
             );
 
         let Some(t) = time else {
-            return card.child(
-                text("No task with recorded attempt times.")
-                    .font(theme.kit.ty.small)
-                    .color(theme.colors.subtext0),
-            );
+            return card.child(compact_empty_state(
+                "No task with recorded attempt times.",
+                theme,
+            ));
         };
 
         let mut parts = loop_share_parts(&data.loops, &t.loops, theme);

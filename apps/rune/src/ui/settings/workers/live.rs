@@ -11,7 +11,9 @@ use super::helpers::{
 use super::summary::worker_read_summary_card;
 use crate::state::{AppState, Route, day_time_label, elapsed_label};
 use crate::theme::{UsineTheme, icons, tone_border};
-use crate::ui::components::{Column, DataTable, brand_mark_el, data_table, empty_state};
+use crate::ui::components::{
+    Column, DataTable, brand_mark_el, compact_empty_state, data_table, empty_state,
+};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{settings_card, status_pill};
 
@@ -93,11 +95,7 @@ fn machines_card(worker: &WorkerConfigurationView, theme: &UsineTheme) -> El {
     }
 
     if worker.machines.is_empty() {
-        body = body.child(
-            text("No active machines.")
-                .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0),
-        );
+        body = body.child(compact_empty_state("No active machines.", theme));
     } else {
         let rows = worker
             .machines
@@ -253,11 +251,10 @@ fn preflight_and_findings_card(
 
     let has_any = worker.prerequisites.is_some() || !worker.harnesses.is_empty();
     if !has_any {
-        body = body.child(
-            text("No preflight results recorded since the server started.")
-                .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0),
-        );
+        body = body.child(compact_empty_state(
+            "No preflight results recorded since the server started.",
+            theme,
+        ));
     } else {
         let table = data_table(
             "worker-preflight",

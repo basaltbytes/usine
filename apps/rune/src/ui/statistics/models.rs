@@ -6,7 +6,7 @@ use usine_rune_core::api::types::{AgentModelsView, ModelOutcomeView, OperatorVie
 
 use crate::state::{AppState, Route, format_cost, format_tokens};
 use crate::theme::UsineTheme;
-use crate::ui::components::{Column, brand_mark_el, data_table, panel_card};
+use crate::ui::components::{Column, brand_mark_el, compact_empty_state, data_table, panel_card};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::status_pill;
 use crate::ui::statistics::right_cell;
@@ -116,11 +116,10 @@ pub(crate) fn model_comparison_table(
     }
 
     if models.is_empty() {
-        return container.child(
-            text("No model outcomes recorded in this window.")
-                .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0),
-        );
+        return container.child(compact_empty_state(
+            "No model outcomes recorded in this window.",
+            theme,
+        ));
     }
 
     let table = data_table(

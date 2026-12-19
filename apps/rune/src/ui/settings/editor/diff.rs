@@ -1,5 +1,6 @@
 //! Unified line diff engine and scrollable diff card shared by conflict resolution and history.
 
+use crate::ui::components::compact_empty_state;
 use crate::ui::components::inset_header_corners;
 use crate::ui::components::surface_card;
 use rune::{Color, El, Tx, col, row, text};
@@ -310,11 +311,7 @@ pub fn unified_diff_view(
         .child(copy_btn);
 
     let body = if lines.is_empty() {
-        row().w_full().px(12.0).py(8.0).child(
-            text("No text changes")
-                .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0),
-        )
+        compact_empty_state("No text changes", theme)
     } else {
         let mut rows = col().w_full().py(4.0);
         for (idx, line) in lines.iter().enumerate() {

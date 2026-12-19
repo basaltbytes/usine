@@ -14,6 +14,7 @@ use usine_rune_core::commands::AppCommand;
 
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
+use crate::ui::components::compact_empty_state;
 use crate::ui::components::keycap;
 use crate::ui::components::overlay_surface;
 use crate::ui::run::parts::{short_loop_name, short_prefix};
@@ -95,13 +96,7 @@ pub(crate) fn overlay(state: &AppState, theme: &UsineTheme, page: PageCommands) 
 
     let mut list = col().w_full().padding(6.0).gap(2.0);
     if entries.is_empty() {
-        list = list.child(
-            row().w_full().py(16.0).center().child(
-                text("No matching commands")
-                    .font(theme.kit.ty.ui)
-                    .color(theme.colors.subtext0),
-            ),
-        );
+        list = list.child(compact_empty_state("No matching commands", theme));
     } else {
         let mut previous_group = None;
         for (idx, item) in entries.iter().enumerate() {

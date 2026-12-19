@@ -9,6 +9,7 @@ use super::helpers::{CLOUDFLARE_INSTANCE_TYPES, dynamic_api_key_providers};
 use super::serialize::{ensure_worker_object, get_path_str};
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
+use crate::ui::components::compact_empty_state;
 use crate::ui::components::surface_card;
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
@@ -37,11 +38,10 @@ fn cloudflare_llm_providers_editor(state: &AppState, worker_name: &str, theme: &
 
     let mut rows = col().w_full().gap(8.0);
     if existing.is_empty() {
-        rows = rows.child(
-            text("No LLM provider environment variables configured yet.")
-                .font(theme.kit.ty.small)
-                .color(theme.colors.overlay0),
-        );
+        rows = rows.child(compact_empty_state(
+            "No LLM provider environment variables configured yet.",
+            theme,
+        ));
     } else {
         for (idx, (prov_id, env_var)) in existing.iter().enumerate() {
             let w_rm = worker_name.to_owned();

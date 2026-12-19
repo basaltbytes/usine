@@ -11,6 +11,7 @@ use usine_rune_core::flow::{FlowLane, FlowLaneSource, lanes_array_json};
 
 use crate::state::{AppState, Route};
 use crate::theme::UsineTheme;
+use crate::ui::components::compact_empty_state;
 use crate::ui::components::github_label_chip;
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
@@ -228,11 +229,7 @@ fn project_read_body(state: &AppState, project_id: &str, theme: &UsineTheme) -> 
 
     let mut lanes_list = col().w_full().gap(8.0);
     if lanes.is_empty() {
-        lanes_list = lanes_list.child(
-            text("No board lanes configured.")
-                .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0),
-        );
+        lanes_list = lanes_list.child(compact_empty_state("No board lanes configured.", theme));
     } else {
         for (idx, lane) in lanes.iter().enumerate() {
             let mut chips = row().gap(6.0).flex_wrap().center_y();

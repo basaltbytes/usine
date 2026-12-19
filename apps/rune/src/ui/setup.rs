@@ -14,7 +14,7 @@ use usine_rune_core::commands::{AppCommand, BrowserAuthState, SetupManifestState
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{
-    empty_state, open_external_url, page_heading, page_scroll, panel_card, status_badge,
+    loading_skeleton_panel, open_external_url, page_heading, page_scroll, panel_card, status_badge,
     surface_card,
 };
 use crate::ui::stall::{NoticeContext, render_notice_action_button};
@@ -52,11 +52,10 @@ pub fn view(state: &AppState, theme: &UsineTheme) -> El {
 
     let providers = match &state.providers {
         Some(p) => providers_section(state, p, theme),
-        None => empty_state(
-            &icons::SPARKLES,
+        None => loading_skeleton_panel(
             "Loading provider connections…",
             "Inspecting available credentials on your configured workers.",
-            None,
+            4,
             theme,
         ),
     };

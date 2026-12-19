@@ -14,7 +14,8 @@ use usine_rune_core::commands::AppCommand;
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
-    empty_state, inset_header_corners, loading_skeleton_panel, panel_card, surface_card,
+    compact_empty_state, empty_state, inset_header_corners, loading_skeleton_panel, panel_card,
+    surface_card,
 };
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::palette::page::{self, PageButton};
@@ -169,7 +170,7 @@ fn preflight_block(
             .w_full()
             .gap(8.0)
             .child(head)
-            .child(muted_small("No findings.", theme));
+            .child(compact_empty_state("No findings.", theme));
     }
     let mut findings = col().w_full().gap(6.0);
     for f in &pf.findings {

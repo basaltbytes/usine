@@ -6,6 +6,7 @@ use usine_rune_core::api::types::{OutOfMemoryKillsView, result_parts};
 
 use crate::state::AppState;
 use crate::theme::{UsineTheme, tone_border};
+use crate::ui::components::compact_empty_state;
 
 use super::{run_markdown_el, short_prefix};
 
@@ -93,9 +94,7 @@ pub fn result_message_el(raw: &str, repository: &str, state: &AppState, theme: &
     let ci_wait = parse_result_ci_wait(raw);
 
     if parts.text.is_empty() && ci_wait.is_none() {
-        return text("No result message")
-            .font(theme.kit.ty.ui)
-            .color(theme.colors.subtext0);
+        return compact_empty_state("No result message", theme);
     }
 
     let mut stack = col().w_full().gap(12.0);

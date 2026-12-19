@@ -1,11 +1,13 @@
 use super::window_switch;
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
+use crate::ui::components::compact_empty_state;
+use crate::ui::components::loading_skeleton_row;
 use crate::ui::components::panel_card;
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::statistics::models::model_comparison_table;
 use rune::{El, col, icon, row, text};
-use rune_kit::{Button, ButtonVariant, Callout, ControlSize, Skeleton};
+use rune_kit::{Button, ButtonVariant, Callout, ControlSize};
 use usine_rune_core::commands::AppCommand;
 
 // ---------------------------------------------------------------------------
@@ -71,24 +73,7 @@ pub fn agent_models_section(state: &AppState, agent: &str, theme: &UsineTheme) -
         .child(toggle);
 
     let body = if stats.agent_loading && agent_data.is_none() {
-        let shimmer = theme.colors.surface0.alpha(0.70);
-        col()
-            .w_full()
-            .gap(12.0)
-            .child(
-                Skeleton::new()
-                    .width(200.0)
-                    .height(14.0)
-                    .color(shimmer)
-                    .build(&theme.kit),
-            )
-            .child(
-                Skeleton::new()
-                    .lines(3)
-                    .height(12.0)
-                    .color(shimmer)
-                    .build(&theme.kit),
-            )
+        loading_skeleton_row(3, theme).key("loading-skeleton")
     } else if let Some(err) = &stats.agent_error
         && agent_data.is_none()
     {
@@ -136,9 +121,7 @@ pub fn agent_models_section(state: &AppState, agent: &str, theme: &UsineTheme) -
         }
         inner
     } else {
-        text("No model outcomes recorded in this window.")
-            .font(theme.kit.ty.ui)
-            .color(theme.colors.subtext0)
+        compact_empty_state("No model outcomes recorded in this window.", theme)
     };
 
     panel_card(col(), theme)

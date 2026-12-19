@@ -27,7 +27,9 @@ use crate::state::{AppState, BoardMovePhase, TrackedBoardMove};
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::board::card::task_stall;
 use crate::ui::board::column::{BoardColumnParams, board_column};
-use crate::ui::components::{empty_state, page_frame, page_header, repository_mark_with_pixels};
+use crate::ui::components::{
+    empty_state, loading_skeleton_panel, page_frame, page_header, repository_mark_with_pixels,
+};
 
 /// Renders the project's Kanban Board and mounts any active board overlays (card menu, cancel
 /// confirmation dialog, floating `DraggedCard`).
@@ -40,11 +42,10 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &m
             state,
             "board-loading",
             "Board",
-            empty_state(
-                &icons::BOARD,
+            loading_skeleton_panel(
                 "Loading project board…",
                 "Waiting for lane data from the local server.",
-                None,
+                4,
                 theme,
             ),
             theme,

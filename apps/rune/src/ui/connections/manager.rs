@@ -9,6 +9,7 @@ use usine_rune_core::config::SavedConnection;
 
 use crate::state::{AppState, PendingConnectionSwitch};
 use crate::theme::{ThemedOverlay, UsineTheme, icons, tone_border};
+use crate::ui::components::compact_empty_state;
 use crate::ui::components::panel_card;
 
 use super::{
@@ -151,14 +152,10 @@ fn saved_connections_section(state: &AppState, theme: &UsineTheme) -> El {
 
     let mut list = col().key("connections-list").w_full().gap(6.0);
     if state.connections.is_empty() {
-        list = list.child(
-            base_row(theme).padding(12.0).child(
-                text("No saved connections yet. Add a local folder or remote instance below.")
-                    .font(theme.kit.ty.small)
-                    .color(theme.colors.subtext0)
-                    .wrap(),
-            ),
-        );
+        list = list.child(base_row(theme).padding(12.0).child(compact_empty_state(
+            "No saved connections yet. Add a local folder or remote instance below.",
+            theme,
+        )));
     } else {
         let can_remove = state.connections.len() > 1;
         let running_id = state.effective_connection_id();
