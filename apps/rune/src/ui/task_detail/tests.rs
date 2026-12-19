@@ -345,6 +345,40 @@ fn auto_checked_merge_modal_and_refusal_state() {
 }
 
 #[test]
+fn task_reload_keeps_the_confirmed_head_open_and_reports_a_new_head() {
+    let (mut rt, _) = build_task_runtime();
+    click_key(&mut rt, "task-merge-btn-188");
+    let active = rt.state.active_task.as_ref().unwrap();
+    let key = active.key.clone();
+    let mut task = active.task.clone().unwrap();
+    for head in ["a91f4c82d1b20e31", "c0ffee1234567890"] {
+        task.items
+            .iter_mut()
+            .find_map(|i| i.pull_request.as_mut())
+            .unwrap()
+            .head = head.into();
+        apply_event(
+            &mut rt,
+            BackendEvent::TaskLoaded {
+                key: key.clone(),
+                task: task.clone(),
+                item: None,
+                merge: None,
+            },
+        );
+        assert_eq!(
+            rt.find("task-merge-confirm-body").is_some(),
+            head == "a91f4c82d1b20e31"
+        );
+    }
+    assert!(
+        collect_text(&rt)
+            .iter()
+            .any(|t| t == "Head moved to c0ffee1 while you confirmed")
+    );
+}
+
+#[test]
 fn files_tab_compare_picker_and_unified_diff_viewer() {
     let (mut rt, mut rx) = build_task_runtime();
 
