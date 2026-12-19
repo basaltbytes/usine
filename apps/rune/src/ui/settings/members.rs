@@ -13,6 +13,7 @@ use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{empty_state, inset_header_corners, loading_skeleton_panel};
 use crate::ui::markdown::sanitize_key_segment;
+use crate::ui::palette::page::{self, PageButton};
 use crate::ui::settings::editor::{
     PageKind, field_block, settings_card, settings_page, settings_page_header, status_pill,
     two_step_danger_button,
@@ -115,7 +116,12 @@ fn add_member_card(state: &AppState, theme: &UsineTheme) -> El {
     }
 
     let trimmed = ui.add_login.text.trim();
-    let can_submit = !ui.adding && !trimmed.is_empty() && trimmed.chars().count() <= 39;
+    let permitted = page::permitted(
+        "Add member",
+        state.session_can.as_ref().map(|can| &can.add_member),
+    );
+    let can_submit =
+        permitted && !ui.adding && !trimmed.is_empty() && trimmed.chars().count() <= 39;
 
     let input = TextInput::new(&ui.add_login)
         .placeholder("GitHub login (e.g. octocat)")
@@ -126,7 +132,11 @@ fn add_member_card(state: &AppState, theme: &UsineTheme) -> El {
         .on_change(|s: &mut AppState, _| {
             s.members_ui.add_error = None;
         })
-        .on_submit(|s: &mut AppState, _| dispatch_add_member(s))
+        .on_submit(move |s: &mut AppState, _| {
+            if permitted {
+                dispatch_add_member(s);
+            }
+        })
         .build(&theme.kit)
         .key("members-add-login-input");
 
@@ -134,8 +144,7 @@ fn add_member_card(state: &AppState, theme: &UsineTheme) -> El {
         .icon(&icons::PLUS)
         .variant(ButtonVariant::Contrast)
         .control_size(ControlSize::Regular)
-        .disabled(!can_submit)
-        .on_press(dispatch_add_member)
+        .page_action("Add member", can_submit, dispatch_add_member)
         .build(&theme.kit)
         .key("members-add-submit");
 

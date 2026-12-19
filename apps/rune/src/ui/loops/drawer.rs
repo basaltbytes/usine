@@ -36,11 +36,6 @@ pub fn loop_drawer(
     overlays: &mut Vec<El>,
 ) -> Option<El> {
     let (flow, _val, stored) = state.loops_ui.effective_loop_pair(loop_id)?;
-    let paused = state
-        .configuration
-        .as_ref()
-        .and_then(|c| c.loops.iter().find(|lp| lp.name == loop_id))
-        .is_some_and(|lp| lp.paused);
     let problems = state.loops_ui.problems_for_loop(loop_id);
     let failure = state
         .loops_ui
@@ -52,16 +47,7 @@ pub fn loop_drawer(
     let check_error = state.loops_ui.check_errors.get(loop_id);
     let is_checking = state.loops_ui.checking_loop.as_deref() == Some(loop_id);
 
-    let header = drawer_header(
-        state,
-        project_id,
-        &flow,
-        stored.number,
-        paused,
-        is_checking,
-        &problems,
-        theme,
-    );
+    let header = drawer_header(state, &flow, is_checking, &problems, theme);
 
     let mut body = col().w_full().gap(0.0);
 
@@ -308,44 +294,27 @@ pub fn loop_drawer(
     ))
 }
 
-#[allow(clippy::too_many_arguments)]
 fn drawer_header(
     state: &AppState,
-    _project_id: &str,
     flow: &FlowLoop,
-    _revision: u64,
-    paused: bool,
     is_checking: bool,
     problems: &[usine_rune_core::api::types::ConfigProblem],
     theme: &UsineTheme,
 ) -> El {
-    let loop_id_pause = flow.id.clone();
     let loop_id_preview = flow.id.clone();
     let mode_idx = match state.loops_ui.drawer_mode {
         DrawerEditorMode::Form => 0,
         DrawerEditorMode::Yaml => 1,
     };
 
-    let pause_resume_btn = Button::new(if paused { "Resume" } else { "Pause" })
-        .icon(if paused { &icons::PLAY } else { &icons::PAUSE })
-        .variant(if paused {
-            ButtonVariant::Contrast
-        } else {
-            ButtonVariant::Neutral
-        })
-        .control_size(ControlSize::Small)
-        .on_press(move |s: &mut AppState| {
-            if paused {
-                open_preview_modal(s, &loop_id_pause, true);
-            } else {
-                s.send(AppCommand::ToggleLoopPause {
-                    loop_name: loop_id_pause.clone(),
-                    pause: true,
-                });
-            }
-        })
-        .build(&theme.kit)
-        .key("drawer-pause-resume-btn");
+    let configured = state
+        .configuration
+        .as_ref()
+        .and_then(|cfg| cfg.loops.iter().find(|lp| lp.name == flow.id));
+    let paused = configured.is_some_and(|lp| lp.paused);
+    let can = configured.and_then(|lp| lp.can.as_ref());
+    let pause_resume_btn =
+        super::pause_resume_button(&flow.id, paused, can, theme).key("drawer-pause-resume-btn");
 
     let close_btn = IconButton::new(&icons::CLOSE)
         .variant(IconButtonVariant::GhostMuted)
