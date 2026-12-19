@@ -15,7 +15,7 @@ use usine_rune_core::api::types::{
 use usine_rune_core::commands::AppCommand;
 
 use crate::state::{AppState, TaskState, day_time_label, full_time_label};
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{empty_state, item_mark_el, open_external_url, section_heading};
 use crate::ui::run::parts::{short_loop_name, short_prefix};
 use step::render_step;
@@ -278,7 +278,7 @@ fn merges_rail(task: &TaskView, theme: &UsineTheme) -> El {
                 .flex_wrap()
                 .radius(theme.kit.radius.md)
                 .fill(theme.colors.mauve.alpha(0.10))
-                .border(1.0, theme.colors.mauve.alpha(0.28))
+                .border(1.0, tone_border(theme.colors.mauve))
                 .child(
                     row()
                         .gap(8.0)

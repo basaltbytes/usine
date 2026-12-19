@@ -1,5 +1,5 @@
 use crate::state::{AppState, OutlineSelection, RunState, day_time_label, full_time_label};
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{ThemedPopover, UsineTheme, icons};
 use crate::ui::components::state_dot;
 use crate::ui::live_clock::LiveClockKind;
 use crate::ui::run::parts::harness_label_for;
@@ -310,7 +310,7 @@ pub(super) fn session_row_el(
                     }
                 })
                 .child(pop_content)
-                .build_overlay(&theme.kit, overlays);
+                .mount(theme, overlays);
         }
     }
 

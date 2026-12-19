@@ -1,4 +1,5 @@
 use super::*;
+use crate::theme::tone_border;
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn render_chapter_row(
@@ -293,7 +294,7 @@ pub(super) fn chapter_header_el(
                     .center_y()
                     .radius(999.0)
                     .fill(theme.colors.warning.alpha(0.14))
-                    .border(1.0, theme.colors.warning.alpha(0.32))
+                    .border(1.0, tone_border(theme.colors.warning))
                     .help(format!("Reattached {}", full_time_label(reattached)))
                     .child(
                         text("Reattached")

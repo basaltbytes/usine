@@ -1,6 +1,6 @@
 use super::WalkthroughStrings;
 use crate::state::{AppState, TaskState};
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{ThemedPopover, UsineTheme, icons, tone_border};
 use crate::ui::run::parts::short_prefix;
 use crate::ui::task_detail::outputs;
 use rune::{Color, Cursor, El, col, icon, row, text};
@@ -144,7 +144,7 @@ pub fn picker_el(
                 }
             })
             .child(menu)
-            .build_overlay(&theme.kit, overlays);
+            .mount(theme, overlays);
     }
 
     Button::new(option_label(selected))
@@ -193,7 +193,7 @@ pub fn error_card_view(
         .gap(6.0)
         .radius(theme.kit.radius.md)
         .fill(theme.colors.run_failed.alpha(0.08))
-        .border(1.0, theme.colors.run_failed.alpha(0.32))
+        .border(1.0, tone_border(theme.colors.run_failed))
         .child(header)
         .child(
             text(err.message.clone())

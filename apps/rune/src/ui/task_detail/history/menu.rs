@@ -1,5 +1,5 @@
 use crate::state::{AppState, Route, RunEditFormState, RunEditIntent, TaskState};
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{ThemedPopover, UsineTheme, icons};
 use crate::ui::run::parts::short_prefix;
 use crate::ui::stall::retry_description;
 use rune::{Color, Cursor, El, TextEdit, col, el, row, text};
@@ -250,7 +250,7 @@ pub(super) fn step_menu_trigger_and_popover(
             .open(true)
             .on_close(|s: &mut AppState| close_step_menu(s))
             .child(menu)
-            .build_overlay(&theme.kit, overlays);
+            .mount(theme, overlays);
     }
 
     IconButton::new(&icons::DOTS_THREE)

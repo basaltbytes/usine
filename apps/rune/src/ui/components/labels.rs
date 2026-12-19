@@ -62,7 +62,7 @@ pub fn github_label_chip_with_max_w(
             .justify_center()
             .radius(999.0)
             .fill(raw.alpha(0.122))
-            .border(1.0, raw.alpha(0.40))
+            .border(1.0, theme.colors.border_strong)
             .child(build_label_text(ink));
     }
 

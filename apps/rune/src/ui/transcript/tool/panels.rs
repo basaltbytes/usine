@@ -1,5 +1,6 @@
 use crate::state::AppState;
-use crate::theme::{UsineTheme, icons, rgb};
+use crate::theme::{UsineTheme, icons, rgb, tone_border};
+use crate::ui::components::inset_header_corners;
 use rune::{Color, El, Span, Tx, col, icon, rich, row, text};
 use rune_kit::syntax::{Syntax, SyntaxTheme, lang_for_path};
 use rune_kit::{CodeView, ControlSize, IconButton, IconButtonVariant, ScrollBar};
@@ -23,6 +24,7 @@ pub(super) fn diff_panel_el(title: &str, patch: &str, key_suffix: &str, theme: &
         .gap(8.0)
         .center_y()
         .justify_between()
+        .corners(inset_header_corners(theme.kit.radius.sm))
         .fill(theme.colors.mantle)
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
         .child(
@@ -144,6 +146,7 @@ pub(super) fn diff_panel_el(title: &str, patch: &str, key_suffix: &str, theme: &
         .w_full()
         .radius(theme.kit.radius.sm)
         .fill(theme.colors.crust)
+        .border_layout()
         .border(1.0, theme.colors.border_subtle)
         .child(header)
         .child(body)
@@ -317,6 +320,7 @@ pub fn code_panel_el(
         .gap(8.0)
         .center_y()
         .justify_between()
+        .corners(inset_header_corners(theme.kit.radius.sm))
         .fill(theme.colors.mantle)
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
         .child(
@@ -384,10 +388,11 @@ pub fn code_panel_el(
         .radius(theme.kit.radius.sm)
         .clip_rounded(theme.kit.radius.sm)
         .fill(theme.colors.crust)
+        .border_layout()
         .border(
             1.0,
             if is_error {
-                theme.colors.run_failed.alpha(0.30)
+                tone_border(theme.colors.run_failed)
             } else {
                 theme.colors.border_subtle
             },

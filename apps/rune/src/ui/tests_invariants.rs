@@ -1,4 +1,4 @@
-//! Runtime invariant suites: strict `PaintKeep` parity across all 35 debug scenes,
+//! Runtime invariant suites: strict `PaintKeep` parity across all debug scenes,
 //! `rune::motion_gate` regression checks across critical UI transitions, and
 //! `Runtime::accessibility_json` semantic audits.
 

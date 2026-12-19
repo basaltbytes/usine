@@ -5,7 +5,7 @@ use super::{
     build_set_token_scopes_request, format_epoch_date, format_epoch_datetime, is_forbidden_error,
 };
 use crate::state::{AppState, TokenOperationsEditMode};
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{empty_state, loading_skeleton_panel};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
@@ -71,7 +71,7 @@ fn token_inline_editor(state: &AppState, token: &InstanceTokenView, theme: &Usin
         .gap(12.0)
         .radius(theme.kit.radius.sm)
         .fill(theme.colors.base)
-        .border(1.0, theme.colors.mauve.alpha(0.35))
+        .border(1.0, tone_border(theme.colors.mauve))
         .child(
             text(format!("Edit scopes for {}", token.name))
                 .font(theme.kit.ty.ui_medium)

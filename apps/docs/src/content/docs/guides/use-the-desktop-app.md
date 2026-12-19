@@ -151,6 +151,8 @@ Changes to `settings.web_pages` apply live without restarting the app. See [Esse
 
 Each page starts with a heading. Look to its right for actions such as **New loop**, **Merge**, or **Activate factory**. On a run page, the heading shows the loop name. The run status and links to related work appear below it.
 
+On **Board** and **Loops**, a divider separates the fixed heading and actions from the content you can scroll.
+
 On **Overview** and in the notification tray, the button you select shows the action in progress, such as **Approving…**. The other actions for that entry are unavailable until the server responds. On success, the entry disappears. If the action fails, the app shows the error and enables the buttons again. To restore a dismissed entry, expand **Dismissed** and select **Undo**.
 
 When you move a card on the **Board**, it appears in the destination lane immediately. You can move another card in the same project as soon as the server confirms the move, even while the board syncs. If the move fails, the card returns to its original lane.

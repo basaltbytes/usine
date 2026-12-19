@@ -11,7 +11,7 @@ use usine_rune_core::api::types::{
 use usine_rune_core::commands::AppCommand;
 
 use crate::state::{AppState, clock_label, full_time_label, relative_time};
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{empty_state, loading_skeleton_panel, usine_mark_running_el};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
@@ -193,7 +193,7 @@ fn render_revision_detail_body(
                 .gap(10.0)
                 .radius(theme.kit.radius.md)
                 .fill(theme.colors.warning.alpha(0.08))
-                .border(1.0, theme.colors.warning.alpha(0.38))
+                .border(1.0, tone_border(theme.colors.warning))
                 .child(
                     row()
                         .gap(8.0)
@@ -235,7 +235,7 @@ fn render_revision_detail_body(
                     .gap(8.0)
                     .radius(theme.kit.radius.sm)
                     .fill(theme.colors.run_failed.alpha(0.10))
-                    .border(1.0, theme.colors.run_failed.alpha(0.40))
+                    .border(1.0, tone_border(theme.colors.run_failed))
                     .child(
                         text(err.clone())
                             .font(theme.kit.ty.small_medium)
@@ -424,7 +424,7 @@ fn render_revision_card(
                 .shrink_by(0.0)
                 .radius(4.0)
                 .fill(theme.colors.mauve.alpha(0.14))
-                .border(1.0, theme.colors.mauve.alpha(0.32))
+                .border(1.0, tone_border(theme.colors.mauve))
                 .child(
                     text(format!("#{number}"))
                         .font(theme.mono_sm())

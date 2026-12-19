@@ -6,7 +6,7 @@ use usine_rune_core::api::types::{AgentModelsView, ModelOutcomeView, OperatorVie
 
 use crate::state::{AppState, Route, format_cost, format_tokens};
 use crate::theme::UsineTheme;
-use crate::ui::components::brand_mark_el;
+use crate::ui::components::{brand_mark_el, inset_header_corners};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::status_pill;
 use crate::ui::statistics::{
@@ -128,6 +128,7 @@ pub(crate) fn model_comparison_table(
         .py(8.0)
         .gap(10.0)
         .center_y()
+        .corners(inset_header_corners(theme.kit.radius.sm))
         .fill(theme.colors.surface0.alpha(0.32))
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
         .child(
@@ -150,6 +151,7 @@ pub(crate) fn model_comparison_table(
         .min_w(820.0)
         .radius(theme.kit.radius.sm)
         .fill(theme.colors.crust.alpha(0.42))
+        .border_layout()
         .border(1.0, theme.colors.border_subtle)
         .clip_soft(0.0)
         .child(header);

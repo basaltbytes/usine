@@ -5,7 +5,7 @@ use usine_rune_core::conversations::{ReasoningStep, ToolBurstGroup};
 use usine_rune_core::transcript::{ToolCallEntry, burst_span, burst_summary, call_activity_label};
 
 use crate::state::{AppState, DisclosureState, duration_label_web};
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::usine_mark_running_el;
 use crate::ui::live_clock::LiveClockKind;
 use crate::ui::transcript::tool::{DisclosureScope, tool_row_el};
@@ -223,7 +223,7 @@ fn burst_el(
                 .center_y()
                 .radius(999.0)
                 .fill(theme.colors.run_failed.alpha(0.14))
-                .border(1.0, theme.colors.run_failed.alpha(0.35))
+                .border(1.0, tone_border(theme.colors.run_failed))
                 .child(
                     text(format!("{failed} failed"))
                         .font(theme.kit.ty.small_medium)

@@ -1,7 +1,7 @@
 use super::project_display_name;
 use crate::state::{AppState, Route, day_time_label, full_time_label};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{empty_state, loading_skeleton_panel};
+use crate::ui::components::{empty_state, inset_header_corners, loading_skeleton_panel};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{settings_card, status_pill, two_step_danger_button};
 use rune::{El, col, row, text};
@@ -63,6 +63,7 @@ pub(super) fn standing_grants_card(state: &AppState, project: &str, theme: &Usin
                 .px(12.0)
                 .py(8.0)
                 .gap(12.0)
+                .corners(inset_header_corners(theme.kit.radius.sm))
                 .fill(theme.colors.surface0.alpha(0.32))
                 .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
                 .child(
@@ -224,6 +225,7 @@ pub(super) fn standing_grants_card(state: &AppState, project: &str, theme: &Usin
             .key("access-grants-table")
             .w_full()
             .radius(theme.kit.radius.sm)
+            .border_layout()
             .border(1.0, theme.colors.border_subtle)
             .clip_soft(0.0)
             .child(col().w_full().scroll_x().child(table_inner))
@@ -326,6 +328,7 @@ pub(super) fn allowed_calls_card(state: &AppState, theme: &UsineTheme) -> El {
                 .px(12.0)
                 .py(8.0)
                 .gap(12.0)
+                .corners(inset_header_corners(theme.kit.radius.sm))
                 .fill(theme.colors.surface0.alpha(0.32))
                 .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
                 .child(
@@ -475,6 +478,7 @@ pub(super) fn allowed_calls_card(state: &AppState, theme: &UsineTheme) -> El {
             .key("access-calls-table")
             .w_full()
             .radius(theme.kit.radius.sm)
+            .border_layout()
             .border(1.0, theme.colors.border_subtle)
             .clip_soft(0.0)
             .child(col().w_full().scroll_x().child(table_inner))

@@ -12,7 +12,7 @@ use usine_rune_core::api::types::SetupStateView;
 use usine_rune_core::commands::{AppCommand, BrowserAuthState, SetupManifestState};
 
 use crate::state::AppState;
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{
     empty_state, open_external_url, page_header, page_scroll, panel_card, status_badge,
 };
@@ -396,7 +396,7 @@ fn create_app_card(state: &AppState, setup_view: &SetupStateView, theme: &UsineT
                 .gap(8.0)
                 .radius(theme.kit.radius.md)
                 .fill(theme.colors.surface0.alpha(0.35))
-                .border(1.0, theme.colors.mauve.alpha(0.35))
+                .border(1.0, tone_border(theme.colors.mauve))
                 .child(title_text("Waiting for GitHub", theme))
                 .child(muted_small(
                     "Finish creating the GitHub App in your browser. This screen checks automatically every 2 seconds.",
