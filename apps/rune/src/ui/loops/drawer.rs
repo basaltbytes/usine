@@ -15,7 +15,7 @@ use usine_rune_core::commands::AppCommand;
 use usine_rune_core::flow::{EntitySaveStatus, FlowLoop, ProblemPlace, problem_place};
 
 use crate::state::AppState;
-use crate::theme::{UsineTheme, icons, tone_border};
+use crate::theme::{UsineTheme, icons};
 use crate::ui::components::overlay_surface;
 use crate::ui::components::status_badge;
 use crate::ui::loops::nodes::{stream_icon, stream_short_label};
@@ -114,19 +114,11 @@ pub fn loop_drawer(
     if let Some(gen_el) = problems_list_el(&general_probs, theme) {
         has_alerts = true;
         alerts = alerts.child(
-            col()
-                .w_full()
-                .padding(8.0)
-                .gap(4.0)
-                .radius(theme.kit.radius.sm)
-                .fill(theme.colors.run_failed.alpha(0.12))
-                .border(1.0, tone_border(theme.colors.run_failed))
-                .child(
-                    text("The server refused this loop:")
-                        .font(theme.kit.ty.small_medium)
-                        .color(theme.colors.run_failed),
-                )
-                .child(gen_el),
+            Callout::danger()
+                .role("alert")
+                .title("The server refused this loop:")
+                .child(gen_el)
+                .build(&theme.kit),
         );
     }
 
@@ -146,23 +138,11 @@ pub fn loop_drawer(
                 .px(16.0)
                 .pb(12.0)
                 .child(
-                    col()
-                        .w_full()
-                        .padding(12.0)
-                        .gap(8.0)
-                        .radius(theme.kit.radius.md)
-                        .fill(theme.colors.run_failed.alpha(0.12))
-                        .border(1.0, tone_border(theme.colors.run_failed))
-                        .child(
-                            text(format!("Delete {}?", flow.short_name))
-                                .font(theme.kit.ty.body_medium)
-                                .color(theme.colors.text),
-                        )
-                        .child(
-                            text("This removes the loop definition from instance configuration.")
-                                .font(theme.kit.ty.small)
-                                .color(theme.colors.subtext0)
-                                .wrap(),
+                    Callout::danger()
+                        .role("alert")
+                        .title(format!("Delete {}?", flow.short_name))
+                        .description(
+                            "This removes the loop definition from instance configuration.",
                         )
                         .child(
                             row()
@@ -197,7 +177,8 @@ pub fn loop_drawer(
                                         .build(&theme.kit)
                                         .key("drawer-delete-confirm-btn"),
                                 ),
-                        ),
+                        )
+                        .build(&theme.kit),
                 ),
         );
     }
@@ -500,13 +481,7 @@ fn yaml_mode_panel(
         );
 
     if !problems.is_empty() {
-        let mut prob_col = col()
-            .w_full()
-            .padding(8.0)
-            .gap(4.0)
-            .radius(theme.kit.radius.sm)
-            .fill(theme.colors.run_failed.alpha(0.12))
-            .border(1.0, tone_border(theme.colors.run_failed));
+        let mut prob_col = Callout::danger().role("alert");
         for p in problems {
             let path = p.path_strings().join(".");
             let line = if path.is_empty() {
@@ -521,7 +496,7 @@ fn yaml_mode_panel(
                     .wrap(),
             );
         }
-        panel = panel.child(prob_col);
+        panel = panel.child(prob_col.build(&theme.kit));
     }
 
     panel

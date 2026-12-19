@@ -15,8 +15,8 @@ mod tests;
 
 use std::collections::{HashMap, HashSet};
 
-use rune::{El, ScrollSpec, col, el, icon, row, text};
-use rune_kit::{ControlSize, IconButton, IconButtonVariant, ScrollBar};
+use rune::{El, ScrollSpec, col, el, row, text};
+use rune_kit::{Callout, ControlSize, IconButton, IconButtonVariant, ScrollBar};
 use usine_rune_core::api::types::{
     BoardLaneView, BoardTaskView, FactoryOverview, LabelView, LoopView, ProjectView,
     order_board_lanes,
@@ -383,70 +383,31 @@ fn projection_failures_banner(project: &ProjectView, theme: &UsineTheme) -> El {
         if count == 1 { "item" } else { "items" }
     );
 
-    let mut content = col().grow(1.0).shrink().min_w(0.0).gap(4.0).child(
-        text(title)
-            .font(theme.kit.ty.small_medium)
-            .color(theme.colors.run_failed),
-    );
+    let mut callout = Callout::danger().role("alert").title(title);
     for failure in &project.board.failures {
-        content = content.child(
+        callout = callout.child(
             text(failure.message.clone())
                 .font(theme.kit.ty.small)
-                .color(theme.colors.run_failed.alpha(0.90))
+                .color(theme.colors.text)
                 .wrap()
                 .w_full(),
         );
     }
-
     col().w_full().px(24.0).child(
-        row()
+        callout
+            .build(&theme.kit)
             .key("board-projection-failures")
-            .w_full()
-            .max_w(768.0)
-            .px(12.0)
-            .py(8.0)
-            .gap(12.0)
-            .items_start()
-            .radius(theme.kit.radius.md)
-            .fill(theme.colors.run_failed.alpha(0.08))
-            .border(1.0, tone_border(theme.colors.run_failed))
-            .child(icon(&icons::ALERT, 14.0).color(theme.colors.run_failed))
-            .child(content),
+            .max_w(768.0),
     )
 }
 
 fn move_error_banner(project_id: &str, message: &str, theme: &UsineTheme) -> El {
     let pid = project_id.to_owned();
     col().w_full().px(24.0).child(
-        row()
-            .key("board-move-error")
-            .w_full()
-            .max_w(768.0)
-            .px(12.0)
-            .py(8.0)
-            .gap(12.0)
-            .center_y()
-            .justify_between()
-            .radius(theme.kit.radius.md)
-            .fill(theme.colors.run_failed.alpha(0.08))
-            .border(1.0, tone_border(theme.colors.run_failed))
-            .child(
-                row()
-                    .gap(8.0)
-                    .center_y()
-                    .grow(1.0)
-                    .shrink()
-                    .min_w(0.0)
-                    .child(icon(&icons::ALERT, 14.0).color(theme.colors.run_failed))
-                    .child(
-                        text(message.to_owned())
-                            .font(theme.kit.ty.small)
-                            .color(theme.colors.run_failed)
-                            .wrap()
-                            .shrink(),
-                    ),
-            )
-            .child(
+        Callout::danger()
+            .role("alert")
+            .title(message)
+            .trailing(
                 IconButton::new(&icons::CLOSE)
                     .variant(IconButtonVariant::GhostMuted)
                     .control_size(ControlSize::Small)
@@ -456,7 +417,10 @@ fn move_error_banner(project_id: &str, message: &str, theme: &UsineTheme) -> El 
                     })
                     .build(&theme.kit)
                     .key("board-move-error-dismiss"),
-            ),
+            )
+            .build(&theme.kit)
+            .key("board-move-error")
+            .max_w(768.0),
     )
 }
 

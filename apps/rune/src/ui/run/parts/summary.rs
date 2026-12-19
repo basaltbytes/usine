@@ -7,10 +7,11 @@ use serde_json::Value;
 use usine_rune_core::api::types::{AttemptOutcomeView, FailureView, RunDetailView, RunView};
 
 use crate::state::{AppState, day_time_label, full_time_label, relative_time};
-use crate::theme::{UsineTheme, icons, tone_border};
+use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
     compact_empty_state, open_external_url, panel_card, state_dot, usine_mark_running_el,
 };
+use rune_kit::Callout;
 
 use super::{
     harness_label_for, out_of_memory_el, result_message_el, run_markdown_el, salvage_line_el,
@@ -420,19 +421,9 @@ fn failed_summary_el(run: &RunView, state: &AppState, theme: &UsineTheme) -> El 
     };
     let message = failure.display_message(harness_label);
 
-    let mut note_card = col()
-        .key("run-failure-note")
-        .w_full()
-        .padding(12.0)
-        .gap(6.0)
-        .radius(theme.kit.radius.md)
-        .fill(theme.colors.run_failed.alpha(0.10))
-        .border(1.0, tone_border(theme.colors.run_failed))
-        .child(
-            text(failure.short_reason())
-                .font(theme.kit.ty.ui_medium)
-                .color(theme.colors.run_failed),
-        );
+    let mut note_card = Callout::danger()
+        .role("alert")
+        .title(failure.short_reason());
     if !message.trim().is_empty() {
         note_card = note_card.child(
             Markdown::new(&message)
@@ -445,7 +436,10 @@ fn failed_summary_el(run: &RunView, state: &AppState, theme: &UsineTheme) -> El 
         );
     }
 
-    let mut stack = col().w_full().gap(12.0).child(note_card);
+    let mut stack = col()
+        .w_full()
+        .gap(12.0)
+        .child(note_card.build(&theme.kit).key("run-failure-note"));
 
     if let Some(picked) = outcome.as_deref().filter(|s| !s.is_empty()) {
         stack = stack.child(

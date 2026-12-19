@@ -21,7 +21,7 @@ use crate::ui::components::loading_skeleton_panel;
 use crate::ui::components::panel_card;
 use crate::ui::task_detail::outputs;
 use controls::{reset_banner_view, stale_banner_view};
-use rune::{Color, El, Icon, ScrollSpec, Tx, col, el, icon, row, text};
+use rune::{Color, El, Icon, ScrollSpec, Tx, col, row, text};
 use rune_kit::{Button, ButtonVariant, Callout, ControlSize, ScrollBar};
 use usine_rune_core::api::types::{TaskOutputView, TaskView};
 use usine_rune_core::commands::AppCommand;

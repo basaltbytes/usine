@@ -2,7 +2,7 @@
 
 use crate::ui::components::read::DetailPrefetch;
 use rune::{Cursor, El, col, icon, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune_kit::{Button, ButtonVariant, Callout, ControlSize};
 use usine_rune_core::api::types::{MachineView, PreflightCheckView, WorkerConfigurationView};
 
 use super::helpers::{
@@ -34,44 +34,16 @@ fn machines_card(worker: &WorkerConfigurationView, theme: &UsineTheme) -> El {
     let mut body = col().w_full().gap(12.0);
 
     if let Some(pause) = worker.provisioning.as_ref() {
-        let mut alert =
-            col()
-                .key(format!("worker-prov-alert-{safe_name}"))
-                .role("alert")
-                .w_full()
-                .padding(12.0)
-                .gap(6.0)
-                .radius(theme.kit.radius.sm)
-                .fill(theme.colors.run_failed.alpha(0.09))
-                .border(1.0, tone_border(theme.colors.run_failed))
-                .child(
-                    row()
-                        .w_full()
-                        .justify_between()
-                        .center_y()
-                        .gap(8.0)
-                        .child(
-                            row()
-                                .gap(8.0)
-                                .center_y()
-                                .child(icon(&icons::ALERT, 14.0).color(theme.colors.run_failed))
-                                .child(
-                                    text(creation_failure_title(pause))
-                                        .font(theme.kit.ty.ui_medium)
-                                        .color(theme.colors.run_failed),
-                                ),
-                        )
-                        .children(pause.blocked.then(|| {
-                            status_pill("Backoff active", theme.colors.run_failed, theme)
-                        })),
-                );
-        if !pause.message.trim().is_empty() {
-            alert = alert.child(
-                text(pause.message.clone())
-                    .font(theme.kit.ty.small)
-                    .color(theme.colors.text)
-                    .wrap(),
-            );
+        let mut alert = Callout::danger()
+            .role("alert")
+            .title(creation_failure_title(pause))
+            .description(pause.message.clone());
+        if pause.blocked {
+            alert = alert.trailing(status_pill(
+                "Backoff active",
+                theme.colors.run_failed,
+                theme,
+            ));
         }
         let fail_count = if pause.failures == 1 {
             "Failed once".to_owned()
@@ -91,7 +63,11 @@ fn machines_card(worker: &WorkerConfigurationView, theme: &UsineTheme) -> El {
             .font(theme.tabular_xs())
             .color(theme.colors.subtext0),
         );
-        body = body.child(alert);
+        body = body.child(
+            alert
+                .build(&theme.kit)
+                .key(format!("worker-prov-alert-{safe_name}")),
+        );
     }
 
     if worker.machines.is_empty() {

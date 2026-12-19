@@ -681,7 +681,7 @@ mod tests {
         assert!(texts.iter().any(|t| t.contains("Alpha CLI")));
         assert!(texts.iter().any(|t| t.contains("alpha-1")));
         assert!(texts.iter().any(|t| t.contains("Missing model field")));
-        assert!(rt.find("agents-invalid-card").is_some());
+        assert!(rt.find("agents-invalid-alert").is_some());
         assert!(rt.find("agent-row-builder").is_some());
     }
 

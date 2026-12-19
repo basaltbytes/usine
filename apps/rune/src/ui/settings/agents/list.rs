@@ -1,15 +1,15 @@
 use super::form::agent_form_body;
 use super::{build_agent_json, effort_tone, harness_badge_el};
 use crate::state::{AppState, Route};
-use crate::theme::{UsineTheme, icons, tone_border};
+use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{Column, data_table, empty_state, surface_card};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
     EditorLayout, PageKind, create_entity_panel, dispatch_entity_save, settings_page,
     settings_page_header, status_pill,
 };
-use rune::{Color, Cursor, El, col, icon, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune::{Color, Cursor, El, col, row, text};
+use rune_kit::{Button, ButtonVariant, Callout, ControlSize};
 use usine_rune_core::api::types::{AgentConfigSummary, InvalidAgentView};
 
 // ---------------------------------------------------------------------------
@@ -30,30 +30,13 @@ fn agent_counts_subtitle(valid: usize, invalid: usize) -> String {
 }
 
 fn invalid_agents_alert_card(invalid: &[InvalidAgentView], theme: &UsineTheme) -> El {
-    let mut list = col()
-        .key("agents-invalid-card")
+    let mut list = Callout::danger()
         .role("alert")
-        .w_full()
-        .padding(16.0)
-        .gap(12.0)
-        .radius(theme.kit.radius.md)
-        .fill(theme.colors.run_failed.alpha(0.08))
-        .border(1.0, tone_border(theme.colors.run_failed))
-        .child(
-            row()
-                .gap(8.0)
-                .center_y()
-                .child(icon(&icons::ALERT, 15.0).color(theme.colors.run_failed))
-                .child(
-                    text(if invalid.len() == 1 {
-                        "1 agent file failed to load".to_owned()
-                    } else {
-                        format!("{} agent files failed to load", invalid.len())
-                    })
-                    .font(theme.kit.ty.ui_medium)
-                    .color(theme.colors.run_failed),
-                ),
-        );
+        .title(if invalid.len() == 1 {
+            "1 agent file failed to load".to_owned()
+        } else {
+            format!("{} agent files failed to load", invalid.len())
+        });
 
     for (idx, inv) in invalid.iter().enumerate() {
         let target_name = inv.name.clone();
@@ -100,7 +83,7 @@ fn invalid_agents_alert_card(invalid: &[InvalidAgentView], theme: &UsineTheme) -
         list = list.child(row_el);
     }
 
-    list
+    list.build(&theme.kit).key("agents-invalid-alert")
 }
 
 fn agents_table_card(state: &AppState, agents: &[AgentConfigSummary], theme: &UsineTheme) -> El {

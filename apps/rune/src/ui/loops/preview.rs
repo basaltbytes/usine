@@ -8,7 +8,7 @@ use usine_rune_core::commands::AppCommand;
 use usine_rune_core::flow::{FlowStream, short_name};
 
 use crate::state::AppState;
-use crate::theme::{ThemedOverlay, UsineTheme, icons, tone_border};
+use crate::theme::{ThemedOverlay, UsineTheme, icons};
 use crate::ui::components::compact_empty_state;
 use crate::ui::components::surface_card;
 use crate::ui::loops::nodes::{stream_icon, stream_short_label};
@@ -203,18 +203,7 @@ fn preview_loaded_body(
     }
 
     if !data.failures.is_empty() {
-        let mut fail_col = col()
-            .w_full()
-            .padding(8.0)
-            .gap(6.0)
-            .radius(theme.kit.radius.sm)
-            .fill(theme.colors.run_failed.alpha(0.12))
-            .border(1.0, tone_border(theme.colors.run_failed))
-            .child(
-                text("Evaluation failures")
-                    .font(theme.kit.ty.small_medium)
-                    .color(theme.colors.run_failed),
-            );
+        let mut fail_col = Callout::danger().role("alert").title("Evaluation failures");
         for f in &data.failures {
             fail_col = fail_col.child(
                 row()
@@ -234,7 +223,7 @@ fn preview_loaded_body(
                     ),
             );
         }
-        out = out.child(fail_col);
+        out = out.child(fail_col.build(&theme.kit));
     }
 
     out

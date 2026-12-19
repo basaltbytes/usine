@@ -70,44 +70,22 @@ pub fn version_gate_view(state: &AppState, theme: &UsineTheme) -> El {
         (theme.colors.text, theme.colors.text)
     };
 
-    let header = row()
-        .w_full()
-        .gap(12.0)
-        .center_y()
+    let header = Callout::danger()
+        .role("alert")
         .child(
-            row()
-                .size(44.0, 44.0)
-                .radius(theme.kit.radius.lg)
-                .center()
-                .shrink_by(0.0)
-                .fill(theme.colors.run_failed.alpha(0.12))
-                .border(1.0, tone_border(theme.colors.run_failed))
-                .child(
-                    icon(&icons::ALERT, 20.0)
-                        .color(theme.colors.run_failed)
-                        .a11y_hidden(),
-                ),
+            text(headline)
+                .font(theme.heading_xl())
+                .role("heading")
+                .color(theme.colors.text),
         )
         .child(
-            col()
-                .gap(4.0)
-                .grow(1.0)
-                .shrink()
-                .min_w(0.0)
-                .child(
-                    text(headline)
-                        .font(theme.heading_xl())
-                        .role("heading")
-                        .color(theme.colors.text),
-                )
-                .child(
-                    text(summary)
-                        .font(theme.kit.ty.ui)
-                        .color(theme.colors.subtext0)
-                        .wrap()
-                        .w_full(),
-                ),
-        );
+            text(summary)
+                .font(theme.kit.ty.ui)
+                .color(theme.colors.text)
+                .wrap()
+                .w_full(),
+        )
+        .build(&theme.kit);
 
     let details = surface_card(col(), theme)
         .key("version-gate-details")

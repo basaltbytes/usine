@@ -304,28 +304,7 @@ pub fn render_write_error_banner(
             } else {
                 message.as_str()
             };
-            let mut card = col()
-                .key(format!("entity-invalid-card-{safe_id}"))
-                .role("alert")
-                .w_full()
-                .padding(16.0)
-                .gap(12.0)
-                .radius(theme.kit.radius.md)
-                .fill(theme.colors.run_failed.alpha(0.09))
-                .border(1.0, tone_border(theme.colors.run_failed))
-                .child(
-                    row()
-                        .gap(8.0)
-                        .center_y()
-                        .child(icon(&icons::ALERT, 15.0).color(theme.colors.run_failed))
-                        .child(
-                            text(heading.to_owned())
-                                .font(theme.kit.ty.ui_medium)
-                                .color(theme.colors.run_failed)
-                                .wrap(),
-                        ),
-                );
-
+            let mut card = Callout::danger().role("alert").title(heading);
             for (idx, problem) in problems.iter().enumerate() {
                 let path_parts = problem.path_strings();
                 let full_path = if path_parts.is_empty() {
@@ -365,7 +344,8 @@ pub fn render_write_error_banner(
                 );
             }
 
-            card
+            card.build(&theme.kit)
+                .key(format!("entity-invalid-card-{safe_id}"))
         }
         ConfigurationWriteError::RestartRequired {
             message,
@@ -420,33 +400,10 @@ pub fn render_write_error_banner(
             workers,
             cause,
         } => {
-            let mut card = col()
-                .key(format!("entity-preflight-card-{safe_id}"))
+            let mut card = Callout::danger()
                 .role("alert")
-                .w_full()
-                .padding(16.0)
-                .gap(12.0)
-                .radius(theme.kit.radius.md)
-                .fill(theme.colors.run_failed.alpha(0.09))
-                .border(1.0, tone_border(theme.colors.run_failed))
-                .child(
-                    row()
-                        .gap(8.0)
-                        .center_y()
-                        .child(icon(&icons::ALERT, 15.0).color(theme.colors.run_failed))
-                        .child(
-                            text("Preflight check refused this change")
-                                .font(theme.kit.ty.ui_medium)
-                                .color(theme.colors.run_failed),
-                        ),
-                )
-                .child(
-                    text(message.clone())
-                        .font(theme.kit.ty.small)
-                        .color(theme.colors.text)
-                        .wrap(),
-                );
-
+                .title("Preflight check refused this change")
+                .description(message.clone());
             if !agents.is_empty() || !workers.is_empty() {
                 let mut pills = row().w_full().gap(6.0).flex_wrap().center_y();
                 for agent in agents {
@@ -490,53 +447,32 @@ pub fn render_write_error_banner(
                         .wrap(),
                 );
             }
-            card
+            card.build(&theme.kit)
+                .key(format!("entity-preflight-card-{safe_id}"))
         }
         ConfigurationWriteError::FactoryConfig {
             message,
             file,
             stage,
-        } => col()
-            .key(format!("entity-factory-err-{safe_id}"))
+        } => Callout::danger()
             .role("alert")
-            .w_full()
-            .padding(16.0)
-            .gap(6.0)
-            .radius(theme.kit.radius.md)
-            .fill(theme.colors.run_failed.alpha(0.09))
-            .border(1.0, tone_border(theme.colors.run_failed))
-            .child(
-                text(format!("Configuration error ({stage})"))
-                    .font(theme.kit.ty.ui_medium)
-                    .color(theme.colors.run_failed),
-            )
+            .title(format!("Configuration error ({stage})"))
             .child(
                 text(file.clone())
                     .font(theme.mono_sm())
-                    .color(theme.colors.subtext1),
+                    .color(theme.colors.subtext1)
+                    .wrap(),
             )
             .child(
                 text(message.clone())
                     .font(theme.kit.ty.small)
                     .color(theme.colors.text)
                     .wrap(),
-            ),
+            )
+            .build(&theme.kit)
+            .key(format!("entity-factory-err-{safe_id}")),
         ConfigurationWriteError::ConfigurationRevertBlocked { message, entities } => {
-            let mut card = col()
-                .key(format!("entity-revert-blocked-{safe_id}"))
-                .role("alert")
-                .w_full()
-                .padding(16.0)
-                .gap(12.0)
-                .radius(theme.kit.radius.md)
-                .fill(theme.colors.run_failed.alpha(0.09))
-                .border(1.0, tone_border(theme.colors.run_failed))
-                .child(
-                    text(message.clone())
-                        .font(theme.kit.ty.ui_medium)
-                        .color(theme.colors.run_failed)
-                        .wrap(),
-                );
+            let mut card = Callout::danger().role("alert").title(message.clone());
             if !entities.is_empty() {
                 let mut pills = row().w_full().gap(6.0).flex_wrap();
                 for entity in entities {
@@ -548,7 +484,8 @@ pub fn render_write_error_banner(
                 }
                 card = card.child(pills);
             }
-            card
+            card.build(&theme.kit)
+                .key(format!("entity-revert-blocked-{safe_id}"))
         }
         ConfigurationWriteError::Other { message, .. } => Callout::danger()
             .role("alert")

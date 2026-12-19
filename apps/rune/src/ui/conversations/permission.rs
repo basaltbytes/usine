@@ -440,26 +440,27 @@ fn request_footer(
                 && !error.trim().is_empty()
             {
                 col_el = col_el.child(
-                    col()
-                        .key(format!("perm-failed-box-{safe_id}"))
-                        .w_full()
-                        .max_h(140.0)
-                        .padding(8.0)
-                        .radius(theme.kit.radius.sm)
-                        .fill(theme.colors.run_failed.alpha(0.09))
-                        .border(1.0, tone_border(theme.colors.run_failed))
-                        .scroll(ScrollSpec {
-                            stick_bottom: false,
-                        })
+                    Callout::danger()
+                        .role("alert")
                         .child(
-                            text(error.clone())
-                                .font(theme.kit.ty.small)
-                                .color(theme.colors.run_failed)
-                                .selectable(true)
-                                .wrap()
-                                .w_full(),
+                            col()
+                                .w_full()
+                                .max_h(140.0)
+                                .scroll(ScrollSpec {
+                                    stick_bottom: false,
+                                })
+                                .child(
+                                    text(error.clone())
+                                        .font(theme.kit.ty.small)
+                                        .color(theme.colors.run_failed)
+                                        .selectable(true)
+                                        .wrap()
+                                        .w_full(),
+                                )
+                                .scroll_bar_styled(theme.scroll_bar()),
                         )
-                        .scroll_bar_styled(theme.scroll_bar()),
+                        .build(&theme.kit)
+                        .key(format!("perm-failed-box-{safe_id}")),
                 );
             }
 
