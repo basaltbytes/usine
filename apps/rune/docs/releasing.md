@@ -112,7 +112,9 @@ Set the following secrets in the GitHub `release` environment.
 
 Set the repository variable `USINE_WINDOWS_PUBLISHER` to the certificate's subject name. The build jobs read this variable outside the `release` environment. Only the three signing jobs request `id-token: write` to sign in to Azure through OpenID Connect.
 
-If a value is missing, `sign-windows` lists the missing names in the step summary. The workflow tests unsigned installers, retains them as workflow artifacts for five days, and omits Windows from the release and channel manifest. Set the repository variable `WINDOWS_RELEASE_ENABLED=true` to make missing credentials fail a `stable` release. Once signing starts, any signing or verification error blocks publication.
+If a value is missing, `sign-windows` lists the missing names in the step summary. The workflow tests unsigned installers, retains them as workflow artifacts for five days, and omits Windows from the release and channel manifest.
+
+If any Windows job fails, skips, or is canceled, `publish-versioned` lists the affected jobs in the step summary. The versioned release and channel manifest still publish without Windows when the macOS and Linux checks pass. Set the repository variable `WINDOWS_RELEASE_ENABLED=true` to require every Windows job to succeed on `stable`. With this setting, missing credentials or an incomplete Windows build, signing, packaging, or verification step stops publication on `stable`.
 
 1. `build-windows-x64` runs on `windows-2025` and `build-windows-arm64` runs on `windows-11-arm`. Each builds and smoke-tests the executable with the staged server and pinned Node.js runtime.
 2. `sign-windows` signs both copies of `usine-rune.exe`. The bundled `node.exe` retains its Node.js release signature.

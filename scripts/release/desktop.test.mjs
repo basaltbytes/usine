@@ -1104,30 +1104,89 @@ test("stage-server.mjs resolves Next and prerelease closure versions, restores m
   );
 });
 
-test("publication requires working Windows installers and verification of signed builds", () => {
+test("Windows job failures block publication only when stable requires Windows", (t) => {
   const { jobs } = parse(
     readFileSync(join(rootDir, ".github/workflows/desktop-release.yml"), "utf8"),
   );
-  const publish = jobs["publish-versioned"];
-  // The condition uses Boolean operators and string comparisons. Quote hyphenated job IDs for JS.
-  const condition = publish.if.replace(/needs\.([\w-]+)/gu, "needs['$1']");
-  const results = ["success", "failure", "cancelled", "skipped"];
-  for (const signed of ["true", "false"]) {
-    for (const installers of results) {
-      for (const verification of results) {
-        const needs = Object.fromEntries(publish.needs.map((id) => [id, { result: "success" }]));
-        needs.plan.outputs = { channel: "next" };
-        needs["sign-windows"].outputs = { signed };
-        needs["windows-installers"].result = installers;
-        needs["verify-windows"].result = verification;
-        assert.equal(
-          runInNewContext(condition, { needs, cancelled: () => false }),
-          installers === "success" && (signed === "false" || verification === "success"),
-          JSON.stringify({ signed, installers, verification }),
-        );
-      }
+  const versioned = jobs["publish-versioned"];
+  const guard = versioned.steps.find(({ id }) => id === "guard");
+  const scratch = makeScratch(t, "usine-windows-publication-");
+  const output = join(scratch, "output");
+  const summary = join(scratch, "summary");
+
+  function check(channel, enabled, signed, results, expected) {
+    const scenario = JSON.stringify({ channel, enabled, signed, results });
+    const needs = Object.fromEntries(
+      versioned.needs.map((id) => [id, { result: results[id] ?? "success", outputs: {} }]),
+    );
+    needs.plan.outputs = { channel, version: "1.0.0" };
+    needs["sign-macos"].outputs.signed = "true";
+    needs["sign-linux"].outputs.signed = "true";
+    needs["sign-windows"].outputs.signed = signed;
+    const vars = { WINDOWS_RELEASE_ENABLED: enabled };
+
+    // These expressions compare lowercase strings. Quote hyphenated job IDs for JavaScript.
+    function evaluate(expression) {
+      const code = expression
+        .replace(/^\$\{\{(.*)\}\}$/su, "$1")
+        .replace(/needs\.([\w-]+)/gu, "needs['$1']");
+      return runInNewContext(code, { needs, vars, cancelled: () => false, toJSON: JSON.stringify });
+    }
+
+    assert.equal(evaluate(versioned.if), true, scenario);
+    writeFileSync(output, "");
+    writeFileSync(summary, "");
+    const env = Object.fromEntries(
+      Object.entries(guard.env).map(([name, expression]) => [name, evaluate(expression)]),
+    );
+    const run = spawnSync("bash", ["-c", guard.run], {
+      env: { ...process.env, ...env, GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: summary },
+      encoding: "utf8",
+    });
+    const outputs = readFileSync(output, "utf8").trim().split("\n");
+    if (expected === "blocked") {
+      assert.equal(run.status, 1, scenario);
+      assert.match(run.stderr, /Windows/u);
+      assert.ok(!outputs.includes("should_publish=true"), scenario);
+      return;
+    }
+    assert.equal(run.status, 0, run.stderr || scenario);
+    assert.ok(outputs.includes("should_publish=true"), scenario);
+    assert.ok(outputs.includes("include_linux=true"), scenario);
+    assert.ok(outputs.includes(`include_windows=${expected === "with Windows"}`), scenario);
+    const warning = readFileSync(summary, "utf8");
+    for (const id of Object.keys(results)) {
+      assert.match(warning, /warning/iu);
+      assert.ok(warning.includes(id), scenario);
+    }
+
+    needs["publish-versioned"] = { result: "success", outputs: { published: "true" } };
+    needs["homebrew-stage"] = { result: "success" };
+    const brew = evaluate(jobs.homebrew.if);
+    assert.equal(brew, channel === "stable", scenario);
+    needs.homebrew = { result: brew ? "success" : "skipped" };
+    assert.equal(evaluate(jobs["publish-channel"].if), true, scenario);
+  }
+
+  // Without a status function, Actions implicitly requires every upstream job to succeed.
+  for (const job of [versioned, jobs.homebrew, jobs["publish-channel"]]) {
+    assert.match(job.if, /!cancelled\(\)/u);
+  }
+  for (const id of Object.keys(jobs).filter((name) => name.includes("windows"))) {
+    for (const result of ["failure", "skipped", "cancelled"]) {
+      check("next", "true", "true", { [id]: result }, "without Windows");
+      check("stable", "true", "true", { [id]: result }, "blocked");
     }
   }
+  check(
+    "stable",
+    "false",
+    "",
+    { "sign-windows": "failure", "verify-windows": "skipped" },
+    "without Windows",
+  );
+  check("stable", "true", "true", {}, "with Windows");
+  check("next", "false", "false", {}, "without Windows");
 });
 
 test("Windows verification checks Authenticode on both the installer and the extracted app", () => {
@@ -1191,27 +1250,13 @@ test("missing Windows signing values skip publication unless stable requires the
       assert.ok(readFileSync(summary, "utf8").includes(name));
     }
   }
+});
 
-  const versioned = jobs["publish-versioned"];
-  const guard = versioned.steps.find(({ id }) => id === "guard");
-  assert.match(
-    guard.env.VERIFIED_WINDOWS,
-    /needs\.sign-windows\.outputs\.signed == 'true' && needs\.verify-windows\.result == 'success'/u,
+test("both publication jobs download and verify Windows files only when included", () => {
+  const { jobs } = parse(
+    readFileSync(join(rootDir, ".github/workflows/desktop-release.yml"), "utf8"),
   );
-  for (const verified of ["true", "false"]) {
-    writeFileSync(output, "");
-    execFileSync("bash", ["-eu", "-c", guard.run], {
-      env: {
-        ...process.env,
-        USINE_CHANNEL: "stable",
-        SIGNED_MACOS: "true",
-        SIGNED_LINUX: "true",
-        VERIFIED_WINDOWS: verified,
-        GITHUB_OUTPUT: output,
-      },
-    });
-    assert.ok(readFileSync(output, "utf8").split("\n").includes(`include_windows=${verified}`));
-  }
+  const versioned = jobs["publish-versioned"];
   for (const job of [versioned, jobs["publish-channel"]]) {
     const downloads = job.steps.filter((step) =>
       step.with?.name?.startsWith("desktop-signed-windows-"),

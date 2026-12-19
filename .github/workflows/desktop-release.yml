@@ -11,6 +11,7 @@ name: Desktop release
 # - Only Windows signing jobs request an OIDC token. Azure signs the app,
 #   the Inno Setup engine, and the installer in separate passes. Unsigned
 #   Windows installers get tested but never enter a release or manifest.
+#   Windows failures block publication only on stable with WINDOWS_RELEASE_ENABLED=true.
 
 on:
   workflow_call:
@@ -1212,7 +1213,11 @@ jobs:
         verify-macos,
         sign-linux,
         verify-linux,
+        build-windows-x64,
+        build-windows-arm64,
         sign-windows,
+        windows-setup-engine,
+        sign-windows-engine,
         windows-installers,
         sign-windows-installers,
         verify-windows,
@@ -1220,9 +1225,7 @@ jobs:
     if: >-
       !cancelled() && needs.plan.outputs.channel != 'check' &&
       needs.sign-macos.result == 'success' && (needs.verify-macos.result == 'success' || needs.verify-macos.result == 'skipped') &&
-      needs.sign-linux.result == 'success' && (needs.verify-linux.result == 'success' || needs.verify-linux.result == 'skipped') &&
-      needs.sign-windows.result == 'success' && needs.windows-installers.result == 'success' &&
-      (needs.sign-windows.outputs.signed == 'false' || needs.verify-windows.result == 'success')
+      needs.sign-linux.result == 'success' && (needs.verify-linux.result == 'success' || needs.verify-linux.result == 'skipped')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: release
@@ -1250,7 +1253,9 @@ jobs:
           USINE_VERSION: ${{ needs.plan.outputs.version }}
           SIGNED_MACOS: ${{ needs.sign-macos.outputs.signed }}
           SIGNED_LINUX: ${{ needs.sign-linux.outputs.signed }}
-          VERIFIED_WINDOWS: ${{ needs.sign-windows.outputs.signed == 'true' && needs.verify-windows.result == 'success' }}
+          SIGNED_WINDOWS: ${{ needs.sign-windows.outputs.signed }}
+          WINDOWS_RELEASE_ENABLED: ${{ vars.WINDOWS_RELEASE_ENABLED }}
+          RESULTS: ${{ toJSON(needs) }}
         run: |
           set -euo pipefail
           if [ "$SIGNED_MACOS" != "true" ]; then
@@ -1279,7 +1284,27 @@ jobs:
           else
             echo "include_linux=true" >> "$GITHUB_OUTPUT"
           fi
-          echo "include_windows=$VERIFIED_WINDOWS" >> "$GITHUB_OUTPUT"
+          incomplete=$(jq -r '
+            to_entries
+            | map(select((.key | contains("windows")) and .value.result != "success")
+                  | "\(.key) (\(.value.result))")
+            | join(", ")
+          ' <<< "$RESULTS")
+          if [ "$SIGNED_WINDOWS" = true ] && [ -z "$incomplete" ]; then
+            echo "include_windows=true" >> "$GITHUB_OUTPUT"
+          else
+            reason=${incomplete:-Windows signing did not produce signed artifacts}
+            {
+              echo "### Warning: Windows publication skipped"
+              echo ""
+              echo "$reason"
+            } >> "$GITHUB_STEP_SUMMARY"
+            if [ "$USINE_CHANNEL" = stable ] && [ "$WINDOWS_RELEASE_ENABLED" = true ]; then
+              echo "::error::Stable releases require signed and verified Windows artifacts. $reason" >&2
+              exit 1
+            fi
+            echo "include_windows=false" >> "$GITHUB_OUTPUT"
+          fi
           echo "should_publish=true" >> "$GITHUB_OUTPUT"
       - name: Download signed arm64 artifacts
         if: steps.guard.outputs.should_publish == 'true'
@@ -1430,7 +1455,9 @@ jobs:
   homebrew:
     name: Push Homebrew cask to tap
     needs: [plan, publish-versioned, homebrew-stage]
-    if: needs.plan.outputs.channel == 'stable' && needs.publish-versioned.outputs.published == 'true' && needs.homebrew-stage.result == 'success'
+    if: >-
+      !cancelled() && needs.plan.outputs.channel == 'stable' && needs.homebrew-stage.result == 'success' &&
+      needs.publish-versioned.result == 'success' && needs.publish-versioned.outputs.published == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: release
@@ -1484,7 +1511,9 @@ jobs:
   publish-channel:
     name: Publish channel manifest
     needs: [plan, sign-macos, sign-linux, sign-windows-installers, publish-versioned, homebrew]
-    if: ${{ !cancelled() && needs.publish-versioned.outputs.published == 'true' && (needs.plan.outputs.channel != 'stable' || needs.homebrew.result == 'success') }}
+    if: >-
+      !cancelled() && needs.publish-versioned.result == 'success' && needs.publish-versioned.outputs.published == 'true' &&
+      (needs.plan.outputs.channel != 'stable' || needs.homebrew.result == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: release
