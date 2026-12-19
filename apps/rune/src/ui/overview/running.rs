@@ -1,4 +1,4 @@
-use super::{OriginLookup, clickable_task_cell, inline_pill};
+use super::{OriginLookup, approval_reason, clickable_task_cell, inline_pill};
 use crate::state::{AppState, clock_label, full_time_label};
 use crate::theme::UsineTheme;
 use crate::ui::components::read::DetailPrefetch;
@@ -199,6 +199,7 @@ fn render_running_row(
             Some(run),
             theme,
         ))
+        .children(approval_reason(run.approval_reason.as_deref(), theme))
         .child(
             row()
                 .w_full()

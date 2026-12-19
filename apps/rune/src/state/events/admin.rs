@@ -321,7 +321,14 @@ impl AppState {
         }
     }
 
-    pub(super) fn on_operation_result(&mut self, label: String, result: Result<Message, String>) {
+    pub(super) fn on_operation_result(
+        &mut self,
+        request_id: u64,
+        label: String,
+        result: Result<Message, String>,
+    ) {
+        self.operations
+            .finish(request_id, result.as_ref().err().map(String::as_str));
         match result {
             Ok(msg) => {
                 let plain = msg.plain();

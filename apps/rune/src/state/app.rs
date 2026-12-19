@@ -19,9 +19,8 @@ use usine_rune_core::version_gate::{
 
 use super::{
     AccessUiState, AppState, BoardUiState, ConfigCatalogState, ConversationPanelState,
-    ConversationUiState, EntityEditorState, HistoryUiState, MembersUiState, OwnerAvatarEntry,
-    PendingOperationConfirm, Route, StatisticsUiState, TokensUiState, UpgradeUiState,
-    WorkersUiState,
+    ConversationUiState, EntityEditorState, HistoryUiState, MembersUiState, OperationCall,
+    OwnerAvatarEntry, Route, StatisticsUiState, TokensUiState, UpgradeUiState, WorkersUiState,
 };
 use crate::theme::UsineTheme;
 use crate::ui::live_clock::LiveClockStore;
@@ -95,6 +94,8 @@ impl AppState {
             active_task: None,
             active_run: None,
             run_drawer: None,
+            need_details_id: None,
+            attention_first_seen: HashMap::new(),
             notification_tray_open: false,
             pending_needs: Vec::new(),
             tray_confirm_cancel: None,
@@ -109,6 +110,7 @@ impl AppState {
             plugin_preflight_busy: HashSet::new(),
             plugin_operations: Vec::new(),
             pending_operation_confirm: None,
+            operations: Default::default(),
             agents: Vec::new(),
             refresh: Default::default(),
             selected_loop: None,
@@ -219,6 +221,7 @@ impl AppState {
         self.plugin_preflight_busy.clear();
         self.plugin_operations.clear();
         self.pending_operation_confirm = None;
+        self.operations.clear();
         self.agents.clear();
         self.refresh.stop_polling("instance reset");
         self.refresh = Default::default();
@@ -255,6 +258,8 @@ impl AppState {
         self.tasks_pool_popover = None;
         self.palette_open = false;
         self.error_banner = None;
+        self.need_details_id = None;
+        self.attention_first_seen.clear();
         self.notified_attention_ids.clear();
         self.attention_seeded = false;
         self.desk_loaded = false;
@@ -312,20 +317,18 @@ impl AppState {
                     self.push_toast_tx(reason, true, tx);
                     return;
                 }
+                let call = OperationCall {
+                    label,
+                    operation,
+                    parameters,
+                    repository,
+                };
                 if confirm {
-                    self.pending_operation_confirm = Some(PendingOperationConfirm {
-                        label,
-                        operation,
-                        parameters,
-                        repository,
-                    });
+                    if !self.operation_status(&call).busy() {
+                        self.pending_operation_confirm = Some(call);
+                    }
                 } else {
-                    self.send(AppCommand::CallOperation {
-                        operation,
-                        parameters,
-                        repository,
-                        label,
-                    });
+                    self.call_operation(call);
                 }
             }
             Action::Unknown => {}
@@ -369,6 +372,12 @@ impl AppState {
             .is_some_and(|c| c.turns.iter().any(|t| t.parsed_state().is_running()));
         if conv_visible && conv_running {
             consider(Duration::from_secs(1));
+        }
+
+        if (self.route == Route::Overview || self.notification_tray_open)
+            && !self.attention_first_seen.is_empty()
+        {
+            consider(Duration::from_secs(15));
         }
 
         match &self.route {

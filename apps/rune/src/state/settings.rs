@@ -8,7 +8,6 @@ use std::sync::Arc;
 
 use crate::ui::settings::editor::DraftCheck;
 use rune::TextEdit;
-use serde_json::{Map, Value};
 use usine_rune_core::api::types::{ConfigProblem, ConfigurationDraftView};
 use usine_rune_core::api::types::{
     ConfigurationEntityKey, ConfigurationEntityView, ConfigurationRevisionSummary,
@@ -420,15 +419,6 @@ pub struct TokensUiState {
     pub update_error: Option<String>,
     pub confirm_revoke: Option<String>,
     pub revoking: HashSet<String>,
-}
-
-/// Pending plugin operation awaiting explicit operator confirmation in a modal dialog.
-#[derive(Clone, Debug, PartialEq)]
-pub struct PendingOperationConfirm {
-    pub label: String,
-    pub operation: String,
-    pub parameters: Map<String, Value>,
-    pub repository: Option<String>,
 }
 
 /// Cached repository catalog and GitHub label listings used by project/repository editors.

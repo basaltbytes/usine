@@ -1,4 +1,4 @@
-use super::{OriginLookup, clickable_task_cell};
+use super::{OriginLookup, approval_reason, clickable_task_cell};
 use crate::state::{AppState, duration_label_web, full_time_label};
 use crate::theme::UsineTheme;
 use crate::ui::components::read::DetailPrefetch;
@@ -110,18 +110,24 @@ pub(super) fn recent_runs_section(
                 .prefetch_run(&rid)
                 .on_press(move |s: &mut AppState| s.open_run_drawer(rid.clone())),
             [
-                row()
+                col()
                     .pr(12.0)
-                    .gap(8.0)
-                    .center_y()
-                    .child(clickable_task_cell(
-                        lookup,
-                        &run.repository,
-                        entry.item.as_ref(),
-                        Some(run),
-                        theme,
-                    ))
-                    .children(pr_badge),
+                    .gap(4.0)
+                    .child(
+                        row()
+                            .w_full()
+                            .gap(8.0)
+                            .center_y()
+                            .child(clickable_task_cell(
+                                lookup,
+                                &run.repository,
+                                entry.item.as_ref(),
+                                Some(run),
+                                theme,
+                            ))
+                            .children(pr_badge),
+                    )
+                    .children(approval_reason(run.approval_reason.as_deref(), theme)),
                 text(short_loop_name(&run.loop_name).to_owned())
                     .font(theme.body_sm())
                     .color(theme.colors.mauve)

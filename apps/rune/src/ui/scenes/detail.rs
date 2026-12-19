@@ -21,7 +21,8 @@ pub(crate) use loops::{
     scene_loops_source,
 };
 pub(crate) use task::{
-    scene_task, scene_task_files, scene_task_walkthrough, scene_walkthrough_tables,
+    scene_task, scene_task_files, scene_task_palette, scene_task_walkthrough,
+    scene_walkthrough_tables,
 };
 
 pub(crate) fn scene_run(state: &mut AppState) {
