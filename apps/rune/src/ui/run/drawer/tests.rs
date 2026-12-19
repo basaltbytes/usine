@@ -5,7 +5,7 @@ use serde_json::json;
 use tokio::sync::mpsc;
 use usine_rune_core::api::types::{
     AgentBrain, AgentSessionView, AttachmentUpload, AttemptOutcomeView, AttemptView, BrandMark,
-    ConfigurationCapabilitiesView, ConversationStatusView, CostView, FailureView,
+    Can, ConfigurationCapabilitiesView, ConversationStatusView, CostView, FailureView,
     HarnessPresentationView, MarkDarkVariant, MarkDrawing, MarkFill, MarkPath, RunDetailView,
     RunDurationView, RunPoolUsageView, RunUsageView, RunView, SessionUsageView,
     TranscriptEventView, Uploads,
@@ -360,6 +360,21 @@ fn drawer_opens_switches_expands_and_closes() {
 }
 
 #[test]
+fn drawer_warns_that_read_access_relies_on_the_hook_for_a_personal_token() {
+    let mut detail = sample_detail("run-token", "Running");
+    detail.personal_token = Some(usine_rune_core::api::types::PersonalTokenNotice {
+        login: "alice".into(),
+        permissions: "read".into(),
+    });
+    let (rt, _rx) = setup_drawer_runtime(detail);
+    let texts = collect_text(&rt);
+    assert!(texts.iter().any(|t| t == "Running, attempt 1"));
+    assert!(texts.iter().any(|t| t == "Personal token @alice · read"));
+    assert!(texts.iter().any(|t| t == "Attempts use alice's GitHub token: access to every repository alice can access, no expiry"));
+    assert!(texts.iter().any(|t| t == "With permissions: read, only the pre-push hook stops pushes; nothing stops writes through the GitHub API"));
+}
+
+#[test]
 fn drawer_switches_all_four_tabs_and_toggles_raw_trigger() {
     let (mut rt, _rx) = setup_drawer_runtime(sample_detail("run-1", "Succeeded"));
     let initial_text = collect_text(&rt);
@@ -643,6 +658,40 @@ fn drawer_unavailable_agent_guard_blocks_submit_and_task_heading_navigates() {
 }
 
 #[test]
+fn retry_with_current_agent_requires_a_changed_definition_and_permission() {
+    use crate::ui::run::parts::{PlannedAction, action_plan};
+
+    let offers_retry = |detail: &RunDetailView| {
+        let plan = action_plan(detail);
+        plan.primary
+            .into_iter()
+            .chain(plan.secondary)
+            .chain(plan.more)
+            .any(|action| action == PlannedAction::RetryCurrentAgent)
+    };
+    let shows_retry_note = |detail: &RunDetailView| {
+        let (rt, _rx) = setup_drawer_runtime(detail.clone());
+        collect_text(&rt)
+            .iter()
+            .any(|text| text.contains("from the saved agent definition"))
+    };
+    let mut detail = sample_detail("r-retry", "Failed");
+    detail.run.can.retry = Can::denied();
+    detail.run.can.edit_and_retry = Can::denied();
+    detail.run.can.retry_with_current_agent = Can::allowed();
+    assert!(!offers_retry(&detail));
+    assert!(!shows_retry_note(&detail));
+
+    detail.agent_definition_changed = true;
+    assert!(offers_retry(&detail));
+    assert!(shows_retry_note(&detail));
+
+    detail.run.can.retry_with_current_agent = Can::denied();
+    assert!(!offers_retry(&detail));
+    assert!(!shows_retry_note(&detail));
+}
+
+#[test]
 fn action_plan_matches_web_prominence_and_ordering_rules() {
     use crate::ui::run::parts::{PlannedAction, action_plan};
 
@@ -682,6 +731,7 @@ fn action_plan_matches_web_prominence_and_ordering_rules() {
 
     // 3. Agent definition changed on failure: RetryCurrentAgent primary.
     let mut changed = sample_detail("r-chg", "Failed");
+    changed.run.can.retry_with_current_agent = Can::allowed();
     changed.agent_definition_changed = true;
     let p3 = action_plan(&changed);
     assert_eq!(p3.primary, Some(PlannedAction::RetryCurrentAgent));
@@ -745,6 +795,22 @@ fn drawer_burst_disclosure_persists_across_tabs_and_expand_to_workspace() {
         rt.find(&tool_toggle).is_some(),
         "Burst disclosure must persist when expanding RunDrawer into RunWorkspace"
     );
+}
+
+#[test]
+fn drawer_result_shows_the_pending_stop_instead_of_live_activity() {
+    let mut detail = sample_detail("run-stopping", "Running");
+    detail.unconfirmed_stop = Some(usine_rune_core::api::types::UnconfirmedStopView {
+        run_id: detail.run.id.clone(),
+        attempt_number: 1,
+        worker: "local-worker".into(),
+    });
+    let (rt, _rx) = setup_drawer_runtime(detail);
+    assert!(rt.elements().iter().any(|el| {
+        el.path.contains("run-drawer-result-body")
+            && el.text.as_deref() == Some("Waiting for attempt 1 to stop on local-worker")
+    }));
+    assert!(rt.find("run-live-summary").is_none());
 }
 
 #[test]

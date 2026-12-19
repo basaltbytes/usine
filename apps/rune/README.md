@@ -18,6 +18,12 @@ Configuration forms preserve keys that the server supplies even when the desktop
 
 On [the task page](../docs/src/content/docs/guides/use-the-desktop-app.md#review-a-task), select **Download JSON** to save a step output. Use the debug scenes `task-multi-repo`, `task-truncated`, `task-files-no-attempts`, and `task-files-no-commits` to inspect the repository filter, GitHub link, and comparison messages.
 
+## Run details
+
+[Inspect a run](../docs/src/content/docs/guides/use-the-desktop-app.md#inspect-a-run) on the run page or in the drawer. Both show the current attempt or wait reason, warn about personal token access, and offer retries with the current agent when its definition has changed and the server allows it.
+
+Use `--scene run-earlier-stop`, `run-paused`, or `run-creating` to inspect waiting runs. Compare `run-token-read` with `run-token-write` and `run-long-output` with `run-long-output-expanded`. The `run-trigger` scene opens the copyable JSON payload.
+
 ## Command palette
 
 Press **Command+K** on macOS or **Ctrl+K** on Windows and Linux. [On this page](../docs/src/content/docs/guides/use-the-desktop-app.md#find-page-actions) lists commands from the active page or run drawer. Use `--scene task-palette` to inspect task moves, merge, and history actions.
