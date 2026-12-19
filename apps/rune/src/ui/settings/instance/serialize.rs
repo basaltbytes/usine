@@ -3,7 +3,9 @@
 use std::collections::HashMap;
 
 use rune::TextEdit;
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
+
+use crate::ui::settings::editor::{ensure_nested_object, set_optional};
 
 pub(super) fn value_at<'a>(root: &'a Value, path: &[&str]) -> Option<&'a Value> {
     let mut current = root;
@@ -47,174 +49,68 @@ pub(super) fn parse_optional_int_value(raw: &str) -> Option<Value> {
     }
 }
 
-/// Builds a strict `SettingsEntity` JSON object matching `packages/config/src/factory.ts`
-/// (`onExcessProperty: "error"`): preserves untouched text-only blocks (`auth`, `github`,
-/// `max_factory_depth`, `supervisor_limits`, `supervisor_image_pull_timeout_minutes`) and omits
-/// unset optional keys.
+/// Toggles and selectors edit the loaded JSON directly. Text fields keep separate buffers.
 pub(crate) fn serialize_settings_value(base: &Value, inputs: &HashMap<String, TextEdit>) -> Value {
-    let mut root = Map::new();
-
-    // Preserve configuration format version (defaults to 2).
-    let version = base
-        .get("version")
-        .and_then(Value::as_u64)
-        .filter(|v| *v == 1 || *v == 2)
-        .unwrap_or(2);
-    root.insert("version".to_owned(), Value::from(version));
-
-    // Build `settings` object strictly from allowed SettingsFromYaml keys (`poll_interval` and
-    // top-level `webhooks` are rejected with HTTP 422 on `#1659` / `#1664`).
-    let mut settings = Map::new();
-
-    let ci_poll_raw = resolved_field_text(
-        base,
-        inputs,
-        "settings.ci_poll_interval",
-        &["settings", "ci_poll_interval"],
-    );
-    if let Some(v) = parse_optional_int_value(&ci_poll_raw) {
-        settings.insert("ci_poll_interval".to_owned(), v);
-    }
-
-    let children_raw = resolved_field_text(
-        base,
-        inputs,
-        "settings.max_children",
-        &["settings", "max_children"],
-    );
-    if let Some(v) = parse_optional_int_value(&children_raw) {
-        settings.insert("max_children".to_owned(), v);
-    }
+    let mut root = base.as_object().cloned().unwrap_or_default();
+    root.entry("version").or_insert(json!(2));
+    // The server rejects these two retired keys.
+    root.remove("webhooks");
+    let settings = ensure_nested_object(&mut root, "settings");
+    settings.remove("poll_interval");
 
     for key in [
+        "ci_poll_interval",
+        "max_children",
         "max_attempt_minutes",
         "max_attempt_tokens",
         "max_background_wait_minutes",
         "output_retention_days",
         "supervisor_event_turns_per_day",
     ] {
-        let input_key = format!("settings.{key}");
-        let raw = resolved_field_text(base, inputs, &input_key, &["settings", key]);
-        if let Some(v) = parse_optional_int_value(&raw) {
-            settings.insert(key.to_owned(), v);
+        if let Some(edit) = inputs.get(&format!("settings.{key}")) {
+            set_optional(settings, key, parse_optional_int_value(&edit.text));
         }
     }
 
-    if value_at(base, &["settings", "allow_usage_credits"]).and_then(Value::as_bool) == Some(true) {
-        settings.insert("allow_usage_credits".to_owned(), Value::Bool(true));
+    if settings.get("allow_usage_credits") == Some(&Value::Bool(false)) {
+        settings.remove("allow_usage_credits");
     }
+    settings.entry("web_pages").or_insert(json!("all"));
+    settings.entry("upgrade_channel").or_insert(json!("latest"));
+    settings.entry("upgrade_mode").or_insert(json!("propose"));
 
-    let web_pages = value_at(base, &["settings", "web_pages"])
-        .and_then(Value::as_str)
-        .filter(|v| matches!(*v, "all" | "essential"))
-        .unwrap_or("all");
-    settings.insert("web_pages".to_owned(), Value::String(web_pages.to_owned()));
-
-    let upgrade_channel = value_at(base, &["settings", "upgrade_channel"])
-        .and_then(Value::as_str)
-        .filter(|v| matches!(*v, "latest" | "next"))
-        .unwrap_or("latest");
-    settings.insert(
-        "upgrade_channel".to_owned(),
-        Value::String(upgrade_channel.to_owned()),
-    );
-
-    let upgrade_mode = value_at(base, &["settings", "upgrade_mode"])
-        .and_then(Value::as_str)
-        .filter(|v| matches!(*v, "off" | "propose" | "automatic"))
-        .unwrap_or("propose");
-    settings.insert(
-        "upgrade_mode".to_owned(),
-        Value::String(upgrade_mode.to_owned()),
-    );
-
-    if value_at(base, &["settings", "supervisor"]).is_some_and(Value::is_object) {
-        let harness = string_field_from_value(base, &["settings", "supervisor", "harness"]);
-        let model = resolved_field_text(
-            base,
-            inputs,
-            "settings.supervisor.model",
-            &["settings", "supervisor", "model"],
-        )
-        .trim()
-        .to_owned();
-        let effort_raw = string_field_from_value(base, &["settings", "supervisor", "effort"]);
-        let effort = if effort_raw.trim().is_empty() {
-            "medium".to_owned()
-        } else {
-            effort_raw
-        };
-        settings.insert(
-            "supervisor".to_owned(),
-            json!({
-                "harness": harness,
-                "model": model,
-                "effort": effort,
-            }),
+    if let Some(supervisor) = settings
+        .get_mut("supervisor")
+        .and_then(Value::as_object_mut)
+        && let Some(edit) = inputs.get("settings.supervisor.model")
+    {
+        supervisor.insert("model".into(), Value::from(edit.text.trim()));
+    }
+    if let Some(edit) = inputs.get("settings.supervisor_persona") {
+        set_optional(
+            settings,
+            "supervisor_persona",
+            (!edit.text.trim().is_empty()).then(|| Value::from(edit.text.clone())),
         );
     }
 
-    let persona = resolved_field_text(
-        base,
-        inputs,
-        "settings.supervisor_persona",
-        &["settings", "supervisor_persona"],
+    let operator = resolved_field_text(base, inputs, "operator", &["operator"]);
+    set_optional(
+        &mut root,
+        "operator",
+        (!operator.trim().is_empty()).then(|| Value::from(operator.trim())),
     );
-    if !persona.trim().is_empty() {
-        settings.insert("supervisor_persona".to_owned(), Value::String(persona));
-    }
 
-    // Preserve untouched text-only keys inside `settings`.
-    for preserved in [
-        "max_factory_depth",
-        "supervisor_limits",
-        "supervisor_image_pull_timeout_minutes",
-    ] {
-        if let Some(val) = value_at(base, &["settings", preserved])
-            && !val.is_null()
-        {
-            settings.insert(preserved.to_owned(), val.clone());
+    if let Some(tracing) = root.get_mut("tracing").and_then(Value::as_object_mut) {
+        if let Some(edit) = inputs.get("tracing.otlp_url") {
+            tracing.insert("otlp_url".into(), Value::from(edit.text.trim()));
         }
-    }
-
-    root.insert("settings".to_owned(), Value::Object(settings));
-
-    // Optional operator login: omit when blank.
-    let operator = resolved_field_text(base, inputs, "operator", &["operator"])
-        .trim()
-        .to_owned();
-    if !operator.is_empty() {
-        root.insert("operator".to_owned(), Value::String(operator));
-    }
-
-    // Optional OpenTelemetry tracing block: omit when disabled.
-    if base.get("tracing").is_some_and(Value::is_object) {
-        let otlp_url =
-            resolved_field_text(base, inputs, "tracing.otlp_url", &["tracing", "otlp_url"])
-                .trim()
-                .to_owned();
-        let service_name = resolved_field_text(
-            base,
-            inputs,
-            "tracing.service_name",
-            &["tracing", "service_name"],
-        )
-        .trim()
-        .to_owned();
-        let mut tracing_obj = Map::new();
-        tracing_obj.insert("otlp_url".to_owned(), Value::String(otlp_url));
-        if !service_name.is_empty() {
-            tracing_obj.insert("service_name".to_owned(), Value::String(service_name));
-        }
-        root.insert("tracing".to_owned(), Value::Object(tracing_obj));
-    }
-
-    // Preserve untouched text-only top-level blocks (`auth`, `github`).
-    for preserved in ["github", "auth"] {
-        if let Some(val) = base.get(preserved)
-            && !val.is_null()
-        {
-            root.insert(preserved.to_owned(), val.clone());
+        if let Some(edit) = inputs.get("tracing.service_name") {
+            set_optional(
+                tracing,
+                "service_name",
+                (!edit.text.trim().is_empty()).then(|| Value::from(edit.text.trim())),
+            );
         }
     }
 

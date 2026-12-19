@@ -11,8 +11,8 @@ use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
-    choice_pills, field_block, field_divider, field_problem, field_row, settings_card,
-    toggle_switch,
+    choice_pills, ensure_nested_object, field_block, field_divider, field_problem, field_row,
+    settings_card, toggle_switch,
 };
 
 fn ensure_root_object(state: &mut AppState) -> &mut Map<String, Value> {
@@ -22,22 +22,6 @@ fn ensure_root_object(state: &mut AppState) -> &mut Map<String, Value> {
     match state.entity_editor.form_value.as_object_mut() {
         Some(obj) => obj,
         None => unreachable!("form_value was just initialized as an object"),
-    }
-}
-
-fn ensure_nested_object<'a>(
-    parent: &'a mut Map<String, Value>,
-    key: &str,
-) -> &'a mut Map<String, Value> {
-    let entry = parent
-        .entry(key.to_owned())
-        .or_insert_with(|| Value::Object(Map::new()));
-    if !entry.is_object() {
-        *entry = Value::Object(Map::new());
-    }
-    match entry.as_object_mut() {
-        Some(obj) => obj,
-        None => unreachable!("nested entry was just initialized as an object"),
     }
 }
 

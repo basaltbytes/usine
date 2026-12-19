@@ -612,6 +612,7 @@ fn apply_label_form_submit(state: &mut AppState, existing_names: &[String]) {
     }
 
     let next_fields = LabelFields {
+        extra: Default::default(),
         name: trimmed_name,
         color: next_color,
         description: next_desc,

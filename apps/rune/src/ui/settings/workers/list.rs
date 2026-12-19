@@ -10,7 +10,7 @@ use super::helpers::{
     creation_failure_title, preflight_summary_pill, run_preflight_button, slot_cells_el,
     worker_kind_label, worker_location_summary, workers_snapshot,
 };
-use super::serialize::{build_worker_json, validate_worker_numeric_fields};
+use super::serialize::{WorkerMode, build_worker_json, validate_worker_numeric_fields};
 use crate::state::{AppState, Route, day_time_label};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::empty_state;
@@ -280,7 +280,8 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
                         });
                     return;
                 }
-                let payload = build_worker_json(&s.entity_editor.form_value, &wid);
+                let payload =
+                    build_worker_json(&s.entity_editor.form_value, &wid, WorkerMode::Create);
                 dispatch_entity_save(s, "worker", &wid, Some(payload), None);
             },
             |s: &mut AppState| {

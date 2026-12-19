@@ -1,6 +1,6 @@
 //! Form JSON decoder and encoder for [`FlowLoop`] matching Effect's `LoopFile` JSON codec.
 
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 
 use super::{
     FlowCi, FlowLabels, FlowLoop, FlowOutcome, FlowSelector, FlowStream, LabelChange, short_name,
@@ -276,61 +276,27 @@ pub fn write_flow_loop(flow: &FlowLoop) -> Value {
     }
     map.insert("trigger".to_owned(), Value::Object(trigger));
 
-    let selector_val = match flow.selector.as_ref().filter(|sel| !sel.is_empty()) {
-        None => effect_none(),
-        Some(sel) => {
-            let mut sel_map = Map::new();
-            if let Some(repos) = sel.repos.as_ref().filter(|r| !r.is_empty()) {
-                sel_map.insert("repos".to_owned(), string_array_json(repos));
-            }
-            if let Some(tags) = sel.tags.as_ref().filter(|t| !t.is_empty()) {
-                sel_map.insert("tags".to_owned(), string_array_json(tags));
-            }
-            effect_some(Value::Object(sel_map))
-        }
-    };
-    map.insert("selector".to_owned(), selector_val);
-
+    map.insert("selector".into(), encode_selector(&flow.raw, flow));
     write_item_access(&mut map, flow);
     map.insert("approval".to_owned(), Value::String(flow.approval.clone()));
     map.insert("maxCycles".to_owned(), Value::from(flow.max_cycles));
 
-    let ci_val = match &flow.ci {
-        None => effect_none(),
-        Some(ci) => effect_some(json!({
-            "fixLoop": ci.fix_loop,
-            "timeoutSeconds": ci.timeout_seconds,
-        })),
-    };
-    map.insert("ci".to_owned(), ci_val);
-
-    let check_val = match &flow.check {
-        None => effect_none(),
-        Some(check) => effect_some(Value::String(check.clone())),
-    };
-    map.insert("check".to_owned(), check_val);
-
-    let raw_labels_was_none = is_raw_labels_none(&flow.raw);
+    map.insert("ci".into(), encode_ci(&flow.raw, flow));
     map.insert(
-        "labels".to_owned(),
-        encode_labels_option(
-            flow.labels.as_ref(),
-            raw_labels_was_none,
-            flow.stream == FlowStream::Issue,
-        ),
+        "check".into(),
+        encode_option(&flow.raw["check"], flow.check.clone().map(Value::String)),
     );
+    map.insert("labels".into(), encode_labels(&flow.raw, &flow.raw, flow));
 
     map.insert(
         "permissions".to_owned(),
         Value::String(flow.permissions.clone()),
     );
 
-    let priority_val = match &flow.priority {
-        None => effect_none(),
-        Some(val) => effect_some(val.clone()),
-    };
-    map.insert("priority".to_owned(), priority_val);
-
+    map.insert(
+        "priority".into(),
+        encode_option(&flow.raw["priority"], flow.priority.clone()),
+    );
     map.insert("step".to_owned(), Value::String(flow.step.clone()));
     map.insert("agent".to_owned(), Value::String(flow.agent.clone()));
     map.insert("body".to_owned(), Value::String(flow.body.clone()));
@@ -370,15 +336,7 @@ pub fn write_flow_loop_labels_with_baseline(
     }
     map.insert("trigger".to_owned(), Value::Object(trigger));
 
-    let base_labels_was_none = is_raw_labels_none(stored_baseline);
-    map.insert(
-        "labels".to_owned(),
-        encode_labels_option(
-            flow.labels.as_ref(),
-            base_labels_was_none,
-            flow.stream == FlowStream::Issue,
-        ),
-    );
+    map.insert("labels".into(), encode_labels(base, stored_baseline, flow));
     if sync_effects {
         match flow.raw.get("effects") {
             Some(effects) => {
@@ -414,20 +372,7 @@ pub fn patch_flow_loop_value(
     super::trigger::patch(&mut map, prev, next);
 
     if prev.selector != next.selector {
-        let selector_val = match next.selector.as_ref().filter(|sel| !sel.is_empty()) {
-            None => effect_none(),
-            Some(sel) => {
-                let mut sel_map = Map::new();
-                if let Some(repos) = sel.repos.as_ref().filter(|r| !r.is_empty()) {
-                    sel_map.insert("repos".to_owned(), string_array_json(repos));
-                }
-                if let Some(tags) = sel.tags.as_ref().filter(|t| !t.is_empty()) {
-                    sel_map.insert("tags".to_owned(), string_array_json(tags));
-                }
-                effect_some(Value::Object(sel_map))
-            }
-        };
-        map.insert("selector".to_owned(), selector_val);
+        map.insert("selector".into(), encode_selector(base_value, next));
     }
 
     if prev.item != next.item || prev.stream != next.stream {
@@ -440,31 +385,18 @@ pub fn patch_flow_loop_value(
         map.insert("maxCycles".to_owned(), Value::from(next.max_cycles));
     }
     if prev.ci != next.ci {
-        let ci_val = match &next.ci {
-            None => effect_none(),
-            Some(ci) => effect_some(json!({
-                "fixLoop": ci.fix_loop,
-                "timeoutSeconds": ci.timeout_seconds,
-            })),
-        };
-        map.insert("ci".to_owned(), ci_val);
+        map.insert("ci".into(), encode_ci(base_value, next));
     }
     if prev.check != next.check {
-        let check_val = match &next.check {
-            None => effect_none(),
-            Some(check) => effect_some(Value::String(check.clone())),
-        };
-        map.insert("check".to_owned(), check_val);
+        map.insert(
+            "check".into(),
+            encode_option(&base_value["check"], next.check.clone().map(Value::String)),
+        );
     }
     if prev.labels != next.labels || prev.stream != next.stream {
-        let base_labels_was_none = is_raw_labels_none(stored_baseline);
         map.insert(
-            "labels".to_owned(),
-            encode_labels_option(
-                next.labels.as_ref(),
-                base_labels_was_none,
-                next.stream == FlowStream::Issue,
-            ),
+            "labels".into(),
+            encode_labels(base_value, stored_baseline, next),
         );
     }
     if prev.permissions != next.permissions {
@@ -474,11 +406,10 @@ pub fn patch_flow_loop_value(
         );
     }
     if prev.priority != next.priority {
-        let priority_val = match &next.priority {
-            None => effect_none(),
-            Some(val) => effect_some(val.clone()),
-        };
-        map.insert("priority".to_owned(), priority_val);
+        map.insert(
+            "priority".into(),
+            encode_option(&base_value["priority"], next.priority.clone()),
+        );
     }
     if prev.step != next.step {
         map.insert("step".to_owned(), Value::String(next.step.clone()));
@@ -503,12 +434,46 @@ pub fn patch_flow_loop_value(
     Value::Object(map)
 }
 
-fn effect_none() -> Value {
-    json!({ "_tag": "None" })
+/// Updates the tag and payload of a loop option without replacing other fields.
+pub fn encode_option(base: &Value, value: Option<Value>) -> Value {
+    let mut option = base.as_object().cloned().unwrap_or_default();
+    if let Some(value) = value {
+        option.insert("_tag".into(), "Some".into());
+        option.insert("value".into(), value);
+    } else {
+        option.insert("_tag".into(), "None".into());
+        option.remove("value");
+    }
+    Value::Object(option)
 }
 
-fn effect_some(value: Value) -> Value {
-    json!({ "_tag": "Some", "value": value })
+fn encode_selector(base: &Value, flow: &FlowLoop) -> Value {
+    let option = &base["selector"];
+    let mut fields = option["value"].as_object().cloned().unwrap_or_default();
+    fields.remove("repos");
+    fields.remove("tags");
+    if let Some(sel) = &flow.selector {
+        for (key, list) in [("repos", &sel.repos), ("tags", &sel.tags)] {
+            if let Some(values) = list.as_ref().filter(|v| !v.is_empty()) {
+                fields.insert(key.into(), string_array_json(values));
+            }
+        }
+    }
+    encode_option(
+        option,
+        (!fields.is_empty()).then_some(Value::Object(fields)),
+    )
+}
+
+fn encode_ci(base: &Value, flow: &FlowLoop) -> Value {
+    let option = &base["ci"];
+    let value = flow.ci.as_ref().map(|ci| {
+        let mut fields = option["value"].as_object().cloned().unwrap_or_default();
+        fields.insert("fixLoop".into(), Value::from(ci.fix_loop.clone()));
+        fields.insert("timeoutSeconds".into(), Value::from(ci.timeout_seconds));
+        Value::Object(fields)
+    });
+    encode_option(option, value)
 }
 
 fn decode_effect_option<'a>(
@@ -627,7 +592,12 @@ fn read_flow_labels(value: &Value) -> Result<FlowLabels, String> {
                     })
                 })
                 .transpose()?;
+            let mut extra = entry_obj.clone();
+            for key in ["when", "add", "remove", "charge"] {
+                extra.remove(key);
+            }
             outcomes.push(FlowOutcome {
+                extra,
                 charge,
                 name: name.clone(),
                 when,
@@ -654,56 +624,61 @@ fn is_raw_labels_none(raw: &Value) -> bool {
         .is_none_or(|tag| tag == "None")
 }
 
-fn encode_labels_option(labels: Option<&FlowLabels>, raw_was_none: bool, is_issue: bool) -> Value {
-    match labels {
-        None => effect_none(),
-        Some(declared) if declared.is_empty() && raw_was_none => effect_none(),
-        Some(declared) => effect_some(labels_to_json(declared, is_issue)),
-    }
-}
-
-fn label_change_json(change: &LabelChange) -> Value {
-    json!({
-        "add": change.add,
-        "remove": change.remove,
-    })
-}
-
-fn labels_to_json(labels: &FlowLabels, is_issue: bool) -> Value {
-    let mut map = Map::new();
-    if let Some(change) = &labels.on_start {
-        map.insert("onStart".to_owned(), label_change_json(change));
-    }
-    if let Some(change) = &labels.on_question {
-        map.insert("onQuestion".to_owned(), label_change_json(change));
-    }
-    if let Some(change) = &labels.on_blocked {
-        map.insert("onBlocked".to_owned(), label_change_json(change));
-    }
-    if let Some(green) = &labels.on_green {
-        let mut green_map = Map::new();
-        green_map.insert("add".to_owned(), string_array_json(&green.add));
-        green_map.insert("remove".to_owned(), string_array_json(&green.remove));
-        if is_issue && let Some(pr) = &labels.on_green_pr {
-            green_map.insert("pullRequest".to_owned(), label_change_json(pr));
+fn encode_labels(base: &Value, stored: &Value, flow: &FlowLoop) -> Value {
+    let option = &base["labels"];
+    let Some(labels) = &flow.labels else {
+        return encode_option(option, None);
+    };
+    let raw = &option["value"];
+    let mut map = raw.as_object().cloned().unwrap_or_default();
+    for (key, change) in [
+        ("onStart", &labels.on_start),
+        ("onQuestion", &labels.on_question),
+        ("onBlocked", &labels.on_blocked),
+        ("onGreen", &labels.on_green),
+    ] {
+        if let Some(change) = change {
+            map.insert(key.into(), label_change_json(&raw[key], change));
+        } else {
+            map.remove(key);
         }
-        map.insert("onGreen".to_owned(), Value::Object(green_map));
     }
-    if !labels.outcomes.is_empty() {
-        let mut outcomes_map = Map::new();
+    if let Some(green) = map.get_mut("onGreen").and_then(Value::as_object_mut) {
+        if flow.stream == FlowStream::Issue
+            && let Some(pr) = &labels.on_green_pr
+        {
+            green.insert(
+                "pullRequest".into(),
+                label_change_json(&raw["onGreen"]["pullRequest"], pr),
+            );
+        } else {
+            green.remove("pullRequest");
+        }
+    }
+    if labels.outcomes.is_empty() {
+        map.remove("outcomes");
+    } else {
+        let mut outcomes = Map::new();
         for outcome in &labels.outcomes {
-            let mut entry = json!({
-                "when": outcome.when,
-                "add": outcome.add,
-                "remove": outcome.remove,
-            });
+            let mut entry = outcome.extra.clone();
+            entry.insert("when".into(), Value::from(outcome.when.clone()));
+            entry.insert("add".into(), string_array_json(&outcome.add));
+            entry.insert("remove".into(), string_array_json(&outcome.remove));
             if let Some(charge) = outcome.charge {
-                entry["charge"] = Value::Bool(charge);
+                entry.insert("charge".into(), Value::Bool(charge));
             }
-            outcomes_map.insert(outcome.name.clone(), entry);
+            outcomes.insert(outcome.name.clone(), Value::Object(entry));
         }
-        map.insert("outcomes".to_owned(), Value::Object(outcomes_map));
+        map.insert("outcomes".into(), Value::Object(outcomes));
     }
+    let omit = map.is_empty() && is_raw_labels_none(stored);
+    encode_option(option, (!omit).then_some(Value::Object(map)))
+}
+
+fn label_change_json(base: &Value, change: &LabelChange) -> Value {
+    let mut map = base.as_object().cloned().unwrap_or_default();
+    map.insert("add".into(), string_array_json(&change.add));
+    map.insert("remove".into(), string_array_json(&change.remove));
     Value::Object(map)
 }
 

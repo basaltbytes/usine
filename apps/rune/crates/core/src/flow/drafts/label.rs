@@ -15,6 +15,7 @@ pub struct LabelRename {
 /// Draft state for a single declared, modified, renamed, or deleted project label.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LabelDraft {
+    pub(super) extra: serde_json::Map<String, serde_json::Value>,
     pub name: String,
     pub original_name: Option<String>,
     pub color: Option<String>,
@@ -53,6 +54,7 @@ impl LabelDraft {
     /// Returns the edited [`LabelFields`], or `None` when the draft marks the label deleted.
     pub fn as_fields(&self) -> Option<LabelFields> {
         (!self.deleted).then(|| LabelFields {
+            extra: self.extra.clone(),
             name: self.name.clone(),
             color: self.color.clone(),
             description: self.description.clone(),
@@ -158,6 +160,7 @@ pub(super) fn label_after_save(
     };
 
     Some(LabelDraft {
+        extra: draft.extra.clone(),
         name: if next_deleted {
             next_base
                 .as_ref()
