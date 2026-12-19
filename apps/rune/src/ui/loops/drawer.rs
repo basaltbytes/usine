@@ -115,9 +115,9 @@ pub fn loop_drawer(
         alerts = alerts.child(
             col()
                 .w_full()
-                .padding(10.0)
+                .padding(8.0)
                 .gap(4.0)
-                .radius(6.0)
+                .radius(theme.kit.radius.sm)
                 .fill(theme.colors.run_failed.alpha(0.12))
                 .border(1.0, tone_border(theme.colors.run_failed))
                 .child(
@@ -149,7 +149,7 @@ pub fn loop_drawer(
                         .w_full()
                         .padding(12.0)
                         .gap(8.0)
-                        .radius(8.0)
+                        .radius(theme.kit.radius.md)
                         .fill(theme.colors.run_failed.alpha(0.12))
                         .border(1.0, tone_border(theme.colors.run_failed))
                         .child(
@@ -262,13 +262,13 @@ pub fn loop_drawer(
             stick_bottom: false,
         })
         .child(body.pb(24.0))
-        .scroll_bar(&theme.kit);
+        .scroll_bar_styled(theme.scroll_bar());
 
     let inner = col()
         .w_full()
         .h_full()
-        .radius(11.0)
-        .clip_rounded(11.0)
+        .radius(theme.kit.radius.lg)
+        .clip_rounded(theme.kit.radius.lg)
         .child(header)
         .child(scroll);
 
@@ -278,7 +278,7 @@ pub fn loop_drawer(
             .pin(None, Some(12.0), Some(16.0), Some(16.0))
             .w(DRAWER_WIDTH)
             .min_h(0.0)
-            .radius(12.0)
+            .radius(theme.kit.radius.lg)
             .fill(theme.colors.base)
             .border(1.0, theme.colors.border_overlay)
             .border_layout()
@@ -334,7 +334,7 @@ fn drawer_header(
                 .px(6.0)
                 .gap(4.0)
                 .center_y()
-                .radius(4.0)
+                .radius(theme.kit.radius.xs)
                 .fill(theme.colors.surface0)
                 .child(icon(stream_icon(&flow.stream), 11.0).color(theme.colors.subtext0))
                 .child(
@@ -370,7 +370,7 @@ fn drawer_header(
             }
             s.loops_ui.drawer_mode = next_mode;
         })
-        .build(&theme.kit)
+        .build(&theme.segmented_kit())
         .key("drawer-mode-seg");
 
     let actions_row = row()
@@ -433,7 +433,7 @@ fn drawer_header(
         .gap(6.0)
         .child(
             el().size(6.0, 6.0)
-                .radius(3.0)
+                .radius(theme.kit.radius.xs)
                 .fill(check_color)
                 .a11y_hidden(),
         )
@@ -442,9 +442,9 @@ fn drawer_header(
     col()
         .w_full()
         .px(16.0)
-        .pt(14.0)
+        .pt(12.0)
         .pb(12.0)
-        .gap(10.0)
+        .gap(12.0)
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
         .child(top_row)
         .child(actions_row)
@@ -510,9 +510,9 @@ fn yaml_mode_panel(
     if !problems.is_empty() {
         let mut prob_col = col()
             .w_full()
-            .padding(10.0)
+            .padding(8.0)
             .gap(4.0)
-            .radius(6.0)
+            .radius(theme.kit.radius.sm)
             .fill(theme.colors.run_failed.alpha(0.12))
             .border(1.0, tone_border(theme.colors.run_failed));
         for p in problems {
@@ -539,7 +539,7 @@ fn yaml_mode_panel(
                 .line_numbers(true)
                 .wrap(false)
                 .height(440.0)
-                .scroll_bar(true)
+                .scroll_bar_styled(theme.scroll_bar())
                 .on_edit(|s: &mut AppState| &mut s.loops_ui.yaml_edit)
                 .build(&theme.kit)
                 .key("drawer-yaml-editor"),
@@ -676,7 +676,7 @@ pub fn writing_sheet_overlay(state: &AppState, loop_id: &str, theme: &UsineTheme
             .line_numbers(true)
             .wrap(true)
             .height(editor_h)
-            .scroll_bar(true)
+            .scroll_bar_styled(theme.scroll_bar())
             .on_edit(|s: &mut AppState| &mut s.loops_ui.prompt_edit)
             .on_change(move |s: &mut AppState, _| {
                 let body = s.loops_ui.prompt_edit.text.clone();

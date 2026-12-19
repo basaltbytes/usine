@@ -43,7 +43,14 @@ pub enum AppCommand {
         lane: String,
         offset: u64,
     },
+    ForgetDetail(super::DetailKey),
+    HoverDetail {
+        key: super::DetailKey,
+        hovered: bool,
+    },
+    WindowVisible(bool),
     OpenTask {
+        validator: Option<super::TaskValidator>,
         repository: String,
         number: u64,
     },
@@ -62,6 +69,7 @@ pub enum AppCommand {
         head: String,
     },
     OpenRun {
+        after: Option<u64>,
         run_id: String,
     },
     CloseRun,

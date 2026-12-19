@@ -636,7 +636,7 @@ pub(super) fn task_scatter_chart(
         }
 
         // X-axis day ticks across the window.
-        let mut x_axis = row().w_full().pl(56.0).justify_between().center_y();
+        let mut x_axis = row().w_full().pl(24.0).justify_between().center_y();
         for lbl in &scatter.x_labels {
             x_axis = x_axis.child(
                 text(lbl.clone())
@@ -651,7 +651,7 @@ pub(super) fn task_scatter_chart(
             .w_full()
             .justify_between()
             .flex_wrap()
-            .gap(10.0)
+            .gap(12.0)
             .center_y()
             .child(
                 text("Hover dots to inspect · click to open task")
@@ -660,15 +660,15 @@ pub(super) fn task_scatter_chart(
             )
             .child(
                 row()
-                    .gap(14.0)
+                    .gap(12.0)
                     .center_y()
                     .child(
                         row()
-                            .gap(5.0)
+                            .gap(4.0)
                             .center_y()
                             .child(
                                 el().size(7.0, 7.0)
-                                    .radius(3.5)
+                                    .radius(999.0)
                                     .fill(theme.colors.sapphire)
                                     .a11y_hidden(),
                             )
@@ -680,11 +680,11 @@ pub(super) fn task_scatter_chart(
                     )
                     .child(
                         row()
-                            .gap(5.0)
+                            .gap(4.0)
                             .center_y()
                             .child(
                                 el().size(12.0, 2.0)
-                                    .radius(1.0)
+                                    .radius(crate::theme::RADIUS_XXS)
                                     .fill(theme.colors.mauve)
                                     .a11y_hidden(),
                             )

@@ -65,6 +65,7 @@ static SCENES: &[SceneEntry] = &[
     ("notification-tray", scene_notification_tray),
     ("tasks", scene_tasks),
     ("task", scene_task),
+    ("task-from-card", reads::task_from_card),
     ("task-palette", scene_task_palette),
     ("task-files", scene_task_files),
     ("task-walkthrough", scene_task_walkthrough),

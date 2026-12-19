@@ -25,6 +25,7 @@ impl AppState {
         self.last_clock = tx.clock();
         self.observe_refresh(&event, tx);
         match event {
+            BackendEvent::DetailsReset => self.clear_details(),
             BackendEvent::DeskLoadFailed(_)
             | BackendEvent::AttentionLoadFailed(_)
             | BackendEvent::ConfigurationLoadFailed(_)
@@ -32,21 +33,19 @@ impl AppState {
             | BackendEvent::AgentsLoadFailed(_)
             | BackendEvent::RunLoadFailed { .. } => {}
             BackendEvent::ServerStatusChanged(snapshot) => {
+                let was_ready = self.server.phase == ServerPhase::Ready;
+                let ready = snapshot.phase == ServerPhase::Ready;
                 if server_target_changed(&self.server, &snapshot) {
                     self.reset_instance_state();
-                } else if self.server.phase == ServerPhase::Ready
-                    && snapshot.phase != ServerPhase::Ready
-                {
+                } else if was_ready && !ready {
                     // The actor drops results from the previous server generation.
                     self.clear_pending_actions();
                 }
-                let became_ready =
-                    self.server.phase != ServerPhase::Ready && snapshot.phase == ServerPhase::Ready;
-                if snapshot.phase == ServerPhase::Ready {
+                if ready {
                     self.signed_out = false;
                 }
                 self.server = snapshot;
-                if became_ready {
+                if ready && !was_ready {
                     tx.instant();
                 }
             }
@@ -208,10 +207,11 @@ impl AppState {
                 task,
                 item,
                 merge,
-            } => self.on_task_loaded(key, task, item, merge),
+                etag,
+            } => self.on_task_loaded(key, task, item, merge, etag),
             BackendEvent::TaskItemLoaded { key, item } => self.on_task_item_loaded(key, item),
             BackendEvent::TaskDescriptionFailed { key, number, error } => {
-                if let Some(active) = self.active_task.as_mut().filter(|task| task.key == key) {
+                if let Some(active) = self.task_for_update(&key) {
                     active.description_errors.insert(number, error);
                 }
             }

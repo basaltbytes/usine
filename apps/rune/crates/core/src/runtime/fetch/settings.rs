@@ -1,7 +1,7 @@
 use super::*;
 
 impl FetchCtx {
-    pub async fn fetch_setup(&self) {
+    pub async fn fetch_setup(&self) -> bool {
         match self.client.setup_state().await {
             Ok(setup) => {
                 let tag = setup.tag().to_owned();
@@ -27,11 +27,14 @@ impl FetchCtx {
                     generation: self.my_gen,
                     tag,
                 });
+                let complete = providers.is_some();
                 self.emit(BackendEvent::SetupLoaded { setup, providers });
+                complete
             }
             Err(err) => {
                 self.observe_api_error(&err);
                 warn!(error = %err, "Failed to fetch /api/setup");
+                false
             }
         }
     }
@@ -64,28 +67,59 @@ impl FetchCtx {
         }
     }
 
-    pub async fn fetch_statistics(&self, window: StatisticsWindow) {
-        let result = match self.client.statistics(window).await {
-            Ok(stats) => Ok(stats),
+    pub async fn fetch_statistics(&self, window: StatisticsWindow) -> bool {
+        let result = match self
+            .reads
+            .statistics
+            .get(window)
+            .await
+            .refresh(async |tag| self.client.statistics_conditional(window, tag).await)
+            .await
+        {
+            Ok(None) => {
+                info!(slot = "Statistics", ?window, status = 304, "Read unchanged");
+                return true;
+            }
+            Ok(Some(stats)) => Ok(stats),
             Err(err) => {
                 self.observe_api_error(&err);
                 warn!(window = window.as_query_str(), error = %err, "Failed to fetch /api/statistics");
                 Err(err.to_string())
             }
         };
+        let success = result.is_ok();
         self.emit(BackendEvent::StatisticsLoaded { window, result });
+        success
     }
 
-    pub async fn fetch_run_statistics(&self, window: StatisticsWindow) {
-        let result = match self.client.run_statistics(window).await {
-            Ok(stats) => Ok(stats),
+    pub async fn fetch_run_statistics(&self, window: StatisticsWindow) -> bool {
+        let result = match self
+            .reads
+            .run_statistics
+            .get(window)
+            .await
+            .refresh(async |tag| self.client.run_statistics_conditional(window, tag).await)
+            .await
+        {
+            Ok(None) => {
+                info!(
+                    slot = "RunStatistics",
+                    ?window,
+                    status = 304,
+                    "Read unchanged"
+                );
+                return true;
+            }
+            Ok(Some(stats)) => Ok(stats),
             Err(err) => {
                 self.observe_api_error(&err);
                 warn!(window = window.as_query_str(), error = %err, "Failed to fetch /api/statistics/runs");
                 Err(err.to_string())
             }
         };
+        let success = result.is_ok();
         self.emit(BackendEvent::RunStatisticsLoaded { window, result });
+        success
     }
 
     pub async fn fetch_configuration_entity(&self, kind: String, identifier: String) {

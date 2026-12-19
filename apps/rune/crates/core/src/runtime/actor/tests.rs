@@ -313,6 +313,7 @@ async fn first_notice_dispatches_immediately_and_next_notice_waits_for_window_en
     assert!(!actor.active_view.project_full);
 
     actor.record_view_intent(&AppCommand::OpenTask {
+        validator: None,
         repository: "acme/alpha".to_owned(),
         number: 7,
     });
@@ -330,6 +331,7 @@ async fn first_notice_dispatches_immediately_and_next_notice_waits_for_window_en
     // OpenRun stays neutral on route flags (shared by RunDrawer and RunDetail).
     actor.record_view_intent(&AppCommand::SelectProject("alpha".to_owned()));
     actor.record_view_intent(&AppCommand::OpenRun {
+        after: None,
         run_id: "run-1".to_owned(),
     });
     assert!(actor.active_view.board_or_tasks_open);
@@ -346,6 +348,7 @@ async fn first_notice_dispatches_immediately_and_next_notice_waits_for_window_en
     assert!(actor.active_view.is_slot_relevant(&RefreshSlot::Desk));
 
     actor.record_view_intent(&AppCommand::OpenTask {
+        validator: None,
         repository: "acme/alpha".to_owned(),
         number: 9,
     });

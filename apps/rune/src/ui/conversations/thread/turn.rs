@@ -119,9 +119,9 @@ pub(super) fn render_prompt(
 
             let mut bubble_col = col().max_w(560.0).gap(4.0).child(speaker_row).child(
                 col()
-                    .px(14.0)
-                    .py(10.0)
-                    .radius(12.0)
+                    .px(12.0)
+                    .py(8.0)
+                    .radius(theme.kit.radius.md)
                     .fill(bubble_fill)
                     .border(1.0, theme.colors.border_subtle)
                     .gap(6.0)
@@ -181,7 +181,7 @@ pub(super) fn render_prompt(
                 .key(key_prefix.to_owned())
                 .w_full()
                 .px(12.0)
-                .py(10.0)
+                .py(8.0)
                 .gap(6.0)
                 .radius(theme.kit.radius.md)
                 .fill(theme.colors.surface0.alpha(0.28))
@@ -243,7 +243,7 @@ pub(super) fn render_supervisor_section(
     let mut section = col()
         .key(format!("{prefix}-sup-{safe_tid}"))
         .w_full()
-        .gap(10.0)
+        .gap(12.0)
         .child(speaker_header);
 
     let step_scope = ReferenceScope {
@@ -435,7 +435,7 @@ pub(super) fn render_turn_state_footer(
                     .key(format!("turn-failed-{safe_tid}"))
                     .w_full()
                     .px(12.0)
-                    .py(10.0)
+                    .py(8.0)
                     .gap(4.0)
                     .radius(theme.kit.radius.sm)
                     .fill(theme.colors.run_failed.alpha(0.08))

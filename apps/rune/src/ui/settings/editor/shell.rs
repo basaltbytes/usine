@@ -207,7 +207,7 @@ pub fn entity_editor_shell(
                 .child(
                     col()
                         .w_full()
-                        .gap(10.0)
+                        .gap(12.0)
                         .child(
                             Callout::danger()
                                 .role("alert")
@@ -353,7 +353,7 @@ pub fn entity_editor_shell(
             .h(22.0)
             .px(8.0)
             .center_y()
-            .radius(4.0)
+            .radius(theme.kit.radius.xs)
             .fill(theme.colors.surface0)
             .border(1.0, theme.colors.border_subtle)
             .child(
@@ -541,7 +541,7 @@ pub fn entity_editor_shell(
                     .rows(14)
                     .max_height(460.0)
                     .return_inserts_newline(true)
-                    .scroll_bar(true)
+                    .scroll_bar_styled(theme.scroll_bar())
                     .read_only(ed.saving)
                     .on_edit(|s: &mut AppState| &mut s.entity_editor.source_input)
                     .on_change(|s: &mut AppState, _| {
@@ -577,8 +577,8 @@ pub fn entity_editor_shell(
         let mut footer = col()
             .key(format!("entity-save-bar-{safe_id}"))
             .w_full()
-            .padding(14.0)
-            .gap(10.0)
+            .padding(16.0)
+            .gap(12.0)
             .radius(theme.kit.radius.md)
             .fill(theme.colors.surface0.alpha(0.35))
             .border(1.0, theme.colors.border_subtle);
@@ -606,7 +606,7 @@ pub fn entity_editor_shell(
 
         let controls_row = row()
             .w_full()
-            .gap(10.0)
+            .gap(12.0)
             .center_y()
             .flex_wrap()
             .child(

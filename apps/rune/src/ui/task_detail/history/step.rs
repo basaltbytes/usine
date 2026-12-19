@@ -4,6 +4,7 @@ use crate::state::{
     AppState, PrCompareChoice, TaskTab, day_time_label, duration_label_web, full_time_label,
 };
 use crate::theme::{UsineTheme, icons};
+use crate::ui::components::read::DetailPrefetch;
 use crate::ui::components::{item_mark_el, open_external_url, panel_card, state_dot};
 use crate::ui::live_clock::duration_placeholder;
 use crate::ui::run::parts::{run_verdict_el, run_who_el, short_loop_name, short_prefix};
@@ -73,11 +74,12 @@ pub(super) fn render_step(params: StepParams<'_>) -> El {
             row()
                 .key(format!("task-step-loop-{}", run.id))
                 .px(4.0)
-                .py(1.0)
-                .radius(4.0)
+                .py(2.0)
+                .radius(theme.kit.radius.xs)
                 .hover(theme.colors.surface0)
                 .cursor(Cursor::Pointer)
                 .help(format!("Open {} run", run.loop_name))
+                .prefetch_run(&rid_loop)
                 .on_press(move |s: &mut AppState| s.open_run_drawer(rid_loop.clone()))
                 .child(
                     text(short_loop_name(&run.loop_name).to_owned())
@@ -118,9 +120,10 @@ pub(super) fn render_step(params: StepParams<'_>) -> El {
         .child(
             Button::new("Open run")
                 .variant(ButtonVariant::GhostMuted)
-                .control_size(ControlSize::Mini)
+                .control_size(ControlSize::Small)
                 .on_press(move |s: &mut AppState| s.open_run_drawer(rid_open.clone()))
                 .build(&theme.kit)
+                .prefetch_run(&run.id)
                 .key(format!("task-step-open-run-{}", run.id)),
         )
         .child(menu_btn);
@@ -132,7 +135,7 @@ pub(super) fn render_step(params: StepParams<'_>) -> El {
         .child(
             row()
                 .w_full()
-                .gap(10.0)
+                .gap(12.0)
                 .center_y()
                 .justify_between()
                 .flex_wrap()
@@ -160,7 +163,7 @@ pub(super) fn render_step(params: StepParams<'_>) -> El {
                 .px(8.0)
                 .py(6.0)
                 .gap(6.0)
-                .radius(6.0)
+                .radius(theme.kit.radius.sm)
                 .fill(theme.colors.run_failed.alpha(0.08))
                 .flex_wrap()
                 .child(
@@ -219,6 +222,7 @@ pub(super) fn render_step(params: StepParams<'_>) -> El {
         if !parts.headline.is_empty() {
             card = card.child(
                 Markdown::new(&parts.headline)
+                    .style(crate::ui::markdown::catppuccin_markdown_style(theme, false))
                     .scroll_wide(true)
                     .selectable(true)
                     .on_link_tx(|s: &mut AppState, url, tx: &mut Tx| open_external_url(s, url, tx))
@@ -245,6 +249,7 @@ pub(super) fn render_step(params: StepParams<'_>) -> El {
                     .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
                     .child(
                         Markdown::new(&parts.rest)
+                            .style(crate::ui::markdown::catppuccin_markdown_style(theme, false))
                             .scroll_wide(true)
                             .selectable(true)
                             .on_link_tx(|s: &mut AppState, url, tx: &mut Tx| {
@@ -276,7 +281,7 @@ pub(super) fn render_step(params: StepParams<'_>) -> El {
                     .child(
                         Button::new("Retry")
                             .variant(ButtonVariant::Outline)
-                            .control_size(ControlSize::Mini)
+                            .control_size(ControlSize::Small)
                             .on_press(move |s: &mut AppState| {
                                 dispatch_run_result_text(s, rid_retry.clone(), true);
                             })
@@ -305,7 +310,7 @@ pub(super) fn render_step(params: StepParams<'_>) -> El {
                         "Details"
                     })
                     .variant(ButtonVariant::GhostMuted)
-                    .control_size(ControlSize::Mini)
+                    .control_size(ControlSize::Small)
                     .on_press(move |s: &mut AppState| {
                         let mut opening = false;
                         if let Some(active) = s.active_task.as_mut()
@@ -381,7 +386,7 @@ pub(super) fn render_step(params: StepParams<'_>) -> El {
                     Button::new("Confirm cancel")
                         .icon(&icons::CLOSE)
                         .variant(ButtonVariant::Danger)
-                        .control_size(ControlSize::Mini)
+                        .control_size(ControlSize::Small)
                         .on_press(move |s: &mut AppState| {
                             if let Some(active) = s.active_task.as_mut() {
                                 active.step_confirm_cancel = None;
@@ -397,7 +402,7 @@ pub(super) fn render_step(params: StepParams<'_>) -> El {
                 .child(
                     Button::new("Keep running")
                         .variant(ButtonVariant::GhostMuted)
-                        .control_size(ControlSize::Mini)
+                        .control_size(ControlSize::Small)
                         .on_press(|s: &mut AppState| {
                             if let Some(active) = s.active_task.as_mut() {
                                 active.step_confirm_cancel = None;
@@ -467,10 +472,10 @@ fn run_effects_row(
             row()
                 .key(format!("task-step-push-{}", push.attempt_id))
                 .h(22.0)
-                .px(7.0)
-                .gap(5.0)
+                .px(6.0)
+                .gap(4.0)
                 .center_y()
-                .radius(4.0)
+                .radius(theme.kit.radius.xs)
                 .fill(theme.colors.surface0)
                 .hover(theme.colors.surface1)
                 .cursor(Cursor::Pointer)
@@ -520,10 +525,10 @@ fn run_effects_row(
             row()
                 .key(format!("task-step-comment-{}-{c_idx}", comment.run_id))
                 .h(22.0)
-                .px(7.0)
-                .gap(5.0)
+                .px(6.0)
+                .gap(4.0)
                 .center_y()
-                .radius(4.0)
+                .radius(theme.kit.radius.xs)
                 .fill(theme.colors.surface0.alpha(0.70))
                 .hover(theme.colors.surface0)
                 .cursor(Cursor::Pointer)

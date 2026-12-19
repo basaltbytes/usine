@@ -173,7 +173,7 @@ fn project_form_body(
             sanitize_key_segment(project_id)
         ))
         .w_full()
-        .gap(16.0)
+        .gap(20.0)
         .child(identity_and_repos_card(
             state,
             project_id,
@@ -276,7 +276,7 @@ fn project_read_body(state: &AppState, project_id: &str, theme: &UsineTheme) -> 
 
     col()
         .w_full()
-        .gap(16.0)
+        .gap(20.0)
         .child(facts_card)
         .child(settings_card("Board lanes", None, None, lanes_list, theme))
 }

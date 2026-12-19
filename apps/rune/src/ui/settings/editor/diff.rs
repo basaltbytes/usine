@@ -298,7 +298,7 @@ pub fn unified_diff_view(
     let header = row()
         .w_full()
         .px(12.0)
-        .py(7.0)
+        .py(6.0)
         .gap(8.0)
         .justify_between()
         .center_y()
@@ -309,7 +309,7 @@ pub fn unified_diff_view(
         .child(copy_btn);
 
     let body = if lines.is_empty() {
-        row().w_full().px(12.0).py(10.0).child(
+        row().w_full().px(12.0).py(8.0).child(
             text("No text changes")
                 .font(theme.kit.ty.small)
                 .color(theme.colors.subtext0),
@@ -352,7 +352,7 @@ pub fn unified_diff_view(
                 .key(format!("{safe_key}-ln-{idx}"))
                 .w_full()
                 .px(12.0)
-                .py(1.0)
+                .py(2.0)
                 .child(
                     text(display)
                         .font(theme.mono_table())
@@ -374,7 +374,7 @@ pub fn unified_diff_view(
             .max_h(340.0)
             .scroll_xy()
             .child(rows)
-            .scroll_bar(&theme.kit)
+            .scroll_bar_styled(theme.scroll_bar())
     };
 
     col()

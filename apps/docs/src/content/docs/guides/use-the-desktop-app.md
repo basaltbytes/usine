@@ -149,6 +149,14 @@ Changes to `settings.web_pages` apply live without restarting the app. See [Esse
 
 If you see **No project access**, ask an instance admin to grant you a role. You can still open **Tokens** to manage your tokens and **Connections…** to switch instances, even in essential mode.
 
+## Reopen tasks and runs
+
+Rest the pointer on a board card, task row, or run entry for 150 milliseconds to start loading its details. If you open it while it loads, the app uses the same request. The heading shows information from the list while the rest of the page loads.
+
+The app keeps the eight most recent tasks and four most recent runs in memory, including the open task and run. When you return to one, you can read the saved copy while the app checks for changes. A run keeps up to 1,500 transcript events. Expand the drawer to continue reading on the run page.
+
+Switching connections, restarting the app, or receiving a reset from the server clears these copies. While live updates stay connected, returning to **Overview**, **Board**, or **Tasks** reuses list data until the server reports a relevant change.
+
 ## Live updates
 
 During a run, the app combines repeated updates. It refreshes the transcript and active conversation up to four times per second, the board and task details once per second, and statistics once every 10 seconds. Close **Details** under **Statistics** to stop updates to run statistics. Opening a page, requesting a refresh, or saving a change bypasses these intervals.
@@ -159,7 +167,7 @@ On a task page, the app checks each open pull request when you open the task and
 
 ## Check when a page last updated
 
-Look for **Last updated** at the bottom of the page header. It shows the local time of the latest successful read. On **Loops**, it appears below the loop counts. **Setup** and **Conversations** omit this line.
+Look for **Last updated** at the bottom of the page header. It shows the local time when the app last received data for the page. If the server confirms the saved data is still current, the time stays the same. On **Loops**, it appears below the loop counts. **Setup** and **Conversations** omit this line.
 
 If a read keeps failing for more than a minute, the header shows the latest error. The app keeps the last available data on screen. While live updates are disconnected, the app checks the active page every minute.
 
@@ -184,6 +192,10 @@ On **Board** and **Loops**, a divider separates the fixed heading and actions fr
 When you move a card on the **Board**, it appears in the destination lane immediately. You can move another card in the same project as soon as the server confirms the move, even while the board syncs. If the move fails, the card returns to its original lane.
 
 In project and instance settings, use the tabs below the heading to switch between **General**, **Access**, and **History**. Your permissions determine which tabs appear. Lists use the available width. Editors stay in a narrower column on wide windows.
+
+On a task, select **Result**, **Files**, **Issue**, or **Walkthrough** when available. The underline marks the active tab on task and settings pages.
+
+Use the segmented controls to switch between **Flow** and **List** on **Loops**, choose a run drawer tab, or compare changes in **Unified** or **Split** view. In **History**, select a revision kind to filter the list. Scroll the control horizontally if the window is too narrow to show all kinds. In statistics, select **7d**, **30d**, or **all** to change the reporting period.
 
 ## Review items that need attention
 

@@ -10,6 +10,10 @@ Configuration forms preserve keys that the server supplies even when the desktop
 
 **Factory setup** supports GitHub App recovery and optional supervisor configuration. [Edit configuration](../docs/src/content/docs/guides/use-the-desktop-app.md#edit-configuration) covers loop repairs, scheduled and plugin triggers, plugin settings, and switching between forms and YAML or Markdown.
 
+## Task and run navigation
+
+[Reopen tasks and runs](../docs/src/content/docs/guides/use-the-desktop-app.md#reopen-tasks-and-runs) describes the in-memory limits and hover behavior. Use `--scene task-from-card` to inspect the header before the task response arrives. The UI keeps each task validator and run cursor with the retained detail. The actor shares in-flight reads between hover and navigation and tracks list freshness across change notices.
+
 ## Command palette
 
 Press **Command+K** on macOS or **Ctrl+K** on Windows and Linux. [On this page](../docs/src/content/docs/guides/use-the-desktop-app.md#find-page-actions) lists commands from the active page or run drawer. Use `--scene task-palette` to inspect task moves, merge, and history actions.
@@ -58,6 +62,10 @@ The Cargo workspace contains two crates with `#![forbid(unsafe_code)]`:
 ### Page layout
 
 Use `ui::components::page_header` for the page heading, optional mark, metadata, and actions. Use `page_scroll` for scrolling pages and `page_frame` for fixed headers. Settings lists use the available width and forms cap their content at 920 points. The headless tests in `src/ui/tests_design.rs` check the registered scenes at 1360 × 860 and 960 × 620.
+
+Use `page_tabs` and `page_tab` for underlined page navigation. Build `SegmentedControl` with `theme.segmented_kit()` for view switches. Use theme text styles and `ControlSize::Small` for compact buttons. Page frames use 24 points of horizontal padding and 20 points of vertical padding and section spacing. Standard cards use 16 points of padding and 12 points between children.
+
+Use `theme.kit.radius.md` for cards and inputs, `sm` for nested surfaces, and `lg` for floating surfaces. Use `xs` or `RADIUS_XXS` for small marks and 999 for pills and circles.
 
 Use `ui::components::data_table` for tables. Give the name or title column a minimum width with `Column::Flex`. It takes the remaining space after the fixed columns. The header and rows scroll together horizontally inside the card. For a virtualized list, use `sticky` to keep the header above the vertical scroll area.
 
@@ -111,6 +119,7 @@ cargo fmt --manifest-path apps/rune/Cargo.toml --all --check
 cargo clippy --locked --manifest-path apps/rune/Cargo.toml --workspace --all-targets -- -D warnings
 node scripts/ci/rune-core-dependencies.mjs
 node scripts/ci/rust-file-size.mjs
+node scripts/ci/rune-radii.mjs
 node scripts/ci/rust-module-shape.mjs
 cargo deny --manifest-path apps/rune/Cargo.toml --locked check licenses bans sources
 cargo nextest run --locked --manifest-path apps/rune/Cargo.toml --workspace

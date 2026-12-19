@@ -72,8 +72,87 @@ impl RefreshBatch {
 }
 
 impl RuntimeActor {
+    pub(super) fn open_task(&mut self, key: TaskKey, validator: Option<TaskValidator>) {
+        self.active_view.enter_task(key.clone());
+        self.active_view.task_validator = validator;
+        if self.client.is_some() {
+            self.read_detail(RefreshSlot::Task(key));
+        } else {
+            self.sink.emit(BackendEvent::TaskLoadFailed {
+                key,
+                error: crate::commands::ReadError::Failed("Local server is not running".to_owned()),
+            });
+        }
+    }
+
+    pub(super) fn hover_detail(&mut self, key: crate::commands::DetailKey, hovered: bool) {
+        let slot = RefreshSlot::from(key);
+        if hovered && self.refreshes.hidden {
+            info!(?slot, "Skipped prefetch in hidden window");
+        } else if hovered {
+            self.refreshes.hover = Some((
+                slot,
+                tokio::time::Instant::now() + std::time::Duration::from_millis(150),
+            ));
+        } else if self
+            .refreshes
+            .hover
+            .as_ref()
+            .is_some_and(|(current, _)| current == &slot)
+        {
+            self.refreshes.hover = None;
+        }
+    }
+
+    pub(super) fn prefetch_hovered(&mut self) {
+        if self
+            .refreshes
+            .hover
+            .as_ref()
+            .is_some_and(|(_, deadline)| *deadline > tokio::time::Instant::now())
+        {
+            return;
+        }
+        let Some((slot, _)) = self.refreshes.hover.take() else {
+            return;
+        };
+        if !self.sink.is_visible() {
+            info!(?slot, "Skipped prefetch after window was hidden");
+        } else if self.active_view.is_slot_relevant(&slot) {
+            info!(?slot, "Skipped prefetch of open detail");
+        } else {
+            self.read_detail(slot);
+        }
+    }
+
+    pub(super) fn read_detail(&mut self, slot: RefreshSlot) {
+        self.refreshes.hover = None;
+        if !self.refreshes.running(&slot)
+            || self.refreshes.freshness.stale(&slot, &self.active_view)
+        {
+            let source = if self.active_view.is_slot_relevant(&slot) {
+                RefreshSource::Direct
+            } else {
+                RefreshSource::Prefetch
+            };
+            self.dispatch_refresh_slot(
+                slot,
+                SlotOptions {
+                    source,
+                    ..Default::default()
+                },
+            );
+        } else {
+            info!(?slot, "Joined in-flight detail read");
+        }
+    }
+
     pub(super) fn handle_change_notice(&mut self, notice: ChangeNotice) {
-        if notice.reset && !self.seen_initial_sse_reset {
+        self.refreshes.freshness.notice(&notice);
+        if notice.reset
+            && !self.seen_initial_sse_reset
+            && self.refreshes.detail_generation.is_none()
+        {
             self.seen_initial_sse_reset = true;
             debug!(
                 revision = notice.revision,
@@ -91,6 +170,12 @@ impl RuntimeActor {
         }
 
         if notice.reset {
+            self.seen_initial_sse_reset = true;
+            self.refreshes.reset_details();
+            self.active_view.run_last_seq = None;
+            self.active_view.task_validator = None;
+            self.active_view.clear_task_pulls();
+            self.sink.emit(BackendEvent::DetailsReset);
             info!(
                 revision = notice.revision,
                 "SSE replay gap reset received; refreshing active views"
@@ -154,17 +239,26 @@ impl RuntimeActor {
         self.dispatch_refresh_slot(RefreshSlot::UnreadConversations, SlotOptions::default());
     }
 
+    pub(super) fn navigate_slot(&mut self, slot: RefreshSlot, options: SlotOptions) {
+        if matches!(slot, RefreshSlot::Configuration) {
+            self.navigate_slot(RefreshSlot::Capabilities, SlotOptions::default());
+        }
+        if self
+            .refreshes
+            .freshness
+            .fresh(&slot, &options, &self.active_view)
+        {
+            info!(?slot, ?options, "Reused fresh read on navigation");
+        } else {
+            self.request_slot(slot, options);
+        }
+    }
+
     pub(in crate::runtime) fn dispatch_refresh_slot(
         &mut self,
         slot: RefreshSlot,
         options: SlotOptions,
     ) {
-        let Some(ctx) = self.fetch_ctx() else {
-            return;
-        };
-        if options.source != RefreshSource::Live {
-            self.pending_sse_plan.supersede(&slot);
-        }
         if matches!(
             slot,
             RefreshSlot::Configuration | RefreshSlot::FlowProject(_)
@@ -176,6 +270,16 @@ impl RuntimeActor {
                     ..SlotOptions::default()
                 },
             );
+        }
+        self.request_slot(slot, options);
+    }
+
+    fn request_slot(&mut self, slot: RefreshSlot, options: SlotOptions) {
+        let Some(ctx) = self.fetch_ctx() else {
+            return;
+        };
+        if options.source != RefreshSource::Live {
+            self.pending_sse_plan.supersede(&slot);
         }
         let start = self
             .refreshes
@@ -205,18 +309,29 @@ impl RuntimeActor {
     }
 
     pub(super) fn spawn_refresh_slot(
-        &self,
-        ctx: FetchCtx,
+        &mut self,
+        mut ctx: FetchCtx,
         slot: RefreshSlot,
-        options: SlotOptions,
+        mut options: SlotOptions,
     ) {
+        if slot.is_detail() {
+            ctx.generation = self
+                .refreshes
+                .detail_generation
+                .get_or_insert_with(|| Arc::new(AtomicU64::new(ctx.my_gen)))
+                .clone();
+        }
+        let task_validator = match &slot {
+            RefreshSlot::Task(key) if self.active_view.task.as_ref() == Some(key) => {
+                self.active_view.task_validator.clone()
+            }
+            _ => None,
+        };
         let run_tail_after = match &slot {
             RefreshSlot::Run(run_id)
-                if !options.full_reload
-                    && self.active_view.run_id.as_deref() == Some(run_id.as_str())
-                    && self.active_view.run_last_seq > 0 =>
+                if !options.full_reload && self.active_view.run_id.as_ref() == Some(run_id) =>
             {
-                Some(self.active_view.run_last_seq)
+                self.active_view.run_last_seq
             }
             _ => None,
         };
@@ -238,12 +353,17 @@ impl RuntimeActor {
             _ => false,
         };
 
+        options.project_full = project_full;
+        self.refreshes
+            .freshness
+            .start(&slot, &options, &self.active_view);
         let overview_full = options.overview_full;
         let statistics_window = self.active_view.statistics_window;
         let run_statistics_window = self.active_view.run_statistics_window;
         let revisions_filter = self.active_view.revisions_filter.clone();
 
         tokio::spawn(async move {
+            let mut success = true;
             match &slot {
                 RefreshSlot::Session => {
                     ctx.fetch_session().await;
@@ -255,6 +375,7 @@ impl RuntimeActor {
                         ctx.fetch_overview_shell(options.upgrade_member_if_ready)
                             .await
                     };
+                    success = !overview_full || fetched.is_some();
                     if let Some(overview) = fetched {
                         ctx.send_internal(InternalEvent::OverviewFetched {
                             generation: ctx.my_gen,
@@ -264,19 +385,21 @@ impl RuntimeActor {
                     }
                 }
                 RefreshSlot::Attention => {
-                    ctx.fetch_attention().await;
+                    success = ctx.fetch_attention().await;
                 }
                 RefreshSlot::Desk => {
-                    ctx.fetch_desk().await;
+                    success = ctx.fetch_desk().await;
                 }
                 RefreshSlot::Project(project) => {
-                    ctx.fetch_project_for_view(project, project_full).await;
+                    success = ctx.fetch_project_for_view(project, project_full).await;
                 }
                 RefreshSlot::UnfoldedLane(project, lane) => {
-                    ctx.fetch_folded_lane(project, lane, 0).await;
+                    success = ctx.fetch_folded_lane(project, lane, 0).await;
                 }
                 RefreshSlot::Task(key) => {
-                    ctx.fetch_task(key.clone(), options.source).await;
+                    success = ctx
+                        .fetch_task(key.clone(), task_validator, options.source)
+                        .await;
                 }
                 RefreshSlot::TaskItem(key) => {
                     ctx.fetch_task_item(key.clone()).await;
@@ -293,29 +416,29 @@ impl RuntimeActor {
                     .await;
                 }
                 RefreshSlot::Run(run_id) => {
-                    ctx.fetch_run(run_id, run_tail_after).await;
+                    success = ctx.fetch_run(run_id, run_tail_after).await;
                 }
                 RefreshSlot::RunGitHubChanges(run_id) => {
                     ctx.fetch_run_github_changes(run_id).await;
                 }
                 RefreshSlot::Capabilities => {
-                    ctx.fetch_capabilities().await;
+                    success = ctx.fetch_capabilities().await;
                 }
                 RefreshSlot::Agents => {
                     ctx.fetch_agents().await;
                 }
                 RefreshSlot::Configuration => {
-                    ctx.fetch_configuration().await;
+                    success = ctx.fetch_configuration().await;
                 }
                 RefreshSlot::FlowProject(project) => {
                     ctx.fetch_flow_project(project).await;
                 }
                 RefreshSlot::ConversationStatus => {
-                    ctx.fetch_conversation_status().await;
+                    success = ctx.fetch_conversation_status().await;
                 }
-                RefreshSlot::UnreadConversations => ctx.fetch_unread().await,
+                RefreshSlot::UnreadConversations => success = ctx.fetch_unread().await,
                 RefreshSlot::Conversations => {
-                    ctx.fetch_conversations().await;
+                    success = ctx.fetch_conversations().await;
                 }
                 RefreshSlot::ActiveConversation => {
                     if let Some((cid, conv_after)) = active_conv {
@@ -323,16 +446,16 @@ impl RuntimeActor {
                     }
                 }
                 RefreshSlot::Setup => {
-                    ctx.fetch_setup().await;
+                    success = ctx.fetch_setup().await;
                 }
                 RefreshSlot::Providers => {
                     ctx.fetch_providers().await;
                 }
                 RefreshSlot::Statistics => {
-                    ctx.fetch_statistics(statistics_window).await;
+                    success = ctx.fetch_statistics(statistics_window).await;
                 }
                 RefreshSlot::RunStatistics => {
-                    ctx.fetch_run_statistics(run_statistics_window).await;
+                    success = ctx.fetch_run_statistics(run_statistics_window).await;
                 }
                 RefreshSlot::Workers => {
                     ctx.fetch_workers().await;
@@ -378,7 +501,11 @@ impl RuntimeActor {
                 }
             }
             ctx.send_internal(InternalEvent::RefreshSlotDone {
-                generation: ctx.my_gen,
+                success,
+                generation: crate::runtime::fetch::ReadGeneration {
+                    started: ctx.my_gen,
+                    current: ctx.generation.clone(),
+                },
                 slot,
             });
         });
@@ -399,153 +526,95 @@ impl RuntimeActor {
 impl RefreshBatch {
     fn add_plan(&mut self, view: &ActiveView, plan: RefreshPlan, source: RefreshSource) {
         let reload = source == RefreshSource::Direct;
-        let options = || SlotOptions {
-            source,
-            ..SlotOptions::default()
+        let mut include = |slot: RefreshSlot| {
+            if plan.covers(&slot) {
+                let options = SlotOptions {
+                    source,
+                    overview_full: slot == RefreshSlot::Overview && plan.overview,
+                    upgrade_member_if_ready: slot == RefreshSlot::Overview,
+                    project_full: matches!(slot, RefreshSlot::Project(_))
+                        && view.project_full
+                        && view.board_or_tasks_open,
+                    ..SlotOptions::default()
+                };
+                self.insert(slot, options);
+            }
         };
-        let project_name = view.project.clone();
-        let project_full = view.project_full;
-
-        if plan.session {
-            self.insert(RefreshSlot::Session, options());
+        use RefreshSlot::*;
+        for slot in [
+            Session,
+            Overview,
+            Desk,
+            Attention,
+            PluginOperations,
+            Agents,
+            ConversationStatus,
+            Conversations,
+            UnreadConversations,
+        ] {
+            include(slot);
         }
-        if plan.overview || plan.overview_shell {
-            self.insert(
-                RefreshSlot::Overview,
-                SlotOptions {
-                    overview_full: plan.overview,
-                    upgrade_member_if_ready: true,
-                    ..options()
-                },
-            );
-        }
-        if plan.attention {
-            self.insert(RefreshSlot::Attention, options());
-        }
-        if plan.desk {
-            self.insert(RefreshSlot::Desk, options());
-        }
-        if plan.statistics
-            && (reload
-                || ((view.overview_open || view.is_configuration_active())
-                    && view.statistics_active))
-        {
-            self.insert(RefreshSlot::Statistics, options());
-        }
-        if plan.run_statistics && (reload || (view.overview_open && view.run_statistics_active)) {
-            self.insert(RefreshSlot::RunStatistics, options());
-        }
-        if plan.project
-            && (reload || view.board_or_tasks_open || view.task.is_some())
-            && let Some(project) = project_name.clone()
-        {
-            self.insert(
-                RefreshSlot::Project(project),
-                SlotOptions {
-                    project_full: project_full && view.board_or_tasks_open,
-                    ..options()
-                },
-            );
-        }
-        if plan.unfolded_lanes
-            && (reload || view.board_or_tasks_open)
-            && !project_full
-            && let Some(project) = project_name.as_deref()
-        {
-            for lane in view.unfolded_lanes_for(project) {
-                self.insert(
-                    RefreshSlot::UnfoldedLane(project.to_owned(), lane),
-                    options(),
-                );
+        for slot in [
+            Statistics,
+            RunStatistics,
+            Workers,
+            Upgrade,
+            ConfigRevisions,
+            SupervisorGrants,
+            SupervisorActions,
+            Setup,
+        ] {
+            if reload || view.is_slot_relevant(&slot) {
+                include(slot);
             }
         }
-        if plan.task
-            && let Some(task_key) = view.task.clone()
-        {
-            self.insert(RefreshSlot::Task(task_key), options());
+        if let Some(project) = &view.project {
+            if reload || view.board_or_tasks_open || view.task.is_some() {
+                include(Project(project.clone()));
+            }
+            if (reload || view.board_or_tasks_open) && !view.project_full {
+                for lane in view.unfolded_lanes_for(project) {
+                    include(UnfoldedLane(project.clone(), lane));
+                }
+            }
         }
-        if plan.run_tail
-            && let Some(run_id) = view.run_id.clone()
-        {
-            self.insert(
-                RefreshSlot::Run(run_id),
-                SlotOptions {
-                    full_reload: reload,
-                    ..options()
-                },
-            );
+        if let Some(task) = &view.task {
+            include(Task(task.clone()));
         }
-        if plan.run_github_changes
-            && let Some(run_id) = view.run_id.clone()
-        {
-            self.insert(RefreshSlot::RunGitHubChanges(run_id), options());
+        if let Some(run) = &view.run_id {
+            include(Run(run.clone()));
+            include(RunGitHubChanges(run.clone()));
         }
-        let mut fetched_capabilities = false;
+        // Flow and configuration dispatch their own capabilities read.
         if plan.flow_project
             && (reload || view.loops_open)
-            && let Some(project) = project_name
+            && let Some(project) = &view.project
         {
-            self.insert(RefreshSlot::FlowProject(project), options());
-            fetched_capabilities = true;
+            include(FlowProject(project.clone()));
         } else if plan.configuration
             && (reload || view.loops_open || view.is_configuration_active())
         {
-            self.insert(RefreshSlot::Configuration, options());
-            fetched_capabilities = true;
+            include(Configuration);
+        } else {
+            include(Capabilities);
         }
-        if plan.capabilities && !fetched_capabilities {
-            self.insert(RefreshSlot::Capabilities, options());
+        if reload || view.is_configuration_active() {
+            include(Plugins);
         }
-        if plan.plugins && (reload || view.is_configuration_active()) {
-            self.insert(RefreshSlot::Plugins, options());
+        if reload || view.is_providers_active() {
+            include(Providers);
         }
-        if plan.plugin_operations {
-            self.insert(RefreshSlot::PluginOperations, options());
+        if view.conversation_id.is_some() {
+            include(ActiveConversation);
         }
-        if plan.agents {
-            self.insert(RefreshSlot::Agents, options());
+        if view.is_slot_relevant(&Members) {
+            include(Members);
         }
-        if plan.workers && (reload || view.is_workers_active()) {
-            self.insert(RefreshSlot::Workers, options());
+        if view.is_members_active() {
+            include(GitHubIdentity);
         }
-        if plan.upgrade && (reload || view.is_upgrades_active()) {
-            self.insert(RefreshSlot::Upgrade, options());
-        }
-        if plan.config_revisions && (reload || view.is_history_active()) {
-            self.insert(RefreshSlot::ConfigRevisions, options());
-        }
-        if plan.conversation_status {
-            self.insert(RefreshSlot::ConversationStatus, options());
-        }
-        if plan.conversations {
-            self.insert(RefreshSlot::Conversations, options());
-        }
-        if plan.unread {
-            self.insert(RefreshSlot::UnreadConversations, options());
-        }
-        if plan.active_conversation && view.conversation_id.is_some() {
-            self.insert(RefreshSlot::ActiveConversation, options());
-        }
-        if plan.supervisor_grants && (reload || view.is_supervisor_permissions_active()) {
-            self.insert(RefreshSlot::SupervisorGrants, options());
-        }
-        if plan.supervisor_actions && (reload || view.is_supervisor_permissions_active()) {
-            self.insert(RefreshSlot::SupervisorActions, options());
-        }
-        if plan.setup && (reload || view.setup_open) {
-            self.insert(RefreshSlot::Setup, options());
-        }
-        if plan.providers && (reload || view.is_providers_active()) {
-            self.insert(RefreshSlot::Providers, options());
-        }
-        if plan.members && view.is_slot_relevant(&RefreshSlot::Members) {
-            self.insert(RefreshSlot::Members, options());
-        }
-        if plan.github_identity && view.is_members_active() {
-            self.insert(RefreshSlot::GitHubIdentity, options());
-        }
-        if plan.tokens && view.is_tokens_active() {
-            self.insert(RefreshSlot::Tokens, options());
+        if view.is_tokens_active() {
+            include(Tokens);
         }
     }
 }

@@ -2,7 +2,7 @@
 //! Overview `Stalled` table, and `TaskDetail` screen.
 
 use rune::{El, Span, Tx, col, rich, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, Spinner};
+use rune_kit::{Button, ButtonVariant, ControlSize, Loader};
 use usine_rune_core::api::types::{
     Action, AgentBrain, AttemptOutcomeView, FailureView, StallReasonView, StalledItemView,
 };
@@ -24,7 +24,7 @@ pub enum StallActionAppearance {
 impl StallActionAppearance {
     fn control_size(self) -> ControlSize {
         match self {
-            Self::Card => ControlSize::Mini,
+            Self::Card => ControlSize::Small,
             Self::Row => ControlSize::Small,
         }
     }
@@ -355,7 +355,7 @@ pub(crate) fn render_notice_action_button(
                 .control_size(size)
                 .disabled(disabled);
             if matches!(status, OperationStatus::Pending) {
-                btn = btn.leading(Spinner::new().size(12.0).build(&theme.kit));
+                btn = btn.leading(Loader::new().size(12.0).build(&theme.kit));
             }
             let refusal = (!can.allowed).then(|| {
                 can.reason_plain()

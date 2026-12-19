@@ -99,10 +99,10 @@ fn scope_toggle_pill(
         .role("checkbox")
         .label(label.to_owned())
         .h(26.0)
-        .px(10.0)
-        .gap(5.0)
+        .px(8.0)
+        .gap(4.0)
         .center_y()
-        .radius(theme.kit.radius.sm)
+        .radius(999.0)
         .fill(if checked {
             theme.colors.mauve.alpha(0.16)
         } else {
@@ -181,12 +181,12 @@ pub(super) fn scope_matrix_el(
         let mut matrix = col()
             .key(format!("{safe_prefix}-scope-matrix"))
             .w_full()
-            .gap(10.0)
+            .gap(12.0)
             .child(
                 row()
                     .w_full()
                     .px(12.0)
-                    .py(10.0)
+                    .py(8.0)
                     .gap(12.0)
                     .justify_between()
                     .center_y()
@@ -358,9 +358,9 @@ fn plugin_operation_checkbox(
         .role("checkbox")
         .label(spec.a11y_label)
         .w_full()
-        .px(10.0)
+        .px(8.0)
         .py(8.0)
-        .gap(10.0)
+        .gap(12.0)
         .center_y()
         .radius(theme.kit.radius.sm)
         .fill(if checked {
@@ -381,7 +381,7 @@ fn plugin_operation_checkbox(
         .size(16.0, 16.0)
         .shrink_by(0.0)
         .center()
-        .radius(4.0)
+        .radius(theme.kit.radius.xs)
         .fill(if checked {
             theme.colors.mauve
         } else {

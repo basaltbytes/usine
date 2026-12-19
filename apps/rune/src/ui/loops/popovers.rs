@@ -64,7 +64,7 @@ fn mount_change_editor(
         .map(|p| p.message)
         .collect();
 
-    let mut body = col().key("change-editor-body").w_full().gap(10.0).child(
+    let mut body = col().key("change-editor-body").w_full().gap(12.0).child(
         row()
             .w_full()
             .gap(6.0)
@@ -249,7 +249,7 @@ fn moment_label_section(
                 row()
                     .key(format!("change-{key_slug}-chip-{name}"))
                     .h(22.0)
-                    .pl(7.0)
+                    .pl(6.0)
                     .pr(4.0)
                     .gap(4.0)
                     .center_y()
@@ -266,7 +266,7 @@ fn moment_label_section(
                             .key(format!("change-{key_slug}-rm-{name}"))
                             .size(16.0, 16.0)
                             .center()
-                            .radius(8.0)
+                            .radius(theme.kit.radius.md)
                             .hover(theme.colors.surface1)
                             .cursor(Cursor::Pointer)
                             .on_press(move |s: &mut AppState| {
@@ -295,7 +295,7 @@ fn moment_label_section(
         .child(chips);
 
     if !choices.is_empty() {
-        let mut picker = row().w_full().gap(5.0).flex_wrap();
+        let mut picker = row().w_full().gap(4.0).flex_wrap();
         for choice in choices {
             let loop_id = flow.id.clone();
             let slot_c = slot.clone();
@@ -309,10 +309,10 @@ fn moment_label_section(
                 row()
                     .key(format!("change-{key_slug}-pick-{choice}"))
                     .h(22.0)
-                    .px(7.0)
+                    .px(6.0)
                     .gap(4.0)
                     .center_y()
-                    .radius(6.0)
+                    .radius(theme.kit.radius.sm)
                     .fill(theme.colors.surface0)
                     .border(1.0, theme.colors.border_subtle)
                     .hover(theme.colors.surface1)
@@ -324,7 +324,7 @@ fn moment_label_section(
                             label_edit(slot_c.clone(), choice_c.clone(), true),
                         );
                     })
-                    .child(el().size(6.0, 6.0).radius(3.0).fill(accent))
+                    .child(el().size(6.0, 6.0).radius(999.0).fill(accent))
                     .child(
                         text(choice)
                             .font(theme.kit.ty.small)
@@ -367,9 +367,9 @@ pub fn outcome_form_el(
     let mut box_col = col()
         .key("outcome-form")
         .w_full()
-        .padding(10.0)
+        .padding(8.0)
         .gap(8.0)
-        .radius(6.0)
+        .radius(theme.kit.radius.sm)
         .fill(theme.colors.base)
         .border(1.0, theme.colors.border_strong)
         .child(

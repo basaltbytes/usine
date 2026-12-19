@@ -187,7 +187,7 @@ pub fn tool_row_el(
         })
         .child(
             row()
-                .gap(7.0)
+                .gap(6.0)
                 .center_y()
                 .grow(1.0)
                 .shrink()
@@ -258,8 +258,8 @@ pub fn tool_row_el(
                 .w_full()
                 .px(12.0)
                 .pt(8.0)
-                .pb(10.0)
-                .gap(10.0)
+                .pb(8.0)
+                .gap(12.0)
                 .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
                 .child(tool_details_el(entry, &view, disclosure, scope, theme)),
         );
@@ -280,7 +280,7 @@ pub fn tool_details_el(
     let mut stack = col()
         .key(format!("tool-details-{}", entry.key))
         .w_full()
-        .gap(10.0);
+        .gap(12.0);
 
     let render_input = || {
         let mut block = col().w_full().gap(8.0);
@@ -335,7 +335,7 @@ pub fn tool_details_el(
             block = block.child(
                 col()
                     .w_full()
-                    .gap(3.0)
+                    .gap(2.0)
                     .child(text(label).font(theme.kit.ty.small_medium).color(
                         if entry.state.is_error() {
                             theme.colors.run_failed
@@ -366,7 +366,7 @@ pub fn tool_details_el(
         .key(format!("tool-raw-toggle-{}", entry.key))
         .px(6.0)
         .py(4.0)
-        .gap(5.0)
+        .gap(4.0)
         .center_y()
         .radius(theme.kit.radius.xs)
         .hover(theme.colors.surface0.alpha(0.65))
@@ -463,6 +463,7 @@ pub fn render_tool_sections(
             }
             ToolSection::Text { title, text: body } => {
                 let md = Markdown::new(body)
+                    .style(crate::ui::markdown::catppuccin_markdown_style(theme, false))
                     .scroll_wide(true)
                     .selectable(true)
                     .on_link_tx(|s: &mut AppState, url, tx: &mut Tx| {
@@ -513,7 +514,7 @@ fn field_row(label: &str, value: &Value, theme: &UsineTheme) -> El {
 
     row()
         .w_full()
-        .gap(10.0)
+        .gap(12.0)
         .items_start()
         .child(
             text(label.to_owned())

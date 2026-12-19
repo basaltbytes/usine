@@ -144,6 +144,7 @@ jobs:
       - run: node scripts/ci/download-pins.mjs
       - run: node scripts/ci/effect-suppressions.mjs
       - run: node scripts/ci/rust-file-size.mjs
+      - run: node scripts/ci/rune-radii.mjs
       - run: node scripts/ci/rust-module-shape.mjs
       - name: Keep this commit's builds in the turbo cache
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'

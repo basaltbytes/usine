@@ -1,6 +1,7 @@
 use super::{OriginLookup, approval_reason, clickable_task_cell, inline_pill};
 use crate::state::{AppState, clock_label, full_time_label};
 use crate::theme::UsineTheme;
+use crate::ui::components::read::DetailPrefetch;
 use crate::ui::components::{
     Column, DataTable, data_table, section_heading, usine_mark_running_el,
 };
@@ -36,7 +37,7 @@ pub(super) fn running_section(
     let mut section = col()
         .key("section-running")
         .w_full()
-        .gap(10.0)
+        .gap(12.0)
         .child(section_heading("Running", Some(running.len()), None, theme));
 
     if let Some(upgrade) = workers.iter().find_map(|w| w.upgrade_wait.as_ref()) {
@@ -195,14 +196,14 @@ fn render_running_row(
             lookup,
             &run.repository,
             entry.item.as_ref(),
-            &run.id,
+            Some(run),
             theme,
         ))
         .children(approval_reason(run.approval_reason.as_deref(), theme))
         .child(
             row()
                 .w_full()
-                .gap(10.0)
+                .gap(12.0)
                 .center_y()
                 .flex_wrap()
                 .child(run_who_el(
@@ -264,10 +265,11 @@ fn render_running_row(
     RUNNING.row(
         row()
             .key(format!("running-{}", run.id))
-            .py(11.0)
+            .py(12.0)
             .items_start()
             .hover(theme.colors.surface0.alpha(0.65))
             .cursor(Cursor::Pointer)
+            .prefetch_run(&rid)
             .on_press(move |s: &mut AppState| s.open_run_drawer(rid.clone())),
         [item_col, loop_col, elapsed_col, activity_col],
     )

@@ -1,6 +1,6 @@
 use crate::state::AppState;
 use crate::theme::UsineTheme;
-use rune::{Color, Cursor, El, Span, TextStyle, col, rich, row, text};
+use rune::{Color, Cursor, El, Span, col, rich, row, text};
 use usine_rune_core::walkthrough::{
     GapExpansion, GapPosition, HunkGap, SplitCell, SplitCellKind, SplitDiffRow, UnifiedDiffRow,
 };
@@ -17,8 +17,8 @@ fn render_hunk_gap_row(file_key: &str, gap: &HunkGap, theme: &UsineTheme) -> El 
         .key(format!("{file_key}-gap-{}", gap.gap_index))
         .w_full()
         .px(12.0)
-        .py(5.0)
-        .gap(10.0)
+        .py(4.0)
+        .gap(12.0)
         .center_y()
         .justify_between()
         .flex_wrap()
@@ -48,7 +48,7 @@ fn render_hunk_gap_row(file_key: &str, gap: &HunkGap, theme: &UsineTheme) -> El 
                     .h(22.0)
                     .px(8.0)
                     .center()
-                    .radius(4.0)
+                    .radius(theme.kit.radius.xs)
                     .fill(theme.colors.surface0.alpha(0.75))
                     .border(1.0, theme.colors.border_subtle)
                     .hover(theme.colors.surface1)
@@ -68,7 +68,7 @@ fn render_hunk_gap_row(file_key: &str, gap: &HunkGap, theme: &UsineTheme) -> El 
                     })
                     .child(
                         text(label)
-                            .font(TextStyle::new(11.0, 500.0).lh(14.0))
+                            .font(theme.mono_sm())
                             .color(theme.colors.sapphire),
                     )
             };
@@ -223,7 +223,7 @@ fn unified_code_line(
     let new_str = new_num.map(|n| n.to_string()).unwrap_or_default();
     row()
         .w_full()
-        .py(1.5)
+        .py(2.0)
         .px(8.0)
         .gap(6.0)
         .fill(bg)

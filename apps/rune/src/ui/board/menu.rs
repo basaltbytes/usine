@@ -2,6 +2,7 @@
 //! submenu, and Cancel-run confirmation dialog matching
 //! `apps/web/src/features/projects/components/card/menu.tsx`.
 
+use crate::ui::components::read::DetailPrefetch;
 use rune::{Color, Cursor, El, Tx, col, el, icon, row, text};
 use rune_kit::{
     Button, ButtonVariant, ControlSize, Dialog, IconButton, IconButtonVariant, Placement, Popover,
@@ -69,7 +70,7 @@ pub fn mount_card_menu(
     let mut groups: Vec<El> = Vec::new();
 
     // Group 1: GitHub links for every linked member (fallback to top-level item if empty).
-    let mut links_col = col().w_full().gap(1.0);
+    let mut links_col = col().w_full().gap(2.0);
     if item.items.is_empty() {
         links_col = links_col.child(github_link_row(
             &item.item_key,
@@ -95,20 +96,23 @@ pub fn mount_card_menu(
 
     // Group 2: Open current run + lazy Run history submenu.
     if run.is_some() || past_count > 0 {
-        let mut runs_col = col().w_full().gap(1.0);
+        let mut runs_col = col().w_full().gap(2.0);
         if let Some(current) = run {
             let rid = current.id.clone();
-            runs_col = runs_col.child(menu_row(
-                "card-menu-open-run",
-                "Open run",
-                None,
-                theme.colors.text,
-                None,
-                theme,
-                move |s: &mut AppState, _tx: &mut Tx| {
-                    s.open_run_drawer(rid.clone());
-                },
-            ));
+            runs_col = runs_col.child(
+                menu_row(
+                    "card-menu-open-run",
+                    "Open run",
+                    None,
+                    theme.colors.text,
+                    None,
+                    theme,
+                    move |s: &mut AppState, _tx: &mut Tx| {
+                        s.open_run_drawer(rid.clone());
+                    },
+                )
+                .prefetch_run(&current.id),
+            );
         }
         if past_count > 0 {
             runs_col = runs_col.child(run_history_section(state, item, run, theme));
@@ -131,7 +135,7 @@ pub fn mount_card_menu(
             .is_some_and(|r| r.can.approve.allowed || r.can.retry.allowed || r.can.cancel.allowed);
 
     if !read_only && !sending && offered {
-        let mut actions_col = col().w_full().gap(1.0);
+        let mut actions_col = col().w_full().gap(2.0);
         if let Some(current) = run {
             if current.can.approve.allowed {
                 let rid = current.id.clone();
@@ -288,7 +292,7 @@ fn github_link_row(
         .px(8.0)
         .gap(6.0)
         .center_y()
-        .radius(5.0)
+        .radius(theme.kit.radius.sm)
         .hover(theme.colors.surface1.alpha(0.70))
         .cursor(Cursor::Pointer)
         .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
@@ -297,7 +301,7 @@ fn github_link_row(
         })
         .child(
             row()
-                .gap(5.0)
+                .gap(4.0)
                 .center_y()
                 .grow(1.0)
                 .shrink()
@@ -332,7 +336,7 @@ fn run_history_section(
         .gap(6.0)
         .center_y()
         .justify_between()
-        .radius(5.0)
+        .radius(theme.kit.radius.sm)
         .hover(theme.colors.surface1.alpha(0.70))
         .cursor(Cursor::Pointer)
         .on_press(move |s: &mut AppState| {
@@ -387,8 +391,8 @@ fn run_history_section(
         .w_full()
         .mt(2.0)
         .padding(4.0)
-        .gap(1.0)
-        .radius(6.0)
+        .gap(2.0)
+        .radius(theme.kit.radius.sm)
         .fill(theme.colors.base)
         .border(1.0, theme.colors.border_subtle);
 
@@ -411,7 +415,7 @@ fn run_history_section(
                 .h(26.0)
                 .px(8.0)
                 .center_y()
-                .radius(4.0)
+                .radius(theme.kit.radius.xs)
                 .hover(theme.colors.surface0)
                 .cursor(Cursor::Pointer)
                 .on_press(move |s: &mut AppState| {
@@ -454,7 +458,7 @@ fn run_history_section(
                     usine_mark_running_el(12.0, theme)
                 } else {
                     el().size(6.0, 6.0)
-                        .radius(3.0)
+                        .radius(999.0)
                         .fill(theme.colors.state_tone(r.state.as_str()))
                         .a11y_hidden()
                 };
@@ -467,9 +471,10 @@ fn run_history_section(
                         .gap(8.0)
                         .center_y()
                         .justify_between()
-                        .radius(4.0)
+                        .radius(theme.kit.radius.xs)
                         .hover(theme.colors.surface0)
                         .cursor(Cursor::Pointer)
+                        .prefetch_run(&rid)
                         .on_press(move |s: &mut AppState| {
                             s.open_run_drawer(rid.clone());
                         })
@@ -523,7 +528,7 @@ fn move_to_section(
         .gap(6.0)
         .center_y()
         .justify_between()
-        .radius(5.0)
+        .radius(theme.kit.radius.sm)
         .hover(theme.colors.surface1.alpha(0.70))
         .cursor(Cursor::Pointer)
         .on_press(|s: &mut AppState| {
@@ -559,8 +564,8 @@ fn move_to_section(
         .w_full()
         .mt(2.0)
         .padding(4.0)
-        .gap(1.0)
-        .radius(6.0)
+        .gap(2.0)
+        .radius(theme.kit.radius.sm)
         .fill(theme.colors.base)
         .border(1.0, theme.colors.border_subtle);
 
@@ -575,7 +580,7 @@ fn move_to_section(
                 .h(26.0)
                 .px(8.0)
                 .center_y()
-                .radius(4.0)
+                .radius(theme.kit.radius.xs)
                 .hover(theme.colors.surface0)
                 .cursor(Cursor::Pointer)
                 .on_press(move |s: &mut AppState| {
@@ -611,7 +616,7 @@ fn menu_row(
         .gap(8.0)
         .center_y()
         .justify_between()
-        .radius(5.0)
+        .radius(theme.kit.radius.sm)
         .hover(theme.colors.surface1.alpha(0.70))
         .cursor(Cursor::Pointer)
         .on_press_tx(on_press)

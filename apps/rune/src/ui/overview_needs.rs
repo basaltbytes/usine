@@ -8,7 +8,7 @@ mod details;
 pub(super) use details::mount_details;
 use details::{need_heading, reading_actions};
 
-use actions::build_active_need_actions;
+use actions::{build_active_need_actions, open_run_button};
 use rune::{El, col, el, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 use usine_rune_core::api::types::{FailureView, NeedView, OperatorView};
@@ -69,7 +69,7 @@ pub fn attention_section(
     let mut section = col()
         .key("section-attention")
         .w_full()
-        .gap(10.0)
+        .gap(12.0)
         .child(section_heading(
             "Needs attention",
             Some(needs.len()),
@@ -150,7 +150,7 @@ pub(super) fn need_groups(
             .w_full()
             .gap(gap)
             .child(if compact {
-                heading.px(12.0).pt(10.0).pb(4.0)
+                heading.px(12.0).pt(8.0).pb(4.0)
             } else {
                 heading
             });
@@ -208,7 +208,7 @@ pub fn render_need_row(need: &NeedView, state: &AppState, compact: bool, theme: 
             .key(format!("{prefix}-row-{need_id}"))
             .w_full()
             .px(12.0)
-            .py(9.0)
+            .py(8.0)
             .gap(8.0)
             .hover(theme.colors.surface0.alpha(0.45))
             .child(body)
@@ -218,19 +218,25 @@ pub fn render_need_row(need: &NeedView, state: &AppState, compact: bool, theme: 
         row()
             .key(format!("need-card-a-{need_id}"))
             .w_full()
-            .padding(14.0)
+            .padding(16.0)
             .gap(12.0)
             .items_start()
             .radius(theme.kit.radius.md)
             .fill(theme.colors.mantle)
             .border(1.0, theme.colors.border_subtle)
-            .child(el().w(3.0).h(36.0).radius(2.0).fill(accent).a11y_hidden())
+            .child(
+                el().w(3.0)
+                    .h(36.0)
+                    .radius(crate::theme::RADIUS_XXS)
+                    .fill(accent)
+                    .a11y_hidden(),
+            )
             .child(
                 col()
                     .grow(1.0)
                     .shrink()
                     .min_w(0.0)
-                    .gap(10.0)
+                    .gap(12.0)
                     .child(body)
                     .child(actions),
             )
@@ -295,14 +301,8 @@ pub(super) fn render_dismissed_card(
 
     let mut actions = row().gap(6.0).center_y().flex_wrap();
     if let Some(run_id) = need.run_id() {
-        let rid = run_id.to_owned();
         actions = actions.child(
-            Button::new("Open run")
-                .disabled(status.busy())
-                .variant(ButtonVariant::Neutral)
-                .control_size(ControlSize::Small)
-                .on_press(move |s: &mut AppState| s.open_run_drawer(rid.clone()))
-                .build(&theme.kit)
+            open_run_button(Button::new("Open run"), run_id, status.busy(), theme)
                 .key(format!("{prefix}-dismissed-open-run-{key_id}")),
         );
     }
@@ -369,7 +369,7 @@ pub(super) fn render_dismissed_card(
     row()
         .key(format!("{prefix}-card-d-{key_id}"))
         .w_full()
-        .padding(14.0)
+        .padding(16.0)
         .gap(12.0)
         .items_start()
         .radius(theme.kit.radius.md)
@@ -378,7 +378,7 @@ pub(super) fn render_dismissed_card(
         .child(
             el().w(3.0)
                 .h(36.0)
-                .radius(2.0)
+                .radius(crate::theme::RADIUS_XXS)
                 .fill(theme.colors.overlay0)
                 .a11y_hidden(),
         )
@@ -387,7 +387,7 @@ pub(super) fn render_dismissed_card(
                 .grow(1.0)
                 .shrink()
                 .min_w(0.0)
-                .gap(10.0)
+                .gap(12.0)
                 .child(body)
                 .child(actions),
         )

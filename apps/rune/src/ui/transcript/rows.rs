@@ -141,7 +141,7 @@ pub fn message_row_el(p: MessageRowParams<'_>) -> El {
     if is_selected {
         content_col = content_col
             .pl(12.0)
-            .pr(10.0)
+            .pr(8.0)
             .py(8.0)
             .radius(theme.kit.radius.xs)
             .fill(theme.colors.run_failed.alpha(0.08))
@@ -149,7 +149,7 @@ pub fn message_row_el(p: MessageRowParams<'_>) -> El {
     } else if is_operator {
         content_col = content_col
             .pl(12.0)
-            .pr(10.0)
+            .pr(8.0)
             .py(8.0)
             .radius(theme.kit.radius.xs)
             .fill(theme.colors.mauve.alpha(0.06))
@@ -157,7 +157,7 @@ pub fn message_row_el(p: MessageRowParams<'_>) -> El {
     } else if p.blocked {
         content_col = content_col
             .pl(12.0)
-            .pr(10.0)
+            .pr(8.0)
             .py(8.0)
             .radius(theme.kit.radius.xs)
             .fill(theme.colors.run_failed.alpha(0.06))
@@ -165,7 +165,7 @@ pub fn message_row_el(p: MessageRowParams<'_>) -> El {
     } else if p.question {
         content_col = content_col
             .pl(12.0)
-            .pr(10.0)
+            .pr(8.0)
             .py(8.0)
             .radius(theme.kit.radius.xs)
             .fill(theme.colors.needs_you.alpha(0.06))
@@ -255,7 +255,7 @@ pub fn note_row_el(
     row()
         .key(format!("row-note-{key}"))
         .w_full()
-        .px(10.0)
+        .px(8.0)
         .py(6.0)
         .gap(8.0)
         .items_start()
@@ -265,12 +265,12 @@ pub fn note_row_el(
         .border(1.0, border)
         .child(
             row()
-                .gap(7.0)
+                .gap(6.0)
                 .items_start()
                 .grow(1.0)
                 .shrink()
                 .min_w(0.0)
-                .child(row().pt(2.5).child(state_dot(dot_state, theme)))
+                .child(row().pt(2.0).child(state_dot(dot_state, theme)))
                 .children(speaker.map(|spk| {
                     text(format!("{spk}:"))
                         .font(theme.kit.ty.small_medium)

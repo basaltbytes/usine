@@ -123,7 +123,7 @@ fn render_fallback(
                 .key(format!("{block_key}-unsupported-header"))
                 .w_full()
                 .px(12.0)
-                .py(7.0)
+                .py(6.0)
                 .gap(8.0)
                 .center_y()
                 .justify_between()

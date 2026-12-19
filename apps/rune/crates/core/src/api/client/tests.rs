@@ -12,14 +12,14 @@ use crate::commands::EssentialPermissionAnswer;
 pub(crate) struct RecordedRequest {
     pub(crate) method: String,
     pub(crate) target: String,
-    headers: HashMap<String, String>,
+    pub(crate) headers: HashMap<String, String>,
     pub(crate) body: String,
 }
 
 #[derive(Clone)]
 pub(crate) struct MockResponse {
     status: u16,
-    headers: Vec<(String, String)>,
+    pub(crate) headers: Vec<(String, String)>,
     body: String,
 }
 
@@ -1271,4 +1271,38 @@ async fn configuration_drafts_encode_scoped_names_and_send_only_the_edited_side(
     let requests = requests.lock().unwrap();
     assert_eq!(requests[1].body, r#"{"text":"---"}"#);
     assert_eq!(requests[2].body, r#"{"value":{"agent":"dev"}}"#);
+}
+
+#[tokio::test]
+async fn conditional_get_revalidates_the_retained_body_and_returns_a_replacement_tag() {
+    let (url, _) = spawn_mock_http(|request| {
+        let tag = request.headers.get("if-none-match").map(String::as_str);
+        let mut response = if tag == Some("\"new\"") {
+            MockResponse::json(304, &Value::Null)
+        } else {
+            assert_eq!(tag, Some("\"old\""));
+            MockResponse::json(200, &json!({"revision": 2}))
+        };
+        response.headers.push(("etag".into(), "\"new\"".into()));
+        response
+    })
+    .await;
+    let client = UsineClient::new(url, "token").unwrap();
+    let path = &["api", "views", "navigation"];
+    let Conditional::Modified(next) = client
+        .get_conditional::<Value>(path, &[], Some("\"old\""))
+        .await
+        .unwrap()
+    else {
+        panic!("changed body");
+    };
+    assert_eq!(next.value["revision"], 2);
+    assert_eq!(next.etag.as_deref(), Some("\"new\""));
+    assert!(matches!(
+        client
+            .get_conditional::<Value>(path, &[], next.etag.as_deref())
+            .await
+            .unwrap(),
+        Conditional::NotModified
+    ));
 }

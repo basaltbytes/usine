@@ -1,6 +1,7 @@
 use super::sanitize_key_segment;
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
+use crate::ui::components::read::DetailPrefetch;
 use crate::ui::components::{github_label_chip_with_max_w, item_state_icon, usine_mark_running_el};
 use rune::{Cursor, El, TextStyle, el, icon, row, text};
 use usine_rune_core::api::types::is_pr_kind;
@@ -8,6 +9,10 @@ use usine_rune_core::references::{
     ReferencePlace, ResolvedLabelRef, ResolvedRunRef, ResolvedTaskRef,
 };
 
+// Inline boxes wrap as a unit. Leave room for the thread padding in a narrow split view.
+const MAX_TASK_CHIP_WIDTH: f32 = 288.0;
+const CHIP_PADDING: f32 = 6.0;
+const CHIP_GAP: f32 = 4.0;
 const MAX_SENTENCE_TITLE_WIDTH: f32 = 160.0;
 const MAX_HEADING_TITLE_WIDTH: f32 = 220.0;
 const MAX_STATUS_TEXT_WIDTH: f32 = 160.0;
@@ -32,15 +37,12 @@ pub(super) fn build_task_chip(
     let glyph = item_state_icon(&task.kind, &task.state);
     let tone = theme.colors.item_state_tone(&task.state);
     let num_text = format!("#{}", task.number);
-    let num_font = TextStyle::new(11.5, 500.0)
-        .mono()
-        .lh(16.0)
-        .features("'tnum' 1");
+    let num_font = theme.mono_sm();
     let title_font = theme.kit.ty.small;
     let status_font = theme.kit.ty.small;
 
     let num_w = measure_width(&num_text, num_font);
-    let mark_w = 12.5 + 3.5 + num_w;
+    let mark_w = 12.5 + CHIP_GAP + num_w;
 
     let kind_word = if is_pr_kind(&task.kind) || task.state.starts_with("pr-") {
         "Pull request"
@@ -89,7 +91,7 @@ pub(super) fn build_task_chip(
                 .min(MAX_STATUS_TEXT_WIDTH)
                 .ceil()
         };
-        let mut st_row = row().gap(4.0).center_y().shrink_by(0.0).child(
+        let mut st_row = row().gap(CHIP_GAP).center_y().shrink_by(0.0).child(
             icon(&icons::PR_MERGED, 12.0)
                 .color(theme.colors.mauve)
                 .a11y_hidden(),
@@ -106,7 +108,7 @@ pub(super) fn build_task_chip(
                     .shrink()
                     .min_w(0.0),
             );
-            12.0 + 4.0 + words_w
+            12.0 + CHIP_GAP + words_w
         };
         content_w += w;
         parts_count += 1;
@@ -120,14 +122,18 @@ pub(super) fn build_task_chip(
         } else {
             (
                 el().size(6.0, 6.0)
-                    .radius(3.0)
+                    .radius(999.0)
                     .shrink_by(0.0)
                     .fill(theme.colors.state_tone(st_state))
                     .a11y_hidden(),
                 6.0,
             )
         };
-        let mut st_row = row().gap(4.0).center_y().shrink_by(0.0).child(indicator);
+        let mut st_row = row()
+            .gap(CHIP_GAP)
+            .center_y()
+            .shrink_by(0.0)
+            .child(indicator);
         let w = if cell {
             ind_w
         } else {
@@ -143,7 +149,7 @@ pub(super) fn build_task_chip(
                     .shrink()
                     .min_w(0.0),
             );
-            ind_w + 4.0 + words_w
+            ind_w + CHIP_GAP + words_w
         };
         content_w += w;
         parts_count += 1;
@@ -152,19 +158,31 @@ pub(super) fn build_task_chip(
         None
     };
 
-    let gaps_w = (parts_count.saturating_sub(1) as f32) * 5.0;
-    // `El::border` occupies 0 layout width in Rune; size strictly to `px(7.0) * 2` + content + 1px subpixel cushion.
-    let total_w = (14.0 + content_w + gaps_w + 1.0).ceil();
+    let gaps_w = (parts_count.saturating_sub(1) as f32) * CHIP_GAP;
+    let total_w = (2.0 * CHIP_PADDING + content_w + gaps_w + 1.0)
+        .ceil()
+        .min(MAX_TASK_CHIP_WIDTH);
 
     let project = task.project_id.clone();
     let repository = task.repository.clone();
     let number = task.number;
+    let preview = crate::state::TaskPreview {
+        title: task.title.clone(),
+        kind: task.kind.clone(),
+        state: task.state.clone(),
+        lane: None,
+        labels: Vec::new(),
+        run_state: task
+            .status_words
+            .clone()
+            .or_else(|| task.status_state.clone()),
+    };
 
     let mut chip = row()
         .key(format!("ref-task-{key_prefix}-{number}-{idx}"))
         .h(CHIP_HEIGHT)
-        .px(7.0)
-        .gap(5.0)
+        .px(CHIP_PADDING)
+        .gap(CHIP_GAP)
         .center_y()
         .justify_center()
         .radius(999.0)
@@ -182,10 +200,11 @@ pub(super) fn build_task_chip(
                 repository: repository.clone(),
                 number,
             });
+            s.supply_task_preview(&repository, number, preview.clone());
         })
         .child(
             row()
-                .gap(3.5)
+                .gap(CHIP_GAP)
                 .center_y()
                 .shrink_by(0.0)
                 .child(icon(glyph, 12.5).color(tone).a11y_hidden())
@@ -227,7 +246,7 @@ pub(super) fn build_run_chip(
         }
         Some(st) => (
             el().size(6.0, 6.0)
-                .radius(3.0)
+                .radius(999.0)
                 .shrink_by(0.0)
                 .fill(theme.colors.state_tone(st))
                 .a11y_hidden(),
@@ -244,7 +263,7 @@ pub(super) fn build_run_chip(
     let label_w = measure_width(&label_str, label_font)
         .min(MAX_RUN_LABEL_WIDTH)
         .ceil();
-    let total_w = (14.0 + ind_w + 5.0 + label_w + 1.0).ceil();
+    let total_w = (2.0 * CHIP_PADDING + ind_w + CHIP_GAP + label_w + 1.0).ceil();
     let tooltip = match run.state.as_deref() {
         Some(st) => format!("Run {short_id} · {st}"),
         None => format!("Open run {short_id}"),
@@ -254,8 +273,8 @@ pub(super) fn build_run_chip(
     let chip = row()
         .key(format!("ref-run-{key_prefix}-{short_id}-{idx}"))
         .h(CHIP_HEIGHT)
-        .px(7.0)
-        .gap(5.0)
+        .px(CHIP_PADDING)
+        .gap(CHIP_GAP)
         .center_y()
         .justify_center()
         .radius(999.0)
@@ -265,6 +284,7 @@ pub(super) fn build_run_chip(
         .cursor(Cursor::Pointer)
         .help(tooltip.clone())
         .label(tooltip)
+        .prefetch_run(&run_id)
         .on_press(move |s: &mut AppState| {
             s.close_conversation_panel();
             s.open_run_drawer(run_id.clone());
@@ -292,8 +312,7 @@ pub(super) fn build_label_chip(
     let text_w = measure_width(&label.name, theme.kit.ty.small_medium)
         .min(MAX_LABEL_TEXT_WIDTH)
         .ceil();
-    // `El::border` occupies 0 layout width in Rune; size strictly to `px(7.0) * 2` + text + 1px cushion.
-    let total_w = (14.0 + text_w + 1.0).ceil();
+    let total_w = (2.0 * CHIP_PADDING + text_w + 1.0).ceil();
     let safe_name = sanitize_key_segment(&label.name);
     let chip = github_label_chip_with_max_w(
         &label.name,

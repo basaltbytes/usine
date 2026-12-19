@@ -209,7 +209,7 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &m
                             .child(uncarded::view(&uncarded_runs, theme)),
                     ),
             )
-            .scroll_bar(&theme.kit);
+            .scroll_bar_styled(theme.scroll_bar());
         page = page.child(body_scroll);
     }
 
@@ -330,7 +330,7 @@ fn board_header(
         state.owner_avatar_pixels(&project.repository),
         theme,
     );
-    let mut meta = row().gap(10.0).center_y().child(
+    let mut meta = row().gap(12.0).center_y().child(
         text(counts)
             .font(theme.kit.ty.ui)
             .color(theme.colors.subtext0),
@@ -349,7 +349,7 @@ fn board_header(
                 .border(1.0, tone_border(theme.colors.needs_you))
                 .child(
                     el().size(6.0, 6.0)
-                        .radius(3.0)
+                        .radius(999.0)
                         .fill(theme.colors.needs_you)
                         .a11y_hidden(),
                 )
@@ -403,8 +403,8 @@ fn projection_failures_banner(project: &ProjectView, theme: &UsineTheme) -> El {
             .w_full()
             .max_w(768.0)
             .px(12.0)
-            .py(10.0)
-            .gap(10.0)
+            .py(8.0)
+            .gap(12.0)
             .items_start()
             .radius(theme.kit.radius.md)
             .fill(theme.colors.run_failed.alpha(0.08))
@@ -423,7 +423,7 @@ fn move_error_banner(project_id: &str, message: &str, theme: &UsineTheme) -> El 
             .max_w(768.0)
             .px(12.0)
             .py(8.0)
-            .gap(10.0)
+            .gap(12.0)
             .center_y()
             .justify_between()
             .radius(theme.kit.radius.md)

@@ -6,7 +6,7 @@ use rune::Tx;
 use usine_rune_core::api::types::OperatorView;
 use usine_rune_core::commands::{AppCommand, ConfigSection, TaskKey};
 
-use super::{AppState, HistoryUiState, PendingEditorLeave, RunDrawerState, RunState, TaskState};
+use super::{AppState, HistoryUiState, PendingEditorLeave, RunDrawerState};
 
 /// Active screen inside the desktop shell.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -224,19 +224,11 @@ impl AppState {
             return;
         }
 
-        let already_loaded = self
-            .active_run
-            .as_ref()
-            .and_then(|r| r.detail.as_ref())
-            .is_some_and(|d| d.run.id == run_id);
         let same_drawer = self.run_drawer.as_ref().is_some_and(|d| d.run_id == run_id);
         if !same_drawer {
             self.run_drawer = Some(RunDrawerState::new(run_id.clone()));
         }
-        if !already_loaded {
-            self.active_run = Some(RunState::loading());
-        }
-        self.send(AppCommand::OpenRun { run_id });
+        self.select_run(&run_id);
     }
 
     /// Closes the floating `RunDrawer` and stops SSE transcript tailing unless on `Route::RunDetail`.
@@ -250,10 +242,10 @@ impl AppState {
                     .is_some_and(|d| d.run.id == *run_id);
                 if !matches {
                     let rid = run_id.clone();
-                    self.active_run = Some(RunState::loading());
-                    self.send(AppCommand::OpenRun { run_id: rid });
+                    self.select_run(&rid);
                 }
             } else {
+                self.leave_run();
                 self.send(AppCommand::CloseRun);
             }
         }
@@ -300,6 +292,7 @@ impl AppState {
             && !matches!(route, Route::RunDetail { .. })
             && self.run_drawer.is_none()
         {
+            self.leave_run();
             self.send(AppCommand::CloseRun);
         }
         if self.route == Route::Overview && route != Route::Overview && self.statistics.details_open
@@ -310,6 +303,7 @@ impl AppState {
         if matches!(self.route, Route::TaskDetail { .. })
             && !matches!(route, Route::TaskDetail { .. })
         {
+            self.leave_task();
             self.send(AppCommand::CloseTask);
         }
         if self.route == Route::Conversations
@@ -352,38 +346,28 @@ impl AppState {
                     repository: repository.clone(),
                     number: *number,
                 };
-                let preserve = self
-                    .active_task
-                    .as_ref()
-                    .is_some_and(|existing| existing.key == key);
-                if !preserve {
-                    self.active_task = Some(TaskState::loading(key.clone()));
-                } else if let Some(active) = self.active_task.as_mut()
-                    && active.load_error.is_some()
+                self.select_task(&key);
+                if self.active_task.as_ref().is_some_and(|t| t.task.is_none())
+                    && let Some(preview) = self.task_preview(project, &key)
                 {
-                    active.load_error = None;
-                    active.loading = true;
+                    self.supply_task_preview(repository, *number, preview);
                 }
                 if self.project_by_id(project).is_none() {
                     self.send(AppCommand::SelectProject(project.clone()));
                 }
                 self.send(AppCommand::OpenTask {
+                    validator: self.active_task.as_ref().and_then(|entry| {
+                        Some(usine_rune_core::commands::TaskValidator::new(
+                            entry.etag.clone()?,
+                            entry.task.as_ref()?,
+                        ))
+                    }),
                     repository: key.repository,
                     number: key.number,
                 });
             }
             Route::RunDetail { run_id, .. } => {
-                let preserve = self
-                    .active_run
-                    .as_ref()
-                    .and_then(|r| r.detail.as_ref())
-                    .is_some_and(|d| d.run.id == *run_id);
-                if !preserve {
-                    self.active_run = Some(RunState::loading());
-                }
-                self.send(AppCommand::OpenRun {
-                    run_id: run_id.clone(),
-                });
+                self.select_run(run_id);
             }
             Route::Loops { project } => {
                 self.entity_editor.reset();
@@ -403,7 +387,7 @@ impl AppState {
                     self.conversation_ui.selected_conversation_id =
                         Some(active.conversation.id.clone());
                 }
-                if self.conversations.is_empty() {
+                if self.conversations.is_empty() && !self.conversation_ui.inbox_loaded {
                     self.conversation_ui.inbox_loading = true;
                 }
                 self.send(AppCommand::OpenConversations);
@@ -715,6 +699,9 @@ impl AppState {
             }
         }
         self.route = route;
+        if matches!(self.route, Route::TaskDetail { .. }) {
+            self.ensure_active_task_tab_loaded();
+        }
     }
 
     pub(super) fn sync_route_after_overview(&mut self, was_needs_setup: bool, needs_setup: bool) {

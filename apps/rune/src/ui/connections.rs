@@ -71,12 +71,12 @@ pub fn version_gate_view(state: &AppState, theme: &UsineTheme) -> El {
 
     let header = row()
         .w_full()
-        .gap(14.0)
+        .gap(12.0)
         .center_y()
         .child(
             row()
                 .size(44.0, 44.0)
-                .radius(11.0)
+                .radius(theme.kit.radius.lg)
                 .center()
                 .shrink_by(0.0)
                 .fill(theme.colors.run_failed.alpha(0.12))
@@ -228,7 +228,7 @@ pub fn remote_sign_in_panel(state: &AppState, theme: &UsineTheme) -> El {
 
     let header = row()
         .w_full()
-        .gap(14.0)
+        .gap(12.0)
         .center_y()
         .child(usine_mark_badge(48.0, in_progress, theme))
         .child(title_col);
@@ -282,7 +282,7 @@ pub fn remote_sign_in_panel(state: &AppState, theme: &UsineTheme) -> El {
             status_box(theme.colors.border_subtle, theme)
                 .child(
                     row()
-                        .gap(10.0)
+                        .gap(12.0)
                         .center_y()
                         .child(usine_mark_running_el(16.0, theme))
                         .child(
@@ -447,7 +447,7 @@ fn base_row(theme: &UsineTheme) -> El {
 fn status_box(border: Color, theme: &UsineTheme) -> El {
     col()
         .w_full()
-        .padding(14.0)
+        .padding(16.0)
         .gap(12.0)
         .radius(theme.kit.radius.md)
         .fill(theme.colors.base)
@@ -465,8 +465,8 @@ fn detail_kv_row(
     row()
         .key(key)
         .w_full()
-        .px(14.0)
-        .py(9.0)
+        .px(12.0)
+        .py(8.0)
         .gap(12.0)
         .center_y()
         .child(
@@ -508,9 +508,9 @@ fn target_info_row(is_remote: bool, heading: &str, value: String, theme: &UsineT
     };
     let tip = value.clone();
     base_row(theme)
-        .px(14.0)
-        .py(10.0)
-        .gap(10.0)
+        .px(12.0)
+        .py(8.0)
+        .gap(12.0)
         .child(icon(glyph, 15.0).color(theme.colors.mauve).a11y_hidden())
         .child(
             col()
@@ -1072,12 +1072,21 @@ mod tests {
         rt.frame(1.0 / 60.0);
         rt.click(&format!("connection-remove-{local_id}"));
         rt.frame(1.0 / 60.0);
-        assert!(matches!(rx.try_recv(), Ok(AppCommand::RemoveConnection { id }) if id == local_id));
+        // Closing the modal can expose a detail link under the pointer.
+        let mut next_action = || {
+            std::iter::from_fn(|| rx.try_recv().ok())
+                .find(|cmd| !matches!(cmd, AppCommand::HoverDetail { .. }))
+        };
+        assert!(
+            matches!(next_action(), Some(AppCommand::RemoveConnection { id }) if id == local_id)
+        );
 
         rt.click(&format!("connection-select-{local_id}"));
         rt.frame(1.0 / 60.0);
         assert!(!rt.state.connections_modal_open);
-        assert!(matches!(rx.try_recv(), Ok(AppCommand::SelectConnection { id }) if id == local_id));
+        assert!(
+            matches!(next_action(), Some(AppCommand::SelectConnection { id }) if id == local_id)
+        );
     }
 
     #[test]

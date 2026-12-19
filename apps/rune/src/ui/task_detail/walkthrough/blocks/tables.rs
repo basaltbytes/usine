@@ -1,7 +1,7 @@
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::inset_header_corners;
 use crate::ui::task_detail::walkthrough::{WalkthroughCtx, file_status_tone, inline};
-use rune::{El, TextStyle, col, icon, row, text};
+use rune::{El, col, icon, row, text};
 use usine_rune_core::walkthrough::{I18nRow, Inline, MatrixRow};
 
 pub(super) fn render_matrix(
@@ -14,7 +14,7 @@ pub(super) fn render_matrix(
         .w_full()
         .px(12.0)
         .py(8.0)
-        .gap(10.0)
+        .gap(12.0)
         .corners(inset_header_corners(theme.kit.radius.md))
         .fill(theme.colors.mantle)
         .child(col().w(200.0));
@@ -44,7 +44,7 @@ pub(super) fn render_matrix(
             .w_full()
             .px(12.0)
             .py(8.0)
-            .gap(10.0)
+            .gap(12.0)
             .center_y()
             .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
             .child(
@@ -112,7 +112,7 @@ pub(super) fn render_table(
             .key(format!("{block_key}-tr-{r_idx}"))
             .w_full()
             .px(12.0)
-            .py(9.0)
+            .py(8.0)
             .gap(12.0)
             .items_start()
             .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle);
@@ -194,22 +194,18 @@ pub(super) fn render_i18n(
 
     for (idx, item) in rows.iter().enumerate() {
         let tone = file_status_tone(item.status, theme);
-        let mut file_cell = col().grow(2.0).shrink().min_w(160.0).gap(3.0).child(
+        let mut file_cell = col().grow(2.0).shrink().min_w(160.0).gap(2.0).child(
             row()
-                .gap(7.0)
+                .gap(6.0)
                 .center_y()
                 .child(
                     row()
                         .size(18.0, 18.0)
                         .center()
-                        .radius(4.0)
+                        .radius(theme.kit.radius.xs)
                         .fill(tone.alpha(0.14))
                         .border(1.0, tone_border(tone))
-                        .child(
-                            text(item.status.as_str())
-                                .font(TextStyle::new(10.5, 600.0).mono().lh(13.0))
-                                .color(tone),
-                        ),
+                        .child(text(item.status.as_str()).font(theme.mono_sm()).color(tone)),
                 )
                 .child(
                     text(item.path.clone())
@@ -285,7 +281,7 @@ pub(super) fn render_i18n(
                 .key(format!("{block_key}-i18n-{idx}"))
                 .w_full()
                 .px(12.0)
-                .py(9.0)
+                .py(8.0)
                 .gap(12.0)
                 .items_start()
                 .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)

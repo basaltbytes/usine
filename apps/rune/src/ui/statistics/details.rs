@@ -56,7 +56,7 @@ pub(crate) fn run_details_disclosure(state: &AppState, theme: &UsineTheme) -> El
         .key("stats-details-toggle")
         .role("button")
         .h(30.0)
-        .px(10.0)
+        .px(8.0)
         .gap(6.0)
         .center_y()
         .radius(theme.kit.radius.sm)
@@ -107,7 +107,7 @@ pub(crate) fn run_details_disclosure(state: &AppState, theme: &UsineTheme) -> El
     let mut wrapper = col()
         .key("stats-details-disclosure")
         .w_full()
-        .gap(14.0)
+        .gap(12.0)
         .child(row().w_full().child(trigger));
 
     if !open {
@@ -326,7 +326,7 @@ fn render_run_details(state: &AppState, runs: &RunStatisticsView, theme: &UsineT
                         .w_full()
                         .justify_between()
                         .center_y()
-                        .gap(10.0)
+                        .gap(12.0)
                         .child(
                             text(item.worker.clone())
                                 .font(theme.mono_sm())
@@ -376,7 +376,7 @@ fn render_run_details(state: &AppState, runs: &RunStatisticsView, theme: &UsineT
 
     let mut content = col()
         .w_full()
-        .gap(14.0)
+        .gap(12.0)
         .child(
             text("First time right means no loop succeeded twice on the same item in a task.")
                 .font(theme.kit.ty.small)
@@ -431,7 +431,7 @@ fn render_attempts_distribution(counts: &[AttemptCountView], theme: &UsineTheme)
                 .py(4.0)
                 .gap(8.0)
                 .center_y()
-                .radius(4.0)
+                .radius(theme.kit.radius.xs)
                 .hover(theme.colors.surface0.alpha(0.45))
                 .help(tip)
                 .child(
@@ -446,13 +446,13 @@ fn render_attempts_distribution(counts: &[AttemptCountView], theme: &UsineTheme)
                         .grow(1.0)
                         .min_w(40.0)
                         .h(8.0)
-                        .radius(4.0)
+                        .radius(999.0)
                         .fill(theme.colors.surface0)
                         .clip_soft(0.0)
                         .child(
                             el().grow(ratio.max(0.02))
                                 .h_full()
-                                .radius(4.0)
+                                .radius(theme.kit.radius.xs)
                                 .fill(theme.colors.run_active),
                         )
                         .child(el().grow((1.0 - ratio).max(0.0)).h_full()),
@@ -474,7 +474,7 @@ fn kpi_card(label: &str, value: String, detail: Option<&str>, theme: &UsineTheme
         .grow(1.0)
         .shrink()
         .min_w(150.0)
-        .padding(14.0)
+        .padding(16.0)
         .gap(4.0)
         .radius(theme.kit.radius.md)
         .fill(theme.colors.mantle)
@@ -486,11 +486,7 @@ fn kpi_card(label: &str, value: String, detail: Option<&str>, theme: &UsineTheme
         )
         .child(
             text(value)
-                .font(
-                    rune::TextStyle::new(19.0, 600.0)
-                        .lh(24.0)
-                        .features("'tnum' 1"),
-                )
+                .font(theme.heading_xl())
                 .color(theme.colors.text),
         );
     if let Some(sub) = detail {
@@ -541,7 +537,7 @@ fn detail_card(title: &str, trailing: Option<El>, body: El, theme: &UsineTheme) 
     }
     col()
         .w_full()
-        .padding(14.0)
+        .padding(16.0)
         .gap(12.0)
         .radius(theme.kit.radius.md)
         .fill(theme.colors.mantle)

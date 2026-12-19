@@ -14,7 +14,7 @@ pub mod walkthrough;
 #[cfg(test)]
 mod tests;
 
-use rune::{Color, Cursor, El, Tx, col, icon, row, text};
+use rune::{Cursor, El, Tx, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 use usine_rune_core::api::types::{
     FileChangesScope, ItemEntryView, ItemView, TaskItemView, TaskView,
@@ -25,7 +25,7 @@ use crate::state::{AppState, TaskState, TaskTab, relative_time};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
     empty_state, item_mark_el, loading_skeleton_panel, open_external_url, page_frame, page_scroll,
-    panel_card, section_heading, status_badge,
+    page_tab, page_tabs, panel_card, section_heading, status_badge,
 };
 use crate::ui::run::parts::short_prefix;
 
@@ -99,6 +99,46 @@ pub fn view(
     let Some((task_state, task)) =
         matching_state.and_then(|t| t.task.as_ref().map(|task| (t, task)))
     else {
+        if let Some(preview) = matching_state.and_then(|t| t.preview.as_ref()) {
+            let mut meta = row().gap(6.0).center_y().flex_wrap();
+            if let Some(lane) = &preview.lane {
+                meta = meta.child(status_badge("lane", Some(lane), theme));
+            }
+            if let Some(run) = &preview.run_state {
+                meta = meta.child(status_badge(run, None, theme));
+            }
+            let labels = state
+                .project_by_id(project_id)
+                .and_then(|p| p.labels.as_deref())
+                .unwrap_or_default();
+            for label in &preview.labels {
+                meta = meta.child(crate::ui::components::project_label_chip(
+                    label,
+                    labels.iter().find(|l| &l.name == label),
+                    theme,
+                ));
+            }
+            let mark = item_mark_el(&preview.kind, &preview.state, number, None, theme)
+                .key("task-header-mark");
+            let header = crate::ui::components::page_header(
+                state,
+                text(preview.title.clone()).wrap(),
+                Some((mark, crate::ui::components::item_mark_width(number))),
+                Some(meta),
+                None,
+                theme,
+            );
+            return page_scroll(
+                "task-detail-scroll",
+                col().child(header).child(loading_skeleton_panel(
+                    "Loading details…",
+                    "Fetching runs and GitHub thread.",
+                    4,
+                    theme,
+                )),
+                theme,
+            );
+        }
         return crate::ui::components::read::loading_page(
             state,
             "task-detail-scroll",
@@ -144,9 +184,8 @@ pub fn view(
         ));
     }
     if matches!(active_tab, TaskTab::Walkthrough | TaskTab::Files) {
-        let header_col = page_frame(content)
-            .pb(14.0)
-            .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle);
+        let header_col =
+            page_frame(content).border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle);
         let (layout_key, body) = match active_tab {
             TaskTab::Walkthrough => (
                 "task-detail-walkthrough-layout",
@@ -225,12 +264,7 @@ fn tab_strip(
         .filter(|w| w.pruned_at.is_none())
         .map(|w| (w.run_id.clone(), w.name.clone()));
 
-    let mut strip = row()
-        .padding(3.0)
-        .gap(3.0)
-        .radius(theme.kit.radius.md)
-        .fill(theme.colors.mantle)
-        .border(1.0, theme.colors.border_subtle);
+    let mut strip = page_tabs("task-page-tabs", theme);
 
     for &tab in tabs {
         let is_active = tab == active;
@@ -259,115 +293,81 @@ fn tab_strip(
         let pr_preload = newest_pr.clone();
         let wt_preload = active_walkthrough.clone();
 
-        strip = strip.child(
-            row()
-                .key(key)
-                .role("tab")
-                .a11y_selected(is_active)
-                .h(28.0)
-                .px(12.0)
-                .center()
-                .radius(theme.kit.radius.sm)
-                .fill(if is_active {
-                    theme.colors.surface0
-                } else {
-                    Color::TRANSPARENT
-                })
-                .hover(if is_active {
-                    theme.colors.surface0
-                } else {
-                    theme.colors.surface0.alpha(0.50)
-                })
-                .cursor(Cursor::Pointer)
-                .on_press(move |s: &mut AppState| {
-                    let mut target_pr: Option<(u64, String, String)> = None;
-                    if let Some(a) = s.active_task.as_mut() {
-                        a.active_tab = Some(tab);
-                        if tab == TaskTab::Files {
-                            let valid_selected = a.selected_pr_files.filter(|&num| {
-                                a.task.as_ref().is_some_and(|t| {
+        strip = strip.child(page_tab(key, &label, is_active, theme).on_press(
+            move |s: &mut AppState| {
+                let mut target_pr: Option<(u64, String, String)> = None;
+                if let Some(a) = s.active_task.as_mut() {
+                    a.active_tab = Some(tab);
+                    if tab == TaskTab::Files {
+                        let valid_selected = a.selected_pr_files.filter(|&num| {
+                            a.task.as_ref().is_some_and(|t| {
+                                t.items
+                                    .iter()
+                                    .any(|i| i.is_pull_request() && i.number == num)
+                            })
+                        });
+                        let chosen_num = valid_selected
+                            .or_else(|| pr_preload.as_ref().map(|(pr_num, _, _)| *pr_num));
+                        if let Some(num) = chosen_num {
+                            if valid_selected.is_none() {
+                                a.selected_pr_files = Some(num);
+                            }
+                            a.expanded_pr_changes.insert(num);
+                            target_pr = a
+                                .task
+                                .as_ref()
+                                .and_then(|t| {
                                     t.items
                                         .iter()
-                                        .any(|i| i.is_pull_request() && i.number == num)
+                                        .find(|i| i.is_pull_request() && i.number == num)
+                                        .and_then(|pr| {
+                                            pr.pull_request
+                                                .as_ref()
+                                                .map(|m| (num, m.base.clone(), m.head.clone()))
+                                        })
                                 })
-                            });
-                            let chosen_num = valid_selected
-                                .or_else(|| pr_preload.as_ref().map(|(pr_num, _, _)| *pr_num));
-                            if let Some(num) = chosen_num {
-                                if valid_selected.is_none() {
-                                    a.selected_pr_files = Some(num);
-                                }
-                                a.expanded_pr_changes.insert(num);
-                                target_pr = a
-                                    .task
-                                    .as_ref()
-                                    .and_then(|t| {
-                                        t.items
-                                            .iter()
-                                            .find(|i| i.is_pull_request() && i.number == num)
-                                            .and_then(|pr| {
-                                                pr.pull_request
-                                                    .as_ref()
-                                                    .map(|m| (num, m.base.clone(), m.head.clone()))
-                                            })
-                                    })
-                                    .or_else(|| {
-                                        pr_preload.clone().filter(|(pr_num, _, _)| *pr_num == num)
-                                    });
-                            }
+                                .or_else(|| {
+                                    pr_preload.clone().filter(|(pr_num, _, _)| *pr_num == num)
+                                });
                         }
                     }
-                    if tab == TaskTab::Files
-                        && let Some((pr_num, base, head)) = target_pr
-                    {
-                        let (scope, resolved_base, resolved_head) = s
-                            .active_task
-                            .as_ref()
-                            .and_then(|active| active.pr_compare.get(&pr_num))
-                            .map(|choice| match choice {
-                                crate::state::PrCompareChoice::WholePullRequest => (
-                                    FileChangesScope::PullRequestFiles,
-                                    base.clone(),
-                                    head.clone(),
-                                ),
-                                crate::state::PrCompareChoice::Attempt {
-                                    base: ab,
-                                    head: ah,
-                                    ..
-                                } => (FileChangesScope::CommitRangeFiles, ab.clone(), ah.clone()),
-                            })
-                            .unwrap_or((FileChangesScope::PullRequestFiles, base, head));
-                        files::dispatch_pr_files(
-                            s,
-                            &proj,
-                            &repo,
-                            pr_num,
-                            scope,
-                            resolved_base,
-                            resolved_head,
-                            false,
-                        );
-                    }
-                    if tab == TaskTab::Walkthrough
-                        && let Some((rid, name)) = &wt_preload
-                    {
-                        outputs::dispatch_walkthrough_load(s, rid.clone(), name.clone(), false);
-                    }
-                })
-                .child(
-                    text(label)
-                        .font(if is_active {
-                            theme.kit.ty.small_medium
-                        } else {
-                            theme.kit.ty.small
+                }
+                if tab == TaskTab::Files
+                    && let Some((pr_num, base, head)) = target_pr
+                {
+                    let (scope, resolved_base, resolved_head) = s
+                        .active_task
+                        .as_ref()
+                        .and_then(|active| active.pr_compare.get(&pr_num))
+                        .map(|choice| match choice {
+                            crate::state::PrCompareChoice::WholePullRequest => (
+                                FileChangesScope::PullRequestFiles,
+                                base.clone(),
+                                head.clone(),
+                            ),
+                            crate::state::PrCompareChoice::Attempt {
+                                base: ab, head: ah, ..
+                            } => (FileChangesScope::CommitRangeFiles, ab.clone(), ah.clone()),
                         })
-                        .color(if is_active {
-                            theme.colors.text
-                        } else {
-                            theme.colors.subtext0
-                        }),
-                ),
-        );
+                        .unwrap_or((FileChangesScope::PullRequestFiles, base, head));
+                    files::dispatch_pr_files(
+                        s,
+                        &proj,
+                        &repo,
+                        pr_num,
+                        scope,
+                        resolved_base,
+                        resolved_head,
+                        false,
+                    );
+                }
+                if tab == TaskTab::Walkthrough
+                    && let Some((rid, name)) = &wt_preload
+                {
+                    outputs::dispatch_walkthrough_load(s, rid.clone(), name.clone(), false);
+                }
+            },
+        ));
     }
 
     let mut bar = row()
@@ -454,7 +454,7 @@ fn task_result_card(
 ) -> El {
     let mut header = row()
         .w_full()
-        .gap(10.0)
+        .gap(12.0)
         .center_y()
         .justify_between()
         .flex_wrap()
@@ -482,7 +482,7 @@ fn task_result_card(
                 ),
         );
 
-    let mut meta = row().gap(10.0).center_y().flex_wrap();
+    let mut meta = row().gap(12.0).center_y().flex_wrap();
     if let Some(pr_meta) = &pr.pull_request {
         meta = meta.child(
             row()
@@ -511,8 +511,8 @@ fn task_result_card(
         meta = meta.child(
             row()
                 .px(4.0)
-                .py(1.0)
-                .radius(4.0)
+                .py(2.0)
+                .radius(theme.kit.radius.xs)
                 .hover(theme.colors.surface0)
                 .cursor(Cursor::Pointer)
                 .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
@@ -536,7 +536,7 @@ fn task_result_card(
         meta = meta.child(
             row()
                 .h(20.0)
-                .px(7.0)
+                .px(6.0)
                 .center_y()
                 .radius(999.0)
                 .fill(theme.colors.run_failed.alpha(0.14))

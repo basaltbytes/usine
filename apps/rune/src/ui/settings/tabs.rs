@@ -1,6 +1,7 @@
 //! Shared Settings tab bar (`General`, `Access`, `History`) for Project and Instance settings.
 
-use rune::{Color, Cursor, El, el, row, text};
+use crate::ui::components::{page_tab, page_tabs};
+use rune::El;
 
 use crate::state::{AppState, Route};
 use crate::theme::UsineTheme;
@@ -13,34 +14,8 @@ fn settings_tab_button(
     target: Route,
     theme: &UsineTheme,
 ) -> El {
-    let mut tab = row()
-        .key(key)
-        .role("tab")
-        .h(38.0)
-        .center_y()
-        .cursor(Cursor::Pointer)
-        .focusable(true)
+    page_tab(key, label, active, theme)
         .on_press(move |s: &mut AppState| s.request_navigate(target.clone()))
-        .child(
-            text(label.to_owned())
-                .font(if active {
-                    theme.kit.ty.ui_medium
-                } else {
-                    theme.kit.ty.ui
-                })
-                .color(if active {
-                    theme.colors.text
-                } else {
-                    theme.colors.subtext0
-                }),
-        );
-
-    if active {
-        tab = tab.border_sides([0.0, 0.0, 2.0, 0.0], theme.colors.mauve);
-    } else {
-        tab = tab.hover_fill(Color::WHITE.alpha(0.04));
-    }
-    tab
 }
 
 /// Renders the `General | Access | History` tab strip for a project's Settings pages.
@@ -58,13 +33,8 @@ pub fn project_settings_tabs(state: &AppState, project: &str, theme: &UsineTheme
     );
     let on_history = matches!(&state.route, Route::ProjectHistory { project: p } if p == project);
 
-    let mut bar = row()
-        .key(format!("project-settings-tabs-{safe_project}"))
-        .role("tablist")
+    let mut bar = page_tabs(format!("project-settings-tabs-{safe_project}"), theme)
         .w_full()
-        .gap(20.0)
-        .center_y()
-        .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
         .child(settings_tab_button(
             format!("project-tab-general-{safe_project}"),
             "General",
@@ -114,13 +84,7 @@ pub fn instance_settings_tabs(state: &AppState, theme: &UsineTheme) -> El {
     );
     let on_history = matches!(&state.route, Route::InstanceHistory);
 
-    let mut bar = row()
-        .key("instance-settings-tabs")
-        .role("tablist")
-        .w_full()
-        .gap(20.0)
-        .center_y()
-        .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle);
+    let mut bar = page_tabs("instance-settings-tabs", theme).w_full();
 
     if state.is_admin() {
         bar = bar.child(settings_tab_button(
@@ -148,9 +112,5 @@ pub fn instance_settings_tabs(state: &AppState, theme: &UsineTheme) -> El {
         ));
     }
 
-    // Reserve minimal space if no tabs exist.
-    if !state.is_admin() && !on_access {
-        bar = bar.child(el().w(0.0).h(0.0));
-    }
     bar
 }

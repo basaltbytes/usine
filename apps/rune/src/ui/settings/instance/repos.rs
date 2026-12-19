@@ -130,7 +130,7 @@ pub(crate) fn repository_picker(state: &AppState, theme: &UsineTheme) -> (Option
         let mut picker = col()
             .key("instance-new-repo-picker")
             .w_full()
-            .padding(14.0)
+            .padding(16.0)
             .gap(12.0)
             .radius(theme.kit.radius.md)
             .fill(theme.colors.surface0.alpha(0.35))
@@ -178,8 +178,8 @@ pub(crate) fn repository_picker(state: &AppState, theme: &UsineTheme) -> (Option
                     .key(format!("instance-repo-candidate-{safe_repo}"))
                     .role("option")
                     .w_full()
-                    .px(10.0)
-                    .py(7.0)
+                    .px(8.0)
+                    .py(6.0)
                     .gap(8.0)
                     .center_y()
                     .justify_between()
@@ -240,7 +240,7 @@ pub(crate) fn repository_picker(state: &AppState, theme: &UsineTheme) -> (Option
                         stick_bottom: false,
                     })
                     .child(list)
-                    .scroll_bar(&theme.kit),
+                    .scroll_bar_styled(theme.scroll_bar()),
             );
         } else if !catalog.available_repos_loading && catalog.available_repos_error.is_none() {
             picker = picker.child(
@@ -406,8 +406,8 @@ pub(super) fn unassigned_repositories_card(state: &AppState, theme: &UsineTheme)
                 .role("button")
                 .w_full()
                 .px(12.0)
-                .py(9.0)
-                .gap(10.0)
+                .py(8.0)
+                .gap(12.0)
                 .center_y()
                 .justify_between()
                 .radius(theme.kit.radius.sm)
@@ -423,7 +423,7 @@ pub(super) fn unassigned_repositories_card(state: &AppState, theme: &UsineTheme)
                 })
                 .child(
                     row()
-                        .gap(10.0)
+                        .gap(12.0)
                         .center_y()
                         .shrink()
                         .min_w(0.0)

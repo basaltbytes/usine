@@ -1,6 +1,7 @@
 use super::{RunFailure, retry_description, run_line_since, run_line_time_title};
 use crate::state::{AppState, BoardMovePhase, elapsed_label};
 use crate::theme::UsineTheme;
+use crate::ui::components::read::DetailPrefetch;
 use crate::ui::components::{open_external_url, usine_mark_running_el};
 use crate::ui::live_clock::LiveClockKind;
 use crate::ui::stall::{self, StallActionAppearance};
@@ -67,7 +68,7 @@ pub(super) fn run_line(
         usine_mark_running_el(12.0, theme)
     } else {
         el().size(6.0, 6.0)
-            .radius(3.0)
+            .radius(999.0)
             .shrink_by(0.0)
             .fill(theme.colors.state_tone(run.state.as_str()))
             .a11y_hidden()
@@ -140,7 +141,7 @@ pub(super) fn run_line(
         );
         if !is_drag_overlay {
             wait_el = wait_el
-                .radius(4.0)
+                .radius(theme.kit.radius.xs)
                 .hover(theme.colors.surface0.alpha(0.60))
                 .cursor(Cursor::Pointer)
                 .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
@@ -182,9 +183,10 @@ pub(super) fn ci_handoff_line(
         );
     if !is_drag_overlay {
         link = link
-            .radius(3.0)
+            .radius(theme.kit.radius.xs)
             .hover(theme.colors.surface0.alpha(0.60))
             .cursor(Cursor::Pointer)
+            .prefetch_run(&fix_run_id)
             .on_press(move |s: &mut AppState| {
                 s.open_run_drawer(fix_run_id.clone());
             });
@@ -221,7 +223,7 @@ pub(super) fn failure_note(
         .w_full()
         .items_start()
         .gap(6.0)
-        .radius(6.0)
+        .radius(theme.kit.radius.sm)
         .fill(theme.colors.run_failed.alpha(0.08))
         .px(8.0)
         .py(6.0)
@@ -259,7 +261,7 @@ pub(super) fn retry_button(
     Some(
         Button::new("Retry")
             .variant(ButtonVariant::Outline)
-            .control_size(ControlSize::Mini)
+            .control_size(ControlSize::Small)
             .help(tip)
             .on_press(move |s: &mut AppState| {
                 s.board_ui

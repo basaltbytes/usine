@@ -2,6 +2,7 @@
 //! `CiHandoffLine`, `FailureNote`, `StallNote`, `StallAction`, and `RetryButton` matching
 //! `apps/web/src/features/projects/components/card/`.
 
+use crate::ui::components::read::DetailPrefetch;
 mod status;
 
 use rune::{Cursor, Drag, El, Live, Phase, Tx, col, el, row, text};
@@ -212,6 +213,7 @@ pub fn board_card(params: BoardCardParams<'_>) -> El {
     }
 
     let orig_num = origin_number(item);
+    frame = frame.prefetch_task(&item.repository, orig_num);
     if draggable {
         let project_id = pid;
         let source_lane_id = lane.id().to_owned();
@@ -292,8 +294,8 @@ fn card_frame(needs_you: bool, elevated: bool, theme: &UsineTheme) -> El {
     };
     let mut frame = col()
         .w_full()
-        .py(10.0)
-        .radius(8.0)
+        .py(8.0)
+        .radius(theme.kit.radius.md)
         .fill(theme.colors.mantle)
         .border(1.0, border_color);
 
@@ -514,7 +516,7 @@ fn card_face(params: CardFaceParams<'_>) -> El {
         && stall.is_none();
 
     // 1. Item Marks row (`pr(24.0)` clears top-right `⋯` button).
-    let mut marks_row = row().w_full().pr(24.0).gap(10.0).center_y().flex_wrap();
+    let mut marks_row = row().w_full().pr(24.0).gap(12.0).center_y().flex_wrap();
     if item.items.is_empty() {
         marks_row = marks_row.child(item_mark_el(
             &item.kind,

@@ -3,6 +3,7 @@
 //! `New project` prompt when empty (full mode admin), `Needs attention`, `Running`, `Stalled`
 //! (shared `StallAction`), `Recent runs`, and sleek horizontal `WorkersLine` footer.
 
+use crate::ui::components::read::DetailPrefetch;
 mod recent;
 mod running;
 mod workers;
@@ -363,9 +364,10 @@ fn clickable_task_cell(
     lookup: &OriginLookup<'_>,
     repository: &str,
     item: Option<&BoardItemLink>,
-    run_id: &str,
+    run: Option<&usine_rune_core::api::types::RunSummaryView>,
     theme: &UsineTheme,
 ) -> El {
+    let run_id = run.map_or("", |r| r.id.as_str());
     let Some(link) = item else {
         return row().h(20.0).center_y().child(
             text(format!("Run {}", short_prefix(run_id, 8)))
@@ -380,6 +382,8 @@ fn clickable_task_cell(
         .unwrap_or_else(|| repository.to_owned());
     let repo = repository.to_owned();
     let number = origin.number;
+    let mut preview = crate::state::TaskPreview::from_item(origin);
+    preview.run_state = run.map(|r| r.state.label_text());
 
     row()
         .h(20.0)
@@ -390,12 +394,14 @@ fn clickable_task_cell(
         .grow(1.0)
         .shrink()
         .min_w(0.0)
+        .prefetch_task(&repo, number)
         .on_press(move |s: &mut AppState| {
             s.navigate(Route::TaskDetail {
                 project: project.clone(),
                 repository: repo.clone(),
                 number,
             });
+            s.supply_task_preview(&repo, number, preview.clone());
         })
         .child(item_mark_el(
             &origin.kind,
@@ -427,7 +433,7 @@ fn stalled_section(
     let section = col()
         .key("section-stalled")
         .w_full()
-        .gap(10.0)
+        .gap(12.0)
         .child(section_heading("Stalled", Some(stalled.len()), None, theme));
 
     if stalled.is_empty() {
@@ -473,12 +479,23 @@ fn stalled_section(
             .unwrap_or_else(|| item.repository.clone());
         let repo = item.repository.clone();
         let origin_num = origin.number;
+        let preview = crate::state::TaskPreview::from_item(origin);
         let run_id = item.run_id().map(ToOwned::to_owned);
 
+        let hover_key = run_id
+            .as_ref()
+            .map(|id| usine_rune_core::commands::DetailKey::Run(id.clone()))
+            .unwrap_or_else(|| {
+                usine_rune_core::commands::DetailKey::Task(usine_rune_core::commands::TaskKey {
+                    repository: repo.clone(),
+                    number: origin_num,
+                })
+            });
         let r = table.row(
             row()
+                .prefetch_detail(hover_key)
                 .key(format!("stalled-{idx}-{}", item.item.item_key))
-                .py(11.0)
+                .py(12.0)
                 .items_start()
                 .hover(theme.colors.surface0.alpha(0.65))
                 .cursor(Cursor::Pointer)
@@ -494,6 +511,7 @@ fn stalled_section(
                                 repository: repo.clone(),
                                 number: origin_num,
                             });
+                            s.supply_task_preview(&repo, origin_num, preview.clone());
                         }
                     }
                 }),
@@ -502,7 +520,7 @@ fn stalled_section(
                     lookup,
                     &item.repository,
                     Some(&item.item),
-                    "",
+                    item.stall_run(),
                     theme,
                 )),
                 text(short_loop_name(&item.loop_name).to_owned())
@@ -525,7 +543,7 @@ fn stalled_section(
 fn inline_pill(label: &str, tone: rune::Color, tooltip: Option<String>, theme: &UsineTheme) -> El {
     let mut p = row()
         .h(20.0)
-        .px(7.0)
+        .px(6.0)
         .center_y()
         .radius(999.0)
         .fill(tone.alpha(0.14))
@@ -688,8 +706,8 @@ mod tests {
         // Click shared StallAction (`Reset cycle budget`) in Stalled section -> dispatches command.
         reveal(&mut rt, "section-stalled");
         rt.click("row-stall-reset-budget-acme/core#139-core/review-ask-budget-9");
-        let cmd = rx
-            .try_recv()
+        let cmd = std::iter::from_fn(|| rx.try_recv().ok())
+            .find(|cmd| !matches!(cmd, AppCommand::HoverDetail { .. }))
             .expect("clicking Stalled Reset cycle budget must dispatch command");
         assert!(matches!(
             cmd,

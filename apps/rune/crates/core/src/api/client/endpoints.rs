@@ -12,23 +12,23 @@ use crate::api::types::{
     ConfigurationReplacement, ConfigurationRevisionDetailView, ConfigurationRevisionPage,
     ConfigurationRevisionView, ConfigurationView, ConfigurationWrite, ConfigurationWriteProgress,
     ConversationAnchorPayload, ConversationEventsResponse, ConversationListEntry,
-    ConversationListResponse, ConversationScopePayload, ConversationStatusView, ConversationView,
-    CreateConversationRequest, CreateIssuePayload, CreateTokenRequest, CreatedIssue,
-    CreatedTokenResponse, CycleBudgetResetRequest, CycleBudgetResetView, DeskView,
-    DisconnectProviderRequest, EditAndRetryRequest, FactoryOverview, FileChangesScope,
-    FileChangesView, GitHubIdentityView, InstanceTokenView, InterveneRequest, InterventionTarget,
-    ItemView, LaneItemsPage, LaneMoveRequest, LoopCheckResponse, LoopDraftRequest,
-    LoopPreviewRequest, LoopPreviewResponse, MarkReadRequest, MemberView, MergePullRequest,
-    Message, OkResponse, OperationCallRequest, OperatorActionPayload, PermissionRequestView,
-    PickOutcomeRequest, PluginOperationView, PluginPreflightView, PluginsView, ProjectView,
-    ProviderLoginView, ProviderStatusView, PullRequestMergeCheckView, PullRequestMergedView,
-    RepositoryLabelView, RunAgainResult, RunDetailView, RunGitHubChangesView, RunStatisticsView,
-    RunTextPageView, SaveProviderKeyRequest, SaveSetupIdentityRequest, SendMessageRequest,
-    SetTokenScopesRequest, SetupIdentityOutcome, SetupManifestRequest, SetupManifestResponse,
-    SetupRuntimeResponse, SetupStateView, StandingGrantView, StandingGrantsView,
-    StartProviderLoginRequest, StatisticsView, StatisticsWindow, SubmitProviderCodeRequest,
-    SupervisorActionsView, TaskDetailView, TaskRunsPageView, TaskView, TurnView, UpgradeRequest,
-    UpgradeView, WorkerPreflightView, WorkersResponse,
+    ConversationScopePayload, ConversationStatusView, ConversationView, CreateConversationRequest,
+    CreateIssuePayload, CreateTokenRequest, CreatedIssue, CreatedTokenResponse,
+    CycleBudgetResetRequest, CycleBudgetResetView, DeskView, DisconnectProviderRequest,
+    EditAndRetryRequest, FactoryOverview, FileChangesScope, FileChangesView, GitHubIdentityView,
+    InstanceTokenView, InterveneRequest, InterventionTarget, ItemView, LaneItemsPage,
+    LaneMoveRequest, LoopCheckResponse, LoopDraftRequest, LoopPreviewRequest, LoopPreviewResponse,
+    MarkReadRequest, MemberView, MergePullRequest, Message, OkResponse, OperationCallRequest,
+    OperatorActionPayload, PermissionRequestView, PickOutcomeRequest, PluginOperationView,
+    PluginPreflightView, PluginsView, ProjectView, ProviderLoginView, ProviderStatusView,
+    PullRequestMergeCheckView, PullRequestMergedView, RepositoryLabelView, RunAgainResult,
+    RunDetailView, RunGitHubChangesView, RunStatisticsView, RunTextPageView,
+    SaveProviderKeyRequest, SaveSetupIdentityRequest, SendMessageRequest, SetTokenScopesRequest,
+    SetupIdentityOutcome, SetupManifestRequest, SetupManifestResponse, SetupRuntimeResponse,
+    SetupStateView, StandingGrantView, StandingGrantsView, StartProviderLoginRequest,
+    StatisticsView, StatisticsWindow, SubmitProviderCodeRequest, SupervisorActionsView,
+    TaskDetailView, TaskRunsPageView, TaskView, TurnView, UpgradeRequest, UpgradeView,
+    WorkerPreflightView, WorkersResponse,
 };
 use crate::commands::{InterveneKind, PermissionAnswer, RunActionKind};
 use crate::walkthrough::WalkthroughReviewState;
@@ -62,16 +62,18 @@ impl UsineClient {
     /// Reads navigation metadata, project runs, loops, and task identities from
     /// `GET /api/views/navigation`, omitting board cards and attention lists.
     pub async fn overview_shell(&self) -> Result<FactoryOverview, ApiError> {
-        self.get_json(&["api", "views", "navigation"], &[]).await
+        self.overview_shell_conditional(None).await?.into_value()
     }
 
     /// Reads unacknowledged and dismissed operator attention entries from `GET /api/views/attention`.
     pub async fn overview_attention(&self) -> Result<AttentionView, ApiError> {
-        self.get_json(&["api", "views", "attention"], &[]).await
+        self.overview_attention_conditional(None)
+            .await?
+            .into_value()
     }
 
     pub async fn desk(&self) -> Result<DeskView, ApiError> {
-        self.get_json(&["api", "views", "desk"], &[]).await
+        self.desk_conditional(None).await?.into_value()
     }
 
     pub async fn dismiss_need(&self, id: &str, revision: &str) -> Result<OkResponse, ApiError> {
@@ -170,15 +172,15 @@ impl UsineClient {
     // -----------------------------------------------------------------------
 
     pub async fn project(&self, project: &str) -> Result<ProjectView, ApiError> {
-        self.get_json(&["api", "views", "projects", project, "board"], &[])
-            .await
+        self.project_conditional(project, None).await?.into_value()
     }
 
     /// Reads a whole project from `GET /api/views/projects/:project`, returning every lane's cards,
     /// runs, and labels.
     pub async fn project_full(&self, project: &str) -> Result<ProjectView, ApiError> {
-        self.get_json(&["api", "views", "projects", project], &[])
-            .await
+        self.project_full_conditional(project, None)
+            .await?
+            .into_value()
     }
 
     pub async fn lane_items(
@@ -196,10 +198,9 @@ impl UsineClient {
     }
 
     pub async fn task(&self, repository: &str, number: u64) -> Result<TaskView, ApiError> {
-        let (owner, repo) = split_repository(repository)?;
-        let num = number.to_string();
-        self.get_json(&["api", "views", "tasks", owner, repo, &num], &[])
-            .await
+        self.task_conditional(repository, number, None)
+            .await?
+            .into_value()
     }
 
     /// Reads a task with its complete run history from
@@ -625,7 +626,7 @@ impl UsineClient {
     // -----------------------------------------------------------------------
 
     pub async fn configuration(&self) -> Result<ConfigurationView, ApiError> {
-        self.get_json(&["api", "views", "configuration"], &[]).await
+        self.configuration_conditional(None).await?.into_value()
     }
 
     /// Reads the current configuration store head revision number.
@@ -637,8 +638,9 @@ impl UsineClient {
     pub async fn configuration_capabilities(
         &self,
     ) -> Result<ConfigurationCapabilitiesView, ApiError> {
-        self.get_json(&["api", "configuration", "capabilities"], &[])
-            .await
+        self.configuration_capabilities_conditional(None)
+            .await?
+            .into_value()
     }
 
     /// Reads a single configuration entity by `kind` and `identifier`.

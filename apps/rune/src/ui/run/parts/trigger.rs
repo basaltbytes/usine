@@ -1,5 +1,6 @@
 //! `EventDocument` (Trigger tab: item snapshot, `RunAgainLine`, `ApprovalLine`, and Raw details).
 
+use crate::ui::components::read::DetailPrefetch;
 use rune::{Cursor, El, Tx, col, icon, row, text};
 use rune_kit::Markdown;
 use usine_rune_core::api::types::{ApprovalView, RunDetailView, RunView};
@@ -35,10 +36,10 @@ fn event_document_inner(
     theme: &UsineTheme,
 ) -> El {
     let run = &detail.run;
-    let mut doc = col().key("run-trigger-doc").w_full().gap(14.0);
+    let mut doc = col().key("run-trigger-doc").w_full().gap(12.0);
 
     if let Some(snapshot) = decode_event_item(&detail.event_payload) {
-        let mut info = col().w_full().gap(10.0).child(
+        let mut info = col().w_full().gap(12.0).child(
             row()
                 .w_full()
                 .gap(6.0)
@@ -86,6 +87,7 @@ fn event_document_inner(
         }
         if let Some(body) = snapshot.body {
             let md = Markdown::new(&body)
+                .style(crate::ui::markdown::catppuccin_markdown_style(theme, false))
                 .scroll_wide(true)
                 .selectable(true)
                 .on_link_tx(|s: &mut AppState, url, tx: &mut Tx| open_external_url(s, url, tx))
@@ -94,7 +96,7 @@ fn event_document_inner(
             info = info.child(
                 col()
                     .w_full()
-                    .pt(10.0)
+                    .pt(8.0)
                     .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
                     .child(md),
             );
@@ -120,7 +122,7 @@ fn event_document_inner(
     let raw_toggle = row()
         .key("run-trigger-raw-toggle")
         .px(6.0)
-        .py(5.0)
+        .py(4.0)
         .gap(6.0)
         .center_y()
         .radius(theme.kit.radius.sm)
@@ -168,7 +170,7 @@ fn event_document_inner(
                     .child(
                         row()
                             .w_full()
-                            .px(10.0)
+                            .px(8.0)
                             .py(6.0)
                             .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
                             .child(
@@ -178,7 +180,7 @@ fn event_document_inner(
                             ),
                     )
                     .child(
-                        col().w_full().padding(10.0).child(
+                        col().w_full().padding(8.0).child(
                             text(pretty)
                                 .font(theme.kit.ty.mono)
                                 .color(theme.colors.subtext1)
@@ -261,10 +263,11 @@ pub fn run_again_line_el(run: &RunView, theme: &UsineTheme) -> Option<El> {
                 row()
                     .key(format!("run-again-source-{}", ra.from))
                     .px(4.0)
-                    .py(1.0)
-                    .radius(4.0)
+                    .py(2.0)
+                    .radius(theme.kit.radius.xs)
                     .hover(theme.colors.surface0.alpha(0.65))
                     .cursor(Cursor::Pointer)
+                    .prefetch_run(&source_run_id)
                     .on_press(move |s: &mut AppState| s.open_run_drawer(source_run_id.clone()))
                     .child(
                         text(short_id)

@@ -1,6 +1,7 @@
 //! Conversation thread timeline view (facts header, interleaved turns/activity/permission cards,
 //! turn state footers, auto-scroll, and pinned Jump-to-latest overlay).
 
+use crate::ui::components::read::DetailPrefetch;
 use std::borrow::Cow;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
@@ -144,8 +145,8 @@ pub fn thread_view(
             .w_full()
             .max_w(760.0)
             .self_center()
-            .px(18.0)
-            .py(18.0)
+            .px(24.0)
+            .py(20.0)
             .gap(20.0)
             .child(
                 text("No messages yet")
@@ -179,8 +180,8 @@ pub fn thread_view(
             .w_full()
             .max_w(760.0)
             .self_center()
-            .px(18.0)
-            .py(18.0)
+            .px(24.0)
+            .py(20.0)
             .gap(20.0)
             .growth(GrowthSpec::default())
             .instant_changes()
@@ -245,7 +246,7 @@ pub fn thread_view(
                 || prev_unread != s.conversation_ui.unread_updates
         })
         .child(feed)
-        .scroll_bar(&theme.kit);
+        .scroll_bar_styled(theme.scroll_bar());
 
     let mut scroll_wrap = col()
         .key(format!("{prefix}-conv-viewport-{safe_cid}"))
@@ -304,7 +305,7 @@ fn thread_header(
         .center_y()
         .child(
             row()
-                .gap(5.0)
+                .gap(4.0)
                 .center_y()
                 .child(scope_mark_el(state, project_scope, 14.0, theme))
                 .child(
@@ -347,7 +348,7 @@ fn thread_header(
         let mut badge = row()
             .key(format!("conv-anchor-{}", sanitize_key_segment(reference)))
             .h(20.0)
-            .px(7.0)
+            .px(6.0)
             .gap(4.0)
             .center_y()
             .radius(999.0)
@@ -369,6 +370,7 @@ fn thread_header(
             badge = badge
                 .hover(theme.colors.surface0)
                 .cursor(Cursor::Pointer)
+                .prefetch_run(reference)
                 .on_press(move |s: &mut AppState| {
                     s.open_run_drawer(run_id.clone());
                 });

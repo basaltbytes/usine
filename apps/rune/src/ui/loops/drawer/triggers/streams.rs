@@ -150,7 +150,7 @@ pub(super) fn controls(state: &AppState, flow: &FlowLoop, theme: &UsineTheme) ->
                             (i != 0).then_some(Value::Bool(i == 1)),
                         )
                     })
-                    .build(&theme.kit)
+                    .build(&theme.segmented_kit())
                     .key("drawer-backfill"),
             );
     }
