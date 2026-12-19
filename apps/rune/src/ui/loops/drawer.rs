@@ -24,7 +24,10 @@ use crate::ui::loops::state::{
 };
 use settings::settings_section;
 use task::{labels_section, task_section};
-use triggers::{field_problems, payload_field_picker, problems_list_el, triggers_section};
+use triggers::{
+    field_problems, payload_field_picker, picker_button, picker_shortcut, problems_list_el,
+    triggers_section,
+};
 
 /// Renders the docked `448 px` right-side `LoopDrawer` for `loop_id`, if loaded.
 pub fn loop_drawer(
@@ -620,24 +623,13 @@ pub fn writing_sheet_overlay(state: &AppState, loop_id: &str, theme: &UsineTheme
                 .gap(8.0)
                 .center_y()
                 .child(
-                    Button::new("Insert field")
-                        .icon(&icons::CODE)
-                        .variant(if picker_open {
-                            ButtonVariant::Neutral
-                        } else {
-                            ButtonVariant::GhostMuted
-                        })
-                        .control_size(ControlSize::Small)
-                        .on_press(|s: &mut AppState| {
-                            if s.loops_ui.payload_picker_open == Some(PayloadPickerTarget::Prompt) {
-                                s.loops_ui.payload_picker_open = None;
-                            } else {
-                                s.loops_ui.payload_picker_open = Some(PayloadPickerTarget::Prompt);
-                                s.loops_ui.payload_filter_edit = rune::TextEdit::default();
-                            }
-                        })
-                        .build(&theme.kit)
-                        .key("writing-sheet-fields-btn"),
+                    picker_button(
+                        "Insert field",
+                        PayloadPickerTarget::Prompt,
+                        picker_open,
+                        theme,
+                    )
+                    .key("writing-sheet-fields-btn"),
                 )
                 .child(
                     Button::new("Done")
@@ -683,6 +675,7 @@ pub fn writing_sheet_overlay(state: &AppState, loop_id: &str, theme: &UsineTheme
                 edit_loop_field_and_check(s, &loop_id_edit, "body", Some(Value::String(body)));
             })
             .build(&theme.kit)
+            .on_key_preview(picker_shortcut(PayloadPickerTarget::Prompt))
             .key("writing-sheet-editor"),
     );
 

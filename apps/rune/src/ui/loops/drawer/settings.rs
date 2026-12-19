@@ -3,8 +3,8 @@
 
 use rune::{El, TextEdit, col, row, text};
 use rune_kit::{
-    Button, ButtonVariant, Checkbox, ControlSize, NumberField, NumberFieldState, SegmentedControl,
-    Select, SelectAppearance, SelectOption, Switch, TextInput,
+    Checkbox, NumberField, NumberFieldState, SegmentedControl, Select, SelectAppearance,
+    SelectOption, Switch, TextInput,
 };
 use serde_json::Value;
 use usine_rune_core::api::types::ConfigProblem;
@@ -14,8 +14,10 @@ use usine_rune_core::flow::{
 };
 
 use crate::state::AppState;
-use crate::theme::{UsineTheme, icons};
-use crate::ui::loops::drawer::triggers::{field_problems, payload_field_picker, problems_list_el};
+use crate::theme::UsineTheme;
+use crate::ui::loops::drawer::triggers::{
+    field_problems, payload_field_picker, picker_button, picker_shortcut, problems_list_el,
+};
 use crate::ui::loops::state::{
     FlowSceneData, PayloadPickerTarget, edit_loop_field_and_check, edit_loop_full_and_check,
 };
@@ -145,6 +147,7 @@ pub fn settings_section(
                 edit_loop_field_and_check(s, &loop_id_cel, "approval", Some(Value::String(raw)));
             })
             .build(&theme.kit)
+            .on_key_preview(picker_shortcut(PayloadPickerTarget::Approval))
             .key("drawer-approval-cel");
         approval_block = approval_block.child(
             row()
@@ -153,25 +156,7 @@ pub fn settings_section(
                 .center_y()
                 .child(col().grow(1.0).child(cel_input))
                 .child(
-                    Button::new("Fields")
-                        .icon(&icons::CODE)
-                        .variant(if picker_open {
-                            ButtonVariant::Neutral
-                        } else {
-                            ButtonVariant::GhostMuted
-                        })
-                        .control_size(ControlSize::Small)
-                        .on_press(|s: &mut AppState| {
-                            if s.loops_ui.payload_picker_open == Some(PayloadPickerTarget::Approval)
-                            {
-                                s.loops_ui.payload_picker_open = None;
-                            } else {
-                                s.loops_ui.payload_picker_open =
-                                    Some(PayloadPickerTarget::Approval);
-                                s.loops_ui.payload_filter_edit = TextEdit::default();
-                            }
-                        })
-                        .build(&theme.kit)
+                    picker_button("Fields", PayloadPickerTarget::Approval, picker_open, theme)
                         .key("drawer-approval-fields-btn"),
                 ),
         );
@@ -433,6 +418,7 @@ pub fn settings_section(
     // 5. Priority & Step
     let loop_id_pri = flow.id.clone();
     let priority = flow.raw["priority"].clone();
+    let priority_open = state.loops_ui.payload_picker_open == Some(PayloadPickerTarget::Priority);
     let priority_input = TextInput::new(&state.loops_ui.priority_edit)
         .placeholder("0 (int or CEL)")
         .width(None)
@@ -449,6 +435,7 @@ pub fn settings_section(
             edit_loop_field_and_check(s, &loop_id_pri, "priority", Some(val));
         })
         .build(&theme.kit)
+        .on_key_preview(picker_shortcut(PayloadPickerTarget::Priority))
         .key("drawer-priority-input");
 
     let loop_id_step = flow.id.clone();
@@ -478,7 +465,22 @@ pub fn settings_section(
                             .font(theme.kit.ty.small_medium)
                             .color(theme.colors.subtext1),
                     )
-                    .child(priority_input),
+                    .child(
+                        row()
+                            .w_full()
+                            .center_y()
+                            .gap(6.0)
+                            .child(col().grow(1.0).min_w(0.0).child(priority_input))
+                            .child(
+                                picker_button(
+                                    "Fields",
+                                    PayloadPickerTarget::Priority,
+                                    priority_open,
+                                    theme,
+                                )
+                                .key("drawer-priority-fields-btn"),
+                            ),
+                    ),
             )
             .child(
                 col()
@@ -492,6 +494,14 @@ pub fn settings_section(
                     .child(step_input),
             ),
     );
+    if priority_open {
+        sec = sec.child(payload_field_picker(
+            state,
+            flow,
+            PayloadPickerTarget::Priority,
+            theme,
+        ));
+    }
     if let Some(err) = problems_list_el(&field_problems(problems, "priority"), theme) {
         sec = sec.child(err);
     }

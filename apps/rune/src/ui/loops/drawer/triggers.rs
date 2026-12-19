@@ -2,7 +2,10 @@
 
 mod streams;
 
-use rune::{Cursor, El, ScrollSpec, TextEdit, col, el, icon, row, text};
+use rune::{
+    Chord, ChordKey, ChordMod, Cursor, El, KeyEvent, ScrollSpec, TextEdit, Tx, col, el, icon, row,
+    text,
+};
 use rune_kit::{Button, ButtonVariant, ControlSize, ScrollBar, TextInput};
 use serde_json::Value;
 use usine_rune_core::api::types::ConfigProblem;
@@ -106,6 +109,7 @@ pub fn triggers_section(
             edit_loop_field_and_check(s, &loop_id_cond, "trigger.if", next);
         })
         .build(&theme.kit)
+        .on_key_preview(picker_shortcut(PayloadPickerTarget::Condition))
         .key("drawer-condition-input");
 
     let picker_open = state.loops_ui.payload_picker_open == Some(PayloadPickerTarget::Condition);
@@ -123,26 +127,7 @@ pub fn triggers_section(
                         .color(theme.colors.subtext1),
                 )
                 .child(
-                    Button::new("Fields")
-                        .icon(&icons::CODE)
-                        .variant(if picker_open {
-                            ButtonVariant::Neutral
-                        } else {
-                            ButtonVariant::GhostMuted
-                        })
-                        .control_size(ControlSize::Small)
-                        .on_press(|s: &mut AppState| {
-                            if s.loops_ui.payload_picker_open
-                                == Some(PayloadPickerTarget::Condition)
-                            {
-                                s.loops_ui.payload_picker_open = None;
-                            } else {
-                                s.loops_ui.payload_picker_open =
-                                    Some(PayloadPickerTarget::Condition);
-                                s.loops_ui.payload_filter_edit = TextEdit::default();
-                            }
-                        })
-                        .build(&theme.kit)
+                    picker_button("Fields", PayloadPickerTarget::Condition, picker_open, theme)
                         .key("drawer-condition-fields-btn"),
                 ),
         )
@@ -337,7 +322,53 @@ fn trigger_label_chips(
     out
 }
 
-/// Searchable CEL payload field picker shared by Condition, Prompt, Approval, and WritingSheet.
+fn open_picker(state: &mut AppState, target: PayloadPickerTarget) {
+    let ui = &mut state.loops_ui;
+    if target == PayloadPickerTarget::Prompt {
+        ui.prompt_editing = true;
+    }
+    ui.payload_picker_open = Some(target);
+    ui.payload_filter_edit = TextEdit::default();
+}
+
+pub(super) fn picker_button(
+    label: &str,
+    target: PayloadPickerTarget,
+    open: bool,
+    theme: &UsineTheme,
+) -> El {
+    Button::new(label)
+        .icon(&icons::CODE)
+        .variant(if open {
+            ButtonVariant::Neutral
+        } else {
+            ButtonVariant::GhostMuted
+        })
+        .control_size(ControlSize::Small)
+        .on_press(move |state: &mut AppState| {
+            if state.loops_ui.payload_picker_open == Some(target) {
+                state.loops_ui.payload_picker_open = None;
+            } else {
+                open_picker(state, target);
+            }
+        })
+        .build(&theme.kit)
+}
+
+pub(super) fn picker_shortcut(
+    target: PayloadPickerTarget,
+) -> impl Fn(&mut AppState, &KeyEvent, &mut Tx) -> bool {
+    const FIELDS: Chord = Chord::new(ChordKey::Char(' ')).with(ChordMod::Ctrl);
+    move |state, event, tx| {
+        if !FIELDS.matches_tx(event, tx) {
+            return false;
+        }
+        open_picker(state, target);
+        tx.scroll_into_view("payload-field-picker");
+        true
+    }
+}
+
 pub fn payload_field_picker(
     state: &AppState,
     flow: &FlowLoop,
@@ -442,6 +473,7 @@ fn apply_payload_field_insert(
     field: &str,
 ) {
     let (edit, wrap_braces, json_path) = match target {
+        PayloadPickerTarget::Priority => (&mut state.loops_ui.priority_edit, false, "priority"),
         PayloadPickerTarget::Condition => (&mut state.loops_ui.condition_edit, false, "trigger.if"),
         PayloadPickerTarget::Prompt => (&mut state.loops_ui.prompt_edit, true, "body"),
         PayloadPickerTarget::Approval => (&mut state.loops_ui.approval_cel_edit, false, "approval"),
@@ -452,10 +484,18 @@ fn apply_payload_field_insert(
     edit.set_caret(next_cursor);
     state.loops_ui.payload_picker_open = None;
 
-    let value = if json_path == "trigger.if" && next_text.trim().is_empty() {
-        None
-    } else {
-        Some(Value::String(next_text))
+    let value = match target {
+        PayloadPickerTarget::Priority => {
+            let Some((stored, _)) = state.loops_ui.stored_loops.get(loop_id) else {
+                return;
+            };
+            Some(usine_rune_core::flow::model::encode_option(
+                &stored.value["priority"],
+                Some(Value::String(next_text)),
+            ))
+        }
+        PayloadPickerTarget::Condition if next_text.trim().is_empty() => None,
+        _ => Some(Value::String(next_text)),
     };
     edit_loop_field_and_check(state, loop_id, json_path, value);
 }

@@ -694,3 +694,43 @@ fn editor_ignores_late_history_and_names_the_local_operator_for_anonymous_change
         Some("12m ago")
     );
 }
+
+#[test]
+fn primary_enter_saves_the_active_form_or_source_once() {
+    use rune::{Key, KeyEvent, Mods};
+    for text_mode in [false, true] {
+        let (mut state, mut rx) = make_state();
+        state.entity_editor.text_mode = text_mode;
+        let source = state.entity_editor.source_input.text.clone();
+        let mut rt = Runtime::new(state, editor_view, (960.0, 760.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.click(if text_mode {
+            "entity-source-textarea-agent-developer"
+        } else {
+            "entity-commit-message-agent-developer"
+        });
+        for _ in 0..2 {
+            rt.key(KeyEvent {
+                key: Key::Enter,
+                mods: Mods {
+                    cmd: true,
+                    ..Default::default()
+                },
+            });
+            rt.frame(0.1);
+        }
+        let mut saves =
+            std::iter::from_fn(|| rx.try_recv().ok()).filter_map(|command| match command {
+                AppCommand::SaveConfigurationEntity { replacement, .. } => Some(replacement),
+                _ => None,
+            });
+        let saved = saves.next().expect("save while focused in the editor");
+        assert_eq!(saved.text, text_mode.then_some(source));
+        assert_eq!(
+            saved.value,
+            (!text_mode).then(|| json!({"model":"model-2"}))
+        );
+        assert!(saves.next().is_none());
+    }
+}

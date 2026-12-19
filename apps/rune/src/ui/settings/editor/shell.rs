@@ -1,5 +1,7 @@
 //! Configuration entity editor shell, save dispatch, mode switching, and draft management.
 
+use std::rc::Rc;
+
 use rune::{El, TextEdit, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, Callout, CodeEditor, ControlSize, TextInput};
 use serde_json::Value;
@@ -609,6 +611,24 @@ pub fn entity_editor_shell(
         let save_kind = config.kind.clone();
         let save_id = config.identifier.clone();
         let text_mode = ed.text_mode;
+        let save = Rc::new(move |s: &mut AppState| {
+            if text_mode {
+                let raw = s.entity_editor.source_input.text.clone();
+                dispatch_entity_save(s, &save_kind, &save_id, None, Some(raw));
+            } else {
+                on_save(s);
+            }
+        });
+        if enabled {
+            let submit = save.clone();
+            root = root.on_key_preview(move |s: &mut AppState, event, tx| {
+                if !super::SAVE_SHORTCUT.matches_tx(event, tx) {
+                    return false;
+                }
+                submit(s);
+                true
+            });
+        }
 
         let mut footer = col()
             .key(format!("entity-save-bar-{safe_id}"))
@@ -680,14 +700,7 @@ pub fn entity_editor_shell(
                         })
                         .variant(ButtonVariant::Contrast)
                         .control_size(ControlSize::Regular)
-                        .page_action(save_title, enabled, move |s: &mut AppState| {
-                            if text_mode {
-                                let raw = s.entity_editor.source_input.text.clone();
-                                dispatch_entity_save(s, &save_kind, &save_id, None, Some(raw));
-                            } else {
-                                on_save(s);
-                            }
-                        })
+                        .page_action(save_title, enabled, move |s| save(s))
                         .build(&theme.kit)
                         .key(format!("entity-save-{safe_id}")),
                     ),
