@@ -4,14 +4,14 @@ import { repository } from "./fixtures/repository.mjs";
 
 const view = "apps/rune/src/ui/task_detail/diff.rs";
 
-test("reports the call site for direct radii and multiline corners", (t) => {
+test("reports direct radii and literals after nested calls in multiline corners", (t) => {
   const { write, run } = repository(t, "rune-radii");
   write(
     view,
     `el().radius(5.0)
     .corners([
         0.0, 0.0, // top
-        theme.kit.radius.lg, 11.0,
+        inset(theme.kit.radius.lg), 11.0,
     ]);`,
   );
   const result = run();
