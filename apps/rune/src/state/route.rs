@@ -257,6 +257,11 @@ impl AppState {
         let Some(drawer) = self.run_drawer.take() else {
             return;
         };
+        if let Some(run) = &mut self.active_run
+            && let Some(anchor) = run.reader.anchor()
+        {
+            run.resume_in_workspace(anchor);
+        }
         let project = self
             .active_run
             .as_ref()

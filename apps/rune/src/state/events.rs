@@ -11,7 +11,6 @@ use usine_rune_core::api::types::{FactoryOverview, ProjectView, SetupIdentityOut
 use usine_rune_core::commands::{
     AppCommand, BackendEvent, BrowserAuthState, ServerPhase, ServerSnapshot, SetupManifestState,
 };
-use usine_rune_core::config::SavedConnection;
 
 use crate::ui::live_clock::arm_wake_if_needed;
 
@@ -290,6 +289,15 @@ impl AppState {
                 pull_number,
                 error,
             } => self.on_merge_pull_finished(repository, pull_number, error),
+            BackendEvent::EarlierTranscriptFailed {
+                run_id,
+                attempt_id,
+                before,
+                error,
+            } => {
+                self.earlier_page_failed(&run_id, &attempt_id, before);
+                self.push_toast(format!("Load earlier transcript: {error}"), true);
+            }
             BackendEvent::RunLoaded {
                 detail,
                 append_tail,
@@ -756,17 +764,6 @@ impl AppState {
         }
         self.sync_refresh_wake(tx);
         arm_wake_if_needed(self, tx);
-    }
-
-    /// Returns the currently active saved connection entry, if any.
-    pub fn active_connection(&self) -> Option<&SavedConnection> {
-        let id = self.effective_connection_id()?;
-        self.connections.iter().find(|conn| conn.id == id)
-    }
-
-    /// Returns the connected instance's public web UI origin from `GET /api/auth/info`, if any.
-    pub fn ui_url(&self) -> Option<&str> {
-        self.auth_info.as_ref().and_then(|i| i.ui_url.as_deref())
     }
 
     fn open_browser_flow_url(&mut self, url: &str, label: &str, tx: &mut Tx) {

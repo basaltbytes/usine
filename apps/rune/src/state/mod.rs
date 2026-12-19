@@ -9,6 +9,7 @@ mod events;
 mod formatting;
 mod operations;
 mod preview;
+mod reader;
 mod recent;
 mod refresh;
 mod route;

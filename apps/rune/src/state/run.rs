@@ -279,6 +279,7 @@ pub struct RunState {
     pub composer_sending: bool,
     pub composer_error: Option<String>,
     pub resume_popover_session: Option<String>,
+    pub reader: super::reader::Reader,
     pub unread_through: Option<u64>,
     pub read_through: Option<u64>,
     pub at_bottom: bool,
@@ -316,6 +317,7 @@ impl RunState {
             composer_sending: false,
             composer_error: None,
             resume_popover_session: None,
+            reader: Default::default(),
             unread_through: None,
             read_through: None,
             at_bottom: true,
@@ -486,7 +488,11 @@ impl AppState {
                     cursors
                 };
 
-                if !prepend_earlier {
+                // Keep explicitly loaded history in place through a concurrent tail refresh.
+                if !prepend_earlier
+                    && run_state.reader.pending.is_none()
+                    && (run_state.at_bottom || existing.transcript.len() <= MAX_TRANSCRIPT_EVENTS)
+                {
                     cap_transcript(&mut merged, &mut merged_earlier);
                 }
                 if prepend_earlier {
@@ -523,6 +529,7 @@ impl AppState {
 
                 // Auto-follow a newly started Attempt when the operator has not pinned an older one.
                 if !prepend_earlier
+                    && run_state.reader.pending.is_none()
                     && run_state.following_latest_attempt
                     && let Some(ref latest_id) = latest_attempt
                     && run_state.selected_attempt.as_deref() != Some(latest_id.as_str())
@@ -564,6 +571,15 @@ impl AppState {
                 } else {
                     drawer.unread_count = drawer.unread_count.saturating_add(appended_delta);
                 }
+            }
+            if prepend_earlier
+                && self
+                    .active_run
+                    .as_ref()
+                    .and_then(|run| run.reader.pending.as_ref())
+                    .is_some_and(|anchor| earlier_attempt_id.as_ref() == Some(&anchor.attempt_id))
+            {
+                self.restore_earlier_page();
             }
             self.rebuild_active_run_document_cache();
             return;
@@ -682,6 +698,7 @@ impl AppState {
             composer_sending: prev_composer_sending,
             composer_error: prev_composer_error,
             resume_popover_session: prev_resume_popover,
+            reader: prev.map(|r| r.reader.clone()).unwrap_or_default(),
             unread_through: prev_unread_through,
             read_through: prev_read_through,
             at_bottom: if switched_to_new_attempt {
@@ -703,6 +720,9 @@ impl AppState {
             action_error: prev_error,
             cycle_blocked: prev_blocked,
         });
+        if !same_run {
+            self.restore_reader();
+        }
         if same_run
             && reload_delta > 0
             && let Some(drawer) = self.run_drawer.as_mut()
@@ -720,7 +740,7 @@ impl AppState {
 
 /// Returns `true` when a raw transcript event produces visible transcript activity (excluding
 /// background telemetry such as token updates, rate-limit polls, and read receipts).
-fn is_visible_transcript_event(ev: &TranscriptEventView) -> bool {
+pub(super) fn is_visible_transcript_event(ev: &TranscriptEventView) -> bool {
     match ev.payload_tag() {
         "SessionEvent" => matches!(
             ev.session_event_tag(),
