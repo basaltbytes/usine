@@ -19,7 +19,7 @@ use crate::theme::{UsineTheme, icons};
 use crate::ui::components::panel_card;
 use crate::ui::task_detail::outputs;
 use controls::{reset_banner_view, stale_banner_view};
-use rune::{Color, El, Icon, ScrollSpec, TextStyle, Tx, col, el, icon, row, text};
+use rune::{Color, El, Icon, ScrollSpec, Tx, col, el, icon, row, text};
 use rune_kit::{Button, ButtonVariant, Callout, ControlSize, ScrollBar};
 use usine_rune_core::api::types::{TaskOutputView, TaskView};
 use usine_rune_core::commands::AppCommand;
@@ -202,8 +202,8 @@ fn single_column_walkthrough(content: El, theme: &UsineTheme) -> El {
         .scroll(ScrollSpec {
             stick_bottom: false,
         })
-        .child(content.w_full().px(24.0).pt(16.0).pb(40.0).gap(16.0))
-        .scroll_bar(&theme.kit);
+        .child(content.w_full().px(24.0).pt(16.0).pb(24.0).gap(16.0))
+        .scroll_bar_styled(theme.scroll_bar());
 
     col()
         .key("task-walkthrough-tab")
@@ -338,7 +338,7 @@ pub fn view(
                     theme,
                 };
 
-                let mut left_inner = col().w_full().pt(16.0).pb(40.0).gap(18.0);
+                let mut left_inner = col().w_full().pt(16.0).pb(24.0).gap(16.0);
 
                 if let Some(banner) =
                     stale_banner_view(selected, pr_head, live_distance, strings, theme)
@@ -387,7 +387,7 @@ pub fn view(
                         stick_bottom: false,
                     })
                     .child(left_inner)
-                    .scroll_bar(&theme.kit);
+                    .scroll_bar_styled(theme.scroll_bar());
 
                 let right_scroll = col()
                     .key("walkthrough-nav-scroll")
@@ -405,7 +405,7 @@ pub fn view(
                             .pb(24.0)
                             .child(nav::walkthrough_nav_view(&ctx)),
                     )
-                    .scroll_bar(&theme.kit);
+                    .scroll_bar_styled(theme.scroll_bar());
 
                 col()
                     .key("task-walkthrough-tab")
@@ -421,7 +421,7 @@ pub fn view(
                             .shrink()
                             .min_h(0.0)
                             .px(24.0)
-                            .gap(28.0)
+                            .gap(24.0)
                             .items_stretch()
                             .child(left_scroll)
                             .child(right_scroll),
@@ -517,7 +517,7 @@ fn loading_skeleton(theme: &UsineTheme) -> El {
     col()
         .key("task-walkthrough-loading")
         .w_full()
-        .gap(10.0)
+        .gap(12.0)
         .py(4.0)
         .child(
             row()
@@ -526,7 +526,7 @@ fn loading_skeleton(theme: &UsineTheme) -> El {
                 .child(icon(&icons::REFRESH, 14.0).color(theme.colors.subtext0))
                 .child(
                     text("Loading walkthrough…")
-                        .font(TextStyle::new(13.0, 400.0).lh(18.0))
+                        .font(theme.kit.ty.ui)
                         .color(theme.colors.subtext0),
                 ),
         )

@@ -94,7 +94,7 @@ pub(crate) fn overlay(state: &AppState, theme: &UsineTheme, page: PageCommands) 
     let mut list = col().w_full().padding(6.0).gap(2.0);
     if entries.is_empty() {
         list = list.child(
-            row().w_full().py(18.0).center().child(
+            row().w_full().py(16.0).center().child(
                 text("No matching commands")
                     .font(theme.kit.ty.ui)
                     .color(theme.colors.subtext0),
@@ -113,7 +113,7 @@ pub(crate) fn overlay(state: &AppState, theme: &UsineTheme, page: PageCommands) 
             };
             if previous_group != Some(group) {
                 list = list.child(
-                    row().px(10.0).py(6.0).child(
+                    row().px(8.0).py(6.0).child(
                         text(group)
                             .font(theme.kit.ty.small_medium)
                             .color(theme.colors.subtext0),
@@ -126,7 +126,7 @@ pub(crate) fn overlay(state: &AppState, theme: &UsineTheme, page: PageCommands) 
             let mut row_el = row()
                 .key(format!("palette-item-{}", item.id))
                 .w_full()
-                .px(10.0)
+                .px(8.0)
                 .py(8.0)
                 .gap(8.0)
                 .center_y()
@@ -199,7 +199,7 @@ pub(crate) fn overlay(state: &AppState, theme: &UsineTheme, page: PageCommands) 
             row()
                 .w_full()
                 .px(12.0)
-                .py(10.0)
+                .py(8.0)
                 .center_y()
                 .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
                 .child(search_input),
@@ -215,7 +215,7 @@ pub(crate) fn overlay(state: &AppState, theme: &UsineTheme, page: PageCommands) 
                     stick_bottom: false,
                 })
                 .child(list)
-                .scroll_bar(&theme.kit),
+                .scroll_bar_styled(theme.scroll_bar()),
         )
         .child(
             row()
@@ -258,7 +258,7 @@ pub(crate) fn overlay(state: &AppState, theme: &UsineTheme, page: PageCommands) 
             col()
                 .w_full()
                 .h_full()
-                .pt(88.0)
+                .pt(24.0)
                 .items_center()
                 .child(modal_panel),
         )

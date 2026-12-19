@@ -12,7 +12,7 @@ pub fn github_change_row_el(
 ) -> El {
     let content = match change {
         GitHubChangeKind::Labels(LabelChanges { removed, added }) => {
-            let mut line = row().gap(5.0).center_y().flex_wrap();
+            let mut line = row().gap(4.0).center_y().flex_wrap();
             if !removed.is_empty() {
                 line = line.child(
                     text("Removed")
@@ -85,8 +85,8 @@ pub fn github_change_row_el(
     row()
         .key(format!("row-gh-{key}"))
         .w_full()
-        .px(10.0)
-        .py(5.0)
+        .px(8.0)
+        .py(4.0)
         .gap(8.0)
         .center_y()
         .justify_between()
@@ -94,7 +94,7 @@ pub fn github_change_row_el(
         .fill(theme.colors.mantle.alpha(0.55))
         .child(
             row()
-                .gap(7.0)
+                .gap(6.0)
                 .center_y()
                 .grow(1.0)
                 .shrink()
@@ -124,8 +124,8 @@ pub(super) fn github_url_chip(url: &str, theme: &UsineTheme) -> El {
         .gap(4.0)
         .center_y()
         .px(4.0)
-        .py(1.0)
-        .radius(4.0)
+        .py(2.0)
+        .radius(theme.kit.radius.xs)
         .hover(theme.colors.surface0.alpha(0.65))
         .cursor(Cursor::Pointer)
         .on_press_tx(move |s: &mut AppState, tx: &mut Tx| open_external_url(s, &href, tx))
@@ -160,7 +160,7 @@ pub fn board_move_row_el(
     let lane_pill = |name: &str| {
         row()
             .h(20.0)
-            .px(7.0)
+            .px(6.0)
             .center_y()
             .radius(999.0)
             .fill(theme.colors.surface0)
@@ -175,8 +175,8 @@ pub fn board_move_row_el(
     row()
         .key(format!("row-board-move-{key}"))
         .w_full()
-        .px(10.0)
-        .py(5.0)
+        .px(8.0)
+        .py(4.0)
         .gap(8.0)
         .center_y()
         .justify_between()
@@ -263,7 +263,7 @@ pub(super) fn effect_status_dot(tone: Color) -> El {
         .a11y_hidden()
         .child(
             el().size(7.0, 7.0)
-                .radius(3.5)
+                .radius(999.0)
                 .shrink_by(0.0)
                 .fill(tone)
                 .a11y_hidden(),
@@ -300,7 +300,7 @@ pub fn loop_labels_row_el(p: LoopLabelsRowParams<'_>) -> El {
     let moment_text = effect_moment_label(p.moment);
 
     let mut chips = row()
-        .gap(5.0)
+        .gap(4.0)
         .center_y()
         .flex_wrap()
         .grow(1.0)
@@ -331,8 +331,8 @@ pub fn loop_labels_row_el(p: LoopLabelsRowParams<'_>) -> El {
     row()
         .key(format!("row-loop-labels-{}", p.key))
         .w_full()
-        .px(10.0)
-        .py(5.0)
+        .px(8.0)
+        .py(4.0)
         .gap(8.0)
         .center_y()
         .justify_between()
@@ -411,8 +411,8 @@ pub fn effect_applied_row_el(p: EffectAppliedRowParams<'_>) -> El {
     let mut container = row()
         .key(format!("row-effect-applied-{}", p.key))
         .w_full()
-        .px(10.0)
-        .py(5.0)
+        .px(8.0)
+        .py(4.0)
         .gap(8.0)
         .items_start()
         .justify_between()
@@ -429,7 +429,7 @@ pub fn effect_applied_row_el(p: EffectAppliedRowParams<'_>) -> El {
     container
         .child(
             row()
-                .gap(7.0)
+                .gap(6.0)
                 .items_start()
                 .grow(1.0)
                 .shrink()
@@ -497,8 +497,8 @@ pub fn tool_action_row_el(p: ToolActionRowParams<'_>) -> El {
         .child(
             row()
                 .key(format!("tool-action-args-{}", p.key))
-                .px(5.0)
-                .py(1.0)
+                .px(4.0)
+                .py(2.0)
                 .radius(theme.kit.radius.xs)
                 .fill(theme.colors.surface0.alpha(0.75))
                 .shrink()
@@ -528,8 +528,8 @@ pub fn tool_action_row_el(p: ToolActionRowParams<'_>) -> El {
     let mut container = row()
         .key(format!("row-tool-action-{}", p.key))
         .w_full()
-        .px(10.0)
-        .py(5.0)
+        .px(8.0)
+        .py(4.0)
         .gap(8.0)
         .items_start()
         .justify_between()
@@ -565,15 +565,15 @@ pub fn ending_row_el(
     theme: &UsineTheme,
 ) -> El {
     let is_selected = selected_error == Some(key);
-    let mut card = col().key(format!("row-ending-{key}")).w_full().gap(10.0);
+    let mut card = col().key(format!("row-ending-{key}")).w_full().gap(12.0);
 
     match end {
         AttemptEnd::Succeeded { message, outcome } => {
             let verdict = run_verdict("Succeeded", outcome.as_deref());
             let mut inner = col()
                 .w_full()
-                .padding(14.0)
-                .gap(8.0)
+                .padding(16.0)
+                .gap(12.0)
                 .radius(theme.kit.radius.md)
                 .fill(theme.colors.run_succeeded.alpha(0.07))
                 .border(1.0, tone_border(theme.colors.run_succeeded))
@@ -614,8 +614,8 @@ pub fn ending_row_el(
 
             let mut fail_box = col()
                 .w_full()
-                .padding(14.0)
-                .gap(8.0)
+                .padding(16.0)
+                .gap(12.0)
                 .radius(theme.kit.radius.md)
                 .fill(
                     theme
@@ -645,6 +645,7 @@ pub fn ending_row_el(
             if !msg.trim().is_empty() {
                 fail_box = fail_box.child(
                     Markdown::new(&msg)
+                        .style(crate::ui::markdown::catppuccin_markdown_style(theme, false))
                         .scroll_wide(true)
                         .selectable(true)
                         .on_link_tx(|s: &mut AppState, url, tx: &mut Tx| {
@@ -671,6 +672,7 @@ pub fn ending_row_el(
                         )
                         .child(
                             Markdown::new(rep)
+                                .style(crate::ui::markdown::catppuccin_markdown_style(theme, false))
                                 .scroll_wide(true)
                                 .selectable(true)
                                 .on_link_tx(|s: &mut AppState, url, tx: &mut Tx| {
@@ -690,7 +692,7 @@ pub fn ending_row_el(
                     row()
                         .w_full()
                         .px(12.0)
-                        .py(10.0)
+                        .py(8.0)
                         .center_y()
                         .justify_between()
                         .radius(theme.kit.radius.md)
@@ -736,7 +738,7 @@ pub(super) fn outcome_line_el(name: &str, picked: bool, theme: &UsineTheme) -> E
             row()
                 .px(6.0)
                 .py(2.0)
-                .radius(4.0)
+                .radius(theme.kit.radius.xs)
                 .fill(theme.colors.surface0)
                 .child(
                     text(name.to_owned())

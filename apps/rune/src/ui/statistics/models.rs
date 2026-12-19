@@ -104,7 +104,7 @@ pub(crate) fn model_comparison_table(
     let mut container = col()
         .key(format!("{safe_prefix}-comparison"))
         .w_full()
-        .gap(10.0);
+        .gap(12.0);
 
     if let Some(headline) = comparison_line(models) {
         container = container.child(
@@ -145,7 +145,7 @@ pub(crate) fn model_comparison_table(
             .capabilities
             .harness(&outcome.harness)
             .and_then(|h| h.mark.as_ref())
-            .map(brand_mark_el);
+            .map(|mark| brand_mark_el(mark, theme));
 
         let mut model_cell = row().gap(8.0).center_y();
         if let Some(mark_el) = brand_mark {
@@ -207,13 +207,13 @@ pub(crate) fn model_comparison_table(
                     .w(48.0)
                     .h(5.0)
                     .shrink_by(0.0)
-                    .radius(2.5)
+                    .radius(999.0)
                     .fill(theme.colors.surface0)
                     .clip_soft(0.0)
                     .child(
                         el().w((48.0 * ftr_ratio).max(if ftr_ratio > 0.0 { 2.0 } else { 0.0 }))
                             .h_full()
-                            .radius(2.5)
+                            .radius(999.0)
                             .fill(theme.colors.run_succeeded),
                     ),
             )
@@ -238,7 +238,7 @@ pub(crate) fn model_comparison_table(
         let r = table.row(
             row()
                 .key(format!("{safe_prefix}-row-{idx}-{safe_model}"))
-                .py(10.0)
+                .py(8.0)
                 .center_y()
                 .hover(theme.colors.surface0.alpha(0.45))
                 .help(row_tooltip),
@@ -342,8 +342,8 @@ pub(crate) fn overview_agent_models_card(
                 .key(format!("stats-agent-link-{safe_agent}"))
                 .role("link")
                 .px(4.0)
-                .py(1.0)
-                .radius(4.0)
+                .py(2.0)
+                .radius(theme.kit.radius.xs)
                 .cursor(Cursor::Pointer)
                 .focusable(true)
                 .hover_fill(theme.colors.mauve.alpha(0.12))

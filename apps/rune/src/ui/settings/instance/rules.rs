@@ -33,7 +33,7 @@ pub(super) fn rules_card(state: &AppState, theme: &UsineTheme) -> Option<El> {
             .build(&theme.kit)
             .key("new-supervisor-rule")
     });
-    let mut body = col().w_full().gap(10.0).child(
+    let mut body = col().w_full().gap(12.0).child(
         text(format!(
             "Event turns queued today (UTC) · {}",
             config.supervisor_event_turns_today
@@ -56,7 +56,7 @@ pub(super) fn rules_card(state: &AppState, theme: &UsineTheme) -> Option<El> {
         let key = sanitize_key_segment(&rule.name);
         let mut line = row()
             .w_full()
-            .gap(10.0)
+            .gap(12.0)
             .center_y()
             .flex_wrap()
             .child(
@@ -226,7 +226,7 @@ fn rule_form(state: &AppState, disabled: bool, theme: &UsineTheme) -> El {
     }
     let mut body = col()
         .w_full()
-        .gap(14.0)
+        .gap(12.0)
         .child(field_row(
             "Paused",
             None,
@@ -353,7 +353,7 @@ fn input(
             .width(None)
             .rows(4)
             .return_inserts_newline(true)
-            .scroll_bar(true)
+            .scroll_bar_styled(theme.scroll_bar())
             .invalid(invalid)
             .read_only(disabled)
             .on_edit(move |s: &mut AppState| {

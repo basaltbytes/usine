@@ -100,7 +100,7 @@ pub fn task_section(
 
     let mut agent_block = col()
         .w_full()
-        .gap(5.0)
+        .gap(4.0)
         .child(
             row()
                 .w_full()
@@ -120,7 +120,7 @@ pub fn task_section(
         agent_block = agent_block.child(
             row()
                 .w_full()
-                .gap(5.0)
+                .gap(4.0)
                 .child(icon(&icons::ALERT, 12.0).color(theme.colors.warning))
                 .child(
                     text(format!(
@@ -224,7 +224,7 @@ pub fn task_section(
                     .line_numbers(true)
                     .wrap(true)
                     .height(200.0)
-                    .scroll_bar(true)
+                    .scroll_bar_styled(theme.scroll_bar())
                     .invalid(!prompt_probs.is_empty())
                     .on_edit(|s: &mut AppState| &mut s.loops_ui.prompt_edit)
                     .on_change(move |s: &mut AppState, _| {
@@ -256,6 +256,7 @@ pub fn task_section(
                 .color(theme.colors.overlay0)
         } else {
             Markdown::new(prompt_text)
+                .style(crate::ui::markdown::catppuccin_markdown_style(theme, false))
                 .scroll_wide(false)
                 .build(&theme.kit)
                 .key("drawer-prompt-markdown")
@@ -265,8 +266,8 @@ pub fn task_section(
             .label("Edit loop prompt")
             .w_full()
             .max_h(220.0)
-            .padding(10.0)
-            .radius(6.0)
+            .padding(8.0)
+            .radius(theme.kit.radius.sm)
             .fill(theme.colors.base)
             .border(1.0, theme.colors.border_subtle)
             .hover(theme.colors.surface0.alpha(0.6))
@@ -276,7 +277,7 @@ pub fn task_section(
             })
             .on_press(|s: &mut AppState| s.loops_ui.prompt_editing = true)
             .child(preview_inner)
-            .scroll_bar(&theme.kit)
+            .scroll_bar_styled(theme.scroll_bar())
     };
 
     let mut prompt_block = col()
@@ -298,7 +299,7 @@ pub fn task_section(
 
     col()
         .w_full()
-        .gap(14.0)
+        .gap(12.0)
         .child(agent_block)
         .child(prompt_block)
 }
@@ -526,7 +527,7 @@ fn drawer_moment_row(
 
     let mut lead = row()
         .w(128.0)
-        .gap(5.0)
+        .gap(4.0)
         .center_y()
         .child(icon(moment_icon(&moment.kind), 12.0).color(moment_icon_tone(&moment.kind, theme)))
         .child(
@@ -547,7 +548,7 @@ fn drawer_moment_row(
                 .px(4.0)
                 .gap(2.0)
                 .center_y()
-                .radius(3.0)
+                .radius(theme.kit.radius.xs)
                 .fill(theme.colors.surface0)
                 .child(icon(stream_icon(&item_stream), 10.0).color(theme.colors.subtext0))
                 .child(
@@ -589,10 +590,10 @@ fn drawer_moment_row(
         .w_full()
         .min_h(30.0)
         .px(8.0)
-        .py(5.0)
+        .py(4.0)
         .gap(8.0)
         .center_y()
-        .radius(6.0)
+        .radius(theme.kit.radius.sm)
         .fill(if is_open {
             theme.colors.surface0
         } else {

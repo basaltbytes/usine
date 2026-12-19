@@ -64,7 +64,7 @@ pub fn attention_section(
     let mut section = col()
         .key("section-attention")
         .w_full()
-        .gap(10.0)
+        .gap(12.0)
         .child(section_heading(
             "Needs attention",
             Some(needs.len()),
@@ -149,7 +149,7 @@ pub fn render_need_row(need: &NeedView, state: &AppState, compact: bool, theme: 
             .key(format!("{prefix}-row-{need_id}"))
             .w_full()
             .px(12.0)
-            .py(9.0)
+            .py(8.0)
             .gap(8.0)
             .hover(theme.colors.surface0.alpha(0.45))
             .child(body)
@@ -159,19 +159,25 @@ pub fn render_need_row(need: &NeedView, state: &AppState, compact: bool, theme: 
         row()
             .key(format!("need-card-a-{need_id}"))
             .w_full()
-            .padding(14.0)
+            .padding(16.0)
             .gap(12.0)
             .items_start()
             .radius(theme.kit.radius.md)
             .fill(theme.colors.mantle)
             .border(1.0, theme.colors.border_subtle)
-            .child(el().w(3.0).h(36.0).radius(2.0).fill(accent).a11y_hidden())
+            .child(
+                el().w(3.0)
+                    .h(36.0)
+                    .radius(crate::theme::RADIUS_XXS)
+                    .fill(accent)
+                    .a11y_hidden(),
+            )
             .child(
                 col()
                     .grow(1.0)
                     .shrink()
                     .min_w(0.0)
-                    .gap(10.0)
+                    .gap(12.0)
                     .child(body)
                     .child(actions),
             )
@@ -294,7 +300,7 @@ pub(super) fn render_dismissed_card(
     row()
         .key(format!("{prefix}-card-d-{key_id}"))
         .w_full()
-        .padding(14.0)
+        .padding(16.0)
         .gap(12.0)
         .items_start()
         .radius(theme.kit.radius.md)
@@ -303,7 +309,7 @@ pub(super) fn render_dismissed_card(
         .child(
             el().w(3.0)
                 .h(36.0)
-                .radius(2.0)
+                .radius(crate::theme::RADIUS_XXS)
                 .fill(theme.colors.overlay0)
                 .a11y_hidden(),
         )
@@ -312,7 +318,7 @@ pub(super) fn render_dismissed_card(
                 .grow(1.0)
                 .shrink()
                 .min_w(0.0)
-                .gap(10.0)
+                .gap(12.0)
                 .child(body)
                 .child(actions),
         )

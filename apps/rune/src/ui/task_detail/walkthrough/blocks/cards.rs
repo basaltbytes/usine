@@ -1,6 +1,6 @@
 use crate::theme::{UsineTheme, icons};
 use crate::ui::task_detail::walkthrough::{inline, walkthrough_icon};
-use rune::{El, TextStyle, col, el, icon, row, text};
+use rune::{El, col, el, icon, row, text};
 use usine_rune_core::walkthrough::{CardItem, PatternItem, TestCaseItem, TestKind};
 
 pub(super) fn render_tests(items: &[TestCaseItem], block_key: &str, theme: &UsineTheme) -> El {
@@ -34,8 +34,8 @@ fn render_test_card(item: &TestCaseItem, key: &str, theme: &UsineTheme) -> El {
         .grow(1.0)
         .shrink()
         .min_w(0.0)
-        .padding(14.0)
-        .gap(8.0)
+        .padding(16.0)
+        .gap(12.0)
         .radius(theme.kit.radius.md)
         .fill(theme.colors.mantle)
         .border(1.0, theme.colors.border_subtle)
@@ -47,7 +47,7 @@ fn render_test_card(item: &TestCaseItem, key: &str, theme: &UsineTheme) -> El {
                 .justify_between()
                 .child(
                     row()
-                        .gap(7.0)
+                        .gap(6.0)
                         .center_y()
                         .grow(1.0)
                         .shrink()
@@ -56,7 +56,7 @@ fn render_test_card(item: &TestCaseItem, key: &str, theme: &UsineTheme) -> El {
                         .child(icon(kind_glyph, 13.5).color(kind_tone))
                         .child(
                             text(item.name.clone())
-                                .font(TextStyle::new(12.5, 600.0).mono().lh(17.0))
+                                .font(theme.mono_md())
                                 .color(theme.colors.text)
                                 .truncate()
                                 .grow(1.0)
@@ -68,13 +68,13 @@ fn render_test_card(item: &TestCaseItem, key: &str, theme: &UsineTheme) -> El {
                     row()
                         .shrink_by(0.0)
                         .h(19.0)
-                        .px(7.0)
+                        .px(6.0)
                         .center_y()
                         .radius(999.0)
                         .fill(kind_tone.alpha(0.14))
                         .child(
                             text(item.kind.as_str())
-                                .font(TextStyle::new(10.5, 600.0).lh(13.0))
+                                .font(theme.mono_sm())
                                 .color(kind_tone),
                         ),
                 ),
@@ -90,12 +90,12 @@ fn render_test_card(item: &TestCaseItem, key: &str, theme: &UsineTheme) -> El {
     }
 
     if !item.asserts.is_empty() {
-        let mut asserts = col().w_full().gap(5.0);
+        let mut asserts = col().w_full().gap(4.0);
         for assertion in &item.asserts {
             asserts = asserts.child(
                 row()
                     .w_full()
-                    .gap(7.0)
+                    .gap(6.0)
                     .items_start()
                     .child(
                         row()
@@ -144,8 +144,8 @@ pub(super) fn render_cards(
                 .grow(1.0)
                 .shrink()
                 .min_w(0.0)
-                .padding(14.0)
-                .gap(8.0)
+                .padding(16.0)
+                .gap(12.0)
                 .radius(theme.kit.radius.md)
                 .fill(theme.colors.mantle)
                 .border(1.0, theme.colors.border_subtle);
@@ -199,14 +199,14 @@ pub(super) fn render_patterns(items: &[PatternItem], block_key: &str, theme: &Us
                 .grow(1.0)
                 .shrink()
                 .min_w(0.0)
-                .padding(14.0)
-                .gap(7.0)
+                .padding(16.0)
+                .gap(6.0)
                 .radius(theme.kit.radius.md)
                 .fill(theme.colors.mantle)
                 .border(1.0, theme.colors.border_subtle)
                 .child(
                     row()
-                        .gap(7.0)
+                        .gap(6.0)
                         .center_y()
                         .child(
                             icon(walkthrough_icon(item.icon.as_deref()), 14.0)

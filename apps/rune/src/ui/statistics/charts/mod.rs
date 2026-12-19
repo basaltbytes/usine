@@ -341,10 +341,10 @@ fn floating_chart_tooltip(
     with_raised_shadow(
         col()
             .w(width)
-            .px(10.0)
+            .px(8.0)
             .py(8.0)
-            .gap(3.0)
-            .radius(8.0)
+            .gap(2.0)
+            .radius(theme.kit.radius.md)
             .fill(theme.colors.crust)
             .border(1.0, theme.colors.border_strong)
             .child(

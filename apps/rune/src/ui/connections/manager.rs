@@ -89,7 +89,7 @@ pub(super) fn device_token_card(
     };
     let title = prefix.map_or_else(|| tok.name.clone(), |p| format!("{p}{}", tok.name));
     let info = row()
-        .gap(10.0)
+        .gap(12.0)
         .center_y()
         .grow(1.0)
         .shrink()
@@ -120,8 +120,8 @@ pub(super) fn device_token_card(
         );
     let mut card = base_row(theme)
         .px(12.0)
-        .py(9.0)
-        .gap(10.0)
+        .py(8.0)
+        .gap(12.0)
         .justify_between()
         .child(info);
     if let Some(btn) = trailing {
@@ -260,9 +260,9 @@ fn saved_connection_row(
         return row()
             .key(format!("connection-row-{}", conn.id))
             .w_full()
-            .px(10.0)
+            .px(8.0)
             .py(8.0)
-            .gap(10.0)
+            .gap(12.0)
             .center_y()
             .radius(theme.kit.radius.md)
             .fill(fill)
@@ -302,6 +302,7 @@ fn saved_connection_row(
     if is_active {
         title_row = title_row.child(
             Badge::new("Active")
+                .standard()
                 .variant(BadgeVariant::Accent)
                 .build(&theme.kit),
         );
@@ -312,9 +313,9 @@ fn saved_connection_row(
         .grow(1.0)
         .shrink()
         .min_w(0.0)
-        .px(10.0)
+        .px(8.0)
         .py(8.0)
-        .gap(10.0)
+        .gap(12.0)
         .center_y()
         .radius(theme.kit.radius.sm)
         .child(icon(glyph, 15.0).color(icon_color).a11y_hidden())
@@ -454,8 +455,8 @@ fn add_remote_section(state: &AppState, theme: &UsineTheme) -> El {
     let mut form = col()
         .key("connections-add-remote-form")
         .w_full()
-        .padding(14.0)
-        .gap(10.0)
+        .padding(16.0)
+        .gap(12.0)
         .radius(theme.kit.radius.md)
         .fill(theme.colors.base)
         .border(1.0, theme.colors.border_subtle)

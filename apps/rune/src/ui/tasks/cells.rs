@@ -319,7 +319,7 @@ fn status_cell(task_row: &TaskRow<'_>, state: &AppState, theme: &UsineTheme) -> 
         stack = stack.child(
             row().pl(18.0).child(
                 row()
-                    .radius(3.0)
+                    .radius(theme.kit.radius.xs)
                     .hover(theme.colors.surface0)
                     .cursor(Cursor::Pointer)
                     .help(handoff.reason.clone())

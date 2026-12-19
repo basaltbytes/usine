@@ -6,6 +6,7 @@ mod labels;
 mod link_routing;
 pub(crate) mod read;
 mod table;
+mod tabs;
 
 pub use gate::{gate_card, gate_screen};
 pub use header::page_heading;
@@ -13,6 +14,7 @@ pub use labels::{
     described_label_chip, github_label_chip, github_label_chip_with_max_w, project_label_chip,
 };
 pub(crate) use table::{Column, DataTable, data_table};
+pub(crate) use tabs::{page_tab, page_tabs};
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
@@ -55,10 +57,9 @@ pub fn usine_mark_el(size: f32) -> El {
 /// (`mark_size = size * 0.72` so the inner 7-tile grid fills ~63% of the squircle).
 pub fn usine_mark_badge(size: f32, running: bool, theme: &UsineTheme) -> El {
     let mark_size = (size * 0.72).round();
-    let radius = (size * 0.25).round();
     row()
         .size(size, size)
-        .radius(radius)
+        .radius(theme.kit.radius.lg)
         .center()
         .shrink_by(0.0)
         .fill(theme.colors.base)
@@ -75,7 +76,6 @@ pub fn usine_mark_badge(size: f32, running: bool, theme: &UsineTheme) -> El {
 pub fn usine_mark_running_el(size: f32, theme: &UsineTheme) -> El {
     let scale = size / 64.0;
     let tile_size = 16.0 * scale;
-    let tile_rx = 4.0 * scale;
     let dot_size = 12.0 * scale;
     let dot_offset = 26.0 * scale;
 
@@ -87,7 +87,7 @@ pub fn usine_mark_running_el(size: f32, theme: &UsineTheme) -> El {
             .key(format!("usine-tile-{i}"))
             .absolute(x * scale, y * scale)
             .size(tile_size, tile_size)
-            .radius(tile_rx)
+            .radius(crate::theme::RADIUS_XXS)
             .fill(theme.colors.run_active)
             .a11y_hidden()
             .motion_intent(MotionIntent::PULSE)
@@ -105,7 +105,7 @@ pub fn usine_mark_running_el(size: f32, theme: &UsineTheme) -> El {
         el().key("usine-center-dot")
             .absolute(dot_offset, dot_offset)
             .size(dot_size, dot_size)
-            .radius(dot_size * 0.5)
+            .radius(999.0)
             .fill(theme.colors.mauve)
             .a11y_hidden(),
     )
@@ -116,14 +116,14 @@ pub fn loading_skeleton_panel(title: &str, subtitle: &str, lines: usize, theme: 
     let shimmer_color = theme.colors.surface0.alpha(0.70);
     col()
         .w_full()
-        .padding(18.0)
-        .gap(14.0)
+        .padding(16.0)
+        .gap(12.0)
         .radius(theme.kit.radius.md)
         .fill(theme.colors.mantle)
         .border(1.0, theme.colors.border_subtle)
         .child(
             row()
-                .gap(10.0)
+                .gap(12.0)
                 .center_y()
                 .child(usine_mark_running_el(16.0, theme))
                 .child(
@@ -144,7 +144,7 @@ pub fn loading_skeleton_panel(title: &str, subtitle: &str, lines: usize, theme: 
         .child(
             col()
                 .w_full()
-                .gap(10.0)
+                .gap(12.0)
                 .child(
                     Skeleton::new()
                         .width(220.0)
@@ -293,7 +293,7 @@ pub(crate) fn cached_brand_mark_shape(drawing: &MarkDrawing) -> Arc<Shape> {
 
 /// Renders a server-supplied [`BrandMark`] vector drawing natively on the GPU in its dark-theme
 /// colors (or on a `#eff1f5` Catppuccin Latte tile when `dark == "light-on-tile"`).
-pub fn brand_mark_el(mark: &BrandMark) -> El {
+pub fn brand_mark_el(mark: &BrandMark, theme: &UsineTheme) -> El {
     let (drawing, on_tile) = mark.dark_drawing();
     let vx = drawing.view_box[0];
     let vy = drawing.view_box[1];
@@ -325,7 +325,7 @@ pub fn brand_mark_el(mark: &BrandMark) -> El {
         row()
             .size(16.0, 16.0)
             .center()
-            .radius(3.0)
+            .radius(theme.kit.radius.xs)
             .fill(rgb(0xef, 0xf1, 0xf5))
             .child(glyph)
             .cache()
@@ -372,7 +372,7 @@ pub fn repository_mark_with_pixels(
         return el()
             .size(size, size)
             .shrink_by(0.0)
-            .radius(4.0)
+            .radius(theme.kit.radius.xs)
             .pixels_fit(px, rune::SurfaceFit::Fill)
             .border(1.0, theme.colors.border_subtle)
             .a11y_hidden();
@@ -387,18 +387,17 @@ pub fn repository_mark_with_pixels(
         .find(|c| c.is_ascii_alphanumeric())
         .map(|c| c.to_ascii_uppercase().to_string())
         .unwrap_or_else(|| "R".to_owned());
-    let font_size = (size * 0.56).clamp(9.0, 13.0);
     row()
         .size(size, size)
         .shrink_by(0.0)
         .center()
-        .radius(4.0)
+        .radius(theme.kit.radius.xs)
         .fill(theme.colors.surface1)
         .border(1.0, theme.colors.border_subtle)
         .a11y_hidden()
         .child(
             text(initial)
-                .font(rune::TextStyle::new(font_size, 600.0).lh(size))
+                .font(theme.kit.ty.small_medium)
                 .color(theme.colors.text),
         )
 }
@@ -480,7 +479,7 @@ pub fn item_mark_el(
     if let Some(href) = href {
         let href = href.to_owned();
         chip = chip
-            .radius(4.0)
+            .radius(theme.kit.radius.xs)
             .hover_group()
             .cursor(Cursor::Pointer)
             .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
@@ -504,7 +503,7 @@ pub fn state_dot(state: &str, theme: &UsineTheme) -> El {
         .a11y_hidden()
         .child(
             el().size(7.0, 7.0)
-                .radius(3.5)
+                .radius(999.0)
                 .shrink_by(0.0)
                 .fill(color)
                 .a11y_hidden(),
@@ -527,7 +526,7 @@ pub fn status_badge(state: &str, label: Option<&str>, theme: &UsineTheme) -> El 
         usine_mark_running_el(12.0, theme)
     } else {
         el().size(6.0, 6.0)
-            .radius(3.0)
+            .radius(999.0)
             .shrink_by(0.0)
             .fill(tone)
             .a11y_hidden()
@@ -564,7 +563,7 @@ pub fn section_heading(
         left = left.child(
             row()
                 .h(20.0)
-                .px(7.0)
+                .px(6.0)
                 .center()
                 .radius(999.0)
                 .fill(theme.colors.surface0)
@@ -597,10 +596,10 @@ pub fn metric_pill(
     let value_color = tone.unwrap_or(theme.colors.text);
     row()
         .h(26.0)
-        .px(10.0)
+        .px(8.0)
         .gap(6.0)
         .center_y()
-        .radius(theme.kit.radius.sm)
+        .radius(999.0)
         .fill(theme.colors.mantle)
         .border(1.0, theme.colors.border_subtle)
         .child(
@@ -613,7 +612,7 @@ pub fn metric_pill(
 
 /// Top corners of a header inside a one-point card border.
 pub fn inset_header_corners(radius: f32) -> [f32; 4] {
-    [radius - 1.0, radius - 1.0, 0.0, 0.0]
+    [radius, radius, 0.0, 0.0]
 }
 
 /// Standard Mantle card with subtle hairline border and clean padding.
@@ -631,9 +630,9 @@ pub fn panel_card(theme: &UsineTheme) -> El {
 pub fn surface_card(theme: &UsineTheme) -> El {
     col()
         .w_full()
-        .padding(14.0)
-        .gap(10.0)
-        .radius(theme.kit.radius.md)
+        .padding(16.0)
+        .gap(12.0)
+        .radius(theme.kit.radius.sm)
         .fill(theme.colors.surface0)
         .border(1.0, theme.colors.border_subtle)
 }
@@ -648,7 +647,7 @@ pub fn empty_state(
 ) -> El {
     let mut inner = col()
         .w_full()
-        .py(28.0)
+        .py(24.0)
         .px(20.0)
         .gap(8.0)
         .items_center()
@@ -658,7 +657,7 @@ pub fn empty_state(
         .child(
             row()
                 .size(34.0, 34.0)
-                .radius(8.0)
+                .radius(theme.kit.radius.md)
                 .center()
                 .fill(theme.colors.surface0)
                 .child(icon(glyph, 16.0).color(theme.colors.subtext0)),
@@ -687,7 +686,7 @@ pub fn keycap(label: &str, theme: &UsineTheme) -> El {
         .h(20.0)
         .px(6.0)
         .center()
-        .radius(4.0)
+        .radius(theme.kit.radius.xs)
         .fill(theme.colors.surface0)
         .border(1.0, theme.colors.border_subtle)
         .child(
@@ -710,7 +709,7 @@ pub fn page_header(
 
 /// Shared content insets for scrolling pages and fixed headers above separate viewports.
 pub fn page_frame(content: El) -> El {
-    content.w_full().px(24.0).pt(20.0).gap(20.0)
+    content.w_full().px(24.0).py(20.0).gap(20.0)
 }
 
 /// Standard vertical scrolling page container with balanced padding and native scroll bar.
@@ -724,8 +723,8 @@ pub fn page_scroll(key: &str, content: El, theme: &UsineTheme) -> El {
         .scroll(ScrollSpec {
             stick_bottom: false,
         })
-        .child(page_frame(content).pb(20.0))
-        .scroll_bar(&theme.kit)
+        .child(page_frame(content))
+        .scroll_bar_styled(theme.scroll_bar())
 }
 
 /// Floating dismissible toast stack rendered in the overlay layer with auto-dismissal and

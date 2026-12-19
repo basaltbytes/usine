@@ -36,7 +36,7 @@ pub fn problems_list_el(messages: &[String], theme: &UsineTheme) -> Option<El> {
         c = c.child(
             row()
                 .w_full()
-                .gap(5.0)
+                .gap(4.0)
                 .child(icon(&icons::ALERT, 12.0).color(theme.colors.run_failed))
                 .child(
                     text(msg.clone())
@@ -111,7 +111,7 @@ pub fn triggers_section(
     let picker_open = state.loops_ui.payload_picker_open == Some(PayloadPickerTarget::Condition);
     let mut cond_block = col()
         .w_full()
-        .gap(5.0)
+        .gap(4.0)
         .child(
             row()
                 .w_full()
@@ -165,7 +165,7 @@ pub fn triggers_section(
         .child(
             col()
                 .w_full()
-                .gap(5.0)
+                .gap(4.0)
                 .child(
                     text("Runs on")
                         .font(theme.kit.ty.small_medium)
@@ -201,7 +201,7 @@ fn trigger_label_chips(
         TriggerLabelKey::Without => "without",
     };
 
-    let mut chips = row().w_full().gap(5.0).flex_wrap().center_y();
+    let mut chips = row().w_full().gap(4.0).flex_wrap().center_y();
     for name in current {
         let accent = all_labels
             .iter()
@@ -211,7 +211,7 @@ fn trigger_label_chips(
         let mut chip = row()
             .key(format!("drawer-trig-{slug}-{name}"))
             .h(22.0)
-            .pl(7.0)
+            .pl(6.0)
             .pr(if removable { 4.0 } else { 7.0 })
             .gap(4.0)
             .center_y()
@@ -233,7 +233,7 @@ fn trigger_label_chips(
                     .label(format!("Remove label {name}"))
                     .size(16.0, 16.0)
                     .center()
-                    .radius(8.0)
+                    .radius(theme.kit.radius.md)
                     .hover(theme.colors.surface1)
                     .cursor(Cursor::Pointer)
                     .on_press(move |s: &mut AppState| {
@@ -279,7 +279,7 @@ fn trigger_label_chips(
 
     let mut out = col()
         .w_full()
-        .gap(5.0)
+        .gap(4.0)
         .child(
             text(title.to_owned())
                 .font(theme.kit.ty.small_medium)
@@ -291,9 +291,9 @@ fn trigger_label_chips(
         let mut pick_row = row()
             .w_full()
             .padding(6.0)
-            .gap(5.0)
+            .gap(4.0)
             .flex_wrap()
-            .radius(6.0)
+            .radius(theme.kit.radius.sm)
             .fill(theme.colors.base)
             .border(1.0, theme.colors.border_subtle);
         for choice in choices {
@@ -308,10 +308,10 @@ fn trigger_label_chips(
                 row()
                     .key(format!("drawer-trig-{slug}-pick-{choice}"))
                     .h(22.0)
-                    .px(7.0)
+                    .px(6.0)
                     .gap(4.0)
                     .center_y()
-                    .radius(6.0)
+                    .radius(theme.kit.radius.sm)
                     .fill(theme.colors.surface0)
                     .hover(theme.colors.surface1)
                     .cursor(Cursor::Pointer)
@@ -323,7 +323,7 @@ fn trigger_label_chips(
                         );
                         s.loops_ui.trigger_add_picker = None;
                     })
-                    .child(el().size(6.0, 6.0).radius(3.0).fill(accent))
+                    .child(el().size(6.0, 6.0).radius(999.0).fill(accent))
                     .child(
                         text(choice.clone())
                             .font(theme.kit.ty.small)
@@ -387,11 +387,11 @@ pub fn payload_field_picker(
                     .key(format!("payload-field-{path_str}"))
                     .w_full()
                     .px(8.0)
-                    .py(5.0)
+                    .py(4.0)
                     .gap(8.0)
                     .center_y()
                     .justify_between()
-                    .radius(4.0)
+                    .radius(theme.kit.radius.xs)
                     .hover(theme.colors.surface0)
                     .cursor(Cursor::Pointer)
                     .on_press(move |s: &mut AppState| {
@@ -419,7 +419,7 @@ pub fn payload_field_picker(
         .w_full()
         .padding(8.0)
         .gap(6.0)
-        .radius(6.0)
+        .radius(theme.kit.radius.sm)
         .fill(theme.colors.crust)
         .border(1.0, theme.colors.border_strong)
         .child(search)
@@ -431,7 +431,7 @@ pub fn payload_field_picker(
                     stick_bottom: false,
                 })
                 .child(list)
-                .scroll_bar(&theme.kit),
+                .scroll_bar_styled(theme.scroll_bar()),
         )
 }
 

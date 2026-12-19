@@ -340,7 +340,7 @@ pub fn harness_label_for<'a>(state: &'a AppState, harness_id: &'a str) -> &'a st
 pub fn inline_error_el(message: &str, theme: &UsineTheme) -> El {
     row()
         .w_full()
-        .px(10.0)
+        .px(8.0)
         .py(8.0)
         .gap(8.0)
         .items_start()

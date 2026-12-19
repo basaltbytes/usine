@@ -3,7 +3,7 @@
 
 use chrono::{DateTime, Local, NaiveDate, TimeZone, Utc};
 use rune::{Cursor, El, TextEdit, col, icon, row, text};
-use rune_kit::{Button, ButtonVariant, Callout, ControlSize, TextInput};
+use rune_kit::{Button, ButtonVariant, Callout, ControlSize, SegmentedControl, State, TextInput};
 use usine_rune_core::api::types::{
     ConfigurationEntityKey, ConfigurationRevisionSummary, ConfigurationRevisionView,
     ConfigurationWrite,
@@ -15,7 +15,7 @@ use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{empty_state, loading_skeleton_panel, usine_mark_running_el};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
-    PageKind, choice_pills, field_block, format_revision_value, generate_save_token, settings_page,
+    PageKind, field_block, format_revision_value, generate_save_token, settings_page,
     settings_page_header, status_pill, unified_diff_view,
 };
 use crate::ui::settings::tabs::{instance_settings_tabs, project_settings_tabs};
@@ -102,12 +102,12 @@ fn entity_pill(key: &ConfigurationEntityKey, theme: &UsineTheme) -> El {
     let label = format!("{}: {}", key.kind, key.identifier);
     row()
         .h(20.0)
-        .px(7.0)
+        .px(6.0)
         .shrink()
         .min_w(0.0)
         .max_w(340.0)
         .center_y()
-        .radius(4.0)
+        .radius(999.0)
         .fill(theme.colors.surface0)
         .border(1.0, theme.colors.border_subtle)
         .help(label.clone())
@@ -189,8 +189,8 @@ fn render_revision_detail_body(
             let mut revert_card = col()
                 .key(format!("history-revert-card-{number}"))
                 .w_full()
-                .padding(14.0)
-                .gap(10.0)
+                .padding(16.0)
+                .gap(12.0)
                 .radius(theme.kit.radius.md)
                 .fill(theme.colors.warning.alpha(0.08))
                 .border(1.0, tone_border(theme.colors.warning))
@@ -231,7 +231,7 @@ fn render_revision_detail_body(
                     .key(format!("history-revert-err-{number}"))
                     .role("alert")
                     .w_full()
-                    .padding(10.0)
+                    .padding(8.0)
                     .gap(8.0)
                     .radius(theme.kit.radius.sm)
                     .fill(theme.colors.run_failed.alpha(0.10))
@@ -422,7 +422,7 @@ fn render_revision_card(
                 .px(8.0)
                 .center_y()
                 .shrink_by(0.0)
-                .radius(4.0)
+                .radius(theme.kit.radius.xs)
                 .fill(theme.colors.mauve.alpha(0.14))
                 .border(1.0, tone_border(theme.colors.mauve))
                 .child(
@@ -436,7 +436,7 @@ fn render_revision_card(
                 .grow(1.0)
                 .shrink()
                 .min_w(0.0)
-                .gap(5.0)
+                .gap(4.0)
                 .child(
                     text(message.unwrap_or("Configuration update").to_owned())
                         .font(if message.is_some() {
@@ -457,8 +457,8 @@ fn render_revision_card(
     let mut card = col()
         .key(format!("history-rev-{number}"))
         .w_full()
-        .padding(14.0)
-        .gap(10.0)
+        .padding(16.0)
+        .gap(12.0)
         .radius(theme.kit.radius.md)
         .fill(theme.colors.mantle)
         .border(1.0, theme.colors.border_subtle)
@@ -533,29 +533,41 @@ fn history_page(state: &AppState, project: Option<&str>, theme: &UsineTheme) -> 
         .build(&theme.kit)
         .key(format!("history-refresh-{scope_slug}"));
 
-    // Filter bar: kind pills + identifier text filter + Apply / Clear.
+    // Filter bar: kind switch + identifier text filter + Apply / Clear.
     let kind_defs = if project.is_some() {
         PROJECT_KIND_OPTIONS
     } else {
         INSTANCE_KIND_OPTIONS
     };
-    let kind_options: Vec<(String, String)> = kind_defs
-        .iter()
-        .map(|(val, label)| ((*val).to_owned(), (*label).to_owned()))
-        .collect();
     let selected_kind = ui.kind_filter.as_deref().unwrap_or("");
     let kind_proj = project_owned.clone();
-    let kind_pills = choice_pills(
-        &format!("history-kind-{scope_slug}"),
-        &kind_options,
-        selected_kind,
-        ui.loading,
-        move |s: &mut AppState, val: String| {
-            s.history_ui.kind_filter = (!val.is_empty()).then_some(val);
+    let labels: Vec<_> = kind_defs.iter().map(|&(_, label)| label).collect();
+    let selected = kind_defs
+        .iter()
+        .position(|&(value, _)| value == selected_kind);
+    let kit = theme.segmented_kit();
+    // Fit each label at its natural width. Instance history has eleven kinds.
+    let width = labels
+        .iter()
+        .map(|label| {
+            rune::text::measure(label, &[], kit.ty.ui, None).0.ceil()
+                + 2.0 * crate::theme::SEGMENT_PADDING
+        })
+        .sum();
+    let mut kinds = SegmentedControl::new(&labels, selected)
+        .label("Revision kind")
+        .width(Some(width))
+        .on_pick(move |s: &mut AppState, index, _| {
+            let value = kind_defs[index].0;
+            s.history_ui.kind_filter = (!value.is_empty()).then(|| value.to_owned());
             dispatch_load_revisions(s, kind_proj.clone(), None);
-        },
-        theme,
-    );
+        });
+    if ui.loading {
+        for index in 0..labels.len() {
+            kinds = kinds.segment_state(index, State::Disabled);
+        }
+    }
+    let kind_switch = kinds.build(&kit).key(format!("history-kind-{scope_slug}"));
 
     let apply_proj_submit = project_owned.clone();
     let apply_proj_btn = project_owned.clone();
@@ -603,12 +615,12 @@ fn history_page(state: &AppState, project: Option<&str>, theme: &UsineTheme) -> 
     let filter_bar = col()
         .key(format!("history-filters-{scope_slug}"))
         .w_full()
-        .padding(14.0)
-        .gap(10.0)
+        .padding(16.0)
+        .gap(12.0)
         .radius(theme.kit.radius.md)
         .fill(theme.colors.mantle)
         .border(1.0, theme.colors.border_subtle)
-        .child(kind_pills)
+        .child(row().w_full().scroll_x().child(kind_switch.shrink_by(0.0)))
         .child(
             row()
                 .w_full()
@@ -648,7 +660,7 @@ fn history_page(state: &AppState, project: Option<&str>, theme: &UsineTheme) -> 
         body = body.child(
             col()
                 .w_full()
-                .gap(10.0)
+                .gap(12.0)
                 .child(
                     Callout::danger()
                         .role("alert")
@@ -873,7 +885,7 @@ mod tests {
         assert!(texts.iter().any(|t| t == "system"));
         assert!(texts.iter().any(|t| t == "Configuration update"));
 
-        rt.click("history-kind-instance-rule");
+        rt.click("history-kind-instance/segment8");
         assert!(matches!(
             rx.try_recv().unwrap(),
             AppCommand::LoadConfigurationRevisions { project: None, kind: Some(k), .. } if k == "rule"
@@ -883,7 +895,7 @@ mod tests {
         rt.invalidate();
         rt.frame(1.0 / 60.0);
         // Click kind filter pill `agent` -> dispatches LoadConfigurationRevisions.
-        rt.click("history-kind-instance-agent");
+        rt.click("history-kind-instance/segment2");
         rt.frame(1.0 / 60.0);
         let cmd = rx.try_recv().expect("expected LoadConfigurationRevisions");
         assert!(matches!(
@@ -1013,8 +1025,9 @@ mod tests {
         rt.frame(0.0);
         rt.settle_all();
         assert!(rt.find("project-history-page-core").is_some());
-        assert!(rt.find("history-kind-project-core-rule").is_some());
-        assert!(rt.find("history-kind-project-core-loop").is_some());
-        assert!(rt.find("history-kind-project-core-settings").is_none());
+        let labels = collect_texts(&rt);
+        assert!(labels.iter().any(|label| label == "Supervisor rule"));
+        assert!(labels.iter().any(|label| label == "Loop"));
+        assert!(!labels.iter().any(|label| label == "Settings"));
     }
 }

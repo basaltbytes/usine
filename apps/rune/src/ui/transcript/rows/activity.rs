@@ -94,7 +94,7 @@ pub fn current_activity_el(chapter: &Chapter, state: &AppState, theme: &UsineThe
         .key(format!("current-activity-{}", chapter.attempt_id))
         .w_full()
         .px(12.0)
-        .py(10.0)
+        .py(8.0)
         .gap(6.0)
         .radius(theme.kit.radius.md)
         .fill(theme.colors.mantle)
@@ -102,7 +102,7 @@ pub fn current_activity_el(chapter: &Chapter, state: &AppState, theme: &UsineThe
 
     let mut primary_row = row().w_full().gap(8.0).center_y().justify_between().child(
         row()
-            .gap(7.0)
+            .gap(6.0)
             .center_y()
             .grow(1.0)
             .shrink()
@@ -349,7 +349,7 @@ pub(super) fn rate_limit_window_el(window: &RateLimitWindowView, theme: &UsineTh
 
     row()
         .w_full()
-        .gap(10.0)
+        .gap(12.0)
         .center_y()
         .child(
             row()

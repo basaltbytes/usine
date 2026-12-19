@@ -98,7 +98,7 @@ fn harness_badge_el(state: &AppState, harness_id: &str, theme: &UsineTheme) -> E
         .and_then(|h| h.mark.as_ref());
     let mut r = row().gap(6.0).center_y().shrink().min_w(0.0);
     if let Some(m) = mark {
-        r = r.child(brand_mark_el(m).shrink_by(0.0));
+        r = r.child(brand_mark_el(m, theme).shrink_by(0.0));
     }
     r.child(
         text(label.to_owned())
@@ -382,7 +382,7 @@ fn loop_links_row(
                     .role("link")
                     .h(22.0)
                     .px(8.0)
-                    .gap(5.0)
+                    .gap(4.0)
                     .center_y()
                     .radius(999.0)
                     .fill(theme.colors.mauve.alpha(0.12))

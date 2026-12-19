@@ -1,6 +1,6 @@
 //! Right-hand `268px` walkthrough outline & review progress rail (`Walkthrough.Nav`).
 
-use rune::{Color, Cursor, El, TextStyle, Tx, col, el, icon, row, text};
+use rune::{Color, Cursor, El, Tx, col, el, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 use usine_rune_core::walkthrough::{
     FileStatus, NavNode, is_section_reviewed, next_unreviewed_section, section_file_progress,
@@ -38,15 +38,21 @@ pub fn walkthrough_nav_view(ctx: &WalkthroughCtx<'_>) -> El {
         theme.colors.mauve
     };
     let progress_bar = if total == 0 || done == 0 {
-        el().w_full().h(3.0).radius(2.0).fill(theme.colors.surface0)
+        el().w_full()
+            .h(3.0)
+            .radius(crate::theme::RADIUS_XXS)
+            .fill(theme.colors.surface0)
     } else if done >= total {
-        el().w_full().h(3.0).radius(2.0).fill(progress_fill)
+        el().w_full()
+            .h(3.0)
+            .radius(crate::theme::RADIUS_XXS)
+            .fill(progress_fill)
     } else {
         row()
             .w_full()
             .h(3.0)
-            .radius(2.0)
-            .clip_rounded(2.0)
+            .radius(crate::theme::RADIUS_XXS)
+            .clip_rounded(crate::theme::RADIUS_XXS)
             .fill(theme.colors.surface0)
             .child(el().h(3.0).grow(done as f32).fill(progress_fill))
             .child(el().h(3.0).grow((total - done) as f32))
@@ -82,12 +88,12 @@ pub fn walkthrough_nav_view(ctx: &WalkthroughCtx<'_>) -> El {
         progress_card = progress_card.child(
             row()
                 .key("walkthrough-nav-persist-failed")
-                .gap(5.0)
+                .gap(4.0)
                 .center_y()
                 .child(icon(&icons::ALERT, 11.5).color(theme.colors.warning))
                 .child(
                     text(ctx.strings.marks_not_saved())
-                        .font(TextStyle::new(11.0, 500.0).lh(14.0))
+                        .font(theme.mono_sm())
                         .color(theme.colors.warning),
                 ),
         );
@@ -100,7 +106,7 @@ pub fn walkthrough_nav_view(ctx: &WalkthroughCtx<'_>) -> El {
         ctx.strings.hide_reviewed()
     })
     .variant(ButtonVariant::Outline)
-    .control_size(ControlSize::Mini)
+    .control_size(ControlSize::Small)
     .on_press(|s: &mut AppState| {
         if let Some(active) = s.active_task.as_mut() {
             active.walkthrough.hide_reviewed = !active.walkthrough.hide_reviewed;
@@ -113,7 +119,7 @@ pub fn walkthrough_nav_view(ctx: &WalkthroughCtx<'_>) -> El {
     let next_btn = {
         let mut b = Button::new(ctx.strings.next_unreviewed())
             .variant(ButtonVariant::Outline)
-            .control_size(ControlSize::Mini)
+            .control_size(ControlSize::Small)
             .disabled(next_target.is_none());
         if let Some(target) = next_target {
             b = b.on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
@@ -176,7 +182,7 @@ fn render_nav_node(
                 .gap(2.0)
                 .child(
                     text(label.to_ascii_uppercase())
-                        .font(TextStyle::new(11.0, 600.0).lh(16.0).tracking(0.6))
+                        .font(theme.mono_sm())
                         .color(theme.colors.overlay0)
                         .px(8.0)
                         .pb(2.0),
@@ -242,7 +248,7 @@ fn render_nav_leaf(
         .label(toggle_label)
         .size(20.0, 20.0)
         .center()
-        .radius(4.0)
+        .radius(theme.kit.radius.xs)
         .child(
             icon(
                 if reviewed {
@@ -294,13 +300,9 @@ fn render_nav_leaf(
             row()
                 .size(16.0, 16.0)
                 .center()
-                .radius(3.0)
+                .radius(theme.kit.radius.xs)
                 .fill(tone.alpha(0.14))
-                .child(
-                    text(status.as_str())
-                        .font(TextStyle::new(10.0, 600.0).mono().lh(12.0))
-                        .color(tone),
-                ),
+                .child(text(status.as_str()).font(theme.mono_sm()).color(tone)),
         );
     }
 
@@ -340,7 +342,7 @@ fn render_nav_leaf(
         .px(6.0)
         .gap(4.0)
         .center_y()
-        .radius(6.0)
+        .radius(theme.kit.radius.sm)
         .fill(if is_active {
             theme.colors.mauve.alpha(0.14)
         } else {

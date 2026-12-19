@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::f32::consts::FRAC_PI_2;
 
-use rune::{Cursor, El, ScrollSpec, TextStyle, col, el, row, text};
+use rune::{Cursor, El, ScrollSpec, col, el, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, ScrollBar};
 use usine_rune_core::api::types::{BoardLaneSource, BoardLaneView, LabelView, ProjectView};
 use usine_rune_core::commands::AppCommand;
@@ -69,7 +69,7 @@ pub fn board_column(params: BoardColumnParams<'_>) -> El {
     }) && lane.is_writable();
 
     let count = lane.total_count();
-    let heading_font = TextStyle::new(14.0, 600.0).lh(20.0);
+    let heading_font = theme.kit.ty.body_medium;
 
     // Top header row: lane name + tabular count + right-aligned FlowArrow / Fold button.
     let mut title_row = row()
@@ -148,8 +148,8 @@ pub fn board_column(params: BoardColumnParams<'_>) -> El {
                 .key(format!("lane-empty-{}", lane.id()))
                 .w_full()
                 .px(12.0)
-                .py(10.0)
-                .radius(8.0)
+                .py(8.0)
+                .radius(theme.kit.radius.md)
                 .border(1.0, theme.colors.border_input)
                 .child(
                     text("No tasks")
@@ -200,7 +200,7 @@ pub fn board_column(params: BoardColumnParams<'_>) -> El {
                     .key(format!("lane-retry-{}", lane.id()))
                     .py(4.0)
                     .px(2.0)
-                    .radius(4.0)
+                    .radius(theme.kit.radius.xs)
                     .hover(theme.colors.run_failed.alpha(0.10))
                     .cursor(Cursor::Pointer)
                     .on_press(move |s: &mut AppState| {
@@ -259,7 +259,7 @@ pub fn board_column(params: BoardColumnParams<'_>) -> El {
         })
         .scroll_edge_fade(20.0)
         .child(cards_col)
-        .scroll_bar(&theme.kit);
+        .scroll_bar_styled(theme.scroll_bar());
 
     let lid_for_rect = lane.id().to_owned();
     let mut column = col()
@@ -268,7 +268,7 @@ pub fn board_column(params: BoardColumnParams<'_>) -> El {
         .h_full()
         .min_h(0.0)
         .gap(8.0)
-        .radius(8.0)
+        .radius(theme.kit.radius.md)
         .on_layout_tx(move |s: &mut AppState, rect, tx| {
             s.board_ui.lane_rects.insert(lid_for_rect.clone(), rect);
             tx.live_only();
@@ -301,7 +301,7 @@ fn lane_sources(
                 list = list.child(
                     row()
                         .h(20.0)
-                        .px(7.0)
+                        .px(6.0)
                         .center_y()
                         .radius(999.0)
                         .border(1.0, theme.colors.border_input)
@@ -323,7 +323,7 @@ fn lane_rail(project_id: &str, lane: &BoardLaneView, theme: &UsineTheme) -> El {
     let lid = lane.id().to_owned();
     let needs_paginated_load = lane.total_items().is_some();
     let open_tip = format!("Open {}", lane.name());
-    let name_font = TextStyle::new(13.0, 600.0).lh(18.0);
+    let name_font = theme.kit.ty.ui_medium;
     let label_span = (lane.name().chars().count() as f32 * 8.0 + 16.0).clamp(48.0, 220.0);
 
     // Position the unclipped horizontal text box centered inside a 20×label_span vertical slot
@@ -346,9 +346,9 @@ fn lane_rail(project_id: &str, lane: &BoardLaneView, theme: &UsineTheme) -> El {
         .h_full()
         .min_h(160.0)
         .py(12.0)
-        .gap(10.0)
+        .gap(12.0)
         .items_center()
-        .radius(8.0)
+        .radius(theme.kit.radius.md)
         .fill(theme.colors.mantle.alpha(0.60))
         .border(1.0, theme.colors.border_subtle)
         .hover(theme.colors.surface0.alpha(0.50))

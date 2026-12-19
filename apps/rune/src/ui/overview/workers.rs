@@ -130,7 +130,7 @@ pub(super) fn workers_line(workers: &[WorkerDeskView], theme: &UsineTheme) -> El
     let mut footer = row()
         .key("overview-workers-line")
         .w_full()
-        .pt(14.0)
+        .pt(12.0)
         .gap(20.0)
         .center_y()
         .flex_wrap()
@@ -156,7 +156,7 @@ pub(super) fn workers_line(workers: &[WorkerDeskView], theme: &UsineTheme) -> El
             .flex_wrap()
             .child(
                 el().size(6.5, 6.5)
-                    .radius(3.25)
+                    .radius(999.0)
                     .fill(dot_tone)
                     .a11y_hidden(),
             )
