@@ -107,7 +107,7 @@ pub(super) fn recent_runs_section(
     let loop_style = TextStyle::new(12.0, 500.0).lh(20.0);
     let closed_style = TextStyle::new(12.0, 400.0).lh(20.0).features("'tnum' 1");
 
-    let mut table_inner = col().w_full().min_w(680.0).child(table_head);
+    let mut table_inner = col().grow(1.0).w(0.0).min_w(680.0).child(table_head);
     for (idx, entry) in outcomes.iter().enumerate() {
         let run = &entry.run;
         let rid = run.id.clone();
@@ -228,7 +228,7 @@ pub(super) fn recent_runs_section(
         .padding(0.0)
         .gap(0.0)
         .clip_soft(0.0)
-        .child(col().w_full().scroll_x().child(table_inner));
+        .child(row().w_full().scroll_x().child(table_inner));
 
     section.child(table)
 }

@@ -95,7 +95,7 @@ pub(super) fn running_section(
                 .child(text("Last activity").font(head_style).color(muted)),
         );
 
-    let mut table_inner = col().w_full().min_w(600.0).child(table_head);
+    let mut table_inner = col().grow(1.0).w(0.0).min_w(600.0).child(table_head);
     for (idx, entry) in running.iter().enumerate() {
         table_inner = table_inner.child(render_running_row(idx, entry, state, lookup, now, theme));
     }
@@ -103,7 +103,7 @@ pub(super) fn running_section(
         .padding(0.0)
         .gap(0.0)
         .clip_soft(0.0)
-        .child(col().w_full().scroll_x().child(table_inner));
+        .child(row().w_full().scroll_x().child(table_inner));
 
     section.child(table)
 }

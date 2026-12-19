@@ -56,6 +56,7 @@ pub(super) fn need_details(state: &mut AppState) {
 
 pub(super) fn overview_approvals(state: &mut AppState) {
     scene_overview(state);
+    state.deterministic_now_ms = Some(1_796_766_360_000);
     if let Some(overview) = &mut state.overview {
         overview.set_attention(vec![], vec![]);
     }
@@ -67,6 +68,6 @@ pub(super) fn overview_approvals(state: &mut AppState) {
         );
     }
     for entry in &mut state.desk.last_outcomes {
-        entry.run.approval_reason = Some("The loop requires approval to publish a release.".into());
+        entry.run.approval_reason = Some("The loop requires approval to publish a release after the build and integration tests pass.".into());
     }
 }
