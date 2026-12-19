@@ -2,6 +2,7 @@
 
 mod app;
 mod attachments;
+mod attention;
 mod board;
 mod conversations;
 mod events;
@@ -139,6 +140,8 @@ pub struct AppState {
     pub active_task: Option<TaskState>,
     pub active_run: Option<RunState>,
     pub run_drawer: Option<RunDrawerState>,
+    pub need_details_id: Option<String>,
+    attention_first_seen: HashMap<String, String>,
     pub notification_tray_open: bool,
     pub tray_confirm_cancel: Option<String>,
     pub overview_confirm_cancel: Option<String>,

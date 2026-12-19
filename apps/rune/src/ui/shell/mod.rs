@@ -18,8 +18,8 @@ use crate::theme::{UsineTheme, icons};
 use crate::ui::{
     board, boot,
     components::{empty_state, keycap, open_external_url, toast_stack_overlay},
-    connections, conversations, first_launch, loops, notification_tray, overview, palette, run,
-    settings, setup, task_detail, tasks, updates,
+    connections, conversations, first_launch, loops, notification_tray, overview, overview_needs,
+    palette, run, settings, setup, task_detail, tasks, updates,
 };
 
 /// Main Rune view entry point for `usine-rune`.
@@ -87,6 +87,7 @@ pub fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     dialogs::mount_sign_out_dialog(state, theme, &mut overlays);
     dialogs::mount_entity_leave_guard_dialog(state, theme, &mut overlays);
     loops::mount_leave_guard_dialog(state, theme, &mut overlays);
+    overview_needs::mount_details(state, theme, &mut overlays);
     dialogs::mount_operation_confirm_dialog(state, theme, &mut overlays);
     if let Some(toasts) = toast_stack_overlay(state, theme) {
         overlays.push(toasts);
@@ -173,6 +174,9 @@ pub fn on_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if ev.key == Key::Escape {
         if state.pending_operation_confirm.is_some() {
             state.pending_operation_confirm = None;
+            return true;
+        }
+        if state.need_details_id.take().is_some() {
             return true;
         }
         if state.entity_editor.leave_guard.is_some() {

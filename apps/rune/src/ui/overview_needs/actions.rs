@@ -392,6 +392,8 @@ pub(super) fn build_active_need_actions(
         }
     }
 
+    actions = actions.children(reading_actions(need, prefix, &need_id, theme));
+
     let mut dismiss_btn = Button::new("Dismiss")
         .variant(ButtonVariant::GhostMuted)
         .control_size(ControlSize::Small)

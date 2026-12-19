@@ -92,6 +92,8 @@ impl AppState {
             active_task: None,
             active_run: None,
             run_drawer: None,
+            need_details_id: None,
+            attention_first_seen: HashMap::new(),
             notification_tray_open: false,
             tray_confirm_cancel: None,
             overview_confirm_cancel: None,
@@ -248,6 +250,8 @@ impl AppState {
         self.tasks_pool_popover = None;
         self.palette_open = false;
         self.error_banner = None;
+        self.need_details_id = None;
+        self.attention_first_seen.clear();
         self.notified_attention_ids.clear();
         self.attention_seeded = false;
         self.desk_loaded = false;
@@ -359,6 +363,12 @@ impl AppState {
             .is_some_and(|c| c.turns.iter().any(|t| t.parsed_state().is_running()));
         if conv_visible && conv_running {
             consider(Duration::from_secs(1));
+        }
+
+        if (self.route == Route::Overview || self.notification_tray_open)
+            && !self.attention_first_seen.is_empty()
+        {
+            consider(Duration::from_secs(15));
         }
 
         match &self.route {
