@@ -45,6 +45,12 @@ pub(super) fn description_failed(state: &mut AppState) {
     }
 }
 
+pub(super) fn task_palette(state: &mut AppState) {
+    scene_task(state);
+    state.palette_open = true;
+    state.palette_query.focused = true;
+}
+
 pub(super) fn multi_repository_task(state: &mut AppState) {
     scene_task(state);
     for projects in [&mut state.projects, &mut state.projects_full] {

@@ -62,11 +62,7 @@ static SCENES: &[SceneEntry] = &[
     ("notification-tray", scene_notification_tray),
     ("tasks", scene_tasks),
     ("task", scene_task),
-    ("task-palette", |state| {
-        scene_task(state);
-        state.palette_open = true;
-        state.palette_query.focused = true;
-    }),
+    ("task-palette", reads::task_palette),
     ("task-multi-repo", reads::multi_repository_task),
     ("task-truncated", reads::truncated_description),
     ("task-files", scene_task_files),

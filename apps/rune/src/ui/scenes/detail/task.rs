@@ -129,7 +129,7 @@ pub(crate) fn scene_task(state: &mut AppState) {
                     path: None,
                     text: "Append incoming transcript events using `after=<seq>` instead of refetching the full payload on every SSE notification.\n\n- Keep duplicate sequences out of the list\n- Preserve expanded tool calls across updates".to_owned(),
                     offset: 0,
-                    length: 214,
+                    length: 209,
                 },
                 ItemEntryView {
                     entry: 2,
