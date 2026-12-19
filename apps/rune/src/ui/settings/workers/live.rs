@@ -104,9 +104,7 @@ fn machines_card(worker: &WorkerConfigurationView, theme: &UsineTheme) -> El {
             .iter()
             .enumerate()
             .map(|(idx, machine)| machine_row(&safe_name, idx, machine, theme));
-        let table = MACHINES
-            .build(rows, theme)
-            .fill(theme.colors.crust.alpha(0.45));
+        let table = MACHINES.build(rows, theme);
         body = body.child(table);
     }
 
@@ -377,9 +375,7 @@ fn preflight_and_findings_card(
             rows.push(r);
         }
 
-        let table = table
-            .build(rows, theme)
-            .fill(theme.colors.crust.alpha(0.45));
+        let table = table.build(rows, theme);
         body = body.child(table);
     }
 

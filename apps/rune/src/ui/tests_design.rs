@@ -42,7 +42,11 @@ fn gate_cards_share_the_same_width_and_vertical_center() {
             let card = keyed(&elements, key);
             let [_, y, w, h] = card.rect;
             assert_eq!(w, 520.0, "{scene} {size:?}");
-            assert_eq!(card.radius, 12.0, "{scene} {size:?}");
+            assert_eq!(
+                card.radius,
+                UsineTheme::mocha().kit.radius.md,
+                "{scene} {size:?}"
+            );
             assert_eq!(card.inset, [24.0; 4], "{scene} {size:?}");
             assert!(
                 (y + h / 2.0 - size.1 / 2.0 - 6.0).abs() <= 0.5,

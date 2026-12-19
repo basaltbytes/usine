@@ -9,7 +9,9 @@ use usine_rune_core::commands::AppCommand;
 
 use crate::state::{AppState, full_time_label};
 use crate::theme::{UsineTheme, icons, tone_border};
-use crate::ui::components::{brand_mark_el, empty_state, open_external_url, usine_mark_running_el};
+use crate::ui::components::{
+    brand_mark_el, empty_state, open_external_url, surface_card, usine_mark_running_el,
+};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::palette::page::PageButton;
 use crate::ui::settings::editor::{settings_card, status_pill};
@@ -256,14 +258,11 @@ fn provider_entry_row(
         );
     }
 
-    let mut card = col()
+    let mut card = surface_card(col(), theme)
         .key(format!("instance-prov-entry-{safe_key}"))
         .w_full()
         .padding(16.0)
         .gap(12.0)
-        .radius(theme.kit.radius.md)
-        .fill(theme.colors.surface0.alpha(0.32))
-        .border(1.0, theme.colors.border_subtle)
         .child(
             row()
                 .w_full()
@@ -398,13 +397,11 @@ fn provider_entry_row(
 fn provider_login_panel(state: &AppState, login: &ProviderLoginView, theme: &UsineTheme) -> El {
     let status = login.status();
     let safe_id = sanitize_key_segment(&login.id);
-    let mut panel = col()
+    let mut panel = surface_card(col(), theme)
         .key(format!("instance-prov-login-panel-{safe_id}"))
         .w_full()
         .padding(12.0)
         .gap(12.0)
-        .radius(theme.kit.radius.sm)
-        .fill(theme.colors.mantle)
         .border(1.0, tone_border(theme.colors.mauve));
 
     match status {
@@ -460,16 +457,13 @@ fn provider_login_panel(state: &AppState, login: &ProviderLoginView, theme: &Usi
                 let copy_code = device_code.clone();
                 panel = panel
                     .child(
-                        row()
+                        surface_card(row(), theme)
                             .w_full()
                             .px(8.0)
                             .py(8.0)
                             .gap(12.0)
                             .justify_between()
                             .center_y()
-                            .radius(theme.kit.radius.xs)
-                            .fill(theme.colors.crust)
-                            .border(1.0, theme.colors.border_subtle)
                             .child(
                                 row()
                                     .gap(8.0)

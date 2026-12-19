@@ -12,7 +12,7 @@ use usine_rune_core::commands::{AppCommand, RunActionKind};
 
 use crate::state::{AppState, NeedAction, Route, relative_time};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{empty_state, section_heading};
+use crate::ui::components::{empty_state, panel_card, section_heading};
 use crate::ui::run::parts::{harness_label_for, short_loop_name, short_prefix};
 use crate::ui::stall::render_notice_action_button;
 
@@ -156,15 +156,12 @@ pub fn render_need_row(need: &NeedView, state: &AppState, compact: bool, theme: 
             .child(actions)
     } else {
         let accent = need_accent_color(need, theme);
-        row()
+        panel_card(row(), theme)
             .key(format!("need-card-a-{need_id}"))
             .w_full()
             .padding(16.0)
             .gap(12.0)
             .items_start()
-            .radius(theme.kit.radius.md)
-            .fill(theme.colors.mantle)
-            .border(1.0, theme.colors.border_subtle)
             .child(
                 el().w(3.0)
                     .h(36.0)
@@ -291,15 +288,12 @@ pub(super) fn render_dismissed_card(
         body = body.child(meta_el);
     }
 
-    row()
+    panel_card(row(), theme)
         .key(format!("{prefix}-card-d-{key_id}"))
         .w_full()
         .padding(16.0)
         .gap(12.0)
         .items_start()
-        .radius(theme.kit.radius.md)
-        .fill(theme.colors.mantle)
-        .border(1.0, theme.colors.border_subtle)
         .child(
             el().w(3.0)
                 .h(36.0)

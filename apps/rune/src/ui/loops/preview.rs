@@ -9,6 +9,7 @@ use usine_rune_core::flow::{FlowStream, short_name};
 
 use crate::state::AppState;
 use crate::theme::{ThemedOverlay, UsineTheme, icons, tone_border};
+use crate::ui::components::surface_card;
 use crate::ui::loops::nodes::{stream_icon, stream_short_label};
 
 /// Mounts the `LoopPreview` / `ResumeLoop` dialog into `overlays` when open.
@@ -147,25 +148,16 @@ fn preview_loaded_body(
 
     if data.items.is_empty() {
         out = out.child(
-            row()
-                .w_full()
-                .padding(16.0)
-                .radius(theme.kit.radius.sm)
-                .fill(theme.colors.base)
-                .border(1.0, theme.colors.border_subtle)
-                .child(
-                    text("No stored items match this loop.")
-                        .font(theme.kit.ty.small)
-                        .color(theme.colors.overlay0),
-                ),
+            surface_card(row(), theme).w_full().padding(16.0).child(
+                text("No stored items match this loop.")
+                    .font(theme.kit.ty.small)
+                    .color(theme.colors.overlay0),
+            ),
         );
     } else {
-        let mut table = col()
+        let mut table = surface_card(col(), theme)
             .w_full()
-            .radius(theme.kit.radius.sm)
-            .clip_rounded(theme.kit.radius.sm)
-            .fill(theme.colors.base)
-            .border(1.0, theme.colors.border_subtle);
+            .clip_rounded(theme.kit.radius.sm);
         for (idx, item) in data.items.iter().enumerate() {
             let is_sel = selected_item_key == Some(item.item_key.as_str());
             table = table.child(preview_item_row(loop_name, item, idx > 0, is_sel, theme));
@@ -175,14 +167,11 @@ fn preview_loaded_body(
 
     if let Some(prompt) = &data.prompt {
         out = out.child(
-            col()
+            surface_card(col(), theme)
                 .key("preview-rendered-prompt")
                 .w_full()
                 .padding(12.0)
                 .gap(8.0)
-                .radius(theme.kit.radius.sm)
-                .fill(theme.colors.crust)
-                .border(1.0, theme.colors.border_subtle)
                 .child(
                     row()
                         .w_full()

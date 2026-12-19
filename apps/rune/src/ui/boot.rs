@@ -10,7 +10,7 @@ use usine_rune_core::commands::{AppCommand, LogStream, ServerPhase};
 
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{gate_card, gate_screen, usine_mark_badge};
+use crate::ui::components::{gate_card, gate_screen, surface_card, usine_mark_badge};
 use crate::ui::connections;
 
 /// Dedicated screen shown after the operator signs out so no stale private data or connecting
@@ -92,15 +92,12 @@ pub fn signed_out_view(state: &AppState, theme: &UsineTheme) -> El {
                     ),
             );
 
-        let target_row = row()
+        let target_row = surface_card(row(), theme)
             .w_full()
             .px(12.0)
             .py(8.0)
             .gap(12.0)
             .center_y()
-            .radius(theme.kit.radius.md)
-            .fill(theme.colors.base)
-            .border(1.0, theme.colors.border_subtle)
             .child(
                 icon(&icons::FOLDER, 15.0)
                     .color(theme.colors.mauve)
@@ -224,15 +221,12 @@ pub fn view(state: &AppState, theme: &UsineTheme) -> El {
     } else {
         state.server.instance_dir.display().to_string()
     };
-    let instance_row = row()
+    let instance_row = surface_card(row(), theme)
         .w_full()
         .px(12.0)
         .py(8.0)
         .gap(12.0)
         .center_y()
-        .radius(theme.kit.radius.md)
-        .fill(theme.colors.base)
-        .border(1.0, theme.colors.border_subtle)
         .child(
             icon(
                 if is_remote {
@@ -435,13 +429,10 @@ fn log_panel(state: &AppState, theme: &UsineTheme) -> El {
         )
     };
 
-    let scroll_box = col()
+    let scroll_box = surface_card(col(), theme)
         .key("boot-log-scroll")
         .w_full()
         .h(200.0)
-        .radius(theme.kit.radius.md)
-        .fill(theme.colors.crust)
-        .border(1.0, theme.colors.border_subtle)
         .scroll(ScrollSpec { stick_bottom: true })
         .scroll_anchor()
         .child(lines_col)

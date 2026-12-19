@@ -12,7 +12,9 @@ use usine_rune_core::commands::AppCommand;
 
 use crate::state::{AppState, clock_label, full_time_label, relative_time};
 use crate::theme::{UsineTheme, icons, tone_border};
-use crate::ui::components::{empty_state, loading_skeleton_panel, usine_mark_running_el};
+use crate::ui::components::{
+    empty_state, loading_skeleton_panel, panel_card, usine_mark_running_el,
+};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
     PageKind, field_block, format_revision_value, generate_save_token, settings_page,
@@ -454,14 +456,11 @@ fn render_revision_card(
                 .child(meta_row),
         );
 
-    let mut card = col()
+    let mut card = panel_card(col(), theme)
         .key(format!("history-rev-{number}"))
         .w_full()
         .padding(16.0)
         .gap(12.0)
-        .radius(theme.kit.radius.md)
-        .fill(theme.colors.mantle)
-        .border(1.0, theme.colors.border_subtle)
         .child(header);
 
     if expanded {
@@ -612,14 +611,11 @@ fn history_page(state: &AppState, project: Option<&str>, theme: &UsineTheme) -> 
         );
     }
 
-    let filter_bar = col()
+    let filter_bar = panel_card(col(), theme)
         .key(format!("history-filters-{scope_slug}"))
         .w_full()
         .padding(16.0)
         .gap(12.0)
-        .radius(theme.kit.radius.md)
-        .fill(theme.colors.mantle)
-        .border(1.0, theme.colors.border_subtle)
         .child(row().w_full().scroll_x().child(kind_switch.shrink_by(0.0)))
         .child(
             row()

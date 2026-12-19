@@ -550,7 +550,10 @@ fn task_result_card(
 
     header = header.child(meta);
 
-    let mut card = panel_card(theme)
+    let mut card = panel_card(col(), theme)
+        .w_full()
+        .padding(16.0)
+        .gap(12.0)
         .key(format!("task-result-pr-{}", pr.number))
         .child(header);
 
@@ -584,12 +587,17 @@ fn find_body_entry(item: &ItemView) -> Option<&ItemEntryView> {
 }
 
 fn folded_item_body(item: &ItemView, expanded: bool, key: &str, theme: &UsineTheme) -> El {
-    panel_card(theme).key(key).child(folded_markdown_body(
-        item,
-        expanded,
-        &format!("{key}-md"),
-        theme,
-    ))
+    panel_card(col(), theme)
+        .w_full()
+        .padding(16.0)
+        .gap(12.0)
+        .key(key)
+        .child(folded_markdown_body(
+            item,
+            expanded,
+            &format!("{key}-md"),
+            theme,
+        ))
 }
 
 fn folded_markdown_body(item: &ItemView, expanded: bool, key: &str, theme: &UsineTheme) -> El {
@@ -737,7 +745,10 @@ fn entry_card(entry: &ItemEntryView, theme: &UsineTheme) -> El {
         theme,
     );
 
-    panel_card(theme)
+    panel_card(col(), theme)
+        .w_full()
+        .padding(16.0)
+        .gap(12.0)
         .key(format!("task-entry-{}", entry.entry))
         .child(header)
         .child(col().w_full().child(md))

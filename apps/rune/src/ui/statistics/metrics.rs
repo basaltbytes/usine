@@ -4,7 +4,7 @@ use super::{
 };
 use crate::state::{format_cost, format_tokens};
 use crate::theme::{UsineTheme, icons, tone_border};
-use crate::ui::components::{Column, data_table};
+use crate::ui::components::{Column, data_table, panel_card};
 use crate::ui::statistics::charts::{
     ChartHoverState, ShareBarHoverState, SparkReadoutKind, SparklineSpec, compute_spark_buckets,
     loop_share_parts, share_bar, sparkline_canvas, waiting_share_part,
@@ -63,15 +63,12 @@ pub(super) fn kpi_tasks_done_card(
             );
         }
 
-        col()
+        panel_card(col(), theme)
             .grow(1.0)
             .shrink()
             .min_w(220.0)
             .padding(16.0)
             .gap(12.0)
-            .radius(theme.kit.radius.md)
-            .fill(theme.colors.mantle)
-            .border(1.0, theme.colors.border_subtle)
             .child(
                 text("Tasks done")
                     .font(theme.kit.ty.small_medium)
@@ -174,15 +171,12 @@ pub(super) fn kpi_first_time_right_card(
                     .live_opacity(&actions_hover.tip_opacity),
             );
 
-        let mut card = col()
+        let mut card = panel_card(col(), theme)
             .grow(1.2)
             .shrink()
             .min_w(260.0)
             .padding(16.0)
             .gap(12.0)
-            .radius(theme.kit.radius.md)
-            .fill(theme.colors.mantle)
-            .border(1.0, theme.colors.border_subtle)
             .child(
                 text("First time right")
                     .font(theme.kit.ty.small_medium)
@@ -313,15 +307,12 @@ pub(super) fn kpi_tokens_per_task_card(
         theme_fingerprint(theme),
     );
     memo("stats-kpi-tokens", version, || {
-        let mut card = col()
+        let mut card = panel_card(col(), theme)
             .grow(1.1)
             .shrink()
             .min_w(240.0)
             .padding(16.0)
             .gap(12.0)
-            .radius(theme.kit.radius.md)
-            .fill(theme.colors.mantle)
-            .border(1.0, theme.colors.border_subtle)
             .child(
                 row()
                     .w_full()
@@ -412,13 +403,10 @@ pub(super) fn time_per_task_card(
         theme_fingerprint(theme),
     );
     memo("stats-time-per-task", version, || {
-        let mut card = col()
+        let mut card = panel_card(col(), theme)
             .w_full()
             .padding(16.0)
             .gap(12.0)
-            .radius(theme.kit.radius.md)
-            .fill(theme.colors.mantle)
-            .border(1.0, theme.colors.border_subtle)
             .child(
                 row()
                     .w_full()
@@ -512,9 +500,7 @@ pub(super) fn time_per_task_card(
                 );
                 rows.push(r);
             }
-            let table = table
-                .build(rows, theme)
-                .fill(theme.colors.crust.alpha(0.42));
+            let table = table.build(rows, theme);
             card = card.child(table);
         }
 

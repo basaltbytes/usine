@@ -10,6 +10,7 @@ use super::shell::reload_entity_from_latest;
 use super::{format_agent_markdown, status_pill, unified_diff_view};
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons, tone_border};
+use crate::ui::components::surface_card;
 use crate::ui::markdown::sanitize_key_segment;
 
 pub(super) fn render_quarantine_banner(quarantine: &Value, theme: &UsineTheme) -> El {
@@ -280,13 +281,10 @@ pub fn render_write_error_banner(
                                 ),
                         )
                         .child(
-                            col()
+                            surface_card(col(), theme)
                                 .w_full()
                                 .max_h(160.0)
                                 .padding(8.0)
-                                .radius(theme.kit.radius.sm)
-                                .fill(theme.colors.crust.alpha(0.75))
-                                .border(1.0, theme.colors.border_subtle)
                                 .scroll_xy()
                                 .child(
                                     text(unsaved)

@@ -1,5 +1,6 @@
 use super::*;
 use crate::theme::tone_border;
+use crate::ui::components::panel_card;
 
 pub(super) fn render_turn(
     state: &AppState,
@@ -177,15 +178,12 @@ pub(super) fn render_prompt(
                     .wrap()
             };
 
-            col()
+            panel_card(col(), theme)
                 .key(key_prefix.to_owned())
                 .w_full()
                 .px(12.0)
                 .py(8.0)
                 .gap(6.0)
-                .radius(theme.kit.radius.md)
-                .fill(theme.colors.surface0.alpha(0.28))
-                .border(1.0, theme.colors.border_subtle)
                 .child(
                     row()
                         .gap(6.0)

@@ -9,6 +9,7 @@ use super::helpers::{
     prov_bool, prov_provider_label, prov_str, provisioner_tag, slot_cells_el, worker_kind_label,
 };
 use crate::theme::{UsineTheme, icons, tone_border};
+use crate::ui::components::surface_card;
 use crate::ui::settings::editor::{fact_row, field_divider, settings_card, status_pill};
 
 fn format_container_limits_summary(
@@ -118,13 +119,10 @@ pub(super) fn worker_read_summary_card(worker: &WorkerConfigurationView, theme: 
             (slots.leased as f32 / slots.capacity as f32).clamp(0.0, 1.0)
         };
         let slot_noun = if slots.capacity == 1 { "slot" } else { "slots" };
-        col()
+        surface_card(col(), theme)
             .w_full()
             .gap(8.0)
             .padding(12.0)
-            .radius(theme.kit.radius.sm)
-            .fill(theme.colors.crust.alpha(0.50))
-            .border(1.0, theme.colors.border_subtle)
             .child(
                 row()
                     .w_full()
@@ -167,18 +165,11 @@ pub(super) fn worker_read_summary_card(worker: &WorkerConfigurationView, theme: 
                     .child(el().h(6.0).grow((1.0 - ratio).max(0.0001))),
             )
     } else {
-        row()
-            .w_full()
-            .px(12.0)
-            .py(8.0)
-            .radius(theme.kit.radius.sm)
-            .fill(theme.colors.crust.alpha(0.45))
-            .border(1.0, theme.colors.border_subtle)
-            .child(
-                text("No attempts run until GitHub setup is complete.")
-                    .font(theme.kit.ty.small)
-                    .color(theme.colors.subtext0),
-            )
+        surface_card(row(), theme).w_full().px(12.0).py(8.0).child(
+            text("No attempts run until GitHub setup is complete.")
+                .font(theme.kit.ty.small)
+                .color(theme.colors.subtext0),
+        )
     };
     body = body.child(slots_block);
 

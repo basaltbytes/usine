@@ -7,7 +7,7 @@ use usine_rune_core::api::types::{ApprovalView, RunDetailView, RunView};
 
 use crate::state::{AppState, day_time_label, full_time_label};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{item_mark_el, open_external_url};
+use crate::ui::components::{item_mark_el, open_external_url, panel_card};
 
 use super::{RunTarget, decode_event_item, short_prefix};
 
@@ -161,12 +161,9 @@ fn event_document_inner(
                     .w_full(),
             )
             .child(
-                col()
+                panel_card(col(), theme)
                     .key("run-trigger-raw-payload")
                     .w_full()
-                    .radius(theme.kit.radius.md)
-                    .fill(theme.colors.crust)
-                    .border(1.0, theme.colors.border_subtle)
                     .child(
                         row()
                             .w_full()

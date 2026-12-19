@@ -128,7 +128,10 @@ pub(super) fn render_step(params: StepParams<'_>) -> El {
         )
         .child(menu_btn);
 
-    let mut card = panel_card(theme)
+    let mut card = panel_card(col(), theme)
+        .w_full()
+        .padding(16.0)
+        .gap(12.0)
         .key(format!("task-step-{}", run.id))
         .padding(12.0)
         .gap(8.0)

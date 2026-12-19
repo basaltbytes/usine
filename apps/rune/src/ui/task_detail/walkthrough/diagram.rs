@@ -2,6 +2,7 @@
 //! zero-rebuild vector `rune::Shape` edges, live hover neighbourhood isolation, and section-jump cards.
 
 use crate::ui::components::inset_header_corners;
+use crate::ui::components::panel_card;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -575,12 +576,9 @@ pub fn render_diagram_block(
         stage = stage.child(pill);
     }
 
-    let frame = col()
+    let frame = panel_card(col(), theme)
         .w_full()
-        .radius(theme.kit.radius.md)
         .clip_rounded(theme.kit.radius.md)
-        .fill(theme.colors.mantle)
-        .border(1.0, theme.colors.border_subtle)
         .scroll_x()
         .child(stage);
 
@@ -666,14 +664,12 @@ fn render_node_card(
 
     let nid = node.id.clone();
 
-    let mut card = col()
+    let mut card = panel_card(col(), theme)
         .key(format!("{diagram_key}-node-{idx}-{}", node.id))
         .absolute(rect[0], rect[1])
         .w(rect[2])
-        .radius(theme.kit.radius.sm)
-        .clip_rounded(theme.kit.radius.sm)
-        .fill(theme.colors.base)
         .border_layout()
+        .clip_rounded(theme.kit.radius.md)
         .border(1.0, border_color)
         .hover_border(tone_border(theme.colors.mauve))
         .live_opacity(opacity)

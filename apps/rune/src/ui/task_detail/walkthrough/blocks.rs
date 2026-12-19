@@ -5,6 +5,7 @@ mod tables;
 
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::inset_header_corners;
+use crate::ui::components::panel_card;
 use crate::ui::task_detail::walkthrough::{WalkthroughCtx, code, diagram, files, inline, mermaid};
 use cards::{render_cards, render_patterns, render_tests};
 use rune::{El, col, icon, row, text};
@@ -114,14 +115,11 @@ fn render_callout(
                     ),
             )
             .child(inline::render_inlines(body, theme)),
-        None => col()
+        None => panel_card(col(), theme)
             .key(block_key)
             .w_full()
             .padding(16.0)
             .gap(6.0)
-            .radius(theme.kit.radius.md)
-            .fill(theme.colors.mantle)
-            .border(1.0, theme.colors.border_subtle)
             .child(inline::render_inlines(body, theme)),
     }
 }
@@ -159,14 +157,11 @@ fn render_fields(ctx: &WalkthroughCtx<'_>, rows: &[FieldRow], block_key: &str) -
             ),
         );
 
-    let mut table = col()
+    let mut table = panel_card(col(), theme)
         .key(block_key)
         .w_full()
-        .radius(theme.kit.radius.md)
-        .clip_rounded(theme.kit.radius.md)
-        .fill(theme.colors.base)
         .border_layout()
-        .border(1.0, theme.colors.border_subtle)
+        .clip_rounded(theme.kit.radius.md)
         .child(header);
 
     for (idx, field) in rows.iter().enumerate() {
@@ -237,14 +232,11 @@ fn render_method(
     block_key: &str,
     theme: &UsineTheme,
 ) -> El {
-    let mut card = col()
+    let mut card = panel_card(col(), theme)
         .key(block_key)
         .w_full()
         .padding(16.0)
-        .gap(12.0)
-        .radius(theme.kit.radius.md)
-        .fill(theme.colors.mantle)
-        .border(1.0, theme.colors.border_subtle);
+        .gap(12.0);
 
     if let Some(dec) = decorator {
         card = card.child(
@@ -319,14 +311,11 @@ fn render_fence(lang: &str, source: &str, block_key: &str, theme: &UsineTheme) -
         );
     }
 
-    let mut card = col()
+    let mut card = panel_card(col(), theme)
         .key(block_key)
         .w_full()
-        .radius(theme.kit.radius.md)
-        .clip_rounded(theme.kit.radius.md)
-        .fill(theme.colors.crust)
         .border_layout()
-        .border(1.0, theme.colors.border_subtle);
+        .clip_rounded(theme.kit.radius.md);
 
     if !lang.is_empty() {
         card = card.child(

@@ -1,6 +1,7 @@
 use super::window_switch;
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
+use crate::ui::components::panel_card;
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::statistics::models::model_comparison_table;
 use rune::{El, col, icon, row, text};
@@ -140,14 +141,11 @@ pub fn agent_models_section(state: &AppState, agent: &str, theme: &UsineTheme) -
             .color(theme.colors.subtext0)
     };
 
-    col()
+    panel_card(col(), theme)
         .key(format!("section-agent-models-{safe_agent}"))
         .w_full()
         .padding(16.0)
         .gap(12.0)
-        .radius(theme.kit.radius.md)
-        .fill(theme.colors.mantle)
-        .border(1.0, theme.colors.border_subtle)
         .child(header)
         .child(body)
 }

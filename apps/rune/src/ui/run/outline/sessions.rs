@@ -1,6 +1,7 @@
 use crate::state::{AppState, OutlineSelection, RunState, day_time_label, full_time_label};
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
 use crate::ui::components::state_dot;
+use crate::ui::components::surface_card;
 use crate::ui::live_clock::LiveClockKind;
 use crate::ui::run::parts::harness_label_for;
 use crate::ui::transcript::{format_handoff_command, session_display_name, session_resume_info};
@@ -414,11 +415,8 @@ fn resume_popover_body(
     );
     let copy_cmd = command.clone();
 
-    let cmd_box = col()
+    let cmd_box = surface_card(col(), theme)
         .w_full()
-        .radius(theme.kit.radius.sm)
-        .fill(theme.colors.crust)
-        .border(1.0, theme.colors.border_subtle)
         .child(
             row()
                 .w_full()

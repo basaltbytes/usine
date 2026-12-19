@@ -7,7 +7,9 @@ use usine_rune_core::commands::AppCommand;
 
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{loading_skeleton_panel, open_external_url, usine_mark_running_el};
+use crate::ui::components::{
+    loading_skeleton_panel, open_external_url, surface_card, usine_mark_running_el,
+};
 use crate::ui::palette::page::{self, PageButton};
 use crate::ui::settings::editor::{fact_row, field_divider, settings_card, status_pill};
 
@@ -243,15 +245,12 @@ pub(super) fn server_upgrades_card(state: &AppState, theme: &UsineTheme) -> El {
                         .gap(12.0)
                         .flex_wrap()
                         .child(
-                            col()
+                            surface_card(col(), theme)
                                 .grow(1.0)
                                 .shrink()
                                 .min_w(240.0)
                                 .padding(12.0)
                                 .gap(6.0)
-                                .radius(theme.kit.radius.sm)
-                                .fill(theme.colors.surface0.alpha(0.32))
-                                .border(1.0, theme.colors.border_subtle)
                                 .child(
                                     start_button("Upgrade when idle", "idle", ButtonVariant::Contrast),
                                 )
@@ -263,15 +262,12 @@ pub(super) fn server_upgrades_card(state: &AppState, theme: &UsineTheme) -> El {
                                 ),
                         )
                         .child(
-                            col()
+                            surface_card(col(), theme)
                                 .grow(1.0)
                                 .shrink()
                                 .min_w(240.0)
                                 .padding(12.0)
                                 .gap(6.0)
-                                .radius(theme.kit.radius.sm)
-                                .fill(theme.colors.surface0.alpha(0.32))
-                                .border(1.0, theme.colors.border_subtle)
                                 .child(
                                     start_button("Upgrade now", "now", ButtonVariant::Outline),
                                 )

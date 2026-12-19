@@ -257,7 +257,10 @@ fn loop_list_row(state: &AppState, project_id: &str, lp: &LoopFileView, theme: &
                 .color(theme.colors.overlay0),
         );
 
-    panel_card(theme)
+    panel_card(col(), theme)
+        .w_full()
+        .padding(16.0)
+        .gap(12.0)
         .key(format!("list-loop-card-{}", lp.name))
         .child(
             row()
@@ -292,13 +295,11 @@ fn loop_list_row(state: &AppState, project_id: &str, lp: &LoopFileView, theme: &
 
 fn quarantined_card(q: &QuarantinedLoopView, theme: &UsineTheme) -> El {
     let name = q.name.clone();
-    col()
+    panel_card(col(), theme)
         .key(format!("list-quarantined-{}", q.name))
         .w_full()
         .padding(16.0)
         .gap(6.0)
-        .radius(theme.kit.radius.md)
-        .fill(theme.colors.mantle)
         .border(1.0, tone_border(theme.colors.run_failed))
         .child(
             row()

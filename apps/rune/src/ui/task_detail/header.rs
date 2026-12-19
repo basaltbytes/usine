@@ -516,7 +516,7 @@ pub fn opened_issues_section(task: &TaskView, theme: &UsineTheme) -> Option<El> 
         return None;
     }
 
-    let mut card = panel_card(theme).padding(0.0).gap(0.0);
+    let mut card = panel_card(col(), theme).w_full();
     for (idx, link) in task.issues.iter().enumerate() {
         let issue = &link.issue;
         let href = issue.url.clone();

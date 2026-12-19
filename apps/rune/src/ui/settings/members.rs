@@ -11,7 +11,9 @@ use usine_rune_core::commands::AppCommand;
 
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons, tone_border};
-use crate::ui::components::{Column, DataTable, data_table, empty_state, loading_skeleton_panel};
+use crate::ui::components::{
+    Column, DataTable, data_table, empty_state, loading_skeleton_panel, panel_card,
+};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::palette::page::{self, PageButton};
 use crate::ui::settings::editor::{
@@ -85,14 +87,11 @@ fn add_member_card(state: &AppState, theme: &UsineTheme) -> El {
     let ui = &state.members_ui;
 
     if let Some(GitHubIdentityView::Personal { ref login, .. }) = ui.github_identity {
-        return col()
+        return panel_card(col(), theme)
             .key("members-personal-identity-card")
             .w_full()
             .padding(16.0)
             .gap(12.0)
-            .radius(theme.kit.radius.md)
-            .fill(theme.colors.mantle)
-            .border(1.0, tone_border(theme.colors.warning))
             .child(
                 row()
                     .gap(8.0)

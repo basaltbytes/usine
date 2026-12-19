@@ -8,6 +8,7 @@ mod models;
 
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
+use crate::ui::components::panel_card;
 use crate::ui::settings::editor::status_pill;
 use crate::ui::statistics::charts::tasks_done_chart;
 use crate::ui::statistics::details::run_details_disclosure;
@@ -239,15 +240,12 @@ fn memory_kills_summary(kills: u64, attempts: u64, repeated: u64) -> String {
 fn loading_skeleton_grid(theme: &UsineTheme) -> El {
     let shimmer = theme.colors.surface0.alpha(0.70);
     let make_card = |key: &str| {
-        col()
+        panel_card(col(), theme)
             .key(key.to_owned())
             .grow(1.0)
             .min_w(220.0)
             .padding(16.0)
             .gap(12.0)
-            .radius(theme.kit.radius.md)
-            .fill(theme.colors.mantle)
-            .border(1.0, theme.colors.border_subtle)
             .child(
                 Skeleton::new()
                     .width(96.0)
@@ -285,13 +283,10 @@ fn loading_skeleton_grid(theme: &UsineTheme) -> El {
                 .child(make_card("stats-skel-3")),
         )
         .child(
-            col()
+            panel_card(col(), theme)
                 .w_full()
                 .padding(16.0)
                 .gap(12.0)
-                .radius(theme.kit.radius.md)
-                .fill(theme.colors.mantle)
-                .border(1.0, theme.colors.border_subtle)
                 .child(
                     Skeleton::new()
                         .width(120.0)
@@ -386,13 +381,10 @@ pub fn overview_section(state: &AppState, theme: &UsineTheme) -> El {
 
         if data.tasks.is_empty() {
             body = body.child(
-                row()
+                panel_card(row(), theme)
                     .key("stats-empty-note")
                     .w_full()
                     .padding(16.0)
-                    .radius(theme.kit.radius.md)
-                    .fill(theme.colors.mantle)
-                    .border(1.0, theme.colors.border_subtle)
                     .child(
                         text(format!("No tasks done {}.", window_phrase(data.window)))
                             .font(theme.kit.ty.ui)
@@ -423,14 +415,11 @@ pub fn overview_section(state: &AppState, theme: &UsineTheme) -> El {
             body = body.child(kpis);
 
             // 2. Tasks Done chart card.
-            let chart_card = col()
+            let chart_card = panel_card(col(), theme)
                 .key("stats-tasks-chart-card")
                 .w_full()
                 .padding(16.0)
                 .gap(12.0)
-                .radius(theme.kit.radius.md)
-                .fill(theme.colors.mantle)
-                .border(1.0, theme.colors.border_subtle)
                 .child(
                     row()
                         .w_full()
@@ -556,14 +545,11 @@ pub fn overview_section(state: &AppState, theme: &UsineTheme) -> El {
         section = section.child(loading_skeleton_grid(theme));
     } else {
         section = section.child(
-            row()
+            panel_card(row(), theme)
                 .key("stats-idle-note")
                 .w_full()
                 .px(16.0)
                 .py(12.0)
-                .radius(theme.kit.radius.md)
-                .fill(theme.colors.mantle)
-                .border(1.0, theme.colors.border_subtle)
                 .child(
                     text(format!(
                         "No statistics loaded yet ({}).",

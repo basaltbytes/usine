@@ -2,7 +2,7 @@ use super::form::agent_form_body;
 use super::{build_agent_json, effort_tone, harness_badge_el};
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons, tone_border};
-use crate::ui::components::{Column, data_table, empty_state};
+use crate::ui::components::{Column, data_table, empty_state, surface_card};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
     EditorLayout, PageKind, create_entity_panel, dispatch_entity_save, settings_page,
@@ -58,7 +58,7 @@ fn invalid_agents_alert_card(invalid: &[InvalidAgentView], theme: &UsineTheme) -
     for (idx, inv) in invalid.iter().enumerate() {
         let target_name = inv.name.clone();
         let safe_name = sanitize_key_segment(&inv.name);
-        let row_el = row()
+        let row_el = surface_card(row(), theme)
             .key(format!("invalid-agent-row-{safe_name}-{idx}"))
             .role("button")
             .label(format!("Inspect invalid agent {}", inv.name))
@@ -68,9 +68,6 @@ fn invalid_agents_alert_card(invalid: &[InvalidAgentView], theme: &UsineTheme) -
             .gap(12.0)
             .center_y()
             .flex_wrap()
-            .radius(theme.kit.radius.sm)
-            .fill(theme.colors.crust.alpha(0.55))
-            .border(1.0, tone_border(theme.colors.run_failed))
             .cursor(Cursor::Pointer)
             .focusable(true)
             .hover_fill(theme.colors.run_failed.alpha(0.14))

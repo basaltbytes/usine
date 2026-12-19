@@ -16,7 +16,8 @@ use usine_rune_core::version_gate::{CLIENT_VERSION, VersionGateState};
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{
-    gate_card, gate_screen, open_external_url, usine_mark_badge, usine_mark_running_el,
+    gate_card, gate_screen, open_external_url, panel_card, surface_card, usine_mark_badge,
+    usine_mark_running_el,
 };
 
 use manager::device_token_card;
@@ -108,12 +109,9 @@ pub fn version_gate_view(state: &AppState, theme: &UsineTheme) -> El {
                 ),
         );
 
-    let details = col()
+    let details = surface_card(col(), theme)
         .key("version-gate-details")
         .w_full()
-        .radius(theme.kit.radius.md)
-        .fill(theme.colors.base)
-        .border(1.0, theme.colors.border_subtle)
         .child(detail_kv_row(
             "version-gate-client-pill",
             "App",
@@ -436,21 +434,14 @@ fn keychain_notice_callout(key: &'static str, state: &AppState, theme: &UsineThe
 }
 
 fn base_row(theme: &UsineTheme) -> El {
-    row()
-        .w_full()
-        .center_y()
-        .radius(theme.kit.radius.md)
-        .fill(theme.colors.base)
-        .border(1.0, theme.colors.border_subtle)
+    panel_card(row(), theme).w_full().center_y()
 }
 
 fn status_box(border: Color, theme: &UsineTheme) -> El {
-    col()
+    surface_card(col(), theme)
         .w_full()
         .padding(16.0)
         .gap(12.0)
-        .radius(theme.kit.radius.md)
-        .fill(theme.colors.base)
         .border(1.0, border)
 }
 

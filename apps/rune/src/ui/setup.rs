@@ -15,6 +15,7 @@ use crate::state::AppState;
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{
     empty_state, open_external_url, page_heading, page_scroll, panel_card, status_badge,
+    surface_card,
 };
 use crate::ui::stall::{NoticeContext, render_notice_action_button};
 
@@ -142,16 +143,6 @@ fn cancel_btn(cmd: AppCommand, key: impl Into<String>, theme: &UsineTheme) -> El
         .key(key.into())
 }
 
-fn nested_card(theme: &UsineTheme) -> El {
-    col()
-        .w_full()
-        .padding(16.0)
-        .gap(12.0)
-        .radius(theme.kit.radius.md)
-        .fill(theme.colors.base)
-        .border(1.0, theme.colors.border_subtle)
-}
-
 fn inline_submit_row(
     input: El,
     btn_label: &str,
@@ -195,13 +186,18 @@ fn github_identity_section(
                 .font(theme.heading_lg())
                 .color(theme.colors.text),
         );
-    let mut card = panel_card(theme).key("setup-github-card").child(
-        spread_row()
-            .gap(8.0)
-            .flex_wrap()
-            .child(heading)
-            .children(badge),
-    );
+    let mut card = panel_card(col(), theme)
+        .w_full()
+        .padding(16.0)
+        .gap(12.0)
+        .key("setup-github-card")
+        .child(
+            spread_row()
+                .gap(8.0)
+                .flex_wrap()
+                .child(heading)
+                .children(badge),
+        );
 
     let Some(setup_view) = setup else {
         return card.child(
@@ -330,7 +326,10 @@ fn labeled_input(
 }
 
 fn create_app_card(state: &AppState, setup_view: &SetupStateView, theme: &UsineTheme) -> El {
-    let mut card = nested_card(theme)
+    let mut card = surface_card(col(), theme)
+        .w_full()
+        .padding(16.0)
+        .gap(12.0)
         .key("setup-create-app-card")
         .child(title_text("Create GitHub App", theme))
         .child(muted_small(
@@ -389,14 +388,11 @@ fn create_app_card(state: &AppState, setup_view: &SetupStateView, theme: &UsineT
             .child(text("Preparing GitHub App manifest…").font(theme.kit.ty.ui).color(theme.colors.subtext0).wrap().w_full())
             .child(row().child(primary_btn("Create GitHub App", &icons::EXTERNAL, "setup-create-app-btn", true, |_| {}, theme))),
         SetupManifestState::Waiting { start_url, .. } => card.child(
-            col()
+            surface_card(col(), theme)
                 .key("setup-manifest-waiting")
                 .w_full()
                 .padding(12.0)
-                .gap(8.0)
-                .radius(theme.kit.radius.md)
-                .fill(theme.colors.surface0.alpha(0.35))
-                .border(1.0, tone_border(theme.colors.mauve))
+                .gap(8.0).border(1.0, tone_border(theme.colors.mauve))
                 .child(title_text("Waiting for GitHub", theme))
                 .child(muted_small(
                     "Finish creating the GitHub App in your browser. This screen checks automatically every 2 seconds.",
@@ -456,13 +452,18 @@ fn append_personal_identity(
             theme,
         );
         card = card.child(
-            nested_card(theme).key("setup-personal-detected").child(
-                spread_row()
-                    .gap(12.0)
-                    .flex_wrap()
-                    .child(summary)
-                    .child(use_btn),
-            ),
+            surface_card(col(), theme)
+                .w_full()
+                .padding(16.0)
+                .gap(12.0)
+                .key("setup-personal-detected")
+                .child(
+                    spread_row()
+                        .gap(12.0)
+                        .flex_wrap()
+                        .child(summary)
+                        .child(use_btn),
+                ),
         );
     } else if let Some(msg) = setup_view.personal_unavailable_message() {
         card = card.child(callout_box(
@@ -581,7 +582,10 @@ fn append_repositories_state(
 }
 
 fn first_member_card(state: &AppState, setup_view: &SetupStateView, theme: &UsineTheme) -> El {
-    let mut card = nested_card(theme)
+    let mut card = surface_card(col(), theme)
+        .w_full()
+        .padding(16.0)
+        .gap(12.0)
         .key("setup-first-member-card")
         .child(title_text("Enroll first member", theme))
         .child(muted_small(

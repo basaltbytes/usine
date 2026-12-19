@@ -5,7 +5,7 @@ use super::{
 };
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons, tone_border};
-use crate::ui::components::{github_label_chip, item_state_icon};
+use crate::ui::components::{github_label_chip, item_state_icon, surface_card};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{field_divider, field_problem, settings_card};
 use rune::{Color, Cursor, El, TextEdit, col, icon, row, text};
@@ -258,13 +258,10 @@ pub(super) fn board_lanes_card(state: &AppState, project_id: &str, theme: &Usine
 
     if lanes.is_empty() {
         body = body.child(
-            row()
+            surface_card(row(), theme)
                 .w_full()
                 .px(12.0)
                 .py(12.0)
-                .radius(theme.kit.radius.sm)
-                .fill(theme.colors.crust.alpha(0.45))
-                .border(1.0, theme.colors.border_subtle)
                 .child(
                     text("No board lanes configured. Add lanes to group issues and pull requests by label or GitHub state.")
                         .font(theme.kit.ty.small)
@@ -585,14 +582,11 @@ pub(super) fn board_lanes_card(state: &AppState, project_id: &str, theme: &Usine
                         .key(format!("project-lane-lbl-add-{safe_id}-{idx}")),
                 );
 
-            let mut lane_card = col()
+            let mut lane_card = surface_card(col(), theme)
                 .key(format!("project-lane-card-{safe_id}-{idx}"))
                 .w_full()
                 .padding(12.0)
                 .gap(12.0)
-                .radius(theme.kit.radius.sm)
-                .fill(theme.colors.surface0.alpha(0.28))
-                .border(1.0, theme.colors.border_subtle)
                 .child(top_row);
 
             if let Some(err) = lane_name_err {

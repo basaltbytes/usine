@@ -197,9 +197,7 @@ pub(super) fn render_breakdown_card(
             );
             rows.push(r);
         }
-        table
-            .build(rows, theme)
-            .fill(theme.colors.crust.alpha(0.42))
+        table.build(rows, theme)
     };
 
     detail_card(title, Some(tabs_el), body, theme)

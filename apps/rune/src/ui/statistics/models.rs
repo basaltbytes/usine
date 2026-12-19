@@ -6,7 +6,7 @@ use usine_rune_core::api::types::{AgentModelsView, ModelOutcomeView, OperatorVie
 
 use crate::state::{AppState, Route, format_cost, format_tokens};
 use crate::theme::UsineTheme;
-use crate::ui::components::{Column, brand_mark_el, data_table};
+use crate::ui::components::{Column, brand_mark_el, data_table, panel_card};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::status_pill;
 use crate::ui::statistics::right_cell;
@@ -270,11 +270,7 @@ pub(crate) fn model_comparison_table(
         );
         rows.push(r);
     }
-    container.child(
-        table
-            .build(rows, theme)
-            .fill(theme.colors.crust.alpha(0.42)),
-    )
+    container.child(table.build(rows, theme))
 }
 
 /// Renders one `AgentModelsView` block for the Overview Statistics Models section, linking the
@@ -373,13 +369,10 @@ pub(crate) fn overview_agent_models_card(
             count_label(entry.tasks, "completed task", "completed tasks")
         };
 
-        col()
+        panel_card(col(), theme)
             .w_full()
             .padding(16.0)
             .gap(12.0)
-            .radius(theme.kit.radius.md)
-            .fill(theme.colors.mantle)
-            .border(1.0, theme.colors.border_subtle)
             .child(
                 row()
                     .w_full()

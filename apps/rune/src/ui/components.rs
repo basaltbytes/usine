@@ -114,13 +114,10 @@ pub fn usine_mark_running_el(size: f32, theme: &UsineTheme) -> El {
 /// Renders subtle `Skeleton` shimmer lines alongside a clean loading header.
 pub fn loading_skeleton_panel(title: &str, subtitle: &str, lines: usize, theme: &UsineTheme) -> El {
     let shimmer_color = theme.colors.surface0.alpha(0.70);
-    col()
+    panel_card(col(), theme)
         .w_full()
         .padding(16.0)
         .gap(12.0)
-        .radius(theme.kit.radius.md)
-        .fill(theme.colors.mantle)
-        .border(1.0, theme.colors.border_subtle)
         .child(
             row()
                 .gap(12.0)
@@ -614,25 +611,17 @@ pub fn inset_header_corners(radius: f32) -> [f32; 4] {
     [radius, radius, 0.0, 0.0]
 }
 
-/// Standard Mantle card with subtle hairline border and clean padding.
-pub fn panel_card(theme: &UsineTheme) -> El {
-    col()
-        .w_full()
-        .padding(16.0)
-        .gap(12.0)
+pub fn panel_card(frame: El, theme: &UsineTheme) -> El {
+    frame
         .radius(theme.kit.radius.md)
         .fill(theme.colors.mantle)
         .border(1.0, theme.colors.border_subtle)
 }
 
-/// Elevated Surface0 card for nested or highlighted items.
-pub fn surface_card(theme: &UsineTheme) -> El {
-    col()
-        .w_full()
-        .padding(16.0)
-        .gap(12.0)
+pub fn surface_card(frame: El, theme: &UsineTheme) -> El {
+    frame
         .radius(theme.kit.radius.sm)
-        .fill(theme.colors.surface0)
+        .fill(theme.colors.base)
         .border(1.0, theme.colors.border_subtle)
 }
 
@@ -644,15 +633,12 @@ pub fn empty_state(
     action: Option<El>,
     theme: &UsineTheme,
 ) -> El {
-    let mut inner = col()
+    let mut inner = panel_card(col(), theme)
         .w_full()
         .py(24.0)
         .px(20.0)
         .gap(8.0)
         .items_center()
-        .radius(theme.kit.radius.md)
-        .fill(theme.colors.mantle)
-        .border(1.0, theme.colors.border_subtle)
         .child(
             row()
                 .size(34.0, 34.0)

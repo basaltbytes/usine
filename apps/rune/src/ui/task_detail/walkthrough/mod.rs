@@ -479,34 +479,39 @@ pub fn view(
             }
             single_column_walkthrough(
                 inner.child(
-                    panel_card(theme).key("task-walkthrough-load-card").child(
-                        row()
-                            .w_full()
-                            .center_y()
-                            .justify_between()
-                            .gap(12.0)
-                            .child(
-                                text("Walkthrough ready to load from server.")
-                                    .font(theme.kit.ty.ui)
-                                    .color(theme.colors.subtext0),
-                            )
-                            .child(
-                                Button::new("Load walkthrough")
-                                    .icon(&icons::LAYERS)
-                                    .variant(ButtonVariant::Contrast)
-                                    .control_size(ControlSize::Small)
-                                    .on_press(move |s: &mut AppState| {
-                                        outputs::dispatch_walkthrough_load(
-                                            s,
-                                            rid.clone(),
-                                            name.clone(),
-                                            false,
-                                        );
-                                    })
-                                    .build(&theme.kit)
-                                    .key("task-walkthrough-load-btn"),
-                            ),
-                    ),
+                    panel_card(col(), theme)
+                        .w_full()
+                        .padding(16.0)
+                        .gap(12.0)
+                        .key("task-walkthrough-load-card")
+                        .child(
+                            row()
+                                .w_full()
+                                .center_y()
+                                .justify_between()
+                                .gap(12.0)
+                                .child(
+                                    text("Walkthrough ready to load from server.")
+                                        .font(theme.kit.ty.ui)
+                                        .color(theme.colors.subtext0),
+                                )
+                                .child(
+                                    Button::new("Load walkthrough")
+                                        .icon(&icons::LAYERS)
+                                        .variant(ButtonVariant::Contrast)
+                                        .control_size(ControlSize::Small)
+                                        .on_press(move |s: &mut AppState| {
+                                            outputs::dispatch_walkthrough_load(
+                                                s,
+                                                rid.clone(),
+                                                name.clone(),
+                                                false,
+                                            );
+                                        })
+                                        .build(&theme.kit)
+                                        .key("task-walkthrough-load-btn"),
+                                ),
+                        ),
                 ),
                 theme,
             )

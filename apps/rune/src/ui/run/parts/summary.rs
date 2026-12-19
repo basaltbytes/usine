@@ -8,7 +8,7 @@ use usine_rune_core::api::types::{AttemptOutcomeView, FailureView, RunDetailView
 
 use crate::state::{AppState, day_time_label, full_time_label, relative_time};
 use crate::theme::{UsineTheme, icons, tone_border};
-use crate::ui::components::{open_external_url, state_dot, usine_mark_running_el};
+use crate::ui::components::{open_external_url, panel_card, state_dot, usine_mark_running_el};
 
 use super::{
     harness_label_for, out_of_memory_el, result_message_el, run_markdown_el, salvage_line_el,
@@ -360,15 +360,12 @@ pub(crate) fn latest_run_message_el(
         body
     };
     Some(
-        col()
+        panel_card(col(), theme)
             .key("run-live-latest-message")
             .w_full()
             .min_w(0.0)
             .gap(4.0)
             .padding(8.0)
-            .radius(theme.kit.radius.md)
-            .fill(theme.colors.mantle)
-            .border(1.0, theme.colors.border_subtle)
             .child(
                 row()
                     .w_full()

@@ -16,7 +16,9 @@ use crate::state::{AppState, BoardCancelConfirm, BoardMenuSub, elapsed_label, fu
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
 use crate::ui::board::card::{current_run, origin_number, retry_description};
 use crate::ui::board::commit_board_move;
-use crate::ui::components::{item_state_icon, open_external_url, usine_mark_running_el};
+use crate::ui::components::{
+    item_state_icon, open_external_url, surface_card, usine_mark_running_el,
+};
 
 /// Formats an item kind + number for sentences, e.g. `issue #142` or `pull request #188`.
 pub(crate) fn item_subject(kind: &str, number: u64) -> String {
@@ -386,15 +388,12 @@ fn run_history_section(
         .board_ui
         .run_history
         .get(&(item.repository.clone(), orig_num));
-    let mut sub_list = col()
+    let mut sub_list = surface_card(col(), theme)
         .key("card-menu-run-history-list")
         .w_full()
         .mt(2.0)
         .padding(4.0)
-        .gap(2.0)
-        .radius(theme.kit.radius.sm)
-        .fill(theme.colors.base)
-        .border(1.0, theme.colors.border_subtle);
+        .gap(2.0);
 
     if cache.is_none_or(|c| c.loading) {
         sub_list = sub_list.child(
@@ -559,15 +558,12 @@ fn move_to_section(
         return trigger;
     }
 
-    let mut sub_list = col()
+    let mut sub_list = surface_card(col(), theme)
         .key("card-menu-move-to-list")
         .w_full()
         .mt(2.0)
         .padding(4.0)
-        .gap(2.0)
-        .radius(theme.kit.radius.sm)
-        .fill(theme.colors.base)
-        .border(1.0, theme.colors.border_subtle);
+        .gap(2.0);
 
     for target in writable_targets {
         let pid = project_id.to_owned();

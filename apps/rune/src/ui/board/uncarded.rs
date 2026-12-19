@@ -10,6 +10,7 @@ use usine_rune_core::api::types::{ProjectView, RunSummaryView};
 
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
+use crate::ui::components::panel_card;
 use crate::ui::components::status_badge;
 
 /// Returns the project's runs whose `item_key` is not represented by any card on the board.
@@ -168,15 +169,12 @@ pub fn view(runs: &[&RunSummaryView], theme: &UsineTheme) -> El {
         rows_col = rows_col.child(r);
     }
 
-    col()
+    panel_card(col(), theme)
         .key("board-uncarded-runs")
         .w_full()
         .max_w(1024.0)
         .padding(16.0)
         .gap(12.0)
-        .radius(theme.kit.radius.md)
-        .fill(theme.colors.mantle)
-        .border(1.0, theme.colors.border_subtle)
         .clip_soft(0.0)
         .child(header)
         .child(col().w_full().scroll_x().child(rows_col))

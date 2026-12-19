@@ -9,6 +9,7 @@ use usine_rune_core::config::SavedConnection;
 
 use crate::state::{AppState, PendingConnectionSwitch};
 use crate::theme::{ThemedOverlay, UsineTheme, icons, tone_border};
+use crate::ui::components::panel_card;
 
 use super::{
     base_row, format_token_expiry, is_remote_connection, keychain_notice_callout, labeled_input,
@@ -451,14 +452,11 @@ fn add_remote_section(state: &AppState, theme: &UsineTheme) -> El {
         .build(&theme.kit)
         .key("connections-add-remote-btn");
 
-    let mut form = col()
+    let mut form = panel_card(col(), theme)
         .key("connections-add-remote-form")
         .w_full()
         .padding(16.0)
         .gap(12.0)
-        .radius(theme.kit.radius.md)
-        .fill(theme.colors.base)
-        .border(1.0, theme.colors.border_subtle)
         .child(
             text("Add remote instance")
                 .font(theme.kit.ty.small_medium)
