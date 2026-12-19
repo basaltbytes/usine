@@ -34,12 +34,6 @@ use self::full::{
 };
 use crate::state::{AppState, Route};
 
-use self::desktop::{
-    scene_browser_sign_in, scene_connections, scene_desktop_updates, scene_first_launch,
-    scene_version_mismatch, scene_version_mismatch_channel, scene_version_mismatch_next_on_stable,
-    scene_version_mismatch_server_older,
-};
-
 type SceneEntry = (&'static str, fn(&mut AppState));
 
 static SCENES: &[SceneEntry] = &[
@@ -138,6 +132,11 @@ static SCENES: &[SceneEntry] = &[
     ("project-settings", scene_project_settings),
     ("agents", scene_agents),
     ("agent-detail", scene_agent_detail),
+    ("editor-9", |s| full::scene_source(s, 9)),
+    ("editor-99", |s| full::scene_source(s, 99)),
+    ("editor-1000", |s| full::scene_source(s, 1000)),
+    ("editor-file-error", full::scene_file_error),
+    ("editor-changed-by", full::scene_changed_by),
     ("workers", scene_workers),
     ("worker-detail", scene_worker_detail),
     ("plugins", scene_plugins),
@@ -147,20 +146,23 @@ static SCENES: &[SceneEntry] = &[
     ("history", scene_history),
     ("members", scene_members),
     ("tokens", scene_tokens),
-    ("connections", scene_connections),
-    ("browser-sign-in", scene_browser_sign_in),
-    ("version-mismatch", scene_version_mismatch),
-    ("desktop-updates", scene_desktop_updates),
-    ("version-mismatch-channel", scene_version_mismatch_channel),
+    ("connections", desktop::scene_connections),
+    ("browser-sign-in", desktop::scene_browser_sign_in),
+    ("version-mismatch", desktop::scene_version_mismatch),
+    ("desktop-updates", desktop::scene_desktop_updates),
+    (
+        "version-mismatch-channel",
+        desktop::scene_version_mismatch_channel,
+    ),
     (
         "version-mismatch-server-older",
-        scene_version_mismatch_server_older,
+        desktop::scene_version_mismatch_server_older,
     ),
     (
         "version-mismatch-next-on-stable",
-        scene_version_mismatch_next_on_stable,
+        desktop::scene_version_mismatch_next_on_stable,
     ),
-    ("first-launch", scene_first_launch),
+    ("first-launch", desktop::scene_first_launch),
 ];
 
 /// Returns the deterministic headless scenes for `--scene` / `--snap` and tests.

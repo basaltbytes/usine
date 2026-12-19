@@ -26,6 +26,10 @@ fn loop_entity(state: &AppState) -> ConfigurationEntityView {
 fn editing_loop_tools_writes_the_full_source_and_reloads_the_form() {
     let (mut rt, mut rx) = build_loops_runtime("loops-drawer");
     rt.update(|s, tx| {
+        let Some(FactoryOverview::Ready { web_pages, .. }) = s.overview.as_mut() else {
+            panic!("expected a ready factory");
+        };
+        *web_pages = "all".into();
         s.apply_backend_event(
             BackendEvent::LoopCheckLoaded {
                 request_id: 1,
@@ -57,6 +61,7 @@ fn editing_loop_tools_writes_the_full_source_and_reloads_the_form() {
     });
     rt.frame(0.1);
     assert!(rt.find("flow-loop-drawer").is_none());
+    assert!(rt.find("entity-view-history-loop-core_implement").is_some());
     rt.key(KeyEvent::from(Key::Escape));
     rt.frame(0.1);
     click_key(&mut rt, "entity-source-textarea-loop-core_implement");

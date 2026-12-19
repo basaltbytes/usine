@@ -1,4 +1,5 @@
 mod drafts_save;
+mod fields;
 mod layout;
 
 use serde_json::{Value, json};
@@ -736,34 +737,7 @@ fn edits_enforce_disjoint_lists_outcome_validation_and_label_renaming() {
 }
 
 #[test]
-fn payload_fields_and_configuration_view_deserialization() {
-    let issue_fields = payload_fields_for_stream(FlowStream::Issue);
-    assert!(issue_fields.iter().any(|f| f.path == "repo.name"));
-    assert!(
-        issue_fields
-            .iter()
-            .any(|f| f.path == "item.labels.nodes[0].name")
-    );
-    assert!(!issue_fields.iter().any(|f| f.path == "item.mergeable"));
-
-    let pr_fields = payload_fields_for_stream(FlowStream::Pr);
-    assert!(pr_fields.iter().any(|f| f.path == "item.mergeable"));
-    assert!(
-        pr_fields
-            .iter()
-            .any(|f| f.path == "item.statusCheckRollup.state")
-    );
-
-    let sched_fields = payload_fields_for_stream(FlowStream::Schedule);
-    assert!(sched_fields.iter().any(|f| f.path == "item.tick.cron"));
-
-    let (inserted, cursor) = insert_payload_field("Fix #", 5, "item.number", true);
-    assert_eq!(inserted, "Fix #{{ item.number }}");
-    assert_eq!(cursor, inserted.len());
-
-    let (replaced, _) = insert_payload_field("item.la == true", 7, "item.labels.totalCount", false);
-    assert_eq!(replaced, "item.labels.totalCount == true");
-
+fn configuration_view_deserialization() {
     // Full ConfigurationView wire JSON matching apps/web fixture.ts.
     let config: ConfigurationView = serde_json::from_value(json!({
         "projects": [{

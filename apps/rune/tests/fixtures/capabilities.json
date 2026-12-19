@@ -1,0 +1,212 @@
+{
+  "streams": [
+    {
+      "name": "github.issue",
+      "label": "issue",
+      "settingFields": [],
+      "condition": "unless-labels",
+      "repository": "source",
+      "subject": "item",
+      "labels": true,
+      "pullRequest": false,
+      "backfill": true,
+      "loopKeys": ["labels", "ci"],
+      "environment": {
+        "types": [
+          {
+            "name": "RepoContext",
+            "fields": [
+              {
+                "name": "name",
+                "type": "string",
+                "nullable": false
+              },
+              {
+                "name": "owner",
+                "type": "string",
+                "nullable": false
+              },
+              {
+                "name": "url",
+                "type": "string",
+                "nullable": false
+              }
+            ]
+          },
+          {
+            "name": "Actor",
+            "fields": [
+              {
+                "name": "login",
+                "type": "string",
+                "nullable": false
+              }
+            ]
+          },
+          {
+            "name": "LabelActor",
+            "fields": [
+              {
+                "name": "login",
+                "type": "string",
+                "nullable": false
+              },
+              {
+                "name": "type",
+                "type": "string",
+                "nullable": false
+              }
+            ]
+          },
+          {
+            "name": "LabelEvent",
+            "fields": [
+              {
+                "name": "actor",
+                "type": "LabelActor",
+                "nullable": true
+              },
+              {
+                "name": "createdAt",
+                "type": "string",
+                "nullable": false
+              }
+            ]
+          },
+          {
+            "name": "Label",
+            "fields": [
+              {
+                "name": "name",
+                "type": "string",
+                "nullable": false
+              }
+            ]
+          },
+          {
+            "name": "Labels",
+            "fields": [
+              {
+                "name": "totalCount",
+                "type": "int",
+                "nullable": false
+              },
+              {
+                "name": "nodes",
+                "type": "list<Label>",
+                "nullable": false
+              }
+            ]
+          },
+          {
+            "name": "IssuePayload",
+            "fields": [
+              {
+                "name": "number",
+                "type": "int",
+                "nullable": false
+              },
+              {
+                "name": "title",
+                "type": "string",
+                "nullable": false
+              },
+              {
+                "name": "body",
+                "type": "string",
+                "nullable": false
+              },
+              {
+                "name": "url",
+                "type": "string",
+                "nullable": false
+              },
+              {
+                "name": "state",
+                "type": "string",
+                "nullable": false
+              },
+              {
+                "name": "author",
+                "type": "Actor",
+                "nullable": true
+              },
+              {
+                "name": "labels",
+                "type": "Labels",
+                "nullable": false
+              },
+              {
+                "name": "labelEvents",
+                "type": "map<string,LabelEvent>",
+                "nullable": false
+              }
+            ]
+          }
+        ],
+        "variables": [
+          {
+            "name": "repo",
+            "type": "RepoContext"
+          },
+          {
+            "name": "item",
+            "type": "IssuePayload"
+          }
+        ]
+      }
+    },
+    {
+      "name": "test.ping",
+      "label": "ping",
+      "repository": "source",
+      "subject": "none",
+      "condition": "required",
+      "labels": false,
+      "pullRequest": false,
+      "backfill": false,
+      "loopKeys": [],
+      "settingFields": [
+        {
+          "key": "every",
+          "label": "Every",
+          "default": 60
+        }
+      ],
+      "environment": {
+        "types": [
+          {
+            "name": "RepoContext",
+            "fields": [
+              {
+                "name": "name",
+                "type": "string",
+                "nullable": false
+              },
+              {
+                "name": "owner",
+                "type": "string",
+                "nullable": false
+              },
+              {
+                "name": "url",
+                "type": "string",
+                "nullable": false
+              }
+            ]
+          }
+        ],
+        "variables": [
+          {
+            "name": "repo",
+            "type": "RepoContext"
+          },
+          {
+            "name": "item",
+            "type": "string"
+          }
+        ]
+      }
+    }
+  ]
+}

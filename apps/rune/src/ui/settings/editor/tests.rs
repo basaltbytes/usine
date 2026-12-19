@@ -645,3 +645,181 @@ fn invalid_yaml_stays_editable_and_late_diagnostics_do_not_replace_new_edits() {
     assert!(state.entity_editor.text_mode);
     assert_eq!(state.entity_editor.source_input.text, "kind: [");
 }
+
+#[test]
+fn editor_shows_only_the_current_revision_author_across_saves_and_conflicts() {
+    use usine_rune_core::api::types::ConfigurationRevisionSummary;
+    use usine_rune_core::commands::{BackendEvent, EntityRevision};
+
+    let (mut state, _) = make_state();
+    state.deterministic_now_ms = Some(1_796_925_600_000);
+    let mut rt = Runtime::new(state, editor_view, (960.0, 760.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    assert!(rt.find("entity-view-history-agent-developer").is_some());
+    let byline = |rt: &Runtime<AppState>| {
+        rt.elements()
+            .into_iter()
+            .filter(|el| !el.exiting)
+            .filter_map(|el| el.text)
+            .find(|text| text.starts_with("Changed by"))
+    };
+    let revision = |name: &str, head, number, actor: Option<&str>| {
+        BackendEvent::EntityRevisionLoaded(EntityRevision {
+            key: ConfigurationEntityKey::new("agent", name),
+            head,
+            revision: ConfigurationRevisionSummary {
+                number,
+                actor: actor.map(str::to_owned),
+                time: "2026-12-10T17:48:00Z".into(),
+                message: None,
+                entities: vec![],
+            },
+        })
+    };
+    let entity = rt.state.entity_editor.entity.clone().expect("loaded agent");
+    let load = |number| BackendEvent::ConfigurationEntityLoaded {
+        kind: "agent".into(),
+        identifier: "developer".into(),
+        result: Ok(ConfigurationEntityView {
+            number,
+            ..entity.clone()
+        }),
+    };
+    let apply = |rt: &mut Runtime<AppState>, event| {
+        rt.update(|s, tx| s.apply_backend_event(event, tx));
+        rt.frame(0.1);
+    };
+
+    assert_eq!(byline(&rt), None);
+    for (name, head) in [("other", 4), ("developer", 3)] {
+        apply(&mut rt, revision(name, head, 2, None));
+        assert_eq!(byline(&rt), None);
+    }
+    apply(&mut rt, revision("developer", 4, 2, None));
+    assert_eq!(byline(&rt).as_deref(), Some("Changed by Local operator ·"));
+    assert!(collect_texts(&rt).iter().any(|s| s == "12m ago"));
+
+    apply(
+        &mut rt,
+        BackendEvent::ConfigurationEntitySaved {
+            kind: "agent".into(),
+            identifier: "developer".into(),
+            result: Ok(serde_json::from_value(json!({"number": 5})).expect("saved revision")),
+        },
+    );
+    assert_eq!(byline(&rt), None);
+    apply(&mut rt, load(5));
+    assert_eq!(byline(&rt), None);
+    apply(&mut rt, revision("developer", 5, 5, Some("Alex")));
+    assert_eq!(byline(&rt).as_deref(), Some("Changed by Alex ·"));
+
+    rt.update(|s, _| s.entity_editor.changed());
+    apply(&mut rt, load(6));
+    assert_eq!(byline(&rt), None);
+    apply(&mut rt, revision("developer", 6, 6, Some("Sam")));
+    apply(&mut rt, revision("developer", 5, 5, Some("Alex")));
+    assert_eq!(byline(&rt).as_deref(), Some("Changed by Sam ·"));
+}
+
+#[test]
+fn primary_enter_saves_the_active_form_or_source_once() {
+    use rune::{Key, KeyEvent, Mods};
+    for text_mode in [false, true] {
+        let (mut state, mut rx) = make_state();
+        state.entity_editor.text_mode = text_mode;
+        let source = state.entity_editor.source_input.text.clone();
+        let mut rt = Runtime::new(state, editor_view, (960.0, 760.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.click(if text_mode {
+            "entity-source-textarea-agent-developer"
+        } else {
+            "entity-commit-message-agent-developer"
+        });
+        for _ in 0..2 {
+            rt.key(KeyEvent {
+                key: Key::Enter,
+                mods: Mods {
+                    cmd: true,
+                    ..Default::default()
+                },
+            });
+            rt.frame(0.1);
+        }
+        let mut saves =
+            std::iter::from_fn(|| rx.try_recv().ok()).filter_map(|command| match command {
+                AppCommand::SaveConfigurationEntity { replacement, .. } => Some(replacement),
+                _ => None,
+            });
+        let saved = saves.next().expect("save while focused in the editor");
+        assert_eq!(saved.text, text_mode.then_some(source));
+        assert_eq!(
+            saved.value,
+            (!text_mode).then(|| json!({"model":"model-2"}))
+        );
+        assert!(saves.next().is_none());
+    }
+}
+
+#[test]
+fn failed_save_explains_the_file_stage_in_the_alert() {
+    let (mut state, _) = make_state();
+    state.entity_editor.write_error = Some(ConfigurationWriteError::FactoryConfig {
+        file: "agents/developer.md".into(),
+        stage: "yaml".into(),
+        message: "Line 2: incomplete sequence".into(),
+    });
+    let mut rt = Runtime::new(state, editor_view, (960.0, 760.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    let elements = rt.elements();
+    let alert = elements
+        .iter()
+        .find(|el| el.role == "alert")
+        .expect("save error");
+    for expected in [
+        "Frontmatter is not valid YAML",
+        "agents/developer.md",
+        "Line 2: incomplete sequence",
+    ] {
+        assert!(
+            elements
+                .iter()
+                .any(|el| el.path.starts_with(&alert.path) && el.text.as_deref() == Some(expected)),
+            "missing {expected} in the save error"
+        );
+    }
+}
+
+#[test]
+fn quarantine_explains_each_file_stage_and_shows_the_failing_expression() {
+    use usine_rune_core::api::types::ConfigFileError;
+    for (stage, label) in [
+        ("read", "Could not read the file"),
+        ("yaml", "Frontmatter is not valid YAML"),
+        ("frontmatter", "Frontmatter block missing or not closed"),
+        ("schema", "Invalid file name or field value"),
+        ("expression", "Invalid expression"),
+        ("reference", "Unknown agent, repository, or tag"),
+    ] {
+        let (mut state, _) = make_state();
+        let expression = (stage == "expression").then_some("item.number >");
+        state
+            .entity_editor
+            .entity
+            .as_mut()
+            .expect("loaded entity")
+            .quarantine = Some(ConfigFileError {
+            stage: stage.into(),
+            message: "Cannot load this agent".into(),
+            expression: expression.map(str::to_owned),
+            ..Default::default()
+        });
+        let mut rt = Runtime::new(state, editor_view, (960.0, 760.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        let texts = collect_texts(&rt);
+        assert!(texts.iter().any(|text| text == label), "{stage}");
+        if let Some(source) = expression {
+            assert!(texts.iter().any(|text| text == source));
+        }
+    }
+}

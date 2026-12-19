@@ -148,11 +148,37 @@ impl FetchCtx {
                 Err(err.to_string())
             }
         };
+        let loaded = result
+            .as_ref()
+            .ok()
+            .map(|entity| (entity.key.clone(), entity.number));
         self.emit(BackendEvent::ConfigurationEntityLoaded {
             kind,
             identifier,
             result,
         });
+
+        let Some((key, head)) = loaded else { return };
+        match self
+            .client
+            .configuration_revisions(None, Some(&key.kind), Some(&key.identifier), None, Some(1))
+            .await
+        {
+            Ok(page) => {
+                if let Some(revision) = page.revisions.into_iter().next() {
+                    self.emit(BackendEvent::EntityRevisionLoaded(
+                        crate::commands::EntityRevision {
+                            key,
+                            head,
+                            revision,
+                        },
+                    ));
+                }
+            }
+            Err(err) => {
+                warn!(entity = %key.as_key_string(), error = %err, "Failed to fetch latest configuration revision")
+            }
+        }
     }
 
     pub async fn probe_configuration_entity(&self, kind: String, identifier: String) {

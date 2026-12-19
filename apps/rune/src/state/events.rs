@@ -555,6 +555,7 @@ impl AppState {
                 identifier,
                 result,
             } => self.on_configuration_entity_loaded(kind, identifier, result),
+            BackendEvent::EntityRevisionLoaded(change) => self.on_entity_revision(change),
             BackendEvent::ConfigurationDraftChecked { request, result } => {
                 crate::ui::settings::editor::apply_draft(self, request, result);
             }

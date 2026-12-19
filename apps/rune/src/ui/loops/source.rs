@@ -1,8 +1,9 @@
 use rune::{El, row, text};
 use rune_kit::Button;
+use usine_rune_core::api::types::OperatorView;
 use usine_rune_core::commands::AppCommand;
 
-use crate::state::AppState;
+use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
 
 use super::{DrawerEditorMode, LoopsViewMode, PendingLeave};
@@ -31,6 +32,9 @@ pub(super) fn view(state: &AppState, project: &str, theme: &UsineTheme) -> El {
     let writable = state.can_edit_entity("loop", Some(project));
     let loaded = state.loops_ui.view_mode == LoopsViewMode::Flow;
     let action = if loaded { "Edit" } else { "Repair" };
+    let history = Route::ProjectHistory {
+        project: project.into(),
+    };
     let config = EntityEditorConfig {
         title: format!("{action} {}", ed.identifier),
         subtitle: Some("Edit the YAML frontmatter and Markdown prompt.".into()),
@@ -42,7 +46,9 @@ pub(super) fn view(state: &AppState, project: &str, theme: &UsineTheme) -> El {
             && writable
             && permissions.is_none_or(|p| p.delete_configuration_entity.allowed),
         direct_edit: true,
-        history_route: None,
+        history_route: (state.shows_view(OperatorView::ProjectConfiguration)
+            && state.can_access_route(&history))
+        .then_some(history),
         references: Vec::new(),
         allow_text_toggle: false,
     };
