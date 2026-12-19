@@ -50,7 +50,7 @@ pub enum AppCommand {
     },
     WindowVisible(bool),
     OpenTask {
-        etag: Option<String>,
+        validator: Option<super::TaskValidator>,
         repository: String,
         number: u64,
     },

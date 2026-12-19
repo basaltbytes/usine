@@ -176,6 +176,47 @@ pub struct TaskKey {
     pub number: u64,
 }
 
+/// The task validator covers the task view only. Its linked GitHub reads still
+/// need their own refresh when the server returns 304.
+#[derive(Clone, Debug)]
+pub struct TaskValidator {
+    pub etag: String,
+    pub(crate) links: TaskLinks,
+}
+
+impl TaskValidator {
+    pub fn new(etag: String, task: &crate::api::types::TaskView) -> Self {
+        Self {
+            etag,
+            links: TaskLinks::from(task),
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct TaskLinks {
+    pub newest_pr_number: Option<u64>,
+    pub open_prs: Vec<(u64, Option<String>)>,
+}
+
+impl From<&crate::api::types::TaskView> for TaskLinks {
+    fn from(task: &crate::api::types::TaskView) -> Self {
+        let pulls = task.items.iter().filter(|item| item.is_pull_request());
+        Self {
+            newest_pr_number: pulls.clone().map(|item| item.number).max(),
+            open_prs: pulls
+                .filter(|item| item.is_open())
+                .map(|item| {
+                    (
+                        item.number,
+                        item.pull_request.as_ref().map(|pr| pr.head.clone()),
+                    )
+                })
+                .collect(),
+        }
+    }
+}
+
 /// How an operator answers a supervisor turn's permission request.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PermissionAnswer {

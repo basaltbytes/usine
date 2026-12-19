@@ -76,7 +76,10 @@ impl FetchCtx {
             .refresh(async |tag| self.client.statistics_conditional(window, tag).await)
             .await
         {
-            Ok(None) => return true,
+            Ok(None) => {
+                info!(slot = "Statistics", ?window, status = 304, "Read unchanged");
+                return true;
+            }
             Ok(Some(stats)) => Ok(stats),
             Err(err) => {
                 self.observe_api_error(&err);
@@ -98,7 +101,15 @@ impl FetchCtx {
             .refresh(async |tag| self.client.run_statistics_conditional(window, tag).await)
             .await
         {
-            Ok(None) => return true,
+            Ok(None) => {
+                info!(
+                    slot = "RunStatistics",
+                    ?window,
+                    status = 304,
+                    "Read unchanged"
+                );
+                return true;
+            }
             Ok(Some(stats)) => Ok(stats),
             Err(err) => {
                 self.observe_api_error(&err);

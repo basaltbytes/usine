@@ -136,8 +136,8 @@ impl RuntimeActor {
             }
             AppCommand::WindowVisible(visible) => {
                 self.refreshes.hidden = !visible;
-                if !visible {
-                    self.refreshes.hover = None;
+                if !visible && let Some((slot, _)) = self.refreshes.hover.take() {
+                    info!(?slot, "Cancelled prefetch because window became hidden");
                 }
             }
             AppCommand::ForgetDetail(key) => self.refreshes.freshness.forget(&key.into()),
@@ -145,13 +145,13 @@ impl RuntimeActor {
             AppCommand::OpenTask {
                 repository,
                 number,
-                etag,
+                validator,
             } => {
-                self.open_task(TaskKey { repository, number }, etag);
+                self.open_task(TaskKey { repository, number }, validator);
             }
             AppCommand::CloseTask => {
                 self.active_view.task = None;
-                self.active_view.task_etag = None;
+                self.active_view.task_validator = None;
             }
             AppCommand::LoadMoreTaskRuns {
                 repository,

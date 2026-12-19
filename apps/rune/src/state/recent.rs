@@ -248,24 +248,48 @@ mod tests {
     #[test]
     fn reopening_a_task_shows_its_body_and_requests_one_revalidation() {
         let (mut state, mut rx) = state();
-        for n in 1..=2 {
-            open(&mut state, n);
-            deliver(&mut state, n);
-        }
-        while rx.try_recv().is_ok() {}
         open(&mut state, 1);
+        deliver(&mut state, 1);
+        let updated = state.refresh.last_updated.clone().unwrap();
+        let key = state.active_task.as_ref().unwrap().key.clone();
+        open(&mut state, 2);
+        deliver(&mut state, 2);
+        while rx.try_recv().is_ok() {}
+        state.hover_detail(&DetailKey::Task(key.clone()), true);
+        assert!(rx.try_recv().is_err());
+        open(&mut state, 1);
+        assert_eq!(state.refresh.last_updated, Some(updated));
         let task = state.active_task.as_ref().unwrap();
         assert!(!task.loading);
         assert_eq!(task.task.as_ref().unwrap().title, "Task 1");
         assert!(
-            matches!(rx.try_recv(),Ok(AppCommand::OpenTask {number:1,etag:Some(tag),..}) if tag=="tag-1")
+            matches!(rx.try_recv(),Ok(AppCommand::OpenTask {number:1,validator:Some(tag),..}) if tag.etag=="tag-1")
         );
         assert!(rx.try_recv().is_err());
+
+        state.apply_backend_event(
+            BackendEvent::TaskLoadFailed {
+                key,
+                error: usine_rune_core::commands::ReadError::Failed("offline".into()),
+            },
+            &mut Tx::at(2.0),
+        );
+        open(&mut state, 2);
+        while rx.try_recv().is_ok() {}
+        open(&mut state, 1);
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(AppCommand::OpenTask {
+                number: 1,
+                validator: None,
+                ..
+            })
+        ));
     }
 
     #[test]
     fn ninth_task_evicts_the_least_recently_opened_and_prefetch_never_replaces_the_open_task() {
-        let (mut state, _rx) = state();
+        let (mut state, mut rx) = state();
         for n in 1..=8 {
             open(&mut state, n);
             deliver(&mut state, n);
@@ -273,6 +297,10 @@ mod tests {
         open(&mut state, 1);
         open(&mut state, 9);
         deliver(&mut state, 9);
+        assert!(
+            std::iter::from_fn(|| rx.try_recv().ok()).any(|cmd| matches!(cmd,
+            AppCommand::ForgetDetail(DetailKey::Task(key)) if key.number == 2))
+        );
         open(&mut state, 1);
         assert!(!state.active_task.as_ref().unwrap().loading);
         open(&mut state, 2);
@@ -300,7 +328,7 @@ mod tests {
 
     #[test]
     fn prefetch_evicts_the_oldest_of_four_runs_and_keeps_the_open_run() {
-        let (mut state, _rx) = state();
+        let (mut state, mut rx) = state();
         let (_, seed) = super::super::scenes()
             .iter()
             .find(|(name, _)| *name == "run")
@@ -320,11 +348,76 @@ mod tests {
                 &mut Tx::at(n as f64),
             );
         }
+        assert!(
+            std::iter::from_fn(|| rx.try_recv().ok()).any(|cmd| matches!(cmd,
+            AppCommand::ForgetDetail(DetailKey::Run(id)) if id == "other-1"))
+        );
+        state.hover_detail(&DetailKey::Run("other-2".into()), true);
+        assert!(rx.try_recv().is_err());
         state.open_run_drawer("other-2".into());
         assert!(!state.active_run.as_ref().unwrap().loading);
         state.open_run_drawer(original);
         assert!(!state.active_run.as_ref().unwrap().loading);
         state.open_run_drawer("other-1".into());
+        assert!(state.active_run.as_ref().unwrap().loading);
+    }
+
+    #[test]
+    fn kept_runs_limit_history_merge_late_events_and_expire_with_tasks_on_connection_switch() {
+        let (mut state, mut rx) = state();
+        let (_, seed) = super::super::scenes()
+            .iter()
+            .find(|(name, _)| *name == "run")
+            .unwrap();
+        seed(&mut state);
+        let detail = state.active_run.as_mut().unwrap().detail.as_mut().unwrap();
+        let id = detail.run.id.clone();
+        let mut event = detail.transcript[0].clone();
+        detail.transcript = (1..=1501)
+            .map(|sequence| {
+                event.sequence = sequence;
+                event.clone()
+            })
+            .collect();
+        let mut tail = detail.clone();
+        event.sequence = 1502;
+        tail.transcript = vec![event];
+
+        open(&mut state, 1);
+        deliver(&mut state, 1);
+        state.open_run_drawer(id.clone());
+        let kept = state.active_run.as_ref().unwrap().detail.as_ref().unwrap();
+        assert_eq!(kept.transcript.len(), 1500);
+        assert_eq!(kept.transcript[0].sequence, 2);
+        state.close_run_drawer();
+        state.apply_backend_event(
+            BackendEvent::RunLoaded {
+                detail: tail,
+                append_tail: true,
+                prepend_earlier: false,
+                earlier_attempt_id: None,
+            },
+            &mut Tx::at(2.0),
+        );
+        while rx.try_recv().is_ok() {}
+        state.open_run_drawer(id.clone());
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(AppCommand::OpenRun {
+                after: Some(1502),
+                ..
+            })
+        ));
+        let kept = state.active_run.as_ref().unwrap().detail.as_ref().unwrap();
+        assert_eq!(kept.transcript.len(), 1500);
+        assert_eq!(kept.transcript[0].sequence, 3);
+
+        state.close_run_drawer();
+        open(&mut state, 2);
+        state.switch_instance("/tmp/second-instance".into());
+        open(&mut state, 1);
+        state.open_run_drawer(id);
+        assert!(state.active_task.as_ref().unwrap().loading);
         assert!(state.active_run.as_ref().unwrap().loading);
     }
 

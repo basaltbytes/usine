@@ -13,7 +13,7 @@ use crate::api::client::{ApiError, UsineClient};
 use crate::api::types::ChangeNotice;
 use crate::commands::{
     AppCommand, BackendEvent, ConfigSection, ConfigurationWriteError, EventSink, ServerPhase,
-    ServerSnapshot, TaskKey,
+    ServerSnapshot, TaskKey, TaskValidator,
 };
 use crate::config::{
     DesktopPaths, LaunchOptions, PersistedConfig, lane_fold_key, resolve_instance_dir,
@@ -460,7 +460,7 @@ impl RuntimeActor {
 
     pub(super) fn clear_refresh_state(&mut self) {
         self.refreshes.clear();
-        self.active_view.task_etag = None;
+        self.active_view.task_validator = None;
         self.active_view.run_last_seq = None;
         self.pending_sse_plan = None;
         self.sse_flush_deadline = None;

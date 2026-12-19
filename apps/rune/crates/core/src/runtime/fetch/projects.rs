@@ -8,7 +8,7 @@ impl FetchCtx {
             .refresh(async |tag| self.client.desk_conditional(tag).await)
             .await
         {
-            Ok(None) => (),
+            Ok(None) => info!(slot = "Desk", status = 304, "Read unchanged"),
             Ok(Some(desk)) => self.emit(BackendEvent::DeskLoaded(desk)),
             Err(err) => {
                 self.observe_api_error(&err);
@@ -35,7 +35,13 @@ impl FetchCtx {
             })
             .await;
         match result {
-            Ok(None) => (),
+            Ok(None) => info!(
+                slot = "Project",
+                project,
+                full,
+                status = 304,
+                "Read unchanged"
+            ),
             Ok(Some(view)) if full => self.emit(BackendEvent::ProjectFullLoaded(view)),
             Ok(Some(view)) => self.emit(BackendEvent::ProjectLoaded(view)),
             Err(err) => {
@@ -111,7 +117,7 @@ impl FetchCtx {
             })
             .await
         {
-            Ok(None) => (),
+            Ok(None) => info!(slot = "Capabilities", status = 304, "Read unchanged"),
             Ok(Some(caps)) => self.emit(BackendEvent::CapabilitiesLoaded(caps)),
             Err(err) => {
                 debug!(error = %err, "Failed to fetch /api/configuration/capabilities");
@@ -132,7 +138,7 @@ impl FetchCtx {
         }
     }
 
-    pub async fn fetch_task(&self, key: TaskKey, etag: Option<String>) -> bool {
+    pub async fn fetch_task(&self, key: TaskKey, validator: Option<TaskValidator>) -> bool {
         fetch_task_with(
             Arc::clone(&self.client),
             Arc::clone(&self.sink),
@@ -140,7 +146,7 @@ impl FetchCtx {
             self.my_gen,
             self.internal_tx.clone(),
             key,
-            etag,
+            validator,
         )
         .await
     }
@@ -350,7 +356,7 @@ impl FetchCtx {
             .refresh(async |tag| self.client.configuration_conditional(tag).await)
             .await
         {
-            Ok(None) => (),
+            Ok(None) => info!(slot = "Configuration", status = 304, "Read unchanged"),
             Ok(Some(config)) => self.emit(BackendEvent::ConfigurationLoaded(config)),
             Err(err) => {
                 self.observe_api_error(&err);
@@ -372,6 +378,12 @@ impl FetchCtx {
             .await
         {
             Ok(None) => {
+                info!(
+                    slot = "FlowProject",
+                    project,
+                    status = 304,
+                    "Configuration unchanged"
+                );
                 let Some(config) = self.reads.configuration.value().await else {
                     return;
                 };

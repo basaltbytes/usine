@@ -228,7 +228,7 @@ impl AppState {
                 .is_some_and(|task| task.key == key)
         {
             self.send(AppCommand::OpenTask {
-                etag: None,
+                validator: None,
                 repository: key.repository,
                 number: key.number,
             });

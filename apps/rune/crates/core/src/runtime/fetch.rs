@@ -7,18 +7,18 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use futures_util::future::join_all;
 use serde_json::Value;
 use tokio::sync::mpsc;
-use tracing::{debug, warn};
+use tracing::{debug, info, warn};
 
 use crate::api::client::{ApiError, Conditional, UsineClient};
 use crate::api::types::{
     ChangeNotice, ConfigProblem, ConversationEventEntry, ConversationEventsResponse,
     ConversationView, FactoryOverview, FileChangesScope, ItemView, LoopDraftRequest,
     LoopPreviewRequest, PullRequestMergeCheckView, RunDetailView, StatisticsWindow, TaskView,
-    is_open_item_state, is_pr_kind,
 };
 use crate::auth_flow::LoopbackCallbackServer;
 use crate::commands::{
     BackendEvent, ConfigSection, ConfigurationEntityProbe, EventSink, ReadError, TaskKey,
+    TaskLinks, TaskValidator,
 };
 use crate::runtime::browser_auth::{
     BrowserAuthExchangedEvent, BrowserAuthPreparedEvent, RedactedUrl,
@@ -75,7 +75,7 @@ pub(crate) enum InternalEvent {
         active: bool,
     },
     TaskCanonicalized {
-        etag: Option<String>,
+        validator: Option<TaskValidator>,
         generation: u64,
         requested: TaskKey,
         canonical: TaskKey,
@@ -161,7 +161,7 @@ pub(crate) struct ActiveView {
     pub task: Option<TaskKey>,
     pub run_id: Option<String>,
     pub run_last_seq: Option<u64>,
-    pub task_etag: Option<String>,
+    pub task_validator: Option<TaskValidator>,
     pub conversation_id: Option<String>,
     pub conversation_next_event: u64,
     pub loops_open: bool,
@@ -186,7 +186,7 @@ impl Default for ActiveView {
             task: None,
             run_id: None,
             run_last_seq: None,
-            task_etag: None,
+            task_validator: None,
             conversation_id: None,
             conversation_next_event: 0,
             loops_open: false,
@@ -534,7 +534,15 @@ impl FetchCtx {
             .refresh(async |tag| self.client.overview_shell_conditional(tag).await)
             .await
         {
-            Ok(None) => None,
+            Ok(None) => {
+                info!(
+                    slot = "Overview",
+                    full = false,
+                    status = 304,
+                    "Navigation unchanged"
+                );
+                None
+            }
             Ok(Some(overview)) => {
                 let is_ready = !overview.is_needs_setup();
                 self.emit(BackendEvent::ErrorBanner(None));
@@ -560,7 +568,7 @@ impl FetchCtx {
             .refresh(async |tag| self.client.overview_attention_conditional(tag).await)
             .await
         {
-            Ok(None) => (),
+            Ok(None) => info!(slot = "Attention", status = 304, "Read unchanged"),
             Ok(Some(attention)) => {
                 self.emit(BackendEvent::AttentionLoaded {
                     needs_you: attention.needs_you,
@@ -631,7 +639,7 @@ impl FetchCtx {
             .refresh(async |tag| self.client.conversations_conditional(tag).await)
             .await
         {
-            Ok(None) => (),
+            Ok(None) => info!(slot = "Conversations", status = 304, "Read unchanged"),
             Ok(Some(list)) => self.emit(BackendEvent::ConversationsLoaded(list.conversations)),
             Err(err) => {
                 self.observe_api_error(&err);

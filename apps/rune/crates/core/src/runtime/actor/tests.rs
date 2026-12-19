@@ -367,7 +367,7 @@ async fn sse_notices_coalesce_within_window_and_route_intents_track_focus() {
     assert!(!actor.active_view.project_full);
 
     actor.record_view_intent(&AppCommand::OpenTask {
-        etag: None,
+        validator: None,
         repository: "acme/alpha".to_owned(),
         number: 7,
     });
@@ -402,7 +402,7 @@ async fn sse_notices_coalesce_within_window_and_route_intents_track_focus() {
     assert!(actor.active_view.is_slot_relevant(&RefreshSlot::Desk));
 
     actor.record_view_intent(&AppCommand::OpenTask {
-        etag: None,
+        validator: None,
         repository: "acme/alpha".to_owned(),
         number: 9,
     });

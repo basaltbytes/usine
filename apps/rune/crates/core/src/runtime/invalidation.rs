@@ -1,7 +1,8 @@
 //! Selective SSE invalidation planner mapping [`ChangeNotice`] targets to active view refreshes.
 
+use super::refresh::RefreshSlot;
 use crate::api::types::{ChangeNotice, ChangeTarget};
-use crate::commands::ConfigSection;
+use crate::commands::{ConfigSection, TaskKey};
 use crate::runtime::fetch::ActiveView;
 
 /// Reads invalidated by a write or coalesced [`ChangeNotice`] frames.
@@ -156,122 +157,180 @@ impl RefreshPlan {
     }
 }
 
-/// Computes the minimal set of active-view refetches needed for `notice`, matching
-/// `packages/api/src/changes.ts` and `apps/web`'s query invalidation predicates.
-pub(crate) fn plan_invalidation(notice: &ChangeNotice, view: &ActiveView) -> RefreshPlan {
-    if notice.reset {
-        return RefreshPlan::all_active(view);
-    }
-
-    let mut plan = RefreshPlan::default();
-    for target in &notice.changes {
-        let kind = target.kind.as_str();
-        let id = target.id.as_str();
-        match kind {
-            "navigation" => {
-                plan.overview_shell = true;
-                plan.setup |= view.setup_open;
-                plan.providers |= view.is_providers_active();
-            }
-            "configuration" => {
-                plan.session = true;
-                plan.overview_shell = true;
-                plan.attention = true;
-                plan.project |=
-                    (view.board_or_tasks_open || view.task.is_some()) && view.project.is_some();
-                if view.board_or_tasks_open
-                    && !view.project_full
-                    && let Some(active) = &view.project
-                {
-                    plan.unfolded_lanes |= view.has_unfolded_lanes_for(active);
-                }
-                plan.run_tail |= view.run_id.is_some();
-                plan.capabilities = true;
-                plan.agents = true;
-                plan.configuration |= view.loops_open || view.is_configuration_active();
-                plan.flow_project |= view.loops_open && view.project.is_some();
-                plan.workers |= view.is_workers_active();
-                plan.upgrade |= view.is_upgrades_active();
-                plan.config_revisions |= view.is_history_active();
-                plan.conversation_status = true;
-                plan.setup |= view.setup_open;
-                plan.providers |= view.is_providers_active();
-                plan.plugins |= view.is_configuration_active();
-            }
-            "attention" => {
-                plan.attention = true;
-                plan.plugins |= view.is_configuration_active();
-            }
-            "worker" => {
-                plan.desk |= view.overview_open || view.board_or_tasks_open;
-                plan.configuration |= view.is_configuration_active();
-                plan.workers |= view.is_workers_active();
-            }
-            "activity" => {
-                plan.desk = true;
-                plan.statistics |= (view.overview_open
-                    || matches!(view.config_section, Some(ConfigSection::Configuration)))
-                    && view.statistics_active;
-                plan.run_statistics |= view.overview_open && view.run_statistics_active;
-            }
-            "project" => {
-                if (view.board_or_tasks_open || view.task.is_some())
-                    && let Some(active) = &view.project
-                    && (id.is_empty() || id == active)
-                {
-                    plan.project = true;
-                    plan.unfolded_lanes |= view.board_or_tasks_open
-                        && !view.project_full
-                        && view.has_unfolded_lanes_for(active);
-                }
-            }
-            "item" => {
-                if let Some(task_key) = &view.task
-                    && ((target.repository.is_none() && id.is_empty())
-                        || item_target_matches_repository(target, &task_key.repository))
-                {
-                    plan.task = true;
-                }
-                if view.board_or_tasks_open
-                    && !view.project_full
-                    && let Some(active) = &view.project
-                {
-                    plan.unfolded_lanes |= view.has_unfolded_lanes_for(active);
-                }
-            }
-            "run" => {
-                if let Some(active_run) = &view.run_id
-                    && (id.is_empty() || id == active_run)
-                {
-                    plan.run_tail = true;
-                    plan.run_github_changes = true;
-                }
-                plan.statistics |= (view.overview_open
-                    || matches!(view.config_section, Some(ConfigSection::Configuration)))
-                    && view.statistics_active;
-                plan.run_statistics |= view.overview_open && view.run_statistics_active;
-            }
-            // Server's `changedAttempt` already emits `{ kind: "run", id: runId }`; invalidating on
-            // `"attempt"` would spam tails on unrelated runs (`apps/web/src/lib/changes.test.ts:85`).
-            "attempt" => {}
-            "conversation" => {
-                // Always refresh the conversations list across every route so unread badges stay live.
-                plan.conversations = true;
-                if let Some(active_conv) = &view.conversation_id
-                    && (id.is_empty() || id == active_conv)
-                {
-                    plan.active_conversation = true;
-                }
-            }
-            "permission" => {
-                plan.conversations = true;
-                plan.active_conversation |= view.conversation_id.is_some();
-                plan.supervisor_grants |= view.is_supervisor_permissions_active();
-                plan.supervisor_actions |= view.is_supervisor_permissions_active();
-            }
-            _ => return RefreshPlan::all_active(view),
+impl RefreshPlan {
+    pub(super) fn covers(&self, slot: &RefreshSlot) -> bool {
+        use RefreshSlot::*;
+        match slot {
+            Session => self.session,
+            Overview => self.overview || self.overview_shell,
+            Attention => self.attention || self.overview,
+            Desk => self.desk,
+            Statistics => self.statistics,
+            RunStatistics => self.run_statistics,
+            Project(_) => self.project,
+            UnfoldedLane(..) => self.unfolded_lanes,
+            Task(_) => self.task,
+            Run(_) => self.run_tail,
+            RunGitHubChanges(_) => self.run_github_changes,
+            Configuration => self.configuration || self.flow_project,
+            FlowProject(_) => self.flow_project,
+            Capabilities => self.capabilities,
+            Plugins => self.plugins,
+            PluginOperations => self.plugin_operations,
+            Agents => self.agents,
+            Workers => self.workers,
+            Upgrade => self.upgrade,
+            ConfigRevisions => self.config_revisions,
+            ConversationStatus => self.conversation_status,
+            Conversations | UnreadConversations => self.conversations,
+            ActiveConversation => self.active_conversation,
+            SupervisorGrants => self.supervisor_grants,
+            SupervisorActions => self.supervisor_actions,
+            Setup => self.setup,
+            Providers => self.providers,
+            Members => self.members,
+            GitHubIdentity => self.github_identity,
+            Tokens => self.tokens,
+            ConfigRepositories | RepoLabels(_) => false,
         }
     }
+}
+
+/// Match target IDs before filtering by route. An unknown target requires a full refresh.
+fn changed_reads(
+    target: &ChangeTarget,
+    project: Option<&str>,
+    task: Option<&TaskKey>,
+    run: Option<&str>,
+    conversation: Option<&str>,
+) -> Option<RefreshPlan> {
+    let matches_id =
+        |key: Option<&str>| key.is_some_and(|id| target.id.is_empty() || target.id == id);
+    let mut plan = RefreshPlan::default();
+    match target.kind.as_str() {
+        "navigation" => {
+            plan.overview_shell = true;
+            plan.setup = true;
+            plan.providers = true;
+        }
+        "configuration" => {
+            plan.session = true;
+            plan.overview_shell = true;
+            plan.attention = true;
+            plan.project = true;
+            plan.unfolded_lanes = true;
+            plan.run_tail = true;
+            plan.capabilities = true;
+            plan.agents = true;
+            plan.configuration = true;
+            plan.flow_project = true;
+            plan.workers = true;
+            plan.upgrade = true;
+            plan.config_revisions = true;
+            plan.conversation_status = true;
+            plan.setup = true;
+            plan.providers = true;
+            plan.plugins = true;
+        }
+        "attention" => {
+            plan.attention = true;
+            plan.plugins = true;
+        }
+        "worker" => {
+            plan.desk = true;
+            plan.configuration = true;
+            plan.workers = true;
+        }
+        "activity" => {
+            plan.desk = true;
+            plan.statistics = true;
+            plan.run_statistics = true;
+        }
+        "project" => {
+            plan.project = matches_id(project);
+            plan.unfolded_lanes = plan.project;
+        }
+        "item" => {
+            plan.task = task.is_some_and(|task| {
+                (target.repository.is_none() && target.id.is_empty())
+                    || item_target_matches_repository(target, &task.repository)
+            });
+            plan.unfolded_lanes = true;
+        }
+        "run" => {
+            plan.run_tail = matches_id(run);
+            plan.run_github_changes = plan.run_tail;
+            plan.statistics = true;
+            plan.run_statistics = true;
+        }
+        // The server also emits a run target for changed attempts.
+        "attempt" => {}
+        "conversation" => {
+            plan.conversations = true;
+            plan.active_conversation = matches_id(conversation);
+        }
+        "permission" => {
+            plan.conversations = true;
+            plan.active_conversation = true;
+            plan.supervisor_grants = true;
+            plan.supervisor_actions = true;
+        }
+        _ => return None,
+    }
+    Some(plan)
+}
+
+pub(super) fn invalidates_slot(target: &ChangeTarget, slot: &RefreshSlot) -> bool {
+    let (project, task, run) = match slot {
+        RefreshSlot::Project(id)
+        | RefreshSlot::UnfoldedLane(id, _)
+        | RefreshSlot::FlowProject(id) => (Some(id.as_str()), None, None),
+        RefreshSlot::Task(key) => (None, Some(key), None),
+        RefreshSlot::Run(id) | RefreshSlot::RunGitHubChanges(id) => (None, None, Some(id.as_str())),
+        _ => (None, None, None),
+    };
+    changed_reads(target, project, task, run, None).is_none_or(|plan| plan.covers(slot))
+}
+
+/// Computes the minimal set of active-view refetches needed for `notice`.
+pub(crate) fn plan_invalidation(notice: &ChangeNotice, view: &ActiveView) -> RefreshPlan {
+    let active = RefreshPlan::all_active(view);
+    if notice.reset {
+        return active;
+    }
+    let mut plan = RefreshPlan::default();
+    for target in &notice.changes {
+        let Some(mut changed) = changed_reads(
+            target,
+            view.project.as_deref(),
+            view.task.as_ref(),
+            view.run_id.as_deref(),
+            view.conversation_id.as_deref(),
+        ) else {
+            return active;
+        };
+        if target.kind == "worker" {
+            changed.desk &= view.overview_open || view.board_or_tasks_open;
+            changed.configuration &= view.is_configuration_active();
+        }
+        plan.merge(changed);
+    }
+    plan.project &= active.project;
+    plan.unfolded_lanes &= active.unfolded_lanes;
+    plan.run_tail &= active.run_tail;
+    plan.configuration &= active.configuration;
+    plan.flow_project &= active.flow_project;
+    plan.workers &= active.workers;
+    plan.upgrade &= active.upgrade;
+    plan.config_revisions &= active.config_revisions;
+    plan.setup &= active.setup;
+    plan.providers &= active.providers;
+    plan.plugins &= active.plugins;
+    plan.statistics &= active.statistics;
+    plan.run_statistics &= active.run_statistics;
+    plan.active_conversation &= active.active_conversation;
+    plan.supervisor_grants &= active.supervisor_grants;
+    plan.supervisor_actions &= active.supervisor_actions;
     plan
 }
 

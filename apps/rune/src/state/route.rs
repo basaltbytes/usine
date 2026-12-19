@@ -351,7 +351,12 @@ impl AppState {
                     self.send(AppCommand::SelectProject(project.clone()));
                 }
                 self.send(AppCommand::OpenTask {
-                    etag: self.active_task.as_ref().and_then(|t| t.etag.clone()),
+                    validator: self.active_task.as_ref().and_then(|entry| {
+                        Some(usine_rune_core::commands::TaskValidator::new(
+                            entry.etag.clone()?,
+                            entry.task.as_ref()?,
+                        ))
+                    }),
                     repository: key.repository,
                     number: key.number,
                 });

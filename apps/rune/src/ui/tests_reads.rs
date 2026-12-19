@@ -97,6 +97,24 @@ fn successful_background_read_restores_the_board_and_shows_its_first_update_time
 }
 
 #[test]
+fn returning_to_agents_shows_the_saved_configuration_read_time() {
+    let (mut rt, _) = mount_scene("overview", SIZE, |_| {});
+    rt.update(|s, tx| {
+        s.navigate(Route::Agents);
+        s.apply_backend_event(BackendEvent::CapabilitiesLoaded(s.capabilities.clone()), tx);
+    });
+    rt.frame(0.0);
+    let time = status(&rt);
+    assert!(time.starts_with("Last updated "));
+    rt.update(|s, _| {
+        s.navigate(Route::Overview);
+        s.navigate(Route::Agents);
+    });
+    rt.frame(0.0);
+    assert_eq!(status(&rt), time);
+}
+
+#[test]
 fn missing_task_replaces_cached_task_and_returns_to_its_project_board() {
     let (mut rt, _) = mount_scene("task", SIZE, |s| {
         let key = s.active_task.as_ref().unwrap().key.clone();

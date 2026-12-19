@@ -108,7 +108,7 @@ async fn missing_task_and_unavailable_description_report_different_failures() {
     let mut commands = mpsc::unbounded_channel().1;
     tokio::time::timeout(Duration::from_secs(6), async {
         let open = |number| AppCommand::OpenTask {
-            etag: None,
+            validator: None,
             repository: "acme/core".into(),
             number,
         };
@@ -203,7 +203,7 @@ async fn loops_reports_a_failed_project_read_alongside_the_loaded_revision() {
 }
 
 #[tokio::test]
-async fn unchanged_navigation_emits_no_backend_event() {
+async fn unchanged_navigation_emits_no_event_and_a_new_generation_drops_its_validator() {
     let (url, requests) = spawn_mock_http(|request| {
         let status = if request.headers.contains_key("if-none-match") {
             304
@@ -231,6 +231,18 @@ async fn unchanged_navigation_emits_no_backend_event() {
         "\"nav\""
     );
     assert!(sink.snapshot().is_empty());
+
+    actor.bump_gen();
+    actor.fetch_ctx().unwrap().fetch_overview_shell(false).await;
+    assert!(
+        !requests
+            .lock()
+            .unwrap()
+            .last()
+            .unwrap()
+            .headers
+            .contains_key("if-none-match")
+    );
 }
 
 async fn finish_reads(
@@ -274,7 +286,8 @@ async fn overview_reuses_live_reads_until_an_applicable_notice_or_reconnect() {
         (Some(true), 1),
         (None, 1),
         (Some(false), 2),
-        (Some(true), 3),
+        (None, 3),
+        (Some(true), 4),
     ] {
         if let Some(connected) = connected {
             actor
@@ -293,19 +306,14 @@ async fn overview_reuses_live_reads_until_an_applicable_notice_or_reconnect() {
         finish_reads(&mut actor, &mut internal).await;
         assert_eq!((count("/desk"), count("/attention")), (expected, expected));
     }
-    actor.handle_change_notice(
-        serde_json::from_value(
-            json!({"revision":2,"reset":false,"changes":[{"kind":"activity","id":""}]}),
-        )
-        .unwrap(),
-    );
+    actor.handle_change_notice(notice(2, "activity", ""));
     actor.flush_pending_sse_plan();
     finish_reads(&mut actor, &mut internal).await;
     actor
         .handle_command(AppCommand::EnterOverview, &mut commands)
         .await;
     finish_reads(&mut actor, &mut internal).await;
-    assert_eq!((count("/desk"), count("/attention")), (4, 3));
+    assert_eq!((count("/desk"), count("/attention")), (5, 4));
 }
 
 #[tokio::test]
@@ -357,16 +365,7 @@ async fn retained_transcript_reads_only_after_its_cursor_and_reset_forces_a_full
 #[tokio::test(start_paused = true)]
 async fn short_or_hidden_hover_skips_the_read_and_open_joins_a_pending_prefetch() {
     use crate::commands::DetailKey;
-    let (url, requests) = spawn_mock_http(|_| {
-        MockResponse::json(
-            200,
-            &json!({
-                "repository":"acme/core","number":1,"title":"Read",
-                "current":"acme/core#1","lane":{"id":"ready","name":"Ready"}
-            }),
-        )
-    })
-    .await;
+    let (url, requests) = spawn_mock_http(|_| MockResponse::json(200, &task_body())).await;
     let (mut actor, mut internal) = test_actor(Arc::new(RecordingSink::new()));
     actor.client = Some(Arc::new(UsineClient::new(url, "token").unwrap()));
     let mut commands = mpsc::unbounded_channel().1;
@@ -420,12 +419,7 @@ async fn short_or_hidden_hover_skips_the_read_and_open_joins_a_pending_prefetch(
     actor
         .handle_command(AppCommand::CloseTask, &mut commands)
         .await;
-    actor.handle_change_notice(
-        serde_json::from_value(
-            json!({"revision":3,"reset":false,"changes":[{"kind":"item","id":"acme/core#1"}]}),
-        )
-        .unwrap(),
-    );
+    actor.handle_change_notice(notice(3, "item", "acme/core#1"));
     actor.flush_pending_sse_plan();
     finish_reads(&mut actor, &mut internal).await;
     assert_eq!(count(), 1);
@@ -448,15 +442,7 @@ async fn board_and_tasks_reuse_their_own_projection_until_an_inactive_project_ch
     let (mut actor, mut internal) = test_actor(Arc::new(RecordingSink::new()));
     actor.client = Some(Arc::new(UsineClient::new(url, "token").unwrap()));
     let mut commands = mpsc::unbounded_channel().1;
-    actor
-        .handle_internal(
-            InternalEvent::SseConnected {
-                generation: actor.current_gen(),
-                connected: true,
-            },
-            &mut commands,
-        )
-        .await;
+    connect(&mut actor).await;
     let project_reads = || {
         requests
             .lock()
@@ -480,12 +466,7 @@ async fn board_and_tasks_reuse_their_own_projection_until_an_inactive_project_ch
     }
     assert_eq!(project_reads(), [board, tasks]);
     for (revision, id) in [(1, "other"), (2, "core")] {
-        actor.handle_change_notice(
-            serde_json::from_value(json!({
-                "revision": revision, "reset": false, "changes": [{"kind": "project", "id": id}]
-            }))
-            .unwrap(),
-        );
+        actor.handle_change_notice(notice(revision, "project", id));
         actor.flush_pending_sse_plan();
         finish_reads(&mut actor, &mut internal).await;
         assert_eq!(project_reads(), [board, tasks]);
@@ -499,4 +480,385 @@ async fn board_and_tasks_reuse_their_own_projection_until_an_inactive_project_ch
         finish_reads(&mut actor, &mut internal).await;
     }
     assert_eq!(project_reads(), [board, tasks, board]);
+
+    // The board already includes revision 2. A replay of that revision is harmless.
+    actor.handle_change_notice(notice(2, "project", "core"));
+    actor
+        .handle_command(AppCommand::SelectProject("core".into()), &mut commands)
+        .await;
+    finish_reads(&mut actor, &mut internal).await;
+    assert_eq!(project_reads(), [board, tasks, board]);
+
+    actor
+        .handle_command(AppCommand::EnterOverview, &mut commands)
+        .await;
+    finish_reads(&mut actor, &mut internal).await;
+    actor.handle_change_notice(ChangeNotice {
+        revision: 3,
+        reset: true,
+        changes: vec![],
+    });
+    finish_reads(&mut actor, &mut internal).await;
+    actor
+        .handle_command(AppCommand::SelectProject("core".into()), &mut commands)
+        .await;
+    finish_reads(&mut actor, &mut internal).await;
+    assert_eq!(project_reads(), [board, tasks, board, board]);
+}
+
+fn task_body() -> serde_json::Value {
+    json!({
+        "repository":"acme/core","number":1,"title":"Read",
+        "current":"acme/core#1","lane":{"id":"ready","name":"Ready"}
+    })
+}
+
+fn notice(revision: u64, kind: &str, id: &str) -> ChangeNotice {
+    serde_json::from_value(json!({
+        "revision": revision, "reset": false, "changes": [{"kind": kind, "id": id}]
+    }))
+    .unwrap()
+}
+
+async fn connect(actor: &mut RuntimeActor) {
+    actor
+        .handle_internal(
+            InternalEvent::SseConnected {
+                generation: actor.current_gen(),
+                connected: true,
+            },
+            &mut mpsc::unbounded_channel().1,
+        )
+        .await;
+}
+
+#[tokio::test]
+async fn unchanged_task_still_refreshes_issue_pull_request_and_merge_check_on_item_notice() {
+    let (url, requests) = spawn_mock_http(|request| {
+        if request.target == "/api/views/tasks/acme/core/1" {
+            if request.headers.contains_key("if-none-match") {
+                return MockResponse::json(304, &json!({}));
+            }
+            let mut response = MockResponse::json(
+                200,
+                &json!({
+                    "repository":"acme/core","number":1,"title":"Read",
+                    "current":"acme/core#2","lane":{"id":"ready","name":"Ready"},
+                    "items":[{"kind":"pr","number":2,"title":"Fix","state":"pr-open",
+                        "url":"https://github.com/acme/core/pull/2","itemKey":"acme/core#2",
+                        "pullRequest":{"head":"abc","base":"main"}}]
+                }),
+            );
+            response.headers.push(("etag".into(), "\"task\"".into()));
+            return response;
+        }
+        MockResponse::json(404, &json!({}))
+    })
+    .await;
+    let (tx, mut events) = mpsc::unbounded_channel();
+    let (mut actor, mut internal) = test_actor(Arc::new(EventChannel(tx)));
+    actor.client = Some(Arc::new(UsineClient::new(url, "token").unwrap()));
+    actor.open_task(
+        TaskKey {
+            repository: "acme/core".into(),
+            number: 1,
+        },
+        None,
+    );
+    finish_reads(&mut actor, &mut internal).await;
+    actor.handle_change_notice(notice(1, "item", "acme/core#1"));
+    actor.flush_pending_sse_plan();
+    finish_reads(&mut actor, &mut internal).await;
+
+    // Secondary reads outlive the primary slot. Wait for their senders to close.
+    drop(actor);
+    let mut loaded = 0;
+    tokio::time::timeout(Duration::from_secs(8), async {
+        while let Some(event) = events.recv().await {
+            if matches!(event, BackendEvent::TaskLoaded { .. }) {
+                loaded += 1;
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(loaded, 1);
+    let requests = requests.lock().unwrap();
+    let task_reads: Vec<_> = requests
+        .iter()
+        .filter(|r| r.target.starts_with("/api/views/tasks/"))
+        .collect();
+    assert_eq!(task_reads.len(), 2);
+    assert_eq!(task_reads[1].headers["if-none-match"], "\"task\"");
+    for path in [
+        "/api/projects/acme/core/items/1",
+        "/api/projects/acme/core/items/2",
+        "/api/projects/acme/core/pulls/2/merge?head=abc",
+    ] {
+        assert_eq!(
+            requests.iter().filter(|r| r.target == path).count(),
+            2,
+            "{path}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_click_reloads_a_prefetch_invalidated_by_a_notice_or_eviction() {
+    use crate::commands::DetailKey;
+    for evicted in [false, true] {
+        let (url, requests) = spawn_mock_http(|_| MockResponse::json(503, &json!({}))).await;
+        let (mut actor, mut internal) = test_actor(Arc::new(RecordingSink::new()));
+        actor.client = Some(Arc::new(UsineClient::new(url, "token").unwrap()));
+        connect(&mut actor).await;
+        let key = TaskKey {
+            repository: "acme/core".into(),
+            number: 1,
+        };
+        actor.read_detail(RefreshSlot::Task(key.clone()));
+        if evicted {
+            actor
+                .handle_command(
+                    AppCommand::ForgetDetail(DetailKey::Task(key.clone())),
+                    &mut mpsc::unbounded_channel().1,
+                )
+                .await;
+        } else {
+            actor.handle_change_notice(notice(2, "item", "acme/core#1"));
+        }
+        actor.open_task(key, None);
+        finish_reads(&mut actor, &mut internal).await;
+        assert_eq!(requests.lock().unwrap().len(), 2, "evicted={evicted}");
+    }
+}
+
+#[tokio::test]
+async fn opening_a_pull_reloads_when_prefetch_saved_the_result_under_its_parent_issue() {
+    let (url, requests) = spawn_mock_http(|_| MockResponse::json(200, &task_body())).await;
+    let (mut actor, mut internal) = test_actor(Arc::new(RecordingSink::new()));
+    actor.client = Some(Arc::new(UsineClient::new(url, "token").unwrap()));
+    connect(&mut actor).await;
+    let pull = TaskKey {
+        repository: "acme/core".into(),
+        number: 2,
+    };
+    actor.read_detail(RefreshSlot::Task(pull.clone()));
+    // The prefetch resolved the pull to issue 1 before the actor released the pull's slot.
+    let resolved = tokio::time::timeout(Duration::from_secs(8), internal.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    actor
+        .handle_internal(resolved, &mut mpsc::unbounded_channel().1)
+        .await;
+    actor.open_task(pull, None);
+    finish_reads(&mut actor, &mut internal).await;
+    assert_eq!(
+        requests
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|r| r.target == "/api/views/tasks/acme/core/2")
+            .count(),
+        2
+    );
+}
+
+#[tokio::test]
+async fn prefetch_never_sends_the_open_task_validator_or_run_cursor_to_a_different_detail() {
+    let (url, requests) = spawn_mock_http(|_| MockResponse::json(503, &json!({}))).await;
+    let (mut actor, mut internal) = test_actor(Arc::new(RecordingSink::new()));
+    actor.client = Some(Arc::new(UsineClient::new(url, "token").unwrap()));
+    let task = serde_json::from_value(task_body()).unwrap();
+    let key = |number| TaskKey {
+        repository: "acme/core".into(),
+        number,
+    };
+    actor.open_task(key(1), Some(TaskValidator::new("\"first\"".into(), &task)));
+    actor.read_detail(RefreshSlot::Task(key(2)));
+    actor
+        .handle_command(
+            AppCommand::OpenRun {
+                run_id: "first".into(),
+                after: Some(84),
+            },
+            &mut mpsc::unbounded_channel().1,
+        )
+        .await;
+    actor.read_detail(RefreshSlot::Run("second".into()));
+    finish_reads(&mut actor, &mut internal).await;
+    let requests = requests.lock().unwrap();
+    let second = requests
+        .iter()
+        .find(|r| r.target == "/api/views/tasks/acme/core/2")
+        .unwrap();
+    assert!(!second.headers.contains_key("if-none-match"));
+    assert!(
+        requests
+            .iter()
+            .any(|r| r.target == "/api/views/runs/second")
+    );
+}
+
+#[tokio::test]
+async fn a_prefetch_that_completes_after_reset_cannot_repopulate_the_cache() {
+    let (url, requests) = spawn_mock_http(|_| MockResponse::json(200, &task_body())).await;
+    let sink = Arc::new(RecordingSink::new());
+    let (mut actor, mut internal) = test_actor(sink.clone());
+    actor.client = Some(Arc::new(UsineClient::new(url, "token").unwrap()));
+    actor.read_detail(RefreshSlot::Task(TaskKey {
+        repository: "acme/core".into(),
+        number: 1,
+    }));
+    actor.handle_change_notice(ChangeNotice {
+        revision: 2,
+        reset: true,
+        changes: vec![],
+    });
+    drop(actor);
+    tokio::time::timeout(Duration::from_secs(8), async {
+        while internal.recv().await.is_some() {}
+    })
+    .await
+    .unwrap();
+    assert!(
+        requests
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|r| r.target == "/api/views/tasks/acme/core/1")
+    );
+    assert!(
+        !sink
+            .snapshot()
+            .iter()
+            .any(|e| matches!(e, BackendEvent::TaskLoaded { .. }))
+    );
+}
+
+#[tokio::test]
+async fn statistics_reuse_is_per_window_and_ends_on_a_write_while_the_page_is_closed() {
+    use crate::api::types::StatisticsWindow::{Days7, Days30};
+    let (url, requests) = spawn_mock_http(|_| MockResponse::json(200, &json!({}))).await;
+    let (mut actor, mut internal) = test_actor(Arc::new(RecordingSink::new()));
+    actor.client = Some(Arc::new(UsineClient::new(url, "token").unwrap()));
+    connect(&mut actor).await;
+    let mut commands = mpsc::unbounded_channel().1;
+    let stats = || {
+        requests
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|r| r.target.starts_with("/api/statistics"))
+            .map(|r| r.target.clone())
+            .collect::<Vec<_>>()
+    };
+    for window in [Days7, Days30, Days7] {
+        for cmd in [
+            AppCommand::LoadStatistics { window },
+            AppCommand::LoadRunStatistics { window },
+        ] {
+            actor.handle_command(cmd, &mut commands).await;
+            finish_reads(&mut actor, &mut internal).await;
+        }
+    }
+    assert_eq!(
+        stats(),
+        [
+            "/api/statistics?window=7d",
+            "/api/statistics/runs?window=7d",
+            "/api/statistics?window=30d",
+            "/api/statistics/runs?window=30d"
+        ]
+    );
+    actor
+        .handle_command(AppCommand::SelectProject("core".into()), &mut commands)
+        .await;
+    finish_reads(&mut actor, &mut internal).await;
+    actor
+        .handle_internal(
+            InternalEvent::RefreshAfterWrite {
+                generation: actor.current_gen(),
+                family: "run",
+                plan: RefreshPlan {
+                    statistics: true,
+                    ..Default::default()
+                },
+            },
+            &mut commands,
+        )
+        .await;
+    finish_reads(&mut actor, &mut internal).await;
+    assert_eq!(stats().len(), 4);
+    actor
+        .handle_command(AppCommand::EnterOverview, &mut commands)
+        .await;
+    actor
+        .handle_command(AppCommand::LoadStatistics { window: Days7 }, &mut commands)
+        .await;
+    finish_reads(&mut actor, &mut internal).await;
+    assert_eq!(stats().len(), 5);
+}
+
+#[tokio::test]
+async fn failed_revalidation_retries_without_the_previous_validator() {
+    use crate::api::types::StatisticsWindow::Days7;
+    let attempts = AtomicUsize::new(0);
+    let (url, requests) = spawn_mock_http(move |_| {
+        if attempts.fetch_add(1, Ordering::SeqCst) == 1 {
+            return MockResponse::json(500, &json!({"message":"unavailable"}));
+        }
+        let mut response = MockResponse::json(200, &json!({}));
+        response.headers.push(("etag".into(), "\"stats\"".into()));
+        response
+    })
+    .await;
+    let (mut actor, mut internal) = test_actor(Arc::new(RecordingSink::new()));
+    actor.client = Some(Arc::new(UsineClient::new(url, "token").unwrap()));
+    connect(&mut actor).await;
+    let mut commands = mpsc::unbounded_channel().1;
+    let load = AppCommand::LoadStatistics { window: Days7 };
+    actor.handle_command(load.clone(), &mut commands).await;
+    finish_reads(&mut actor, &mut internal).await;
+    actor.handle_change_notice(notice(2, "run", "updated"));
+    actor.flush_pending_sse_plan();
+    finish_reads(&mut actor, &mut internal).await;
+    actor.handle_command(load, &mut commands).await;
+    finish_reads(&mut actor, &mut internal).await;
+    let requests = requests.lock().unwrap();
+    assert_eq!(requests.len(), 3);
+    assert_eq!(requests[1].headers["if-none-match"], "\"stats\"");
+    assert!(!requests[2].headers.contains_key("if-none-match"));
+}
+
+#[tokio::test]
+async fn full_overview_replaces_both_navigation_and_attention_validators() {
+    let (url, requests) = spawn_mock_http(|_| {
+        let mut response = MockResponse::json(
+            200,
+            &json!({"_tag":"Ready","needsYou":[],"dismissedNeeds":[]}),
+        );
+        response.headers.push(("etag".into(), "\"old\"".into()));
+        response
+    })
+    .await;
+    let (mut actor, _) = test_actor(Arc::new(RecordingSink::new()));
+    actor.client = Some(Arc::new(UsineClient::new(url, "token").unwrap()));
+    let ctx = actor.fetch_ctx().unwrap();
+    for _ in 0..2 {
+        ctx.fetch_overview_shell(false).await;
+        ctx.fetch_attention().await;
+    }
+    ctx.fetch_overview(false).await;
+    ctx.fetch_overview_shell(false).await;
+    ctx.fetch_attention().await;
+    let requests = requests.lock().unwrap();
+    for path in ["/navigation", "/attention"] {
+        let conditional = requests
+            .iter()
+            .filter(|r| r.target.ends_with(path))
+            .map(|r| r.headers.contains_key("if-none-match"))
+            .collect::<Vec<_>>();
+        assert_eq!(conditional, [false, true, false], "{path}");
+    }
 }

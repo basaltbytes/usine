@@ -127,7 +127,7 @@ impl RuntimeActor {
                 generation,
                 requested,
                 canonical,
-                etag,
+                validator,
             } if generation == current => {
                 if requested != canonical {
                     self.refreshes
@@ -135,7 +135,7 @@ impl RuntimeActor {
                         .forget(&RefreshSlot::Task(requested.clone()));
                 }
                 if self.active_view.task.as_ref() == Some(&requested) {
-                    self.active_view.task_etag = etag;
+                    self.active_view.task_validator = validator;
                     self.active_view.task = Some(canonical);
                 }
             }
@@ -175,7 +175,7 @@ impl RuntimeActor {
                     if let RefreshSlot::Task(key) = &slot
                         && self.active_view.task.as_ref() == Some(key)
                     {
-                        self.active_view.task_etag = None;
+                        self.active_view.task_validator = None;
                     }
                     self.refreshes.freshness.forget(&slot);
                 }

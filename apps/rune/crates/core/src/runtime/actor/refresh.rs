@@ -1,9 +1,9 @@
 use super::*;
 
 impl RuntimeActor {
-    pub(super) fn open_task(&mut self, key: TaskKey, etag: Option<String>) {
+    pub(super) fn open_task(&mut self, key: TaskKey, validator: Option<TaskValidator>) {
         self.active_view.enter_task(key.clone());
-        self.active_view.task_etag = etag;
+        self.active_view.task_validator = validator;
         if self.client.is_some() {
             self.read_detail(RefreshSlot::Task(key));
         } else {
@@ -16,7 +16,9 @@ impl RuntimeActor {
 
     pub(super) fn hover_detail(&mut self, key: crate::commands::DetailKey, hovered: bool) {
         let slot = RefreshSlot::from(key);
-        if hovered && !self.refreshes.hidden {
+        if hovered && self.refreshes.hidden {
+            info!(?slot, "Skipped prefetch in hidden window");
+        } else if hovered {
             self.refreshes.hover = Some((
                 slot,
                 tokio::time::Instant::now() + std::time::Duration::from_millis(150),
@@ -40,10 +42,12 @@ impl RuntimeActor {
         {
             return;
         }
-        if let Some((slot, _)) = self.refreshes.hover.take()
-            && !self.refreshes.hidden
-            && !self.active_view.is_slot_relevant(&slot)
-        {
+        let Some((slot, _)) = self.refreshes.hover.take() else {
+            return;
+        };
+        if self.active_view.is_slot_relevant(&slot) {
+            info!(?slot, "Skipped prefetch of open detail");
+        } else {
             self.read_detail(slot);
         }
     }
@@ -54,6 +58,8 @@ impl RuntimeActor {
             || self.refreshes.freshness.stale(&slot, &self.active_view)
         {
             self.dispatch_refresh_slot(slot, SlotOptions::default());
+        } else {
+            info!(?slot, "Joined in-flight detail read");
         }
     }
 
@@ -83,7 +89,7 @@ impl RuntimeActor {
             self.seen_initial_sse_reset = true;
             self.refreshes.reset_details();
             self.active_view.run_last_seq = None;
-            self.active_view.task_etag = None;
+            self.active_view.task_validator = None;
             self.sink.emit(BackendEvent::DetailsReset);
             info!(
                 revision = notice.revision,
@@ -132,11 +138,13 @@ impl RuntimeActor {
         if matches!(slot, RefreshSlot::Configuration) {
             self.navigate_slot(RefreshSlot::Capabilities, SlotOptions::default());
         }
-        if !self
+        if self
             .refreshes
             .freshness
             .fresh(&slot, options, &self.active_view)
         {
+            info!(?slot, ?options, "Reused fresh read on navigation");
+        } else {
             self.request_slot(slot, options);
         }
     }
@@ -196,9 +204,9 @@ impl RuntimeActor {
                 .get_or_insert_with(|| Arc::new(AtomicU64::new(ctx.my_gen)))
                 .clone();
         }
-        let task_tag = match &slot {
+        let task_validator = match &slot {
             RefreshSlot::Task(key) if self.active_view.task.as_ref() == Some(key) => {
-                self.active_view.task_etag.clone()
+                self.active_view.task_validator.clone()
             }
             _ => None,
         };
@@ -276,7 +284,7 @@ impl RuntimeActor {
                     success = ctx.fetch_folded_lane(project, lane, 0).await;
                 }
                 RefreshSlot::Task(key) => {
-                    success = ctx.fetch_task(key.clone(), task_tag).await;
+                    success = ctx.fetch_task(key.clone(), task_validator).await;
                 }
                 RefreshSlot::Run(run_id) => {
                     success = ctx.fetch_run(run_id, run_tail_after).await;
@@ -380,160 +388,103 @@ impl RuntimeActor {
         if self.client.is_none() {
             return;
         }
-        let project_name = self.active_view.project.clone();
-        let project_full = self.active_view.project_full;
-
-        if plan.session {
-            self.dispatch_refresh_slot(RefreshSlot::Session, SlotOptions::default());
+        let view = &self.active_view;
+        let mut slots = Vec::new();
+        let mut include = |slot: RefreshSlot| {
+            if plan.covers(&slot) {
+                slots.push(slot);
+            }
+        };
+        use RefreshSlot::*;
+        for slot in [
+            Session,
+            Overview,
+            Desk,
+            PluginOperations,
+            Agents,
+            ConversationStatus,
+            Conversations,
+            UnreadConversations,
+        ] {
+            include(slot);
         }
-        if plan.overview || plan.overview_shell {
-            self.dispatch_refresh_slot(
-                RefreshSlot::Overview,
-                SlotOptions {
-                    overview_full: plan.overview,
-                    upgrade_member_if_ready: true,
-                    ..SlotOptions::default()
-                },
-            );
+        // A full overview already supplies attention.
+        if !plan.overview {
+            include(Attention);
         }
-        if plan.attention && !plan.overview {
-            self.dispatch_refresh_slot(RefreshSlot::Attention, SlotOptions::default());
-        }
-        if plan.desk {
-            self.dispatch_refresh_slot(RefreshSlot::Desk, SlotOptions::default());
-        }
-        if plan.statistics
-            && (!respect_route_focus
-                || ((self.active_view.overview_open || self.active_view.is_configuration_active())
-                    && self.active_view.statistics_active))
-        {
-            self.dispatch_refresh_slot(RefreshSlot::Statistics, SlotOptions::default());
-        }
-        if plan.run_statistics
-            && (!respect_route_focus
-                || (self.active_view.overview_open && self.active_view.run_statistics_active))
-        {
-            self.dispatch_refresh_slot(RefreshSlot::RunStatistics, SlotOptions::default());
-        }
-        if plan.project
-            && (!respect_route_focus
-                || self.active_view.board_or_tasks_open
-                || self.active_view.task.is_some())
-            && let Some(project) = project_name.clone()
-        {
-            self.dispatch_refresh_slot(
-                RefreshSlot::Project(project),
-                SlotOptions {
-                    project_full: project_full && self.active_view.board_or_tasks_open,
-                    ..SlotOptions::default()
-                },
-            );
-        }
-        if plan.unfolded_lanes
-            && (!respect_route_focus || self.active_view.board_or_tasks_open)
-            && !project_full
-            && let Some(project) = project_name.as_deref()
-        {
-            for lane in self.active_view.unfolded_lanes_for(project) {
-                self.dispatch_refresh_slot(
-                    RefreshSlot::UnfoldedLane(project.to_owned(), lane),
-                    SlotOptions::default(),
-                );
+        for slot in [
+            Statistics,
+            RunStatistics,
+            Workers,
+            Upgrade,
+            ConfigRevisions,
+            SupervisorGrants,
+            SupervisorActions,
+            Setup,
+        ] {
+            if !respect_route_focus || view.is_slot_relevant(&slot) {
+                include(slot);
             }
         }
-        if plan.task
-            && let Some(task_key) = self.active_view.task.clone()
-        {
-            self.dispatch_refresh_slot(RefreshSlot::Task(task_key), SlotOptions::default());
+        if let Some(project) = &view.project {
+            if !respect_route_focus || view.board_or_tasks_open || view.task.is_some() {
+                include(Project(project.clone()));
+            }
+            if (!respect_route_focus || view.board_or_tasks_open) && !view.project_full {
+                for lane in view.unfolded_lanes_for(project) {
+                    include(UnfoldedLane(project.clone(), lane));
+                }
+            }
         }
-        if plan.run_tail
-            && let Some(run_id) = self.active_view.run_id.clone()
-        {
-            self.dispatch_refresh_slot(
-                RefreshSlot::Run(run_id),
-                SlotOptions {
-                    full_reload: full_run_reload,
-                    ..SlotOptions::default()
-                },
-            );
+        if let Some(task) = &view.task {
+            include(Task(task.clone()));
         }
-        if plan.run_github_changes
-            && let Some(run_id) = self.active_view.run_id.clone()
-        {
-            self.dispatch_refresh_slot(
-                RefreshSlot::RunGitHubChanges(run_id),
-                SlotOptions::default(),
-            );
+        if let Some(run) = &view.run_id {
+            include(Run(run.clone()));
+            include(RunGitHubChanges(run.clone()));
         }
-        let mut fetched_capabilities = false;
+        // Flow and configuration dispatch their own capabilities read.
         if plan.flow_project
-            && (!respect_route_focus || self.active_view.loops_open)
-            && let Some(project) = project_name
+            && (!respect_route_focus || view.loops_open)
+            && let Some(project) = &view.project
         {
-            self.dispatch_refresh_slot(RefreshSlot::FlowProject(project), SlotOptions::default());
-            fetched_capabilities = true;
+            include(FlowProject(project.clone()));
         } else if plan.configuration
-            && (!respect_route_focus
-                || self.active_view.loops_open
-                || self.active_view.is_configuration_active())
+            && (!respect_route_focus || view.loops_open || view.is_configuration_active())
         {
-            self.dispatch_refresh_slot(RefreshSlot::Configuration, SlotOptions::default());
-            fetched_capabilities = true;
+            include(Configuration);
+        } else {
+            include(Capabilities);
         }
-        if plan.capabilities && !fetched_capabilities {
-            self.dispatch_refresh_slot(RefreshSlot::Capabilities, SlotOptions::default());
+        if !respect_route_focus || view.is_configuration_active() {
+            include(Plugins);
         }
-        if plan.plugins && (!respect_route_focus || self.active_view.is_configuration_active()) {
-            self.dispatch_refresh_slot(RefreshSlot::Plugins, SlotOptions::default());
+        if !respect_route_focus || view.is_providers_active() {
+            include(Providers);
         }
-        if plan.plugin_operations {
-            self.dispatch_refresh_slot(RefreshSlot::PluginOperations, SlotOptions::default());
+        if view.conversation_id.is_some() {
+            include(ActiveConversation);
         }
-        if plan.agents {
-            self.dispatch_refresh_slot(RefreshSlot::Agents, SlotOptions::default());
+        if view.is_slot_relevant(&Members) {
+            include(Members);
         }
-        if plan.workers && (!respect_route_focus || self.active_view.is_workers_active()) {
-            self.dispatch_refresh_slot(RefreshSlot::Workers, SlotOptions::default());
+        if view.is_members_active() {
+            include(GitHubIdentity);
         }
-        if plan.upgrade && (!respect_route_focus || self.active_view.is_upgrades_active()) {
-            self.dispatch_refresh_slot(RefreshSlot::Upgrade, SlotOptions::default());
+        if view.is_tokens_active() {
+            include(Tokens);
         }
-        if plan.config_revisions && (!respect_route_focus || self.active_view.is_history_active()) {
-            self.dispatch_refresh_slot(RefreshSlot::ConfigRevisions, SlotOptions::default());
-        }
-        if plan.conversation_status {
-            self.dispatch_refresh_slot(RefreshSlot::ConversationStatus, SlotOptions::default());
-        }
-        if plan.conversations {
-            self.refresh_conversations();
-        }
-        if plan.active_conversation && self.active_view.conversation_id.is_some() {
-            self.dispatch_refresh_slot(RefreshSlot::ActiveConversation, SlotOptions::default());
-        }
-        if plan.supervisor_grants
-            && (!respect_route_focus || self.active_view.is_supervisor_permissions_active())
-        {
-            self.dispatch_refresh_slot(RefreshSlot::SupervisorGrants, SlotOptions::default());
-        }
-        if plan.supervisor_actions
-            && (!respect_route_focus || self.active_view.is_supervisor_permissions_active())
-        {
-            self.dispatch_refresh_slot(RefreshSlot::SupervisorActions, SlotOptions::default());
-        }
-        if plan.setup && (!respect_route_focus || self.active_view.setup_open) {
-            self.dispatch_refresh_slot(RefreshSlot::Setup, SlotOptions::default());
-        }
-        if plan.providers && (!respect_route_focus || self.active_view.is_providers_active()) {
-            self.dispatch_refresh_slot(RefreshSlot::Providers, SlotOptions::default());
-        }
-        if plan.members && self.active_view.is_slot_relevant(&RefreshSlot::Members) {
-            self.dispatch_refresh_slot(RefreshSlot::Members, SlotOptions::default());
-        }
-        if plan.github_identity && self.active_view.is_members_active() {
-            self.dispatch_refresh_slot(RefreshSlot::GitHubIdentity, SlotOptions::default());
-        }
-        if plan.tokens && self.active_view.is_tokens_active() {
-            self.dispatch_refresh_slot(RefreshSlot::Tokens, SlotOptions::default());
+
+        for slot in slots {
+            let options = SlotOptions {
+                overview_full: slot == Overview && plan.overview,
+                upgrade_member_if_ready: slot == Overview,
+                project_full: matches!(slot, Project(_))
+                    && self.active_view.project_full
+                    && self.active_view.board_or_tasks_open,
+                full_reload: matches!(slot, Run(_)) && full_run_reload,
+            };
+            self.dispatch_refresh_slot(slot, options);
         }
     }
 

@@ -2,11 +2,11 @@
 //! Stamp requests when they start so a notice during a read wins over its completion.
 
 use super::fetch::ActiveView;
-use super::invalidation::{RefreshPlan, plan_invalidation};
+use super::invalidation::{RefreshPlan, invalidates_slot};
 use super::refresh::{RefreshSlot, SlotOptions};
 use crate::api::types::{ChangeNotice, StatisticsWindow};
-use crate::commands::ConfigSection;
 use std::collections::HashMap;
+use tracing::info;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct Resource {
@@ -27,47 +27,6 @@ impl Resource {
             },
         }
     }
-
-    fn affected(&self, plan: &RefreshPlan) -> bool {
-        match self.slot {
-            RefreshSlot::Task(_) => plan.task,
-            RefreshSlot::Run(_) => plan.run_tail,
-            RefreshSlot::Desk => plan.desk,
-            RefreshSlot::Attention => plan.attention || plan.overview,
-            RefreshSlot::Overview => plan.overview || plan.overview_shell,
-            RefreshSlot::Project(_) => plan.project,
-            RefreshSlot::UnfoldedLane(..) => plan.unfolded_lanes,
-            RefreshSlot::Statistics => plan.statistics,
-            RefreshSlot::RunStatistics => plan.run_statistics,
-            RefreshSlot::Configuration => plan.configuration || plan.flow_project,
-            RefreshSlot::Capabilities => plan.capabilities,
-            RefreshSlot::Conversations | RefreshSlot::UnreadConversations => plan.conversations,
-            RefreshSlot::ConversationStatus => plan.conversation_status,
-            RefreshSlot::Setup => plan.setup,
-            _ => false,
-        }
-    }
-
-    fn invalidated(&self, notice: &ChangeNotice) -> bool {
-        let mut view = ActiveView {
-            statistics_active: true,
-            run_statistics_active: true,
-            ..Default::default()
-        };
-        match &self.slot {
-            RefreshSlot::Task(task) => view.enter_task(task.clone()),
-            RefreshSlot::Run(id) => view.run_id = Some(id.clone()),
-            RefreshSlot::Project(project) => view.enter_project(project.clone(), self.full),
-            RefreshSlot::UnfoldedLane(project, lane) => {
-                view.enter_project(project.clone(), false);
-                view.unfolded_lanes.insert((project.clone(), lane.clone()));
-            }
-            RefreshSlot::Configuration => view.enter_config_section(ConfigSection::Configuration),
-            RefreshSlot::Setup => view.enter_setup(),
-            _ => {}
-        }
-        self.affected(&plan_invalidation(notice, &view))
-    }
 }
 
 #[derive(Default, Debug)]
@@ -87,12 +46,34 @@ impl Freshness {
             self.revision = Some(notice.revision);
         }
         self.loaded.retain(|key, loaded_at| {
-            !notice.reset && (*loaded_at >= notice.revision || !key.invalidated(notice))
+            let stale = notice.reset
+                || (*loaded_at < notice.revision
+                    && notice
+                        .changes
+                        .iter()
+                        .any(|target| invalidates_slot(target, &key.slot)));
+            if stale {
+                info!(
+                    slot = ?key.slot, full = key.full, window = ?key.window,
+                    revision = notice.revision, reset = notice.reset,
+                    "Invalidated read after stream notice"
+                );
+            }
+            !stale
         });
     }
 
     pub fn after_write(&mut self, plan: &RefreshPlan) {
-        self.loaded.retain(|key, _| !key.affected(plan));
+        self.loaded.retain(|key, _| {
+            let stale = plan.covers(&key.slot);
+            if stale {
+                info!(
+                    slot = ?key.slot, full = key.full, window = ?key.window,
+                    "Invalidated read after write"
+                );
+            }
+            !stale
+        });
     }
 
     pub fn fresh(&self, slot: &RefreshSlot, options: SlotOptions, view: &ActiveView) -> bool {

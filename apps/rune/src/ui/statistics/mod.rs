@@ -325,12 +325,13 @@ pub fn overview_section(state: &AppState, theme: &UsineTheme) -> El {
             }
             s.statistics.window = next;
             s.statistics.clear_hovers();
-            s.statistics.loading = true;
+            s.statistics.loading = s.statistics.data_for(next).is_none();
             s.statistics.error = None;
             s.send(AppCommand::LoadStatistics { window: next });
+            s.statistics.runs_error = None;
+            s.statistics.runs_loading =
+                s.statistics.details_open && s.statistics.runs_data_for(next).is_none();
             if s.statistics.details_open {
-                s.statistics.runs_loading = true;
-                s.statistics.runs_error = None;
                 s.send(AppCommand::LoadRunStatistics { window: next });
             }
         },
@@ -963,14 +964,14 @@ mod tests {
         ));
 
         // Load run statistics data and test Breakdown tab switching (Loop -> Agent -> Model).
-        rt.state.statistics.window = StatisticsWindow::Days30;
-        rt.state.statistics.loading = false;
-        rt.state.statistics.runs_loading = false;
         rt.state
             .statistics
             .runs_data_by_window
             .insert(StatisticsWindow::Days30, sample_run_statistics());
-        rt.invalidate();
+        rt.click("stats-window-30d");
+        assert_eq!(rt.state.statistics.window, StatisticsWindow::Days30);
+        assert!(!rt.state.statistics.loading);
+        assert!(!rt.state.statistics.runs_loading);
         rt.frame(1.0 / 60.0);
 
         let texts = collect_texts(&rt);
@@ -1037,6 +1038,9 @@ mod tests {
                 window: StatisticsWindow::Days7
             }
         ));
+        rt2.click("agent-stats-window-developer-30d");
+        assert_eq!(rt2.state.statistics.agent_window, StatisticsWindow::Days30);
+        assert!(!rt2.state.statistics.agent_loading);
         assert!(rx.try_recv().is_err());
     }
 

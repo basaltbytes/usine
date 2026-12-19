@@ -201,7 +201,7 @@ pub(super) async fn fetch_task_with<F: TaskFetcher>(
     my_gen: u64,
     internal_tx: mpsc::UnboundedSender<InternalEvent>,
     key: TaskKey,
-    etag: Option<String>,
+    validator: Option<TaskValidator>,
 ) -> bool {
     let emit = |event: BackendEvent| {
         if generation.load(Ordering::Acquire) == my_gen {
@@ -209,12 +209,54 @@ pub(super) async fn fetch_task_with<F: TaskFetcher>(
         }
     };
 
-    let (task, etag) = match fetcher
-        .fetch_task_view(key.repository.clone(), key.number, etag.as_deref())
+    let etag = validator.as_ref().map(|v| v.etag.as_str());
+    let (
+        canonical,
+        TaskLinks {
+            newest_pr_number,
+            open_prs,
+        },
+    ) = match fetcher
+        .fetch_task_view(key.repository.clone(), key.number, etag)
         .await
     {
-        Ok(Conditional::NotModified) => return true,
-        Ok(Conditional::Modified(body)) => (body.value, body.etag),
+        Ok(Conditional::NotModified) => {
+            info!(slot = ?RefreshSlot::Task(key.clone()), status = 304, "Task unchanged, refreshing linked items and merge checks");
+            let Some(validator) = validator else {
+                warn!(?key, "Received 304 without a task validator");
+                return false;
+            };
+            (key, validator.links)
+        }
+        Ok(Conditional::Modified(body)) => {
+            let task = body.value;
+            let canonical = TaskKey {
+                repository: task.repository.clone(),
+                number: task.number,
+            };
+            let links = TaskLinks::from(&task);
+            if generation.load(Ordering::Acquire) == my_gen
+                && let Err(err) = internal_tx.send(InternalEvent::TaskCanonicalized {
+                    generation: my_gen,
+                    validator: body.etag.clone().map(|etag| TaskValidator {
+                        etag,
+                        links: links.clone(),
+                    }),
+                    requested: key.clone(),
+                    canonical: canonical.clone(),
+                })
+            {
+                debug!(error = %err, "Runtime actor dropped before TaskCanonicalized delivery");
+            }
+            emit(BackendEvent::TaskLoaded {
+                etag: body.etag,
+                key,
+                task,
+                item: None,
+                merge: None,
+            });
+            (canonical, links)
+        }
         Err(err) => {
             notify_terminal_api_error(&err, fetcher.is_remote(), &generation, my_gen, &internal_tx);
             warn!(
@@ -230,48 +272,6 @@ pub(super) async fn fetch_task_with<F: TaskFetcher>(
             return false;
         }
     };
-
-    let canonical = TaskKey {
-        repository: task.repository.clone(),
-        number: task.number,
-    };
-    if generation.load(Ordering::Acquire) == my_gen
-        && let Err(err) = internal_tx.send(InternalEvent::TaskCanonicalized {
-            generation: my_gen,
-            etag: etag.clone(),
-            requested: key.clone(),
-            canonical: canonical.clone(),
-        })
-    {
-        debug!(error = %err, "Runtime actor dropped before TaskCanonicalized delivery");
-    }
-
-    // Emit the primary TaskView immediately so header and Walkthrough render without waiting on
-    // GitHub threads or merge checks.
-    emit(BackendEvent::TaskLoaded {
-        etag,
-        key,
-        task: task.clone(),
-        item: None,
-        merge: None,
-    });
-
-    let newest_pr_number = task
-        .items
-        .iter()
-        .filter(|i| is_pr_kind(&i.kind))
-        .map(|i| i.number)
-        .max();
-
-    let open_prs: Vec<(u64, Option<String>)> = task
-        .items
-        .iter()
-        .filter(|i| is_pr_kind(&i.kind) && is_open_item_state(&i.state))
-        .map(|i| {
-            let head = i.pull_request.as_ref().map(|p| p.head.clone());
-            (i.number, head)
-        })
-        .collect();
 
     tokio::spawn(async move {
         let emit_bg = |event: BackendEvent| {
