@@ -1,5 +1,6 @@
 //! Worker live machines table, preflight checks & findings card, and operational read body.
 
+use crate::ui::components::read::DetailPrefetch;
 use rune::{Cursor, El, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 use usine_rune_core::api::types::{MachineView, PreflightCheckView, WorkerConfigurationView};
@@ -212,7 +213,7 @@ fn machine_row(
             .cursor(Cursor::Pointer)
             .focusable(true)
             .hover_fill(theme.colors.mauve.alpha(0.22))
-            .on_hover_change(crate::ui::components::read::hover_run(run_id))
+            .prefetch_run(run_id)
             .on_press(move |s: &mut AppState| {
                 s.open_run_drawer(target_run.clone());
             })

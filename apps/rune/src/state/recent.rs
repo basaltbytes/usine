@@ -176,8 +176,7 @@ impl AppState {
         }
     }
 
-    pub fn hover_detail(&self, key: &DetailKey, hovered: bool, tx: &mut rune::Tx) {
-        tx.live_only();
+    pub fn hover_detail(&self, key: &DetailKey, hovered: bool) {
         let kept = match key {
             DetailKey::Task(key) => self
                 .active_task

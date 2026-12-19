@@ -1,6 +1,7 @@
 use super::{RunFailure, retry_description, run_line_since, run_line_time_title};
 use crate::state::{AppState, BoardMovePhase, elapsed_label};
 use crate::theme::UsineTheme;
+use crate::ui::components::read::DetailPrefetch;
 use crate::ui::components::{open_external_url, usine_mark_running_el};
 use crate::ui::live_clock::LiveClockKind;
 use crate::ui::stall::{self, StallActionAppearance};
@@ -185,7 +186,7 @@ pub(super) fn ci_handoff_line(
             .radius(3.0)
             .hover(theme.colors.surface0.alpha(0.60))
             .cursor(Cursor::Pointer)
-            .on_hover_change(crate::ui::components::read::hover_run(&fix_run_id))
+            .prefetch_run(&fix_run_id)
             .on_press(move |s: &mut AppState| {
                 s.open_run_drawer(fix_run_id.clone());
             });

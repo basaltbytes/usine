@@ -1,6 +1,6 @@
 use rune::{El, col, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
-use usine_rune_core::commands::ReadError;
+use usine_rune_core::commands::{DetailKey, ReadError, TaskKey};
 
 use super::{page_header, page_scroll};
 use crate::state::{AppState, Route};
@@ -118,18 +118,27 @@ fn error_page(
     )
 }
 
-pub fn hover_task(
-    repository: &str,
-    number: u64,
-) -> impl Fn(&mut AppState, bool, &mut rune::Tx) + use<> {
-    let key = usine_rune_core::commands::DetailKey::Task(usine_rune_core::commands::TaskKey {
-        repository: repository.to_owned(),
-        number,
-    });
-    move |state, hovered, tx| state.hover_detail(&key, hovered, tx)
+/// Prefetch without rebuilding the element tree on pointer entry or exit.
+pub(crate) trait DetailPrefetch: Sized {
+    fn prefetch_detail(self, key: DetailKey) -> Self;
+
+    fn prefetch_task(self, repository: &str, number: u64) -> Self {
+        self.prefetch_detail(DetailKey::Task(TaskKey {
+            repository: repository.to_owned(),
+            number,
+        }))
+    }
+
+    fn prefetch_run(self, id: &str) -> Self {
+        self.prefetch_detail(DetailKey::Run(id.to_owned()))
+    }
 }
 
-pub fn hover_run(id: &str) -> impl Fn(&mut AppState, bool, &mut rune::Tx) + use<> {
-    let key = usine_rune_core::commands::DetailKey::Run(id.to_owned());
-    move |state, hovered, tx| state.hover_detail(&key, hovered, tx)
+impl DetailPrefetch for El {
+    fn prefetch_detail(self, key: DetailKey) -> Self {
+        self.on_hover_change(move |state: &mut AppState, hovered, tx| {
+            tx.live_only();
+            state.hover_detail(&key, hovered);
+        })
+    }
 }

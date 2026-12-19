@@ -2,6 +2,7 @@
 //! `NotificationTray`. Mode-aware: hides Worker / Settings links in essential mode and unlocks
 //! them in full mode (`web_pages == "all"`).
 
+use crate::ui::components::read::DetailPrefetch;
 mod actions;
 
 use actions::build_active_need_actions;
@@ -244,7 +245,7 @@ pub(super) fn render_dismissed_card(
                 .control_size(ControlSize::Small)
                 .on_press(move |s: &mut AppState| s.open_run_drawer(rid.clone()))
                 .build(&theme.kit)
-                .on_hover_change(crate::ui::components::read::hover_run(run_id))
+                .prefetch_run(run_id)
                 .key(format!("{prefix}-dismissed-open-run-{key_id}")),
         );
     }

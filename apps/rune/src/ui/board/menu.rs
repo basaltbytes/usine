@@ -2,6 +2,7 @@
 //! submenu, and Cancel-run confirmation dialog matching
 //! `apps/web/src/features/projects/components/card/menu.tsx`.
 
+use crate::ui::components::read::DetailPrefetch;
 use rune::{Color, Cursor, El, Tx, col, el, icon, row, text};
 use rune_kit::{
     Button, ButtonVariant, ControlSize, Dialog, IconButton, IconButtonVariant, Placement, Popover,
@@ -110,7 +111,7 @@ pub fn mount_card_menu(
                         s.open_run_drawer(rid.clone());
                     },
                 )
-                .on_hover_change(crate::ui::components::read::hover_run(&current.id)),
+                .prefetch_run(&current.id),
             );
         }
         if past_count > 0 {
@@ -473,7 +474,7 @@ fn run_history_section(
                         .radius(4.0)
                         .hover(theme.colors.surface0)
                         .cursor(Cursor::Pointer)
-                        .on_hover_change(crate::ui::components::read::hover_run(&rid))
+                        .prefetch_run(&rid)
                         .on_press(move |s: &mut AppState| {
                             s.open_run_drawer(rid.clone());
                         })

@@ -2,6 +2,7 @@
 //! `CiHandoffLine`, `FailureNote`, `StallNote`, `StallAction`, and `RetryButton` matching
 //! `apps/web/src/features/projects/components/card/`.
 
+use crate::ui::components::read::DetailPrefetch;
 mod status;
 
 use rune::{Cursor, Drag, El, Live, Phase, Tx, col, el, row, text};
@@ -212,10 +213,7 @@ pub fn board_card(params: BoardCardParams<'_>) -> El {
     }
 
     let orig_num = origin_number(item);
-    frame = frame.on_hover_change(crate::ui::components::read::hover_task(
-        &item.repository,
-        orig_num,
-    ));
+    frame = frame.prefetch_task(&item.repository, orig_num);
     if draggable {
         let project_id = pid;
         let source_lane_id = lane.id().to_owned();

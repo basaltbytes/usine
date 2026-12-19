@@ -3,6 +3,7 @@
 //! `New project` prompt when empty (full mode admin), `Needs attention`, `Running`, `Stalled`
 //! (shared `StallAction`), `Recent runs`, and sleek horizontal `WorkersLine` footer.
 
+use crate::ui::components::read::DetailPrefetch;
 mod recent;
 mod running;
 mod workers;
@@ -380,7 +381,7 @@ fn clickable_task_cell(
         .grow(1.0)
         .shrink()
         .min_w(0.0)
-        .on_hover_change(crate::ui::components::read::hover_task(&repo, number))
+        .prefetch_task(&repo, number)
         .on_press(move |s: &mut AppState| {
             s.navigate(Route::TaskDetail {
                 project: project.clone(),
@@ -520,9 +521,7 @@ fn stalled_section(
                 })
             });
         let mut r = row()
-            .on_hover_change(move |s: &mut AppState, hovered, tx| {
-                s.hover_detail(&hover_key, hovered, tx)
-            })
+            .prefetch_detail(hover_key)
             .key(format!("stalled-{idx}-{}", item.item.item_key))
             .w_full()
             .px(14.0)

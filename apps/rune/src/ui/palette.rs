@@ -1,6 +1,7 @@
 //! `⌘K` Command Palette overlay for fast navigation, full-mode destinations, cached Task/Run
 //! search, and global actions.
 
+use crate::ui::components::read::DetailPrefetch;
 use std::collections::HashSet;
 
 use rune::{El, Key, KeyEvent, ScrollSpec, Tx, col, el, row, text};
@@ -141,13 +142,10 @@ pub fn overlay(state: &AppState, theme: &UsineTheme) -> El {
                         ),
                 );
             let row_el = match &item.action {
-                PaletteAction::OpenRun(id) => {
-                    row_el.on_hover_change(crate::ui::components::read::hover_run(id))
-                }
+                PaletteAction::OpenRun(id) => row_el.prefetch_run(id),
                 PaletteAction::Navigate(Route::TaskDetail {
                     repository, number, ..
-                }) => row_el
-                    .on_hover_change(crate::ui::components::read::hover_task(repository, *number)),
+                }) => row_el.prefetch_task(repository, *number),
                 _ => row_el,
             };
             list = list.child(row_el);

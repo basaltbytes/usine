@@ -1,6 +1,7 @@
 //! Mantle table card for project runs whose item has no card on the board, matching
 //! `apps/web/src/features/projects/components/uncarded-runs.tsx`.
 
+use crate::ui::components::read::DetailPrefetch;
 use std::collections::HashSet;
 
 use rune::{Cursor, El, col, el, row, text};
@@ -113,7 +114,7 @@ pub fn view(runs: &[&RunSummaryView], theme: &UsineTheme) -> El {
             .radius(6.0)
             .hover(theme.colors.surface0.alpha(0.55))
             .cursor(Cursor::Pointer)
-            .on_hover_change(crate::ui::components::read::hover_run(&run_id_row))
+            .prefetch_run(&run_id_row)
             .on_press(move |s: &mut AppState| {
                 s.open_run_drawer(run_id_row.clone());
             })

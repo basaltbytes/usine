@@ -1,5 +1,6 @@
 use crate::state::{AppState, Route, RunEditFormState, RunEditIntent, TaskState};
 use crate::theme::{ThemedPopover, UsineTheme, icons};
+use crate::ui::components::read::DetailPrefetch;
 use crate::ui::run::parts::short_prefix;
 use crate::ui::stall::retry_description;
 use rune::{Color, Cursor, El, TextEdit, col, el, row, text};
@@ -41,7 +42,7 @@ pub(super) fn step_menu_trigger_and_popover(
                     s.open_run_drawer(rid_drawer.clone());
                 },
             )
-            .on_hover_change(crate::ui::components::read::hover_run(&run.id)),
+            .prefetch_run(&run.id),
         );
 
         let rid_page = run.id.clone();
@@ -61,7 +62,7 @@ pub(super) fn step_menu_trigger_and_popover(
                     });
                 },
             )
-            .on_hover_change(crate::ui::components::read::hover_run(&run.id)),
+            .prefetch_run(&run.id),
         );
 
         let has_actions = run.can.approve.allowed

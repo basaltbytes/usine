@@ -1,6 +1,7 @@
 use super::sanitize_key_segment;
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
+use crate::ui::components::read::DetailPrefetch;
 use crate::ui::components::{github_label_chip_with_max_w, item_state_icon, usine_mark_running_el};
 use rune::{Cursor, El, TextStyle, el, icon, row, text};
 use usine_rune_core::api::types::is_pr_kind;
@@ -277,7 +278,7 @@ pub(super) fn build_run_chip(
         .cursor(Cursor::Pointer)
         .help(tooltip.clone())
         .label(tooltip)
-        .on_hover_change(crate::ui::components::read::hover_run(&run_id))
+        .prefetch_run(&run_id)
         .on_press(move |s: &mut AppState| {
             s.close_conversation_panel();
             s.open_run_drawer(run_id.clone());

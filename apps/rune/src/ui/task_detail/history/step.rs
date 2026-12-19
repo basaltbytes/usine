@@ -4,6 +4,7 @@ use crate::state::{
     AppState, PrCompareChoice, TaskTab, day_time_label, duration_label_web, full_time_label,
 };
 use crate::theme::{UsineTheme, icons};
+use crate::ui::components::read::DetailPrefetch;
 use crate::ui::components::{item_mark_el, open_external_url, panel_card, state_dot};
 use crate::ui::live_clock::duration_placeholder;
 use crate::ui::run::parts::{run_verdict_el, run_who_el, short_loop_name, short_prefix};
@@ -78,7 +79,7 @@ pub(super) fn render_step(params: StepParams<'_>) -> El {
                 .hover(theme.colors.surface0)
                 .cursor(Cursor::Pointer)
                 .help(format!("Open {} run", run.loop_name))
-                .on_hover_change(crate::ui::components::read::hover_run(&rid_loop))
+                .prefetch_run(&rid_loop)
                 .on_press(move |s: &mut AppState| s.open_run_drawer(rid_loop.clone()))
                 .child(
                     text(short_loop_name(&run.loop_name).to_owned())
@@ -122,7 +123,7 @@ pub(super) fn render_step(params: StepParams<'_>) -> El {
                 .control_size(ControlSize::Mini)
                 .on_press(move |s: &mut AppState| s.open_run_drawer(rid_open.clone()))
                 .build(&theme.kit)
-                .on_hover_change(crate::ui::components::read::hover_run(&run.id))
+                .prefetch_run(&run.id)
                 .key(format!("task-step-open-run-{}", run.id)),
         )
         .child(menu_btn);

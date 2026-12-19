@@ -1,5 +1,6 @@
 //! `RunSummary` (Result-tab summaries for queued, live running, failed, and canceled runs).
 
+use crate::ui::components::read::DetailPrefetch;
 use rune::{Cursor, El, Tx, col, icon, row, text};
 use rune_kit::Markdown;
 use serde_json::Value;
@@ -149,7 +150,7 @@ fn ci_handoff_line_el(run: &RunView, theme: &UsineTheme) -> El {
                 .radius(4.0)
                 .hover(theme.colors.surface0.alpha(0.65))
                 .cursor(Cursor::Pointer)
-                .on_hover_change(crate::ui::components::read::hover_run(&fix_run_id))
+                .prefetch_run(&fix_run_id)
                 .on_press(move |s: &mut AppState| s.open_run_drawer(fix_run_id.clone()))
                 .child(
                     text(format!("{} run {fix_short}", handoff.fix_loop))
