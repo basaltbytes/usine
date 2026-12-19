@@ -10,7 +10,7 @@ use rune_kit::{
     Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, ScrollBar, Spinner,
 };
 use usine_rune_core::api::types::{BoardLaneSource, BoardLaneView, LabelView, ProjectView};
-use usine_rune_core::commands::AppCommand;
+use usine_rune_core::commands::{AppCommand, ServerPhase};
 use usine_rune_core::config::lane_fold_key;
 
 use crate::state::{AppState, LanePage, TrackedBoardMove};
@@ -181,7 +181,7 @@ pub fn board_column(params: BoardColumnParams<'_>) -> El {
     }
 
     let scroll_key = format!("lane-scroll-{}", lane.id());
-    if lane.total_items().is_some() {
+    if lane.total_items().is_some() && state.server.phase == ServerPhase::Ready {
         let project = pid.to_owned();
         let lane = lane.id().to_owned();
         cards_col = match page {

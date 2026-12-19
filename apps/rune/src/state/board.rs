@@ -277,12 +277,9 @@ impl AppState {
             .folded_lanes
             .entry((project.clone(), lane))
             .or_default();
-        if !entry.page.accepts(offset) {
-            return;
-        }
         if offset == 0 {
             entry.items = items;
-        } else {
+        } else if entry.page.accepts(offset) {
             for item in items {
                 if let Some(slot) = entry.items.iter_mut().find(|e| e.item_key == item.item_key) {
                     *slot = item;
@@ -290,8 +287,15 @@ impl AppState {
                     entry.items.push(item);
                 }
             }
+        } else {
+            return;
         }
-        entry.page = next_offset.map_or(LanePage::Complete, LanePage::Next);
+        entry.page = match entry.page {
+            LanePage::Loading(n) | LanePage::Retry(n) if offset == 0 && next_offset == Some(n) => {
+                entry.page
+            }
+            _ => next_offset.map_or(LanePage::Complete, LanePage::Next),
+        };
         if let Some(proj) = self.projects.get(&project) {
             self.board_ui.reconcile_moves(proj, &self.folded_lanes);
         }

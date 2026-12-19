@@ -40,6 +40,11 @@ impl AppState {
                 } else if was_ready && !ready {
                     // The actor drops results from the previous server generation.
                     self.clear_pending_actions();
+                    for lane in self.folded_lanes.values_mut() {
+                        if matches!(lane.page, LanePage::Loading(_) | LanePage::Retry(_)) {
+                            lane.page = LanePage::Next(0);
+                        }
+                    }
                 }
                 if ready {
                     self.signed_out = false;
