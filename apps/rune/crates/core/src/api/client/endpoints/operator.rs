@@ -110,7 +110,7 @@ impl UsineClient {
         id: &str,
         body: &str,
         uploads: &Uploads,
-    ) -> Result<Value, ApiError> {
+    ) -> Result<u64, ApiError> {
         let body = if uploads.is_empty() {
             MessageBody::Text(body.to_owned())
         } else {
@@ -130,16 +130,26 @@ impl UsineClient {
                 attachments,
             }
         };
-        self.send_json(
-            Method::POST,
-            &["api", "conversations", id, "messages"],
-            &SendMessageRequest {
-                body,
-                format: Some("markdown".to_owned()),
-                reply: None,
-            },
-        )
-        .await
+        #[derive(serde::Deserialize)]
+        struct Posted {
+            message: Message,
+        }
+        #[derive(serde::Deserialize)]
+        struct Message {
+            sequence: u64,
+        }
+        let posted: Posted = self
+            .send_json(
+                Method::POST,
+                &["api", "conversations", id, "messages"],
+                &SendMessageRequest {
+                    body,
+                    format: Some("markdown".to_owned()),
+                    reply: None,
+                },
+            )
+            .await?;
+        Ok(posted.message.sequence)
     }
 
     pub async fn mark_conversation_read(&self, id: &str, through: u64) -> Result<Value, ApiError> {

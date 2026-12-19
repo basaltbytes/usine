@@ -689,9 +689,13 @@ fn render_problem_actions(
     }
     let mut row_el = action_row();
     for (idx, action) in actions.into_iter().enumerate() {
-        if let Some(btn) =
-            render_notice_action_button(action, format!("setup-problem-action-{idx}"), size, theme)
-        {
+        if let Some(btn) = render_notice_action_button(
+            action,
+            format!("setup-problem-action-{idx}"),
+            size,
+            false,
+            theme,
+        ) {
             row_el = row_el.child(btn);
         }
     }

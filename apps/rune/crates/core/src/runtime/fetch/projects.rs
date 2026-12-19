@@ -12,10 +12,6 @@ impl FetchCtx {
         }
     }
 
-    pub async fn fetch_project(&self, project: &str) {
-        self.fetch_project_for_view(project, false).await;
-    }
-
     pub async fn fetch_project_for_view(&self, project: &str, full: bool) {
         let result = if full {
             self.client.project_full(project).await
@@ -322,7 +318,6 @@ impl FetchCtx {
                 self.emit(BackendEvent::ConfigurationLoadFailed(err.to_string()));
             }
         }
-        self.fetch_capabilities().await;
     }
 
     /// Loads configuration, head revision, project entity, and every non-schedule loop entity
@@ -339,8 +334,6 @@ impl FetchCtx {
                 return;
             }
         };
-
-        self.fetch_capabilities().await;
 
         let mut error = None;
         let mut head_number = match self.client.configuration_head().await {

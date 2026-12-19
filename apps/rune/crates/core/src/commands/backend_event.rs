@@ -171,6 +171,10 @@ pub enum BackendEvent {
         clear_draft: bool,
         error: Option<String>,
     },
+    AttentionActionFinished {
+        target: super::AttentionTarget,
+        success: bool,
+    },
     RunActionFinished {
         run_id: String,
         label: String,
@@ -199,6 +203,12 @@ pub enum BackendEvent {
         project: String,
         entity: ConfigurationEntityView,
     },
+    LoopTextSaved {
+        project: String,
+        name: String,
+        revision: u64,
+        text: String,
+    },
     LoopCheckLoaded {
         request_id: u64,
         name: String,
@@ -222,10 +232,6 @@ pub enum BackendEvent {
     LoopCreateFailed {
         project: String,
         message: String,
-    },
-    LoopTextSaved {
-        project: String,
-        entity: ConfigurationEntityView,
     },
     LoopDeleted {
         project: String,
@@ -256,6 +262,7 @@ pub enum BackendEvent {
         not_ready: bool,
     },
     ConversationMessagePosted {
+        sequence: u64,
         conversation_id: String,
     },
     ConversationPostFailed {

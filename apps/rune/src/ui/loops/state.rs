@@ -173,6 +173,8 @@ pub struct LoopsUiState {
     pub condition_edit: TextEdit,
     pub prompt_edit: TextEdit,
     pub yaml_edit: TextEdit,
+    // The PUT returns only the revision. The project refresh supplies the parsed form.
+    pub(super) saved_yaml: HashMap<String, (u64, String)>,
     pub approval_cel_edit: TextEdit,
     pub check_edit: TextEdit,
     pub priority_edit: TextEdit,
@@ -242,6 +244,7 @@ impl Default for LoopsUiState {
             condition_edit: TextEdit::default(),
             prompt_edit: TextEdit::default(),
             yaml_edit: TextEdit::default(),
+            saved_yaml: HashMap::new(),
             approval_cel_edit: TextEdit::default(),
             check_edit: TextEdit::default(),
             priority_edit: TextEdit::default(),
@@ -269,18 +272,6 @@ impl Default for LoopsUiState {
 }
 
 impl LoopsUiState {
-    pub fn is_yaml_dirty(&self) -> bool {
-        if self.drawer_mode != DrawerEditorMode::Yaml {
-            return false;
-        }
-        let Some(loop_id) = self.drawer_loop.as_deref() else {
-            return false;
-        };
-        self.stored_loops
-            .get(loop_id)
-            .is_some_and(|(stored, _)| self.yaml_edit.text != stored.text)
-    }
-
     pub fn has_unsaved_changes(&self) -> bool {
         self.drafts.is_dirty() || self.is_yaml_dirty()
     }
@@ -311,6 +302,7 @@ impl LoopsUiState {
         self.stored_lanes.clear();
         self.stored_labels.clear();
         self.stored_loops.clear();
+        self.saved_yaml.clear();
         self.entities_hydrated = false;
         self.loading_entities = true;
         self.saving = false;
@@ -372,6 +364,7 @@ impl LoopsUiState {
             let id = ent.key.identifier.clone();
             match read_flow_loop(&id, &ent.value) {
                 Ok(parsed) => {
+                    self.reconcile_saved_yaml(&ent);
                     next_loops.insert(id, (StoredEntity::from(ent), parsed));
                 }
                 Err(err) => {
@@ -434,6 +427,7 @@ impl LoopsUiState {
                         warn!(loop_id = %id, error = %err, "Failed to parse reloaded loop entity for flow view");
                     }
                 }
+                self.saved_yaml.remove(&id);
                 self.drafts.reload_loop(&entity);
                 self.save_errors.remove(&format!("loop:{id}"));
                 self.loop_problems.remove(&id);
@@ -665,6 +659,7 @@ impl LoopsUiState {
             return;
         }
         self.stored_loops.remove(name);
+        self.saved_yaml.remove(name);
         self.drafts.loops.remove(name);
         self.loop_problems.remove(name);
         self.save_errors.remove(&format!("loop:{name}"));
