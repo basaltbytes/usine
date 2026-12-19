@@ -1,17 +1,6 @@
-use rune::{El, text};
 use usine_rune_core::api::types::{ProviderRetryView, RunDetailView};
 
 use crate::state::{full_time_label, machine_provider_label};
-use crate::theme::UsineTheme;
-
-pub fn run_state_line_el(detail: &RunDetailView, theme: &UsineTheme) -> El {
-    text(run_state_line(detail))
-        .key("run-state-line")
-        .font(theme.kit.ty.ui_medium)
-        .color(theme.colors.text)
-        .wrap()
-        .w_full()
-}
 
 /// A wait that takes precedence over the normal status and activity summary.
 pub fn wait_line(detail: &RunDetailView) -> Option<String> {
@@ -62,7 +51,7 @@ pub(super) fn provider_retry_line(retry: &ProviderRetryView) -> String {
     )
 }
 
-fn run_state_line(detail: &RunDetailView) -> String {
+pub(super) fn run_state_line(detail: &RunDetailView) -> String {
     let run = &detail.run;
     if let Some(line) = wait_line(detail) {
         return line;

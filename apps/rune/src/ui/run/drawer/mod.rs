@@ -17,8 +17,8 @@ use crate::ui::run::parts::{
     ResolvedTaskHeading, RunTarget, contextual_actions_el, duration_fact_el, edit_and_retry_el,
     event_document_el, latest_run_message_el, personal_token_badge_el, personal_token_warning_el,
     provider_retry_banner_el, resolve_run_task_heading, result_message_el, run_issues_strip_el,
-    run_item_ref_el, run_markdown_el, run_state_line_el, run_summary_el, run_verdict_el,
-    run_who_el, short_loop_name, usage_fact_el, verdict_for_run, wait_line,
+    run_item_ref_el, run_markdown_el, run_state_line_el, run_summary_el, run_who_el,
+    short_loop_name, usage_fact_el, wait_line,
 };
 use crate::ui::transcript::{
     ConversationParams, conversation_view, current_activity_el, reader_document_for,
@@ -127,7 +127,6 @@ fn loaded_drawer_card(
     drawer_overlays: &mut Vec<El>,
 ) -> El {
     let run = &detail.run;
-    let verdict = verdict_for_run(run);
     let task_heading = resolve_run_task_heading(detail, state);
     let latest_brain = run
         .attempts
@@ -141,20 +140,13 @@ fn loaded_drawer_card(
         .items_start()
         .justify_between()
         .child(
-            row()
-                .gap(10.0)
-                .center_y()
-                .flex_wrap()
+            text(short_loop_name(&run.loop_name).to_owned())
+                .font(theme.heading_lg())
+                .color(theme.colors.text)
                 .grow(1.0)
                 .shrink()
                 .min_w(0.0)
-                .child(
-                    text(short_loop_name(&run.loop_name).to_owned())
-                        .font(theme.heading_lg())
-                        .color(theme.colors.text)
-                        .wrap(),
-                )
-                .child(run_verdict_el(&verdict, theme)),
+                .wrap(),
         )
         .child(drawer_window_controls(theme));
 

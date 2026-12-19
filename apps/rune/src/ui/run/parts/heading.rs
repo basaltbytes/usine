@@ -241,7 +241,7 @@ pub fn resolve_run_task_heading(
 // ---------------------------------------------------------------------------
 
 /// Computes the concise verdict for `run` from its state, last attempt outcome, and result marker.
-pub fn verdict_for_run(run: &RunView) -> RunVerdict {
+fn verdict_for_run(run: &RunView) -> RunVerdict {
     let ended_outcome = run
         .attempts
         .last()
@@ -255,29 +255,54 @@ pub fn verdict_for_run(run: &RunView) -> RunVerdict {
     run_verdict_view(&run.state, named)
 }
 
-/// Renders a Run's verdict mark (cross for `Failed`, semantic dot otherwise) and concise label.
-pub fn run_verdict_el(verdict: &RunVerdict, theme: &UsineTheme) -> El {
-    run_verdict_with_font(verdict, theme.kit.ty.small_medium, theme)
-}
-
-pub fn run_verdict_with_font(
-    verdict: &RunVerdict,
-    font: rune::TextStyle,
-    theme: &UsineTheme,
-) -> El {
-    let glyph = if verdict.state == "Failed" {
+fn verdict_mark(verdict: &RunVerdict, theme: &UsineTheme) -> El {
+    if verdict.state == "Failed" {
         icon(&icons::CLOSE, 12.0)
             .color(theme.colors.run_failed)
             .a11y_hidden()
     } else {
         state_dot(verdict.state, theme)
-    };
+    }
+}
 
-    row().gap(6.0).center_y().child(glyph).child(
-        text(verdict.label.clone())
-            .font(font)
-            .color(theme.colors.text),
-    )
+/// Renders the status sentence alongside any named outcome.
+pub fn run_state_line_el(detail: &RunDetailView, theme: &UsineTheme) -> El {
+    let verdict = verdict_for_run(&detail.run);
+    row()
+        .key("run-state-line")
+        .gap(6.0)
+        .center_y()
+        .shrink()
+        .min_w(0.0)
+        .child(verdict_mark(&verdict, theme))
+        .child(
+            text(super::state_line::run_state_line(detail))
+                .font(theme.kit.ty.ui_medium)
+                .color(theme.colors.text)
+                .shrink()
+                .min_w(0.0)
+                .wrap(),
+        )
+        .children((verdict.state == "outcome").then(|| {
+            text(verdict.label)
+                .font(theme.kit.ty.ui)
+                .color(theme.colors.subtext0)
+                .wrap()
+                .shrink()
+        }))
+}
+
+/// Renders a Run's verdict mark (cross for `Failed`, semantic dot otherwise) and concise label.
+pub fn run_verdict_el(verdict: &RunVerdict, theme: &UsineTheme) -> El {
+    row()
+        .gap(6.0)
+        .center_y()
+        .child(verdict_mark(verdict, theme))
+        .child(
+            text(verdict.label.clone())
+                .font(theme.kit.ty.small_medium)
+                .color(theme.colors.text),
+        )
 }
 
 /// Renders the dynamic harness brand mark (from `state.capabilities`), agent name, and mono

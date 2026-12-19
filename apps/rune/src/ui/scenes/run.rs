@@ -167,7 +167,7 @@ pub(super) fn trigger(state: &mut AppState) {
 }
 
 pub(super) fn long_output(state: &mut AppState, expanded: bool) {
-    super::scene_run(state);
+    ended(state, "Succeeded");
     if let Some(run) = &mut state.active_run
         && let Some(detail) = &mut run.detail
     {
@@ -179,6 +179,7 @@ pub(super) fn long_output(state: &mut AppState, expanded: bool) {
             output.push_str("All updates processed.");
             finish.payload["event"]["output"] = output.into();
         }
+        run.selection = None;
         run.github_changes = None;
         let key = serde_json::json!(["att-142-2", "sess-1", "call-1"]).to_string();
         run.disclosures

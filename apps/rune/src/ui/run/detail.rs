@@ -19,8 +19,7 @@ use crate::ui::run::parts::{
     RunTarget, contextual_actions_el, duration_fact_el, edit_and_retry_el,
     event_document_for_target, personal_token_badge_el, personal_token_warning_el,
     resolve_run_task_heading, result_message_el, run_issues_strip_el, run_item_ref_el,
-    run_markdown_el, run_state_line_el, run_summary_el, run_verdict_with_font, run_who_el,
-    short_loop_name, usage_fact_el, verdict_for_run,
+    run_markdown_el, run_state_line_el, run_summary_el, run_who_el, short_loop_name, usage_fact_el,
 };
 use crate::ui::transcript::{
     ConversationParams, conversation_view, reader_document_for, session_composer_view,
@@ -132,7 +131,6 @@ fn workspace_header(
     overlays: &mut Vec<El>,
 ) -> El {
     let run = &detail.run;
-    let verdict = verdict_for_run(run);
     let latest_brain = run
         .attempts
         .last()
@@ -145,7 +143,7 @@ fn workspace_header(
         .gap(10.0)
         .center_y()
         .flex_wrap()
-        .child(run_verdict_with_font(&verdict, theme.kit.ty.ui, theme));
+        .child(run_state_line_el(detail, theme));
 
     let has_task_heading = task_heading.is_some();
     if let Some(task) = task_heading {
@@ -288,14 +286,7 @@ fn workspace_header(
             state,
             text(short_loop_name(&run.loop_name).to_owned()).truncate(),
             None,
-            Some(
-                col()
-                    .w_full()
-                    .gap(8.0)
-                    .child(run_state_line_el(detail, theme))
-                    .child(meta)
-                    .child(facts),
-            ),
+            Some(col().w_full().gap(8.0).child(meta).child(facts)),
             actions,
             theme,
         ))
@@ -1067,7 +1058,7 @@ mod tests {
     #[test]
     fn long_tool_output_expands_in_place_and_stays_expanded_after_a_refresh() {
         let (mut rt, _rx) =
-            crate::ui::tests_layout::mount_scene("run-long-output", (1360.0, 1000.0), |_| {});
+            crate::ui::tests_layout::mount_scene("run-long-output", (1360.0, 860.0), |_| {});
         let key = json!(["att-142-2", "sess-1", "call-1"]).to_string();
         let show_all = format!("tool-show-all-{key}-out-0");
         let text = collect_text(&rt);
