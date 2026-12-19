@@ -145,3 +145,133 @@ async fn closing_details_or_leaving_overview_stops_run_statistics() {
         assert_eq!(requests.lock().expect("requests").len(), before);
     }
 }
+
+#[tokio::test(start_paused = true)]
+async fn task_notices_only_recheck_changed_open_pulls_and_manual_checks_skip_the_interval() {
+    let sink = Arc::new(RecordingSink::new());
+    let (mut actor, mut rx) = test_actor(sink.clone());
+    let revision = Arc::new(Mutex::new(("first", "pr-open")));
+    let response = revision.clone();
+    let (url, requests) = spawn_mock_http(move |request| {
+        let (head, state) = *response.lock().expect("pull revision");
+        let item = |number, kind, state| {
+            json!({
+                "itemKey": format!("acme/core#{number}"), "number": number,
+                "repository": "acme/core", "kind": kind, "state": state,
+                "title": "Task", "url": "https://github.com/acme/core"
+            })
+        };
+        let value = match request.target.as_str() {
+            "/api/views/tasks/acme/core/188" | "/api/views/tasks/acme/core/142" => {
+                let mut pull = item(188, "pr", state);
+                pull["pullRequest"] = json!({"base": "main", "head": head});
+                json!({
+                    "repository": "acme/core", "number": 142, "title": "Task",
+                    "current": "acme/core#188", "lane": {"id":"review", "name":"Review"},
+                    "items": [item(142, "issue", "issue-open"), pull]
+                })
+            }
+            "/api/projects/acme/core/items/142" => item(142, "issue", "issue-open"),
+            "/api/projects/acme/core/items/188" => item(188, "pr", state),
+            _ => json!({"pullRequest": 188, "head": head}),
+        };
+        MockResponse::json(200, &value)
+    })
+    .await;
+    actor.client = Some(Arc::new(UsineClient::new(&url, "token").expect("client")));
+    let (_, mut cmd_rx) = mpsc::unbounded_channel();
+    actor
+        .handle_command(
+            AppCommand::OpenTask {
+                repository: "acme/core".into(),
+                number: 188,
+            },
+            &mut cmd_rx,
+        )
+        .await;
+    finish_reads(&mut actor, &mut rx).await;
+    let initial = sink.snapshot();
+    assert!(
+        matches!(initial.first(), Some(BackendEvent::TaskLoaded {key, task, ..}) if key.number == 188 && task.number == 142)
+    );
+    assert!(initial.iter().any(|e| matches!(e, BackendEvent::TaskItemLoaded {key, item} if key.number == 142 && item.number == 142)));
+    assert!(initial.iter().any(|e| matches!(e, BackendEvent::TaskPrItemLoaded {key, item, ..} if key.number == 142 && item.number == 188)));
+    let checks = || {
+        requests
+            .lock()
+            .expect("requests")
+            .iter()
+            .filter(|r| r.target.contains("/merge?"))
+            .map(|r| r.target.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        checks(),
+        ["/api/projects/acme/core/pulls/188/merge?head=first"]
+    );
+
+    for (head, state, expected) in [
+        ("first", "pr-open", 1),
+        ("first", "pr-open", 1),
+        ("second", "pr-open", 2),
+        ("second", "pr-closed", 2),
+        ("second", "pr-open", 3),
+    ] {
+        *revision.lock().expect("pull revision") = (head, state);
+        tokio::time::advance(Duration::from_secs(1)).await;
+        actor.handle_change_notice(notice(&["item"]));
+        finish_reads(&mut actor, &mut rx).await;
+        assert_eq!(checks().len(), expected);
+    }
+    assert_eq!(
+        requests
+            .lock()
+            .expect("requests")
+            .iter()
+            .filter(|r| r.target == "/api/views/tasks/acme/core/142")
+            .count(),
+        5
+    );
+    actor
+        .handle_command(
+            AppCommand::CheckMerge {
+                repository: "acme/core".into(),
+                pull_number: 188,
+                head: Some("second".into()),
+            },
+            &mut cmd_rx,
+        )
+        .await;
+    finish_reads(&mut actor, &mut rx).await;
+    assert_eq!(checks().len(), 4);
+    assert!(
+        checks()[1..]
+            .iter()
+            .all(|target| target.ends_with("?head=second"))
+    );
+    assert!(sink.snapshot().iter().any(|event| matches!(event, BackendEvent::ActionFinished { label, error: None } if label == "Check merge")));
+}
+
+#[tokio::test(start_paused = true)]
+async fn failed_task_reports_the_requested_key_and_skips_secondary_reads() {
+    let sink = Arc::new(RecordingSink::new());
+    let (mut actor, mut rx) = test_actor(sink.clone());
+    let (url, requests) =
+        spawn_mock_http(|_| MockResponse::json(500, &json!({"message":"Read failed"}))).await;
+    actor.client = Some(Arc::new(UsineClient::new(&url, "token").expect("client")));
+    let (_, mut cmd_rx) = mpsc::unbounded_channel();
+    actor
+        .handle_command(
+            AppCommand::OpenTask {
+                repository: "acme/core".into(),
+                number: 142,
+            },
+            &mut cmd_rx,
+        )
+        .await;
+    finish_reads(&mut actor, &mut rx).await;
+    assert!(
+        matches!(sink.snapshot().as_slice(), [BackendEvent::TaskLoadFailed {key, ..}] if key.number == 142)
+    );
+    assert_eq!(requests.lock().expect("requests").len(), 1);
+}

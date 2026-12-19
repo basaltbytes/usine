@@ -146,6 +146,11 @@ impl RuntimeActor {
                     });
                 }
             }
+            AppCommand::CheckMerge {
+                repository,
+                pull_number,
+                head,
+            } => self.check_merge(repository, pull_number, head),
             AppCommand::CloseTask => {
                 self.active_view.task = None;
             }

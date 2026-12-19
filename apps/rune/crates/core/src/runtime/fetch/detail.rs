@@ -133,218 +133,68 @@ pub(super) async fn fetch_run_with<F: RunFetcher>(
     }
 }
 
-pub(super) trait TaskFetcher: Send + Sync + 'static {
-    fn is_remote(&self) -> bool {
-        false
+impl FetchCtx {
+    pub fn request_task_refresh(&self, key: TaskKey) {
+        self.send_internal(InternalEvent::RefreshTask {
+            generation: self.my_gen,
+            key,
+        });
     }
 
-    fn fetch_task_view(
-        &self,
-        repository: String,
-        number: u64,
-    ) -> impl std::future::Future<Output = Result<TaskView, ApiError>> + Send;
-
-    fn fetch_item_view(
-        &self,
-        repository: String,
-        number: u64,
-    ) -> impl std::future::Future<Output = Result<ItemView, ApiError>> + Send;
-
-    fn fetch_merge_check(
-        &self,
-        repository: String,
-        pull_number: u64,
-        head: Option<String>,
-    ) -> impl std::future::Future<Output = Result<PullRequestMergeCheckView, ApiError>> + Send;
-}
-
-impl TaskFetcher for UsineClient {
-    fn is_remote(&self) -> bool {
-        UsineClient::is_remote(self)
+    pub async fn fetch_task(&self, key: TaskKey, source: RefreshSource) {
+        match self.client.task(&key.repository, key.number).await {
+            Ok(task) => self.send_internal(InternalEvent::TaskFetched {
+                generation: self.my_gen,
+                requested: key,
+                task: Box::new(task),
+                source,
+            }),
+            Err(err) => {
+                self.observe_api_error(&err);
+                warn!(repository = %key.repository, number = key.number, error = %err, "Failed to fetch task detail");
+                self.emit(BackendEvent::TaskLoadFailed {
+                    key,
+                    error: err.to_string(),
+                });
+            }
+        }
     }
 
-    async fn fetch_task_view(&self, repository: String, number: u64) -> Result<TaskView, ApiError> {
-        self.task(&repository, number).await
+    pub async fn fetch_task_item(&self, key: TaskKey, pull: Option<u64>) {
+        let number = pull.unwrap_or(key.number);
+        match self.client.item(&key.repository, number, None, None).await {
+            Ok(item) => self.emit(match pull {
+                Some(pull_number) => BackendEvent::TaskPrItemLoaded {
+                    key,
+                    pull_number,
+                    item,
+                },
+                None => BackendEvent::TaskItemLoaded { key, item },
+            }),
+            Err(err) => {
+                self.observe_api_error(&err);
+                debug!(repository = %key.repository, number, error = %err, "Optional item entries unavailable for task");
+            }
+        }
     }
 
-    async fn fetch_item_view(&self, repository: String, number: u64) -> Result<ItemView, ApiError> {
-        self.item(&repository, number, None, None).await
-    }
-
-    async fn fetch_merge_check(
-        &self,
-        repository: String,
-        pull_number: u64,
-        head: Option<String>,
-    ) -> Result<PullRequestMergeCheckView, ApiError> {
-        self.check_merge(&repository, pull_number, head.as_deref())
+    pub async fn fetch_merge_check(&self, pull: &TaskKey, head: Option<&str>, report: bool) {
+        let result = self
+            .client
+            .check_merge(&pull.repository, pull.number, head)
             .await
-    }
-}
-
-pub(super) async fn fetch_task_with<F: TaskFetcher>(
-    fetcher: Arc<F>,
-    sink: Arc<dyn EventSink>,
-    generation: Arc<AtomicU64>,
-    my_gen: u64,
-    internal_tx: mpsc::UnboundedSender<InternalEvent>,
-    key: TaskKey,
-) {
-    let emit = |event: BackendEvent| {
-        if generation.load(Ordering::Acquire) == my_gen {
-            sink.emit(event);
-        }
-    };
-
-    let task = match fetcher
-        .fetch_task_view(key.repository.clone(), key.number)
-        .await
-    {
-        Ok(task) => task,
-        Err(err) => {
-            notify_terminal_api_error(&err, fetcher.is_remote(), &generation, my_gen, &internal_tx);
-            warn!(
-                repository = %key.repository,
-                number = key.number,
-                error = %err,
-                "Failed to fetch task detail"
-            );
-            emit(BackendEvent::TaskLoadFailed {
-                key,
-                error: err.to_string(),
+            .map(|merge| {
+                self.emit(BackendEvent::MergeCheckLoaded {
+                    repository: pull.repository.clone(),
+                    pull_number: pull.number,
+                    merge,
+                });
             });
-            return;
+        if report {
+            self.finish_action("Check merge", result);
+        } else if let Err(err) = result {
+            self.observe_api_error(&err);
+            debug!(repository = %pull.repository, number = pull.number, error = %err, "Optional merge check unavailable");
         }
-    };
-
-    let canonical = TaskKey {
-        repository: task.repository.clone(),
-        number: task.number,
-    };
-    if canonical != key
-        && generation.load(Ordering::Acquire) == my_gen
-        && let Err(err) = internal_tx.send(InternalEvent::TaskCanonicalized {
-            generation: my_gen,
-            requested: key.clone(),
-            canonical: canonical.clone(),
-        })
-    {
-        debug!(error = %err, "Runtime actor dropped before TaskCanonicalized delivery");
     }
-
-    // Emit the primary TaskView immediately so header and Walkthrough render without waiting on
-    // GitHub threads or merge checks.
-    emit(BackendEvent::TaskLoaded {
-        key,
-        task: task.clone(),
-        item: None,
-        merge: None,
-    });
-
-    let newest_pr_number = task
-        .items
-        .iter()
-        .filter(|i| is_pr_kind(&i.kind))
-        .map(|i| i.number)
-        .max();
-
-    let open_prs: Vec<(u64, Option<String>)> = task
-        .items
-        .iter()
-        .filter(|i| is_pr_kind(&i.kind) && is_open_item_state(&i.state))
-        .map(|i| {
-            let head = i.pull_request.as_ref().map(|p| p.head.clone());
-            (i.number, head)
-        })
-        .collect();
-
-    tokio::spawn(async move {
-        let emit_bg = |event: BackendEvent| {
-            if generation.load(Ordering::Acquire) == my_gen {
-                sink.emit(event);
-            }
-        };
-
-        let item_fut = async {
-            match fetcher
-                .fetch_item_view(canonical.repository.clone(), canonical.number)
-                .await
-            {
-                Ok(item) => {
-                    emit_bg(BackendEvent::TaskItemLoaded {
-                        key: canonical.clone(),
-                        item,
-                    });
-                }
-                Err(err) => {
-                    debug!(
-                        repository = %canonical.repository,
-                        number = canonical.number,
-                        error = %err,
-                        "Optional item entries unavailable for task"
-                    );
-                }
-            }
-        };
-
-        let pr_item_fut = async {
-            if let Some(pr_number) = newest_pr_number
-                && pr_number != canonical.number
-            {
-                match fetcher
-                    .fetch_item_view(canonical.repository.clone(), pr_number)
-                    .await
-                {
-                    Ok(pr_item) => {
-                        emit_bg(BackendEvent::TaskPrItemLoaded {
-                            key: canonical.clone(),
-                            pull_number: pr_number,
-                            item: pr_item,
-                        });
-                    }
-                    Err(err) => {
-                        debug!(
-                            repository = %canonical.repository,
-                            pull_number = pr_number,
-                            error = %err,
-                            "Optional PR item entries unavailable for task"
-                        );
-                    }
-                }
-            }
-        };
-
-        let merges_fut = join_all(open_prs.into_iter().map(|(pr_number, head)| {
-            let fetcher = Arc::clone(&fetcher);
-            let sink = Arc::clone(&sink);
-            let generation = Arc::clone(&generation);
-            let repo = canonical.repository.clone();
-            async move {
-                match fetcher
-                    .fetch_merge_check(repo.clone(), pr_number, head)
-                    .await
-                {
-                    Ok(merge) => {
-                        if generation.load(Ordering::Acquire) == my_gen {
-                            sink.emit(BackendEvent::MergeCheckLoaded {
-                                repository: repo,
-                                pull_number: pr_number,
-                                merge,
-                            });
-                        }
-                    }
-                    Err(err) => {
-                        debug!(
-                            repository = %repo,
-                            pr_number,
-                            error = %err,
-                            "Optional merge check unavailable for task pull request"
-                        );
-                    }
-                }
-            }
-        }));
-
-        tokio::join!(item_fut, pr_item_fut, merges_fut);
-    });
 }

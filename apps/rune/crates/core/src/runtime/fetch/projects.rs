@@ -99,18 +99,6 @@ impl FetchCtx {
         }
     }
 
-    pub async fn fetch_task(&self, key: TaskKey) {
-        fetch_task_with(
-            Arc::clone(&self.client),
-            Arc::clone(&self.sink),
-            Arc::clone(&self.generation),
-            self.my_gen,
-            self.internal_tx.clone(),
-            key,
-        )
-        .await;
-    }
-
     pub async fn fetch_task_runs_page(&self, key: TaskKey, offset: u64) {
         let result = match self
             .client

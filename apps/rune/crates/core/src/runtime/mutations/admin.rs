@@ -521,7 +521,7 @@ impl FetchCtx {
                                 .await;
                         }
                         if let Some(task_key) = view.task.clone() {
-                            self.fetch_task(task_key).await;
+                            self.request_task_refresh(task_key);
                         }
                         if let Some(run_id) = view.run_id.as_deref() {
                             self.fetch_run(run_id, None).await;

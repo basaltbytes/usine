@@ -129,6 +129,10 @@ impl RuntimeActor {
         slot: RefreshSlot,
         options: SlotOptions,
     ) {
+        let task = match &slot {
+            RefreshSlot::TaskPrItem(_) => self.active_view.task.clone(),
+            _ => None,
+        };
         let run_tail_after = match &slot {
             RefreshSlot::Run(run_id)
                 if !options.full_reload
@@ -195,7 +199,23 @@ impl RuntimeActor {
                     ctx.fetch_folded_lane(project, lane, 0).await;
                 }
                 RefreshSlot::Task(key) => {
-                    ctx.fetch_task(key.clone()).await;
+                    ctx.fetch_task(key.clone(), options.source).await;
+                }
+                RefreshSlot::TaskItem(key) => {
+                    ctx.fetch_task_item(key.clone(), None).await;
+                }
+                RefreshSlot::TaskPrItem(pull) => {
+                    if let Some(task) = task {
+                        ctx.fetch_task_item(task, Some(pull.number)).await;
+                    }
+                }
+                RefreshSlot::MergeCheck(pull) => {
+                    ctx.fetch_merge_check(
+                        pull,
+                        options.merge_head.as_deref(),
+                        options.report_merge,
+                    )
+                    .await;
                 }
                 RefreshSlot::Run(run_id) => {
                     ctx.fetch_run(run_id, run_tail_after).await;

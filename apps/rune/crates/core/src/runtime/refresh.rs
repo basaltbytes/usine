@@ -21,6 +21,9 @@ pub(crate) enum RefreshSlot {
     Project(String),
     UnfoldedLane(String, String),
     Task(TaskKey),
+    TaskItem(TaskKey),
+    TaskPrItem(TaskKey),
+    MergeCheck(TaskKey),
     Run(String),
     RunGitHubChanges(String),
     Capabilities,
@@ -59,6 +62,9 @@ impl RefreshSlot {
             | Self::Project(_)
             | Self::UnfoldedLane(..)
             | Self::Task(_)
+            | Self::TaskItem(_)
+            | Self::TaskPrItem(_)
+            | Self::MergeCheck(_)
             | Self::RunGitHubChanges(_)
             | Self::Conversations
             | Self::UnreadConversations => Duration::from_secs(1),
@@ -84,6 +90,9 @@ pub(crate) enum RefreshSource {
 pub(crate) struct SlotOptions {
     /// Only event-stream reads wait for the interval and a visible window.
     pub source: RefreshSource,
+    pub merge_head: Option<String>,
+    /// Report the outcome of an explicit merge check to the operator.
+    pub report_merge: bool,
     /// Upgrades a [`RefreshSlot::Overview`] fetch from `shell` view to `full` view.
     pub overview_full: bool,
     /// Upgrades a [`RefreshSlot::Project`] fetch from `board` view to `full` view.
@@ -99,6 +108,8 @@ impl SlotOptions {
         if other.source == RefreshSource::Direct {
             self.source = RefreshSource::Direct;
         }
+        self.merge_head = other.merge_head;
+        self.report_merge |= other.report_merge;
         self.overview_full |= other.overview_full;
         self.project_full |= other.project_full;
         self.full_reload |= other.full_reload;

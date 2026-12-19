@@ -448,6 +448,7 @@ impl RuntimeActor {
 
     pub(super) fn clear_refresh_state(&mut self) {
         self.refreshes.clear();
+        self.active_view.clear_task_pulls();
         self.pending_sse_plan = None;
         self.sse_flush_deadline = None;
         self.overview_loaded = false;
@@ -654,6 +655,7 @@ mod commands;
 mod dispatch;
 mod events;
 mod refresh;
+mod task;
 
 #[cfg(test)]
 mod tests;

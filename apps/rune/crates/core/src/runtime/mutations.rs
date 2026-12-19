@@ -32,7 +32,7 @@ impl FetchCtx {
                         .await;
                 }
                 if let Some(task_key) = view.task {
-                    self.fetch_task(task_key).await;
+                    self.request_task_refresh(task_key);
                 }
             }
             AppCommand::UndoDismissNeed { id, revision } => {
@@ -45,7 +45,7 @@ impl FetchCtx {
                         .await;
                 }
                 if let Some(task_key) = view.task {
-                    self.fetch_task(task_key).await;
+                    self.request_task_refresh(task_key);
                 }
             }
             AppCommand::ResetCycleBudget { ask_id } => {
@@ -69,7 +69,7 @@ impl FetchCtx {
                         .await;
                 }
                 if let Some(task_key) = view.task {
-                    self.fetch_task(task_key).await;
+                    self.request_task_refresh(task_key);
                 }
             }
             AppCommand::CreateIssue { project, draft } => {
@@ -98,7 +98,7 @@ impl FetchCtx {
                     if let Some(task_key) = view.task
                         && task_key.repository == repository
                     {
-                        self.fetch_task(task_key).await;
+                        self.request_task_refresh(task_key);
                     }
                     self.emit(BackendEvent::BoardMoveFinished {
                         project,
@@ -122,25 +122,6 @@ impl FetchCtx {
                         error: Some(err.to_string()),
                     });
                 }
-            },
-            AppCommand::CheckMerge {
-                repository,
-                pull_number,
-                head,
-            } => match self
-                .client
-                .check_merge(&repository, pull_number, head.as_deref())
-                .await
-            {
-                Ok(merge) => {
-                    self.emit(BackendEvent::MergeCheckLoaded {
-                        repository,
-                        pull_number,
-                        merge,
-                    });
-                    self.finish_action("Check merge", Ok(()));
-                }
-                Err(err) => self.finish_action("Check merge", Err(err)),
             },
             AppCommand::MergePull {
                 repository,
@@ -167,7 +148,7 @@ impl FetchCtx {
                         .await;
                 }
                 if let Some(task_key) = view.task {
-                    self.fetch_task(task_key).await;
+                    self.request_task_refresh(task_key);
                 }
             }
             AppCommand::RunAction { run_id, action } => match action {
@@ -310,7 +291,7 @@ impl FetchCtx {
                         .await;
                 }
                 if let Some(task_key) = view.task {
-                    self.fetch_task(task_key).await;
+                    self.request_task_refresh(task_key);
                 }
             }
             AppCommand::SaveFlowBatch { project, saves } => {
@@ -725,11 +706,11 @@ impl FetchCtx {
             }
         }
         if let Some(task_key) = view.task.clone() {
-            self.fetch_task(task_key).await;
+            self.request_task_refresh(task_key);
         }
     }
 
-    fn finish_action(&self, label: &str, result: Result<(), ApiError>) {
+    pub(super) fn finish_action(&self, label: &str, result: Result<(), ApiError>) {
         match result {
             Ok(()) => {
                 info!(action = label, "Operator action completed");

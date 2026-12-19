@@ -1,6 +1,6 @@
 //! Async HTTP read helpers and shared actor/fetch context.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -12,16 +12,15 @@ use tracing::{debug, warn};
 use crate::api::client::{ApiError, UsineClient};
 use crate::api::types::{
     ChangeNotice, ConfigProblem, ConversationEventEntry, ConversationEventsResponse,
-    ConversationView, FactoryOverview, FileChangesScope, ItemView, LoopDraftRequest,
-    LoopPreviewRequest, PullRequestMergeCheckView, RunDetailView, StatisticsWindow, TaskView,
-    is_open_item_state, is_pr_kind,
+    ConversationView, FactoryOverview, FileChangesScope, LoopDraftRequest, LoopPreviewRequest,
+    RunDetailView, StatisticsWindow, TaskView,
 };
 use crate::auth_flow::LoopbackCallbackServer;
 use crate::commands::{BackendEvent, ConfigSection, ConfigurationEntityProbe, EventSink, TaskKey};
 use crate::runtime::browser_auth::{
     BrowserAuthExchangedEvent, BrowserAuthPreparedEvent, RedactedUrl,
 };
-use crate::runtime::refresh::RefreshSlot;
+use crate::runtime::refresh::{RefreshSlot, RefreshSource};
 use crate::version_gate::UpdateChannel;
 
 /// Internal notifications sent from async fetch/SSE/timer tasks back to the runtime actor.
@@ -70,10 +69,15 @@ pub(crate) enum InternalEvent {
         generation: u64,
         active: bool,
     },
-    TaskCanonicalized {
+    RefreshTask {
+        generation: u64,
+        key: TaskKey,
+    },
+    TaskFetched {
         generation: u64,
         requested: TaskKey,
-        canonical: TaskKey,
+        task: Box<TaskView>,
+        source: RefreshSource,
     },
     WalkthroughReviewSaveDone {
         generation: u64,
@@ -144,6 +148,12 @@ pub(crate) struct RevisionsFilter {
     pub identifier: Option<String>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct PullRevision {
+    pub state: String,
+    pub head: Option<String>,
+}
+
 /// Snapshot of active route selections used by SSE invalidation and post-mutation refreshes.
 #[derive(Clone, Debug)]
 pub(crate) struct ActiveView {
@@ -153,6 +163,8 @@ pub(crate) struct ActiveView {
     pub project_full: bool,
     pub unfolded_lanes: HashSet<(String, String)>,
     pub task: Option<TaskKey>,
+    pub newest_pull: Option<u64>,
+    pub open_pulls: HashMap<u64, PullRevision>,
     pub run_id: Option<String>,
     pub run_last_seq: u64,
     pub conversation_id: Option<String>,
@@ -177,6 +189,8 @@ impl Default for ActiveView {
             project_full: false,
             unfolded_lanes: HashSet::new(),
             task: None,
+            newest_pull: None,
+            open_pulls: HashMap::new(),
             run_id: None,
             run_last_seq: 0,
             conversation_id: None,
@@ -220,7 +234,15 @@ impl ActiveView {
         self.config_section = None;
     }
 
+    pub fn clear_task_pulls(&mut self) {
+        self.newest_pull = None;
+        self.open_pulls.clear();
+    }
+
     pub fn enter_task(&mut self, key: TaskKey) {
+        if self.task.as_ref() != Some(&key) {
+            self.clear_task_pulls();
+        }
         self.task = Some(key);
         self.project_full = false;
         self.leave_overview();
@@ -382,7 +404,13 @@ impl ActiveView {
                         .unfolded_lanes
                         .contains(&(project.clone(), lane.clone()))
             }
-            RefreshSlot::Task(key) => self.task.as_ref() == Some(key),
+            RefreshSlot::Task(key) | RefreshSlot::TaskItem(key) => self.task.as_ref() == Some(key),
+            RefreshSlot::TaskPrItem(pull) => self.task.as_ref().is_some_and(|task| {
+                task.repository == pull.repository && self.newest_pull == Some(pull.number)
+            }),
+            RefreshSlot::MergeCheck(pull) => self.task.as_ref().is_some_and(|task| {
+                task.repository == pull.repository && self.open_pulls.contains_key(&pull.number)
+            }),
             RefreshSlot::Run(run_id) | RefreshSlot::RunGitHubChanges(run_id) => {
                 self.run_id.as_deref() == Some(run_id.as_str())
             }
