@@ -244,20 +244,13 @@ pub fn view(
 
     let actions = (!action_items.is_empty())
         .then(|| row().gap(8.0).center_y().flex_wrap().children(action_items));
-    let mut header = page_header(
-        text(task.title.clone()).wrap(),
-        Some((mark, mark_width)),
-        Some(facts),
-        actions,
-        theme,
-    );
-
+    let mut subtitle = col().w_full().gap(4.0).child(facts);
     if let Some(opened_by) = &task.opened_by {
-        header = header.child(opened_by_line(opened_by, theme));
+        subtitle = subtitle.child(opened_by_line(opened_by, theme));
     }
 
     if let Some(move_err) = state.board_ui.move_errors.get(project_id) {
-        header = header.child(
+        subtitle = subtitle.child(
             text(move_err.clone())
                 .key("task-header-move-error")
                 .font(theme.kit.ty.small)
@@ -268,10 +261,17 @@ pub fn view(
     }
 
     if let Some(err) = merge::merge_error_banner(task_state, theme) {
-        header = header.child(err);
+        subtitle = subtitle.child(err);
     }
 
-    header
+    page_header(
+        state,
+        text(task.title.clone()).wrap(),
+        Some((mark, mark_width)),
+        Some(subtitle),
+        actions,
+        theme,
+    )
 }
 
 fn move_to_dropdown(

@@ -149,7 +149,9 @@ Changes to `settings.web_pages` apply live without restarting the app. See [Esse
 
 ## Check when a page last updated
 
-The page header shows **Last updated** and the local time of the latest successful read. If a read keeps failing for more than a minute, the header shows the latest error. The app keeps the last available data on screen. While live updates are disconnected, the app checks the active page every minute.
+Look for **Last updated** at the bottom of the page header. It shows the local time of the latest successful read. On **Loops**, it appears below the loop counts. **Setup** and **Conversations** omit this line.
+
+If a read keeps failing for more than a minute, the header shows the latest error. The app keeps the last available data on screen. While live updates are disconnected, the app checks the active page every minute.
 
 - If **Board** or **Tasks** can't load a project, select **Retry**. **Project not found** means the server couldn't find the requested project.
 - If you see **Task not found**, select **Back to the board** to open the project's board. If only the description fails to load, you can still inspect the task and its run history.

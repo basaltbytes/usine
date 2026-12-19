@@ -173,7 +173,14 @@ pub fn entity_editor_shell(
                 .key(format!("entity-editor-shell-{safe_id}"))
                 .w_full()
                 .gap(20.0)
-                .child(layout.header(&config.title, config.subtitle.as_deref(), None, None, theme))
+                .child(layout.header(
+                    state,
+                    &config.title,
+                    config.subtitle.as_deref(),
+                    None,
+                    None,
+                    theme,
+                ))
                 .child(loading_skeleton_panel(
                     "Loading configuration…",
                     &format!("{}: {}", config.kind, config.identifier),
@@ -188,7 +195,14 @@ pub fn entity_editor_shell(
                 .key(format!("entity-editor-shell-{safe_id}"))
                 .w_full()
                 .gap(20.0)
-                .child(layout.header(&config.title, config.subtitle.as_deref(), None, None, theme))
+                .child(layout.header(
+                    state,
+                    &config.title,
+                    config.subtitle.as_deref(),
+                    None,
+                    None,
+                    theme,
+                ))
                 .child(
                     col()
                         .w_full()
@@ -356,6 +370,7 @@ pub fn entity_editor_shell(
     }
 
     let header_block = layout.header(
+        state,
         &config.title,
         config.subtitle.as_deref(),
         Some(actions),

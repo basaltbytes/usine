@@ -2,7 +2,7 @@ use rune::{Runtime, Tx};
 use usine_rune_core::commands::{AppCommand, BackendEvent, ReadError, TaskKey};
 
 use super::tests_layout::mount_scene;
-use crate::state::{AppState, Route};
+use crate::state::{AppState, Route, RunState};
 
 const SIZE: (f32, f32) = (1360.0, 860.0);
 
@@ -329,6 +329,23 @@ fn active_page_warns_when_its_project_desk_run_configuration_or_flow_read_fails(
             "{scene}"
         );
     }
+}
+
+#[test]
+fn run_header_warns_while_the_first_read_keeps_failing() {
+    let (mut rt, _) = mount_scene("run", SIZE, |s| s.active_run = Some(RunState::loading()));
+    rt.update(|s, tx| {
+        s.apply_backend_event(
+            BackendEvent::RunLoadFailed {
+                run_id: "run-142".into(),
+                error: "service unavailable".into(),
+            },
+            tx,
+        )
+    });
+    poll_at(&mut rt, 61.0);
+    assert!(shows(&rt, "Loading run…"));
+    assert!(status(&rt).contains("Refresh failing for over a minute: service unavailable."));
 }
 
 #[test]

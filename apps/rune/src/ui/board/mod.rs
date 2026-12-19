@@ -33,22 +33,22 @@ use crate::ui::components::{empty_state, page_frame, page_header, repository_mar
 /// confirmation dialog, floating `DraggedCard`).
 pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &mut Vec<El>) -> El {
     if let Some(error) = &state.project_error {
-        return crate::ui::components::read::project_error(project_id, error, theme);
+        return crate::ui::components::read::project_error(state, project_id, error, theme);
     }
     let Some(project) = state.project_by_id(project_id) else {
-        return col()
-            .key("board-loading")
-            .w_full()
-            .grow(1.0)
-            .padding(24.0)
-            .fill(theme.colors.base)
-            .child(empty_state(
+        return crate::ui::components::read::loading_page(
+            state,
+            "board-loading",
+            "Board",
+            empty_state(
                 &icons::BOARD,
                 "Loading project board…",
                 "Waiting for lane data from the local server.",
                 None,
                 theme,
-            ));
+            ),
+            theme,
+        );
     };
 
     let pid_cow = project.project_id();
@@ -366,6 +366,7 @@ fn board_header(
     page_frame(col())
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
         .child(page_header(
+            state,
             text(project.display_name().to_owned()).truncate(),
             Some((mark, 20.0)),
             Some(meta),

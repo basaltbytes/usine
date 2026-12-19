@@ -93,20 +93,22 @@ pub fn view(
         && let Some(error) = &active.load_error
         && (matches!(error, ReadError::NotFound) || active.task.is_none())
     {
-        return crate::ui::components::read::task_error(project_id, number, error, theme);
+        return crate::ui::components::read::task_error(state, project_id, number, error, theme);
     }
 
     let Some((task_state, task)) =
         matching_state.and_then(|t| t.task.as_ref().map(|task| (t, task)))
     else {
-        return page_scroll(
+        return crate::ui::components::read::loading_page(
+            state,
             "task-detail-scroll",
-            col().w_full().gap(16.0).child(loading_skeleton_panel(
+            "Task",
+            loading_skeleton_panel(
                 "Loading task…",
                 "Fetching task metadata, runs, and GitHub thread.",
                 4,
                 theme,
-            )),
+            ),
             theme,
         );
     };

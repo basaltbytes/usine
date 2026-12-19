@@ -37,10 +37,10 @@ pub fn view(
     overlays: &mut Vec<El>,
 ) -> El {
     let Some(run_state) = state.active_run.as_ref() else {
-        return loading_view(theme);
+        return loading_view(state, theme);
     };
     let Some(detail) = run_state.detail.as_ref().filter(|d| d.run.id == run_id) else {
-        return loading_view(theme);
+        return loading_view(state, theme);
     };
 
     let document = reader_document_for(detail, run_state, state);
@@ -107,24 +107,20 @@ fn resolve_effective_selection(
     OutlineSelection::Task
 }
 
-fn loading_view(theme: &UsineTheme) -> El {
-    col()
-        .key("run-loading")
-        .w_full()
-        .grow(1.0)
-        .fill(theme.colors.base)
-        .child(
-            col()
-                .w_full()
-                .max_w(READER_MAX_WIDTH)
-                .padding(24.0)
-                .child(loading_skeleton_panel(
-                    "Loading run…",
-                    "Fetching run details and transcript events.",
-                    5,
-                    theme,
-                )),
+fn loading_view(state: &AppState, theme: &UsineTheme) -> El {
+    crate::ui::components::read::loading_page(
+        state,
+        "run-loading",
+        "Run",
+        loading_skeleton_panel(
+            "Loading run…",
+            "Fetching run details and transcript events.",
+            5,
+            theme,
         )
+        .max_w(READER_MAX_WIDTH),
+        theme,
+    )
 }
 
 fn workspace_header(
@@ -288,6 +284,7 @@ fn workspace_header(
         .fill(theme.colors.base)
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
         .child(page_header(
+            state,
             text(short_loop_name(&run.loop_name).to_owned()).truncate(),
             None,
             Some(col().w_full().gap(8.0).child(meta).child(facts)),

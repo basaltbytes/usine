@@ -20,7 +20,6 @@ use usine_rune_core::flow::{EntitySaveStatus, project_loops, project_quarantined
 
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons, tone_border};
-use crate::ui::components::status::{page_status, status_band};
 use crate::ui::components::{empty_state, page_frame, page_header};
 use crate::ui::loops::state::{
     FlowSceneData, discard_flow_changes, open_new_loop_modal, request_view_mode, save_flow_changes,
@@ -41,18 +40,13 @@ pub fn view(
     overlays: &mut Vec<El>,
 ) -> El {
     if state.entity_editor.kind == "loop" {
-        return col()
-            .grow(1.0)
-            .min_h(0.0)
-            .w_full()
-            .child(status_band(state, theme))
-            .child(list::repair(state, project_id, theme));
+        return list::repair(state, project_id, theme);
     }
     let scene = state
         .loops_ui
         .build_scene_data(project_id, state.configuration.as_ref());
 
-    let header = header_bar(state, theme);
+    let header = header_bar(state, project_id, theme);
     let failures_banner = draft_failures_banner(state, project_id, theme);
 
     let workspace = match state.loops_ui.view_mode {
@@ -84,7 +78,29 @@ pub fn view(
     page.child(workspace)
 }
 
-fn header_bar(state: &AppState, theme: &UsineTheme) -> El {
+fn loop_summary(state: &AppState, project_id: &str) -> String {
+    let config = state.configuration.as_ref();
+    let loops = config
+        .map(|c| project_loops(c, project_id))
+        .unwrap_or_default();
+    let count = loops.len();
+    let paused = loops.iter().filter(|lp| lp.paused).count();
+    let quarantined = config.map_or(0, |c| project_quarantined(c, project_id).len());
+    let mut summary = if count == 1 {
+        "1 loop".to_owned()
+    } else {
+        format!("{count} loops")
+    };
+    if paused > 0 {
+        summary.push_str(&format!(", {paused} paused"));
+    }
+    if quarantined > 0 {
+        summary.push_str(&format!(", {quarantined} not loaded"));
+    }
+    summary
+}
+
+fn header_bar(state: &AppState, project_id: &str, theme: &UsineTheme) -> El {
     let mode_idx = match state.loops_ui.view_mode {
         LoopsViewMode::Flow => 0,
         LoopsViewMode::List => 1,
@@ -169,9 +185,15 @@ fn header_bar(state: &AppState, theme: &UsineTheme) -> El {
         .pb(20.0)
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
         .child(page_header(
+            state,
             text("Loops"),
             None,
-            Some(page_status(state, theme)),
+            Some(
+                text(loop_summary(state, project_id))
+                    .font(theme.kit.ty.ui)
+                    .color(theme.colors.subtext0)
+                    .truncate(),
+            ),
             Some(right),
             theme,
         ))

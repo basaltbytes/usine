@@ -473,6 +473,7 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
             .w_full()
             .gap(16.0)
             .child(settings_page_header(
+                state,
                 "Plugins",
                 Some(&subtitle),
                 Some(actions),
@@ -622,7 +623,7 @@ pub fn detail_view(
             .key(format!("plugin-detail-missing-{safe}"))
             .w_full()
             .gap(16.0)
-            .child(settings_page_header(name, subtitle.as_deref(), Some(actions), theme))
+            .child(settings_page_header(state, name, subtitle.as_deref(), Some(actions), theme))
             .child(settings_card(
                 "Configuration entry",
                 Some("No stored override in usine.yaml yet."),
@@ -717,6 +718,7 @@ pub fn detail_view(
     if ed.creating && ed.create_head.is_none() {
         page_body = page_body
             .child(settings_page_header(
+                state,
                 name,
                 cfg.subtitle.as_deref(),
                 None,

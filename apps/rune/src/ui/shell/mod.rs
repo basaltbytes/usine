@@ -482,12 +482,6 @@ fn main_content(
         );
     }
 
-    if !matches!(
-        state.route,
-        Route::Setup | Route::Conversations | Route::Loops { .. }
-    ) {
-        container = container.child(crate::ui::components::status::status_band(state, theme));
-    }
     container.child(page)
 }
 
