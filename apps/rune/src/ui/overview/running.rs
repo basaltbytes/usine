@@ -1,11 +1,13 @@
-use super::{OriginLookup, clickable_task_cell, inline_pill, overview_table_header};
+use super::{OriginLookup, clickable_task_cell, inline_pill};
 use crate::state::{AppState, clock_label, full_time_label};
 use crate::theme::UsineTheme;
-use crate::ui::components::{panel_card, section_heading, usine_mark_running_el};
+use crate::ui::components::{
+    Column, DataTable, data_table, section_heading, usine_mark_running_el,
+};
 use crate::ui::live_clock::{LiveClockKind, duration_placeholder};
 use crate::ui::run::parts::{run_who_el, short_loop_name};
 use chrono::{DateTime, Utc};
-use rune::{Align, Cursor, El, TextStyle, col, row, text};
+use rune::{Align, Cursor, El, col, row, text};
 use std::time::Duration;
 use usine_rune_core::api::types::{RunningAttemptView, RunningWarning, WorkerDeskView};
 
@@ -22,10 +24,6 @@ fn nothing_running_copy(workers: &[WorkerDeskView]) -> String {
         format!("Nothing running, {free} of {total} worker {noun} free")
     }
 }
-
-const RUNNING_COL_LOOP: f32 = 136.0;
-const RUNNING_COL_ELAPSED: f32 = 72.0;
-const RUNNING_COL_ACTIVITY: f32 = 92.0;
 
 pub(super) fn running_section(
     state: &AppState,
@@ -60,54 +58,23 @@ pub(super) fn running_section(
         );
     }
 
-    let head_style = theme.kit.ty.small_medium;
-    let muted = theme.colors.subtext0;
-    let table_head = overview_table_header("overview-running-header", theme)
-        .child(
-            text("Item")
-                .grow(1.0)
-                .shrink()
-                .min_w(0.0)
-                .font(head_style)
-                .color(muted),
-        )
-        .child(
-            text("Loop")
-                .w(RUNNING_COL_LOOP)
-                .shrink_by(0.0)
-                .font(head_style)
-                .color(muted),
-        )
-        .child(
-            row()
-                .w(RUNNING_COL_ELAPSED)
-                .shrink_by(0.0)
-                .justify_end()
-                .child(text("Elapsed").font(head_style).color(muted)),
-        )
-        .child(
-            row()
-                .w(RUNNING_COL_ACTIVITY)
-                .shrink_by(0.0)
-                .justify_end()
-                .child(text("Last activity").font(head_style).color(muted)),
-        );
-
-    let mut table_inner = col().w_full().min_w(600.0).child(table_head);
-    for (idx, entry) in running.iter().enumerate() {
-        table_inner = table_inner.child(render_running_row(idx, entry, state, lookup, now, theme));
-    }
-    let table = panel_card(theme)
-        .padding(0.0)
-        .gap(0.0)
-        .clip_soft(0.0)
-        .child(col().w_full().scroll_x().child(table_inner));
-
-    section.child(table)
+    let rows = running
+        .iter()
+        .map(|entry| render_running_row(entry, state, lookup, now, theme));
+    section.child(RUNNING.build(rows, theme))
 }
 
+const RUNNING: DataTable<4> = data_table(
+    "overview-running",
+    [
+        Column::Flex("Item", 240.0),
+        Column::Left("Loop", 136.0),
+        Column::Right("Elapsed", 72.0),
+        Column::Right("Last activity", 92.0),
+    ],
+);
+
 fn render_running_row(
-    idx: usize,
     entry: &RunningAttemptView,
     state: &AppState,
     lookup: &OriginLookup<'_>,
@@ -116,7 +83,6 @@ fn render_running_row(
 ) -> El {
     let run = &entry.run;
     let rid = run.id.clone();
-    let tabular_row = TextStyle::new(12.0, 400.0).lh(20.0).features("'tnum' 1");
     let elapsed_cadence = DateTime::parse_from_rfc3339(&entry.attempt.started_at)
         .ok()
         .and_then(|started| {
@@ -148,14 +114,14 @@ fn render_running_row(
         );
         text(LiveClockKind::OverviewAgo.placeholder())
             .align(Align::End)
-            .font(tabular_row)
+            .font(theme.body_sm())
             .color(theme.colors.subtext0)
             .help(activity_tip)
             .live_text(&handle)
     } else {
         text("active")
             .align(Align::End)
-            .font(tabular_row)
+            .font(theme.body_sm())
             .color(theme.colors.subtext0)
             .help(activity_tip)
     };
@@ -224,9 +190,6 @@ fn render_running_row(
     }
 
     let mut item_col = col()
-        .grow(1.0)
-        .shrink()
-        .min_w(0.0)
         .gap(4.0)
         .child(clickable_task_cell(
             lookup,
@@ -263,7 +226,6 @@ fn render_running_row(
     }
 
     let loop_col = row()
-        .w(RUNNING_COL_LOOP)
         .h(20.0)
         .shrink_by(0.0)
         .gap(6.0)
@@ -271,7 +233,7 @@ fn render_running_row(
         .child(usine_mark_running_el(12.0, theme))
         .child(
             text(short_loop_name(&run.loop_name).to_owned())
-                .font(theme.kit.ty.small_medium)
+                .font(theme.body_sm())
                 .color(theme.colors.mauve)
                 .truncate()
                 .shrink()
@@ -279,49 +241,33 @@ fn render_running_row(
                 .help(run.loop_name.clone()),
         );
 
-    let elapsed_col = row()
-        .w(RUNNING_COL_ELAPSED)
-        .h(20.0)
-        .shrink_by(0.0)
-        .justify_end()
-        .center_y()
-        .child(
-            text(duration_placeholder("", ""))
-                .align(Align::End)
-                .font(theme.mono_table())
-                .color(theme.colors.text)
-                .help(format!(
-                    "Started {}",
-                    full_time_label(&entry.attempt.started_at)
-                ))
-                .live_text(&elapsed_handle),
-        );
+    let elapsed_col = row().h(20.0).shrink_by(0.0).justify_end().center_y().child(
+        text(duration_placeholder("", ""))
+            .align(Align::End)
+            .font(theme.body_sm())
+            .color(theme.colors.text)
+            .help(format!(
+                "Started {}",
+                full_time_label(&entry.attempt.started_at)
+            ))
+            .live_text(&elapsed_handle),
+    );
 
     let activity_col = row()
-        .w(RUNNING_COL_ACTIVITY)
         .h(20.0)
         .shrink_by(0.0)
         .justify_end()
         .center_y()
         .child(activity_el);
 
-    let mut r = row()
-        .key(format!("running-{}", run.id))
-        .w_full()
-        .px(14.0)
-        .py(11.0)
-        .gap(12.0)
-        .items_start()
-        .hover(theme.colors.surface0.alpha(0.65))
-        .cursor(Cursor::Pointer)
-        .on_press(move |s: &mut AppState| s.open_run_drawer(rid.clone()))
-        .child(item_col)
-        .child(loop_col)
-        .child(elapsed_col)
-        .child(activity_col);
-
-    if idx > 0 {
-        r = r.border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle);
-    }
-    r
+    RUNNING.row(
+        row()
+            .key(format!("running-{}", run.id))
+            .py(11.0)
+            .items_start()
+            .hover(theme.colors.surface0.alpha(0.65))
+            .cursor(Cursor::Pointer)
+            .on_press(move |s: &mut AppState| s.open_run_drawer(rid.clone())),
+        [item_col, loop_col, elapsed_col, activity_col],
+    )
 }
