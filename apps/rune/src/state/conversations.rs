@@ -399,7 +399,9 @@ impl AppState {
         }
     }
 
-    /// Keep an explicit choice even if access changes so a draft cannot silently change scope.
+    /// Returns the selected scope, even if it is now read-only. Without a selection,
+    /// uses the active project if writable, then the first writable project, then
+    /// the instance (`None`).
     pub fn default_new_conversation_scope(&self) -> Option<String> {
         if let Some(chosen) = &self.conversation_ui.selected_scope {
             return chosen.clone();

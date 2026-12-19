@@ -289,6 +289,14 @@ pub fn contextual_actions_el(
                     .control_size(target.action_size())
                     .disabled(busy)
                     .on_press(move |s: &mut AppState| {
+                        let Some(detail) =
+                            s.active_run.as_ref().and_then(|run| run.detail.as_ref())
+                        else {
+                            return;
+                        };
+                        if detail.run.id != rid || !detail.run.can.cancel.allowed {
+                            return;
+                        }
                         target.begin_action(s, "Canceling…");
                         s.send(AppCommand::RunAction {
                             run_id: rid.clone(),

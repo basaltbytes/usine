@@ -85,7 +85,9 @@ pub fn intervention_target_for(session: &TranscriptSession) -> InterventionTarge
     }
 }
 
-/// The run outline still selects live sessions when the member can only read them.
+/// Builds the message composer and controls for the selected live session.
+/// Returns `None` if no live session is available for the selection or the run
+/// disallows intervention.
 pub fn session_composer_view(
     run_state: &RunState,
     document: &ReaderDocument,
