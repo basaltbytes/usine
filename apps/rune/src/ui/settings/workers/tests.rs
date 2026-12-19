@@ -15,6 +15,7 @@ use super::{
     WorkerMode, build_worker_json, detail_view, list_view, validate_worker_numeric_fields,
 };
 use crate::state::{AppState, CreateEntityStep, Route};
+use crate::ui::tests_design::{ancestors, keyed};
 
 fn collect_texts(rt: &Runtime<AppState>) -> Vec<String> {
     let mut out = Vec::new();
@@ -366,6 +367,13 @@ fn workers_list_renders_slots_preflight_button_and_removed_workers() {
             "Missing {help}"
         );
     }
+
+    let preflight = keyed(&elements, "list-preflight-btn-local");
+    assert_eq!(preflight.role, "button");
+    assert!(
+        ancestors(&elements, preflight).all(|i| elements[i].role != "button"),
+        "Run preflight must be outside the worker navigation button"
+    );
 
     // Click Run preflight without navigating away
     rt.click("list-preflight-btn-local");

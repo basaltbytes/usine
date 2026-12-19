@@ -11,7 +11,7 @@ use crate::theme::UsineTheme;
 
 const SIZES: [(f32, f32); 2] = [(1360.0, 860.0), (960.0, 620.0)];
 
-fn keyed<'a>(elements: &'a [ElementInfo], key: &str) -> &'a ElementInfo {
+pub(super) fn keyed<'a>(elements: &'a [ElementInfo], key: &str) -> &'a ElementInfo {
     elements
         .iter()
         .find(|e| e.key.as_deref() == Some(key))
@@ -256,7 +256,7 @@ fn conversations_pane_header_dividers_meet() {
     }
 }
 
-fn ancestors<'a>(
+pub(super) fn ancestors<'a>(
     elements: &'a [ElementInfo],
     el: &ElementInfo,
 ) -> impl Iterator<Item = usize> + 'a {
@@ -516,6 +516,13 @@ fn check_colors(rt: &mut Runtime<AppState>, elements: &[ElementInfo], context: &
             el.path
         );
     }
+}
+
+#[test]
+fn table_elapsed_times_keep_their_width_when_digits_change() {
+    let style = UsineTheme::mocha().body_sm();
+    let width = |label: &str| rune::text::measure(label, &[], style, None).0;
+    assert_eq!(width("1m 11s"), width("8m 08s"));
 }
 
 #[test]

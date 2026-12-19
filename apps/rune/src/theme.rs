@@ -232,7 +232,7 @@ impl UsineTheme {
     }
 
     pub fn body_sm(&self) -> TextStyle {
-        self.kit.ty.small
+        self.tabular_xs()
     }
 
     pub fn mono_md(&self) -> TextStyle {
