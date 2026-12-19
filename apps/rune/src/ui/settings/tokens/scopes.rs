@@ -1,5 +1,5 @@
 use crate::state::AppState;
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::toggle_switch;
 use rune::{Cursor, El, col, icon, row, text};
@@ -111,7 +111,7 @@ fn scope_toggle_pill(
         .border(
             1.0,
             if checked {
-                theme.colors.mauve.alpha(0.55)
+                tone_border(theme.colors.mauve)
             } else {
                 theme.colors.border_subtle
             },
@@ -371,7 +371,7 @@ fn plugin_operation_checkbox(
         .border(
             1.0,
             if checked {
-                theme.colors.mauve.alpha(0.50)
+                tone_border(theme.colors.mauve)
             } else {
                 theme.colors.border_subtle
             },
@@ -390,7 +390,7 @@ fn plugin_operation_checkbox(
         .border(
             1.0,
             if checked {
-                theme.colors.mauve
+                tone_border(theme.colors.mauve)
             } else {
                 theme.colors.border_input
             },

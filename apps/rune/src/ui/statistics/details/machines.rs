@@ -1,5 +1,6 @@
 use super::{detail_card, right_cell, right_head};
 use crate::theme::UsineTheme;
+use crate::ui::components::inset_header_corners;
 use crate::ui::statistics::{count_label, format_int, span_label};
 use rune::{El, col, el, row, text};
 use usine_rune_core::api::types::{RunStatisticsView, WorkerUtilizationView};
@@ -76,6 +77,7 @@ pub(super) fn render_machine_starts_card(runs: &RunStatisticsView, theme: &Usine
         .py(8.0)
         .gap(10.0)
         .center_y()
+        .corners(inset_header_corners(theme.kit.radius.sm))
         .fill(theme.colors.surface0.alpha(0.32))
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
         .child(
@@ -105,6 +107,7 @@ pub(super) fn render_machine_starts_card(runs: &RunStatisticsView, theme: &Usine
         .w_full()
         .radius(theme.kit.radius.sm)
         .fill(theme.colors.crust.alpha(0.42))
+        .border_layout()
         .border(1.0, theme.colors.border_subtle)
         .clip_soft(0.0)
         .child(header);

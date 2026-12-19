@@ -6,7 +6,7 @@ use serde_json::Value;
 use usine_rune_core::api::types::{AttemptOutcomeView, FailureView, RunDetailView, RunView};
 
 use crate::state::{AppState, day_time_label, full_time_label, relative_time};
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{open_external_url, state_dot, usine_mark_running_el};
 
 use super::{
@@ -428,7 +428,7 @@ fn failed_summary_el(run: &RunView, state: &AppState, theme: &UsineTheme) -> El 
         .gap(6.0)
         .radius(theme.kit.radius.md)
         .fill(theme.colors.run_failed.alpha(0.10))
-        .border(1.0, theme.colors.run_failed.alpha(0.32))
+        .border(1.0, tone_border(theme.colors.run_failed))
         .child(
             text(failure.short_reason())
                 .font(theme.kit.ty.ui_medium)

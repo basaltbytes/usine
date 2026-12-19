@@ -10,7 +10,7 @@ use usine_rune_core::api::types::{ConfigProjectView, LabelStateView, RepositoryC
 use usine_rune_core::flow::parse_hex_rgb;
 
 use crate::state::{AppState, Route};
-use crate::theme::{UsineTheme, rgb};
+use crate::theme::{UsineTheme, rgb, tone_border};
 use crate::ui::components::{github_label_chip, repository_mark_with_pixels};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
@@ -350,7 +350,7 @@ fn label_status_pill(label: &LabelStateView, theme: &UsineTheme) -> El {
         .center_y()
         .radius(999.0)
         .fill(tone.alpha(0.14))
-        .border(1.0, tone.alpha(0.32))
+        .border(1.0, tone_border(tone))
         .help(msg.to_owned())
         .child(
             text(msg.to_owned())
@@ -379,7 +379,7 @@ fn hex_swatch_el(hex_opt: Option<&str>, theme: &UsineTheme) -> El {
             el().size(10.0, 10.0)
                 .radius(5.0)
                 .fill(dot_color)
-                .border(1.0, Color::WHITE.alpha(0.18))
+                .border(1.0, theme.colors.border_strong)
                 .a11y_hidden(),
         )
         .child(
@@ -473,7 +473,7 @@ fn facts_and_labels_section(
                         .center_y()
                         .radius(999.0)
                         .fill(theme.colors.mauve.alpha(0.12))
-                        .border(1.0, theme.colors.mauve.alpha(0.32))
+                        .border(1.0, tone_border(theme.colors.mauve))
                         .cursor(Cursor::Pointer)
                         .focusable(true)
                         .hover_fill(theme.colors.mauve.alpha(0.20))

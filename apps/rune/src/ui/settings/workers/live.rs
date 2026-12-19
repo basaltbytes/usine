@@ -9,8 +9,8 @@ use super::helpers::{
 };
 use super::summary::worker_read_summary_card;
 use crate::state::{AppState, Route, day_time_label, elapsed_label};
-use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{brand_mark_el, empty_state};
+use crate::theme::{UsineTheme, icons, tone_border};
+use crate::ui::components::{brand_mark_el, empty_state, inset_header_corners};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{settings_card, status_pill};
 
@@ -40,7 +40,7 @@ fn machines_card(worker: &WorkerConfigurationView, theme: &UsineTheme) -> El {
                 .gap(6.0)
                 .radius(theme.kit.radius.sm)
                 .fill(theme.colors.run_failed.alpha(0.09))
-                .border(1.0, theme.colors.run_failed.alpha(0.38))
+                .border(1.0, tone_border(theme.colors.run_failed))
                 .child(
                     row()
                         .w_full()
@@ -104,6 +104,7 @@ fn machines_card(worker: &WorkerConfigurationView, theme: &UsineTheme) -> El {
                 .px(12.0)
                 .py(8.0)
                 .gap(10.0)
+                .corners(inset_header_corners(theme.kit.radius.sm))
                 .fill(theme.colors.surface0.alpha(0.32))
                 .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
                 .child(
@@ -157,6 +158,7 @@ fn machines_card(worker: &WorkerConfigurationView, theme: &UsineTheme) -> El {
             .w_full()
             .radius(theme.kit.radius.sm)
             .fill(theme.colors.crust.alpha(0.45))
+            .border_layout()
             .border(1.0, theme.colors.border_subtle)
             .clip_soft(0.0)
             .child(col().w_full().scroll_x().child(table_inner));
@@ -206,7 +208,7 @@ fn machine_row(
             .center_y()
             .radius(4.0)
             .fill(theme.colors.mauve.alpha(0.14))
-            .border(1.0, theme.colors.mauve.alpha(0.32))
+            .border(1.0, tone_border(theme.colors.mauve))
             .cursor(Cursor::Pointer)
             .focusable(true)
             .hover_fill(theme.colors.mauve.alpha(0.22))
@@ -328,6 +330,7 @@ fn preflight_and_findings_card(
                 .px(12.0)
                 .py(8.0)
                 .gap(12.0)
+                .corners(inset_header_corners(theme.kit.radius.sm))
                 .fill(theme.colors.surface0.alpha(0.32))
                 .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
                 .child(
@@ -503,6 +506,7 @@ fn preflight_and_findings_card(
             .w_full()
             .radius(theme.kit.radius.sm)
             .fill(theme.colors.crust.alpha(0.45))
+            .border_layout()
             .border(1.0, theme.colors.border_subtle)
             .clip_soft(0.0)
             .child(col().w_full().scroll_x().child(table_inner));
@@ -518,7 +522,7 @@ fn preflight_and_findings_card(
             .gap(6.0)
             .radius(theme.kit.radius.sm)
             .fill(theme.colors.warning.alpha(0.09))
-            .border(1.0, theme.colors.warning.alpha(0.36))
+            .border(1.0, tone_border(theme.colors.warning))
             .child(
                 row()
                     .gap(8.0)

@@ -38,9 +38,7 @@ fn settings_tab_button(
     if active {
         tab = tab.border_sides([0.0, 0.0, 2.0, 0.0], theme.colors.mauve);
     } else {
-        tab = tab
-            .border_sides([0.0, 0.0, 2.0, 0.0], Color::TRANSPARENT)
-            .hover_fill(Color::WHITE.alpha(0.04));
+        tab = tab.hover_fill(Color::WHITE.alpha(0.04));
     }
     tab
 }

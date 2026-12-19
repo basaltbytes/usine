@@ -9,7 +9,7 @@ use usine_rune_core::api::types::{
 use usine_rune_core::commands::AppCommand;
 
 use crate::state::{AppState, PrCompareChoice, TaskState};
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{empty_state, item_mark_el};
 use crate::ui::run::parts::{short_loop_name, short_prefix};
 use crate::ui::task_detail::diff;
@@ -606,7 +606,7 @@ fn compare_pill(
         .border(
             1.0,
             if active {
-                theme.colors.mauve.alpha(0.45)
+                tone_border(theme.colors.mauve)
             } else {
                 theme.colors.border_subtle
             },

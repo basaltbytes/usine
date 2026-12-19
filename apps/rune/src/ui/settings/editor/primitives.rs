@@ -7,8 +7,8 @@ use rune::{Color, Cursor, El, col, el, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 
 use crate::state::AppState;
-use crate::theme::UsineTheme;
-use crate::ui::components::{page_header, page_scroll};
+use crate::theme::{UsineTheme, tone_border};
+use crate::ui::components::{inset_header_corners, page_header, page_scroll};
 use crate::ui::markdown::sanitize_key_segment;
 
 pub enum PageKind {
@@ -134,6 +134,7 @@ pub fn settings_card(
         .justify_between()
         .center_y()
         .flex_wrap()
+        .corners(inset_header_corners(theme.kit.radius.md))
         .fill(theme.colors.surface0.alpha(0.28))
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
         .child(title_col);
@@ -145,6 +146,7 @@ pub fn settings_card(
         .w_full()
         .radius(theme.kit.radius.md)
         .fill(theme.colors.mantle)
+        .border_layout()
         .border(1.0, theme.colors.border_subtle)
         .clip_soft(0.0)
         .child(header)
@@ -257,7 +259,7 @@ pub fn fact_row(label: &str, value: El, theme: &UsineTheme) -> El {
         )
 }
 
-/// Renders an sRGB-alpha tinted status pill (`tone.alpha(0.14)` fill, `tone.alpha(0.32)` border).
+/// Renders a status pill tinted with the state color.
 pub fn status_pill(label: &str, tone: Color, theme: &UsineTheme) -> El {
     row()
         .h(22.0)
@@ -266,7 +268,7 @@ pub fn status_pill(label: &str, tone: Color, theme: &UsineTheme) -> El {
         .shrink_by(0.0)
         .radius(999.0)
         .fill(tone.alpha(0.14))
-        .border(1.0, tone.alpha(0.32))
+        .border(1.0, tone_border(tone))
         .child(
             text(label.to_owned())
                 .font(theme.kit.ty.small_medium)
@@ -343,7 +345,7 @@ pub fn toggle_switch(
         theme.colors.surface1
     };
     let track_border = if checked {
-        theme.colors.mauve.alpha(0.60)
+        tone_border(theme.colors.mauve)
     } else {
         theme.colors.border_input
     };
@@ -439,11 +441,8 @@ pub fn choice_pills(
             pill = pill
                 .fill(theme.colors.surface0)
                 .border(1.0, theme.colors.border_input);
-        } else {
-            pill = pill.border(1.0, Color::TRANSPARENT);
-            if !disabled {
-                pill = pill.hover_fill(Color::WHITE.alpha(0.05));
-            }
+        } else if !disabled {
+            pill = pill.hover_fill(Color::WHITE.alpha(0.05));
         }
 
         if disabled {

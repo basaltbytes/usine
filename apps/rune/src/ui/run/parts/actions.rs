@@ -9,7 +9,7 @@ use usine_rune_core::api::types::{AttemptOutcomeView, FailureView, RunDetailView
 use usine_rune_core::commands::{AppCommand, RunActionKind};
 
 use crate::state::{AppState, RunEditFormState, RunEditIntent};
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{ThemedPopover, UsineTheme, icons};
 
 use super::{RUN_AGAIN_BLOCKED_NOTE, RunTarget, harness_label_for, inline_error_el};
 
@@ -341,7 +341,7 @@ pub fn contextual_actions_el(
                     .open(true)
                     .on_close(move |s: &mut AppState| target.set_actions_more_open(s, false))
                     .child(menu)
-                    .build_overlay(&theme.kit, layer);
+                    .mount(theme, layer);
             }
         }
     }

@@ -8,8 +8,8 @@ mod inline;
 mod structure;
 
 use crate::state::{AppState, Route};
-use crate::theme::{UsineTheme, icons};
-use crate::ui::components::open_markdown_link;
+use crate::theme::{UsineTheme, icons, tone_border};
+use crate::ui::components::{inset_header_corners, open_markdown_link};
 use blocks::render_blocks;
 use rune::{Color, El, TextStyle, Tx, col, row, text};
 use rune_kit::markdown::{Block, CodeFrame, Inline, MarkdownStyle, Style, parse_cached};
@@ -62,13 +62,13 @@ pub fn catppuccin_diagram_style(theme: &UsineTheme) -> rune_kit::mermaid::Diagra
     style.surface = c.mantle;
     style.surface_border = c.border_subtle;
     style.node_fill = c.surface0;
-    style.node_border = c.surface1;
+    style.node_border = c.border_strong;
     style.line = c.subtext1;
     style.cluster_fill = c.surface0.alpha(0.32);
     // Opaque warm Catppuccin Mocha amber-tinted card over `mantle` so sequence lifelines
     // and graph edges never bleed behind notes or git tag badges.
     style.note_fill = crate::theme::rgb(0x3a, 0x35, 0x2b);
-    style.note_border = c.warning.alpha(0.42);
+    style.note_border = tone_border(c.warning);
     style.font = TextStyle {
         size: 12.5,
         line_height: 17.0,
@@ -140,6 +140,7 @@ pub fn plain_markdown_el(
                 .gap(8.0)
                 .center_y()
                 .justify_between()
+                .corners(inset_header_corners(radius_sm))
                 .fill(mantle)
                 .border_sides([0.0, 0.0, 1.0, 0.0], border_subtle)
                 .child(text(lang_label).font(mono_sm).color(overlay0))
@@ -163,6 +164,7 @@ pub fn plain_markdown_el(
                 .radius(radius_sm)
                 .clip_rounded(radius_sm)
                 .fill(crust)
+                .border_layout()
                 .border(1.0, border_subtle)
                 .child(header)
                 .child(card)

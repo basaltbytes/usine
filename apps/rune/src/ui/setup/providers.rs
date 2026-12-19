@@ -7,7 +7,7 @@ use usine_rune_core::api::types::{
 use usine_rune_core::commands::AppCommand;
 
 use crate::state::AppState;
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{empty_state, panel_card, section_heading, status_badge};
 
 use super::{
@@ -226,7 +226,7 @@ fn active_login_card(state: &AppState, login: &ProviderLoginView, theme: &UsineT
 
     let mut card = panel_card(theme)
         .key(format!("provider-login-{}", login.id))
-        .border(1.0, theme.colors.mauve.alpha(0.45))
+        .border(1.0, tone_border(theme.colors.mauve))
         .child(
             spread_row()
                 .child(title_text(format!("Sign-in ({})", login.provider), theme))

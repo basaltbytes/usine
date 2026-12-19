@@ -1,4 +1,5 @@
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{UsineTheme, icons, tone_border};
+use crate::ui::components::inset_header_corners;
 use crate::ui::task_detail::walkthrough::{WalkthroughCtx, file_status_tone, inline};
 use rune::{El, TextStyle, col, icon, row, text};
 use usine_rune_core::walkthrough::{I18nRow, Inline, MatrixRow};
@@ -14,6 +15,7 @@ pub(super) fn render_matrix(
         .px(12.0)
         .py(8.0)
         .gap(10.0)
+        .corners(inset_header_corners(theme.kit.radius.md))
         .fill(theme.colors.mantle)
         .child(col().w(200.0));
     for col_title in head {
@@ -32,6 +34,7 @@ pub(super) fn render_matrix(
         .radius(theme.kit.radius.md)
         .clip_rounded(theme.kit.radius.md)
         .fill(theme.colors.base)
+        .border_layout()
         .border(1.0, theme.colors.border_subtle)
         .child(header);
 
@@ -80,6 +83,7 @@ pub(super) fn render_table(
         .radius(theme.kit.radius.md)
         .clip_rounded(theme.kit.radius.md)
         .fill(theme.colors.base)
+        .border_layout()
         .border(1.0, theme.colors.border_subtle);
 
     if !head.is_empty() {
@@ -88,6 +92,7 @@ pub(super) fn render_table(
             .px(12.0)
             .py(8.0)
             .gap(12.0)
+            .corners(inset_header_corners(theme.kit.radius.md))
             .fill(theme.colors.mantle);
         for cell in head {
             hdr = hdr.child(col().grow(1.0).shrink().min_w(90.0).child(
@@ -147,6 +152,7 @@ pub(super) fn render_i18n(
         .px(12.0)
         .py(8.0)
         .gap(12.0)
+        .corners(inset_header_corners(theme.kit.radius.md))
         .fill(theme.colors.mantle)
         .child(
             col().grow(2.0).shrink().min_w(160.0).child(
@@ -182,6 +188,7 @@ pub(super) fn render_i18n(
         .radius(theme.kit.radius.md)
         .clip_rounded(theme.kit.radius.md)
         .fill(theme.colors.base)
+        .border_layout()
         .border(1.0, theme.colors.border_subtle)
         .child(header);
 
@@ -197,7 +204,7 @@ pub(super) fn render_i18n(
                         .center()
                         .radius(4.0)
                         .fill(tone.alpha(0.14))
-                        .border(1.0, tone.alpha(0.35))
+                        .border(1.0, tone_border(tone))
                         .child(
                             text(item.status.as_str())
                                 .font(TextStyle::new(10.5, 600.0).mono().lh(13.0))

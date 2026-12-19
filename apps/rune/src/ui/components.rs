@@ -25,7 +25,7 @@ use usine_rune_core::api::types::{BrandMark, MarkDrawing, MarkFill};
 use usine_rune_core::flow::parse_hex_rgb;
 
 use crate::state::AppState;
-use crate::theme::{UsineTheme, icons, rgb};
+use crate::theme::{UsineTheme, icons, rgb, tone_border};
 
 /// Exact 7-tile coordinates on a 64×64 grid matching `apps/web/src/components/usine-mark.tsx`.
 const USINE_MARK_TILES: [(f32, f32); 7] = [
@@ -534,7 +534,7 @@ pub fn status_badge(state: &str, label: Option<&str>, theme: &UsineTheme) -> El 
         .center_y()
         .radius(999.0)
         .fill(tone.alpha(0.13))
-        .border(1.0, tone.alpha(0.30))
+        .border(1.0, tone_border(tone))
         .child(indicator)
         .child(
             text(text_label.to_owned())
@@ -604,6 +604,11 @@ pub fn metric_pill(
                 .color(theme.colors.subtext0),
         )
         .child(text(value.into()).font(theme.mono_sm()).color(value_color))
+}
+
+/// Top corners of a header inside a one-point card border.
+pub fn inset_header_corners(radius: f32) -> [f32; 4] {
+    [radius - 1.0, radius - 1.0, 0.0, 0.0]
 }
 
 /// Standard Mantle card with subtle hairline border and clean padding.

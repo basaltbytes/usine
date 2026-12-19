@@ -8,7 +8,7 @@ use usine_rune_core::api::types::RepositoryConfigView;
 use usine_rune_core::commands::AppCommand;
 
 use crate::state::{AppState, Route};
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{repository_mark_with_pixels, usine_mark_running_el};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{field_block, settings_card, status_pill};
@@ -188,7 +188,7 @@ pub(super) fn unassigned_repositories_card(state: &AppState, theme: &UsineTheme)
                     .border(
                         1.0,
                         if selected {
-                            theme.colors.mauve.alpha(0.45)
+                            tone_border(theme.colors.mauve)
                         } else {
                             theme.colors.border_subtle
                         },

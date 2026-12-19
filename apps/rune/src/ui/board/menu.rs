@@ -12,7 +12,7 @@ use usine_rune_core::api::types::{
 use usine_rune_core::commands::{AppCommand, RunActionKind};
 
 use crate::state::{AppState, BoardCancelConfirm, BoardMenuSub, elapsed_label, full_time_label};
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{ThemedPopover, UsineTheme, icons};
 use crate::ui::board::card::{current_run, origin_number, retry_description};
 use crate::ui::board::commit_board_move;
 use crate::ui::components::{item_state_icon, open_external_url, usine_mark_running_el};
@@ -265,7 +265,7 @@ pub fn mount_card_menu(
         .open(true)
         .on_close(|s: &mut AppState| close_menu(s))
         .child(body)
-        .build_overlay(&theme.kit, overlays);
+        .mount(theme, overlays);
 }
 
 fn close_menu(state: &mut AppState) {

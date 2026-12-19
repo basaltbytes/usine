@@ -5,7 +5,7 @@ use serde_json::Value;
 use usine_rune_core::api::types::{OutOfMemoryKillsView, result_parts};
 
 use crate::state::AppState;
-use crate::theme::UsineTheme;
+use crate::theme::{UsineTheme, tone_border};
 
 use super::{run_markdown_el, short_prefix};
 
@@ -199,7 +199,7 @@ pub fn out_of_memory_el(oom: &OutOfMemoryKillsView, theme: &UsineTheme) -> El {
         .gap(6.0)
         .radius(theme.kit.radius.sm)
         .fill(theme.colors.warning.alpha(0.10))
-        .border(1.0, theme.colors.warning.alpha(0.32))
+        .border(1.0, tone_border(theme.colors.warning))
         .child(
             text(headline)
                 .font(theme.kit.ty.small)

@@ -12,7 +12,7 @@ use usine_rune_core::commands::AppCommand;
 use usine_rune_core::config::lane_fold_key;
 
 use crate::state::{AppState, TrackedBoardMove};
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::board::card::{BoardCardParams, board_card, task_stall};
 use crate::ui::board::flow::{LaneFlow, flow_arrow};
 use crate::ui::components::project_label_chip;
@@ -278,7 +278,7 @@ pub fn board_column(params: BoardColumnParams<'_>) -> El {
     if targeted {
         column = column
             .fill(theme.colors.surface0.alpha(0.40))
-            .border(2.0, theme.colors.mauve.alpha(0.50));
+            .border(2.0, tone_border(theme.colors.mauve));
     }
 
     column

@@ -14,7 +14,7 @@ use usine_rune_core::config::{SavedConnection, normalize_origin};
 use usine_rune_core::version_gate::{CLIENT_VERSION, VersionGateState};
 
 use crate::state::AppState;
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{
     gate_card, gate_screen, open_external_url, usine_mark_badge, usine_mark_running_el,
 };
@@ -80,7 +80,7 @@ pub fn version_gate_view(state: &AppState, theme: &UsineTheme, overlays: &mut Ve
                 .center()
                 .shrink_by(0.0)
                 .fill(theme.colors.run_failed.alpha(0.12))
-                .border(1.0, theme.colors.run_failed.alpha(0.30))
+                .border(1.0, tone_border(theme.colors.run_failed))
                 .child(
                     icon(&icons::ALERT, 20.0)
                         .color(theme.colors.run_failed)
@@ -316,7 +316,7 @@ pub fn remote_sign_in_panel(state: &AppState, theme: &UsineTheme) -> El {
                 .on_press_tx(move |s: &mut AppState, tx: &mut Tx| open_external_url(s, &url, tx))
                 .build(&theme.kit)
                 .key("browser-auth-open-again-btn");
-            status_box(theme.colors.mauve.alpha(0.32), theme)
+            status_box(tone_border(theme.colors.mauve), theme)
                 .key("browser-auth-waiting")
                 .child(
                     text("Approve access in your browser to return to usine.")

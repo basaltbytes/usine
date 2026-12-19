@@ -8,7 +8,7 @@ use usine_rune_core::api::types::{ContainerLimitsView, ContainerView, WorkerConf
 use super::helpers::{
     prov_bool, prov_provider_label, prov_str, provisioner_tag, slot_cells_el, worker_kind_label,
 };
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::settings::editor::{fact_row, field_divider, settings_card, status_pill};
 
 fn format_container_limits_summary(
@@ -97,7 +97,7 @@ pub(super) fn worker_read_summary_card(worker: &WorkerConfigurationView, theme: 
                 .center_y()
                 .radius(theme.kit.radius.sm)
                 .fill(theme.colors.warning.alpha(0.09))
-                .border(1.0, theme.colors.warning.alpha(0.35))
+                .border(1.0, tone_border(theme.colors.warning))
                 .child(icon(&icons::PAUSE, 14.0).color(theme.colors.warning))
                 .child(
                     text(
