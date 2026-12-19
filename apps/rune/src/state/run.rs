@@ -54,6 +54,11 @@ fn cap_transcript(
 }
 
 impl RunState {
+    fn follows_latest(&self, latest: Option<&str>) -> bool {
+        self.following_latest_attempt
+            && (!self.reader.restoring() || self.selected_attempt.as_deref() == latest)
+    }
+
     pub(super) fn cap_transcript(&mut self) {
         if let Some(d) = self.detail.as_mut()
             && d.transcript.len() > MAX_TRANSCRIPT_EVENTS
@@ -490,7 +495,7 @@ impl AppState {
 
                 // Keep explicitly loaded history in place through a concurrent tail refresh.
                 if !prepend_earlier
-                    && run_state.reader.pending.is_none()
+                    && !run_state.reader.restoring()
                     && (run_state.at_bottom || existing.transcript.len() <= MAX_TRANSCRIPT_EVENTS)
                 {
                     cap_transcript(&mut merged, &mut merged_earlier);
@@ -525,11 +530,12 @@ impl AppState {
                         earlier_transcript: merged_earlier,
                         ..detail
                     };
+                    run_state.following_latest_attempt =
+                        run_state.follows_latest(latest_attempt.as_deref());
                 }
 
                 // Auto-follow a newly started Attempt when the operator has not pinned an older one.
                 if !prepend_earlier
-                    && run_state.reader.pending.is_none()
                     && run_state.following_latest_attempt
                     && let Some(ref latest_id) = latest_attempt
                     && run_state.selected_attempt.as_deref() != Some(latest_id.as_str())
@@ -573,13 +579,13 @@ impl AppState {
                 }
             }
             if prepend_earlier
+                && let Some(attempt) = earlier_attempt_id.as_deref()
                 && self
                     .active_run
                     .as_ref()
-                    .and_then(|run| run.reader.pending.as_ref())
-                    .is_some_and(|anchor| earlier_attempt_id.as_ref() == Some(&anchor.attempt_id))
+                    .is_some_and(|run| run.reader.waiting_for(attempt))
             {
-                self.restore_earlier_page();
+                self.resume_restore();
             }
             self.rebuild_active_run_document_cache();
             return;
@@ -606,7 +612,8 @@ impl AppState {
         let prev_error = prev.and_then(|r| r.action_error.clone());
         let prev_blocked = prev.is_some_and(|r| r.cycle_blocked);
         let prev_return_to = prev.and_then(|r| r.return_to_attempt.clone());
-        let prev_following = prev.is_none_or(|r| r.following_latest_attempt);
+        let restoring = prev.is_some_and(|r| r.reader.restoring());
+        let prev_following = prev.is_none_or(|r| r.follows_latest(latest_attempt.as_deref()));
         let prev_at_bottom = prev.is_none_or(|r| r.at_bottom);
         let prev_unread_count = prev.map_or(0, |r| r.unread_count);
         let reload_delta = prev
@@ -722,9 +729,9 @@ impl AppState {
         });
         if !same_run {
             self.restore_reader();
-        }
-        if same_run
-            && reload_delta > 0
+        } else if restoring {
+            self.resume_restore();
+        } else if reload_delta > 0
             && let Some(drawer) = self.run_drawer.as_mut()
             && drawer.run_id == run_id
         {

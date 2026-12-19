@@ -2,10 +2,12 @@
 
 use std::collections::HashMap;
 use std::fs;
+use std::io::ErrorKind;
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 
 use serde::{Deserialize, Serialize};
+use tracing::warn;
 
 use super::{ConfigError, atomic_write};
 
@@ -75,10 +77,16 @@ impl ReaderMemory {
 
     pub(crate) fn load(data_dir: &Path) -> Self {
         let path = data_dir.join("reader.json");
-        let mut memory = fs::read(&path)
-            .ok()
-            .and_then(|bytes| serde_json::from_slice::<Self>(&bytes).ok())
-            .unwrap_or_default();
+        let mut memory = match fs::read(&path)
+            .and_then(|bytes| serde_json::from_slice::<Self>(&bytes).map_err(Into::into))
+        {
+            Ok(memory) => memory,
+            Err(error) if error.kind() == ErrorKind::NotFound => return Self::default(),
+            Err(error) => {
+                warn!(path = %path.display(), %error, "Ignoring unreadable run reading positions");
+                return Self::default();
+            }
+        };
         let now = SystemTime::now();
         memory.0.retain(|r| r.fresh(now));
         memory.0.truncate(MAX_RUNS);

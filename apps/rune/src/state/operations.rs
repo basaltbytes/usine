@@ -134,6 +134,9 @@ impl Operations {
 
 impl AppState {
     pub(super) fn clear_pending_actions(&mut self) {
+        if let Some(run) = &mut self.active_run {
+            run.reader.interrupt_paging();
+        }
         self.operations.pending.clear();
         self.pending_needs.clear();
         self.board_ui.pending_run_actions.clear();

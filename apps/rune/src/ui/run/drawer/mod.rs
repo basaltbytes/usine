@@ -360,7 +360,7 @@ fn drawer_tabs_bar(active: RunDrawerTab, theme: &UsineTheme) -> El {
                 && tabs[index] != drawer.tab
                 && let Some(run) = &mut s.active_run
             {
-                run.reader.pending = run.reader.anchor();
+                run.reader.pause_transcript();
             }
             drawer.tab = tabs[index];
         }

@@ -1,6 +1,7 @@
 //! Reading progress shared by the run page and the transcript drawer.
 
 use rune::Live;
+use usine_rune_core::api::types::RunDetailView;
 use usine_rune_core::commands::AppCommand;
 use usine_rune_core::config::{ReaderBookmark, ReadingAnchor};
 
@@ -8,12 +9,18 @@ use super::run::is_visible_transcript_event;
 use super::{AppState, DisclosureState, OutlineSelection, RunState};
 
 #[derive(Clone, Debug)]
+enum Restore {
+    Idle,
+    Paging { anchor: ReadingAnchor, before: u64 },
+    Ready(ReadingAnchor),
+}
+
+#[derive(Clone, Debug)]
 pub struct Reader {
     pub viewport: Live<[f32; 4]>,
     pub row: Live<[f32; 4]>,
     pub first: Option<(String, u64)>,
-    pub pending: Option<ReadingAnchor>,
-    requested_before: Option<u64>,
+    restore: Restore,
 }
 
 impl Default for Reader {
@@ -22,33 +29,106 @@ impl Default for Reader {
             viewport: Live::new([0.; 4]),
             row: Live::new([0.; 4]),
             first: None,
-            pending: None,
-            requested_before: None,
+            restore: Restore::Idle,
         }
     }
 }
 
 impl Reader {
-    pub fn cancel_restore(&mut self) {
-        self.pending = None;
-        self.requested_before = None;
+    pub(super) fn restoring(&self) -> bool {
+        !matches!(self.restore, Restore::Idle)
     }
 
-    pub fn ready(&self) -> Option<&ReadingAnchor> {
-        self.pending
-            .as_ref()
-            .filter(|_| self.requested_before.is_none())
+    pub fn cancel_restore(&mut self) {
+        self.restore = Restore::Idle;
+    }
+
+    pub fn seek_target(&self) -> Option<&ReadingAnchor> {
+        match &self.restore {
+            Restore::Ready(anchor) => Some(anchor),
+            _ => None,
+        }
+    }
+
+    fn resume(&mut self, anchor: ReadingAnchor) {
+        if !self.waiting_for(&anchor.attempt_id) {
+            self.restore = Restore::Ready(anchor);
+        }
+    }
+
+    pub fn pause_transcript(&mut self) {
+        if let Some(anchor) = self.anchor() {
+            self.resume(anchor);
+        }
     }
 
     pub fn anchor(&self) -> Option<ReadingAnchor> {
-        self.pending.clone().or_else(|| {
-            let (attempt_id, sequence) = self.first.clone()?;
-            Some(ReadingAnchor {
-                sequence,
-                attempt_id,
-                offset: self.row.get()[1] - self.viewport.get()[1],
+        match &self.restore {
+            Restore::Paging { anchor, .. } | Restore::Ready(anchor) => Some(anchor.clone()),
+            Restore::Idle => {
+                let (attempt_id, sequence) = self.first.clone()?;
+                Some(ReadingAnchor {
+                    sequence,
+                    attempt_id,
+                    offset: self.row.get()[1] - self.viewport.get()[1],
+                })
+            }
+        }
+    }
+
+    pub(super) fn waiting_for(&self, attempt: &str) -> bool {
+        matches!(&self.restore, Restore::Paging { anchor, .. } if anchor.attempt_id == attempt)
+    }
+
+    pub(super) fn interrupt_paging(&mut self) {
+        if let Restore::Paging { anchor, .. } = &self.restore {
+            self.restore = Restore::Ready(anchor.clone());
+        }
+    }
+
+    fn page_failed(&mut self, attempt: &str, before: u64) {
+        if let Restore::Paging {
+            anchor,
+            before: requested,
+        } = &self.restore
+            && anchor.attempt_id == attempt
+            && *requested == before
+        {
+            self.interrupt_paging();
+        }
+    }
+
+    fn advance(&mut self, detail: &RunDetailView) -> Option<AppCommand> {
+        let (anchor, previous) = match &self.restore {
+            Restore::Idle => return None,
+            Restore::Ready(anchor) => (anchor, None),
+            Restore::Paging { anchor, before } => (anchor, Some(*before)),
+        };
+        let cursor = detail
+            .earlier_transcript
+            .iter()
+            .find(|c| c.attempt_id == anchor.attempt_id);
+        if let Some(cursor) = cursor
+            && cursor.before > anchor.sequence
+            && previous.is_none_or(|last| cursor.before < last)
+            && !detail
+                .transcript
+                .iter()
+                .any(|e| e.sequence == anchor.sequence && e.attempt_id == anchor.attempt_id)
+        {
+            self.restore = Restore::Paging {
+                anchor: anchor.clone(),
+                before: cursor.before,
+            };
+            Some(AppCommand::LoadEarlierTranscript {
+                run_id: detail.run.id.clone(),
+                attempt_id: cursor.attempt_id.clone(),
+                before: cursor.before,
             })
-        })
+        } else {
+            self.interrupt_paging();
+            None
+        }
     }
 }
 
@@ -78,7 +158,7 @@ impl RunState {
             attempt_id: anchor.attempt_id.clone(),
             anchor: None,
         });
-        self.reader.pending = Some(anchor);
+        self.reader.resume(anchor);
     }
 
     pub fn mark_read(&mut self) {
@@ -101,7 +181,7 @@ impl AppState {
             return false;
         };
         // The first layout and the end of an older attempt don't acknowledge later updates.
-        if run.reader.pending.is_some()
+        if run.reader.restoring()
             || (bottom
                 && run.unread_count > 0
                 && (run.reader.first.is_none()
@@ -170,24 +250,18 @@ impl AppState {
             run.resume_in_workspace(anchor.clone());
         }
         run.at_bottom = false;
-        self.restore_earlier_page();
+        self.resume_restore();
     }
 
     pub(super) fn earlier_page_failed(&mut self, id: &str, attempt: &str, before: u64) {
         if let Some(run) = &mut self.active_run
             && run.detail.as_ref().is_some_and(|d| d.run.id == id)
-            && run
-                .reader
-                .pending
-                .as_ref()
-                .is_some_and(|a| a.attempt_id == attempt)
-            && run.reader.requested_before == Some(before)
         {
-            run.reader.requested_before = None;
+            run.reader.page_failed(attempt, before);
         }
     }
 
-    pub(super) fn restore_earlier_page(&mut self) {
+    pub(super) fn resume_restore(&mut self) {
         let Some(run) = &mut self.active_run else {
             return;
         };
@@ -196,32 +270,15 @@ impl AppState {
             drawer.at_bottom = run.at_bottom;
             drawer.unread_count = run.unread_count;
         }
-        let Some(detail) = &run.detail else { return };
-        let Some(anchor) = &run.reader.pending else {
-            return;
-        };
-        if let Some(cursor) = detail
-            .earlier_transcript
-            .iter()
-            .find(|c| c.attempt_id == anchor.attempt_id && c.before > anchor.sequence)
-            && !detail
-                .transcript
-                .iter()
-                .any(|e| e.sequence == anchor.sequence && e.attempt_id == anchor.attempt_id)
-            && run
-                .reader
-                .requested_before
-                .is_none_or(|last| cursor.before < last)
+        if let Some(detail) = &run.detail
+            && let Some(request) = run.reader.advance(detail)
+            && !self
+                .cmd_tx
+                .as_ref()
+                .is_some_and(|tx| tx.send(request).is_ok())
         {
-            run.reader.requested_before = Some(cursor.before);
-            let request = AppCommand::LoadEarlierTranscript {
-                run_id: detail.run.id.clone(),
-                attempt_id: cursor.attempt_id.clone(),
-                before: cursor.before,
-            };
-            self.send(request);
-        } else {
-            run.reader.requested_before = None;
+            tracing::warn!(run_id = %detail.run.id, "Cannot request earlier transcript while disconnected");
+            run.reader.interrupt_paging();
         }
     }
 }

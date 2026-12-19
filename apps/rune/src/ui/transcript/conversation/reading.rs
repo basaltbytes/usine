@@ -28,7 +28,7 @@ pub(crate) fn virtual_key(key: &str) -> String {
 /// Mount only once the target page is available, including when a cached run opens
 /// without a network response or the drawer's Transcript tab opens later.
 pub(crate) fn restore_position(run: &RunState, document: &ReaderDocument) -> Option<El> {
-    let target = run.reader.ready()?;
+    let target = run.reader.seek_target()?;
     let destination = document
         .chapters
         .iter()

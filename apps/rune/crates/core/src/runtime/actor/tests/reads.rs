@@ -887,3 +887,26 @@ async fn full_overview_replaces_both_navigation_and_attention_validators() {
         assert_eq!(conditional, [false, true, false], "{path}");
     }
 }
+
+#[tokio::test]
+async fn earlier_transcript_requests_report_failure_before_the_server_is_ready() {
+    let sink = Arc::new(RecordingSink::new());
+    let (mut actor, _) = test_actor(sink.clone());
+    let mut commands = mpsc::unbounded_channel().1;
+    let request = |before| AppCommand::LoadEarlierTranscript {
+        run_id: "run".into(),
+        attempt_id: "attempt".into(),
+        before,
+    };
+
+    actor.handle_command(request(201), &mut commands).await;
+    actor.handle_boot_interrupt(Some(request(161))).await;
+
+    for cursor in [201, 161] {
+        assert!(sink.snapshot().iter().any(|event| matches!(
+            event,
+            BackendEvent::EarlierTranscriptFailed { run_id, attempt_id, before, .. }
+                if run_id == "run" && attempt_id == "attempt" && *before == cursor
+        )));
+    }
+}
