@@ -1,7 +1,7 @@
 use super::project_display_name;
 use crate::state::{AppState, Route, day_time_label, full_time_label};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{empty_state, inset_header_corners, loading_skeleton_panel};
+use crate::ui::components::{Column, data_table, empty_state, loading_skeleton_panel};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{settings_card, status_pill, two_step_danger_button};
 use rune::{El, col, row, text};
@@ -57,55 +57,24 @@ pub(super) fn standing_grants_card(state: &AppState, project: &str, theme: &Usin
             theme,
         )
     } else {
-        let mut table_inner = col().w_full().min_w(760.0).child(
-            row()
-                .w_full()
-                .px(12.0)
-                .py(8.0)
-                .gap(12.0)
-                .corners(inset_header_corners(theme.kit.radius.sm))
-                .fill(theme.colors.surface0.alpha(0.32))
-                .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
-                .child(
-                    col().grow(2.2).shrink().min_w(180.0).child(
-                        text("Operation")
-                            .font(theme.kit.ty.small_medium)
-                            .color(theme.colors.subtext0),
-                    ),
-                )
-                .child(
-                    col().grow(1.0).shrink().min_w(96.0).child(
-                        text("Allowed by")
-                            .font(theme.kit.ty.small_medium)
-                            .color(theme.colors.subtext0),
-                    ),
-                )
-                .child(
-                    row().w(105.0).shrink_by(0.0).child(
-                        text("Created")
-                            .font(theme.kit.ty.small_medium)
-                            .color(theme.colors.subtext0),
-                    ),
-                )
-                .child(
-                    row().w(105.0).shrink_by(0.0).child(
-                        text("Last used")
-                            .font(theme.kit.ty.small_medium)
-                            .color(theme.colors.subtext0),
-                    ),
-                )
-                .child(row().w(220.0).shrink_by(0.0)),
-        );
-
-        for (idx, grant) in grants.iter().enumerate() {
+        let table = data_table(
+            "access-grants",
+            [
+                Column::Flex("Operation", 180.0),
+                Column::Left("Allowed by", 128.0),
+                Column::Left("Created", 105.0),
+                Column::Left("Last used", 105.0),
+                Column::Right("", 220.0),
+            ],
+        )
+        .nested();
+        let mut rows = Vec::new();
+        for grant in &grants {
             let safe_id = sanitize_key_segment(&grant.id);
             let confirming = ui.confirm_revoke_grant.as_deref() == Some(grant.id.as_str());
             let busy = ui.revoking_grants.contains(&grant.id);
 
             let mut op_col = col()
-                .grow(2.2)
-                .shrink()
-                .min_w(180.0)
                 .gap(3.0)
                 .child(
                     row()
@@ -114,7 +83,7 @@ pub(super) fn standing_grants_card(state: &AppState, project: &str, theme: &Usin
                         .flex_wrap()
                         .child(
                             text(grant.summary.clone())
-                                .font(theme.kit.ty.ui_medium)
+                                .font(theme.body_sm())
                                 .color(theme.colors.text)
                                 .wrap(),
                         )
@@ -139,7 +108,7 @@ pub(super) fn standing_grants_card(state: &AppState, project: &str, theme: &Usin
                         "{} lacks the access that this operation needs",
                         grant.member.login
                     ))
-                    .font(theme.kit.ty.small)
+                    .font(theme.body_sm())
                     .color(theme.colors.warning)
                     .wrap(),
                 );
@@ -175,60 +144,40 @@ pub(super) fn standing_grants_card(state: &AppState, project: &str, theme: &Usin
 
             let last_used_el = match &grant.last_used_at {
                 Some(iso) => text(day_time_label(iso))
-                    .font(theme.tabular_xs())
+                    .font(theme.body_sm())
                     .color(theme.colors.subtext1)
                     .help(full_time_label(iso)),
                 None => text("Never")
-                    .font(theme.kit.ty.small)
+                    .font(theme.body_sm())
                     .color(theme.colors.subtext0),
             };
 
-            let mut tr = row()
-                .key(format!("access-grant-row-{safe_id}"))
-                .w_full()
-                .px(12.0)
-                .py(10.0)
-                .gap(12.0)
-                .center_y()
-                .child(op_col)
-                .child(
-                    col().grow(1.0).shrink().min_w(96.0).child(
+            let tr = table.row(
+                row()
+                    .key(format!("access-grant-row-{safe_id}"))
+                    .py(10.0)
+                    .center_y(),
+                [
+                    op_col,
+                    col().child(
                         text(grant.member.login.clone())
                             .font(theme.mono_sm())
                             .color(theme.colors.text)
                             .truncate(),
                     ),
-                )
-                .child(
-                    row().w(105.0).shrink_by(0.0).child(
+                    row().child(
                         text(day_time_label(&grant.created_at))
-                            .font(theme.tabular_xs())
+                            .font(theme.body_sm())
                             .color(theme.colors.subtext1)
                             .help(full_time_label(&grant.created_at)),
                     ),
-                )
-                .child(row().w(105.0).shrink_by(0.0).child(last_used_el))
-                .child(
-                    row()
-                        .w(220.0)
-                        .shrink_by(0.0)
-                        .justify_end()
-                        .child(action_slot),
-                );
-
-            if idx > 0 {
-                tr = tr.border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle);
-            }
-            table_inner = table_inner.child(tr);
+                    row().child(last_used_el),
+                    row().justify_end().child(action_slot),
+                ],
+            );
+            rows.push(tr);
         }
-        col()
-            .key("access-grants-table")
-            .w_full()
-            .radius(theme.kit.radius.sm)
-            .border_layout()
-            .border(1.0, theme.colors.border_subtle)
-            .clip_soft(0.0)
-            .child(col().w_full().scroll_x().child(table_inner))
+        table.build(rows, theme)
     };
 
     settings_card(
@@ -322,47 +271,19 @@ pub(super) fn allowed_calls_card(state: &AppState, theme: &UsineTheme) -> El {
             theme,
         )
     } else {
-        let mut table_inner = col().w_full().min_w(660.0).child(
-            row()
-                .w_full()
-                .px(12.0)
-                .py(8.0)
-                .gap(12.0)
-                .corners(inset_header_corners(theme.kit.radius.sm))
-                .fill(theme.colors.surface0.alpha(0.32))
-                .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
-                .child(
-                    col().grow(2.2).shrink().min_w(180.0).child(
-                        text("Call")
-                            .font(theme.kit.ty.small_medium)
-                            .color(theme.colors.subtext0),
-                    ),
-                )
-                .child(
-                    col().grow(0.9).shrink().min_w(84.0).child(
-                        text("Project")
-                            .font(theme.kit.ty.small_medium)
-                            .color(theme.colors.subtext0),
-                    ),
-                )
-                .child(
-                    col().grow(1.5).shrink().min_w(130.0).child(
-                        text("Allowed")
-                            .font(theme.kit.ty.small_medium)
-                            .color(theme.colors.subtext0),
-                    ),
-                )
-                .child(
-                    col().grow(1.2).shrink().min_w(108.0).child(
-                        text("Outcome")
-                            .font(theme.kit.ty.small_medium)
-                            .color(theme.colors.subtext0),
-                    ),
-                )
-                .child(row().w(78.0).shrink_by(0.0)),
-        );
-
-        for (idx, (call, parsed_state)) in calls.iter().enumerate() {
+        let table = data_table(
+            "access-calls",
+            [
+                Column::Flex("Call", 180.0),
+                Column::Left("Project", 120.0),
+                Column::Left("Allowed", 164.0),
+                Column::Left("Outcome", 128.0),
+                Column::Right("", 78.0),
+            ],
+        )
+        .nested();
+        let mut rows = Vec::new();
+        for (call, parsed_state) in &calls {
             let safe_id = sanitize_key_segment(&call.id);
             let project_label = call
                 .project
@@ -376,29 +297,26 @@ pub(super) fn allowed_calls_card(state: &AppState, theme: &UsineTheme) -> El {
                     call.project.as_deref().map(|_| project_label.as_str()),
                 );
                 let at = allowance_timestamp(allowance);
-                let mut c = col().grow(1.5).shrink().min_w(130.0).gap(2.0).child(
+                let mut c = col().gap(2.0).child(
                     text(label)
-                        .font(theme.kit.ty.small)
+                        .font(theme.body_sm())
                         .color(theme.colors.text)
                         .wrap(),
                 );
                 if !at.is_empty() {
                     c = c.child(
                         text(day_time_label(at))
-                            .font(theme.tabular_xs())
+                            .font(theme.body_sm())
                             .color(theme.colors.subtext0)
                             .help(full_time_label(at)),
                     );
                 }
                 c
             } else {
-                col().grow(1.5).shrink().min_w(130.0)
+                col()
             };
 
             let mut outcome_col = col()
-                .grow(1.2)
-                .shrink()
-                .min_w(108.0)
                 .gap(4.0)
                 .items_start()
                 .child(call_outcome_pill(parsed_state, theme));
@@ -408,7 +326,7 @@ pub(super) fn allowed_calls_card(state: &AppState, theme: &UsineTheme) -> El {
             {
                 outcome_col = outcome_col.child(
                     text(error.clone())
-                        .font(theme.kit.ty.small)
+                        .font(theme.body_sm())
                         .color(theme.colors.run_failed)
                         .truncate()
                         .help(error.clone()),
@@ -427,22 +345,17 @@ pub(super) fn allowed_calls_card(state: &AppState, theme: &UsineTheme) -> El {
                 .build(&theme.kit)
                 .key(format!("access-call-open-{safe_id}"));
 
-            let mut tr = row()
-                .key(format!("access-call-row-{safe_id}"))
-                .w_full()
-                .px(12.0)
-                .py(10.0)
-                .gap(12.0)
-                .center_y()
-                .child(
+            let tr = table.row(
+                row()
+                    .key(format!("access-call-row-{safe_id}"))
+                    .py(10.0)
+                    .center_y(),
+                [
                     col()
-                        .grow(2.2)
-                        .shrink()
-                        .min_w(180.0)
                         .gap(2.0)
                         .child(
                             text(call.summary.clone())
-                                .font(theme.kit.ty.ui_medium)
+                                .font(theme.body_sm())
                                 .color(theme.colors.text)
                                 .wrap(),
                         )
@@ -452,11 +365,9 @@ pub(super) fn allowed_calls_card(state: &AppState, theme: &UsineTheme) -> El {
                                 .color(theme.colors.subtext0)
                                 .truncate(),
                         ),
-                )
-                .child(
-                    col().grow(0.9).shrink().min_w(84.0).child(
+                    col().child(
                         text(project_label)
-                            .font(theme.kit.ty.small)
+                            .font(theme.body_sm())
                             .color(if call.project.is_some() {
                                 theme.colors.text
                             } else {
@@ -464,24 +375,14 @@ pub(super) fn allowed_calls_card(state: &AppState, theme: &UsineTheme) -> El {
                             })
                             .truncate(),
                     ),
-                )
-                .child(allowed_col)
-                .child(outcome_col)
-                .child(row().w(78.0).shrink_by(0.0).justify_end().child(open_btn));
-
-            if idx > 0 {
-                tr = tr.border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle);
-            }
-            table_inner = table_inner.child(tr);
+                    allowed_col,
+                    outcome_col,
+                    row().justify_end().child(open_btn),
+                ],
+            );
+            rows.push(tr);
         }
-        col()
-            .key("access-calls-table")
-            .w_full()
-            .radius(theme.kit.radius.sm)
-            .border_layout()
-            .border(1.0, theme.colors.border_subtle)
-            .clip_soft(0.0)
-            .child(col().w_full().scroll_x().child(table_inner))
+        table.build(rows, theme)
     };
 
     settings_card(

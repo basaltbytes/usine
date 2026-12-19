@@ -46,7 +46,7 @@ pub(crate) const fn data_table<const N: usize>(
 }
 
 impl<const N: usize> DataTable<'_, N> {
-    pub fn nested(mut self) -> Self {
+    pub const fn nested(mut self) -> Self {
         self.nested = true;
         self
     }
