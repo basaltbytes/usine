@@ -11,8 +11,7 @@ use std::time::Duration;
 
 use chrono::{DateTime, Utc};
 use rune::{
-    Align, Cursor, El, GrowthSpec, LiveText, ScrollSpec, Span, TextStyle, col, el, icon, memo, row,
-    text,
+    Align, Cursor, El, GrowthSpec, LiveText, ScrollSpec, Span, col, el, icon, memo, row, text,
 };
 use rune_kit::{Placement, Popover, ScrollBar, TextInput};
 use usine_rune_core::api::types::{
@@ -25,8 +24,8 @@ use crate::state::{
 };
 use crate::theme::{ThemedPopover, UsineTheme, icons, tone_border};
 use crate::ui::components::{
-    empty_state, item_mark_el, item_state_icon, page_frame, page_header, page_scroll,
-    repository_mark_with_pixels, state_dot, usine_mark_running_el,
+    Column, DataTable, data_table, empty_state, item_mark_el, item_state_icon, page_frame,
+    page_header, page_scroll, repository_mark_with_pixels, state_dot, usine_mark_running_el,
 };
 use crate::ui::live_clock::duration_placeholder;
 use crate::ui::run::parts::{format_commas, short_loop_name, short_prefix};
@@ -36,13 +35,18 @@ const UNTIMED_NOTE: &str = "Some attempts have no recorded timing; the real figu
 const UNPRICED_NOTE: &str = "Some sessions have no price yet; the real figure is higher";
 const POOL_FOOTNOTE: &str = "Tokens are output and uncached input. Dollars reflect prices reported by each harness or estimated API pricing.";
 
-const COL_STATUS: f32 = 172.0;
-const COL_RUNS: f32 = 176.0;
-const COL_PR: f32 = 88.0;
-const COL_ELAPSED: f32 = 86.0;
-const COL_TOKENS: f32 = 78.0;
-const COL_COST: f32 = 100.0;
-const TASKS_TABLE_MIN_W: f32 = 1060.0;
+const TASKS: DataTable<7> = data_table(
+    "tasks",
+    [
+        Column::Flex("Task", 240.0),
+        Column::Left("Status", 172.0),
+        Column::Left("Runs", 176.0),
+        Column::Right("Pull request", 88.0),
+        Column::Right("Elapsed time", 86.0),
+        Column::Right("Tokens", 78.0),
+        Column::Right("Estimated cost", 100.0),
+    ],
+);
 
 mod model;
 use model::{
@@ -269,19 +273,13 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &m
 
     top_section = top_section.child(totals_line(&totals, theme));
 
-    let sticky_header = col()
-        .key("tasks-table-header-wrap")
-        .w_full()
-        .shrink_by(0.0)
-        .child(table_header(theme));
-
     let row_count = row_refs.len();
     let rows_for_key = Rc::clone(&row_refs);
     let rows_for_build = Rc::clone(&row_refs);
     let pid_for_build = pid.clone();
 
     let table_body = col()
-        .key("tasks-table")
+        .key("tasks-table-body")
         .w_full()
         .pb(20.0)
         .growth(GrowthSpec::default())
@@ -307,9 +305,7 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &m
                 let row_now_ms = s
                     .deterministic_now_ms
                     .unwrap_or_else(|| Utc::now().timestamp_millis());
-                let has_top_border = i > 0;
                 let row_rev = task_row_memo_version(
-                    has_top_border,
                     &task_row,
                     &pid_for_build,
                     show_repository,
@@ -318,9 +314,8 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &m
                     s,
                 );
                 let memo_id = format!("tasks-memo-{pid_for_build}-{}", task_row.task.item_key);
-                memo(memo_id, row_rev, || {
+                let content = memo(memo_id, row_rev, || {
                     render_task_row(
-                        has_top_border,
                         &task_row,
                         &pid_for_build,
                         show_repository,
@@ -329,7 +324,10 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &m
                         s,
                         &s.theme,
                     )
-                })
+                });
+                col()
+                    .w_full()
+                    .child(TASKS.indexed_row(i, content, &s.theme))
             },
         );
 
@@ -345,25 +343,6 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &m
         .child(table_body)
         .scroll_bar(&theme.kit);
 
-    let table_x_scroll = row()
-        .key("tasks-table-x-scroll")
-        .w_full()
-        .grow(1.0)
-        .shrink()
-        .min_h(0.0)
-        .scroll_x()
-        .child(
-            col()
-                .grow(1.0)
-                // An automatic width in scroll_x expands to the longest unwrapped task title.
-                .w(0.0)
-                .min_w(TASKS_TABLE_MIN_W)
-                .h_full()
-                .min_h(0.0)
-                .child(sticky_header)
-                .child(scroll),
-        );
-
     col()
         .key("tasks-page")
         .w_full()
@@ -377,7 +356,8 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &m
                 .grow(1.0)
                 .min_h(0.0)
                 .px(24.0)
-                .child(table_x_scroll),
+                .py(12.0)
+                .child(TASKS.sticky(scroll, theme)),
         )
 }
 
@@ -567,7 +547,7 @@ fn sep_dot(theme: &UsineTheme) -> El {
 }
 
 mod cells;
-use cells::{render_task_row, table_header, task_row_memo_version};
+use cells::{render_task_row, task_row_memo_version};
 
 fn mount_pool_popover(
     popover_key: &str,

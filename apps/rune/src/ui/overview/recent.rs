@@ -1,19 +1,14 @@
-use super::{OriginLookup, clickable_task_cell, overview_table_header};
+use super::{OriginLookup, clickable_task_cell};
 use crate::state::{AppState, duration_label_web, full_time_label};
 use crate::theme::UsineTheme;
-use crate::ui::components::{item_mark_el, panel_card, section_heading};
+use crate::ui::components::{Column, data_table, item_mark_el, section_heading};
 use crate::ui::live_clock::LiveClockKind;
 use crate::ui::run::parts::{run_verdict_el, short_loop_name};
 use chrono::{DateTime, Utc};
-use rune::{Align, Cursor, El, TextStyle, col, row, text};
+use rune::{Align, Cursor, El, col, row, text};
 use usine_rune_core::api::types::{
     AttemptOutcomeView, LastOutcomeView, RunSummaryView, run_verdict_view,
 };
-
-const RECENT_COL_LOOP: f32 = 124.0;
-const RECENT_COL_OUTCOME: f32 = 128.0;
-const RECENT_COL_DURATION: f32 = 72.0;
-const RECENT_COL_CLOSED: f32 = 84.0;
 
 fn attempts_duration_ms(run: &RunSummaryView, now: DateTime<Utc>) -> Option<u64> {
     if run.attempts.is_empty() {
@@ -64,51 +59,18 @@ pub(super) fn recent_runs_section(
         );
     }
 
-    let head_style = theme.kit.ty.small_medium;
-    let muted = theme.colors.subtext0;
-    let table_head = overview_table_header("overview-recent-runs-header", theme)
-        .child(
-            text("Item")
-                .grow(1.0)
-                .shrink()
-                .min_w(200.0)
-                .font(head_style)
-                .color(muted),
-        )
-        .child(
-            text("Loop")
-                .w(RECENT_COL_LOOP)
-                .shrink_by(0.0)
-                .font(head_style)
-                .color(muted),
-        )
-        .child(
-            text("Outcome")
-                .w(RECENT_COL_OUTCOME)
-                .shrink_by(0.0)
-                .font(head_style)
-                .color(muted),
-        )
-        .child(
-            row()
-                .w(RECENT_COL_DURATION)
-                .shrink_by(0.0)
-                .justify_end()
-                .child(text("Duration").font(head_style).color(muted)),
-        )
-        .child(
-            row()
-                .w(RECENT_COL_CLOSED)
-                .shrink_by(0.0)
-                .justify_end()
-                .child(text("Closed").font(head_style).color(muted)),
-        );
-
-    let loop_style = TextStyle::new(12.0, 500.0).lh(20.0);
-    let closed_style = TextStyle::new(12.0, 400.0).lh(20.0).features("'tnum' 1");
-
-    let mut table_inner = col().w_full().min_w(680.0).child(table_head);
-    for (idx, entry) in outcomes.iter().enumerate() {
+    let table = data_table(
+        "overview-recent-runs",
+        [
+            Column::Flex("Item", 200.0),
+            Column::Left("Loop", 124.0),
+            Column::Left("Outcome", 128.0),
+            Column::Right("Duration", 72.0),
+            Column::Right("Closed", 84.0),
+        ],
+    );
+    let mut rows = Vec::new();
+    for entry in outcomes {
         let run = &entry.run;
         let rid = run.id.clone();
         let ended_outcome = run
@@ -137,21 +99,16 @@ pub(super) fn recent_runs_section(
             state.deterministic_now_ms,
         );
 
-        let mut r = row()
-            .key(format!("outcome-{}", run.id))
-            .w_full()
-            .px(14.0)
-            .py(10.0)
-            .gap(12.0)
-            .center_y()
-            .hover(theme.colors.surface0.alpha(0.65))
-            .cursor(Cursor::Pointer)
-            .on_press(move |s: &mut AppState| s.open_run_drawer(rid.clone()))
-            .child(
+        let r = table.row(
+            row()
+                .key(format!("outcome-{}", run.id))
+                .py(10.0)
+                .center_y()
+                .hover(theme.colors.surface0.alpha(0.65))
+                .cursor(Cursor::Pointer)
+                .on_press(move |s: &mut AppState| s.open_run_drawer(rid.clone())),
+            [
                 row()
-                    .grow(1.0)
-                    .shrink()
-                    .min_w(200.0)
                     .pr(12.0)
                     .gap(8.0)
                     .center_y()
@@ -163,66 +120,33 @@ pub(super) fn recent_runs_section(
                         theme,
                     ))
                     .children(pr_badge),
-            )
-            .child(
                 text(short_loop_name(&run.loop_name).to_owned())
-                    .w(RECENT_COL_LOOP)
-                    .shrink_by(0.0)
-                    .font(loop_style)
+                    .font(theme.body_sm())
                     .color(theme.colors.mauve)
                     .truncate()
                     .help(run.loop_name.clone()),
-            )
-            .child(
                 row()
-                    .w(RECENT_COL_OUTCOME)
                     .h(20.0)
                     .shrink_by(0.0)
                     .center_y()
                     .child(run_verdict_el(&verdict, theme)),
-            )
-            .child(
-                row()
-                    .w(RECENT_COL_DURATION)
-                    .h(20.0)
-                    .shrink_by(0.0)
-                    .justify_end()
-                    .center_y()
-                    .child(
-                        text(dur_label)
-                            .align(Align::End)
-                            .font(theme.mono_table())
-                            .color(theme.colors.subtext0),
-                    ),
-            )
-            .child(
-                row()
-                    .w(RECENT_COL_CLOSED)
-                    .h(20.0)
-                    .shrink_by(0.0)
-                    .justify_end()
-                    .center_y()
-                    .child(
-                        text(LiveClockKind::OverviewAgo.placeholder())
-                            .align(Align::End)
-                            .font(closed_style)
-                            .color(theme.colors.subtext0)
-                            .help(full_time_label(&entry.closed_at))
-                            .live_text(&ago_handle),
-                    ),
-            );
-
-        if idx > 0 {
-            r = r.border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle);
-        }
-        table_inner = table_inner.child(r);
+                row().h(20.0).shrink_by(0.0).justify_end().center_y().child(
+                    text(dur_label)
+                        .align(Align::End)
+                        .font(theme.body_sm())
+                        .color(theme.colors.subtext0),
+                ),
+                row().h(20.0).shrink_by(0.0).justify_end().center_y().child(
+                    text(LiveClockKind::OverviewAgo.placeholder())
+                        .align(Align::End)
+                        .font(theme.body_sm())
+                        .color(theme.colors.subtext0)
+                        .help(full_time_label(&entry.closed_at))
+                        .live_text(&ago_handle),
+                ),
+            ],
+        );
+        rows.push(r);
     }
-
-    let table = panel_card(theme)
-        .padding(0.0)
-        .gap(0.0)
-        .clip_soft(0.0)
-        .child(col().w_full().scroll_x().child(table_inner));
-
-    section.child(table)
+    section.child(table.build(rows, theme))
 }

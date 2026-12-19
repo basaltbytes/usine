@@ -3,6 +3,8 @@
 mod gate;
 mod labels;
 mod link_routing;
+mod table;
+pub(crate) use table::{Column, DataTable, data_table};
 
 pub use gate::{gate_card, gate_screen};
 pub use labels::{

@@ -208,16 +208,9 @@ fn check_page_content(scene: &str, elements: &[ElementInfo], header: &ElementInf
             assert!(keyed(elements, "run-page-task-link").rect[1] >= bottom(title));
         }
         "tasks" => {
-            let viewport = keyed(elements, "tasks-table-x-scroll");
-            assert_eq!(viewport.rect[0], title.rect[0], "{context}");
-            assert_eq!(viewport.rect[2], header.rect[2], "{context}");
-            if header.rect[2] == 1067.0 {
-                assert_eq!(
-                    keyed(elements, "tasks-table").rect[2],
-                    header.rect[2],
-                    "{context}"
-                );
-            }
+            let card = keyed(elements, "tasks-table");
+            assert_eq!(card.rect[0], title.rect[0], "{context}");
+            assert_eq!(card.rect[2], header.rect[2], "{context}");
         }
         _ => {}
     }
