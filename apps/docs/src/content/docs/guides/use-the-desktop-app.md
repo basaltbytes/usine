@@ -149,6 +149,14 @@ Changes to `settings.web_pages` apply live without restarting the app. See [Esse
 
 If you see **No project access**, ask an instance admin to grant you a role. You can still open **Tokens** to manage your tokens and **Connections…** to switch instances, even in essential mode.
 
+## Live updates
+
+During a run, the app combines repeated updates. It refreshes the transcript and active conversation up to four times per second, the board and task details once per second, and statistics once every 10 seconds. Close **Details** under **Statistics** to stop updates to run statistics. Opening a page, requesting a refresh, or saving a change bypasses these intervals.
+
+When you hide the window, only **Needs attention** and the unread conversation count keep updating. Show the window to refresh each affected view once. Updates continue when you minimize the window or cover it with another window.
+
+On a task page, the app checks each open pull request when you open the task and when the pull request’s head commit or state changes. Select **Re-check merge eligibility** beside the pull request to check it again.
+
 ## Check when a page last updated
 
 Look for **Last updated** at the bottom of the page header. It shows the local time of the latest successful read. On **Loops**, it appears below the loop counts. **Setup** and **Conversations** omit this line.

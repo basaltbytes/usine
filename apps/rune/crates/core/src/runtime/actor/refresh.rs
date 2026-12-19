@@ -1,4 +1,75 @@
 use super::*;
+use tokio::time::Instant;
+
+#[derive(Default)]
+pub(super) struct RefreshBatch {
+    slots: HashMap<RefreshSlot, SlotOptions>,
+    held: bool,
+}
+
+impl RefreshBatch {
+    fn insert(&mut self, slot: RefreshSlot, options: SlotOptions) {
+        match self.slots.entry(slot) {
+            std::collections::hash_map::Entry::Occupied(mut entry) => {
+                entry.get_mut().merge(options)
+            }
+            std::collections::hash_map::Entry::Vacant(entry) => {
+                entry.insert(options);
+            }
+        }
+    }
+
+    fn supersede(&mut self, slot: &RefreshSlot) {
+        self.slots.remove(slot);
+        if self.slots.is_empty() {
+            self.held = false;
+        }
+    }
+
+    fn take_all(&mut self) -> Vec<(RefreshSlot, SlotOptions)> {
+        if self
+            .slots
+            .get(&RefreshSlot::Overview)
+            .is_some_and(|options| options.overview_full)
+        {
+            self.slots.remove(&RefreshSlot::Attention);
+        }
+        self.slots.drain().collect()
+    }
+
+    fn take_ready(&mut self, visible: bool) -> Vec<(RefreshSlot, SlotOptions)> {
+        let ready = if visible {
+            self.take_all()
+        } else {
+            self.slots
+                .extract_if(|slot, _| slot.can_run_live(visible))
+                .collect()
+        };
+        if self.held && visible {
+            info!(
+                slots = ready.len(),
+                "Replaying live refreshes after the window was shown"
+            );
+        } else if !self.held && !self.slots.is_empty() {
+            info!(
+                slots = self.slots.len(),
+                "Deferring live refreshes while the window is hidden"
+            );
+        }
+        self.held = !self.slots.is_empty();
+        ready
+    }
+
+    fn deadline(&self, visible: bool, flush: Option<Instant>) -> Option<Instant> {
+        if self.slots.is_empty() {
+            None
+        } else if self.slots.keys().any(|slot| slot.can_run_live(visible)) {
+            Some(flush.unwrap_or_else(Instant::now))
+        } else {
+            Some(Instant::now() + SSE_COALESCE_WINDOW)
+        }
+    }
+}
 
 impl RuntimeActor {
     pub(super) fn handle_change_notice(&mut self, notice: ChangeNotice) {
@@ -24,30 +95,50 @@ impl RuntimeActor {
                 revision = notice.revision,
                 "SSE replay gap reset received; refreshing active views"
             );
-            let mut combined = self.pending_sse_plan.take().unwrap_or_default();
-            combined.merge(plan);
-            self.sse_flush_deadline = None;
-            self.dispatch_refresh_plan(combined, false, true);
-            return;
         }
-
-        match &mut self.pending_sse_plan {
-            Some(existing) => existing.merge(plan),
-            None => self.pending_sse_plan = Some(plan),
-        }
-        if self.sse_flush_deadline.is_none() {
-            self.sse_flush_deadline = Some(tokio::time::Instant::now() + SSE_COALESCE_WINDOW);
+        self.pending_sse_plan
+            .add_plan(&self.active_view, plan, RefreshSource::Live);
+        if notice.reset
+            || self
+                .sse_flush_deadline
+                .is_none_or(|deadline| deadline <= Instant::now())
+        {
+            self.flush_pending_sse_plan();
         }
     }
 
-    pub(super) fn flush_pending_sse_plan(&mut self) {
-        self.sse_flush_deadline = None;
-        let Some(plan) = self.pending_sse_plan.take() else {
+    fn flush_pending_sse_plan(&mut self) {
+        let ready = self.pending_sse_plan.take_ready(self.sink.is_visible());
+        if ready.is_empty() {
             return;
-        };
-        if !plan.is_empty() {
-            self.dispatch_refresh_plan(plan, false, true);
         }
+        self.sse_flush_deadline = Some(Instant::now() + SSE_COALESCE_WINDOW);
+        for (slot, options) in ready {
+            if self.active_view.is_slot_relevant(&slot) {
+                self.dispatch_refresh_slot(slot, options);
+            } else {
+                info!(?slot, "Dropped live refresh after navigation");
+            }
+        }
+    }
+
+    pub(super) fn next_refresh_deadline(&self) -> Option<Instant> {
+        let visible = self.sink.is_visible();
+        self.pending_sse_plan
+            .deadline(visible, self.sse_flush_deadline)
+            .into_iter()
+            .chain(self.refreshes.next_deadline(visible))
+            .min()
+    }
+
+    pub(super) fn flush_due_refreshes(&mut self) {
+        if self
+            .sse_flush_deadline
+            .is_none_or(|deadline| deadline <= Instant::now())
+        {
+            self.flush_pending_sse_plan();
+        }
+        self.start_ready_slots();
     }
 
     pub(in crate::runtime) fn load_instance_details(&mut self) {
@@ -71,32 +162,45 @@ impl RuntimeActor {
         let Some(ctx) = self.fetch_ctx() else {
             return;
         };
+        if options.source != RefreshSource::Live {
+            self.pending_sse_plan.supersede(&slot);
+        }
         if matches!(
             slot,
             RefreshSlot::Configuration | RefreshSlot::FlowProject(_)
         ) {
-            self.dispatch_refresh_slot(RefreshSlot::Capabilities, SlotOptions::default());
+            self.dispatch_refresh_slot(
+                RefreshSlot::Capabilities,
+                SlotOptions {
+                    source: options.source,
+                    ..SlotOptions::default()
+                },
+            );
         }
-        let start = self.refreshes.request(slot.clone(), options);
-        debug!(?slot, start, "Requested refresh slot");
-        if start {
+        let start = self
+            .refreshes
+            .request(&slot, options, self.sink.is_visible());
+        debug!(?slot, start = start.is_some(), "Requested refresh slot");
+        if let Some(options) = start {
             self.spawn_refresh_slot(ctx, slot, options);
         }
     }
 
     pub(super) fn on_refresh_slot_done(&mut self, slot: RefreshSlot) {
-        let Some(next_options) = self.refreshes.complete(&slot) else {
-            return;
-        };
-        let relevant = self.active_view.is_slot_relevant(&slot)
-            || (matches!(slot, RefreshSlot::Setup)
-                && (self.pending_setup_manifest.is_some() || self.setup_needs_installation));
-        if let Some(ctx) = self.fetch_ctx()
-            && relevant
-        {
-            self.spawn_refresh_slot(ctx, slot, next_options);
-        } else {
-            self.refreshes.release(&slot);
+        self.refreshes.complete(&slot);
+        self.start_ready_slots();
+    }
+
+    fn start_ready_slots(&mut self) {
+        for (slot, options) in self.refreshes.take_ready(self.sink.is_visible()) {
+            let relevant = self.active_view.is_slot_relevant(&slot)
+                || (matches!(slot, RefreshSlot::Setup)
+                    && (self.pending_setup_manifest.is_some() || self.setup_needs_installation));
+            if relevant && let Some(ctx) = self.fetch_ctx() {
+                self.spawn_refresh_slot(ctx, slot, options);
+            } else {
+                self.refreshes.complete(&slot);
+            }
         }
     }
 
@@ -172,7 +276,21 @@ impl RuntimeActor {
                     ctx.fetch_folded_lane(project, lane, 0).await;
                 }
                 RefreshSlot::Task(key) => {
-                    ctx.fetch_task(key.clone()).await;
+                    ctx.fetch_task(key.clone(), options.source).await;
+                }
+                RefreshSlot::TaskItem(key) => {
+                    ctx.fetch_task_item(key.clone()).await;
+                }
+                RefreshSlot::TaskPrItem { task, pull } => {
+                    ctx.fetch_task_pr_item(task.clone(), *pull).await;
+                }
+                RefreshSlot::MergeCheck(pull) => {
+                    ctx.fetch_merge_check(
+                        pull,
+                        options.merge_head.as_deref(),
+                        options.merge_origin,
+                    )
+                    .await;
                 }
                 RefreshSlot::Run(run_id) => {
                     ctx.fetch_run(run_id, run_tail_after).await;
@@ -266,177 +384,178 @@ impl RuntimeActor {
         });
     }
 
-    pub(super) fn dispatch_refresh_plan(
-        &mut self,
-        plan: RefreshPlan,
-        full_run_reload: bool,
-        respect_route_focus: bool,
-    ) {
+    pub(super) fn dispatch_refresh_plan(&mut self, plan: RefreshPlan, source: RefreshSource) {
         if self.client.is_none() {
             return;
         }
-        let project_name = self.active_view.project.clone();
-        let project_full = self.active_view.project_full;
+        let mut batch = RefreshBatch::default();
+        batch.add_plan(&self.active_view, plan, source);
+        for (slot, options) in batch.take_all() {
+            self.dispatch_refresh_slot(slot, options);
+        }
+    }
+}
+
+impl RefreshBatch {
+    fn add_plan(&mut self, view: &ActiveView, plan: RefreshPlan, source: RefreshSource) {
+        let reload = source == RefreshSource::Direct;
+        let options = || SlotOptions {
+            source,
+            ..SlotOptions::default()
+        };
+        let project_name = view.project.clone();
+        let project_full = view.project_full;
 
         if plan.session {
-            self.dispatch_refresh_slot(RefreshSlot::Session, SlotOptions::default());
+            self.insert(RefreshSlot::Session, options());
         }
         if plan.overview || plan.overview_shell {
-            self.dispatch_refresh_slot(
+            self.insert(
                 RefreshSlot::Overview,
                 SlotOptions {
                     overview_full: plan.overview,
                     upgrade_member_if_ready: true,
-                    ..SlotOptions::default()
+                    ..options()
                 },
             );
         }
-        if plan.attention && !plan.overview {
-            self.dispatch_refresh_slot(RefreshSlot::Attention, SlotOptions::default());
+        if plan.attention {
+            self.insert(RefreshSlot::Attention, options());
         }
         if plan.desk {
-            self.dispatch_refresh_slot(RefreshSlot::Desk, SlotOptions::default());
+            self.insert(RefreshSlot::Desk, options());
         }
         if plan.statistics
-            && (!respect_route_focus
-                || ((self.active_view.overview_open || self.active_view.is_configuration_active())
-                    && self.active_view.statistics_active))
+            && (reload
+                || ((view.overview_open || view.is_configuration_active())
+                    && view.statistics_active))
         {
-            self.dispatch_refresh_slot(RefreshSlot::Statistics, SlotOptions::default());
+            self.insert(RefreshSlot::Statistics, options());
         }
-        if plan.run_statistics
-            && (!respect_route_focus
-                || (self.active_view.overview_open && self.active_view.run_statistics_active))
-        {
-            self.dispatch_refresh_slot(RefreshSlot::RunStatistics, SlotOptions::default());
+        if plan.run_statistics && (reload || (view.overview_open && view.run_statistics_active)) {
+            self.insert(RefreshSlot::RunStatistics, options());
         }
         if plan.project
-            && (!respect_route_focus
-                || self.active_view.board_or_tasks_open
-                || self.active_view.task.is_some())
+            && (reload || view.board_or_tasks_open || view.task.is_some())
             && let Some(project) = project_name.clone()
         {
-            self.dispatch_refresh_slot(
+            self.insert(
                 RefreshSlot::Project(project),
                 SlotOptions {
-                    project_full: project_full && self.active_view.board_or_tasks_open,
-                    ..SlotOptions::default()
+                    project_full: project_full && view.board_or_tasks_open,
+                    ..options()
                 },
             );
         }
         if plan.unfolded_lanes
-            && (!respect_route_focus || self.active_view.board_or_tasks_open)
+            && (reload || view.board_or_tasks_open)
             && !project_full
             && let Some(project) = project_name.as_deref()
         {
-            for lane in self.active_view.unfolded_lanes_for(project) {
-                self.dispatch_refresh_slot(
+            for lane in view.unfolded_lanes_for(project) {
+                self.insert(
                     RefreshSlot::UnfoldedLane(project.to_owned(), lane),
-                    SlotOptions::default(),
+                    options(),
                 );
             }
         }
         if plan.task
-            && let Some(task_key) = self.active_view.task.clone()
+            && let Some(task_key) = view.task.clone()
         {
-            self.dispatch_refresh_slot(RefreshSlot::Task(task_key), SlotOptions::default());
+            self.insert(RefreshSlot::Task(task_key), options());
         }
         if plan.run_tail
-            && let Some(run_id) = self.active_view.run_id.clone()
+            && let Some(run_id) = view.run_id.clone()
         {
-            self.dispatch_refresh_slot(
+            self.insert(
                 RefreshSlot::Run(run_id),
                 SlotOptions {
-                    full_reload: full_run_reload,
-                    ..SlotOptions::default()
+                    full_reload: reload,
+                    ..options()
                 },
             );
         }
         if plan.run_github_changes
-            && let Some(run_id) = self.active_view.run_id.clone()
+            && let Some(run_id) = view.run_id.clone()
         {
-            self.dispatch_refresh_slot(
-                RefreshSlot::RunGitHubChanges(run_id),
-                SlotOptions::default(),
-            );
+            self.insert(RefreshSlot::RunGitHubChanges(run_id), options());
         }
         let mut fetched_capabilities = false;
         if plan.flow_project
-            && (!respect_route_focus || self.active_view.loops_open)
+            && (reload || view.loops_open)
             && let Some(project) = project_name
         {
-            self.dispatch_refresh_slot(RefreshSlot::FlowProject(project), SlotOptions::default());
+            self.insert(RefreshSlot::FlowProject(project), options());
             fetched_capabilities = true;
         } else if plan.configuration
-            && (!respect_route_focus
-                || self.active_view.loops_open
-                || self.active_view.is_configuration_active())
+            && (reload || view.loops_open || view.is_configuration_active())
         {
-            self.dispatch_refresh_slot(RefreshSlot::Configuration, SlotOptions::default());
+            self.insert(RefreshSlot::Configuration, options());
             fetched_capabilities = true;
         }
         if plan.capabilities && !fetched_capabilities {
-            self.dispatch_refresh_slot(RefreshSlot::Capabilities, SlotOptions::default());
+            self.insert(RefreshSlot::Capabilities, options());
         }
-        if plan.plugins && (!respect_route_focus || self.active_view.is_configuration_active()) {
-            self.dispatch_refresh_slot(RefreshSlot::Plugins, SlotOptions::default());
+        if plan.plugins && (reload || view.is_configuration_active()) {
+            self.insert(RefreshSlot::Plugins, options());
         }
         if plan.plugin_operations {
-            self.dispatch_refresh_slot(RefreshSlot::PluginOperations, SlotOptions::default());
+            self.insert(RefreshSlot::PluginOperations, options());
         }
         if plan.agents {
-            self.dispatch_refresh_slot(RefreshSlot::Agents, SlotOptions::default());
+            self.insert(RefreshSlot::Agents, options());
         }
-        if plan.workers && (!respect_route_focus || self.active_view.is_workers_active()) {
-            self.dispatch_refresh_slot(RefreshSlot::Workers, SlotOptions::default());
+        if plan.workers && (reload || view.is_workers_active()) {
+            self.insert(RefreshSlot::Workers, options());
         }
-        if plan.upgrade && (!respect_route_focus || self.active_view.is_upgrades_active()) {
-            self.dispatch_refresh_slot(RefreshSlot::Upgrade, SlotOptions::default());
+        if plan.upgrade && (reload || view.is_upgrades_active()) {
+            self.insert(RefreshSlot::Upgrade, options());
         }
-        if plan.config_revisions && (!respect_route_focus || self.active_view.is_history_active()) {
-            self.dispatch_refresh_slot(RefreshSlot::ConfigRevisions, SlotOptions::default());
+        if plan.config_revisions && (reload || view.is_history_active()) {
+            self.insert(RefreshSlot::ConfigRevisions, options());
         }
         if plan.conversation_status {
-            self.dispatch_refresh_slot(RefreshSlot::ConversationStatus, SlotOptions::default());
+            self.insert(RefreshSlot::ConversationStatus, options());
         }
         if plan.conversations {
-            self.refresh_conversations();
+            self.insert(RefreshSlot::Conversations, options());
         }
-        if plan.active_conversation && self.active_view.conversation_id.is_some() {
-            self.dispatch_refresh_slot(RefreshSlot::ActiveConversation, SlotOptions::default());
+        if plan.unread {
+            self.insert(RefreshSlot::UnreadConversations, options());
         }
-        if plan.supervisor_grants
-            && (!respect_route_focus || self.active_view.is_supervisor_permissions_active())
-        {
-            self.dispatch_refresh_slot(RefreshSlot::SupervisorGrants, SlotOptions::default());
+        if plan.active_conversation && view.conversation_id.is_some() {
+            self.insert(RefreshSlot::ActiveConversation, options());
         }
-        if plan.supervisor_actions
-            && (!respect_route_focus || self.active_view.is_supervisor_permissions_active())
-        {
-            self.dispatch_refresh_slot(RefreshSlot::SupervisorActions, SlotOptions::default());
+        if plan.supervisor_grants && (reload || view.is_supervisor_permissions_active()) {
+            self.insert(RefreshSlot::SupervisorGrants, options());
         }
-        if plan.setup && (!respect_route_focus || self.active_view.setup_open) {
-            self.dispatch_refresh_slot(RefreshSlot::Setup, SlotOptions::default());
+        if plan.supervisor_actions && (reload || view.is_supervisor_permissions_active()) {
+            self.insert(RefreshSlot::SupervisorActions, options());
         }
-        if plan.providers && (!respect_route_focus || self.active_view.is_providers_active()) {
-            self.dispatch_refresh_slot(RefreshSlot::Providers, SlotOptions::default());
+        if plan.setup && (reload || view.setup_open) {
+            self.insert(RefreshSlot::Setup, options());
         }
-        if plan.members && self.active_view.is_slot_relevant(&RefreshSlot::Members) {
-            self.dispatch_refresh_slot(RefreshSlot::Members, SlotOptions::default());
+        if plan.providers && (reload || view.is_providers_active()) {
+            self.insert(RefreshSlot::Providers, options());
         }
-        if plan.github_identity && self.active_view.is_members_active() {
-            self.dispatch_refresh_slot(RefreshSlot::GitHubIdentity, SlotOptions::default());
+        if plan.members && view.is_slot_relevant(&RefreshSlot::Members) {
+            self.insert(RefreshSlot::Members, options());
         }
-        if plan.tokens && self.active_view.is_tokens_active() {
-            self.dispatch_refresh_slot(RefreshSlot::Tokens, SlotOptions::default());
+        if plan.github_identity && view.is_members_active() {
+            self.insert(RefreshSlot::GitHubIdentity, options());
+        }
+        if plan.tokens && view.is_tokens_active() {
+            self.insert(RefreshSlot::Tokens, options());
         }
     }
+}
 
-    pub(super) fn refresh_all_active(&mut self, full_run_reload: bool) {
+impl RuntimeActor {
+    pub(super) fn refresh_all_active(&mut self) {
+        self.pending_sse_plan = Default::default();
         self.dispatch_refresh_plan(
             RefreshPlan::all_active(&self.active_view),
-            full_run_reload,
-            false,
+            RefreshSource::Direct,
         );
     }
 

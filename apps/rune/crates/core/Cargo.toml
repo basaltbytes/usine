@@ -57,6 +57,7 @@ core-foundation = "0.10"
 security-framework = "3.7"
 
 [dev-dependencies]
+tokio = { version = "1", features = ["test-util"] }
 brotli = "9"
 flate2 = "1"
 tempfile = "3"

@@ -5,6 +5,7 @@ impl RefreshPlan {
         Self {
             active_conversation: view.conversation_id.as_deref() == Some(id),
             conversations: true,
+            unread: true,
             supervisor_grants: true,
             supervisor_actions: true,
             ..Self::default()
@@ -68,6 +69,7 @@ impl FetchCtx {
                         });
                         self.finish_action("Start conversation", Ok(()));
                         plan.conversations = true;
+                        plan.unread = true;
                         plan.active_conversation = true;
                     }
                     Err(err) => {
@@ -190,6 +192,7 @@ impl FetchCtx {
                     );
                 } else {
                     plan.conversations = true;
+                    plan.unread = true;
                 }
             }
             AppCommand::SaveSetupIdentity { identity } => {

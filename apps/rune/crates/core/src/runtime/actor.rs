@@ -28,7 +28,7 @@ use crate::runtime::fetch::{
 };
 use crate::runtime::invalidation::{RefreshPlan, plan_invalidation};
 use crate::runtime::mutations::run_action_label;
-use crate::runtime::refresh::{RefreshCoordinator, RefreshSlot, SlotOptions};
+use crate::runtime::refresh::{RefreshCoordinator, RefreshSlot, RefreshSource, SlotOptions};
 use crate::runtime::setup_flow::PendingSetupManifest;
 use crate::runtime::updates::UpdaterHandle;
 #[cfg(test)]
@@ -204,7 +204,7 @@ pub(super) struct RuntimeActor {
     pub(super) pending_loop_checks: HashMap<String, JoinHandle<()>>,
     pub(super) review_saves: ReviewSaveQueue,
     pub(super) refreshes: RefreshCoordinator,
-    pub(super) pending_sse_plan: Option<RefreshPlan>,
+    pending_sse_plan: refresh::RefreshBatch,
     pub(super) sse_flush_deadline: Option<tokio::time::Instant>,
     pub(super) overview_loaded: bool,
     pub(super) initial_reads: Option<InitialReads>,
@@ -304,7 +304,7 @@ pub(crate) async fn run_actor(
         pending_loop_checks: HashMap::new(),
         review_saves: ReviewSaveQueue::default(),
         refreshes: RefreshCoordinator::default(),
-        pending_sse_plan: None,
+        pending_sse_plan: Default::default(),
         sse_flush_deadline: None,
         overview_loaded: false,
         initial_reads: None,
@@ -344,8 +344,9 @@ pub(crate) async fn run_actor(
                 return;
             }
         }
-        let sse_flush_fut = async {
-            match actor.sse_flush_deadline {
+        let deadline = actor.next_refresh_deadline();
+        let refresh_timer = async {
+            match deadline {
                 Some(deadline) => tokio::time::sleep_until(deadline).await,
                 None => std::future::pending().await,
             }
@@ -367,8 +368,8 @@ pub(crate) async fn run_actor(
                     break;
                 }
             }
-            () = sse_flush_fut => {
-                actor.flush_pending_sse_plan();
+            () = refresh_timer => {
+                actor.flush_due_refreshes();
             }
             () = wait_for_termination_signal() => {
                 info!("Received OS termination signal; shutting down managed local server");
@@ -447,7 +448,8 @@ impl RuntimeActor {
 
     pub(super) fn clear_refresh_state(&mut self) {
         self.refreshes.clear();
-        self.pending_sse_plan = None;
+        self.active_view.clear_task_pulls();
+        self.pending_sse_plan = Default::default();
         self.sse_flush_deadline = None;
         self.overview_loaded = false;
         self.initial_reads = None;
@@ -610,6 +612,7 @@ impl RuntimeActor {
                 self.active_view.statistics_window = *window;
                 self.active_view.statistics_active = true;
             }
+            AppCommand::CloseRunStatistics => self.active_view.run_statistics_active = false,
             AppCommand::LoadRunStatistics { window } => {
                 self.active_view.run_statistics_window = *window;
                 self.active_view.run_statistics_active = true;
@@ -652,6 +655,7 @@ mod commands;
 mod dispatch;
 mod events;
 mod refresh;
+mod task;
 
 #[cfg(test)]
 mod tests;
