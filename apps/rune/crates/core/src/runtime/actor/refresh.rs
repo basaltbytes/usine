@@ -2,12 +2,12 @@ use super::*;
 use tokio::time::Instant;
 
 #[derive(Default)]
-pub(super) struct PendingNotices {
+pub(super) struct RefreshBatch {
     slots: HashMap<RefreshSlot, SlotOptions>,
     held: bool,
 }
 
-impl PendingNotices {
+impl RefreshBatch {
     fn insert(&mut self, slot: RefreshSlot, options: SlotOptions) {
         match self.slots.entry(slot) {
             std::collections::hash_map::Entry::Occupied(mut entry) => {
@@ -26,19 +26,25 @@ impl PendingNotices {
         }
     }
 
-    fn take_ready(&mut self, visible: bool) -> Vec<(RefreshSlot, SlotOptions)> {
-        if visible
-            && self
-                .slots
-                .get(&RefreshSlot::Overview)
-                .is_some_and(|options| options.overview_full)
+    fn take_all(&mut self) -> Vec<(RefreshSlot, SlotOptions)> {
+        if self
+            .slots
+            .get(&RefreshSlot::Overview)
+            .is_some_and(|options| options.overview_full)
         {
             self.slots.remove(&RefreshSlot::Attention);
         }
-        let ready: Vec<_> = self
-            .slots
-            .extract_if(|slot, _| slot.can_run_live(visible))
-            .collect();
+        self.slots.drain().collect()
+    }
+
+    fn take_ready(&mut self, visible: bool) -> Vec<(RefreshSlot, SlotOptions)> {
+        let ready = if visible {
+            self.take_all()
+        } else {
+            self.slots
+                .extract_if(|slot, _| slot.can_run_live(visible))
+                .collect()
+        };
         if self.held && visible {
             info!(
                 slots = ready.len(),
@@ -90,9 +96,8 @@ impl RuntimeActor {
                 "SSE replay gap reset received; refreshing active views"
             );
         }
-        for (slot, options) in self.planned_slots(plan, RefreshSource::Live) {
-            self.pending_sse_plan.insert(slot, options);
-        }
+        self.pending_sse_plan
+            .add_plan(&self.active_view, plan, RefreshSource::Live);
         if notice.reset
             || self
                 .sse_flush_deadline
@@ -112,7 +117,7 @@ impl RuntimeActor {
             if self.active_view.is_slot_relevant(&slot) {
                 self.dispatch_refresh_slot(slot, options);
             } else {
-                debug!(?slot, "Dropped live refresh after navigation");
+                info!(?slot, "Dropped live refresh after navigation");
             }
         }
     }
@@ -383,31 +388,29 @@ impl RuntimeActor {
         if self.client.is_none() {
             return;
         }
-        for (slot, options) in self.planned_slots(plan, source) {
+        let mut batch = RefreshBatch::default();
+        batch.add_plan(&self.active_view, plan, source);
+        for (slot, options) in batch.take_all() {
             self.dispatch_refresh_slot(slot, options);
         }
     }
+}
 
-    fn planned_slots(
-        &self,
-        plan: RefreshPlan,
-        source: RefreshSource,
-    ) -> Vec<(RefreshSlot, SlotOptions)> {
-        let mut slots = Vec::new();
-        let mut add = |slot, options| slots.push((slot, options));
+impl RefreshBatch {
+    fn add_plan(&mut self, view: &ActiveView, plan: RefreshPlan, source: RefreshSource) {
         let reload = source == RefreshSource::Direct;
         let options = || SlotOptions {
             source,
             ..SlotOptions::default()
         };
-        let project_name = self.active_view.project.clone();
-        let project_full = self.active_view.project_full;
+        let project_name = view.project.clone();
+        let project_full = view.project_full;
 
         if plan.session {
-            add(RefreshSlot::Session, options());
+            self.insert(RefreshSlot::Session, options());
         }
         if plan.overview || plan.overview_shell {
-            add(
+            self.insert(
                 RefreshSlot::Overview,
                 SlotOptions {
                     overview_full: plan.overview,
@@ -416,58 +419,55 @@ impl RuntimeActor {
                 },
             );
         }
-        if plan.attention && (!plan.overview || source == RefreshSource::Live) {
-            add(RefreshSlot::Attention, options());
+        if plan.attention {
+            self.insert(RefreshSlot::Attention, options());
         }
         if plan.desk {
-            add(RefreshSlot::Desk, options());
+            self.insert(RefreshSlot::Desk, options());
         }
         if plan.statistics
             && (reload
-                || ((self.active_view.overview_open || self.active_view.is_configuration_active())
-                    && self.active_view.statistics_active))
+                || ((view.overview_open || view.is_configuration_active())
+                    && view.statistics_active))
         {
-            add(RefreshSlot::Statistics, options());
+            self.insert(RefreshSlot::Statistics, options());
         }
-        if plan.run_statistics
-            && (reload
-                || (self.active_view.overview_open && self.active_view.run_statistics_active))
-        {
-            add(RefreshSlot::RunStatistics, options());
+        if plan.run_statistics && (reload || (view.overview_open && view.run_statistics_active)) {
+            self.insert(RefreshSlot::RunStatistics, options());
         }
         if plan.project
-            && (reload || self.active_view.board_or_tasks_open || self.active_view.task.is_some())
+            && (reload || view.board_or_tasks_open || view.task.is_some())
             && let Some(project) = project_name.clone()
         {
-            add(
+            self.insert(
                 RefreshSlot::Project(project),
                 SlotOptions {
-                    project_full: project_full && self.active_view.board_or_tasks_open,
+                    project_full: project_full && view.board_or_tasks_open,
                     ..options()
                 },
             );
         }
         if plan.unfolded_lanes
-            && (reload || self.active_view.board_or_tasks_open)
+            && (reload || view.board_or_tasks_open)
             && !project_full
             && let Some(project) = project_name.as_deref()
         {
-            for lane in self.active_view.unfolded_lanes_for(project) {
-                add(
+            for lane in view.unfolded_lanes_for(project) {
+                self.insert(
                     RefreshSlot::UnfoldedLane(project.to_owned(), lane),
                     options(),
                 );
             }
         }
         if plan.task
-            && let Some(task_key) = self.active_view.task.clone()
+            && let Some(task_key) = view.task.clone()
         {
-            add(RefreshSlot::Task(task_key), options());
+            self.insert(RefreshSlot::Task(task_key), options());
         }
         if plan.run_tail
-            && let Some(run_id) = self.active_view.run_id.clone()
+            && let Some(run_id) = view.run_id.clone()
         {
-            add(
+            self.insert(
                 RefreshSlot::Run(run_id),
                 SlotOptions {
                     full_reload: reload,
@@ -476,83 +476,81 @@ impl RuntimeActor {
             );
         }
         if plan.run_github_changes
-            && let Some(run_id) = self.active_view.run_id.clone()
+            && let Some(run_id) = view.run_id.clone()
         {
-            add(RefreshSlot::RunGitHubChanges(run_id), options());
+            self.insert(RefreshSlot::RunGitHubChanges(run_id), options());
         }
         let mut fetched_capabilities = false;
         if plan.flow_project
-            && (reload || self.active_view.loops_open)
+            && (reload || view.loops_open)
             && let Some(project) = project_name
         {
-            add(RefreshSlot::FlowProject(project), options());
+            self.insert(RefreshSlot::FlowProject(project), options());
             fetched_capabilities = true;
         } else if plan.configuration
-            && (reload || self.active_view.loops_open || self.active_view.is_configuration_active())
+            && (reload || view.loops_open || view.is_configuration_active())
         {
-            add(RefreshSlot::Configuration, options());
+            self.insert(RefreshSlot::Configuration, options());
             fetched_capabilities = true;
         }
         if plan.capabilities && !fetched_capabilities {
-            add(RefreshSlot::Capabilities, options());
+            self.insert(RefreshSlot::Capabilities, options());
         }
-        if plan.plugins && (reload || self.active_view.is_configuration_active()) {
-            add(RefreshSlot::Plugins, options());
+        if plan.plugins && (reload || view.is_configuration_active()) {
+            self.insert(RefreshSlot::Plugins, options());
         }
         if plan.plugin_operations {
-            add(RefreshSlot::PluginOperations, options());
+            self.insert(RefreshSlot::PluginOperations, options());
         }
         if plan.agents {
-            add(RefreshSlot::Agents, options());
+            self.insert(RefreshSlot::Agents, options());
         }
-        if plan.workers && (reload || self.active_view.is_workers_active()) {
-            add(RefreshSlot::Workers, options());
+        if plan.workers && (reload || view.is_workers_active()) {
+            self.insert(RefreshSlot::Workers, options());
         }
-        if plan.upgrade && (reload || self.active_view.is_upgrades_active()) {
-            add(RefreshSlot::Upgrade, options());
+        if plan.upgrade && (reload || view.is_upgrades_active()) {
+            self.insert(RefreshSlot::Upgrade, options());
         }
-        if plan.config_revisions && (reload || self.active_view.is_history_active()) {
-            add(RefreshSlot::ConfigRevisions, options());
+        if plan.config_revisions && (reload || view.is_history_active()) {
+            self.insert(RefreshSlot::ConfigRevisions, options());
         }
         if plan.conversation_status {
-            add(RefreshSlot::ConversationStatus, options());
+            self.insert(RefreshSlot::ConversationStatus, options());
         }
         if plan.conversations {
-            add(RefreshSlot::Conversations, options());
+            self.insert(RefreshSlot::Conversations, options());
         }
         if plan.unread {
-            add(RefreshSlot::UnreadConversations, options());
+            self.insert(RefreshSlot::UnreadConversations, options());
         }
-        if plan.active_conversation && self.active_view.conversation_id.is_some() {
-            add(RefreshSlot::ActiveConversation, options());
+        if plan.active_conversation && view.conversation_id.is_some() {
+            self.insert(RefreshSlot::ActiveConversation, options());
         }
-        if plan.supervisor_grants && (reload || self.active_view.is_supervisor_permissions_active())
-        {
-            add(RefreshSlot::SupervisorGrants, options());
+        if plan.supervisor_grants && (reload || view.is_supervisor_permissions_active()) {
+            self.insert(RefreshSlot::SupervisorGrants, options());
         }
-        if plan.supervisor_actions
-            && (reload || self.active_view.is_supervisor_permissions_active())
-        {
-            add(RefreshSlot::SupervisorActions, options());
+        if plan.supervisor_actions && (reload || view.is_supervisor_permissions_active()) {
+            self.insert(RefreshSlot::SupervisorActions, options());
         }
-        if plan.setup && (reload || self.active_view.setup_open) {
-            add(RefreshSlot::Setup, options());
+        if plan.setup && (reload || view.setup_open) {
+            self.insert(RefreshSlot::Setup, options());
         }
-        if plan.providers && (reload || self.active_view.is_providers_active()) {
-            add(RefreshSlot::Providers, options());
+        if plan.providers && (reload || view.is_providers_active()) {
+            self.insert(RefreshSlot::Providers, options());
         }
-        if plan.members && self.active_view.is_slot_relevant(&RefreshSlot::Members) {
-            add(RefreshSlot::Members, options());
+        if plan.members && view.is_slot_relevant(&RefreshSlot::Members) {
+            self.insert(RefreshSlot::Members, options());
         }
-        if plan.github_identity && self.active_view.is_members_active() {
-            add(RefreshSlot::GitHubIdentity, options());
+        if plan.github_identity && view.is_members_active() {
+            self.insert(RefreshSlot::GitHubIdentity, options());
         }
-        if plan.tokens && self.active_view.is_tokens_active() {
-            add(RefreshSlot::Tokens, options());
+        if plan.tokens && view.is_tokens_active() {
+            self.insert(RefreshSlot::Tokens, options());
         }
-        slots
     }
+}
 
+impl RuntimeActor {
     pub(super) fn refresh_all_active(&mut self) {
         self.pending_sse_plan = Default::default();
         self.dispatch_refresh_plan(

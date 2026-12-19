@@ -204,7 +204,7 @@ pub(super) struct RuntimeActor {
     pub(super) pending_loop_checks: HashMap<String, JoinHandle<()>>,
     pub(super) review_saves: ReviewSaveQueue,
     pub(super) refreshes: RefreshCoordinator,
-    pending_sse_plan: refresh::PendingNotices,
+    pending_sse_plan: refresh::RefreshBatch,
     pub(super) sse_flush_deadline: Option<tokio::time::Instant>,
     pub(super) overview_loaded: bool,
     pub(super) initial_reads: Option<InitialReads>,

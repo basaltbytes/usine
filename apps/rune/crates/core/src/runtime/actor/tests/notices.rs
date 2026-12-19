@@ -161,6 +161,81 @@ async fn hidden_window_keeps_badges_live_and_replays_each_other_read_once() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn overview_reset_reads_attention_separately_only_while_hidden() {
+    let sink = Arc::new(RecordingSink::new());
+    let (mut actor, mut rx) = test_actor(sink.clone());
+    let (url, requests) = spawn_mock_http(|_| MockResponse::json(200, &json!({}))).await;
+    actor.client = Some(Arc::new(UsineClient::new(&url, "token").expect("client")));
+    actor.active_view.enter_overview();
+    let reset = || ChangeNotice {
+        reset: true,
+        ..notice(&[])
+    };
+    let reads = |path: &str| {
+        requests
+            .lock()
+            .expect("requests")
+            .iter()
+            .filter(|r| r.target == path)
+            .count()
+    };
+
+    sink.hidden.store(true, Ordering::Relaxed);
+    actor.handle_change_notice(reset());
+    finish_reads(&mut actor, &mut rx).await;
+    assert_eq!(reads("/api/views/attention"), 1);
+    assert_eq!(reads("/api/views/overview"), 0);
+
+    sink.hidden.store(false, Ordering::Relaxed);
+    tokio::time::advance(Duration::from_secs(1)).await;
+    actor.flush_due_refreshes();
+    finish_reads(&mut actor, &mut rx).await;
+    assert_eq!(reads("/api/views/overview"), 1);
+    assert_eq!(reads("/api/views/attention"), 1);
+
+    tokio::time::advance(Duration::from_secs(1)).await;
+    actor.handle_change_notice(reset());
+    finish_reads(&mut actor, &mut rx).await;
+    assert_eq!(reads("/api/views/overview"), 2);
+    assert_eq!(reads("/api/views/attention"), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn navigating_during_a_notice_batch_drops_only_the_previous_runs_reads() {
+    let (mut actor, mut rx) = test_actor(Arc::new(RecordingSink::new()));
+    let (url, requests) = spawn_mock_http(|_| MockResponse::json(200, &json!({}))).await;
+    actor.client = Some(Arc::new(UsineClient::new(&url, "token").expect("client")));
+    actor.active_view.run_id = Some("old".into());
+    actor.handle_change_notice(notice(&["activity"]));
+    actor.handle_change_notice(notice(&["run", "attention"]));
+    let (_, mut cmd_rx) = mpsc::unbounded_channel();
+    actor
+        .handle_command(
+            AppCommand::OpenRun {
+                run_id: "new".into(),
+            },
+            &mut cmd_rx,
+        )
+        .await;
+    tokio::time::advance(Duration::from_millis(250)).await;
+    actor.flush_due_refreshes();
+    finish_reads(&mut actor, &mut rx).await;
+
+    let requests = requests.lock().expect("requests");
+    let mut targets: Vec<_> = requests.iter().map(|r| r.target.as_str()).collect();
+    targets.sort();
+    assert_eq!(
+        targets,
+        [
+            "/api/runs/new/github-changes",
+            "/api/views/attention",
+            "/api/views/desk",
+            "/api/views/runs/new",
+        ]
+    );
+}
+
+#[tokio::test(start_paused = true)]
 async fn project_notices_reload_both_unfolded_lanes_and_item_notices_skip_them() {
     let (mut actor, mut rx) = test_actor(Arc::new(RecordingSink::new()));
     let (url, requests) = spawn_mock_http(|_| MockResponse::json(200, &json!({}))).await;
@@ -247,6 +322,69 @@ fn task_with_pull(head: &str, state: &str) -> serde_json::Value {
         "current": "acme/core#188", "lane": {"id":"review", "name":"Review"},
         "items": [item(142, "issue", "issue-open"), pull]
     })
+}
+
+#[tokio::test(start_paused = true)]
+async fn late_pull_response_cannot_redirect_item_notices_to_the_previous_task() {
+    let sink = Arc::new(RecordingSink::new());
+    let (mut actor, mut rx) = test_actor(sink.clone());
+    let (url, requests) = spawn_mock_http(|request| match request.target.as_str() {
+        "/api/views/tasks/acme/core/188" => {
+            MockResponse::json(200, &task_with_pull("first", "pr-open"))
+        }
+        "/api/views/tasks/acme/core/150" => MockResponse::json(
+            200,
+            &json!({
+                "repository": "acme/core", "number": 150, "title": "New task",
+                "current": "acme/core#150", "lane": {"id":"ready", "name":"Ready"}
+            }),
+        ),
+        "/api/projects/acme/core/items/150" => {
+            MockResponse::json(200, &item(150, "issue", "issue-open"))
+        }
+        _ => MockResponse::json(404, &json!({})),
+    })
+    .await;
+    actor.client = Some(Arc::new(UsineClient::new(&url, "token").expect("client")));
+    let (_, mut cmd_rx) = mpsc::unbounded_channel();
+    for number in [188, 150] {
+        actor
+            .handle_command(
+                AppCommand::OpenTask {
+                    repository: "acme/core".into(),
+                    number,
+                },
+                &mut cmd_rx,
+            )
+            .await;
+    }
+    finish_reads(&mut actor, &mut rx).await;
+    tokio::time::advance(Duration::from_secs(1)).await;
+    actor.handle_change_notice(notice(&["item"]));
+    finish_reads(&mut actor, &mut rx).await;
+
+    let loaded: Vec<_> = sink
+        .snapshot()
+        .into_iter()
+        .filter_map(|event| match event {
+            BackendEvent::TaskLoaded { task, .. } => Some(task.number),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(loaded, [150, 150]);
+    let requests = requests.lock().expect("requests");
+    let mut targets: Vec<_> = requests.iter().map(|r| r.target.as_str()).collect();
+    targets.sort();
+    assert_eq!(
+        targets,
+        [
+            "/api/projects/acme/core/items/150",
+            "/api/projects/acme/core/items/150",
+            "/api/views/tasks/acme/core/150",
+            "/api/views/tasks/acme/core/150",
+            "/api/views/tasks/acme/core/188",
+        ]
+    );
 }
 
 #[tokio::test(start_paused = true)]
@@ -350,6 +488,69 @@ async fn successful_write_refreshes_the_task_inside_its_live_interval_and_consum
 }
 
 #[tokio::test(start_paused = true)]
+async fn operator_check_joining_a_queued_automatic_check_reports_its_error_once() {
+    let sink = Arc::new(RecordingSink::new());
+    let (mut actor, mut rx) = test_actor(sink.clone());
+    let (url, requests) = spawn_mock_http(|request| match request.target.as_str() {
+        "/api/projects/acme/core/pulls/188/merge?head=first" => {
+            MockResponse::json(200, &json!({"pullRequest": 188, "head": "first"}))
+        }
+        "/api/projects/acme/core/pulls/188/merge?head=second" => {
+            MockResponse::json(500, &json!({"message": "Merge check unavailable"}))
+        }
+        _ => MockResponse::json(200, &json!({})),
+    })
+    .await;
+    actor.client = Some(Arc::new(UsineClient::new(&url, "token").expect("client")));
+    let key = TaskKey {
+        repository: "acme/core".into(),
+        number: 142,
+    };
+    actor.active_view.enter_task(key.clone());
+    for head in ["first", "second"] {
+        let task = serde_json::from_value(task_with_pull(head, "pr-open")).expect("task");
+        actor.on_task_fetched(key.clone(), task, RefreshSource::Live);
+    }
+    let (_, mut cmd_rx) = mpsc::unbounded_channel();
+    actor
+        .handle_command(
+            AppCommand::CheckMerge {
+                repository: key.repository,
+                pull_number: 188,
+                head: Some("second".into()),
+            },
+            &mut cmd_rx,
+        )
+        .await;
+    finish_reads(&mut actor, &mut rx).await;
+
+    let requests = requests.lock().expect("requests");
+    let checks: Vec<_> = requests
+        .iter()
+        .filter(|r| r.target.contains("/merge?"))
+        .map(|r| r.target.as_str())
+        .collect();
+    assert_eq!(
+        checks,
+        [
+            "/api/projects/acme/core/pulls/188/merge?head=first",
+            "/api/projects/acme/core/pulls/188/merge?head=second",
+        ]
+    );
+    let actions: Vec<_> = sink
+        .snapshot()
+        .into_iter()
+        .filter_map(|event| match event {
+            BackendEvent::ActionFinished { label, error } => Some((label, error)),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        matches!(actions.as_slice(), [(label, Some(error))] if label == "Check merge" && error.contains("Merge check unavailable"))
+    );
+}
+
+#[tokio::test(start_paused = true)]
 async fn task_notices_only_recheck_changed_open_pulls_and_manual_checks_skip_the_interval() {
     let sink = Arc::new(RecordingSink::new());
     let (mut actor, mut rx) = test_actor(sink.clone());
@@ -421,6 +622,12 @@ async fn task_notices_only_recheck_changed_open_pulls_and_manual_checks_skip_the
             .filter(|r| r.target == "/api/views/tasks/acme/core/142")
             .count(),
         5
+    );
+    assert!(
+        !sink
+            .snapshot()
+            .iter()
+            .any(|event| matches!(event, BackendEvent::ActionFinished { .. }))
     );
     for head in ["second", "third", "latest"] {
         actor
