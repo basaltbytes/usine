@@ -18,8 +18,9 @@ use crate::ui::run::outline;
 use crate::ui::run::parts::{
     RunTarget, contextual_actions_el, duration_fact_el, edit_and_retry_el,
     event_document_for_target, personal_token_badge_el, resolve_run_task_heading,
-    result_message_el, run_issues_strip_el, run_item_ref_el, run_markdown_el, run_summary_el,
-    run_verdict_with_font, run_who_el, short_loop_name, usage_fact_el, verdict_for_run,
+    result_message_el, run_issues_strip_el, run_item_ref_el, run_markdown_el, run_state_line_el,
+    run_summary_el, run_verdict_with_font, run_who_el, short_loop_name, usage_fact_el,
+    verdict_for_run,
 };
 use crate::ui::transcript::{
     ConversationParams, conversation_view, reader_document_for, session_composer_view,
@@ -287,7 +288,14 @@ fn workspace_header(
             state,
             text(short_loop_name(&run.loop_name).to_owned()).truncate(),
             None,
-            Some(col().w_full().gap(8.0).child(meta).child(facts)),
+            Some(
+                col()
+                    .w_full()
+                    .gap(8.0)
+                    .child(run_state_line_el(detail, theme))
+                    .child(meta)
+                    .child(facts),
+            ),
             actions,
             theme,
         ))

@@ -5,10 +5,13 @@ use rune_kit::Markdown;
 use serde_json::Value;
 use usine_rune_core::api::types::{AttemptOutcomeView, FailureView, RunDetailView, RunView};
 
-use crate::state::{AppState, day_time_label, full_time_label, relative_time};
+use crate::state::{
+    AppState, day_time_label, full_time_label, machine_provider_label, relative_time,
+};
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{open_external_url, state_dot, usine_mark_running_el};
 
+use super::state_line::{provider_retry_line, wait_line};
 use super::{
     harness_label_for, out_of_memory_el, result_message_el, run_markdown_el, salvage_line_el,
     short_prefix,
@@ -24,18 +27,8 @@ use super::{
 pub fn run_summary_el(detail: &RunDetailView, state: &AppState, theme: &UsineTheme) -> El {
     let run = &detail.run;
 
-    if let Some(wait) = &run.upgrade_wait {
-        return text(format!(
-            "Waiting for the upgrade restart to {}",
-            wait.target
-        ))
-        .font(theme.kit.ty.ui)
-        .color(theme.colors.subtext0)
-        .wrap();
-    }
-
-    if let Some(mw) = &run.machine_wait {
-        return text(format!("Waiting for {}: {}", mw.worker, mw.message))
+    if let Some(line) = wait_line(detail) {
+        return text(line)
             .font(theme.kit.ty.ui)
             .color(theme.colors.subtext0)
             .wrap();
@@ -56,7 +49,10 @@ pub fn run_summary_el(detail: &RunDetailView, state: &AppState, theme: &UsineThe
                 let msg = if machine.state == "preparing" {
                     format!("Preparing the attempt image, machine started {ago}")
                 } else {
-                    format!("Creating a {} machine, started {ago}", machine.provider)
+                    format!(
+                        "Creating a {} machine, started {ago}",
+                        machine_provider_label(&machine.provider)
+                    )
                 };
                 text(msg)
                     .font(theme.kit.ty.ui)
@@ -297,20 +293,12 @@ fn live_summary_el(detail: &RunDetailView, state: &AppState, theme: &UsineTheme)
 /// Renders the capacity retry notice when a live run has `provider_retry` metadata.
 pub(crate) fn provider_retry_banner_el(detail: &RunDetailView, theme: &UsineTheme) -> Option<El> {
     let retry = detail.run.provider_retry.as_ref()?;
-    let when = if retry.tested_by_another_run {
-        "after another run's attempt tests the provider".to_owned()
-    } else {
-        format!("at {}", full_time_label(&retry.retry_at))
-    };
     Some(
-        text(format!(
-            "Provider at capacity: {} Next try: attempt {} {when}.",
-            retry.message, retry.next_attempt
-        ))
-        .font(theme.kit.ty.small)
-        .color(theme.colors.warning)
-        .wrap()
-        .w_full(),
+        text(provider_retry_line(retry))
+            .font(theme.kit.ty.small)
+            .color(theme.colors.warning)
+            .wrap()
+            .w_full(),
     )
 }
 

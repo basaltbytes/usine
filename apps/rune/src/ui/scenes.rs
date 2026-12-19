@@ -6,6 +6,7 @@ pub(crate) mod detail;
 mod full;
 mod permissions;
 mod reads;
+mod run;
 
 use std::path::PathBuf;
 
@@ -66,6 +67,46 @@ static SCENES: &[SceneEntry] = &[
     ("task-walkthrough", scene_task_walkthrough),
     ("walkthrough-tables", scene_walkthrough_tables),
     ("run", scene_run),
+    ("run-pending", |s| run::waiting(s, "Pending", |_| {})),
+    ("run-approval", |s| {
+        run::waiting(s, "Waiting", |d| d.run.can.approve = Can::allowed())
+    }),
+    ("run-queued", |s| run::waiting(s, "Queued", |_| {})),
+    ("run-awaiting-ci", |s| {
+        run::ended(s, AttemptOutcomeView::AwaitingCi)
+    }),
+    ("run-handed-off", |s| {
+        run::ended(s, AttemptOutcomeView::HandedOff)
+    }),
+    ("run-succeeded", |s| {
+        run::ended(s, AttemptOutcomeView::Succeeded { outcome: None })
+    }),
+    ("run-failed", |s| {
+        run::ended(
+            s,
+            AttemptOutcomeView::Failed {
+                failure: FailureView::AgentFailure {
+                    message: "Tests failed".into(),
+                },
+                report: None,
+                outcome: None,
+            },
+        )
+    }),
+    ("run-canceled", |s| {
+        run::ended(s, AttemptOutcomeView::Canceled)
+    }),
+    ("run-stopping", |s| run::stopping(s, false)),
+    ("run-earlier-stop", |s| run::stopping(s, true)),
+    ("run-paused", |s| {
+        run::waiting(s, "Queued", |d| d.run.loop_paused = true)
+    }),
+    ("run-creating", |s| run::machine(s, "creating")),
+    ("run-preparing", |s| run::machine(s, "preparing")),
+    ("run-quota", run::quota),
+    ("run-upgrade", run::upgrade),
+    ("run-capacity", |s| run::capacity(s, false)),
+    ("run-capacity-probe", |s| run::capacity(s, true)),
     ("run-without-intervene", permissions::run_without_intervene),
     ("run-access-denied", permissions::run_access_denied),
     ("run-tools", scene_run_tools),

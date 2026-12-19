@@ -58,15 +58,6 @@ pub(super) fn prov_bool(prov: &Value, key: &str, default: bool) -> bool {
     prov.get(key).and_then(Value::as_bool).unwrap_or(default)
 }
 
-pub(super) fn prov_provider_label(tag: &str) -> &str {
-    match tag {
-        "hetzner" => "Hetzner",
-        "boat" => "Boat",
-        "boxd" => "boxd",
-        other => other,
-    }
-}
-
 /// Human-readable location summary matching `apps/web/src/features/configuration/strings.ts::workerPlace`.
 pub(crate) fn worker_location_summary(worker: &WorkerConfigurationView) -> String {
     match worker.kind.as_str() {

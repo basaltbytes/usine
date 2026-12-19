@@ -6,6 +6,7 @@ mod actions;
 mod edit_form;
 mod heading;
 mod result;
+mod state_line;
 mod summary;
 mod trigger;
 mod usage;
@@ -26,6 +27,7 @@ pub use heading::{
     run_verdict_el, run_verdict_with_font, run_who_el, verdict_for_run,
 };
 pub use result::{out_of_memory_el, result_message_el, salvage_line_el};
+pub use state_line::{run_state_line_el, wait_line};
 pub use summary::run_summary_el;
 pub(crate) use summary::{latest_run_message_el, provider_retry_banner_el};
 pub use trigger::{

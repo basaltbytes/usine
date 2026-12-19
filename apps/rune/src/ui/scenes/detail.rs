@@ -28,7 +28,37 @@ pub(crate) fn scene_run(state: &mut AppState) {
         run_id: "run-142".to_owned(),
     };
 
-    let mut run_state = RunState::from_detail(RunDetailView {
+    let mut run_state = RunState::from_detail(sample_run_detail());
+    run_state.selected_attempt = Some("att-142-2".to_owned());
+    run_state.github_changes = Some(RunGitHubChangesView {
+        attempts: vec![AttemptGitHubChangesView {
+            attempt_id: "att-142-2".to_owned(),
+            changes: vec![
+                GitHubChangeView::Commented {
+                    at: "2026-12-08T21:36:25Z".to_owned(),
+                    url: "https://github.com/acme/core/pull/188#issuecomment-1".to_owned(),
+                },
+                GitHubChangeView::BoardMoved {
+                    at: "2026-12-08T21:36:26Z".to_owned(),
+                    from_lane: "Working".to_owned(),
+                    to_lane: "Reviewing".to_owned(),
+                },
+                GitHubChangeView::LabelAdded {
+                    at: "2026-12-08T21:36:27Z".to_owned(),
+                    label: LabelView {
+                        name: "review".to_owned(),
+                        color: Some("cba6f7".to_owned()),
+                        description: None,
+                    },
+                },
+            ],
+        }],
+    });
+    state.active_run = Some(run_state);
+}
+
+pub(crate) fn sample_run_detail() -> RunDetailView {
+    RunDetailView {
         run: RunView {
             id: "run-142".to_owned(),
             item_key: "acme/core#142".to_owned(),
@@ -254,33 +284,7 @@ pub(crate) fn scene_run(state: &mut AppState) {
         },
         unconfirmed_stop: None,
         machine: None,
-    });
-    run_state.selected_attempt = Some("att-142-2".to_owned());
-    run_state.github_changes = Some(RunGitHubChangesView {
-        attempts: vec![AttemptGitHubChangesView {
-            attempt_id: "att-142-2".to_owned(),
-            changes: vec![
-                GitHubChangeView::Commented {
-                    at: "2026-12-08T21:36:25Z".to_owned(),
-                    url: "https://github.com/acme/core/pull/188#issuecomment-1".to_owned(),
-                },
-                GitHubChangeView::BoardMoved {
-                    at: "2026-12-08T21:36:26Z".to_owned(),
-                    from_lane: "Working".to_owned(),
-                    to_lane: "Reviewing".to_owned(),
-                },
-                GitHubChangeView::LabelAdded {
-                    at: "2026-12-08T21:36:27Z".to_owned(),
-                    label: LabelView {
-                        name: "review".to_owned(),
-                        color: Some("cba6f7".to_owned()),
-                        description: None,
-                    },
-                },
-            ],
-        }],
-    });
-    state.active_run = Some(run_state);
+    }
 }
 
 pub(crate) fn scene_run_tools(state: &mut AppState) {
