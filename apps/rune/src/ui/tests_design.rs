@@ -326,6 +326,7 @@ fn scene_borders_stay_visible_and_use_theme_colors() {
                 {
                     // The full-width band contains the inset heading and any fixed controls.
                     let band = &elements[el.parent.expect("fixed header band")];
+                    assert_eq!(band.inset[3], 20.0, "{context} {}", band.path);
                     assert!(
                         [band, el]
                             .iter()
@@ -698,5 +699,166 @@ fn tasks_scroll_horizontally_inside_the_card_only_in_narrow_windows() {
         if name != "Task" {
             assert_eq!(narrow[&name], width, "{name}");
         }
+    }
+}
+
+#[test]
+fn scene_surfaces_and_text_use_the_desktop_theme() {
+    let theme = UsineTheme::mocha();
+    let ty = &theme.kit.ty;
+    let styles = [
+        ty.ui,
+        ty.ui_medium,
+        ty.ui_compact,
+        ty.small,
+        ty.small_medium,
+        theme.body(),
+        ty.body_medium,
+        ty.mono,
+        theme.mono_sm(),
+        theme.mono_md(),
+        theme.mono_table(),
+        theme.heading_lg(),
+        theme.heading_xl(),
+    ];
+    let mut violations = BTreeMap::new();
+    for size in SIZES {
+        for &(name, _) in scenes() {
+            let (rt, _rx) = mount_scene(name, size, |_| {});
+            let elements = rt.elements();
+            for el in &elements {
+                if (el.fill.a > 0.0 || el.border_color.is_some())
+                    && ![0.0, 2.0, 4.0, 6.0, 8.0, 12.0, 999.0].contains(&el.radius)
+                {
+                    violations
+                        .entry(format!("radius {}", el.radius))
+                        .or_insert_with(|| format!("{name} {size:?} {}", el.path));
+                }
+                let Some(style) = &el.text_style else {
+                    continue;
+                };
+                let is_graphic = std::iter::once(el)
+                    .chain(ancestors(&elements, el).map(|i| &elements[i]))
+                    .any(|node| {
+                        node.key.as_deref().is_some_and(|key| {
+                            ["chart", "diagram", "mermaid", "spark"]
+                                .iter()
+                                .any(|part| key.contains(part))
+                        })
+                    });
+                if style.size < 11.5
+                    || (!is_graphic
+                        && !styles.iter().any(|s| {
+                            (s.size, s.weight, s.line_height, s.tracking, s.italic)
+                                == (
+                                    style.size,
+                                    style.weight,
+                                    style.line_height,
+                                    style.tracking,
+                                    style.italic,
+                                )
+                        }))
+                {
+                    violations
+                        .entry(format!("{style:?}"))
+                        .or_insert_with(|| format!("{name} {size:?} {}", el.path));
+                }
+            }
+        }
+    }
+    assert!(violations.is_empty(), "{violations:#?}");
+}
+
+#[test]
+fn page_tabs_and_view_switches_keep_their_height_and_label_style() {
+    let theme = UsineTheme::mocha();
+    for size in SIZES {
+        for &(name, _) in scenes() {
+            let (rt, _rx) = mount_scene(name, size, |_| {});
+            let elements = rt.elements();
+            let switch = match name {
+                "loops" | "loops-list" => Some("loops-view-switch"),
+                "run-drawer" => Some("run-drawer-tabs"),
+                "history" => Some("history-kind-instance"),
+                "overview-stats" => Some("stats-window"),
+                "task-files" => Some("diff-mode-switch-188"),
+                _ => None,
+            };
+            if let Some(key) = switch {
+                let control = keyed(&elements, key);
+                assert_eq!(control.rect[3], 28.0, "{name} {size:?} {key}");
+                assert!(
+                    matches!(control.role, "radiogroup" | "tablist"),
+                    "{name} {key} {}",
+                    control.role
+                );
+                for label in elements
+                    .iter()
+                    .filter(|el| el.text_style.is_some() && el.path.starts_with(&control.path))
+                {
+                    assert!(!label.text_cut, "{name} {size:?} {}", label.path);
+                }
+            }
+            for (index, el) in elements.iter().enumerate() {
+                let key = el.key.as_deref().unwrap_or_default();
+                if key == "segment0" {
+                    let control = &elements[el.parent.expect("segment group")];
+                    assert_eq!(control.rect[3], 28.0, "{name} {size:?} {}", control.path);
+                }
+                if !matches!(key, "instance-settings-tabs" | "task-page-tabs")
+                    && !key.starts_with("project-settings-tabs-")
+                {
+                    continue;
+                }
+                assert_eq!(el.rect[3], 38.0, "{name} {size:?} {}", el.path);
+                let mut selected = 0;
+                for (idx, tab) in elements
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, t)| t.parent == Some(index) && t.role == "tab")
+                {
+                    assert_eq!(tab.rect[3], 38.0, "{name} {size:?} {}", tab.path);
+                    let label = elements
+                        .iter()
+                        .find(|t| t.parent == Some(idx) && t.text_style.is_some())
+                        .expect("tab label");
+                    let style = label.text_style.as_ref().expect("label style");
+                    assert!(!label.text_cut, "{name} {size:?} {}", label.path);
+                    let expected = if tab.border_color == Some(theme.colors.mauve) {
+                        selected += 1;
+                        theme.kit.ty.ui_medium
+                    } else {
+                        theme.kit.ty.ui
+                    };
+                    assert_eq!(
+                        (style.size, style.weight, style.line_height),
+                        (expected.size, expected.weight, expected.line_height),
+                        "{name} {size:?} {}",
+                        label.path
+                    );
+                }
+                assert_eq!(selected, 1, "{name} {size:?} {}", el.path);
+            }
+        }
+    }
+}
+
+#[test]
+fn unread_dot_follows_the_collapsed_sidebar_toggle() {
+    for size in SIZES {
+        let (rt, _rx) = mount_scene("overview", size, |s| s.sidebar.toggle());
+        let elements = rt.elements();
+        let toggle = keyed(&elements, "sidebar-toggle");
+        let dot = keyed(&elements, "sidebar-toggle-unread");
+        assert_eq!(dot.radius, 999.0);
+        assert!(dot.opacity > 0.9);
+        let right = toggle.rect[0] + toggle.rect[2];
+        assert!(
+            (dot.rect[0] - right).abs() <= dot.rect[2],
+            "{size:?} {:?} {:?}",
+            toggle.rect,
+            dot.rect
+        );
+        assert!((dot.rect[1] - toggle.rect[1]).abs() <= dot.rect[3]);
     }
 }
