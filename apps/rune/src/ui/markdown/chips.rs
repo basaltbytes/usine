@@ -159,6 +159,17 @@ pub(super) fn build_task_chip(
     let project = task.project_id.clone();
     let repository = task.repository.clone();
     let number = task.number;
+    let preview = crate::state::TaskPreview {
+        title: task.title.clone(),
+        kind: task.kind.clone(),
+        state: task.state.clone(),
+        lane: None,
+        labels: Vec::new(),
+        run_state: task
+            .status_words
+            .clone()
+            .or_else(|| task.status_state.clone()),
+    };
 
     let mut chip = row()
         .key(format!("ref-task-{key_prefix}-{number}-{idx}"))
@@ -182,6 +193,7 @@ pub(super) fn build_task_chip(
                 repository: repository.clone(),
                 number,
             });
+            s.supply_task_preview(&repository, number, preview.clone());
         })
         .child(
             row()

@@ -367,6 +367,7 @@ fn clickable_task_cell(
         .unwrap_or_else(|| repository.to_owned());
     let repo = repository.to_owned();
     let number = origin.number;
+    let preview = crate::state::TaskPreview::from_item(origin);
 
     row()
         .h(20.0)
@@ -377,12 +378,14 @@ fn clickable_task_cell(
         .grow(1.0)
         .shrink()
         .min_w(0.0)
+        .on_hover_change(crate::ui::components::read::hover_task(&repo, number))
         .on_press(move |s: &mut AppState| {
             s.navigate(Route::TaskDetail {
                 project: project.clone(),
                 repository: repo.clone(),
                 number,
             });
+            s.supply_task_preview(&repo, number, preview.clone());
         })
         .child(item_mark_el(
             &origin.kind,
@@ -502,9 +505,22 @@ fn stalled_section(
             .unwrap_or_else(|| item.repository.clone());
         let repo = item.repository.clone();
         let origin_num = origin.number;
+        let preview = crate::state::TaskPreview::from_item(origin);
         let run_id = item.run_id().map(ToOwned::to_owned);
 
+        let hover_key = run_id
+            .as_ref()
+            .map(|id| usine_rune_core::commands::DetailKey::Run(id.clone()))
+            .unwrap_or_else(|| {
+                usine_rune_core::commands::DetailKey::Task(usine_rune_core::commands::TaskKey {
+                    repository: repo.clone(),
+                    number: origin_num,
+                })
+            });
         let mut r = row()
+            .on_hover_change(move |s: &mut AppState, hovered, tx| {
+                s.hover_detail(&hover_key, hovered, tx)
+            })
             .key(format!("stalled-{idx}-{}", item.item.item_key))
             .w_full()
             .px(14.0)
@@ -525,6 +541,7 @@ fn stalled_section(
                             repository: repo.clone(),
                             number: origin_num,
                         });
+                        s.supply_task_preview(&repo, origin_num, preview.clone());
                     }
                 }
             })

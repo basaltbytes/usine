@@ -212,6 +212,10 @@ pub fn board_card(params: BoardCardParams<'_>) -> El {
     }
 
     let orig_num = origin_number(item);
+    frame = frame.on_hover_change(crate::ui::components::read::hover_task(
+        &item.repository,
+        orig_num,
+    ));
     if draggable {
         let project_id = pid;
         let source_lane_id = lane.id().to_owned();

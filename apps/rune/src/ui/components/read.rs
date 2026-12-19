@@ -6,17 +6,18 @@ use super::{page_header, page_scroll};
 use crate::state::{AppState, Route};
 use crate::theme::UsineTheme;
 
-pub fn loading_page(
-    state: &AppState,
-    key: &str,
-    title: &'static str,
-    panel: El,
-    theme: &UsineTheme,
-) -> El {
+pub fn loading_page(state: &AppState, key: &str, title: &str, panel: El, theme: &UsineTheme) -> El {
     page_scroll(
         key,
         col()
-            .child(page_header(state, text(title), None, None, None, theme))
+            .child(page_header(
+                state,
+                text(title.to_owned()),
+                None,
+                None,
+                None,
+                theme,
+            ))
             .child(panel),
         theme,
     )
@@ -115,4 +116,20 @@ fn error_page(
         )),
         theme,
     )
+}
+
+pub fn hover_task(
+    repository: &str,
+    number: u64,
+) -> impl Fn(&mut AppState, bool, &mut rune::Tx) + use<> {
+    let key = usine_rune_core::commands::DetailKey::Task(usine_rune_core::commands::TaskKey {
+        repository: repository.to_owned(),
+        number,
+    });
+    move |state, hovered, tx| state.hover_detail(&key, hovered, tx)
+}
+
+pub fn hover_run(id: &str) -> impl Fn(&mut AppState, bool, &mut rune::Tx) + use<> {
+    let key = usine_rune_core::commands::DetailKey::Run(id.to_owned());
+    move |state, hovered, tx| state.hover_detail(&key, hovered, tx)
 }

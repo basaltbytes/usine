@@ -273,6 +273,10 @@ pub(super) fn render_task_row(
     let repo = t.repository.clone();
 
     let mut tr = row()
+        .on_hover_change(crate::ui::components::read::hover_task(
+            &repo,
+            origin_number,
+        ))
         .w_full()
         .px(8.0)
         .py(12.0)
@@ -401,6 +405,7 @@ fn status_cell(task_row: &TaskRow<'_>, state: &AppState, theme: &UsineTheme) -> 
                     .hover(theme.colors.surface0)
                     .cursor(Cursor::Pointer)
                     .help(handoff.reason.clone())
+                    .on_hover_change(crate::ui::components::read::hover_run(&fix_id))
                     .on_press(move |s: &mut AppState| s.open_run_drawer(fix_id.clone()))
                     .child(
                         text(label)

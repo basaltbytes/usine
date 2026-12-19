@@ -98,17 +98,20 @@ pub fn mount_card_menu(
         let mut runs_col = col().w_full().gap(1.0);
         if let Some(current) = run {
             let rid = current.id.clone();
-            runs_col = runs_col.child(menu_row(
-                "card-menu-open-run",
-                "Open run",
-                None,
-                theme.colors.text,
-                None,
-                theme,
-                move |s: &mut AppState, _tx: &mut Tx| {
-                    s.open_run_drawer(rid.clone());
-                },
-            ));
+            runs_col = runs_col.child(
+                menu_row(
+                    "card-menu-open-run",
+                    "Open run",
+                    None,
+                    theme.colors.text,
+                    None,
+                    theme,
+                    move |s: &mut AppState, _tx: &mut Tx| {
+                        s.open_run_drawer(rid.clone());
+                    },
+                )
+                .on_hover_change(crate::ui::components::read::hover_run(&current.id)),
+            );
         }
         if past_count > 0 {
             runs_col = runs_col.child(run_history_section(state, item, run, theme));
@@ -470,6 +473,7 @@ fn run_history_section(
                         .radius(4.0)
                         .hover(theme.colors.surface0)
                         .cursor(Cursor::Pointer)
+                        .on_hover_change(crate::ui::components::read::hover_run(&rid))
                         .on_press(move |s: &mut AppState| {
                             s.open_run_drawer(rid.clone());
                         })

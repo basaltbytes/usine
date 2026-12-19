@@ -78,6 +78,7 @@ pub(super) fn render_step(params: StepParams<'_>) -> El {
                 .hover(theme.colors.surface0)
                 .cursor(Cursor::Pointer)
                 .help(format!("Open {} run", run.loop_name))
+                .on_hover_change(crate::ui::components::read::hover_run(&rid_loop))
                 .on_press(move |s: &mut AppState| s.open_run_drawer(rid_loop.clone()))
                 .child(
                     text(short_loop_name(&run.loop_name).to_owned())
@@ -121,6 +122,7 @@ pub(super) fn render_step(params: StepParams<'_>) -> El {
                 .control_size(ControlSize::Mini)
                 .on_press(move |s: &mut AppState| s.open_run_drawer(rid_open.clone()))
                 .build(&theme.kit)
+                .on_hover_change(crate::ui::components::read::hover_run(&run.id))
                 .key(format!("task-step-open-run-{}", run.id)),
         )
         .child(menu_btn);

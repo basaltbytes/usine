@@ -146,6 +146,7 @@ pub(super) fn recent_runs_section(
             .center_y()
             .hover(theme.colors.surface0.alpha(0.65))
             .cursor(Cursor::Pointer)
+            .on_hover_change(crate::ui::components::read::hover_run(&rid))
             .on_press(move |s: &mut AppState| s.open_run_drawer(rid.clone()))
             .child(
                 row()

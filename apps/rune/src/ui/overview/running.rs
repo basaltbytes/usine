@@ -314,6 +314,7 @@ fn render_running_row(
         .items_start()
         .hover(theme.colors.surface0.alpha(0.65))
         .cursor(Cursor::Pointer)
+        .on_hover_change(crate::ui::components::read::hover_run(&rid))
         .on_press(move |s: &mut AppState| s.open_run_drawer(rid.clone()))
         .child(item_col)
         .child(loop_col)

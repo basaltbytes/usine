@@ -168,6 +168,7 @@ pub(super) fn build_active_need_actions(
                             .control_size(ControlSize::Small)
                             .on_press(move |s: &mut AppState| s.open_run_drawer(rid_open.clone()))
                             .build(&theme.kit)
+                            .on_hover_change(crate::ui::components::read::hover_run(&run_id))
                             .key(format!("{prefix}-open-run-{need_id}")),
                     )
                     .child(
@@ -290,6 +291,7 @@ pub(super) fn build_active_need_actions(
                         .control_size(ControlSize::Small)
                         .on_press(move |s: &mut AppState| s.open_run_drawer(rid_open.clone()))
                         .build(&theme.kit)
+                        .on_hover_change(crate::ui::components::read::hover_run(&run_id))
                         .key(format!("{prefix}-open-run-{need_id}")),
                 );
 
@@ -301,6 +303,7 @@ pub(super) fn build_active_need_actions(
                             .control_size(ControlSize::Small)
                             .on_press(move |s: &mut AppState| s.open_run_drawer(fix_rid.clone()))
                             .build(&theme.kit)
+                            .on_hover_change(crate::ui::components::read::hover_run(&fix_run_id))
                             .key(format!("{prefix}-open-fix-run-{need_id}")),
                     );
                 }
@@ -370,6 +373,7 @@ pub(super) fn build_active_need_actions(
                         .help(full_tip)
                         .on_press(move |s: &mut AppState| s.open_run_drawer(rid.clone()))
                         .build(&theme.kit)
+                        .on_hover_change(crate::ui::components::read::hover_run(&att.run_id))
                         .key(format!("{prefix}-attempt-{need_id}-{}", att.attempt_id)),
                 );
             }
@@ -436,6 +440,7 @@ pub(super) fn build_active_need_actions(
                         .control_size(ControlSize::Small)
                         .on_press(move |s: &mut AppState| s.open_run_drawer(rid.clone()))
                         .build(&theme.kit)
+                        .on_hover_change(crate::ui::components::read::hover_run(&run_id))
                         .key(format!("{prefix}-open-run-{need_id}")),
                 );
             }
@@ -449,6 +454,7 @@ pub(super) fn build_active_need_actions(
                         .control_size(ControlSize::Small)
                         .on_press(move |s: &mut AppState| s.open_run_drawer(rid.clone()))
                         .build(&theme.kit)
+                        .on_hover_change(crate::ui::components::read::hover_run(&run_id))
                         .key(format!("{prefix}-open-run-{need_id}")),
                 );
             }

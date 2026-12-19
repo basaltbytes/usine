@@ -560,3 +560,37 @@ fn check_colors(rt: &mut Runtime<AppState>, elements: &[ElementInfo], context: &
         );
     }
 }
+
+#[test]
+fn task_from_card_shows_the_issue_heading_before_the_body_arrives() {
+    let (rt, _) = mount_scene("task-from-card", SIZES[0], |_| {});
+    let elements = rt.elements();
+    let header = keyed(&elements, "page-header");
+    let snapshot: Vec<_> = elements
+        .iter()
+        .filter(|e| e.path.starts_with(&header.path))
+        .filter_map(|e| e.text.as_deref())
+        .collect();
+    for label in [
+        "#142",
+        "Stream SSE delta updates directly into active transcript",
+        "Working",
+        "Running",
+        "runtime",
+    ] {
+        assert!(
+            snapshot.contains(&label),
+            "{label} missing from {snapshot:?}"
+        );
+    }
+    assert!(
+        elements
+            .iter()
+            .any(|e| e.text.as_deref() == Some("Issue #142"))
+    );
+    assert!(
+        elements
+            .iter()
+            .any(|e| e.text.as_deref() == Some("Loading details…"))
+    );
+}

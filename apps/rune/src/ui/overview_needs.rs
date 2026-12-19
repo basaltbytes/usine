@@ -244,6 +244,7 @@ pub(super) fn render_dismissed_card(
                 .control_size(ControlSize::Small)
                 .on_press(move |s: &mut AppState| s.open_run_drawer(rid.clone()))
                 .build(&theme.kit)
+                .on_hover_change(crate::ui::components::read::hover_run(&run_id))
                 .key(format!("{prefix}-dismissed-open-run-{key_id}")),
         );
     }

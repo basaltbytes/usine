@@ -99,6 +99,46 @@ pub fn view(
     let Some((task_state, task)) =
         matching_state.and_then(|t| t.task.as_ref().map(|task| (t, task)))
     else {
+        if let Some(preview) = matching_state.and_then(|t| t.preview.as_ref()) {
+            let mut meta = row().gap(6.0).center_y().flex_wrap();
+            if let Some(lane) = &preview.lane {
+                meta = meta.child(status_badge("lane", Some(lane), theme));
+            }
+            if let Some(run) = &preview.run_state {
+                meta = meta.child(status_badge(run, None, theme));
+            }
+            let labels = state
+                .project_by_id(project_id)
+                .and_then(|p| p.labels.as_deref())
+                .unwrap_or_default();
+            for label in &preview.labels {
+                meta = meta.child(crate::ui::components::project_label_chip(
+                    label,
+                    labels.iter().find(|l| &l.name == label),
+                    theme,
+                ));
+            }
+            let mark = item_mark_el(&preview.kind, &preview.state, number, None, theme)
+                .key("task-header-mark");
+            let header = crate::ui::components::page_header(
+                state,
+                text(preview.title.clone()).wrap(),
+                Some((mark, crate::ui::components::item_mark_width(number))),
+                Some(meta),
+                None,
+                theme,
+            );
+            return page_scroll(
+                "task-detail-scroll",
+                col().child(header).child(loading_skeleton_panel(
+                    "Loading details…",
+                    "Fetching runs and GitHub thread.",
+                    4,
+                    theme,
+                )),
+                theme,
+            );
+        }
         return crate::ui::components::read::loading_page(
             state,
             "task-detail-scroll",
