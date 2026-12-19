@@ -2,7 +2,7 @@ use super::*;
 use crate::api::client::tests::{MockResponse, spawn_mock_http};
 use crate::commands::ReadError;
 use serde_json::json;
-use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::{AtomicBool, AtomicUsize};
 use std::time::Duration;
 
 #[tokio::test]
@@ -889,8 +889,9 @@ async fn full_overview_replaces_both_navigation_and_attention_validators() {
 }
 
 #[tokio::test]
-async fn manual_setup_check_bypasses_fresh_navigation_and_reports_runtime_changes() {
-    let running = Arc::new(std::sync::atomic::AtomicBool::new(false));
+async fn setup_navigation_retries_failed_runtime_reads_and_manual_checks_bypass_fresh_reads() {
+    let first_runtime_read = AtomicBool::new(true);
+    let running = Arc::new(AtomicBool::new(false));
     let runtime = running.clone();
     let (url, requests) = spawn_mock_http(move |request| match request.target.as_str() {
         "/api/setup" => MockResponse::json(
@@ -899,6 +900,9 @@ async fn manual_setup_check_bypasses_fresh_navigation_and_reports_runtime_change
                 "_tag": "Ready", "problems": [{"_tag":"AppCredentialsRejected"}]
             }),
         ),
+        "/api/setup/runtime" if first_runtime_read.swap(false, Ordering::SeqCst) => {
+            MockResponse::json(503, &json!({"message":"Runtime unavailable"}))
+        }
         "/api/setup/runtime" => {
             MockResponse::json(200, &json!({"ready":runtime.load(Ordering::SeqCst)}))
         }
@@ -941,13 +945,13 @@ async fn manual_setup_check_bypasses_fresh_navigation_and_reports_runtime_change
             .filter(|r| r.method == "GET" && r.target == path)
             .count()
     };
-    for _ in 0..2 {
+    for expected_reads in [1, 2, 2] {
         actor
             .handle_command(AppCommand::OpenSetup, &mut commands)
             .await;
         finish_reads(&mut actor, &mut internal).await;
+        assert_eq!(count("/api/setup"), expected_reads);
     }
-    assert_eq!(count("/api/setup"), 1);
     assert_eq!(count("/api/conversations/status"), 0);
 
     for active in [true, false] {
@@ -957,7 +961,7 @@ async fn manual_setup_check_bypasses_fresh_navigation_and_reports_runtime_change
             .await;
         finish_reads(&mut actor, &mut internal).await;
     }
-    assert_eq!(count("/api/setup"), 3);
+    assert_eq!(count("/api/setup"), 4);
     assert_eq!(count("/api/conversations/status"), 1);
     let observations: Vec<_> = sink
         .snapshot()
@@ -974,5 +978,5 @@ async fn manual_setup_check_bypasses_fresh_navigation_and_reports_runtime_change
             _ => None,
         })
         .collect();
-    assert_eq!(observations, [Some(false), Some(true), Some(false)]);
+    assert_eq!(observations, [None, Some(false), Some(true), Some(false)]);
 }
