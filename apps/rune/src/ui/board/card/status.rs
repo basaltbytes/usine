@@ -218,7 +218,7 @@ pub(super) fn failure_note(
     action: Option<El>,
     theme: &UsineTheme,
 ) -> El {
-    let mut note = Callout::danger().role("alert").child(
+    let mut note = Callout::danger().child(
         text(failure.message.clone())
             .font(theme.kit.ty.small)
             .color(theme.colors.run_failed)

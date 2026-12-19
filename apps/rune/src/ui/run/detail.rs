@@ -657,6 +657,7 @@ mod tests {
 
     use super::READER_MAX_WIDTH;
     use crate::state::{AppState, DisclosureState, OutlineSelection, Route, RunState, scenes};
+    use crate::ui::tests_design::keyed;
     use crate::ui::view;
 
     fn collect_text(rt: &Runtime<AppState>) -> Vec<String> {
@@ -1164,6 +1165,27 @@ mod tests {
         assert_eq!(
             rs.disclosures.get(&tool_key).copied(),
             Some(DisclosureState::Open)
+        );
+
+        let elements = rt.elements();
+        let failures = elements
+            .iter()
+            .find(|el| el.label.as_deref() == Some("1 failed"))
+            .expect("failed tool count");
+        assert_eq!(failures.role, "note");
+        let row_key = format!("tool-row-{tool_key}");
+        let selected = keyed(&elements, &row_key);
+        assert_eq!(selected.role, "note");
+
+        rt.state.active_run.as_mut().unwrap().selected_error = None;
+        rt.invalidate();
+        rt.frame(1.0 / 60.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        let unselected = rt.elements();
+        assert_ne!(
+            selected.border_color,
+            keyed(&unselected, &row_key).border_color
         );
     }
 

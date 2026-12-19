@@ -138,7 +138,6 @@ pub fn loop_drawer(
                 .pb(12.0)
                 .child(
                     Callout::danger()
-                        .role("alert")
                         .title(format!("Delete {}?", flow.short_name))
                         .description(
                             "This removes the loop definition from instance configuration.",

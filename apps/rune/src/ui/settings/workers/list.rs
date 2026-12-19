@@ -110,7 +110,6 @@ fn worker_list_row(state: &AppState, worker: &WorkerConfigurationView, theme: &U
     {
         wrapper = wrapper.child(
             Callout::danger()
-                .role("alert")
                 .title(format!(
                     "{}: {} (next try {})",
                     creation_failure_title(prov),

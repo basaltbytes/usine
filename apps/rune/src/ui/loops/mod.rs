@@ -563,7 +563,6 @@ fn quarantined_strip(loops: &[&QuarantinedLoopView], theme: &UsineTheme) -> El {
     for q in loops {
         cards = cards.child(
             Callout::danger()
-                .role("alert")
                 .child(
                     row()
                         .w_full()

@@ -441,7 +441,6 @@ fn request_footer(
             {
                 col_el = col_el.child(
                     Callout::danger()
-                        .role("alert")
                         .child(
                             col()
                                 .w_full()

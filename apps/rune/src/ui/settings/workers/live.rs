@@ -35,7 +35,6 @@ fn machines_card(worker: &WorkerConfigurationView, theme: &UsineTheme) -> El {
 
     if let Some(pause) = worker.provisioning.as_ref() {
         let mut alert = Callout::danger()
-            .role("alert")
             .title(creation_failure_title(pause))
             .description(pause.message.clone());
         if pause.blocked {

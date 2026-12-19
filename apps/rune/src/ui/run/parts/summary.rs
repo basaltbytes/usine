@@ -420,9 +420,7 @@ fn failed_summary_el(run: &RunView, state: &AppState, theme: &UsineTheme) -> El 
     };
     let message = failure.display_message(harness_label);
 
-    let mut note_card = Callout::danger()
-        .role("alert")
-        .title(failure.short_reason());
+    let mut note_card = Callout::danger().title(failure.short_reason());
     if !message.trim().is_empty() {
         note_card = note_card.child(
             Markdown::new(&message)

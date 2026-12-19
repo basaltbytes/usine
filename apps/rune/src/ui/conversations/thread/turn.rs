@@ -430,7 +430,6 @@ pub(super) fn render_turn_state_footer(
             let reason = failure_reason(failure);
             Some(
                 Callout::danger()
-                    .role("alert")
                     .title("Failed")
                     .children((!reason.trim().is_empty()).then(|| {
                         text(reason)

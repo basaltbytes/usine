@@ -63,7 +63,7 @@ Use `page_tabs` and `page_tab` for underlined page navigation. Build `SegmentedC
 
 Use `panel_card` for cards, `surface_card` for nested surfaces, and `overlay_surface` for floating panels. Pass a row or column to the builder and set the spacing on the result. Mount kit dialogs and popovers with `ThemedOverlay::mount`. Dialogs are 520 points wide. Use `theme.kit.radius.md` for inputs, `xs` or `RADIUS_XXS` for small marks, and 999 for pills and circles.
 
-Use `empty_state` for pages and `compact_empty_state` inside cards. Use `loading_skeleton_panel` for pending reads, `loading_skeleton_row` for lists, and `Callout::danger().role("alert")` for errors. Inspect these states with `--scene board-empty`, `tasks-empty`, `conversations-empty`, `task-loading`, `run-drawer-loading`, or `task-failed`.
+Use `empty_state` for pages and `compact_empty_state` inside cards. Use `loading_skeleton_panel` for pending reads and `loading_skeleton_row` for lists. Use `Callout::danger()` for errors. Keep the default `note` role for existing failures so screen readers can read them without interrupting on mount. Set `.role("alert")` only when the current read or action fails. Inspect these states with `--scene board-empty`, `tasks-empty`, `conversations-empty`, `task-loading`, `run-drawer-loading`, or `task-failed`.
 
 Use `ui::components::data_table` for tables. Give the name or title column a minimum width with `Column::Flex`. It takes the remaining space after the fixed columns. The header and rows scroll together horizontally inside the card. For a virtualized list, use `sticky` to keep the header above the vertical scroll area.
 

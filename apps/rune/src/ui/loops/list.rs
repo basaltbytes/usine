@@ -296,7 +296,6 @@ fn loop_list_row(state: &AppState, project_id: &str, lp: &LoopFileView, theme: &
 fn quarantined_card(q: &QuarantinedLoopView, theme: &UsineTheme) -> El {
     let name = q.name.clone();
     Callout::danger()
-        .role("alert")
         .child(
             row()
                 .w_full()

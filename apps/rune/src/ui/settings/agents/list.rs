@@ -30,13 +30,11 @@ fn agent_counts_subtitle(valid: usize, invalid: usize) -> String {
 }
 
 fn invalid_agents_alert_card(invalid: &[InvalidAgentView], theme: &UsineTheme) -> El {
-    let mut list = Callout::danger()
-        .role("alert")
-        .title(if invalid.len() == 1 {
-            "1 agent file failed to load".to_owned()
-        } else {
-            format!("{} agent files failed to load", invalid.len())
-        });
+    let mut list = Callout::danger().title(if invalid.len() == 1 {
+        "1 agent file failed to load".to_owned()
+    } else {
+        format!("{} agent files failed to load", invalid.len())
+    });
 
     for (idx, inv) in invalid.iter().enumerate() {
         let target_name = inv.name.clone();

@@ -383,7 +383,7 @@ fn projection_failures_banner(project: &ProjectView, theme: &UsineTheme) -> El {
         if count == 1 { "item" } else { "items" }
     );
 
-    let mut callout = Callout::danger().role("alert").title(title);
+    let mut callout = Callout::danger().title(title);
     for failure in &project.board.failures {
         callout = callout.child(
             text(failure.message.clone())

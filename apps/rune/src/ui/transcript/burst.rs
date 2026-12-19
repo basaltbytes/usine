@@ -219,7 +219,6 @@ fn burst_el(
     if failed > 0 {
         summary_row = summary_row.child(
             Callout::danger()
-                .role("alert")
                 .hide_icon()
                 .title(format!("{failed} failed"))
                 .build(&theme.kit)

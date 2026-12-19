@@ -160,7 +160,6 @@ pub(super) fn render_step(params: StepParams<'_>) -> El {
         let msg = failure.display_message(h_label);
         card = card.child(
             Callout::danger()
-                .role("alert")
                 .title(failure.short_reason())
                 .description(msg)
                 .build(&theme.kit),

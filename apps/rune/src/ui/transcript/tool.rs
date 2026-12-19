@@ -246,12 +246,16 @@ pub fn tool_row_el(
     }
 
     let frame = if is_selected_error || entry.state.is_error() {
-        Callout::danger()
-            .role("alert")
+        let callout = Callout::danger()
             .hide_icon()
             .child(card)
             .build(&theme.kit)
-            .padding(0.0)
+            .padding(0.0);
+        if is_selected_error {
+            callout.border(1.0, theme.colors.run_failed)
+        } else {
+            callout
+        }
     } else if expanded {
         panel_card(card, theme)
     } else {
