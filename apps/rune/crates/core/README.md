@@ -8,4 +8,4 @@ The actor reports the result of a write as soon as the server responds. It refre
 
 The conversation client sends uploads with a new conversation and posts attachment references in replies. The actor reads selected files and saves downloads off the UI thread. The conversation timeline pairs tool events, groups reasoning and calls between messages and permission requests, and exposes the latest reasoning line. The usage projection compares the latest two cumulative reports in message order.
 
-The client restores GitHub App credentials and requests a backup before replacing an App. The configuration client reads server templates and checks drafts without saving them. The loop codec preserves registered stream names, trigger settings, and explicit backfill choices.
+The client restores GitHub App credentials and requests a backup before replacing an App. The configuration client reads server templates and checks drafts without saving them. The loop codec preserves registered stream names, trigger settings, and explicit backfill choices. Loop and board lane edits retain additional server fields in nested objects, including outcomes and lane sources.

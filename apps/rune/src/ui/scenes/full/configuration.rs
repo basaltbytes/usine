@@ -325,21 +325,25 @@ pub(super) fn demo_configuration() -> ConfigurationView {
             ],
             labels: vec![
                 DeclaredLabelView {
+            extra: Default::default(),
                     name: "ready".to_owned(),
                     color: Some("a6e3a1".to_owned()),
                     description: Some("Queued for automated implementation".to_owned()),
                 },
                 DeclaredLabelView {
+            extra: Default::default(),
                     name: "working".to_owned(),
                     color: Some("89b4fa".to_owned()),
                     description: Some("Active agent run in progress".to_owned()),
                 },
                 DeclaredLabelView {
+            extra: Default::default(),
                     name: "review".to_owned(),
                     color: Some("cba6f7".to_owned()),
                     description: Some("Ready for automated code review".to_owned()),
                 },
                 DeclaredLabelView {
+            extra: Default::default(),
                     name: "changes-requested".to_owned(),
                     color: Some("fab387".to_owned()),
                     description: Some("Follow-up edits requested on pull request".to_owned()),

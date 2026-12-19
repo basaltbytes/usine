@@ -10,14 +10,14 @@ use crate::theme::{UsineTheme, icons};
 use crate::ui::components::empty_state;
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
-    PageKind, settings_card, settings_page, settings_page_header, status_pill,
+    PageKind, set_optional, settings_card, settings_page, settings_page_header, status_pill,
 };
 use crate::ui::settings::tabs::{instance_settings_tabs, project_settings_tabs};
 use editor::{binding_create_panel, binding_detail_page};
 use grants::{allowed_calls_card, standing_grants_card};
 use rune::{Color, Cursor, El, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
-use serde_json::{Map, Value, json};
+use serde_json::Value;
 use usine_rune_core::api::types::{PermissionScope, RoleBindingView};
 
 const MEMBER_ID_INPUT_KEY: &str = "binding.member_id";
@@ -201,6 +201,16 @@ pub(crate) struct ResolvedBindingDraft {
     pub role: String,
 }
 
+pub(super) fn scope_value(base: &Value, scope: PermissionScope) -> Value {
+    let Ok(Value::Object(fields)) = serde_json::to_value(scope) else {
+        unreachable!("PermissionScope serializes as a tagged object");
+    };
+    let mut target = base.as_object().cloned().unwrap_or_default();
+    target.remove("project");
+    target.extend(fields);
+    Value::Object(target)
+}
+
 fn scope_from_value(value: &Value, default_project: Option<&str>) -> PermissionScope {
     if let Some(scope_obj) = value.get("scope").and_then(Value::as_object) {
         match scope_obj.get("_tag").and_then(Value::as_str) {
@@ -293,29 +303,37 @@ pub(crate) fn normalize_role_for_scope(role: &str, scope: &PermissionScope) -> S
     }
 }
 
-/// Builds a strict `RoleBinding` wire JSON object (`{ name, member, role, scope }`,
-/// `onExcessProperty: "error"`).
 pub(crate) fn serialize_binding_value(
     state: &AppState,
     identifier: &str,
     default_project: Option<&str>,
 ) -> Value {
     let draft = resolve_binding_draft(state, identifier, default_project);
-    let mut obj = Map::new();
-    obj.insert("name".to_owned(), Value::String(draft.name));
-    if let Some(member_id) = draft.member {
-        obj.insert("member".to_owned(), Value::from(member_id));
-    } else if !draft.member_raw.is_empty() {
-        obj.insert("member".to_owned(), Value::String(draft.member_raw));
-    }
-    obj.insert("role".to_owned(), Value::String(draft.role));
-    let scope_val = match draft.scope {
-        PermissionScope::Instance => json!({ "_tag": "Instance" }),
-        PermissionScope::Project { project } => {
-            json!({ "_tag": "Project", "project": project })
-        }
-    };
-    obj.insert("scope".to_owned(), scope_val);
+    let member = draft
+        .member
+        .map(Value::from)
+        .or_else(|| (!draft.member_raw.is_empty()).then_some(Value::String(draft.member_raw)));
+    binding_value(
+        &state.entity_editor.form_value,
+        identifier,
+        member,
+        draft.scope,
+        draft.role,
+    )
+}
+
+fn binding_value(
+    form: &Value,
+    identifier: &str,
+    member: Option<Value>,
+    scope: PermissionScope,
+    role: String,
+) -> Value {
+    let mut obj = form.as_object().cloned().unwrap_or_default();
+    obj.insert("name".into(), Value::from(identifier));
+    set_optional(&mut obj, "member", member);
+    obj.insert("role".into(), Value::String(role));
+    obj.insert("scope".into(), scope_value(&form["scope"], scope));
     Value::Object(obj)
 }
 
@@ -326,18 +344,13 @@ fn write_binding_draft(
     scope: PermissionScope,
     role: String,
 ) {
-    let mut obj = Map::new();
-    obj.insert("name".to_owned(), Value::String(identifier.to_owned()));
-    if let Some(id) = member {
-        obj.insert("member".to_owned(), Value::from(id));
-    }
-    obj.insert("role".to_owned(), Value::String(role));
-    let scope_val = match scope {
-        PermissionScope::Instance => json!({ "_tag": "Instance" }),
-        PermissionScope::Project { project } => json!({ "_tag": "Project", "project": project }),
-    };
-    obj.insert("scope".to_owned(), scope_val);
-    state.entity_editor.form_value = Value::Object(obj);
+    state.entity_editor.form_value = binding_value(
+        &state.entity_editor.form_value,
+        identifier,
+        member.map(Value::from),
+        scope,
+        role,
+    );
     state.entity_editor.changed();
 }
 
@@ -829,7 +842,8 @@ mod tests {
             "name": "ada-admin",
             "member": 7,
             "role": "admin",
-            "scope": { "_tag": "Instance" }
+            "expires": 500,
+            "scope": { "_tag": "Instance", "region": "eu" }
         });
         bstate.entity_editor.kind = "binding".to_owned();
         bstate.entity_editor.identifier = "ada-admin".to_owned();
@@ -862,7 +876,7 @@ mod tests {
         assert_eq!(brt.state.entity_editor.form_value["role"], json!("viewer"));
         assert_eq!(
             brt.state.entity_editor.form_value["scope"],
-            json!({ "_tag": "Project", "project": "core" })
+            json!({ "_tag": "Project", "project": "core", "region": "eu" })
         );
 
         brt.click("binding-role-operator");
@@ -884,7 +898,8 @@ mod tests {
                         "name": "ada-admin",
                         "member": 7,
                         "role": "operator",
-                        "scope": { "_tag": "Project", "project": "core" }
+                        "expires": 500,
+                        "scope": { "_tag": "Project", "project": "core", "region": "eu" }
                     }))
                 );
             }

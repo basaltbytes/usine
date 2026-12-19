@@ -2,7 +2,7 @@
 
 use std::future::Future;
 
-use serde_json::{Map, Value};
+use serde_json::{Value, json};
 use tracing::{debug, info, warn};
 
 use crate::api::client::{ApiError, UsineClient};
@@ -10,7 +10,7 @@ use crate::api::types::{
     ConfigurationEntityKey, ConfigurationReplacement, ConfigurationWrite, EntityConfigProblem,
 };
 use crate::flow::drafts::{FlowDrafts, LabelDraft, same_opt_json, stored_lanes_use_label};
-use crate::flow::graph::{LabelFields, label_usage, same_label, usage_loops};
+use crate::flow::graph::{label_usage, same_label, usage_loops};
 use crate::flow::lanes::lanes_json;
 
 /// Payload for an entity write inside a Flow save batch.
@@ -516,18 +516,6 @@ fn label_key(project: &str, name: &str) -> ConfigurationEntityKey {
     ConfigurationEntityKey::new("label", format!("{project}/{name}"))
 }
 
-fn label_json(fields: &LabelFields) -> Value {
-    let mut map = Map::new();
-    map.insert("name".to_owned(), Value::String(fields.name.clone()));
-    if let Some(color) = &fields.color {
-        map.insert("color".to_owned(), Value::String(color.clone()));
-    }
-    if let Some(description) = &fields.description {
-        map.insert("description".to_owned(), Value::String(description.clone()));
-    }
-    Value::Object(map)
-}
-
 fn label_writes(project: &str, key: &str, draft: &LabelDraft, carriers: &[String]) -> LabelWrites {
     let base = draft.base.as_ref();
     let value = draft.as_fields();
@@ -557,7 +545,7 @@ fn label_writes(project: &str, key: &str, draft: &LabelDraft, carriers: &[String
                 id: remove_id.clone(),
                 key: label_key(project, &base_fields.name),
                 base: EntitySaveBase {
-                    value: Some(label_json(base_fields)),
+                    value: Some(json!(base_fields)),
                     number: None,
                 },
                 payload: EntitySavePayload::Delete,
@@ -571,7 +559,7 @@ fn label_writes(project: &str, key: &str, draft: &LabelDraft, carriers: &[String
         let base_val = if base.is_none() || renamed {
             None
         } else {
-            base.map(label_json)
+            base.map(|fields| json!(fields))
         };
         let after = if case_only {
             vec![remove_id]
@@ -585,7 +573,7 @@ fn label_writes(project: &str, key: &str, draft: &LabelDraft, carriers: &[String
                 value: base_val,
                 number: None,
             },
-            payload: EntitySavePayload::Value(label_json(&fields)),
+            payload: EntitySavePayload::Value(json!(fields)),
             after,
             message: None,
         }

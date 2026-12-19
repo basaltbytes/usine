@@ -367,6 +367,8 @@ pub enum ConfigLaneSourceView {
 /// A declared project label in [`ConfigurationView`].
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 pub struct DeclaredLabelView {
+    #[serde(flatten)]
+    pub extra: serde_json::Map<String, Value>,
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<String>,

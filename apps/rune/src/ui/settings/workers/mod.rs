@@ -28,7 +28,7 @@ use crate::ui::settings::editor::{
 
 pub(crate) use self::helpers::worker_location_summary;
 pub use self::list::list_view;
-pub(crate) use self::serialize::{build_worker_json, validate_worker_numeric_fields};
+pub(crate) use self::serialize::{WorkerMode, build_worker_json, validate_worker_numeric_fields};
 
 /// Renders `Route::WorkerDetail`.
 pub fn detail_view(
@@ -85,7 +85,11 @@ pub fn detail_view(
                 });
                 return;
             }
-            let payload = build_worker_json(&s.entity_editor.form_value, &worker_for_save);
+            let payload = build_worker_json(
+                &s.entity_editor.form_value,
+                &worker_for_save,
+                WorkerMode::Edit,
+            );
             dispatch_entity_save(s, "worker", &worker_for_save, Some(payload), None);
         },
         theme,

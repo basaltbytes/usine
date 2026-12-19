@@ -327,7 +327,7 @@ impl LoopsUiState {
             return;
         };
         if let Some(proj) = cfg.projects.iter().find(|p| p.id == project_id) {
-            self.stored_labels = proj.labels.iter().map(LabelFields::from).collect();
+            self.stored_labels = proj.labels.clone();
             if self.stored_project.is_none() {
                 self.stored_lanes = proj.lanes.iter().map(FlowLane::from).collect();
             }
@@ -468,22 +468,7 @@ impl LoopsUiState {
                 }
                 // Update `stored_labels` directly from the reloaded entity JSON so the latest
                 // color/description is immediately visible without waiting for ConfigurationLoaded.
-                if let Some(obj) = entity.value.as_object() {
-                    let reloaded = LabelFields {
-                        name: obj
-                            .get("name")
-                            .and_then(Value::as_str)
-                            .unwrap_or(target_name)
-                            .to_owned(),
-                        color: obj
-                            .get("color")
-                            .and_then(Value::as_str)
-                            .map(ToOwned::to_owned),
-                        description: obj
-                            .get("description")
-                            .and_then(Value::as_str)
-                            .map(ToOwned::to_owned),
-                    };
+                if let Ok(reloaded) = serde_json::from_value::<LabelFields>(entity.value) {
                     if let Some(slot) = self
                         .stored_labels
                         .iter_mut()
@@ -714,7 +699,7 @@ impl LoopsUiState {
             if !self.entities_hydrated && self.stored_labels.is_empty() {
                 config
                     .and_then(|cfg| cfg.projects.iter().find(|p| p.id == project_id))
-                    .map(|p| p.labels.iter().map(LabelFields::from).collect())
+                    .map(|p| p.labels.clone())
                     .unwrap_or_default()
             } else {
                 self.stored_labels.clone()
