@@ -195,6 +195,11 @@ impl Default for ActiveView {
 }
 
 impl ActiveView {
+    fn leave_overview(&mut self) {
+        self.overview_open = false;
+        self.run_statistics_active = false;
+    }
+
     pub fn enter_overview(&mut self) {
         self.overview_open = true;
         self.board_or_tasks_open = false;
@@ -207,7 +212,7 @@ impl ActiveView {
     pub fn enter_project(&mut self, project: String, full: bool) {
         self.project = Some(project);
         self.project_full = full;
-        self.overview_open = false;
+        self.leave_overview();
         self.board_or_tasks_open = true;
         self.loops_open = false;
         self.conversations_open = false;
@@ -218,7 +223,7 @@ impl ActiveView {
     pub fn enter_task(&mut self, key: TaskKey) {
         self.task = Some(key);
         self.project_full = false;
-        self.overview_open = false;
+        self.leave_overview();
         self.board_or_tasks_open = false;
         self.loops_open = false;
         self.conversations_open = false;
@@ -230,7 +235,7 @@ impl ActiveView {
         if let Some(p) = project {
             self.project = Some(p);
         }
-        self.overview_open = false;
+        self.leave_overview();
         self.board_or_tasks_open = false;
         self.loops_open = true;
         self.conversations_open = false;
@@ -239,7 +244,7 @@ impl ActiveView {
     }
 
     pub fn enter_conversations(&mut self) {
-        self.overview_open = false;
+        self.leave_overview();
         self.board_or_tasks_open = false;
         self.loops_open = false;
         self.conversations_open = true;
@@ -248,7 +253,7 @@ impl ActiveView {
     }
 
     pub fn enter_setup(&mut self) {
-        self.overview_open = false;
+        self.leave_overview();
         self.board_or_tasks_open = false;
         self.loops_open = false;
         self.conversations_open = false;
@@ -257,7 +262,7 @@ impl ActiveView {
     }
 
     pub fn enter_config_section(&mut self, section: ConfigSection) {
-        self.overview_open = false;
+        self.leave_overview();
         self.board_or_tasks_open = false;
         self.loops_open = false;
         self.conversations_open = false;

@@ -983,6 +983,16 @@ mod tests {
                 .iter()
                 .any(|t| t.contains("Harness Alpha / model-alpha (high)"))
         );
+
+        rt.click("stats-details-toggle");
+        rt.frame(1.0 / 60.0);
+        assert!(matches!(rx.try_recv(), Ok(AppCommand::CloseRunStatistics)));
+        rt.click("stats-details-toggle");
+        rt.frame(1.0 / 60.0);
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(AppCommand::LoadRunStatistics { .. })
+        ));
     }
 
     #[test]

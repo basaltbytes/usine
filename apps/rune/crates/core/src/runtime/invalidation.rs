@@ -233,12 +233,6 @@ pub(crate) fn plan_invalidation(notice: &ChangeNotice, view: &ActiveView) -> Ref
                 {
                     plan.task = true;
                 }
-                if view.board_or_tasks_open
-                    && !view.project_full
-                    && let Some(active) = &view.project
-                {
-                    plan.unfolded_lanes |= view.has_unfolded_lanes_for(active);
-                }
             }
             "run" => {
                 if let Some(active_run) = &view.run_id
@@ -608,22 +602,6 @@ mod tests {
                 "expected `{non_matching_id}` NOT to refresh task"
             );
         }
-
-        // Unfolded lanes refresh on item notices while Board is open.
-        let mut on_board = ActiveView {
-            overview_open: false,
-            board_or_tasks_open: true,
-            project: Some("alpha".to_owned()),
-            ..ActiveView::default()
-        };
-        on_board
-            .unfolded_lanes
-            .insert(("alpha".to_owned(), "closed".to_owned()));
-        let board_plan = plan_invalidation(&notice("item", "org/repo#1"), &on_board);
-        assert!(board_plan.unfolded_lanes);
-        assert!(!board_plan.project);
-        assert!(!board_plan.overview);
-        assert!(!board_plan.desk);
     }
 
     #[test]

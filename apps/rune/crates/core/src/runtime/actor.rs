@@ -611,6 +611,7 @@ impl RuntimeActor {
                 self.active_view.statistics_window = *window;
                 self.active_view.statistics_active = true;
             }
+            AppCommand::CloseRunStatistics => self.active_view.run_statistics_active = false,
             AppCommand::LoadRunStatistics { window } => {
                 self.active_view.run_statistics_window = *window;
                 self.active_view.run_statistics_active = true;

@@ -272,6 +272,7 @@ pub enum AppCommand {
     LoadStatistics {
         window: StatisticsWindow,
     },
+    CloseRunStatistics,
     LoadRunStatistics {
         window: StatisticsWindow,
     },
