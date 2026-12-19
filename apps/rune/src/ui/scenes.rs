@@ -51,7 +51,8 @@ static SCENES: &[SceneEntry] = &[
     ("overview-undoing", attention::undoing),
     ("overview-resetting", attention::resetting),
     ("no-project-access", permissions::no_project_access),
-    ("board", scene_board),
+    ("board", reads::board),
+    ("board-empty", reads::board_empty),
     ("board-not-found", reads::board_missing),
     ("board-error", reads::board_failed),
     ("task-not-found", reads::task_missing),
@@ -59,10 +60,14 @@ static SCENES: &[SceneEntry] = &[
     ("description-failed", reads::description_failed),
     ("setup-banner", reads::setup_banner),
     ("run-drawer", scene_run_drawer),
+    ("run-drawer-loading", reads::run_drawer_loading),
     ("notification-tray", scene_notification_tray),
-    ("tasks", scene_tasks),
+    ("tasks", reads::tasks),
+    ("tasks-empty", reads::tasks_empty),
     ("task", scene_task),
     ("task-from-card", reads::task_from_card),
+    ("task-failed", reads::task_failed),
+    ("task-loading", reads::task_loading),
     ("task-palette", |state| {
         scene_task(state);
         state.palette_open = true;
@@ -80,6 +85,7 @@ static SCENES: &[SceneEntry] = &[
     ("loops-label-edit", scene_loops_label_edit),
     ("loops-list", scene_loops_list),
     ("conversations", scene_conversations),
+    ("conversations-empty", reads::conversations_empty),
     (
         "conversations-read-only",
         permissions::read_only_conversation,
@@ -783,18 +789,4 @@ fn scene_boot_error(state: &mut AppState) {
 fn scene_overview(state: &mut AppState) {
     seed_ready_base(state);
     state.route = Route::Overview;
-}
-
-fn scene_board(state: &mut AppState) {
-    seed_ready_base(state);
-    state.route = Route::Board {
-        project: "core".to_owned(),
-    };
-}
-
-fn scene_tasks(state: &mut AppState) {
-    seed_ready_base(state);
-    state.route = Route::Tasks {
-        project: "core".to_owned(),
-    };
 }

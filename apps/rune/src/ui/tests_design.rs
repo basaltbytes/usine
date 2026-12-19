@@ -117,7 +117,7 @@ fn page_titles_actions_and_content_align_at_both_widths() {
                 );
             }
             let header = keyed(&elements, "page-header");
-            if !split {
+            if !split && scene != "conversations-empty" {
                 let available: f32 = if size.0 == 1360.0 { 1067.0 } else { 667.0 };
                 let width = match scene {
                     "agent-detail" | "worker-detail" | "instance-settings" | "project-settings" => {
@@ -202,18 +202,26 @@ fn task_actions_align_with_the_first_line_of_a_wrapped_title() {
 
 fn check_page_content(scene: &str, elements: &[ElementInfo], header: &ElementInfo, context: &str) {
     let title = keyed(elements, "page-title");
-    let subtitle = keyed(elements, "page-subtitle");
-    assert_eq!(subtitle.rect[1], bottom(title) + 4.0, "{context}");
+    let last_line = if scene == "task-loading" {
+        title
+    } else {
+        let subtitle = keyed(elements, "page-subtitle");
+        assert_eq!(subtitle.rect[1], bottom(title) + 4.0, "{context}");
+        subtitle
+    };
     let statuses: Vec<_> = elements
         .iter()
         .filter(|e| e.key.as_deref() == Some("refresh-status"))
         .collect();
-    if matches!(scene, "setup" | "conversations" | "conversations-read-only") {
+    if matches!(
+        scene,
+        "setup" | "conversations" | "conversations-read-only" | "conversations-empty"
+    ) {
         assert!(statuses.is_empty(), "{context}");
     } else {
         assert_eq!(statuses.len(), 1, "{context}");
         let status = statuses[0];
-        assert_eq!(status.rect[1], bottom(subtitle) + 4.0, "{context}");
+        assert_eq!(status.rect[1], bottom(last_line) + 4.0, "{context}");
         assert!(
             status.rect[1] >= bottom(title)
                 && status.rect[0] >= header.rect[0]
@@ -227,7 +235,7 @@ fn check_page_content(scene: &str, elements: &[ElementInfo], header: &ElementInf
     match scene {
         "loops-list" => {
             assert!(
-                elements.iter().any(|e| e.path.starts_with(&subtitle.path)
+                elements.iter().any(|e| e.path.starts_with(&last_line.path)
                     && e.text.as_deref() == Some("4 loops, 1 paused")),
                 "{context}"
             );
@@ -740,6 +748,78 @@ fn tasks_scroll_horizontally_inside_the_card_only_in_narrow_windows() {
     }
 }
 
+fn check_surfaces(elements: &[ElementInfo], scene: &str, size: (f32, f32), theme: &UsineTheme) {
+    let context = format!("{scene} {size:?}");
+    let card = |key: &str| key.ends_with("-card") && !key.contains("panel-card");
+    for el in elements {
+        let key = el.key.as_deref().unwrap_or_default();
+        // Drawer controls and scroll areas also include "drawer" in their keys.
+        if el.role == "dialog" || key.ends_with("-drawer") || key.contains("panel-card") {
+            assert_eq!(el.fill, theme.colors.base, "{context} {}", el.path);
+            assert_eq!(el.radius, 12.0, "{context} {}", el.path);
+            if key.ends_with("-dialog") {
+                assert_eq!(el.rect[2], 520.0, "{context} {}", el.path);
+            }
+        } else if card(key) {
+            let nested =
+                ancestors(elements, el).any(|i| elements[i].key.as_deref().is_some_and(card));
+            let (fill, radius) = if nested {
+                (theme.colors.base, theme.kit.radius.sm)
+            } else {
+                (theme.colors.mantle, theme.kit.radius.md)
+            };
+            assert_eq!(el.fill, fill, "{context} {}", el.path);
+            assert_eq!(el.radius, radius, "{context} {}", el.path);
+            assert_eq!(
+                el.border_color,
+                Some(theme.colors.border_subtle),
+                "{context} {}",
+                el.path
+            );
+        }
+        if matches!(
+            key,
+            "run-drawer-close" | "drawer-close-btn" | "conv-panel-close"
+        ) || (key == "close" && ancestors(elements, el).any(|i| elements[i].role == "dialog"))
+        {
+            assert_eq!(el.rect[2..], [20.0; 2], "{context} {}", el.path);
+            assert_eq!(el.radius, theme.kit.radius.sm, "{context} {}", el.path);
+        }
+    }
+}
+
+#[test]
+fn empty_loading_and_failed_reads_show_distinct_states() {
+    for size in SIZES {
+        for (scene, owner, key) in [
+            ("board-empty", "board-page", "empty-state"),
+            ("tasks-empty", "tasks-page-content", "empty-state"),
+            ("conversations-empty", "conv-list-pane", "empty-state"),
+            ("task-loading", "task-detail-scroll", "loading-skeleton"),
+            ("run-drawer-loading", "run-drawer", "loading-skeleton"),
+        ] {
+            let (rt, _rx) = mount_scene(scene, size, |_| {});
+            let elements = rt.elements();
+            let container = keyed(&elements, owner);
+            assert!(
+                elements.iter().any(|e| e.key.as_deref() == Some(key)
+                    && e.path.starts_with(&container.path)
+                    && e.rect[2] > 0.0
+                    && e.rect[3] > 0.0),
+                "{scene} {size:?} missing {key}"
+            );
+        }
+        let (rt, _rx) = mount_scene("task-failed", size, |_| {});
+        let elements = rt.elements();
+        let error = keyed(&elements, "task-load-error-panel");
+        let danger = UsineTheme::mocha().colors.run_failed;
+        assert_eq!(error.role, "alert");
+        assert_eq!(error.fill, danger.alpha(0.13));
+        assert_eq!(error.border_color, Some(danger.alpha(0.34)));
+        keyed(&elements, "task-load-retry-btn");
+    }
+}
+
 #[test]
 fn scene_surfaces_and_text_use_the_desktop_theme() {
     let theme = UsineTheme::mocha();
@@ -764,16 +844,7 @@ fn scene_surfaces_and_text_use_the_desktop_theme() {
         for &(name, _) in scenes() {
             let (rt, _rx) = mount_scene(name, size, |_| {});
             let elements = rt.elements();
-            let overlay = match name {
-                "connections" => Some("connections-modal-dialog"),
-                "desktop-updates" => Some("updates-modal-dialog"),
-                "notification-tray" => Some("notification-tray-content"),
-                "loops-label-edit" => Some("flow-label-editor-content"),
-                _ => None,
-            };
-            if let Some(key) = overlay {
-                assert_eq!(keyed(&elements, key).radius, 12.0, "{name} {size:?} {key}");
-            }
+            check_surfaces(&elements, name, size, &theme);
             for el in &elements {
                 if (el.fill.a > 0.0 || el.border_color.is_some())
                     && ![0.0, 2.0, 4.0, 6.0, 8.0, 12.0, 999.0].contains(&el.radius)

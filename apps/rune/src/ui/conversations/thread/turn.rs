@@ -1,5 +1,4 @@
 use super::*;
-use crate::theme::tone_border;
 use crate::ui::components::panel_card;
 use crate::ui::components::usine_mark_running_el;
 use rune_kit::Callout;
