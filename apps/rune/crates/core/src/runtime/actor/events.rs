@@ -17,7 +17,9 @@ impl RuntimeActor {
             } if generation == current => {
                 self.sink
                     .emit(BackendEvent::SseConnectionChanged(connected));
+                self.refreshes.freshness.connected(connected);
                 if !connected {
+                    self.overview_loaded = false;
                     self.had_sse_disconnect = true;
                 } else if self.had_sse_disconnect {
                     self.had_sse_disconnect = false;
@@ -92,6 +94,7 @@ impl RuntimeActor {
                         loops = view.loops_open, setup = view.setup_open,
                         configuration = ?view.config_section, conversation = view.conversation_id.is_some(),
                         "Dispatching post-write refresh for active views");
+                    self.refreshes.freshness.after_write(&plan);
                     self.dispatch_refresh_plan(plan, false, true);
                 }
             }
@@ -155,7 +158,14 @@ impl RuntimeActor {
             } if generation == current => {
                 self.on_walkthrough_review_save_done(run_id, name);
             }
-            InternalEvent::RefreshSlotDone { generation, slot } if generation == current => {
+            InternalEvent::RefreshSlotDone {
+                generation,
+                slot,
+                success,
+            } if generation == current => {
+                if !success {
+                    self.refreshes.freshness.failed(&slot);
+                }
                 self.on_refresh_slot_done(slot);
             }
             InternalEvent::OverviewFetched {

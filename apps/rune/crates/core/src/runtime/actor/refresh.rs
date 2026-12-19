@@ -2,6 +2,7 @@ use super::*;
 
 impl RuntimeActor {
     pub(super) fn handle_change_notice(&mut self, notice: ChangeNotice) {
+        self.refreshes.freshness.notice(&notice);
         if notice.reset && !self.seen_initial_sse_reset {
             self.seen_initial_sse_reset = true;
             debug!(
@@ -63,6 +64,16 @@ impl RuntimeActor {
         self.dispatch_refresh_slot(RefreshSlot::UnreadConversations, SlotOptions::default());
     }
 
+    pub(super) fn navigate_slot(&mut self, slot: RefreshSlot, options: SlotOptions) {
+        if !self
+            .refreshes
+            .freshness
+            .fresh(&slot, options, &self.active_view)
+        {
+            self.dispatch_refresh_slot(slot, options);
+        }
+    }
+
     pub(in crate::runtime) fn dispatch_refresh_slot(
         &mut self,
         slot: RefreshSlot,
@@ -101,7 +112,7 @@ impl RuntimeActor {
     }
 
     pub(super) fn spawn_refresh_slot(
-        &self,
+        &mut self,
         ctx: FetchCtx,
         slot: RefreshSlot,
         options: SlotOptions,
@@ -134,12 +145,21 @@ impl RuntimeActor {
             _ => false,
         };
 
+        self.refreshes.freshness.start(
+            &slot,
+            SlotOptions {
+                project_full,
+                ..options
+            },
+            &self.active_view,
+        );
         let overview_full = options.overview_full;
         let statistics_window = self.active_view.statistics_window;
         let run_statistics_window = self.active_view.run_statistics_window;
         let revisions_filter = self.active_view.revisions_filter.clone();
 
         tokio::spawn(async move {
+            let mut success = true;
             match &slot {
                 RefreshSlot::Session => {
                     ctx.fetch_session().await;
@@ -160,16 +180,16 @@ impl RuntimeActor {
                     }
                 }
                 RefreshSlot::Attention => {
-                    ctx.fetch_attention().await;
+                    success = ctx.fetch_attention().await;
                 }
                 RefreshSlot::Desk => {
-                    ctx.fetch_desk().await;
+                    success = ctx.fetch_desk().await;
                 }
                 RefreshSlot::Project(project) => {
-                    ctx.fetch_project_for_view(project, project_full).await;
+                    success = ctx.fetch_project_for_view(project, project_full).await;
                 }
                 RefreshSlot::UnfoldedLane(project, lane) => {
-                    ctx.fetch_folded_lane(project, lane, 0).await;
+                    success = ctx.fetch_folded_lane(project, lane, 0).await;
                 }
                 RefreshSlot::Task(key) => {
                     ctx.fetch_task(key.clone()).await;
@@ -181,23 +201,23 @@ impl RuntimeActor {
                     ctx.fetch_run_github_changes(run_id).await;
                 }
                 RefreshSlot::Capabilities => {
-                    ctx.fetch_capabilities().await;
+                    success = ctx.fetch_capabilities().await;
                 }
                 RefreshSlot::Agents => {
                     ctx.fetch_agents().await;
                 }
                 RefreshSlot::Configuration => {
-                    ctx.fetch_configuration().await;
+                    success = ctx.fetch_configuration().await;
                 }
                 RefreshSlot::FlowProject(project) => {
                     ctx.fetch_flow_project(project).await;
                 }
                 RefreshSlot::ConversationStatus => {
-                    ctx.fetch_conversation_status().await;
+                    success = ctx.fetch_conversation_status().await;
                 }
-                RefreshSlot::UnreadConversations => ctx.fetch_unread().await,
+                RefreshSlot::UnreadConversations => success = ctx.fetch_unread().await,
                 RefreshSlot::Conversations => {
-                    ctx.fetch_conversations().await;
+                    success = ctx.fetch_conversations().await;
                 }
                 RefreshSlot::ActiveConversation => {
                     if let Some((cid, conv_after)) = active_conv {
@@ -211,10 +231,10 @@ impl RuntimeActor {
                     ctx.fetch_providers().await;
                 }
                 RefreshSlot::Statistics => {
-                    ctx.fetch_statistics(statistics_window).await;
+                    success = ctx.fetch_statistics(statistics_window).await;
                 }
                 RefreshSlot::RunStatistics => {
-                    ctx.fetch_run_statistics(run_statistics_window).await;
+                    success = ctx.fetch_run_statistics(run_statistics_window).await;
                 }
                 RefreshSlot::Workers => {
                     ctx.fetch_workers().await;
@@ -260,6 +280,7 @@ impl RuntimeActor {
                 }
             }
             ctx.send_internal(InternalEvent::RefreshSlotDone {
+                success,
                 generation: ctx.my_gen,
                 slot,
             });

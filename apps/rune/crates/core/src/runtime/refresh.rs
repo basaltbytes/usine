@@ -78,6 +78,7 @@ struct SlotState {
 #[derive(Default, Debug)]
 pub(crate) struct RefreshCoordinator {
     pub(super) reads: std::sync::Arc<super::reads::Reads>,
+    pub(super) freshness: super::freshness::Freshness,
     in_flight: HashMap<RefreshSlot, SlotState>,
 }
 
@@ -135,6 +136,7 @@ impl RefreshCoordinator {
     pub(crate) fn clear(&mut self) {
         self.in_flight.clear();
         self.reads = Default::default();
+        self.freshness = Default::default();
     }
 
     #[cfg(test)]

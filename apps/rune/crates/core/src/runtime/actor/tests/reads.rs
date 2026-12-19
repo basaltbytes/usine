@@ -231,3 +231,78 @@ async fn unchanged_navigation_emits_no_backend_event() {
     );
     assert!(sink.snapshot().is_empty());
 }
+
+async fn finish_reads(
+    actor: &mut RuntimeActor,
+    internal: &mut mpsc::UnboundedReceiver<InternalEvent>,
+) {
+    let mut commands = mpsc::unbounded_channel().1;
+    tokio::time::timeout(Duration::from_secs(8), async {
+        while actor.refreshes.in_flight_count() != 0 {
+            actor
+                .handle_internal(internal.recv().await.unwrap(), &mut commands)
+                .await;
+        }
+    })
+    .await
+    .expect("all reads completed");
+}
+
+#[tokio::test]
+async fn overview_reuses_live_reads_until_an_applicable_notice_or_reconnect() {
+    let (url, requests) = spawn_mock_http(|_| {
+        MockResponse::json(
+            200,
+            &json!({"_tag":"Ready","needsYou":[],"dismissedNeeds":[]}),
+        )
+    })
+    .await;
+    let (mut actor, mut internal) = test_actor(Arc::new(RecordingSink::new()));
+    actor.client = Some(Arc::new(UsineClient::new(url, "token").unwrap()));
+    let mut commands = mpsc::unbounded_channel().1;
+    let generation = actor.current_gen();
+    let count = |path: &str| {
+        requests
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|r| r.target.ends_with(path))
+            .count()
+    };
+    for (connected, expected) in [
+        (Some(true), 1),
+        (None, 1),
+        (Some(false), 2),
+        (Some(true), 3),
+    ] {
+        if let Some(connected) = connected {
+            actor
+                .handle_internal(
+                    InternalEvent::SseConnected {
+                        generation,
+                        connected,
+                    },
+                    &mut commands,
+                )
+                .await;
+        }
+        actor
+            .handle_command(AppCommand::EnterOverview, &mut commands)
+            .await;
+        finish_reads(&mut actor, &mut internal).await;
+        assert_eq!((count("/desk"), count("/attention")), (expected, expected));
+    }
+    actor.handle_change_notice(
+        serde_json::from_value(
+            json!({"revision":2,"reset":false,"changes":[{"kind":"activity","id":""}]}),
+        )
+        .unwrap(),
+    );
+    actor.flush_pending_sse_plan();
+    finish_reads(&mut actor, &mut internal).await;
+    actor
+        .handle_command(AppCommand::EnterOverview, &mut commands)
+        .await;
+    finish_reads(&mut actor, &mut internal).await;
+    assert_eq!((count("/desk"), count("/attention")), (4, 3));
+}

@@ -31,8 +31,8 @@ impl RuntimeActor {
             }
             AppCommand::EnterOverview => {
                 self.active_view.enter_overview();
-                self.dispatch_refresh_slot(RefreshSlot::Desk, SlotOptions::default());
-                self.dispatch_refresh_slot(RefreshSlot::Attention, SlotOptions::default());
+                self.navigate_slot(RefreshSlot::Desk, SlotOptions::default());
+                self.navigate_slot(RefreshSlot::Attention, SlotOptions::default());
                 if !self.overview_loaded {
                     self.dispatch_refresh_slot(
                         RefreshSlot::Overview,
@@ -58,13 +58,13 @@ impl RuntimeActor {
             AppCommand::SelectProject(project) => {
                 self.active_view.enter_project(project.clone(), false);
                 let unfolded = self.active_view.unfolded_lanes_for(&project);
-                self.dispatch_refresh_slot(
+                self.navigate_slot(
                     RefreshSlot::Project(project.clone()),
                     SlotOptions::default(),
                 );
-                self.dispatch_refresh_slot(RefreshSlot::Desk, SlotOptions::default());
+                self.navigate_slot(RefreshSlot::Desk, SlotOptions::default());
                 for lane in unfolded {
-                    self.dispatch_refresh_slot(
+                    self.navigate_slot(
                         RefreshSlot::UnfoldedLane(project.clone(), lane),
                         SlotOptions::default(),
                     );
@@ -72,17 +72,17 @@ impl RuntimeActor {
             }
             AppCommand::SelectProjectFull(project) => {
                 self.active_view.enter_project(project.clone(), true);
-                self.dispatch_refresh_slot(
+                self.navigate_slot(
                     RefreshSlot::Project(project),
                     SlotOptions {
                         project_full: true,
                         ..SlotOptions::default()
                     },
                 );
-                self.dispatch_refresh_slot(RefreshSlot::Desk, SlotOptions::default());
+                self.navigate_slot(RefreshSlot::Desk, SlotOptions::default());
             }
             AppCommand::LoadProject { project } => {
-                self.dispatch_refresh_slot(
+                self.navigate_slot(
                     RefreshSlot::Project(project),
                     SlotOptions {
                         project_full: true,
@@ -91,7 +91,7 @@ impl RuntimeActor {
                 );
             }
             AppCommand::LoadConfiguration => {
-                self.dispatch_refresh_slot(RefreshSlot::Configuration, SlotOptions::default());
+                self.navigate_slot(RefreshSlot::Configuration, SlotOptions::default());
             }
             AppCommand::ReadAttachments { request, paths } => {
                 self.spawn_attachment_read(request, paths);
@@ -361,8 +361,9 @@ impl RuntimeActor {
             }
             AppCommand::OpenConversations => {
                 self.active_view.enter_conversations();
-                self.dispatch_refresh_slot(RefreshSlot::ConversationStatus, SlotOptions::default());
-                self.refresh_conversations();
+                self.navigate_slot(RefreshSlot::ConversationStatus, SlotOptions::default());
+                self.navigate_slot(RefreshSlot::Conversations, SlotOptions::default());
+                self.navigate_slot(RefreshSlot::UnreadConversations, SlotOptions::default());
             }
             AppCommand::SelectConversation(id) => {
                 self.active_view.conversation_id = Some(id);
@@ -383,7 +384,7 @@ impl RuntimeActor {
                 self.active_view.statistics_window = window;
                 self.active_view.statistics_active = true;
                 if self.client.is_some() {
-                    self.dispatch_refresh_slot(RefreshSlot::Statistics, SlotOptions::default());
+                    self.navigate_slot(RefreshSlot::Statistics, SlotOptions::default());
                 } else {
                     self.sink.emit(BackendEvent::StatisticsLoaded {
                         window,
@@ -395,7 +396,7 @@ impl RuntimeActor {
                 self.active_view.run_statistics_window = window;
                 self.active_view.run_statistics_active = true;
                 if self.client.is_some() {
-                    self.dispatch_refresh_slot(RefreshSlot::RunStatistics, SlotOptions::default());
+                    self.navigate_slot(RefreshSlot::RunStatistics, SlotOptions::default());
                 } else {
                     self.sink.emit(BackendEvent::RunStatisticsLoaded {
                         window,
@@ -409,17 +410,11 @@ impl RuntimeActor {
                     ConfigSection::Configuration
                     | ConfigSection::InstanceSettings
                     | ConfigSection::ProjectConfiguration { .. } => {
-                        self.dispatch_refresh_slot(
-                            RefreshSlot::Configuration,
-                            SlotOptions::default(),
-                        );
+                        self.navigate_slot(RefreshSlot::Configuration, SlotOptions::default());
                     }
                     ConfigSection::Workers => {
                         self.dispatch_refresh_slot(RefreshSlot::Workers, SlotOptions::default());
-                        self.dispatch_refresh_slot(
-                            RefreshSlot::Configuration,
-                            SlotOptions::default(),
-                        );
+                        self.navigate_slot(RefreshSlot::Configuration, SlotOptions::default());
                     }
                     ConfigSection::Upgrades => {
                         self.dispatch_refresh_slot(RefreshSlot::Upgrade, SlotOptions::default());

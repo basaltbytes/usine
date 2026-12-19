@@ -85,6 +85,7 @@ pub(crate) enum InternalEvent {
         name: String,
     },
     RefreshSlotDone {
+        success: bool,
         generation: u64,
         slot: RefreshSlot,
     },
@@ -549,7 +550,7 @@ impl FetchCtx {
         }
     }
 
-    pub async fn fetch_attention(&self) {
+    pub async fn fetch_attention(&self) -> bool {
         match self
             .reads
             .attention
@@ -567,8 +568,10 @@ impl FetchCtx {
                 self.observe_api_error(&err);
                 warn!(error = %err, "Failed to fetch /api/views/attention");
                 self.emit(BackendEvent::AttentionLoadFailed(err.to_string()));
+                return false;
             }
         }
+        true
     }
 
     pub async fn fetch_plugins(&self) {
@@ -594,27 +597,31 @@ impl FetchCtx {
         }
     }
 
-    pub async fn fetch_conversation_status(&self) {
+    pub async fn fetch_conversation_status(&self) -> bool {
         match self.client.conversation_status().await {
             Ok(status) => self.emit(BackendEvent::ConversationStatusLoaded(status)),
             Err(err) => {
                 self.observe_api_error(&err);
                 debug!(error = %err, "Failed to fetch /api/conversations/status");
+                return false;
             }
         }
+        true
     }
 
-    pub async fn fetch_unread(&self) {
+    pub async fn fetch_unread(&self) -> bool {
         match self.client.unread_conversations().await {
             Ok(count) => self.emit(BackendEvent::UnreadConversationsLoaded(count)),
             Err(err) => {
                 self.observe_api_error(&err);
                 debug!(error = %err, "Failed to fetch /api/conversations/unread");
+                return false;
             }
         }
+        true
     }
 
-    pub async fn fetch_conversations(&self) {
+    pub async fn fetch_conversations(&self) -> bool {
         match self
             .reads
             .conversations
@@ -626,8 +633,10 @@ impl FetchCtx {
             Err(err) => {
                 self.observe_api_error(&err);
                 debug!(error = %err, "Failed to fetch /api/conversations");
+                return false;
             }
         }
+        true
     }
 
     pub async fn fetch_conversation(&self, id: &str, events_after: u64) {

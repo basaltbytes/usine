@@ -1,7 +1,7 @@
 use super::*;
 
 impl FetchCtx {
-    pub async fn fetch_desk(&self) {
+    pub async fn fetch_desk(&self) -> bool {
         match self
             .reads
             .desk
@@ -14,11 +14,13 @@ impl FetchCtx {
                 self.observe_api_error(&err);
                 warn!(error = %err, "Failed to fetch /api/desk");
                 self.emit(BackendEvent::DeskLoadFailed(err.to_string()));
+                return false;
             }
         }
+        true
     }
 
-    pub async fn fetch_project_for_view(&self, project: &str, full: bool) {
+    pub async fn fetch_project_for_view(&self, project: &str, full: bool) -> bool {
         let result = self
             .reads
             .projects
@@ -44,11 +46,13 @@ impl FetchCtx {
                     full,
                     error: ReadError::from_api(&err, "usine.project_not_found"),
                 });
+                return false;
             }
         }
+        true
     }
 
-    pub async fn fetch_folded_lane(&self, project: &str, lane: &str, offset: u64) {
+    pub async fn fetch_folded_lane(&self, project: &str, lane: &str, offset: u64) -> bool {
         match self.client.lane_items(project, lane, offset).await {
             Ok(page) => self.emit(BackendEvent::FoldedLaneLoaded {
                 project: project.to_owned(),
@@ -70,8 +74,10 @@ impl FetchCtx {
                     lane: lane.to_owned(),
                     error: err.to_string(),
                 });
+                return false;
             }
         }
+        true
     }
 
     pub async fn fetch_task_run_history(&self, repository: String, number: u64) {
@@ -94,7 +100,7 @@ impl FetchCtx {
         });
     }
 
-    pub async fn fetch_capabilities(&self) {
+    pub async fn fetch_capabilities(&self) -> bool {
         match self
             .reads
             .capabilities
@@ -110,8 +116,10 @@ impl FetchCtx {
             Err(err) => {
                 debug!(error = %err, "Failed to fetch /api/configuration/capabilities");
                 self.emit(BackendEvent::CapabilitiesLoadFailed(err.to_string()));
+                return false;
             }
         }
+        true
     }
 
     pub async fn fetch_agents(&self) {
@@ -334,7 +342,7 @@ impl FetchCtx {
         }
     }
 
-    pub async fn fetch_configuration(&self) {
+    pub async fn fetch_configuration(&self) -> bool {
         match self
             .reads
             .configuration
@@ -347,8 +355,10 @@ impl FetchCtx {
                 self.observe_api_error(&err);
                 warn!(error = %err, "Failed to fetch /api/configuration");
                 self.emit(BackendEvent::ConfigurationLoadFailed(err.to_string()));
+                return false;
             }
         }
+        true
     }
 
     /// Loads configuration, head revision, project entity, and every non-schedule loop entity

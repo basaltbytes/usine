@@ -4,6 +4,7 @@ mod actor;
 mod browser_auth;
 mod connections;
 mod fetch;
+mod freshness;
 mod invalidation;
 mod lifecycle;
 mod mutations;

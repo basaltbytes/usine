@@ -64,7 +64,7 @@ impl FetchCtx {
         }
     }
 
-    pub async fn fetch_statistics(&self, window: StatisticsWindow) {
+    pub async fn fetch_statistics(&self, window: StatisticsWindow) -> bool {
         let result = match self
             .reads
             .statistics
@@ -73,7 +73,7 @@ impl FetchCtx {
             .refresh(async |tag| self.client.statistics_conditional(window, tag).await)
             .await
         {
-            Ok(None) => return,
+            Ok(None) => return true,
             Ok(Some(stats)) => Ok(stats),
             Err(err) => {
                 self.observe_api_error(&err);
@@ -81,10 +81,12 @@ impl FetchCtx {
                 Err(err.to_string())
             }
         };
+        let success = result.is_ok();
         self.emit(BackendEvent::StatisticsLoaded { window, result });
+        success
     }
 
-    pub async fn fetch_run_statistics(&self, window: StatisticsWindow) {
+    pub async fn fetch_run_statistics(&self, window: StatisticsWindow) -> bool {
         let result = match self
             .reads
             .run_statistics
@@ -93,7 +95,7 @@ impl FetchCtx {
             .refresh(async |tag| self.client.run_statistics_conditional(window, tag).await)
             .await
         {
-            Ok(None) => return,
+            Ok(None) => return true,
             Ok(Some(stats)) => Ok(stats),
             Err(err) => {
                 self.observe_api_error(&err);
@@ -101,7 +103,9 @@ impl FetchCtx {
                 Err(err.to_string())
             }
         };
+        let success = result.is_ok();
         self.emit(BackendEvent::RunStatisticsLoaded { window, result });
+        success
     }
 
     pub async fn fetch_configuration_entity(&self, kind: String, identifier: String) {
