@@ -24,8 +24,8 @@ use usine_rune_core::commands::{AppCommand, TaskKey};
 use crate::state::{AppState, TaskState, TaskTab, relative_time};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
-    empty_state, item_mark_el, loading_skeleton_panel, open_external_url, page_scroll, panel_card,
-    section_heading, status_badge,
+    empty_state, item_mark_el, loading_skeleton_panel, open_external_url, page_frame, page_scroll,
+    panel_card, section_heading, status_badge,
 };
 use crate::ui::run::parts::short_prefix;
 
@@ -146,31 +146,25 @@ pub fn view(
     let tabs = available_tabs(task);
     let active_tab = resolve_active_tab(task, task_state.active_tab);
 
+    let mut content = col().key("task-detail-content").child(header::view(
+        state, task, task_state, project_id, project, theme, overlays,
+    ));
+    if !tabs.is_empty() {
+        content = content.child(tab_strip(
+            task,
+            task_state,
+            &tabs,
+            active_tab,
+            &walkthroughs,
+            project_id,
+            theme,
+            overlays,
+        ));
+    }
     if matches!(active_tab, TaskTab::Walkthrough | TaskTab::Files) {
-        let mut header_col = col()
-            .key("task-detail-content")
-            .w_full()
-            .px(24.0)
-            .pt(20.0)
+        let header_col = page_frame(content)
             .pb(14.0)
-            .gap(14.0)
-            .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
-            .child(header::view(
-                state, task, task_state, project_id, project, theme, overlays,
-            ));
-        if !tabs.is_empty() {
-            header_col = header_col.child(tab_strip(
-                task,
-                task_state,
-                &tabs,
-                active_tab,
-                &walkthroughs,
-                project_id,
-                theme,
-                overlays,
-            ));
-        }
-
+            .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle);
         let (layout_key, body) = match active_tab {
             TaskTab::Walkthrough => (
                 "task-detail-walkthrough-layout",
@@ -199,27 +193,6 @@ pub fn view(
             .min_h(0.0)
             .child(header_col)
             .child(body);
-    }
-
-    let mut content = col()
-        .key("task-detail-content")
-        .w_full()
-        .gap(18.0)
-        .child(header::view(
-            state, task, task_state, project_id, project, theme, overlays,
-        ));
-
-    if !tabs.is_empty() {
-        content = content.child(tab_strip(
-            task,
-            task_state,
-            &tabs,
-            active_tab,
-            &walkthroughs,
-            project_id,
-            theme,
-            overlays,
-        ));
     }
 
     let tab_body = match active_tab {
@@ -268,7 +241,6 @@ fn tab_strip(
         .map(|w| (w.run_id.clone(), w.name.clone()));
 
     let mut strip = row()
-        .key("task-detail-tabs")
         .padding(3.0)
         .gap(3.0)
         .radius(theme.kit.radius.md)
@@ -414,6 +386,7 @@ fn tab_strip(
     }
 
     let mut bar = row()
+        .key("task-detail-tabs")
         .w_full()
         .center_y()
         .justify_between()

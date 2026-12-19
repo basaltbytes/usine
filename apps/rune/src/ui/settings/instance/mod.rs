@@ -22,7 +22,8 @@ use self::upgrades::server_upgrades_card;
 use crate::state::{AppState, Route};
 use crate::theme::UsineTheme;
 use crate::ui::settings::editor::{
-    EntityEditorConfig, dispatch_entity_save, entity_editor_shell, settings_page,
+    EditorLayout, EntityEditorConfig, PageKind, dispatch_entity_save, entity_editor_shell,
+    settings_page,
 };
 use crate::ui::settings::tabs::instance_settings_tabs;
 
@@ -57,6 +58,7 @@ pub fn settings_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<E
     let editor_section = entity_editor_shell(
         state,
         &cfg,
+        EditorLayout::Page(vec![instance_settings_tabs(state, theme)]),
         Some(readonly_settings_body(state, theme)),
         settings_form_body(state, theme),
         |s: &mut AppState| {
@@ -95,10 +97,9 @@ pub fn settings_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<E
         .grow(1.0)
         .shrink()
         .min_h(0.0)
-        .child(instance_settings_tabs(state, theme))
         .child(settings_page(
             "instance-settings-scroll",
-            980.0,
+            PageKind::Form,
             page_body,
             theme,
         ))

@@ -8,56 +8,97 @@ use rune_kit::{Button, ButtonVariant, ControlSize};
 
 use crate::state::AppState;
 use crate::theme::UsineTheme;
-use crate::ui::components::page_scroll;
+use crate::ui::components::{page_header, page_scroll};
 use crate::ui::markdown::sanitize_key_segment;
 
-/// Wraps settings content inside `page_scroll` with generous desktop padding and bounded reading
-/// width (`max_w`: e.g. `920.0` for settings forms, `1120.0` for tables/history).
-pub fn settings_page(key: &str, max_w: f32, content: El, theme: &UsineTheme) -> El {
-    let safe_key = sanitize_key_segment(key);
-    let bounded = col()
-        .key(format!("{safe_key}-inner"))
-        .w_full()
-        .child(content.w_full().max_w(max_w).gap(20.0));
-    page_scroll(&safe_key, bounded, theme)
+pub enum PageKind {
+    List,
+    Form,
 }
 
-/// Renders a clean Settings page header: `heading_xl` title, optional muted subtitle, and optional
-/// right-aligned trailing action group.
+pub fn settings_page(key: &str, kind: PageKind, content: El, theme: &UsineTheme) -> El {
+    let safe_key = sanitize_key_segment(key);
+    let content = content.w_full().gap(20.0);
+    let content = match kind {
+        PageKind::List => content,
+        PageKind::Form => content.max_w(920.0),
+    };
+    let inner = col().key(format!("{safe_key}-inner")).child(content);
+    page_scroll(&safe_key, inner, theme)
+}
+
 pub fn settings_page_header(
     title: &str,
     subtitle: Option<&str>,
     trailing_actions: Option<El>,
     theme: &UsineTheme,
 ) -> El {
-    let mut heading_col = col().grow(1.0).shrink().min_w(0.0).gap(4.0).child(
-        text(title.to_owned())
-            .font(theme.heading_xl())
-            .color(theme.colors.text)
-            .wrap(),
-    );
-    if let Some(sub) = subtitle
-        && !sub.trim().is_empty()
-    {
-        heading_col = heading_col.child(
-            text(sub.to_owned())
-                .font(theme.kit.ty.ui)
-                .color(theme.colors.subtext0)
-                .wrap(),
-        );
-    }
+    let subtitle = subtitle.filter(|s| !s.trim().is_empty()).map(|s| {
+        text(s.to_owned())
+            .font(theme.kit.ty.ui)
+            .color(theme.colors.subtext0)
+            .wrap()
+    });
+    page_header(
+        text(title.to_owned()).wrap(),
+        None,
+        subtitle,
+        trailing_actions,
+        theme,
+    )
+}
 
-    let mut header = row()
-        .w_full()
-        .justify_between()
-        .items_start()
-        .flex_wrap()
-        .gap(12.0)
-        .child(heading_col);
-    if let Some(actions) = trailing_actions {
-        header = header.child(row().gap(8.0).center_y().flex_wrap().child(actions));
+/// Embedded editors share their host page's title. Standalone editors can place tabs or
+/// navigation controls between their header and their fields.
+pub enum EditorLayout {
+    Page(Vec<El>),
+    Embedded(Vec<El>),
+}
+
+impl EditorLayout {
+    pub(super) fn header(
+        self,
+        title: &str,
+        subtitle: Option<&str>,
+        actions: Option<El>,
+        badges: Option<El>,
+        theme: &UsineTheme,
+    ) -> El {
+        let (heading, below) = match self {
+            Self::Page(below) => (settings_page_header(title, subtitle, actions, theme), below),
+            Self::Embedded(below) => (
+                col()
+                    .w_full()
+                    .gap(4.0)
+                    .child(
+                        row()
+                            .w_full()
+                            .center_y()
+                            .gap(8.0)
+                            .child(
+                                text(title.to_owned())
+                                    .font(theme.heading_lg())
+                                    .color(theme.colors.text)
+                                    .grow(1.0)
+                                    .wrap(),
+                            )
+                            .children(actions),
+                    )
+                    .children(subtitle.map(|s| {
+                        text(s.to_owned())
+                            .font(theme.kit.ty.ui)
+                            .color(theme.colors.subtext0)
+                            .wrap()
+                    })),
+                below,
+            ),
+        };
+        col()
+            .w_full()
+            .gap(20.0)
+            .child(col().w_full().gap(8.0).child(heading).children(badges))
+            .children(below)
     }
-    header
 }
 
 /// Renders a grouped Catppuccin Mocha settings card with a subtle tinted header bar, bottom

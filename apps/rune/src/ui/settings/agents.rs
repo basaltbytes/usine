@@ -8,8 +8,8 @@ use crate::theme::{UsineTheme, icons};
 use crate::ui::components::brand_mark_el;
 use crate::ui::markdown::{plain_markdown_el, sanitize_key_segment};
 use crate::ui::settings::editor::{
-    EntityEditorConfig, dispatch_entity_save, entity_editor_shell, fact_row, field_divider,
-    settings_card, settings_page, status_pill,
+    EditorLayout, EntityEditorConfig, PageKind, dispatch_entity_save, entity_editor_shell,
+    fact_row, field_divider, settings_card, settings_page, status_pill,
 };
 use crate::ui::statistics;
 use form::agent_form_body;
@@ -458,9 +458,27 @@ pub fn detail_view(
     let read_body = agent_read_body(state, agent, summary, &references, theme);
     let agent_for_save = agent.to_owned();
 
+    let mut navigation = Vec::new();
+    if let Some(inv) = invalid
+        && summary.is_none()
+    {
+        navigation.push(
+            Callout::danger()
+                .role("alert")
+                .title(format!("Not loaded: {}", inv.file))
+                .description(format!(
+                    "{} Loops that use this agent are not loaded.",
+                    inv.error.display_message()
+                ))
+                .build(&theme.kit)
+                .key(format!("agent-invalid-banner-{safe_agent}")),
+        );
+    }
+
     let editor = entity_editor_shell(
         state,
         &cfg,
+        EditorLayout::Page(navigation),
         Some(read_body),
         form_body,
         move |s: &mut AppState| {
@@ -477,25 +495,8 @@ pub fn detail_view(
     let mut body = col()
         .key(format!("agent-detail-content-{safe_agent}"))
         .w_full()
-        .gap(20.0);
-
-    if let Some(inv) = invalid
-        && summary.is_none()
-    {
-        body = body.child(
-            Callout::danger()
-                .role("alert")
-                .title(format!("Not loaded: {}", inv.file))
-                .description(format!(
-                    "{} Loops that use this agent are not loaded.",
-                    inv.error.display_message()
-                ))
-                .build(&theme.kit)
-                .key(format!("agent-invalid-banner-{safe_agent}")),
-        );
-    }
-
-    body = body.child(editor);
+        .gap(20.0)
+        .child(editor);
 
     if is_admin {
         body = body.child(settings_card(
@@ -519,7 +520,12 @@ pub fn detail_view(
         body = body.child(statistics::agent_models_section(state, agent, theme));
     }
 
-    settings_page(&format!("agent-detail-scroll-{agent}"), 960.0, body, theme)
+    settings_page(
+        &format!("agent-detail-scroll-{agent}"),
+        PageKind::Form,
+        body,
+        theme,
+    )
 }
 
 #[cfg(test)]

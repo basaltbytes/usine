@@ -24,7 +24,7 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme) -> El {
         .map(|cfg| project_quarantined(cfg, project_id))
         .unwrap_or_default();
 
-    let mut content = col().w_full().px(24.0).py(20.0).gap(16.0);
+    let mut content = col().w_full().px(24.0).pb(20.0).gap(16.0);
 
     if loops.is_empty() && quarantined.is_empty() {
         content = content.child(empty_state(
@@ -377,7 +377,9 @@ fn quarantined_card(q: &QuarantinedLoopView, theme: &UsineTheme) -> El {
 }
 
 pub(super) fn repair(state: &AppState, project: &str, theme: &UsineTheme) -> El {
-    use crate::ui::settings::editor::{EntityEditorConfig, entity_editor_shell, settings_page};
+    use crate::ui::settings::editor::{
+        EditorLayout, EntityEditorConfig, PageKind, entity_editor_shell, settings_page,
+    };
 
     let ed = &state.entity_editor;
     let permissions = ed.entity.as_ref().and_then(|entity| entity.can.as_ref());
@@ -411,11 +413,14 @@ pub(super) fn repair(state: &AppState, project: &str, theme: &UsineTheme) -> El 
     let source = text(ed.source_input.text.clone())
         .font(theme.mono_sm())
         .wrap();
-    let editor = entity_editor_shell(state, &config, None, source, |_| {}, theme);
-    settings_page(
-        "loop-repair",
-        980.0,
-        col().w_full().child(row().child(back)).child(editor),
+    let editor = entity_editor_shell(
+        state,
+        &config,
+        EditorLayout::Page(vec![row().child(back)]),
+        None,
+        source,
+        |_| {},
         theme,
-    )
+    );
+    settings_page("loop-repair", PageKind::Form, editor, theme)
 }

@@ -10,23 +10,14 @@ use usine_rune_core::commands::{AppCommand, LogStream, ServerPhase};
 
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::usine_mark_badge;
+use crate::ui::components::{gate_card, gate_screen, usine_mark_badge};
 use crate::ui::connections;
 
 /// Dedicated screen shown after the operator signs out so no stale private data or connecting
 /// spinner remains visible.
 pub fn signed_out_view(state: &AppState, theme: &UsineTheme) -> El {
     let card = if connections::is_remote_connection(state) {
-        col()
-            .key("signed-out-card")
-            .w_full()
-            .max_w(520.0)
-            .padding(24.0)
-            .gap(16.0)
-            .radius(theme.kit.radius.lg)
-            .fill(theme.colors.mantle)
-            .border(1.0, theme.colors.border_subtle)
-            .child(connections::remote_sign_in_panel(state, theme))
+        gate_card("signed-out-card", theme).child(connections::remote_sign_in_panel(state, theme))
     } else {
         let sign_in_btn = Button::new("Sign in")
             .icon(&icons::KEY)
@@ -82,13 +73,14 @@ pub fn signed_out_view(state: &AppState, theme: &UsineTheme) -> El {
             .child(usine_mark_badge(48.0, false, theme))
             .child(
                 col()
-                    .gap(3.0)
+                    .gap(4.0)
                     .grow(1.0)
                     .shrink()
                     .min_w(0.0)
                     .child(
                         text("Signed out")
                             .font(theme.heading_xl())
+                            .role("heading")
                             .color(theme.colors.text),
                     )
                     .child(
@@ -143,37 +135,13 @@ pub fn signed_out_view(state: &AppState, theme: &UsineTheme) -> El {
             .child(connections_btn)
             .child(switch_folder_btn);
 
-        col()
-            .key("signed-out-card")
-            .w_full()
-            .max_w(520.0)
-            .padding(24.0)
-            .gap(16.0)
-            .radius(theme.kit.radius.lg)
-            .fill(theme.colors.mantle)
-            .border(1.0, theme.colors.border_subtle)
+        gate_card("signed-out-card", theme)
             .child(header)
             .child(target_row)
             .child(actions)
     };
 
-    col()
-        .key("signed-out-screen")
-        .w_full()
-        .h_full()
-        .fill(theme.colors.crust)
-        .child(el().w_full().h(36.0).window_drag())
-        .child(
-            col()
-                .w_full()
-                .grow(1.0)
-                .shrink()
-                .min_h(0.0)
-                .center()
-                .px(24.0)
-                .pb(24.0)
-                .child(card),
-        )
+    gate_screen("signed-out-screen", card, theme)
 }
 
 pub fn view(state: &AppState, theme: &UsineTheme) -> El {
@@ -218,9 +186,10 @@ pub fn view(state: &AppState, theme: &UsineTheme) -> El {
         })
     };
 
-    let mut title_col = col().gap(3.0).grow(1.0).shrink().min_w(0.0).child(
+    let mut title_col = col().gap(4.0).grow(1.0).shrink().min_w(0.0).child(
         text(heading.to_owned())
             .font(theme.heading_xl())
+            .role("heading")
             .color(theme.colors.text),
     );
     if let Some(sub) = subtitle {
@@ -380,15 +349,7 @@ pub fn view(state: &AppState, theme: &UsineTheme) -> El {
         );
     }
 
-    let mut card = col()
-        .key("boot-card")
-        .w_full()
-        .max_w(560.0)
-        .padding(24.0)
-        .gap(16.0)
-        .radius(theme.kit.radius.lg)
-        .fill(theme.colors.mantle)
-        .border(1.0, theme.colors.border_subtle)
+    let mut card = gate_card("boot-card", theme)
         .child(header)
         .child(instance_row);
 
@@ -408,23 +369,7 @@ pub fn view(state: &AppState, theme: &UsineTheme) -> El {
 
     card = card.child(actions);
 
-    col()
-        .key("boot-screen")
-        .w_full()
-        .h_full()
-        .fill(theme.colors.crust)
-        .child(el().w_full().h(36.0).window_drag())
-        .child(
-            col()
-                .w_full()
-                .grow(1.0)
-                .shrink()
-                .min_h(0.0)
-                .center()
-                .px(24.0)
-                .pb(24.0)
-                .child(card),
-        )
+    gate_screen("boot-screen", card, theme)
 }
 
 fn boot_log_version(state: &AppState) -> u64 {

@@ -22,7 +22,8 @@ use self::live::worker_read_body;
 use crate::state::{AppState, Route};
 use crate::theme::UsineTheme;
 use crate::ui::settings::editor::{
-    EntityEditorConfig, dispatch_entity_save, entity_editor_shell, settings_page,
+    EditorLayout, EntityEditorConfig, PageKind, dispatch_entity_save, entity_editor_shell,
+    settings_page,
 };
 
 pub(crate) use self::helpers::worker_location_summary;
@@ -71,6 +72,7 @@ pub fn detail_view(
     let shell = entity_editor_shell(
         state,
         &cfg,
+        EditorLayout::Page(vec![]),
         Some(read_body),
         form_body,
         move |s: &mut AppState| {
@@ -91,7 +93,7 @@ pub fn detail_view(
 
     settings_page(
         &format!("worker-detail-scroll-{worker}"),
-        980.0,
+        PageKind::Form,
         shell,
         theme,
     )

@@ -27,7 +27,7 @@ use crate::state::{AppState, BoardMovePhase, TrackedBoardMove};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::board::card::task_stall;
 use crate::ui::board::column::{BoardColumnParams, board_column};
-use crate::ui::components::{empty_state, repository_mark_with_pixels};
+use crate::ui::components::{empty_state, page_frame, page_header, repository_mark_with_pixels};
 
 /// Renders the project's Kanban Board and mounts any active board overlays (card menu, cancel
 /// confirmation dialog, floating `DraggedCard`).
@@ -108,14 +108,14 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &m
         .grow(1.0)
         .shrink()
         .min_h(0.0)
-        .gap(16.0)
+        .gap(20.0)
         .fill(theme.colors.base)
         .child(header);
 
     // Optional banners between heading and lanes strip.
     if project.board.lanes.iter().any(|l| l.origin() == "proposed") {
         page = page.child(
-            col().w_full().px(20.0).child(
+            col().w_full().px(24.0).child(
                 text(
                     "Proposed lanes are read-only. Configure lanes with labels in the project configuration to enable moves.",
                 )
@@ -140,7 +140,7 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &m
     let mut columns_row = row()
         .key("board-columns-row")
         .h_full()
-        .px(20.0)
+        .px(24.0)
         .pb(16.0)
         .gap(12.0)
         .items_stretch();
@@ -202,7 +202,7 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &m
                     .child(
                         col()
                             .w_full()
-                            .px(20.0)
+                            .px(24.0)
                             .child(uncarded::view(&uncarded_runs, theme)),
                     ),
             )
@@ -321,34 +321,20 @@ fn board_header(
         if item_count == 1 { "item" } else { "items" }
     );
 
-    let mut heading = row()
-        .key("board-header")
-        .w_full()
-        .px(20.0)
-        .pt(20.0)
-        .gap(10.0)
-        .center_y()
-        .flex_wrap()
-        .child(repository_mark_with_pixels(
-            &project.repository,
-            20.0,
-            state.owner_avatar_pixels(&project.repository),
-            theme,
-        ))
-        .child(
-            text(project.display_name().to_owned())
-                .font(theme.heading_xl())
-                .color(theme.colors.text)
-                .truncate(),
-        )
-        .child(
-            text(counts)
-                .font(theme.tabular_xs())
-                .color(theme.colors.subtext0),
-        );
+    let mark = repository_mark_with_pixels(
+        &project.repository,
+        20.0,
+        state.owner_avatar_pixels(&project.repository),
+        theme,
+    );
+    let mut meta = row().gap(10.0).center_y().child(
+        text(counts)
+            .font(theme.kit.ty.ui)
+            .color(theme.colors.subtext0),
+    );
 
     if project.status == "needs-you" {
-        heading = heading.child(
+        meta = meta.child(
             row()
                 .key("board-needs-attention-badge")
                 .h(22.0)
@@ -372,12 +358,15 @@ fn board_header(
         );
     }
 
-    if !state.in_setup() && issue::allowed(project) {
-        heading = heading
-            .child(el().grow(1.0))
-            .child(issue::new_issue_button(project, theme));
-    }
-    heading
+    let actions = (!state.in_setup() && issue::allowed(project))
+        .then(|| issue::new_issue_button(project, theme));
+    page_frame(col()).child(page_header(
+        text(project.display_name().to_owned()).truncate(),
+        Some((mark, 20.0)),
+        Some(meta),
+        actions,
+        theme,
+    ))
 }
 
 fn projection_failures_banner(project: &ProjectView, theme: &UsineTheme) -> El {
@@ -402,7 +391,7 @@ fn projection_failures_banner(project: &ProjectView, theme: &UsineTheme) -> El {
         );
     }
 
-    col().w_full().px(20.0).child(
+    col().w_full().px(24.0).child(
         row()
             .key("board-projection-failures")
             .w_full()
@@ -421,7 +410,7 @@ fn projection_failures_banner(project: &ProjectView, theme: &UsineTheme) -> El {
 
 fn move_error_banner(project_id: &str, message: &str, theme: &UsineTheme) -> El {
     let pid = project_id.to_owned();
-    col().w_full().px(20.0).child(
+    col().w_full().px(24.0).child(
         row()
             .key("board-move-error")
             .w_full()

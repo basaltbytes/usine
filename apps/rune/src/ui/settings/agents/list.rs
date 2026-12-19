@@ -5,7 +5,8 @@ use crate::theme::{UsineTheme, icons};
 use crate::ui::components::empty_state;
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
-    create_entity_panel, dispatch_entity_save, settings_page, settings_page_header, status_pill,
+    EditorLayout, PageKind, create_entity_panel, dispatch_entity_save, settings_page,
+    settings_page_header, status_pill,
 };
 use rune::{Color, Cursor, El, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
@@ -253,6 +254,7 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
         let form_body = agent_form_body(state, &id, theme);
         let panel = create_entity_panel(
             state,
+            EditorLayout::Page(vec![]),
             "agent",
             "New agent",
             "Agent name",
@@ -270,7 +272,7 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
             },
             theme,
         );
-        return settings_page("agents-create-scroll", 920.0, panel, theme);
+        return settings_page("agents-create-scroll", PageKind::Form, panel, theme);
     }
 
     let valid_agents: &[AgentConfigSummary] = state
@@ -334,5 +336,5 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
         content = content.child(agents_table_card(state, valid_agents, theme));
     }
 
-    settings_page("agents-list-scroll", 1120.0, content, theme)
+    settings_page("agents-list-scroll", PageKind::List, content, theme)
 }

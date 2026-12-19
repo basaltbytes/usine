@@ -10,8 +10,8 @@ use usine_rune_core::api::types::{
 use usine_rune_core::commands::{AppCommand, ConfigurationWriteError};
 
 use super::{
-    DiffLineKind, EntityEditorConfig, choice_pills, compute_line_diff, create_entity_panel,
-    entity_editor_shell, field_problem, generate_save_token, toggle_switch,
+    DiffLineKind, EditorLayout, EntityEditorConfig, choice_pills, compute_line_diff,
+    create_entity_panel, entity_editor_shell, field_problem, generate_save_token, toggle_switch,
 };
 use crate::state::{AppState, CreateEntityStep, Route};
 
@@ -78,6 +78,7 @@ fn editor_view(state: &AppState, _cx: &mut Cx<AppState>) -> El {
         .child(entity_editor_shell(
             state,
             &cfg,
+            EditorLayout::Page(vec![]),
             None,
             form,
             |s: &mut AppState| {
@@ -350,6 +351,7 @@ fn create_entity_panel_probes_name_and_primitives_toggle_and_select() {
             ))
             .child(create_entity_panel(
                 state,
+                EditorLayout::Page(vec![]),
                 "agent",
                 "New agent",
                 "Agent name",
@@ -548,6 +550,7 @@ fn entity_editor_agent_markdown_mode_toggle_form_conflict_and_readonly_fallback(
         col().w(800.0).h(600.0).child(entity_editor_shell(
             state,
             &cfg,
+            EditorLayout::Page(vec![]),
             Some(read_body),
             text("Form body")
                 .font(state.theme.kit.ty.ui)

@@ -256,6 +256,14 @@ pub fn verdict_for_run(run: &RunView) -> RunVerdict {
 
 /// Renders a Run's verdict mark (cross for `Failed`, semantic dot otherwise) and concise label.
 pub fn run_verdict_el(verdict: &RunVerdict, theme: &UsineTheme) -> El {
+    run_verdict_with_font(verdict, theme.kit.ty.small_medium, theme)
+}
+
+pub fn run_verdict_with_font(
+    verdict: &RunVerdict,
+    font: rune::TextStyle,
+    theme: &UsineTheme,
+) -> El {
     let glyph = if verdict.state == "Failed" {
         icon(&icons::CLOSE, 12.0)
             .color(theme.colors.run_failed)
@@ -266,7 +274,7 @@ pub fn run_verdict_el(verdict: &RunVerdict, theme: &UsineTheme) -> El {
 
     row().gap(6.0).center_y().child(glyph).child(
         text(verdict.label.clone())
-            .font(theme.kit.ty.small_medium)
+            .font(font)
             .color(theme.colors.text),
     )
 }
