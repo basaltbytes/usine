@@ -202,7 +202,7 @@ fn task_actions_align_with_the_first_line_of_a_wrapped_title() {
 
 fn check_page_content(scene: &str, elements: &[ElementInfo], header: &ElementInfo, context: &str) {
     let title = keyed(elements, "page-title");
-    let last_line = if scene == "task-loading" {
+    let last_line = if matches!(scene, "task-loading" | "tasks-empty") {
         title
     } else {
         let subtitle = keyed(elements, "page-subtitle");

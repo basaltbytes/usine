@@ -9,8 +9,7 @@ use usine_rune_core::flow::{FlowStream, short_name};
 
 use crate::state::AppState;
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
-use crate::ui::components::compact_empty_state;
-use crate::ui::components::surface_card;
+use crate::ui::components::{compact_empty_state, surface_card};
 use crate::ui::loops::nodes::{stream_icon, stream_short_label};
 
 /// Mounts the `LoopPreview` / `ResumeLoop` dialog into `overlays` when open.

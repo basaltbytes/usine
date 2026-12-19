@@ -4,8 +4,7 @@ use super::{
 };
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons, tone_border};
-use crate::ui::components::compact_empty_state;
-use crate::ui::components::surface_card;
+use crate::ui::components::{compact_empty_state, surface_card};
 use crate::ui::settings::editor::{
     EditorLayout, EntityEditorConfig, choice_pills, create_entity_panel, dispatch_entity_save,
     entity_editor_shell, fact_row, field_block, field_divider, field_problem, settings_card,

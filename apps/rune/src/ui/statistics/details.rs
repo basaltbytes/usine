@@ -7,10 +7,9 @@ mod machines;
 
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::compact_empty_state;
-use crate::ui::components::loading_skeleton_panel;
-use crate::ui::components::panel_card;
-use crate::ui::components::surface_card;
+use crate::ui::components::{
+    compact_empty_state, loading_skeleton_panel, panel_card, surface_card,
+};
 use crate::ui::statistics::charts::{needs_attention_chart, throughput_chart};
 use crate::ui::statistics::{count_label, format_int, percent_label, span_label, window_phrase};
 use breakdown::render_breakdown_card;

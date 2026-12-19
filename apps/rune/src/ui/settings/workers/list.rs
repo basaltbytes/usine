@@ -1,6 +1,6 @@
 //! Workers list view (`Route::Workers`), active worker table rows, and removed workers card.
 
-use rune::{Color, Cursor, El, col, icon, row, text};
+use rune::{Color, Cursor, El, col, row, text};
 use rune_kit::{Button, ButtonVariant, Callout, ControlSize};
 use usine_rune_core::api::types::{RemovedWorkerView, WorkerConfigurationView};
 use usine_rune_core::commands::{AppCommand, ConfigurationWriteError};
@@ -12,7 +12,7 @@ use super::helpers::{
 };
 use super::serialize::{WorkerMode, build_worker_json, validate_worker_numeric_fields};
 use crate::state::{AppState, Route, day_time_label};
-use crate::theme::{UsineTheme, icons, tone_border};
+use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{Column, DataTable, data_table, empty_state};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
@@ -109,28 +109,16 @@ fn worker_list_row(state: &AppState, worker: &WorkerConfigurationView, theme: &U
         && prov.blocked
     {
         wrapper = wrapper.child(
-            row()
-                .key(format!("worker-row-prov-blocked-{safe_name}"))
+            Callout::danger()
                 .role("alert")
-                .w_full()
-                .px(16.0)
-                .py(8.0)
-                .gap(8.0)
-                .center_y()
-                .fill(theme.colors.run_failed.alpha(0.09))
-                .border_sides([1.0, 0.0, 0.0, 0.0], tone_border(theme.colors.run_failed))
-                .child(icon(&icons::ALERT, 13.0).color(theme.colors.run_failed))
-                .child(
-                    text(format!(
-                        "{}: {} (next try {})",
-                        creation_failure_title(prov),
-                        prov.message,
-                        day_time_label(&prov.retry_at)
-                    ))
-                    .font(theme.body_sm())
-                    .color(theme.colors.run_failed)
-                    .wrap(),
-                ),
+                .title(format!(
+                    "{}: {} (next try {})",
+                    creation_failure_title(prov),
+                    prov.message,
+                    day_time_label(&prov.retry_at)
+                ))
+                .build(&theme.kit)
+                .key(format!("worker-row-prov-blocked-{safe_name}")),
         );
     }
 

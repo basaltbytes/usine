@@ -5,8 +5,7 @@
 mod diff;
 mod rows;
 
-use crate::ui::components::inset_header_corners;
-use crate::ui::components::panel_card;
+use crate::ui::components::{inset_header_corners, panel_card};
 use rune::{Color, Cursor, El, Tx, col, el, icon, row, text};
 use std::collections::HashMap;
 use usine_rune_core::walkthrough::{

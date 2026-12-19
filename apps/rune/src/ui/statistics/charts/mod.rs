@@ -22,7 +22,7 @@ use usine_rune_core::api::types::StatisticsView;
 
 use crate::state::AppState;
 use crate::theme::UsineTheme;
-use crate::ui::components::with_raised_shadow;
+use crate::ui::components::overlay_surface;
 use crate::ui::statistics::utc_day_label;
 
 pub(crate) use self::bars::{needs_attention_chart, throughput_chart};
@@ -338,15 +338,12 @@ fn floating_chart_tooltip(
     theme: &UsineTheme,
 ) -> El {
     let inner_w = (width - 20.0).max(40.0);
-    with_raised_shadow(
+    overlay_surface(
         col()
             .w(width)
             .px(8.0)
             .py(8.0)
             .gap(2.0)
-            .radius(theme.kit.radius.md)
-            .fill(theme.colors.crust)
-            .border(1.0, theme.colors.border_strong)
             .child(
                 text("#0000 · 00 min")
                     .w(inner_w)
@@ -371,6 +368,7 @@ fn floating_chart_tooltip(
                     .truncate()
                     .live_text(&hover.tip_line3),
             ),
+        theme,
     )
     .key(key.to_owned())
     .absolute(0.0, 0.0)

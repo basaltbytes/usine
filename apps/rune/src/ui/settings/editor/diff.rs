@@ -1,8 +1,6 @@
 //! Unified line diff engine and scrollable diff card shared by conflict resolution and history.
 
-use crate::ui::components::compact_empty_state;
-use crate::ui::components::inset_header_corners;
-use crate::ui::components::surface_card;
+use crate::ui::components::{compact_empty_state, inset_header_corners, surface_card};
 use rune::{Color, El, Tx, col, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, ScrollBar};
 use serde_json::Value;

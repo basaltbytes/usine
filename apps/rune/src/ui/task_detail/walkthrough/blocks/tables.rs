@@ -1,6 +1,5 @@
 use crate::theme::{UsineTheme, icons, tone_border};
-use crate::ui::components::inset_header_corners;
-use crate::ui::components::panel_card;
+use crate::ui::components::{inset_header_corners, panel_card};
 use crate::ui::task_detail::walkthrough::{WalkthroughCtx, file_status_tone, inline};
 use rune::{El, col, icon, row, text};
 use usine_rune_core::walkthrough::{I18nRow, Inline, MatrixRow};

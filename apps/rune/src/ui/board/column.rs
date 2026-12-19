@@ -15,9 +15,7 @@ use crate::state::{AppState, TrackedBoardMove};
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::board::card::{BoardCardParams, board_card, task_stall};
 use crate::ui::board::flow::{LaneFlow, flow_arrow};
-use crate::ui::components::compact_empty_state;
-use crate::ui::components::panel_card;
-use crate::ui::components::project_label_chip;
+use crate::ui::components::{compact_empty_state, panel_card, project_label_chip};
 use crate::ui::palette::page;
 
 /// Fixed logical width of an expanded Kanban column (`w-68` = 272px).

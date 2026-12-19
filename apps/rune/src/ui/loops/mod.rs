@@ -13,13 +13,13 @@ pub mod preview;
 pub mod state;
 
 use rune::{Cx, El, col, el, icon, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, Dialog, SegmentedControl};
+use rune_kit::{Button, ButtonVariant, Callout, ControlSize, Dialog, SegmentedControl};
 use usine_rune_core::api::types::{LoopCan, LoopFileView, QuarantinedLoopView};
 use usine_rune_core::commands::AppCommand;
 use usine_rune_core::flow::{EntitySaveStatus, project_loops, project_quarantined, short_name};
 
 use crate::state::AppState;
-use crate::theme::{ThemedOverlay, UsineTheme, icons, tone_border};
+use crate::theme::{ThemedOverlay, UsineTheme, icons};
 use crate::ui::components::{empty_state, page_frame, page_header};
 use crate::ui::loops::state::{
     FlowSceneData, discard_flow_changes, open_new_loop_modal, request_view_mode, save_flow_changes,
@@ -352,18 +352,14 @@ fn draft_failures_banner(state: &AppState, project_id: &str, theme: &UsineTheme)
         return None;
     }
 
-    let mut banner = col()
-        .key("flow-draft-failures")
-        .w_full()
-        .px(24.0)
-        .py(8.0)
-        .gap(8.0)
-        .fill(theme.colors.run_failed.alpha(0.12))
-        .border_sides([0.0, 0.0, 1.0, 0.0], tone_border(theme.colors.run_failed));
-    for r in rows {
-        banner = banner.child(r);
-    }
-    Some(banner)
+    Some(
+        Callout::danger()
+            .role("alert")
+            .hide_icon()
+            .children(rows)
+            .build(&theme.kit)
+            .key("flow-draft-failures"),
+    )
 }
 
 fn format_save_failure(status: &EntitySaveStatus) -> String {
@@ -566,14 +562,8 @@ fn quarantined_strip(loops: &[&QuarantinedLoopView], theme: &UsineTheme) -> El {
     let mut cards = row().gap(8.0).flex_wrap();
     for q in loops {
         cards = cards.child(
-            col()
-                .key(format!("quarantined-strip-{}", q.name))
-                .w(280.0)
-                .padding(8.0)
-                .gap(2.0)
-                .radius(theme.kit.radius.sm)
-                .fill(theme.colors.base)
-                .border(1.0, tone_border(theme.colors.run_failed))
+            Callout::danger()
+                .role("alert")
                 .child(
                     row()
                         .w_full()
@@ -600,7 +590,10 @@ fn quarantined_strip(loops: &[&QuarantinedLoopView], theme: &UsineTheme) -> El {
                         .font(theme.kit.ty.small)
                         .color(theme.colors.run_failed)
                         .truncate(),
-                ),
+                )
+                .build(&theme.kit)
+                .key(format!("quarantined-strip-{}", q.name))
+                .w(280.0),
         );
     }
 

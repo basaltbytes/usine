@@ -1,9 +1,7 @@
 use super::{ensure_project_object, form_project_name, form_project_repositories};
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::compact_empty_state;
-use crate::ui::components::repository_mark_with_pixels;
-use crate::ui::components::surface_card;
+use crate::ui::components::{compact_empty_state, repository_mark_with_pixels, surface_card};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
     fact_row, field_block, field_divider, field_problem, settings_card, status_pill,

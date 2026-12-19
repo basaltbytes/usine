@@ -11,8 +11,7 @@ use usine_rune_core::flow::{FlowLane, FlowLaneSource, lanes_array_json};
 
 use crate::state::{AppState, Route};
 use crate::theme::UsineTheme;
-use crate::ui::components::compact_empty_state;
-use crate::ui::components::github_label_chip;
+use crate::ui::components::{compact_empty_state, github_label_chip};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
     EditorLayout, EntityEditorConfig, PageKind, create_entity_panel, dispatch_entity_save,

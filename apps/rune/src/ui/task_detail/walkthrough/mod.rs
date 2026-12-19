@@ -16,9 +16,7 @@ mod tests;
 
 use crate::state::{AppState, TaskState, full_time_label};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::compact_empty_state;
-use crate::ui::components::loading_skeleton_panel;
-use crate::ui::components::panel_card;
+use crate::ui::components::{compact_empty_state, loading_skeleton_panel, panel_card};
 use crate::ui::task_detail::outputs;
 use controls::{reset_banner_view, stale_banner_view};
 use rune::{Color, El, Icon, ScrollSpec, Tx, col, row, text};

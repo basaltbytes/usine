@@ -1,9 +1,7 @@
 use super::window_switch;
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::compact_empty_state;
-use crate::ui::components::loading_skeleton_row;
-use crate::ui::components::panel_card;
+use crate::ui::components::{compact_empty_state, loading_skeleton_row, panel_card};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::statistics::models::model_comparison_table;
 use rune::{El, col, icon, row, text};

@@ -2,7 +2,7 @@
 
 use crate::ui::components::read::DetailPrefetch;
 use rune::{Cursor, El, Tx, col, icon, row, text};
-use rune_kit::Markdown;
+use rune_kit::{Callout, Markdown};
 use serde_json::Value;
 use usine_rune_core::api::types::{AttemptOutcomeView, FailureView, RunDetailView, RunView};
 
@@ -11,7 +11,6 @@ use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
     compact_empty_state, open_external_url, panel_card, state_dot, usine_mark_running_el,
 };
-use rune_kit::Callout;
 
 use super::{
     harness_label_for, out_of_memory_el, result_message_el, run_markdown_el, salvage_line_el,

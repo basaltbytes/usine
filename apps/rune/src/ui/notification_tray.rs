@@ -6,6 +6,7 @@ use usine_rune_core::api::types::NeedView;
 
 use crate::state::{AppState, Route};
 use crate::theme::{ThemedOverlay, UsineTheme, icons};
+use crate::ui::components::compact_empty_state;
 use crate::ui::overview_needs::{
     DismissedList, need_kind_label, render_dismissed_card, render_need_row,
 };
@@ -109,11 +110,7 @@ pub fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El
             .w_full()
             .px(16.0)
             .py(24.0)
-            .child(
-                text("Nothing needs attention")
-                    .font(theme.kit.ty.ui)
-                    .color(theme.colors.subtext0),
-            )
+            .child(compact_empty_state("Nothing needs attention", theme))
     } else {
         let grouped = group_needs_by_tag(needs);
         let mut groups_col = col().key("notification-tray-groups").w_full().pb(8.0);
@@ -179,6 +176,7 @@ pub fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El
 
     let footer = row()
         .key("notification-tray-footer")
+        .corners([0.0, 0.0, theme.kit.radius.lg, theme.kit.radius.lg])
         .fill(theme.colors.mantle)
         .w_full()
         .px(16.0)
@@ -218,7 +216,7 @@ pub fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El
         .placement(Placement::BottomEnd)
         .gutter(8.0)
         .width(400.0)
-        .padding(0.0)
+        .padding(1.0)
         .open(true)
         .on_close(|s: &mut AppState| {
             s.notification_tray_open = false;

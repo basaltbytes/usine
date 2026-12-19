@@ -9,8 +9,7 @@ use usine_rune_core::commands::{AppCommand, RunActionKind};
 
 use crate::state::{AppState, RunEditFormState, RunEditIntent};
 use crate::theme::UsineTheme;
-use crate::ui::components::panel_card;
-use crate::ui::components::surface_card;
+use crate::ui::components::{panel_card, surface_card};
 
 use super::{RUN_AGAIN_BLOCKED_NOTE, RunTarget, inline_error_el};
 

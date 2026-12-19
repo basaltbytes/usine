@@ -13,8 +13,7 @@ pub use panels::{
     build_ansi_rich_content, code_panel_el, mocha_syntax_theme, render_ansi_terminal_el,
 };
 use rune::{Align, Color, Cursor, El, Icon, Tx, col, icon, row, text};
-use rune_kit::Callout;
-use rune_kit::Markdown;
+use rune_kit::{Callout, Markdown};
 use serde_json::Value;
 use usine_rune_core::transcript::{
     ToolCallEntry, ToolCategory, ToolPresentation, ToolSection, ToolState,

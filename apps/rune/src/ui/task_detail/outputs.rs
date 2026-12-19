@@ -193,13 +193,7 @@ pub fn other_outputs_section(
         return None;
     }
 
-    let mut list = panel_card(col(), theme)
-        .w_full()
-        .padding(16.0)
-        .gap(12.0)
-        .key("task-outputs-list")
-        .padding(0.0)
-        .gap(0.0);
+    let mut list = panel_card(col(), theme).w_full().key("task-outputs-list");
 
     for (idx, output) in outputs.iter().enumerate() {
         let cache = task_state

@@ -10,8 +10,7 @@ use usine_rune_core::api::types::{ProjectView, RunSummaryView};
 
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::panel_card;
-use crate::ui::components::status_badge;
+use crate::ui::components::{panel_card, status_badge};
 
 /// Returns the project's runs whose `item_key` is not represented by any card on the board.
 pub fn runs_without_card(project: &ProjectView) -> Vec<&RunSummaryView> {

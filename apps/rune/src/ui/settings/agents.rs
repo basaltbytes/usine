@@ -5,8 +5,7 @@ mod list;
 
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons, tone_border};
-use crate::ui::components::brand_mark_el;
-use crate::ui::components::compact_empty_state;
+use crate::ui::components::{brand_mark_el, compact_empty_state};
 use crate::ui::markdown::{plain_markdown_el, sanitize_key_segment};
 use crate::ui::settings::editor::{
     EditorLayout, EntityEditorConfig, PageKind, dispatch_entity_save, entity_editor_shell,

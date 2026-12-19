@@ -9,8 +9,7 @@ use usine_rune_core::config::SavedConnection;
 
 use crate::state::{AppState, PendingConnectionSwitch};
 use crate::theme::{ThemedOverlay, UsineTheme, icons, tone_border};
-use crate::ui::components::compact_empty_state;
-use crate::ui::components::panel_card;
+use crate::ui::components::{compact_empty_state, panel_card};
 
 use super::{
     base_row, format_token_expiry, is_remote_connection, keychain_notice_callout, labeled_input,

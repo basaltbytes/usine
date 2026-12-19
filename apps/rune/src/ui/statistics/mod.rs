@@ -8,9 +8,7 @@ mod models;
 
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::compact_empty_state;
-use crate::ui::components::loading_skeleton_panel;
-use crate::ui::components::panel_card;
+use crate::ui::components::{compact_empty_state, loading_skeleton_panel, panel_card};
 use crate::ui::settings::editor::status_pill;
 use crate::ui::statistics::charts::tasks_done_chart;
 use crate::ui::statistics::details::run_details_disclosure;
