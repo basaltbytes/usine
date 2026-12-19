@@ -97,11 +97,7 @@ pub fn action_plan(detail: &RunDetailView) -> ActionPlan {
     if run.can.approve.allowed {
         allowed.push(PlannedAction::Approve);
     }
-    let retry_current_allowed = run.can.retry_with_current_agent.allowed
-        || (run.can.retry.allowed
-            && detail.agent_definition_changed
-            && run.can.retry_with_current_agent.reason.is_none());
-    if retry_current_allowed {
+    if run.can.retry_with_current_agent.allowed && detail.agent_definition_changed {
         allowed.push(PlannedAction::RetryCurrentAgent);
     }
     if run.can.retry.allowed {
@@ -464,7 +460,7 @@ pub fn contextual_actions_el(
 
     // Retry definition helper notes.
     if run.can.retry.allowed
-        || run.can.retry_with_current_agent.allowed
+        || (run.can.retry_with_current_agent.allowed && detail.agent_definition_changed)
         || run.can.edit_and_retry.allowed
     {
         let harness_label = harness_label_for(state, &run.agent_brain.harness);

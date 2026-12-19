@@ -5,7 +5,7 @@ use serde_json::json;
 use tokio::sync::mpsc;
 use usine_rune_core::api::types::{
     AgentBrain, AgentSessionView, AttachmentUpload, AttemptOutcomeView, AttemptView, BrandMark,
-    ConfigurationCapabilitiesView, ConversationStatusView, CostView, FailureView,
+    Can, ConfigurationCapabilitiesView, ConversationStatusView, CostView, FailureView,
     HarnessPresentationView, MarkDarkVariant, MarkDrawing, MarkFill, MarkPath, RunDetailView,
     RunDurationView, RunPoolUsageView, RunUsageView, RunView, SessionUsageView,
     TranscriptEventView, Uploads,
@@ -643,6 +643,29 @@ fn drawer_unavailable_agent_guard_blocks_submit_and_task_heading_navigates() {
 }
 
 #[test]
+fn retry_with_current_agent_requires_a_changed_definition_and_permission() {
+    use crate::ui::run::parts::{PlannedAction, action_plan};
+
+    let offers_retry = |detail: &RunDetailView| {
+        let plan = action_plan(detail);
+        plan.primary
+            .into_iter()
+            .chain(plan.secondary)
+            .chain(plan.more)
+            .any(|action| action == PlannedAction::RetryCurrentAgent)
+    };
+    let mut detail = sample_detail("r-retry", "Failed");
+    detail.run.can.retry_with_current_agent = Can::allowed();
+    assert!(!offers_retry(&detail));
+
+    detail.agent_definition_changed = true;
+    assert!(offers_retry(&detail));
+
+    detail.run.can.retry_with_current_agent = Can::denied();
+    assert!(!offers_retry(&detail));
+}
+
+#[test]
 fn action_plan_matches_web_prominence_and_ordering_rules() {
     use crate::ui::run::parts::{PlannedAction, action_plan};
 
@@ -682,6 +705,7 @@ fn action_plan_matches_web_prominence_and_ordering_rules() {
 
     // 3. Agent definition changed on failure: RetryCurrentAgent primary.
     let mut changed = sample_detail("r-chg", "Failed");
+    changed.run.can.retry_with_current_agent = Can::allowed();
     changed.agent_definition_changed = true;
     let p3 = action_plan(&changed);
     assert_eq!(p3.primary, Some(PlannedAction::RetryCurrentAgent));
