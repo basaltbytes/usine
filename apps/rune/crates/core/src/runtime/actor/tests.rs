@@ -483,6 +483,7 @@ mod conversations;
 mod mutations;
 mod notices;
 mod reads;
+mod transcript;
 
 #[tokio::test]
 async fn full_mode_sections_offline_errors_and_sse_reconnect_session_refresh_work() {

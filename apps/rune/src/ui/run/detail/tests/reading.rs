@@ -40,11 +40,15 @@ fn load(rt: &mut Runtime<AppState>, detail: RunDetailView, prepend: bool) {
 }
 
 fn offset(rt: &Runtime<AppState>, sequence: u64) -> f32 {
+    offset_in(rt, "run-detail-scroll", sequence)
+}
+
+fn offset_in(rt: &Runtime<AppState>, viewport: &str, sequence: u64) -> f32 {
     let row = rt
         .presented(&format!("row-msg-event:{sequence}"))
         .expect("mounted transcript entry")
         .0;
-    row[1] - rt.presented("run-detail-scroll").unwrap().0[1]
+    row[1] - rt.presented(viewport).unwrap().0[1]
 }
 
 fn leave_at_140(rt: &mut Runtime<AppState>) -> Route {
@@ -141,6 +145,19 @@ fn restore_pages_back_until_the_saved_entry_is_visible() {
 }
 
 #[test]
+fn a_missing_entry_within_the_loaded_range_seeks_its_nearest_neighbor_without_paging() {
+    let (mut rt, mut rx) = setup_workspace_runtime();
+    reopen_at_140(&mut rt);
+    let mut detail = page(130, 230, true);
+    detail
+        .transcript
+        .retain(|e| !(140..=141).contains(&e.sequence));
+    load(&mut rt, detail, false);
+    assert_eq!(page_requests(&mut rx).next(), None);
+    assert!(offset(&rt, 139).abs() < 1.);
+}
+
+#[test]
 fn outline_tracks_the_first_visible_checkpoint_and_clicking_another_scrolls_to_it() {
     let (mut rt, _) = setup_workspace_runtime();
     load(&mut rt, page(130, 180, false), false);
@@ -192,9 +209,7 @@ fn the_drawer_and_run_page_share_the_saved_position() {
         for _ in 0..10 {
             rt.frame(1. / 60.);
         }
-        let y = rt.presented("row-msg-event:140").unwrap().0[1];
-        let top = rt.presented("run-drawer-transcript-scroll").unwrap().0[1];
-        assert!((y - top + 12.).abs() < 1.);
+        assert!((offset_in(rt, "run-drawer-transcript-scroll", 140) + 12.).abs() < 1.);
     };
     open_transcript(&mut rt);
     let (x, y) = rt.find("run-drawer-tabs/segment0").unwrap();
@@ -207,6 +222,33 @@ fn the_drawer_and_run_page_share_the_saved_position() {
         rt.frame(1. / 60.);
     }
     assert!((offset(&rt, 140) + 12.).abs() < 1.);
+}
+
+#[test]
+fn switching_drawer_tabs_while_paging_preserves_the_saved_entry_and_offset() {
+    let (mut rt, _rx) = setup_workspace_runtime();
+    leave_at_140(&mut rt);
+    rt.update(|s, tx| {
+        s.apply_backend_event(BackendEvent::DetailsReset, tx);
+        s.open_run_drawer("run-ws-1".into());
+    });
+    load(&mut rt, page(201, 230, true), false);
+    click(&mut rt, "run-drawer-tabs/segment1");
+    click(&mut rt, "run-drawer-tabs/segment0");
+    click(&mut rt, "run-drawer-tabs/segment1");
+    load(&mut rt, page(130, 200, true), true);
+    assert!((offset_in(&rt, "run-drawer-transcript-scroll", 140) + 12.).abs() < 1.);
+}
+
+#[test]
+fn jumping_to_updates_while_paging_keeps_the_latest_entry_visible_after_a_late_page() {
+    let (mut rt, _rx) = setup_workspace_runtime();
+    reopen_at_140(&mut rt);
+    load(&mut rt, page(201, 230, true), false);
+    click(&mut rt, "transcript-new-updates");
+    load(&mut rt, page(130, 200, true), true);
+    assert!(rt.find("row-msg-event:230").is_some());
+    assert!(rt.find("transcript-new-updates").is_none());
 }
 
 #[test]
@@ -260,12 +302,12 @@ fn page_requests(
     })
 }
 
-fn fail_page(rt: &mut Runtime<AppState>, before: u64) {
+fn fail_page(rt: &mut Runtime<AppState>, attempt_id: &str, before: u64) {
     rt.update(|s, tx| {
         s.apply_backend_event(
             BackendEvent::EarlierTranscriptFailed {
                 run_id: "run-ws-1".into(),
-                attempt_id: "att-2".into(),
+                attempt_id: attempt_id.into(),
                 before,
                 error: "Server is not running".into(),
             },
@@ -282,9 +324,11 @@ fn only_the_current_page_failure_seeks_the_nearest_entry_and_releases_unread_upd
     reopen_at_140(&mut rt);
     load(&mut rt, page(201, 230, true), false);
     load(&mut rt, page(161, 200, true), true);
-    fail_page(&mut rt, 201);
+    fail_page(&mut rt, "att-2", 201);
     assert!(rt.find("row-msg-event:161").is_none());
-    fail_page(&mut rt, 161);
+    fail_page(&mut rt, "att-1", 161);
+    assert!(rt.find("row-msg-event:161").is_none());
+    fail_page(&mut rt, "att-2", 161);
     assert!(offset(&rt, 161).abs() < 1.);
     assert!(
         collect_text(&rt)
