@@ -668,7 +668,7 @@ pub(super) fn task_scatter_chart(
                             .center_y()
                             .child(
                                 el().size(7.0, 7.0)
-                                    .radius(3.5)
+                                    .radius(999.0)
                                     .fill(theme.colors.sapphire)
                                     .a11y_hidden(),
                             )
@@ -684,7 +684,7 @@ pub(super) fn task_scatter_chart(
                             .center_y()
                             .child(
                                 el().size(12.0, 2.0)
-                                    .radius(1.0)
+                                    .radius(crate::theme::RADIUS_XXS)
                                     .fill(theme.colors.mauve)
                                     .a11y_hidden(),
                             )

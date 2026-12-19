@@ -368,13 +368,13 @@ pub fn toggle_switch(
         .label(if checked { "On" } else { "Off" })
         .size(36.0, 20.0)
         .shrink_by(0.0)
-        .radius(10.0)
+        .radius(999.0)
         .fill(track_fill)
         .border(1.0, track_border)
         .child(
             el().absolute(thumb_x, 2.0)
                 .size(16.0, 16.0)
-                .radius(8.0)
+                .radius(999.0)
                 .fill(thumb_fill)
                 .a11y_hidden(),
         );

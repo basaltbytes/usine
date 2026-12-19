@@ -288,7 +288,7 @@ fn mount_merge_confirm_dialog(
                         .px(8.0)
                         .gap(5.0)
                         .center_y()
-                        .radius(4.0)
+                        .radius(theme.kit.radius.xs)
                         .fill(theme.colors.surface0)
                         .child(
                             text(short_head)
@@ -301,7 +301,7 @@ fn mount_merge_confirm_dialog(
                         .h(22.0)
                         .px(8.0)
                         .center_y()
-                        .radius(4.0)
+                        .radius(theme.kit.radius.xs)
                         .fill(theme.colors.surface0)
                         .child(
                             text(method.to_owned())

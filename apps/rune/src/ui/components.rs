@@ -55,10 +55,9 @@ pub fn usine_mark_el(size: f32) -> El {
 /// (`mark_size = size * 0.72` so the inner 7-tile grid fills ~63% of the squircle).
 pub fn usine_mark_badge(size: f32, running: bool, theme: &UsineTheme) -> El {
     let mark_size = (size * 0.72).round();
-    let radius = (size * 0.25).round();
     row()
         .size(size, size)
-        .radius(radius)
+        .radius(theme.kit.radius.lg)
         .center()
         .shrink_by(0.0)
         .fill(theme.colors.base)
@@ -75,7 +74,6 @@ pub fn usine_mark_badge(size: f32, running: bool, theme: &UsineTheme) -> El {
 pub fn usine_mark_running_el(size: f32, theme: &UsineTheme) -> El {
     let scale = size / 64.0;
     let tile_size = 16.0 * scale;
-    let tile_rx = 4.0 * scale;
     let dot_size = 12.0 * scale;
     let dot_offset = 26.0 * scale;
 
@@ -87,7 +85,7 @@ pub fn usine_mark_running_el(size: f32, theme: &UsineTheme) -> El {
             .key(format!("usine-tile-{i}"))
             .absolute(x * scale, y * scale)
             .size(tile_size, tile_size)
-            .radius(tile_rx)
+            .radius(crate::theme::RADIUS_XXS)
             .fill(theme.colors.run_active)
             .a11y_hidden()
             .motion_intent(MotionIntent::PULSE)
@@ -105,7 +103,7 @@ pub fn usine_mark_running_el(size: f32, theme: &UsineTheme) -> El {
         el().key("usine-center-dot")
             .absolute(dot_offset, dot_offset)
             .size(dot_size, dot_size)
-            .radius(dot_size * 0.5)
+            .radius(999.0)
             .fill(theme.colors.mauve)
             .a11y_hidden(),
     )
@@ -293,7 +291,7 @@ pub(crate) fn cached_brand_mark_shape(drawing: &MarkDrawing) -> Arc<Shape> {
 
 /// Renders a server-supplied [`BrandMark`] vector drawing natively on the GPU in its dark-theme
 /// colors (or on a `#eff1f5` Catppuccin Latte tile when `dark == "light-on-tile"`).
-pub fn brand_mark_el(mark: &BrandMark) -> El {
+pub fn brand_mark_el(mark: &BrandMark, theme: &UsineTheme) -> El {
     let (drawing, on_tile) = mark.dark_drawing();
     let vx = drawing.view_box[0];
     let vy = drawing.view_box[1];
@@ -325,7 +323,7 @@ pub fn brand_mark_el(mark: &BrandMark) -> El {
         row()
             .size(16.0, 16.0)
             .center()
-            .radius(3.0)
+            .radius(theme.kit.radius.xs)
             .fill(rgb(0xef, 0xf1, 0xf5))
             .child(glyph)
             .cache()
@@ -372,7 +370,7 @@ pub fn repository_mark_with_pixels(
         return el()
             .size(size, size)
             .shrink_by(0.0)
-            .radius(4.0)
+            .radius(theme.kit.radius.xs)
             .pixels_fit(px, rune::SurfaceFit::Fill)
             .border(1.0, theme.colors.border_subtle)
             .a11y_hidden();
@@ -392,7 +390,7 @@ pub fn repository_mark_with_pixels(
         .size(size, size)
         .shrink_by(0.0)
         .center()
-        .radius(4.0)
+        .radius(theme.kit.radius.xs)
         .fill(theme.colors.surface1)
         .border(1.0, theme.colors.border_subtle)
         .a11y_hidden()
@@ -480,7 +478,7 @@ pub fn item_mark_el(
     if let Some(href) = href {
         let href = href.to_owned();
         chip = chip
-            .radius(4.0)
+            .radius(theme.kit.radius.xs)
             .hover_group()
             .cursor(Cursor::Pointer)
             .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
@@ -504,7 +502,7 @@ pub fn state_dot(state: &str, theme: &UsineTheme) -> El {
         .a11y_hidden()
         .child(
             el().size(7.0, 7.0)
-                .radius(3.5)
+                .radius(999.0)
                 .shrink_by(0.0)
                 .fill(color)
                 .a11y_hidden(),
@@ -527,7 +525,7 @@ pub fn status_badge(state: &str, label: Option<&str>, theme: &UsineTheme) -> El 
         usine_mark_running_el(12.0, theme)
     } else {
         el().size(6.0, 6.0)
-            .radius(3.0)
+            .radius(999.0)
             .shrink_by(0.0)
             .fill(tone)
             .a11y_hidden()
@@ -613,7 +611,7 @@ pub fn metric_pill(
 
 /// Top corners of a header inside a one-point card border.
 pub fn inset_header_corners(radius: f32) -> [f32; 4] {
-    [radius - 1.0, radius - 1.0, 0.0, 0.0]
+    [radius, radius, 0.0, 0.0]
 }
 
 /// Standard Mantle card with subtle hairline border and clean padding.
@@ -658,7 +656,7 @@ pub fn empty_state(
         .child(
             row()
                 .size(34.0, 34.0)
-                .radius(8.0)
+                .radius(theme.kit.radius.md)
                 .center()
                 .fill(theme.colors.surface0)
                 .child(icon(glyph, 16.0).color(theme.colors.subtext0)),
@@ -687,7 +685,7 @@ pub fn keycap(label: &str, theme: &UsineTheme) -> El {
         .h(20.0)
         .px(6.0)
         .center()
-        .radius(4.0)
+        .radius(theme.kit.radius.xs)
         .fill(theme.colors.surface0)
         .border(1.0, theme.colors.border_subtle)
         .child(

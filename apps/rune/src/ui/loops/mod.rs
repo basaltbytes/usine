@@ -485,7 +485,7 @@ fn schedule_strip(loops: &[&LoopFileView], theme: &UsineTheme) -> El {
                 .px(8.0)
                 .gap(6.0)
                 .center_y()
-                .radius(6.0)
+                .radius(theme.kit.radius.sm)
                 .hover(theme.colors.surface0)
                 .cursor(rune::Cursor::Pointer)
                 .on_press(move |s: &mut AppState| {
@@ -543,7 +543,7 @@ fn quarantined_strip(loops: &[&QuarantinedLoopView], theme: &UsineTheme) -> El {
                 .w(280.0)
                 .padding(8.0)
                 .gap(3.0)
-                .radius(6.0)
+                .radius(theme.kit.radius.sm)
                 .fill(theme.colors.base)
                 .border(1.0, tone_border(theme.colors.run_failed))
                 .child(

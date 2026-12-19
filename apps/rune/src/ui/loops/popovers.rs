@@ -266,7 +266,7 @@ fn moment_label_section(
                             .key(format!("change-{key_slug}-rm-{name}"))
                             .size(16.0, 16.0)
                             .center()
-                            .radius(8.0)
+                            .radius(theme.kit.radius.md)
                             .hover(theme.colors.surface1)
                             .cursor(Cursor::Pointer)
                             .on_press(move |s: &mut AppState| {
@@ -312,7 +312,7 @@ fn moment_label_section(
                     .px(7.0)
                     .gap(4.0)
                     .center_y()
-                    .radius(6.0)
+                    .radius(theme.kit.radius.sm)
                     .fill(theme.colors.surface0)
                     .border(1.0, theme.colors.border_subtle)
                     .hover(theme.colors.surface1)
@@ -324,7 +324,7 @@ fn moment_label_section(
                             label_edit(slot_c.clone(), choice_c.clone(), true),
                         );
                     })
-                    .child(el().size(6.0, 6.0).radius(3.0).fill(accent))
+                    .child(el().size(6.0, 6.0).radius(999.0).fill(accent))
                     .child(
                         text(choice)
                             .font(theme.kit.ty.small)
@@ -369,7 +369,7 @@ pub fn outcome_form_el(
         .w_full()
         .padding(10.0)
         .gap(8.0)
-        .radius(6.0)
+        .radius(theme.kit.radius.sm)
         .fill(theme.colors.base)
         .border(1.0, theme.colors.border_strong)
         .child(

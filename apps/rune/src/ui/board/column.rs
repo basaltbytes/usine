@@ -148,7 +148,7 @@ pub fn board_column(params: BoardColumnParams<'_>) -> El {
                 .w_full()
                 .px(12.0)
                 .py(10.0)
-                .radius(8.0)
+                .radius(theme.kit.radius.md)
                 .border(1.0, theme.colors.border_input)
                 .child(
                     text("No tasks")
@@ -199,7 +199,7 @@ pub fn board_column(params: BoardColumnParams<'_>) -> El {
                     .key(format!("lane-retry-{}", lane.id()))
                     .py(4.0)
                     .px(2.0)
-                    .radius(4.0)
+                    .radius(theme.kit.radius.xs)
                     .hover(theme.colors.run_failed.alpha(0.10))
                     .cursor(Cursor::Pointer)
                     .on_press(move |s: &mut AppState| {
@@ -267,7 +267,7 @@ pub fn board_column(params: BoardColumnParams<'_>) -> El {
         .h_full()
         .min_h(0.0)
         .gap(8.0)
-        .radius(8.0)
+        .radius(theme.kit.radius.md)
         .on_layout_tx(move |s: &mut AppState, rect, tx| {
             s.board_ui.lane_rects.insert(lid_for_rect.clone(), rect);
             tx.live_only();
@@ -347,7 +347,7 @@ fn lane_rail(project_id: &str, lane: &BoardLaneView, theme: &UsineTheme) -> El {
         .py(12.0)
         .gap(10.0)
         .items_center()
-        .radius(8.0)
+        .radius(theme.kit.radius.md)
         .fill(theme.colors.mantle.alpha(0.60))
         .border(1.0, theme.colors.border_subtle)
         .hover(theme.colors.surface0.alpha(0.50))

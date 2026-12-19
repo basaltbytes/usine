@@ -56,7 +56,7 @@ pub(crate) fn with_files(
             .color(theme.colors.text)
             .px(8.0)
             .py(4.0)
-            .radius(8.0)
+            .radius(theme.kit.radius.md)
             .fill(theme.colors.surface0);
         if !busy {
             chip = chip

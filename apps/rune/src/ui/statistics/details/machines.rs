@@ -40,13 +40,13 @@ pub(super) fn render_utilization_meters(
                     row()
                         .w_full()
                         .h(6.0)
-                        .radius(3.0)
+                        .radius(999.0)
                         .fill(theme.colors.surface0)
                         .clip_soft(0.0)
                         .child(
                             el().grow(share.max(if share > 0.0 { 0.02 } else { 0.0 }))
                                 .h_full()
-                                .radius(3.0)
+                                .radius(999.0)
                                 .fill(theme.colors.mauve),
                         )
                         .child(el().grow((1.0 - share).max(0.0)).h_full()),

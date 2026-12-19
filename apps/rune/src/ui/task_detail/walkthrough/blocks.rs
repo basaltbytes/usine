@@ -282,7 +282,7 @@ fn render_attrs(items: &[String], block_key: &str, theme: &UsineTheme) -> El {
                 .h(22.0)
                 .px(8.0)
                 .center_y()
-                .radius(6.0)
+                .radius(theme.kit.radius.sm)
                 .fill(theme.colors.surface0)
                 .border(1.0, theme.colors.border_subtle)
                 .child(
@@ -368,7 +368,7 @@ fn render_preset_placeholder(ctx: &WalkthroughCtx<'_>, kind: &str, block_key: &s
                 .h(20.0)
                 .px(7.0)
                 .center_y()
-                .radius(4.0)
+                .radius(theme.kit.radius.xs)
                 .fill(theme.colors.surface0)
                 .child(
                     text(kind.to_owned())

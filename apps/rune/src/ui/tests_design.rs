@@ -397,7 +397,7 @@ fn check_top_corners(
         if gap.abs() <= NEAR_EDGE {
             assert_eq!(
                 drawn_radius(fill.radii[corner], child.rect[2], child.rect[3]),
-                radius - 1.0,
+                drawn_radius(parent.radius, child.rect[2], child.rect[3]),
                 "{context} {} top corner {corner} inside {}",
                 child.path,
                 parent.path

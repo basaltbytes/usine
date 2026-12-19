@@ -288,7 +288,7 @@ fn github_link_row(
         .px(8.0)
         .gap(6.0)
         .center_y()
-        .radius(5.0)
+        .radius(theme.kit.radius.sm)
         .hover(theme.colors.surface1.alpha(0.70))
         .cursor(Cursor::Pointer)
         .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
@@ -332,7 +332,7 @@ fn run_history_section(
         .gap(6.0)
         .center_y()
         .justify_between()
-        .radius(5.0)
+        .radius(theme.kit.radius.sm)
         .hover(theme.colors.surface1.alpha(0.70))
         .cursor(Cursor::Pointer)
         .on_press(move |s: &mut AppState| {
@@ -388,7 +388,7 @@ fn run_history_section(
         .mt(2.0)
         .padding(4.0)
         .gap(1.0)
-        .radius(6.0)
+        .radius(theme.kit.radius.sm)
         .fill(theme.colors.base)
         .border(1.0, theme.colors.border_subtle);
 
@@ -411,7 +411,7 @@ fn run_history_section(
                 .h(26.0)
                 .px(8.0)
                 .center_y()
-                .radius(4.0)
+                .radius(theme.kit.radius.xs)
                 .hover(theme.colors.surface0)
                 .cursor(Cursor::Pointer)
                 .on_press(move |s: &mut AppState| {
@@ -454,7 +454,7 @@ fn run_history_section(
                     usine_mark_running_el(12.0, theme)
                 } else {
                     el().size(6.0, 6.0)
-                        .radius(3.0)
+                        .radius(999.0)
                         .fill(theme.colors.state_tone(r.state.as_str()))
                         .a11y_hidden()
                 };
@@ -467,7 +467,7 @@ fn run_history_section(
                         .gap(8.0)
                         .center_y()
                         .justify_between()
-                        .radius(4.0)
+                        .radius(theme.kit.radius.xs)
                         .hover(theme.colors.surface0)
                         .cursor(Cursor::Pointer)
                         .on_press(move |s: &mut AppState| {
@@ -523,7 +523,7 @@ fn move_to_section(
         .gap(6.0)
         .center_y()
         .justify_between()
-        .radius(5.0)
+        .radius(theme.kit.radius.sm)
         .hover(theme.colors.surface1.alpha(0.70))
         .cursor(Cursor::Pointer)
         .on_press(|s: &mut AppState| {
@@ -560,7 +560,7 @@ fn move_to_section(
         .mt(2.0)
         .padding(4.0)
         .gap(1.0)
-        .radius(6.0)
+        .radius(theme.kit.radius.sm)
         .fill(theme.colors.base)
         .border(1.0, theme.colors.border_subtle);
 
@@ -575,7 +575,7 @@ fn move_to_section(
                 .h(26.0)
                 .px(8.0)
                 .center_y()
-                .radius(4.0)
+                .radius(theme.kit.radius.xs)
                 .hover(theme.colors.surface0)
                 .cursor(Cursor::Pointer)
                 .on_press(move |s: &mut AppState| {
@@ -611,7 +611,7 @@ fn menu_row(
         .gap(8.0)
         .center_y()
         .justify_between()
-        .radius(5.0)
+        .radius(theme.kit.radius.sm)
         .hover(theme.colors.surface1.alpha(0.70))
         .cursor(Cursor::Pointer)
         .on_press_tx(on_press)

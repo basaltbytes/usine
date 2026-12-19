@@ -98,7 +98,7 @@ fn harness_badge_el(state: &AppState, harness_id: &str, theme: &UsineTheme) -> E
         .and_then(|h| h.mark.as_ref());
     let mut r = row().gap(6.0).center_y().shrink().min_w(0.0);
     if let Some(m) = mark {
-        r = r.child(brand_mark_el(m).shrink_by(0.0));
+        r = r.child(brand_mark_el(m, theme).shrink_by(0.0));
     }
     r.child(
         text(label.to_owned())

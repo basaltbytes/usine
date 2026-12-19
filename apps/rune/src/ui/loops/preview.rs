@@ -151,7 +151,7 @@ fn preview_loaded_body(
             row()
                 .w_full()
                 .padding(14.0)
-                .radius(6.0)
+                .radius(theme.kit.radius.sm)
                 .fill(theme.colors.base)
                 .border(1.0, theme.colors.border_subtle)
                 .child(
@@ -163,8 +163,8 @@ fn preview_loaded_body(
     } else {
         let mut table = col()
             .w_full()
-            .radius(6.0)
-            .clip_rounded(6.0)
+            .radius(theme.kit.radius.sm)
+            .clip_rounded(theme.kit.radius.sm)
             .fill(theme.colors.base)
             .border(1.0, theme.colors.border_subtle);
         for (idx, item) in data.items.iter().enumerate() {
@@ -181,7 +181,7 @@ fn preview_loaded_body(
                 .w_full()
                 .padding(12.0)
                 .gap(8.0)
-                .radius(6.0)
+                .radius(theme.kit.radius.sm)
                 .fill(theme.colors.crust)
                 .border(1.0, theme.colors.border_subtle)
                 .child(
@@ -223,7 +223,7 @@ fn preview_loaded_body(
             .w_full()
             .padding(10.0)
             .gap(6.0)
-            .radius(6.0)
+            .radius(theme.kit.radius.sm)
             .fill(theme.colors.run_failed.alpha(0.12))
             .border(1.0, tone_border(theme.colors.run_failed))
             .child(
@@ -289,7 +289,7 @@ fn preview_item_row(
             .px(6.0)
             .gap(4.0)
             .center_y()
-            .radius(4.0)
+            .radius(theme.kit.radius.xs)
             .fill(theme.colors.surface0)
             .child(icon(stream_icon(&stream), 11.0).color(theme.colors.mauve))
             .child(

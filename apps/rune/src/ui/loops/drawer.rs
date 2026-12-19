@@ -131,7 +131,7 @@ pub fn loop_drawer(
                 .w_full()
                 .padding(10.0)
                 .gap(4.0)
-                .radius(6.0)
+                .radius(theme.kit.radius.sm)
                 .fill(theme.colors.run_failed.alpha(0.12))
                 .border(1.0, tone_border(theme.colors.run_failed))
                 .child(
@@ -163,7 +163,7 @@ pub fn loop_drawer(
                         .w_full()
                         .padding(12.0)
                         .gap(8.0)
-                        .radius(8.0)
+                        .radius(theme.kit.radius.md)
                         .fill(theme.colors.run_failed.alpha(0.12))
                         .border(1.0, tone_border(theme.colors.run_failed))
                         .child(
@@ -281,8 +281,8 @@ pub fn loop_drawer(
     let inner = col()
         .w_full()
         .h_full()
-        .radius(11.0)
-        .clip_rounded(11.0)
+        .radius(theme.kit.radius.lg)
+        .clip_rounded(theme.kit.radius.lg)
         .child(header)
         .child(scroll);
 
@@ -292,7 +292,7 @@ pub fn loop_drawer(
             .pin(None, Some(12.0), Some(16.0), Some(16.0))
             .w(DRAWER_WIDTH)
             .min_h(0.0)
-            .radius(12.0)
+            .radius(theme.kit.radius.lg)
             .fill(theme.colors.base)
             .border(1.0, theme.colors.border_overlay)
             .border_layout()
@@ -365,7 +365,7 @@ fn drawer_header(
                 .px(6.0)
                 .gap(4.0)
                 .center_y()
-                .radius(4.0)
+                .radius(theme.kit.radius.xs)
                 .fill(theme.colors.surface0)
                 .child(icon(stream_icon(&flow.stream), 11.0).color(theme.colors.subtext0))
                 .child(
@@ -464,7 +464,7 @@ fn drawer_header(
         .gap(6.0)
         .child(
             el().size(6.0, 6.0)
-                .radius(3.0)
+                .radius(theme.kit.radius.xs)
                 .fill(check_color)
                 .a11y_hidden(),
         )
@@ -543,7 +543,7 @@ fn yaml_mode_panel(
             .w_full()
             .padding(10.0)
             .gap(4.0)
-            .radius(6.0)
+            .radius(theme.kit.radius.sm)
             .fill(theme.colors.run_failed.alpha(0.12))
             .border(1.0, tone_border(theme.colors.run_failed));
         for p in problems {

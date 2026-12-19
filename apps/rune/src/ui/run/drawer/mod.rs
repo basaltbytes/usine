@@ -56,8 +56,8 @@ pub fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El
             .w(DRAWER_WIDTH)
             .min_h(0.0)
             .fill(theme.colors.base)
-            .radius(12.0)
-            .clip_rounded(12.0)
+            .radius(theme.kit.radius.lg)
+            .clip_rounded(theme.kit.radius.lg)
             .border(1.0, theme.colors.border_overlay)
             // Children lay out inside the border, so a filled child can't paint over it.
             .border_layout()
@@ -708,7 +708,7 @@ fn steer_footer(
         .px(16.0)
         .py(10.0)
         .fill(theme.colors.mantle)
-        .corners([0.0, 0.0, 11.0, 11.0])
+        .corners([0.0, 0.0, theme.kit.radius.lg, theme.kit.radius.lg])
         .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
         .child(with_files(
             composer,

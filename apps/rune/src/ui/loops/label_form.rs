@@ -333,7 +333,7 @@ fn label_color_section(
                 .h(20.0)
                 .px(7.0)
                 .center()
-                .radius(4.0)
+                .radius(theme.kit.radius.xs)
                 .fill(if is_no_color {
                     theme.colors.surface1
                 } else {
@@ -381,7 +381,7 @@ fn label_color_section(
                     .role("button")
                     .label(format!("Select color #{hex}"))
                     .size(22.0, 22.0)
-                    .radius(11.0)
+                    .radius(999.0)
                     .fill(swatch_color)
                     .border(
                         if active { 2.0 } else { 1.0 },
@@ -439,7 +439,7 @@ fn label_color_section(
                 .center_y()
                 .child(
                     el().size(20.0, 20.0)
-                        .radius(10.0)
+                        .radius(999.0)
                         .fill(preview_swatch)
                         .border(1.0, theme.colors.border_strong),
                 )
@@ -541,7 +541,7 @@ fn lane_pill(label: &str, active: bool, value: Option<String>, theme: &UsineThem
         .h(22.0)
         .px(8.0)
         .center()
-        .radius(6.0)
+        .radius(theme.kit.radius.sm)
         .fill(if active {
             theme.colors.mauve.alpha(0.18)
         } else {

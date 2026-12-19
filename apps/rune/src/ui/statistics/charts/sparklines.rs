@@ -121,7 +121,7 @@ pub(crate) fn share_bar(
         .w_full()
         .h(10.0)
         .gap(2.0)
-        .radius(4.0)
+        .radius(theme.kit.radius.xs)
         .fill(theme.colors.crust.alpha(0.50))
         .clip_soft(0.0);
 
@@ -135,7 +135,7 @@ pub(crate) fn share_bar(
             .grow(weight)
             .min_w(3.0)
             .h_full()
-            .radius(2.0)
+            .radius(crate::theme::RADIUS_XXS)
             .fill(part.color)
             .cursor(Cursor::Pointer)
             .help(tip)
@@ -179,7 +179,7 @@ pub(crate) fn share_bar(
             })
             .child(
                 el().size(8.0, 8.0)
-                    .radius(2.0)
+                    .radius(crate::theme::RADIUS_XXS)
                     .shrink_by(0.0)
                     .fill(part.color)
                     .a11y_hidden(),

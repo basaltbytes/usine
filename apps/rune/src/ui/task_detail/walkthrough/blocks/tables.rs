@@ -202,7 +202,7 @@ pub(super) fn render_i18n(
                     row()
                         .size(18.0, 18.0)
                         .center()
-                        .radius(4.0)
+                        .radius(theme.kit.radius.xs)
                         .fill(tone.alpha(0.14))
                         .border(1.0, tone_border(tone))
                         .child(

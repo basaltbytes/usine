@@ -238,7 +238,7 @@ fn inbox_row(
         .shrink_by(0.0)
         .children(unread.then(|| {
             el().size(7.0, 7.0)
-                .radius(3.5)
+                .radius(999.0)
                 .fill(theme.colors.mauve)
                 .a11y_hidden()
         }));

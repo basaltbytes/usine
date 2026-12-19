@@ -35,7 +35,7 @@ pub fn usage_fact_el(
         .py(2.0)
         .gap(4.0)
         .center_y()
-        .radius(4.0)
+        .radius(theme.kit.radius.xs)
         .fill(if open {
             theme.colors.surface0.alpha(0.75)
         } else {

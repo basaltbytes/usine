@@ -350,7 +350,7 @@ pub fn render_write_error_banner(
                             row()
                                 .px(6.0)
                                 .py(2.0)
-                                .radius(4.0)
+                                .radius(theme.kit.radius.xs)
                                 .fill(theme.colors.crust.alpha(0.70))
                                 .child(
                                     text(full_path)

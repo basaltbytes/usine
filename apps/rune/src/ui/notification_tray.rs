@@ -189,7 +189,7 @@ pub fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El
                 .key("notification-tray-view-all")
                 .px(4.0)
                 .py(2.0)
-                .radius(4.0)
+                .radius(theme.kit.radius.xs)
                 .hover(theme.colors.surface0.alpha(0.65))
                 .cursor(Cursor::Pointer)
                 .on_press(|s: &mut AppState| {

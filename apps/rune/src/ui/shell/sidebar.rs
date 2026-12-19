@@ -271,7 +271,7 @@ pub(super) fn build_sidebar(state: &AppState, theme: &UsineTheme) -> El {
     let mut sse_dot = el()
         .key("sidebar-sse-dot")
         .size(6.0, 6.0)
-        .radius(3.0)
+        .radius(999.0)
         .shrink_by(0.0)
         .fill(sse_dot_color)
         .a11y_hidden();

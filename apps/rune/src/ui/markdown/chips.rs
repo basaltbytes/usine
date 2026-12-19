@@ -120,7 +120,7 @@ pub(super) fn build_task_chip(
         } else {
             (
                 el().size(6.0, 6.0)
-                    .radius(3.0)
+                    .radius(999.0)
                     .shrink_by(0.0)
                     .fill(theme.colors.state_tone(st_state))
                     .a11y_hidden(),
@@ -227,7 +227,7 @@ pub(super) fn build_run_chip(
         }
         Some(st) => (
             el().size(6.0, 6.0)
-                .radius(3.0)
+                .radius(999.0)
                 .shrink_by(0.0)
                 .fill(theme.colors.state_tone(st))
                 .a11y_hidden(),

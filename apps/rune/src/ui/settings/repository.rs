@@ -146,7 +146,7 @@ fn repository_identity_header(state: &AppState, repository: &str, theme: &UsineT
                 .h(24.0)
                 .px(8.0)
                 .center_y()
-                .radius(4.0)
+                .radius(theme.kit.radius.xs)
                 .fill(theme.colors.surface0)
                 .border(1.0, theme.colors.border_subtle)
                 .child(
@@ -377,7 +377,7 @@ fn hex_swatch_el(hex_opt: Option<&str>, theme: &UsineTheme) -> El {
         .shrink_by(0.0)
         .child(
             el().size(10.0, 10.0)
-                .radius(5.0)
+                .radius(theme.kit.radius.sm)
                 .fill(dot_color)
                 .border(1.0, theme.colors.border_strong)
                 .a11y_hidden(),
@@ -412,7 +412,7 @@ fn facts_and_labels_section(
                     .role("link")
                     .px(6.0)
                     .py(2.0)
-                    .radius(4.0)
+                    .radius(theme.kit.radius.xs)
                     .cursor(Cursor::Pointer)
                     .focusable(true)
                     .hover_fill(theme.colors.mauve.alpha(0.14))
@@ -433,7 +433,7 @@ fn facts_and_labels_section(
                     .role("link")
                     .px(6.0)
                     .py(2.0)
-                    .radius(4.0)
+                    .radius(theme.kit.radius.xs)
                     .cursor(Cursor::Pointer)
                     .focusable(true)
                     .hover_fill(Color::WHITE.alpha(0.06))

@@ -318,7 +318,7 @@ pub(super) fn weekly_tasks_chart(
                     .center_y()
                     .child(
                         el().size(8.0, 8.0)
-                            .radius(2.0)
+                            .radius(crate::theme::RADIUS_XXS)
                             .fill(theme.colors.run_active)
                             .a11y_hidden(),
                     )
@@ -334,7 +334,7 @@ pub(super) fn weekly_tasks_chart(
                     .center_y()
                     .child(
                         el().size(8.0, 8.0)
-                            .radius(4.0)
+                            .radius(theme.kit.radius.xs)
                             .fill(theme.colors.mauve)
                             .a11y_hidden(),
                     )

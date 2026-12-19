@@ -291,7 +291,7 @@ fn step_menu_item(
         .h(28.0)
         .px(8.0)
         .center_y()
-        .radius(5.0)
+        .radius(theme.kit.radius.sm)
         .hover(theme.colors.surface1.alpha(0.75))
         .cursor(Cursor::Pointer)
         .on_press(on_press)

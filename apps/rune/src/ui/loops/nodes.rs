@@ -175,7 +175,7 @@ pub fn label_node(
         .px(12.0)
         .justify_center()
         .gap(2.0)
-        .radius(8.0)
+        .radius(theme.kit.radius.md)
         .fill(accent.alpha(0.12))
         .border(border_w, border_col)
         .hover(accent.alpha(0.18))
@@ -213,7 +213,7 @@ pub fn new_label_node(slot: [f32; 4], open: bool, theme: &UsineTheme) -> El {
         .px(12.0)
         .gap(8.0)
         .center_y()
-        .radius(8.0)
+        .radius(theme.kit.radius.md)
         .fill(theme.colors.mantle.alpha(0.6))
         .border(1.0, border_col)
         .border_dash(4.0, 4.0)
@@ -318,7 +318,7 @@ pub fn loop_node(props: LoopNodeProps<'_>, theme: &UsineTheme) -> El {
         let harness_pres = props.capabilities.harness(&agent.harness);
         let mut brain_row = row().center_y().gap(6.0).shrink().min_w(0.0);
         if let Some(mark) = harness_pres.and_then(|h| h.mark.as_ref()) {
-            brain_row = brain_row.child(brand_mark_el(mark));
+            brain_row = brain_row.child(brand_mark_el(mark, theme));
         } else {
             let label = harness_pres
                 .map(|h| h.label.clone())
@@ -358,8 +358,8 @@ pub fn loop_node(props: LoopNodeProps<'_>, theme: &UsineTheme) -> El {
     let mut inner = col()
         .w_full()
         .h_full()
-        .radius(8.0)
-        .clip_rounded(8.0)
+        .radius(theme.kit.radius.md)
+        .clip_rounded(theme.kit.radius.md)
         .child(header);
 
     let also_on = other_start_labels(props.labels, flow);
@@ -422,7 +422,7 @@ pub fn loop_node(props: LoopNodeProps<'_>, theme: &UsineTheme) -> El {
             .key(format!("flow-loop-node-{}", flow.id))
             .absolute(props.rect[0], props.rect[1])
             .size(props.rect[2], props.rect[3])
-            .radius(8.0)
+            .radius(theme.kit.radius.md)
             .fill(theme.colors.surface0)
             .border(border_w, border_col)
             .live_opacity(props.opacity)

@@ -308,7 +308,7 @@ fn merges_rail(task: &TaskView, theme: &UsineTheme) -> El {
                                 .center_y()
                                 .px(5.0)
                                 .py(1.0)
-                                .radius(4.0)
+                                .radius(theme.kit.radius.xs)
                                 .fill(theme.colors.surface0)
                                 .hover(theme.colors.surface1)
                                 .cursor(Cursor::Pointer)

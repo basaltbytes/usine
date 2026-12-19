@@ -147,7 +147,7 @@ fn loop_list_row(state: &AppState, project_id: &str, lp: &LoopFileView, theme: &
                 .min_w(0.0)
                 .max_w(260.0)
                 .center_y()
-                .radius(4.0)
+                .radius(theme.kit.radius.xs)
                 .fill(theme.colors.base)
                 .border(1.0, theme.colors.border_subtle)
                 .help(cond.clone())
@@ -318,7 +318,7 @@ fn quarantined_card(q: &QuarantinedLoopView, theme: &UsineTheme) -> El {
         .w_full()
         .padding(14.0)
         .gap(6.0)
-        .radius(8.0)
+        .radius(theme.kit.radius.md)
         .fill(theme.colors.mantle)
         .border(1.0, tone_border(theme.colors.run_failed))
         .child(

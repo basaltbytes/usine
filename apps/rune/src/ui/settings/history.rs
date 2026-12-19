@@ -107,7 +107,7 @@ fn entity_pill(key: &ConfigurationEntityKey, theme: &UsineTheme) -> El {
         .min_w(0.0)
         .max_w(340.0)
         .center_y()
-        .radius(4.0)
+        .radius(theme.kit.radius.xs)
         .fill(theme.colors.surface0)
         .border(1.0, theme.colors.border_subtle)
         .help(label.clone())
@@ -422,7 +422,7 @@ fn render_revision_card(
                 .px(8.0)
                 .center_y()
                 .shrink_by(0.0)
-                .radius(4.0)
+                .radius(theme.kit.radius.xs)
                 .fill(theme.colors.mauve.alpha(0.14))
                 .border(1.0, tone_border(theme.colors.mauve))
                 .child(

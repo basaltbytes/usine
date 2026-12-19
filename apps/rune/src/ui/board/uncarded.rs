@@ -110,7 +110,7 @@ pub fn view(runs: &[&RunSummaryView], theme: &UsineTheme) -> El {
             .py(8.0)
             .gap(12.0)
             .center_y()
-            .radius(6.0)
+            .radius(theme.kit.radius.sm)
             .hover(theme.colors.surface0.alpha(0.55))
             .cursor(Cursor::Pointer)
             .on_press(move |s: &mut AppState| {

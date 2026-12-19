@@ -170,7 +170,7 @@ pub(super) fn identity_and_repos_card(
                 .h(22.0)
                 .px(8.0)
                 .center_y()
-                .radius(4.0)
+                .radius(theme.kit.radius.xs)
                 .fill(theme.colors.surface0)
                 .border(1.0, theme.colors.border_subtle)
                 .child(

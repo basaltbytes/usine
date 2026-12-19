@@ -184,7 +184,7 @@ fn provider_entry_row(
         .center_y()
         .shrink()
         .min_w(0.0)
-        .children(entry.mark.as_ref().map(brand_mark_el))
+        .children(entry.mark.as_ref().map(|mark| brand_mark_el(mark, theme)))
         .child(
             text(entry.label.clone())
                 .font(theme.kit.ty.ui_medium)

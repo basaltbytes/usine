@@ -121,7 +121,7 @@ pub(super) fn render_prompt(
                 col()
                     .px(14.0)
                     .py(10.0)
-                    .radius(12.0)
+                    .radius(theme.kit.radius.md)
                     .fill(bubble_fill)
                     .border(1.0, theme.colors.border_subtle)
                     .gap(6.0)

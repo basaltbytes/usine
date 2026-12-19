@@ -512,7 +512,7 @@ fn task_result_card(
             row()
                 .px(4.0)
                 .py(1.0)
-                .radius(4.0)
+                .radius(theme.kit.radius.xs)
                 .hover(theme.colors.surface0)
                 .cursor(Cursor::Pointer)
                 .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {

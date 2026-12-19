@@ -27,6 +27,7 @@ Check crate dependencies, file sizes, and module layout from the repository root
 ```sh
 node scripts/ci/rune-core-dependencies.mjs
 node scripts/ci/rust-file-size.mjs
+node scripts/ci/rune-radii.mjs
 node scripts/ci/rust-module-shape.mjs
 ```
 

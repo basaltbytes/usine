@@ -48,7 +48,7 @@ fn render_hunk_gap_row(file_key: &str, gap: &HunkGap, theme: &UsineTheme) -> El 
                     .h(22.0)
                     .px(8.0)
                     .center()
-                    .radius(4.0)
+                    .radius(theme.kit.radius.xs)
                     .fill(theme.colors.surface0.alpha(0.75))
                     .border(1.0, theme.colors.border_subtle)
                     .hover(theme.colors.surface1)

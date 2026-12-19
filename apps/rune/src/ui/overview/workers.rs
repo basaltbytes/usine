@@ -156,7 +156,7 @@ pub(super) fn workers_line(workers: &[WorkerDeskView], theme: &UsineTheme) -> El
             .flex_wrap()
             .child(
                 el().size(6.5, 6.5)
-                    .radius(3.25)
+                    .radius(999.0)
                     .fill(dot_tone)
                     .a11y_hidden(),
             )

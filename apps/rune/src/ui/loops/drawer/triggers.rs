@@ -233,7 +233,7 @@ fn trigger_label_chips(
                     .label(format!("Remove label {name}"))
                     .size(16.0, 16.0)
                     .center()
-                    .radius(8.0)
+                    .radius(theme.kit.radius.md)
                     .hover(theme.colors.surface1)
                     .cursor(Cursor::Pointer)
                     .on_press(move |s: &mut AppState| {
@@ -293,7 +293,7 @@ fn trigger_label_chips(
             .padding(6.0)
             .gap(5.0)
             .flex_wrap()
-            .radius(6.0)
+            .radius(theme.kit.radius.sm)
             .fill(theme.colors.base)
             .border(1.0, theme.colors.border_subtle);
         for choice in choices {
@@ -311,7 +311,7 @@ fn trigger_label_chips(
                     .px(7.0)
                     .gap(4.0)
                     .center_y()
-                    .radius(6.0)
+                    .radius(theme.kit.radius.sm)
                     .fill(theme.colors.surface0)
                     .hover(theme.colors.surface1)
                     .cursor(Cursor::Pointer)
@@ -323,7 +323,7 @@ fn trigger_label_chips(
                         );
                         s.loops_ui.trigger_add_picker = None;
                     })
-                    .child(el().size(6.0, 6.0).radius(3.0).fill(accent))
+                    .child(el().size(6.0, 6.0).radius(999.0).fill(accent))
                     .child(
                         text(choice.clone())
                             .font(theme.kit.ty.small)
@@ -391,7 +391,7 @@ pub fn payload_field_picker(
                     .gap(8.0)
                     .center_y()
                     .justify_between()
-                    .radius(4.0)
+                    .radius(theme.kit.radius.xs)
                     .hover(theme.colors.surface0)
                     .cursor(Cursor::Pointer)
                     .on_press(move |s: &mut AppState| {
@@ -419,7 +419,7 @@ pub fn payload_field_picker(
         .w_full()
         .padding(8.0)
         .gap(6.0)
-        .radius(6.0)
+        .radius(theme.kit.radius.sm)
         .fill(theme.colors.crust)
         .border(1.0, theme.colors.border_strong)
         .child(search)

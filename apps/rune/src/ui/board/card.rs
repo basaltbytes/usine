@@ -293,7 +293,7 @@ fn card_frame(needs_you: bool, elevated: bool, theme: &UsineTheme) -> El {
     let mut frame = col()
         .w_full()
         .py(10.0)
-        .radius(8.0)
+        .radius(theme.kit.radius.md)
         .fill(theme.colors.mantle)
         .border(1.0, border_color);
 

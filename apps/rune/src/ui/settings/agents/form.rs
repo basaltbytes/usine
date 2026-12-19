@@ -70,7 +70,7 @@ fn harness_selector(
             .radius(theme.kit.radius.xs);
 
         if let Some(m) = mark {
-            pill = pill.child(brand_mark_el(m));
+            pill = pill.child(brand_mark_el(m, theme));
         }
         pill = pill.child(
             text(label)

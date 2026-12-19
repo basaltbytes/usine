@@ -286,7 +286,7 @@ pub(super) fn slot_cells_el(slots: &WorkerSlots, theme: &UsineTheme) -> El {
         let filled = idx < leased;
         cells = cells.child(
             el().size(9.0, 9.0)
-                .radius(2.5)
+                .radius(crate::theme::RADIUS_XXS)
                 .fill(if filled {
                     theme.colors.run_active
                 } else {

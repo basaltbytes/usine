@@ -110,7 +110,7 @@ pub(super) fn render_file_header(
         .w(20.0)
         .shrink_by(0.0)
         .center()
-        .radius(4.0)
+        .radius(theme.kit.radius.xs)
         .fill(badge_tone.alpha(0.14))
         .border(1.0, tone_border(badge_tone))
         .child(text(badge_letter).font(theme.mono_sm()).color(badge_tone));

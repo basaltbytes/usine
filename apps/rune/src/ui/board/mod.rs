@@ -349,7 +349,7 @@ fn board_header(
                 .border(1.0, tone_border(theme.colors.needs_you))
                 .child(
                     el().size(6.0, 6.0)
-                        .radius(3.0)
+                        .radius(999.0)
                         .fill(theme.colors.needs_you)
                         .a11y_hidden(),
                 )

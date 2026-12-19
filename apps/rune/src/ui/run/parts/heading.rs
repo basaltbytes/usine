@@ -291,7 +291,7 @@ pub fn run_who_el(agent: &str, brain: &AgentBrain, state: &AppState, theme: &Usi
                 .center_y()
                 .help(label.to_owned())
                 .label(label.to_owned())
-                .child(brand_mark_el(mark)),
+                .child(brand_mark_el(mark, theme)),
         )
     } else if !label.is_empty() {
         Some(

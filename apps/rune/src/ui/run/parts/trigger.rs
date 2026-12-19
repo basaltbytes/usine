@@ -262,7 +262,7 @@ pub fn run_again_line_el(run: &RunView, theme: &UsineTheme) -> Option<El> {
                     .key(format!("run-again-source-{}", ra.from))
                     .px(4.0)
                     .py(1.0)
-                    .radius(4.0)
+                    .radius(theme.kit.radius.xs)
                     .hover(theme.colors.surface0.alpha(0.65))
                     .cursor(Cursor::Pointer)
                     .on_press(move |s: &mut AppState| s.open_run_drawer(source_run_id.clone()))

@@ -655,7 +655,7 @@ fn optimistic_unsent_bubble(pending: &PendingMessage, theme: &UsineTheme) -> El 
                     col()
                         .px(14.0)
                         .py(10.0)
-                        .radius(12.0)
+                        .radius(theme.kit.radius.md)
                         .fill(theme.colors.surface0.alpha(0.70))
                         .border(1.0, theme.colors.border_subtle)
                         .child(

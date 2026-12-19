@@ -381,7 +381,7 @@ fn plugin_operation_checkbox(
         .size(16.0, 16.0)
         .shrink_by(0.0)
         .center()
-        .radius(4.0)
+        .radius(theme.kit.radius.xs)
         .fill(if checked {
             theme.colors.mauve
         } else {

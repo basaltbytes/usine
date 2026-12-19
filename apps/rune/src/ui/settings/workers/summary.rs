@@ -156,7 +156,7 @@ pub(super) fn worker_read_summary_card(worker: &WorkerConfigurationView, theme: 
                 row()
                     .w_full()
                     .h(6.0)
-                    .radius(3.0)
+                    .radius(999.0)
                     .fill(theme.colors.surface0)
                     .clip_soft(0.0)
                     .child(el().h(6.0).grow(ratio.max(0.0001)).fill(if ratio > 0.0 {

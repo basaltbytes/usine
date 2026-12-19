@@ -147,7 +147,7 @@ pub fn edit_and_retry_el(
                     .w_full()
                     .px(8.0)
                     .py(6.0)
-                    .radius(4.0)
+                    .radius(theme.kit.radius.xs)
                     .fill(if is_sel {
                         theme.colors.mauve.alpha(0.14)
                     } else {

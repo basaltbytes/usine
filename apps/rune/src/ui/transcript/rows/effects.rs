@@ -125,7 +125,7 @@ pub(super) fn github_url_chip(url: &str, theme: &UsineTheme) -> El {
         .center_y()
         .px(4.0)
         .py(1.0)
-        .radius(4.0)
+        .radius(theme.kit.radius.xs)
         .hover(theme.colors.surface0.alpha(0.65))
         .cursor(Cursor::Pointer)
         .on_press_tx(move |s: &mut AppState, tx: &mut Tx| open_external_url(s, &href, tx))
@@ -263,7 +263,7 @@ pub(super) fn effect_status_dot(tone: Color) -> El {
         .a11y_hidden()
         .child(
             el().size(7.0, 7.0)
-                .radius(3.5)
+                .radius(999.0)
                 .shrink_by(0.0)
                 .fill(tone)
                 .a11y_hidden(),
@@ -736,7 +736,7 @@ pub(super) fn outcome_line_el(name: &str, picked: bool, theme: &UsineTheme) -> E
             row()
                 .px(6.0)
                 .py(2.0)
-                .radius(4.0)
+                .radius(theme.kit.radius.xs)
                 .fill(theme.colors.surface0)
                 .child(
                     text(name.to_owned())

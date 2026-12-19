@@ -3,7 +3,9 @@
 
 use rune::color::srgb_decode;
 use rune::{Color, El, TextStyle};
-use rune_kit::{Kit, PaletteFocus, PaletteSeed, Popover, StateColors};
+use rune_kit::{DialogMetrics, Kit, PaletteFocus, PaletteSeed, Popover, StateColors};
+
+pub const RADIUS_XXS: f32 = 2.0;
 
 /// Exact Catppuccin Mocha semantic colors matching `apps/web/src/index.css`.
 #[derive(Clone, Copy, Debug)]
@@ -109,7 +111,10 @@ impl ThemedPopover for Popover {
     fn mount(self, theme: &UsineTheme, overlays: &mut Vec<El>) {
         // Rune Kit appends the surface after any anchor and dismiss layers, with a fixed 0.5 alpha.
         let start = overlays.len();
-        self.build_overlay(&theme.kit, overlays);
+        // Popover reads the kit's medium radius for both its surface and arrow.
+        let mut kit = theme.kit.clone();
+        kit.radius.md = kit.radius.lg;
+        self.build_overlay(&kit, overlays);
         if let Some(surface) = overlays[start..].last_mut() {
             surface.set_border(1.0, theme.colors.border_overlay);
         }
@@ -219,6 +224,12 @@ impl UsineTheme {
         kit.ty.body = TextStyle::new(14.0, 400.0).lh(20.0);
         kit.ty.body_medium = TextStyle::new(14.0, 500.0).lh(20.0);
         kit.ty.mono = TextStyle::new(12.0, 400.0).mono().lh(16.0);
+
+        kit.metrics.dialog = Some(DialogMetrics {
+            radius: kit.radius.lg,
+            title: Some(kit.ty.ui_medium),
+            ..DialogMetrics::kit(&kit)
+        });
 
         Self { kit, colors }
     }

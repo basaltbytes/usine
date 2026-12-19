@@ -156,7 +156,7 @@ fn render_task_checkbox(state: TaskCheckbox, key: &str, theme: &UsineTheme) -> E
             .key(key)
             .size(14.0, 14.0)
             .center()
-            .radius(3.5)
+            .radius(theme.kit.radius.xs)
             .fill(theme.colors.mauve)
             .border(1.0, tone_border(theme.colors.mauve))
             .label("Checked")
@@ -169,7 +169,7 @@ fn render_task_checkbox(state: TaskCheckbox, key: &str, theme: &UsineTheme) -> E
             .key(key)
             .size(14.0, 14.0)
             .center()
-            .radius(3.5)
+            .radius(theme.kit.radius.xs)
             .fill(theme.colors.surface0.alpha(0.35))
             .border(1.0, theme.colors.border_input)
             .label("Unchecked"),
@@ -177,13 +177,13 @@ fn render_task_checkbox(state: TaskCheckbox, key: &str, theme: &UsineTheme) -> E
             .key(key)
             .size(14.0, 14.0)
             .center()
-            .radius(3.5)
+            .radius(theme.kit.radius.xs)
             .fill(theme.colors.surface0.alpha(0.35))
             .border(1.0, tone_border(theme.colors.mauve))
             .label("In progress")
             .child(
                 el().size(6.0, 6.0)
-                    .radius(3.0)
+                    .radius(999.0)
                     .fill(theme.colors.mauve)
                     .a11y_hidden(),
             ),

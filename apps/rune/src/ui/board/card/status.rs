@@ -67,7 +67,7 @@ pub(super) fn run_line(
         usine_mark_running_el(12.0, theme)
     } else {
         el().size(6.0, 6.0)
-            .radius(3.0)
+            .radius(999.0)
             .shrink_by(0.0)
             .fill(theme.colors.state_tone(run.state.as_str()))
             .a11y_hidden()
@@ -140,7 +140,7 @@ pub(super) fn run_line(
         );
         if !is_drag_overlay {
             wait_el = wait_el
-                .radius(4.0)
+                .radius(theme.kit.radius.xs)
                 .hover(theme.colors.surface0.alpha(0.60))
                 .cursor(Cursor::Pointer)
                 .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
@@ -182,7 +182,7 @@ pub(super) fn ci_handoff_line(
         );
     if !is_drag_overlay {
         link = link
-            .radius(3.0)
+            .radius(theme.kit.radius.xs)
             .hover(theme.colors.surface0.alpha(0.60))
             .cursor(Cursor::Pointer)
             .on_press(move |s: &mut AppState| {
@@ -221,7 +221,7 @@ pub(super) fn failure_note(
         .w_full()
         .items_start()
         .gap(6.0)
-        .radius(6.0)
+        .radius(theme.kit.radius.sm)
         .fill(theme.colors.run_failed.alpha(0.08))
         .px(8.0)
         .py(6.0)

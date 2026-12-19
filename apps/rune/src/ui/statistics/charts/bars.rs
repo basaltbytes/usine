@@ -545,7 +545,7 @@ fn legend_swatch(label: &str, color: Color, theme: &UsineTheme) -> El {
         .center_y()
         .child(
             el().size(8.0, 8.0)
-                .radius(2.0)
+                .radius(crate::theme::RADIUS_XXS)
                 .shrink_by(0.0)
                 .fill(color)
                 .a11y_hidden(),

@@ -116,7 +116,7 @@ fn render_section(
     let dot = el()
         .key(format!("walkthrough-dot-{child_id}"))
         .size(9.0, 9.0)
-        .radius(4.5)
+        .radius(999.0)
         .fill(dot_color);
     let bottom_stem = el()
         .key(format!("walkthrough-stem-bottom-{s_idx}"))
@@ -239,7 +239,7 @@ fn render_section(
             .px(8.0)
             .gap(6.0)
             .center_y()
-            .radius(6.0)
+            .radius(theme.kit.radius.sm)
             .fill(theme.colors.run_succeeded.alpha(0.10))
             .border(1.0, tone_border(theme.colors.run_succeeded))
             .hover(theme.colors.run_succeeded.alpha(0.16))

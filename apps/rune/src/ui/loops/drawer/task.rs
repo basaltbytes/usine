@@ -266,7 +266,7 @@ pub fn task_section(
             .w_full()
             .max_h(220.0)
             .padding(10.0)
-            .radius(6.0)
+            .radius(theme.kit.radius.sm)
             .fill(theme.colors.base)
             .border(1.0, theme.colors.border_subtle)
             .hover(theme.colors.surface0.alpha(0.6))
@@ -547,7 +547,7 @@ fn drawer_moment_row(
                 .px(4.0)
                 .gap(2.0)
                 .center_y()
-                .radius(3.0)
+                .radius(theme.kit.radius.xs)
                 .fill(theme.colors.surface0)
                 .child(icon(stream_icon(&item_stream), 10.0).color(theme.colors.subtext0))
                 .child(
@@ -592,7 +592,7 @@ fn drawer_moment_row(
         .py(5.0)
         .gap(8.0)
         .center_y()
-        .radius(6.0)
+        .radius(theme.kit.radius.sm)
         .fill(if is_open {
             theme.colors.surface0
         } else {

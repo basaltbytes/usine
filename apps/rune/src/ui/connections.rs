@@ -76,7 +76,7 @@ pub fn version_gate_view(state: &AppState, theme: &UsineTheme) -> El {
         .child(
             row()
                 .size(44.0, 44.0)
-                .radius(11.0)
+                .radius(theme.kit.radius.lg)
                 .center()
                 .shrink_by(0.0)
                 .fill(theme.colors.run_failed.alpha(0.12))

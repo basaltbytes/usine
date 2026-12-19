@@ -213,7 +213,7 @@ fn render_mode_toolbar(
                 .h(22.0)
                 .px(8.0)
                 .center()
-                .radius(4.0)
+                .radius(theme.kit.radius.xs)
                 .fill(if selected {
                     theme.colors.mauve.alpha(0.16)
                 } else {
