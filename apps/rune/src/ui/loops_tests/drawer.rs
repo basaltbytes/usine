@@ -391,8 +391,29 @@ fn condition_picker_waits_for_capabilities_and_inserts_a_filtered_plugin_field()
 }
 
 #[test]
-fn label_form_copies_a_field_from_the_selected_stream_without_editing_the_label() {
+fn opening_a_label_closes_the_drawer_condition_picker() {
+    let (mut rt, _rx) = build_loops_runtime("loops-drawer");
+    rt.state.capabilities = stream_capabilities();
+    rt.invalidate();
+    rt.frame(0.1);
+    rt.click("drawer-condition-fields-btn");
+    assert!(rt.find("payload-field-search").is_some());
+
+    rt.click("flow-label-ready");
+    assert!(rt.find("label-form-body").is_some());
+    assert!(rt.find("payload-field-search").is_none());
+}
+
+#[test]
+fn label_form_waits_for_streams_then_copies_a_field_without_editing_the_label() {
     let (mut rt, _rx) = build_loops_runtime("loops-label-edit");
+    assert!(
+        rt.accessibility_json()
+            .to_string()
+            .contains("Loading fields…")
+    );
+    assert!(rt.find("payload-field-search").is_none());
+
     let clipboard = rune::clipboard::memory();
     rt.use_clipboard(&clipboard);
     rt.state.capabilities = stream_capabilities();

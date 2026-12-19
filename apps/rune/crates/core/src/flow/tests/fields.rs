@@ -1,5 +1,5 @@
 use crate::api::types::ConfigurationCapabilitiesView;
-use crate::flow::{FlowStream, insert_payload_field, payload_groups};
+use crate::flow::{FlowStream, PayloadGroup, insert_payload_field, payload_groups};
 
 // GET /capabilities from apps/server/test/configuration-http/configuration.test.ts
 // (test.ping) and the issue payload subset from apps/web/src/lib/configuration/capabilities-json.ts.
@@ -75,6 +75,25 @@ fn issue_fields_group_nested_objects_and_index_list_members_in_server_order() {
             "item.labels.nodes[0]",
             "item.labels.nodes[0].name"
         ]
+    );
+}
+
+#[test]
+fn recursive_object_fields_stop_at_the_first_reference_to_an_ancestor() {
+    let environment = serde_json::from_value(serde_json::json!({
+        "variables": [{"name": "item", "type": "Node"}],
+        "types": [{"name": "Node", "fields": [
+            {"name": "next", "type": "Node", "nullable": true}
+        ]}]
+    }))
+    .expect("recursive stream environment");
+
+    assert_eq!(
+        payload_groups(&environment),
+        [PayloadGroup {
+            heading: "item".into(),
+            fields: vec!["item".into(), "item.next".into()],
+        }]
     );
 }
 
