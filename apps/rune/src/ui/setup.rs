@@ -419,6 +419,20 @@ fn append_personal_identity(
 ) -> El {
     if let Some(login) = setup_view.personal_login() {
         let source = setup_view.personal_source().unwrap_or("local credential");
+        if setup_view.personal_workflows_withheld() {
+            let warning = if source == "gh" {
+                "The token from gh lacks the workflow scope, so GitHub refuses pushes that change files in .github/workflows. To add it, run gh auth refresh --scopes workflow."
+            } else {
+                "USINE_GITHUB_TOKEN lacks the workflow scope, so GitHub refuses pushes that change files in .github/workflows."
+            };
+            card = card.child(
+                Callout::warning()
+                    .role("status")
+                    .description(warning)
+                    .build(&theme.kit)
+                    .key("setup-workflows-withheld"),
+            );
+        }
         let summary = col()
             .gap(2.0)
             .child(title_text(
@@ -1011,6 +1025,27 @@ mod tests {
         assert_eq!(rt.state.setup_manifest, SetupManifestState::Idle);
         let cmd = rx.try_recv().expect("CancelSetupManifest on restart");
         assert!(matches!(cmd, AppCommand::CancelSetupManifest));
+    }
+
+    #[test]
+    fn withheld_workflow_scope_explains_the_fix_for_the_detected_token() {
+        let (gh, _) = build_setup_runtime(|s| {
+            let mut setup = no_app_setup();
+            setup.raw["personal"]["workflows"] = json!("withheld");
+            s.setup = Some(setup);
+        });
+        assert!(
+            visible_texts(&gh)
+                .iter()
+                .any(|t| t.contains("gh auth refresh --scopes workflow"))
+        );
+        let (env, _) = build_setup_runtime(|s| {
+            s.setup = Some(SetupStateView {
+                raw: json!({"_tag":"PersonalReady","login":"alice","source":"environment","workflows":"withheld"}),
+            });
+        });
+        assert!(visible_texts(&env).iter().any(|t| t == "USINE_GITHUB_TOKEN lacks the workflow scope, so GitHub refuses pushes that change files in .github/workflows."));
+        assert!(env.find("setup-use-personal-btn").is_some());
     }
 
     #[test]

@@ -50,3 +50,10 @@ pub(super) fn access_problems(state: &mut AppState) {
         }),
     }, None, true);
 }
+
+pub(super) fn workflows_withheld(state: &mut AppState) {
+    scene_setup(state);
+    state.setup = Some(SetupStateView {
+        raw: json!({"_tag":"PersonalReady","login":"operator","source":"gh","workflows":"withheld"}),
+    });
+}

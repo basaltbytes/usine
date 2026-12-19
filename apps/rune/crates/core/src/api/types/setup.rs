@@ -53,6 +53,13 @@ impl SetupStateView {
         self.personal()?.get("source")?.as_str()
     }
 
+    pub fn personal_workflows_withheld(&self) -> bool {
+        self.personal()
+            .and_then(|p| p.get("workflows"))
+            .and_then(Value::as_str)
+            == Some("withheld")
+    }
+
     pub fn personal_unavailable_message(&self) -> Option<&str> {
         let p = self.personal()?;
         if p.get("_tag")?.as_str()? == "PersonalUnavailable" {
