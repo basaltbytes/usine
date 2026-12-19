@@ -446,7 +446,8 @@ pub(super) fn project_repositories_card(state: &AppState, project: &str, theme: 
         theme,
     );
 
-    let mut body = col().w_full().gap(6.0);
+    let (new_repository, picker) = crate::ui::settings::instance::repository_picker(state, theme);
+    let mut body = col().w_full().gap(6.0).children(picker);
     if repos.is_empty() {
         body = body.child(
             text("No repositories belong to this project yet.")
@@ -529,7 +530,13 @@ pub(super) fn project_repositories_card(state: &AppState, project: &str, theme: 
     settings_card(
         "Project repositories",
         Some("Configure selector tags, merge methods, and managed GitHub labels per repository."),
-        Some(count_badge),
+        Some(
+            row()
+                .gap(8.0)
+                .center_y()
+                .child(count_badge)
+                .children(new_repository),
+        ),
         body,
         theme,
     )

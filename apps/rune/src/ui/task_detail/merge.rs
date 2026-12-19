@@ -10,6 +10,7 @@ use usine_rune_core::commands::AppCommand;
 
 use crate::state::{AppState, TaskState};
 use crate::theme::{UsineTheme, icons};
+use crate::ui::palette::page::{self, PageButton};
 use crate::ui::run::parts::short_prefix;
 
 const MERGE_BRANCH_DELETED_NOTE: &str = "usine deletes the head branch when it belongs to the repository, unless it is the default branch, a protected branch, or the base of an open pull request.";
@@ -167,14 +168,17 @@ fn pr_merge_control(
                 .icon(&icons::CHECK)
                 .variant(ButtonVariant::Contrast)
                 .control_size(ControlSize::Regular)
-                .disabled(task_state.merging_pr.is_some())
                 .help(tip)
-                .on_press(move |s: &mut AppState| {
-                    if let Some(active) = s.active_task.as_mut() {
-                        active.merge_error = None;
-                        active.confirm_merge_pr = Some((pr_num, head.clone()));
-                    }
-                })
+                .page_action(
+                    format!("Merge #{pr_num}"),
+                    task_state.merging_pr.is_none(),
+                    move |s: &mut AppState| {
+                        if let Some(active) = s.active_task.as_mut() {
+                            active.merge_error = None;
+                            active.confirm_merge_pr = Some((pr_num, head.clone()));
+                        }
+                    },
+                )
                 .build(&theme.kit)
                 .key(format!("task-merge-btn-{pr_num}"))
                 .label(a11y_label);
@@ -196,6 +200,7 @@ fn pr_merge_control(
                     .as_deref()
                     .is_some_and(|r| r.code == "access.denied") =>
         {
+            page::denied(format!("Merge #{pr_num}"), &c.can.merge);
             None
         }
         Some(c) => {
