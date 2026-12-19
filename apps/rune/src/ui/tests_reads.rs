@@ -478,3 +478,81 @@ fn full_overview_refresh_recovers_the_attention_list() {
     rt.frame(0.0);
     assert!(!status(&rt).contains("Refresh failing"));
 }
+
+#[test]
+fn pruned_task_output_shows_a_badge_in_place_of_download_and_preview() {
+    let (rt, _) = mount_scene("task", SIZE, |s| {
+        let task = s.active_task.as_mut().unwrap().task.as_mut().unwrap();
+        task.outputs[0].pruned_at = Some("2026-12-09T00:00:00Z".into());
+    });
+    assert!(shows(&rt, "Pruned"));
+    assert!(rt.find("task-output-download-0").is_none());
+    assert!(rt.find("task-output-preview-0").is_none());
+}
+
+#[test]
+fn truncated_descriptions_link_to_their_own_items_and_local_folding_does_not_imply_truncation() {
+    let (mut rt, _) = mount_scene("task-truncated", SIZE, |_| {});
+    assert!(shows(&rt, "The rest is on GitHub"));
+    click(&mut rt, "task-body-github");
+    assert_eq!(
+        rt.take_url_requests(),
+        ["https://github.com/acme/core/pull/188"]
+    );
+    click(&mut rt, "task-tab-issue");
+    assert!(shows(&rt, "The rest is on GitHub"));
+    click(&mut rt, "task-body-github");
+    assert_eq!(
+        rt.take_url_requests(),
+        ["https://github.com/acme/core/issues/142"]
+    );
+
+    let (rt, _) = mount_scene("task", SIZE, |s| {
+        let item = s.active_task.as_mut().unwrap().pr_item.as_mut().unwrap();
+        item.entries[0].text = "🦀 ".repeat(650);
+        item.entries[0].length = 1950;
+    });
+    assert!(rt.find("task-body-fold-toggle").is_some());
+    assert!(!shows(&rt, "The rest is on GitHub"));
+}
+
+#[test]
+fn files_distinguishes_unrecorded_attempts_from_attempts_without_new_commits() {
+    for (scene, hint) in [
+        (
+            "task-files-no-attempts",
+            "No attempt commits recorded for this pull request",
+        ),
+        (
+            "task-files-no-commits",
+            "Attempts on this pull request pushed no new commits",
+        ),
+    ] {
+        let (rt, _) = mount_scene(scene, SIZE, |_| {});
+        assert!(shows(&rt, hint), "{scene}");
+    }
+}
+
+#[test]
+fn task_header_opens_filtered_tasks_and_changing_the_list_filter_skips_reloading() {
+    let (rt, _) = mount_scene("task", SIZE, |_| {});
+    assert!(rt.find("tasks-repo-filter").is_none());
+
+    let (mut rt, mut commands) = mount_scene("task-multi-repo", SIZE, |_| {});
+    click(&mut rt, "tasks-repo-pill-acme/sdk");
+    assert_eq!(
+        rt.state.route,
+        Route::Tasks {
+            project: "core".into()
+        }
+    );
+    assert!(shows(&rt, "No runs yet"));
+    click(&mut rt, "tasks-repo-pill-all");
+    assert!(rt.find("task-row-acme/core#142").is_some());
+    assert_eq!(
+        std::iter::from_fn(|| commands.try_recv().ok())
+            .filter(|cmd| matches!(cmd, AppCommand::SelectProjectFull(_)))
+            .count(),
+        1
+    );
+}
