@@ -77,7 +77,7 @@ pub fn permission_request_card(
 
     let header = row()
         .w_full()
-        .gap(9.0)
+        .gap(8.0)
         .items_start()
         .child(row().pt(2.0).shrink_by(0.0).child(lead_icon))
         .child(
@@ -106,7 +106,7 @@ pub fn permission_request_card(
                 )
                 .child(
                     row()
-                        .gap(5.0)
+                        .gap(4.0)
                         .center_y()
                         .child(scope_mark_el(state, req.project.as_deref(), 14.0, theme))
                         .child(
@@ -148,8 +148,8 @@ pub fn permission_request_card(
     col()
         .key(format!("perm-req-{safe_id}"))
         .w_full()
-        .padding(14.0)
-        .gap(10.0)
+        .padding(16.0)
+        .gap(12.0)
         .radius(theme.kit.radius.md)
         .fill(theme.colors.mantle)
         .border(1.0, border_color)
@@ -177,8 +177,8 @@ fn arguments_section(
     let trigger = row()
         .key(format!("perm-args-toggle-{safe_id}"))
         .px(6.0)
-        .py(3.0)
-        .gap(5.0)
+        .py(2.0)
+        .gap(4.0)
         .center_y()
         .radius(theme.kit.radius.xs)
         .hover(theme.colors.surface0.alpha(0.65))
@@ -210,13 +210,13 @@ fn arguments_section(
                 .key(format!("perm-args-body-{safe_id}"))
                 .w_full()
                 .max_h(220.0)
-                .pl(10.0)
+                .pl(8.0)
                 .border_sides([0.0, 0.0, 0.0, 1.0], theme.colors.border_subtle)
                 .scroll(ScrollSpec {
                     stick_bottom: false,
                 })
                 .child(argument_grid(rows, theme))
-                .scroll_bar(&theme.kit),
+                .scroll_bar_styled(theme.scroll_bar()),
         );
     }
     block
@@ -228,7 +228,7 @@ fn argument_grid(rows: &[ArgumentRow], theme: &UsineTheme) -> El {
         grid = grid.child(
             row()
                 .w_full()
-                .gap(10.0)
+                .gap(12.0)
                 .items_start()
                 .child(
                     text(arg.key.clone())
@@ -418,7 +418,7 @@ fn request_footer(
                 _ => theme.colors.subtext0,
             };
 
-            let mut summary_row = row().w_full().gap(5.0).center_y().flex_wrap().child(
+            let mut summary_row = row().w_full().gap(4.0).center_y().flex_wrap().child(
                 text(allow_txt)
                     .font(theme.kit.ty.small)
                     .color(theme.colors.subtext0),
@@ -446,7 +446,7 @@ fn request_footer(
                         .key(format!("perm-failed-box-{safe_id}"))
                         .w_full()
                         .max_h(140.0)
-                        .padding(10.0)
+                        .padding(8.0)
                         .radius(theme.kit.radius.sm)
                         .fill(theme.colors.run_failed.alpha(0.09))
                         .border(1.0, tone_border(theme.colors.run_failed))
@@ -461,7 +461,7 @@ fn request_footer(
                                 .wrap()
                                 .w_full(),
                         )
-                        .scroll_bar(&theme.kit),
+                        .scroll_bar_styled(theme.scroll_bar()),
                 );
             }
 
@@ -495,8 +495,8 @@ fn result_disclosure(result: &str, safe_id: &str, state: &AppState, theme: &Usin
     let trigger = row()
         .key(format!("perm-result-toggle-{safe_id}"))
         .px(6.0)
-        .py(3.0)
-        .gap(5.0)
+        .py(2.0)
+        .gap(4.0)
         .center_y()
         .radius(theme.kit.radius.xs)
         .hover(theme.colors.surface0.alpha(0.65))

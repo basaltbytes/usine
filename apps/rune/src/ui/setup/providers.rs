@@ -24,7 +24,7 @@ pub(super) fn providers_section(
     let mut section = col()
         .key("setup-providers-section")
         .w_full()
-        .gap(14.0)
+        .gap(12.0)
         .child(section_heading(
             "Model connections",
             Some(total),

@@ -410,7 +410,7 @@ fn hud_outline_btn(
         .key(key)
         .size(28.0, 28.0)
         .center()
-        .radius(6.0)
+        .radius(theme.kit.radius.sm)
         .fill(theme.colors.base.alpha(0.88))
         .border(1.0, theme.colors.border_input)
         .hover(theme.colors.surface0)

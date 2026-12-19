@@ -52,8 +52,8 @@ fn panel_footer_el(
         col()
             .w_full()
             .shrink_by(0.0)
-            .px(18.0)
-            .py(14.0)
+            .px(16.0)
+            .py(12.0)
             .fill(theme.colors.mantle)
             .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
             .child(col().w_full().max_w(760.0).self_center().child(inner)),
@@ -147,14 +147,14 @@ pub fn new_conversation_view(
     let notice = row()
         .w_full()
         .px(12.0)
-        .py(10.0)
+        .py(8.0)
         .gap(8.0)
         .items_start()
         .radius(theme.kit.radius.sm)
         .fill(theme.colors.surface0.alpha(0.32))
         .border(1.0, theme.colors.border_subtle)
         .child(
-            row().pt(1.0).shrink_by(0.0).child(
+            row().pt(2.0).shrink_by(0.0).child(
                 icon(&icons::INFO, 14.0)
                     .color(theme.colors.subtext0)
                     .a11y_hidden(),
@@ -174,8 +174,8 @@ pub fn new_conversation_view(
         .w_full()
         .max_w(760.0)
         .self_center()
-        .px(18.0)
-        .py(18.0)
+        .px(16.0)
+        .py(16.0)
         .gap(16.0)
         .children(scope_section)
         .child(notice);
@@ -196,7 +196,7 @@ pub fn new_conversation_view(
         .min_h(0.0)
         .scroll(ScrollSpec { stick_bottom: true })
         .child(body_inner)
-        .scroll_bar(&theme.kit);
+        .scroll_bar_styled(theme.scroll_bar());
 
     let files = &state.conversation_ui.new_files;
     let draft_empty = !files.can_send(&state.new_conversation_input.text);
@@ -303,7 +303,7 @@ fn scope_pill_el(
     let mut pill = row()
         .key(key)
         .h(28.0)
-        .px(10.0)
+        .px(8.0)
         .gap(6.0)
         .center_y()
         .radius(999.0)
@@ -653,9 +653,9 @@ fn optimistic_unsent_bubble(pending: &PendingMessage, theme: &UsineTheme) -> El 
                 .opacity(0.60)
                 .child(
                     col()
-                        .px(14.0)
-                        .py(10.0)
-                        .radius(12.0)
+                        .px(12.0)
+                        .py(8.0)
+                        .radius(theme.kit.radius.md)
                         .fill(theme.colors.surface0.alpha(0.70))
                         .border(1.0, theme.colors.border_subtle)
                         .child(

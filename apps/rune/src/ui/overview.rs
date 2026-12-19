@@ -414,7 +414,7 @@ fn stalled_section(
     let section = col()
         .key("section-stalled")
         .w_full()
-        .gap(10.0)
+        .gap(12.0)
         .child(section_heading("Stalled", Some(stalled.len()), None, theme));
 
     if stalled.is_empty() {
@@ -465,7 +465,7 @@ fn stalled_section(
         let r = table.row(
             row()
                 .key(format!("stalled-{idx}-{}", item.item.item_key))
-                .py(11.0)
+                .py(12.0)
                 .items_start()
                 .hover(theme.colors.surface0.alpha(0.65))
                 .cursor(Cursor::Pointer)
@@ -512,7 +512,7 @@ fn stalled_section(
 fn inline_pill(label: &str, tone: rune::Color, tooltip: Option<String>, theme: &UsineTheme) -> El {
     let mut p = row()
         .h(20.0)
-        .px(7.0)
+        .px(6.0)
         .center_y()
         .radius(999.0)
         .fill(tone.alpha(0.14))

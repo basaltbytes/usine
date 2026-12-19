@@ -276,6 +276,8 @@ pub(crate) fn scene_walkthrough_tables(state: &mut AppState) {
             },
             {
                 "b": "diagram",
+                "intro": ["Transcript fields"],
+                "hint": ["The sequence number orders incoming events."],
                 "nodes": [{
                     "id": "tail", "model": "Transcript", "change": "ctx",
                     "col": 0, "row": 0,

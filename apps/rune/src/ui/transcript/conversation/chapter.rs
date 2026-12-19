@@ -182,7 +182,7 @@ pub(super) fn chapter_header_el(
         .flex_wrap()
         .child(
             row()
-                .gap(7.0)
+                .gap(6.0)
                 .center_y()
                 .child(state_dot(state_key, theme))
                 .child(
@@ -242,14 +242,14 @@ pub(super) fn chapter_header_el(
     }
     title_row = title_row.child(times);
 
-    let mut meta = row().w_full().gap(10.0).center_y().flex_wrap();
+    let mut meta = row().w_full().gap(12.0).center_y().flex_wrap();
     if let Some(attempt) = &chapter.attempt {
         // Worker badge
         meta = meta.child(
             row()
                 .h(20.0)
-                .px(7.0)
-                .gap(5.0)
+                .px(6.0)
+                .gap(4.0)
                 .center_y()
                 .radius(theme.kit.radius.xs)
                 .fill(theme.colors.surface0)
@@ -338,7 +338,7 @@ pub(super) fn chapter_header_el(
         .child(meta);
     if has_top_divider {
         header = header
-            .pt(14.0)
+            .pt(12.0)
             .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle);
     }
 
@@ -400,7 +400,7 @@ pub(super) fn collapsible_meta_text(
         .key(format!("meta-toggle-{disclosure_key}"))
         .px(6.0)
         .py(4.0)
-        .gap(5.0)
+        .gap(4.0)
         .center_y()
         .radius(theme.kit.radius.xs)
         .hover(theme.colors.surface0.alpha(0.60))
@@ -444,6 +444,7 @@ pub(super) fn collapsible_meta_text(
         let content = if as_markdown {
             col().w_full().child(
                 Markdown::new(body)
+                    .style(crate::ui::markdown::catppuccin_markdown_style(theme, false))
                     .scroll_wide(true)
                     .selectable(true)
                     .on_link_tx(|s: &mut AppState, url, tx: &mut Tx| open_external_url(s, url, tx))
@@ -460,7 +461,7 @@ pub(super) fn collapsible_meta_text(
         block = block.child(
             col()
                 .w_full()
-                .padding(10.0)
+                .padding(8.0)
                 .radius(theme.kit.radius.sm)
                 .fill(theme.colors.mantle)
                 .border(1.0, theme.colors.border_subtle)

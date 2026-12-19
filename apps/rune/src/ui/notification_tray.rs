@@ -125,7 +125,7 @@ pub fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El
                     row()
                         .w_full()
                         .px(12.0)
-                        .pt(10.0)
+                        .pt(8.0)
                         .pb(4.0)
                         .gap(6.0)
                         .center_y()
@@ -175,13 +175,13 @@ pub fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El
             stick_bottom: false,
         })
         .child(body_content)
-        .scroll_bar(&theme.kit);
+        .scroll_bar_styled(theme.scroll_bar());
 
     let footer = row()
         .key("notification-tray-footer")
         .w_full()
         .px(16.0)
-        .py(10.0)
+        .py(8.0)
         .center_y()
         .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
         .child(
@@ -189,7 +189,7 @@ pub fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El
                 .key("notification-tray-view-all")
                 .px(4.0)
                 .py(2.0)
-                .radius(4.0)
+                .radius(theme.kit.radius.xs)
                 .hover(theme.colors.surface0.alpha(0.65))
                 .cursor(Cursor::Pointer)
                 .on_press(|s: &mut AppState| {

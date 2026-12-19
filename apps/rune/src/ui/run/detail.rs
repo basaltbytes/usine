@@ -141,7 +141,7 @@ fn workspace_header(
 
     let mut meta = row()
         .w_full()
-        .gap(10.0)
+        .gap(12.0)
         .center_y()
         .flex_wrap()
         .child(run_verdict_with_font(&verdict, theme.kit.ty.ui, theme));
@@ -280,7 +280,6 @@ fn workspace_header(
             .map(|actions| (Some(actions.bar), actions.details))
             .unwrap_or_default();
     let mut header = page_frame(col().key("run-workspace-header"))
-        .pb(20.0)
         .fill(theme.colors.base)
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
         .child(page_header(
@@ -406,7 +405,7 @@ fn task_document_pane(
         .max_w(READER_MAX_WIDTH)
         .px(24.0)
         .py(20.0)
-        .gap(16.0);
+        .gap(20.0);
 
     if let Some(back_btn) = back_to_transcript_button(run_state, theme) {
         inner = inner.child(back_btn);
@@ -430,7 +429,7 @@ fn task_document_pane(
     let result_section = if run.state == "Succeeded" {
         col()
             .w_full()
-            .pt(14.0)
+            .pt(12.0)
             .gap(8.0)
             .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
             .child(
@@ -447,7 +446,7 @@ fn task_document_pane(
     } else {
         col()
             .w_full()
-            .pt(14.0)
+            .pt(12.0)
             .gap(8.0)
             .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
             .child(
@@ -470,7 +469,7 @@ fn task_document_pane(
             stick_bottom: false,
         })
         .child(row().w_full().justify_center().child(inner))
-        .scroll_bar(&theme.kit)
+        .scroll_bar_styled(theme.scroll_bar())
 }
 
 fn event_document_pane(
@@ -485,7 +484,7 @@ fn event_document_pane(
         .max_w(READER_MAX_WIDTH)
         .px(24.0)
         .py(20.0)
-        .gap(16.0);
+        .gap(20.0);
 
     if let Some(back_btn) = back_to_transcript_button(run_state, theme) {
         inner = inner.child(back_btn);
@@ -514,7 +513,7 @@ fn event_document_pane(
             stick_bottom: false,
         })
         .child(row().w_full().justify_center().child(inner))
-        .scroll_bar(&theme.kit)
+        .scroll_bar_styled(theme.scroll_bar())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -587,7 +586,7 @@ fn transcript_reader_pane(
             prev_at != rs.at_bottom || prev_unread != rs.unread_count
         })
         .child(reader_column)
-        .scroll_bar(&theme.kit);
+        .scroll_bar_styled(theme.scroll_bar());
 
     let mut scroll_layer = col()
         .key("run-detail-scroll-layer")

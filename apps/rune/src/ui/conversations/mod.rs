@@ -41,7 +41,7 @@ fn pane_header(
     let title = text(title.to_owned()).truncate();
     if in_panel {
         return band
-            .px(18.0)
+            .px(16.0)
             .py(12.0)
             .gap(6.0)
             .child(
@@ -67,7 +67,7 @@ fn pane_header(
         .items_start()
         .scroll_x()
         .children(meta);
-    page_frame(band).pb(20.0).child(page_heading(
+    page_frame(band).child(page_heading(
         title,
         leading.map(|mark| (mark, 14.0)),
         Some(subtitle),

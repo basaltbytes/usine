@@ -28,7 +28,7 @@ pub(in crate::ui::loops) fn item_access(
     let selected = usize::from(current == Some("shared"));
     col()
         .w_full()
-        .gap(5.0)
+        .gap(4.0)
         .child(text("Item access").font(theme.kit.ty.small_medium).color(theme.colors.subtext1))
         .child(
             SegmentedControl::new(&["Exclusive", "Shared"], Some(selected))
@@ -37,7 +37,7 @@ pub(in crate::ui::loops) fn item_access(
                 .on_pick(move |s: &mut AppState, idx, _| {
                     on_change(s, if idx == 1 { "shared" } else { "exclusive" });
                 })
-                .build(&theme.kit)
+                .build(&theme.segmented_kit())
                 .key("loop-item-access"),
         )
         .child(
@@ -59,7 +59,7 @@ pub fn settings_section(
     theme: &UsineTheme,
     overlays: &mut Vec<El>,
 ) -> El {
-    let mut sec = col().w_full().gap(14.0);
+    let mut sec = col().w_full().gap(12.0);
 
     if flow.stream.is_item_stream()
         || state
@@ -120,12 +120,12 @@ pub fn settings_section(
         s.loops_ui.approval_mode = mode;
         edit_loop_field_and_check(s, &loop_id_app, "approval", Some(Value::String(next)));
     })
-    .build(&theme.kit)
+    .build(&theme.segmented_kit())
     .key("drawer-approval-seg");
 
     let mut approval_block = col()
         .w_full()
-        .gap(5.0)
+        .gap(4.0)
         .child(
             text("Approval")
                 .font(theme.kit.ty.small_medium)
@@ -357,13 +357,13 @@ pub fn settings_section(
                 Some(Value::String(next.to_owned())),
             );
         })
-        .build(&theme.kit)
+        .build(&theme.segmented_kit())
         .key("drawer-permissions-seg");
 
     sec = sec.child(
         row()
             .w_full()
-            .gap(10.0)
+            .gap(12.0)
             .child(
                 col()
                     .w(140.0)
@@ -466,7 +466,7 @@ pub fn settings_section(
     sec = sec.child(
         row()
             .w_full()
-            .gap(10.0)
+            .gap(12.0)
             .child(
                 col()
                     .grow(1.0)
@@ -546,6 +546,7 @@ pub fn settings_section(
             sel_col = sel_col.child(
                 Checkbox::new(checked)
                     .label(repo.clone())
+                    .hide_label()
                     .on_toggle(move |s: &mut AppState| {
                         if let Some((mut lp, _, _)) = s.loops_ui.effective_loop_pair(&loop_id_repo)
                         {
@@ -568,7 +569,16 @@ pub fn settings_section(
                         }
                     })
                     .build(&theme.kit)
-                    .key(format!("drawer-repo-{repo}")),
+                    .key(format!("drawer-repo-{repo}"))
+                    .gap(6.0)
+                    .child(
+                        text(repo.clone())
+                            .font(theme.kit.ty.ui)
+                            .color(theme.colors.text)
+                            .truncate()
+                            .shrink()
+                            .a11y_hidden(),
+                    ),
             );
         }
         if let Some(tags) = flow

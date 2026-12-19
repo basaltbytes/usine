@@ -19,8 +19,8 @@ pub(super) fn diff_panel_el(title: &str, patch: &str, key_suffix: &str, theme: &
 
     let header = row()
         .w_full()
-        .px(10.0)
-        .py(5.0)
+        .px(8.0)
+        .py(4.0)
         .gap(8.0)
         .center_y()
         .justify_between()
@@ -107,7 +107,7 @@ pub(super) fn diff_panel_el(title: &str, patch: &str, key_suffix: &str, theme: &
         let mut line_row = row()
             .w_full()
             .px(8.0)
-            .py(1.0)
+            .py(2.0)
             .gap(8.0)
             .items_start()
             .fill(bg);
@@ -133,7 +133,7 @@ pub(super) fn diff_panel_el(title: &str, patch: &str, key_suffix: &str, theme: &
 
     if total > MAX_DIFF_LINES {
         body = body.child(
-            row().w_full().px(10.0).py(4.0).child(
+            row().w_full().px(8.0).py(4.0).child(
                 text(format!("… {} more diff lines", total - MAX_DIFF_LINES))
                     .font(theme.kit.ty.small)
                     .color(theme.colors.overlay0),
@@ -279,8 +279,8 @@ pub fn render_ansi_terminal_el(
         .w_full()
         .max_h(MAX_CODE_PANEL_HEIGHT)
         .scroll_xy()
-        .child(col().padding(10.0).child(content_el))
-        .scroll_bar(&theme.kit)
+        .child(col().padding(8.0).child(content_el))
+        .scroll_bar_styled(theme.scroll_bar())
 }
 
 /// Renders a code, command, terminal output, or JSON panel with a copy action, bounded 384px
@@ -315,8 +315,8 @@ pub fn code_panel_el(
 
     let header = row()
         .w_full()
-        .px(10.0)
-        .py(5.0)
+        .px(8.0)
+        .py(4.0)
         .gap(8.0)
         .center_y()
         .justify_between()
@@ -371,7 +371,7 @@ pub fn code_panel_el(
             .selectable(true)
             .plain()
             .max_height(MAX_CODE_PANEL_HEIGHT)
-            .scroll_bar(true);
+            .scroll_bar_styled(theme.scroll_bar());
         if is_error && resolved_lang.is_none() && !display_body.is_empty() {
             code_view = code_view.spans(vec![
                 Span::new(0, display_body.len()).color(theme.colors.run_failed),

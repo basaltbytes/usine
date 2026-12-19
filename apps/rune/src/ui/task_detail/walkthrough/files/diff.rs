@@ -1,10 +1,11 @@
 use super::rows::{render_split_diff, render_unified_row};
 use crate::state::{AppState, WalkthroughDiffMode, compute_cached_file_diff};
 use crate::theme::{UsineTheme, icons};
+use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::task_detail::outputs;
 use crate::ui::task_detail::walkthrough::WalkthroughCtx;
-use rune::{Color, Cursor, El, TextStyle, col, icon, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune::{El, col, icon, row, text};
+use rune_kit::{Button, ButtonVariant, ControlSize, SegmentedControl};
 use std::collections::HashMap;
 use usine_rune_core::walkthrough::{
     FileContentResolution, OmissionReason, WalkthroughFile, WalkthroughFileDiff,
@@ -20,8 +21,8 @@ pub(super) fn render_expanded_diff(
         return row()
             .key(format!("{file_key}-binary"))
             .w_full()
-            .px(14.0)
-            .py(10.0)
+            .px(12.0)
+            .py(8.0)
             .gap(8.0)
             .center_y()
             .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
@@ -38,8 +39,8 @@ pub(super) fn render_expanded_diff(
         return row()
             .key(format!("{file_key}-empty"))
             .w_full()
-            .px(14.0)
-            .py(10.0)
+            .px(12.0)
+            .py(8.0)
             .gap(8.0)
             .center_y()
             .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
@@ -105,7 +106,7 @@ pub(super) fn render_expanded_diff(
             Some(
                 Button::new(ctx.strings.retry())
                     .variant(ButtonVariant::Outline)
-                    .control_size(ControlSize::Mini)
+                    .control_size(ControlSize::Small)
                     .on_press(move |s: &mut AppState| {
                         outputs::dispatch_project_blob(
                             s,
@@ -154,15 +155,15 @@ fn info_banner(message: &str, action: Option<El>, theme: &UsineTheme) -> El {
     let mut bar = row()
         .w_full()
         .px(12.0)
-        .py(7.0)
-        .gap(10.0)
+        .py(6.0)
+        .gap(12.0)
         .center_y()
         .justify_between()
         .fill(theme.colors.surface0.alpha(0.45))
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
         .child(
             row()
-                .gap(7.0)
+                .gap(6.0)
                 .center_y()
                 .grow(1.0)
                 .shrink()
@@ -188,65 +189,27 @@ fn render_mode_toolbar(
     active_mode: WalkthroughDiffMode,
 ) -> El {
     let theme = ctx.theme;
-    let modes = [
-        (
-            WalkthroughDiffMode::Unified,
-            ctx.strings.unified(),
-            "unified",
-        ),
-        (WalkthroughDiffMode::Split, ctx.strings.split(), "split"),
-    ];
-
-    let mut seg = row()
-        .padding(2.0)
-        .gap(2.0)
-        .radius(theme.kit.radius.sm)
-        .fill(theme.colors.base)
-        .border(1.0, theme.colors.border_subtle);
-
-    for (mode, label, suffix) in modes {
-        let selected = active_mode == mode;
-        let fkey = file_key.to_owned();
-        seg = seg.child(
-            row()
-                .key(format!("{file_key}-mode-{suffix}"))
-                .h(22.0)
-                .px(8.0)
-                .center()
-                .radius(4.0)
-                .fill(if selected {
-                    theme.colors.mauve.alpha(0.16)
-                } else {
-                    Color::TRANSPARENT
-                })
-                .hover(if selected {
-                    theme.colors.mauve.alpha(0.20)
-                } else {
-                    theme.colors.surface0.alpha(0.65)
-                })
-                .cursor(Cursor::Pointer)
-                .on_press(move |s: &mut AppState| {
-                    if let Some(active) = s.active_task.as_mut() {
-                        active
-                            .walkthrough
-                            .file_diff_modes
-                            .insert(fkey.clone(), mode);
-                        if !active.walkthrough.file_diff_cache.contains_key(&fkey) {
-                            active.recompute_open_file_diffs();
-                        }
-                    }
-                })
-                .child(
-                    text(label)
-                        .font(TextStyle::new(11.5, if selected { 600.0 } else { 400.0 }).lh(14.0))
-                        .color(if selected {
-                            theme.colors.mauve
-                        } else {
-                            theme.colors.subtext0
-                        }),
-                ),
-        );
-    }
+    let modes = [WalkthroughDiffMode::Unified, WalkthroughDiffMode::Split];
+    let fkey = file_key.to_owned();
+    let seg = SegmentedControl::new(
+        &[ctx.strings.unified(), ctx.strings.split()],
+        modes.iter().position(|&mode| mode == active_mode),
+    )
+    .label("Diff mode")
+    .fit()
+    .on_pick(move |s: &mut AppState, index, _| {
+        if let Some(active) = s.active_task.as_mut() {
+            active
+                .walkthrough
+                .file_diff_modes
+                .insert(fkey.clone(), modes[index]);
+            if !active.walkthrough.file_diff_cache.contains_key(&fkey) {
+                active.recompute_open_file_diffs();
+            }
+        }
+    })
+    .build(&theme.segmented_kit())
+    .key(format!("{}-mode", sanitize_key_segment(file_key)));
 
     row()
         .w_full()

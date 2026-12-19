@@ -37,7 +37,7 @@ pub fn mount_preview_dialog(state: &AppState, theme: &UsineTheme, overlays: &mut
 
     if modal.loading {
         body = body.child(
-            row().w_full().py(28.0).center().child(
+            row().w_full().py(24.0).center().child(
                 text("Loading preview…")
                     .font(theme.kit.ty.ui)
                     .color(theme.colors.subtext0),
@@ -150,8 +150,8 @@ fn preview_loaded_body(
         out = out.child(
             row()
                 .w_full()
-                .padding(14.0)
-                .radius(6.0)
+                .padding(16.0)
+                .radius(theme.kit.radius.sm)
                 .fill(theme.colors.base)
                 .border(1.0, theme.colors.border_subtle)
                 .child(
@@ -163,8 +163,8 @@ fn preview_loaded_body(
     } else {
         let mut table = col()
             .w_full()
-            .radius(6.0)
-            .clip_rounded(6.0)
+            .radius(theme.kit.radius.sm)
+            .clip_rounded(theme.kit.radius.sm)
             .fill(theme.colors.base)
             .border(1.0, theme.colors.border_subtle);
         for (idx, item) in data.items.iter().enumerate() {
@@ -181,7 +181,7 @@ fn preview_loaded_body(
                 .w_full()
                 .padding(12.0)
                 .gap(8.0)
-                .radius(6.0)
+                .radius(theme.kit.radius.sm)
                 .fill(theme.colors.crust)
                 .border(1.0, theme.colors.border_subtle)
                 .child(
@@ -209,11 +209,12 @@ fn preview_loaded_body(
                         })
                         .child(
                             Markdown::new(&prompt.text)
+                                .style(crate::ui::markdown::catppuccin_markdown_style(theme, false))
                                 .scroll_wide(false)
                                 .build(&theme.kit)
                                 .key("preview-prompt-md"),
                         )
-                        .scroll_bar(&theme.kit),
+                        .scroll_bar_styled(theme.scroll_bar()),
                 ),
         );
     }
@@ -221,9 +222,9 @@ fn preview_loaded_body(
     if !data.failures.is_empty() {
         let mut fail_col = col()
             .w_full()
-            .padding(10.0)
+            .padding(8.0)
             .gap(6.0)
-            .radius(6.0)
+            .radius(theme.kit.radius.sm)
             .fill(theme.colors.run_failed.alpha(0.12))
             .border(1.0, tone_border(theme.colors.run_failed))
             .child(
@@ -270,7 +271,7 @@ fn preview_item_row(
     let mut r = row()
         .key(format!("preview-item-{}", item.item_key))
         .w_full()
-        .px(10.0)
+        .px(8.0)
         .py(8.0)
         .gap(8.0)
         .center_y()
@@ -289,7 +290,7 @@ fn preview_item_row(
             .px(6.0)
             .gap(4.0)
             .center_y()
-            .radius(4.0)
+            .radius(theme.kit.radius.xs)
             .fill(theme.colors.surface0)
             .child(icon(stream_icon(&stream), 11.0).color(theme.colors.mauve))
             .child(

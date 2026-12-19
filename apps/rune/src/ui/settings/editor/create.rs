@@ -59,7 +59,7 @@ pub fn create_entity_panel(
 
             let card_body = col()
                 .w_full()
-                .gap(14.0)
+                .gap(12.0)
                 .child(field_block(
                     name_label,
                     Some(name_hint),

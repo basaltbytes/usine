@@ -195,7 +195,7 @@ pub fn out_of_memory_el(oom: &OutOfMemoryKillsView, theme: &UsineTheme) -> El {
     let mut box_el = col()
         .key("run-oom-warning")
         .w_full()
-        .padding(10.0)
+        .padding(8.0)
         .gap(6.0)
         .radius(theme.kit.radius.sm)
         .fill(theme.colors.warning.alpha(0.10))

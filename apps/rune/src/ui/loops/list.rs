@@ -22,7 +22,7 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme) -> El {
         .map(|cfg| project_quarantined(cfg, project_id))
         .unwrap_or_default();
 
-    let mut content = col().w_full().px(24.0).pb(20.0).gap(16.0);
+    let mut content = col().w_full().px(24.0).pb(20.0).gap(20.0);
 
     if loops.is_empty() && quarantined.is_empty() {
         content = content.child(empty_state(
@@ -47,7 +47,7 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme) -> El {
     }
 
     if !quarantined.is_empty() {
-        let mut q_section = col().w_full().gap(10.0).pt(8.0).child(
+        let mut q_section = col().w_full().gap(12.0).pt(8.0).child(
             row()
                 .gap(8.0)
                 .center_y()
@@ -78,7 +78,7 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme) -> El {
             stick_bottom: false,
         })
         .child(content)
-        .scroll_bar(&theme.kit)
+        .scroll_bar_styled(theme.scroll_bar())
 }
 
 fn loop_list_row(state: &AppState, project_id: &str, lp: &LoopFileView, theme: &UsineTheme) -> El {
@@ -117,7 +117,7 @@ fn loop_list_row(state: &AppState, project_id: &str, lp: &LoopFileView, theme: &
         triggers = triggers.child(
             row()
                 .h(20.0)
-                .px(7.0)
+                .px(6.0)
                 .shrink()
                 .min_w(0.0)
                 .max_w(260.0)
@@ -139,12 +139,12 @@ fn loop_list_row(state: &AppState, project_id: &str, lp: &LoopFileView, theme: &
         triggers = triggers.child(
             row()
                 .h(20.0)
-                .px(7.0)
+                .px(6.0)
                 .shrink()
                 .min_w(0.0)
                 .max_w(260.0)
                 .center_y()
-                .radius(4.0)
+                .radius(theme.kit.radius.xs)
                 .fill(theme.colors.base)
                 .border(1.0, theme.colors.border_subtle)
                 .help(cond.clone())
@@ -163,7 +163,7 @@ fn loop_list_row(state: &AppState, project_id: &str, lp: &LoopFileView, theme: &
         triggers = triggers.child(
             row()
                 .h(20.0)
-                .px(7.0)
+                .px(6.0)
                 .shrink()
                 .min_w(0.0)
                 .max_w(260.0)
@@ -219,7 +219,7 @@ fn loop_list_row(state: &AppState, project_id: &str, lp: &LoopFileView, theme: &
     // Essential mode: agent name and brain are plain text — never links to hidden Agent pages.
     let mut meta_row = row()
         .w_full()
-        .gap(10.0)
+        .gap(12.0)
         .center_y()
         .flex_wrap()
         .child(
@@ -295,15 +295,15 @@ fn quarantined_card(q: &QuarantinedLoopView, theme: &UsineTheme) -> El {
     col()
         .key(format!("list-quarantined-{}", q.name))
         .w_full()
-        .padding(14.0)
+        .padding(16.0)
         .gap(6.0)
-        .radius(8.0)
+        .radius(theme.kit.radius.md)
         .fill(theme.colors.mantle)
         .border(1.0, tone_border(theme.colors.run_failed))
         .child(
             row()
                 .w_full()
-                .gap(10.0)
+                .gap(12.0)
                 .center_y()
                 .justify_between()
                 .child(
@@ -318,7 +318,7 @@ fn quarantined_card(q: &QuarantinedLoopView, theme: &UsineTheme) -> El {
                 .child(
                     row()
                         .h(20.0)
-                        .px(7.0)
+                        .px(6.0)
                         .shrink_by(0.0)
                         .center()
                         .radius(999.0)

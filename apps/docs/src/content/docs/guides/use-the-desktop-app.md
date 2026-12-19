@@ -197,6 +197,10 @@ When you move a card on the **Board**, it appears in the destination lane immedi
 
 In project and instance settings, use the tabs below the heading to switch between **General**, **Access**, and **History**. Your permissions determine which tabs appear. Lists use the available width. Editors stay in a narrower column on wide windows.
 
+On a task, select **Result**, **Files**, **Issue**, or **Walkthrough** when available. The underline marks the active tab on task and settings pages.
+
+Use the segmented controls to switch between **Flow** and **List** on **Loops**, choose a run drawer tab, or compare changes in **Unified** or **Split** view. In **History**, select a revision kind to filter the list. Scroll the control horizontally if the window is too narrow to show all kinds. In statistics, select **7d**, **30d**, or **all** to change the reporting period.
+
 ## Read tables
 
 Tables on **Overview**, **Tasks**, and settings pages use the full width of their cards. In a narrow window, scroll horizontally inside a card to see the remaining columns.

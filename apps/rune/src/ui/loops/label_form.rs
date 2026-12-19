@@ -39,7 +39,7 @@ pub fn mount_label_form(
             stick_bottom: false,
         })
         .child(body)
-        .scroll_bar(&theme.kit);
+        .scroll_bar_styled(theme.scroll_bar());
 
     Popover::new("flow-label-editor")
         .anchor_key(anchor)
@@ -331,9 +331,9 @@ fn label_color_section(
             row()
                 .key("label-color-none")
                 .h(20.0)
-                .px(7.0)
+                .px(6.0)
                 .center()
-                .radius(4.0)
+                .radius(theme.kit.radius.xs)
                 .fill(if is_no_color {
                     theme.colors.surface1
                 } else {
@@ -381,7 +381,7 @@ fn label_color_section(
                     .role("button")
                     .label(format!("Select color #{hex}"))
                     .size(22.0, 22.0)
-                    .radius(11.0)
+                    .radius(999.0)
                     .fill(swatch_color)
                     .border(
                         if active { 2.0 } else { 1.0 },
@@ -439,7 +439,7 @@ fn label_color_section(
                 .center_y()
                 .child(
                     el().size(20.0, 20.0)
-                        .radius(10.0)
+                        .radius(999.0)
                         .fill(preview_swatch)
                         .border(1.0, theme.colors.border_strong),
                 )
@@ -463,7 +463,7 @@ fn label_lane_section(form: &LabelFormState, scene: &FlowSceneData, theme: &Usin
         lane_names.push(cur.clone());
     }
 
-    let mut pills = row().w_full().gap(5.0).flex_wrap().child(lane_pill(
+    let mut pills = row().w_full().gap(4.0).flex_wrap().child(lane_pill(
         "No lane",
         form.lane.is_none(),
         None,
@@ -541,7 +541,7 @@ fn lane_pill(label: &str, active: bool, value: Option<String>, theme: &UsineThem
         .h(22.0)
         .px(8.0)
         .center()
-        .radius(6.0)
+        .radius(999.0)
         .fill(if active {
             theme.colors.mauve.alpha(0.18)
         } else {

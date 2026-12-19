@@ -272,7 +272,7 @@ pub(crate) fn throughput_chart(
             );
 
         let x_indices = sampled_x_indices(periods.len(), 5);
-        let mut x_axis = row().w_full().pl(38.0).justify_between().center_y();
+        let mut x_axis = row().w_full().pl(24.0).justify_between().center_y();
         for idx in x_indices {
             if let Some(p) = periods.get(idx) {
                 x_axis = x_axis.child(
@@ -519,7 +519,7 @@ pub(crate) fn needs_attention_chart(
             );
 
         let x_indices = sampled_x_indices(periods.len(), 5);
-        let mut x_axis = row().w_full().pl(38.0).justify_between().center_y();
+        let mut x_axis = row().w_full().pl(24.0).justify_between().center_y();
         for idx in x_indices {
             if let Some(p) = periods.get(idx) {
                 x_axis = x_axis.child(
@@ -541,11 +541,11 @@ pub(crate) fn needs_attention_chart(
 
 fn legend_swatch(label: &str, color: Color, theme: &UsineTheme) -> El {
     row()
-        .gap(5.0)
+        .gap(4.0)
         .center_y()
         .child(
             el().size(8.0, 8.0)
-                .radius(2.0)
+                .radius(crate::theme::RADIUS_XXS)
                 .shrink_by(0.0)
                 .fill(color)
                 .a11y_hidden(),

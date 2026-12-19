@@ -7,8 +7,8 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use rune::{
-    Color, Cursor, El, LineCap, Live, LiveRev, Shape, TextStyle, Tx, canvas_with_live, col, el,
-    icon, row, text,
+    Color, Cursor, El, LineCap, Live, LiveRev, Shape, Tx, canvas_with_live, col, el, icon, row,
+    text,
 };
 use usine_rune_core::flow::{arrowhead_triangle, sample_rounded_polyline, split_dashed};
 use usine_rune_core::walkthrough::{
@@ -300,8 +300,8 @@ fn estimate_node_height(node: &DiagramNode) -> f32 {
         h += 18.0;
     }
     for comp in &node.compartments {
-        // Compartment padding (12) + border (1) + uppercase label (12) + gap (4).
-        h += 29.0;
+        // Compartment padding (12) + border (1) + uppercase label (16) + gap (4).
+        h += 33.0;
         for row_inlines in &comp.rows {
             let plain = inline_plain_text(row_inlines);
             // Conservative 7.2px char width accounts for mixed mono/code/body spans.
@@ -340,7 +340,7 @@ pub fn render_diagram_block(
     diagram_key: &str,
 ) -> El {
     let theme = ctx.theme;
-    let mut outer = col().key(diagram_key).w_full().gap(10.0);
+    let mut outer = col().key(diagram_key).w_full().gap(12.0);
 
     if let Some(intro_inlines) = intro
         && !intro_inlines.is_empty()
@@ -516,7 +516,7 @@ pub fn render_diagram_block(
         edge_label_endpoints,
     });
 
-    let mut stage = el().size(canvas_w, total_h);
+    let mut stage = el().key("diagram").size(canvas_w, total_h);
 
     let hover_dim = hover.clone();
     stage = stage.child(
@@ -571,11 +571,7 @@ pub fn render_diagram_block(
             .fill(theme.colors.base)
             .border(1.0, tone_border(color))
             .live_opacity(&opacity)
-            .child(
-                text(label)
-                    .font(TextStyle::new(10.5, 500.0).lh(13.0))
-                    .color(color),
-            );
+            .child(text(label).font(theme.mono_sm()).color(color));
         stage = stage.child(pill);
     }
 
@@ -622,7 +618,7 @@ fn render_node_card(
 
     let mut header = row().w_full().gap(6.0).center_y().justify_between().child(
         text(node.model.clone())
-            .font(TextStyle::new(12.0, 600.0).mono().lh(16.0))
+            .font(theme.kit.ty.mono)
             .color(theme.colors.text)
             .truncate()
             .grow(1.0)
@@ -634,15 +630,11 @@ fn render_node_card(
         header = header.child(
             row()
                 .h(17.0)
-                .px(5.0)
+                .px(4.0)
                 .center()
                 .radius(999.0)
                 .fill(tone.alpha(0.15))
-                .child(
-                    text(badge.clone())
-                        .font(TextStyle::new(10.0, 600.0).lh(12.0))
-                        .color(tone),
-                ),
+                .child(text(badge.clone()).font(theme.mono_sm()).color(tone)),
         );
     }
 
@@ -652,7 +644,7 @@ fn render_node_card(
 
     let mut top = col()
         .w_full()
-        .px(10.0)
+        .px(8.0)
         .py(8.0)
         .gap(2.0)
         .corners(inset_header_corners(theme.kit.radius.sm))
@@ -666,7 +658,7 @@ fn render_node_card(
     if let Some(nlabel) = &node.nlabel {
         top = top.child(
             text(nlabel.clone())
-                .font(TextStyle::new(11.0, 400.0).lh(14.0))
+                .font(theme.mono_sm())
                 .color(theme.colors.subtext0)
                 .truncate(),
         );
@@ -694,19 +686,19 @@ fn render_node_card(
     for comp in &node.compartments {
         let mut comp_col = col()
             .w_full()
-            .px(10.0)
+            .px(8.0)
             .py(6.0)
-            .gap(3.0)
+            .gap(2.0)
             .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
             .child(
                 text(comp.label.to_ascii_uppercase())
-                    .font(TextStyle::new(9.5, 600.0).lh(12.0).tracking(0.5))
+                    .font(theme.mono_sm())
                     .color(theme.colors.overlay0),
             );
         for row_inlines in &comp.rows {
             comp_col = comp_col.child(inline::render_inlines_styled(
                 row_inlines,
-                TextStyle::new(11.0, 400.0).lh(15.0),
+                theme.mono_sm(),
                 theme.colors.subtext1,
                 theme,
             ));

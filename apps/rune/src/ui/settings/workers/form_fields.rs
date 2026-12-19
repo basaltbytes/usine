@@ -117,9 +117,9 @@ pub(super) fn provisioner_api_keys_editor(
             row()
                 .key(format!("worker-prov-apikey-{safe_w}-{idx}"))
                 .w_full()
-                .px(10.0)
-                .py(7.0)
-                .gap(10.0)
+                .px(8.0)
+                .py(6.0)
+                .gap(12.0)
                 .center_y()
                 .radius(theme.kit.radius.sm)
                 .fill(theme.colors.surface0.alpha(0.32))
@@ -305,7 +305,7 @@ pub(super) fn provisioner_timings_section(
 ) -> El {
     col()
         .w_full()
-        .gap(10.0)
+        .gap(12.0)
         .child(
             text("Provisioner timings (optional, seconds)")
                 .font(theme.kit.ty.small_medium)

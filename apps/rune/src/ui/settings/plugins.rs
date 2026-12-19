@@ -184,9 +184,9 @@ fn preflight_block(
         }
         let mut item = col()
             .w_full()
-            .px(10.0)
+            .px(8.0)
             .py(8.0)
-            .gap(3.0)
+            .gap(2.0)
             .radius(theme.kit.radius.sm)
             .fill(theme.colors.crust.alpha(0.55))
             .border(1.0, theme.colors.border_subtle)
@@ -509,7 +509,7 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
         content = content.child(
             col()
                 .w_full()
-                .gap(10.0)
+                .gap(12.0)
                 .child(
                     Callout::danger()
                         .role("alert")
@@ -555,7 +555,7 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
                 theme,
             ));
         } else {
-            let mut list = col().key("plugins-card-list").w_full().gap(14.0);
+            let mut list = col().key("plugins-card-list").w_full().gap(12.0);
             for plugin in &view.plugins {
                 list = list.child(plugin_list_card(state, plugin, theme));
             }
@@ -678,7 +678,7 @@ pub fn detail_view(
             col()
                 .w_full()
                 .px(12.0)
-                .py(10.0)
+                .py(8.0)
                 .radius(theme.kit.radius.sm)
                 .fill(theme.colors.crust)
                 .border(1.0, theme.colors.border_subtle)

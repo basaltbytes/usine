@@ -291,7 +291,7 @@ pub fn run_who_el(agent: &str, brain: &AgentBrain, state: &AppState, theme: &Usi
                 .center_y()
                 .help(label.to_owned())
                 .label(label.to_owned())
-                .child(brand_mark_el(mark)),
+                .child(brand_mark_el(mark, theme)),
         )
     } else if !label.is_empty() {
         Some(
@@ -470,8 +470,8 @@ pub fn run_issues_strip_el(
         let mut chip = row()
             .key(format!("{key_prefix}-issue-{idx}"))
             .h(22.0)
-            .px(7.0)
-            .gap(5.0)
+            .px(6.0)
+            .gap(4.0)
             .center_y()
             .radius(theme.kit.radius.sm)
             .fill(theme.colors.surface0.alpha(0.75))
@@ -526,8 +526,8 @@ pub fn personal_token_badge_el(pt: &PersonalTokenNotice, key: &str, theme: &Usin
     row()
         .key(key)
         .h(20.0)
-        .px(7.0)
-        .gap(5.0)
+        .px(6.0)
+        .gap(4.0)
         .center_y()
         .radius(999.0)
         .fill(theme.colors.surface0.alpha(0.75))

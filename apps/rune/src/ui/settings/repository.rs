@@ -133,7 +133,7 @@ fn loop_project_for_link(loop_name: &str, fallback_project: Option<&str>) -> Opt
 fn repository_identity_header(state: &AppState, repository: &str, theme: &UsineTheme) -> El {
     row()
         .w_full()
-        .gap(10.0)
+        .gap(12.0)
         .center_y()
         .child(repository_mark_with_pixels(
             repository,
@@ -146,7 +146,7 @@ fn repository_identity_header(state: &AppState, repository: &str, theme: &UsineT
                 .h(24.0)
                 .px(8.0)
                 .center_y()
-                .radius(4.0)
+                .radius(theme.kit.radius.xs)
                 .fill(theme.colors.surface0)
                 .border(1.0, theme.colors.border_subtle)
                 .child(
@@ -236,7 +236,7 @@ fn repository_form_card(state: &AppState, repository: &str, theme: &UsineTheme) 
 
     let body = col()
         .w_full()
-        .gap(14.0)
+        .gap(12.0)
         .child(fact_row(
             "Repository",
             repository_identity_header(state, repository, theme),
@@ -377,7 +377,7 @@ fn hex_swatch_el(hex_opt: Option<&str>, theme: &UsineTheme) -> El {
         .shrink_by(0.0)
         .child(
             el().size(10.0, 10.0)
-                .radius(5.0)
+                .radius(theme.kit.radius.sm)
                 .fill(dot_color)
                 .border(1.0, theme.colors.border_strong)
                 .a11y_hidden(),
@@ -403,7 +403,7 @@ fn facts_and_labels_section(
         let proj_id_settings = proj.id.clone();
         let proj_id_board = proj.id.clone();
         row()
-            .gap(10.0)
+            .gap(12.0)
             .center_y()
             .flex_wrap()
             .child(
@@ -412,7 +412,7 @@ fn facts_and_labels_section(
                     .role("link")
                     .px(6.0)
                     .py(2.0)
-                    .radius(4.0)
+                    .radius(theme.kit.radius.xs)
                     .cursor(Cursor::Pointer)
                     .focusable(true)
                     .hover_fill(theme.colors.mauve.alpha(0.14))
@@ -433,7 +433,7 @@ fn facts_and_labels_section(
                     .role("link")
                     .px(6.0)
                     .py(2.0)
-                    .radius(4.0)
+                    .radius(theme.kit.radius.xs)
                     .cursor(Cursor::Pointer)
                     .focusable(true)
                     .hover_fill(Color::WHITE.alpha(0.06))
@@ -571,7 +571,7 @@ fn facts_and_labels_section(
                         .grow(1.2)
                         .shrink()
                         .min_w(140.0)
-                        .gap(3.0)
+                        .gap(2.0)
                         .child(row().child(github_label_chip(
                             &lbl.name,
                             lbl.color.as_deref(),
