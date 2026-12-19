@@ -3,7 +3,7 @@
 mod cards;
 mod tables;
 
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::inset_header_corners;
 use crate::ui::task_detail::walkthrough::{WalkthroughCtx, code, diagram, files, inline, mermaid};
 use cards::{render_cards, render_patterns, render_tests};
@@ -81,7 +81,7 @@ fn render_callout(
             .gap(8.0)
             .radius(theme.kit.radius.md)
             .fill(theme.colors.mauve.alpha(0.10))
-            .border(1.0, theme.colors.mauve.alpha(0.35))
+            .border(1.0, tone_border(theme.colors.mauve))
             .child(
                 row()
                     .gap(7.0)
@@ -101,7 +101,7 @@ fn render_callout(
             .gap(8.0)
             .radius(theme.kit.radius.md)
             .fill(theme.colors.warning.alpha(0.10))
-            .border(1.0, theme.colors.warning.alpha(0.35))
+            .border(1.0, tone_border(theme.colors.warning))
             .child(
                 row()
                     .gap(7.0)

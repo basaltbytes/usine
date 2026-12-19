@@ -1,6 +1,6 @@
 //! `LabelForm` popover for creating, renaming, coloring, re-laning, and deleting project labels.
 
-use rune::{Color, Cursor, El, ScrollSpec, TextEdit, col, el, row, text};
+use rune::{Cursor, El, ScrollSpec, TextEdit, col, el, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Placement, Popover, ScrollBar, TextInput};
 use usine_rune_core::flow::{
     Focus, GITHUB_LABEL_SWATCHES, LabelFields, color_problem, description_problem,
@@ -9,7 +9,7 @@ use usine_rune_core::flow::{
 };
 
 use crate::state::AppState;
-use crate::theme::{UsineTheme, icons, rgb};
+use crate::theme::{ThemedPopover, UsineTheme, icons, rgb, tone_border};
 use crate::ui::loops::state::{FlowSceneData, LabelFormState};
 
 /// Mounts the `LabelForm` popover into `overlays` when a label is open for editing/creation.
@@ -61,7 +61,7 @@ pub fn mount_label_form(
             }
         })
         .child(scrollable)
-        .build_overlay(&theme.kit, overlays);
+        .mount(theme, overlays);
 }
 
 fn label_delete_confirm_body(orig: &str, scene: &FlowSceneData, theme: &UsineTheme) -> El {
@@ -342,7 +342,7 @@ fn label_color_section(
                 .border(
                     1.0,
                     if is_no_color {
-                        theme.colors.mauve
+                        tone_border(theme.colors.mauve)
                     } else {
                         theme.colors.border_subtle
                     },
@@ -388,7 +388,7 @@ fn label_color_section(
                         if active {
                             theme.colors.text
                         } else {
-                            Color::WHITE.alpha(0.18)
+                            theme.colors.border_strong
                         },
                     )
                     .cursor(Cursor::Pointer)
@@ -550,7 +550,7 @@ fn lane_pill(label: &str, active: bool, value: Option<String>, theme: &UsineThem
         .border(
             1.0,
             if active {
-                theme.colors.mauve
+                tone_border(theme.colors.mauve)
             } else {
                 theme.colors.border_subtle
             },

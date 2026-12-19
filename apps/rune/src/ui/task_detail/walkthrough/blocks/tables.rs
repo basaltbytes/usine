@@ -1,4 +1,4 @@
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::inset_header_corners;
 use crate::ui::task_detail::walkthrough::{WalkthroughCtx, file_status_tone, inline};
 use rune::{El, TextStyle, col, icon, row, text};
@@ -204,7 +204,7 @@ pub(super) fn render_i18n(
                         .center()
                         .radius(4.0)
                         .fill(tone.alpha(0.14))
-                        .border(1.0, tone.alpha(0.35))
+                        .border(1.0, tone_border(tone))
                         .child(
                             text(item.status.as_str())
                                 .font(TextStyle::new(10.5, 600.0).mono().lh(13.0))

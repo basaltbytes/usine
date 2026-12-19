@@ -8,7 +8,7 @@ mod inline;
 mod structure;
 
 use crate::state::{AppState, Route};
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::inset_header_corners;
 use crate::ui::components::open_markdown_link;
 use blocks::render_blocks;
@@ -63,13 +63,13 @@ pub fn catppuccin_diagram_style(theme: &UsineTheme) -> rune_kit::mermaid::Diagra
     style.surface = c.mantle;
     style.surface_border = c.border_subtle;
     style.node_fill = c.surface0;
-    style.node_border = c.surface1;
+    style.node_border = c.border_strong;
     style.line = c.subtext1;
     style.cluster_fill = c.surface0.alpha(0.32);
     // Opaque warm Catppuccin Mocha amber-tinted card over `mantle` so sequence lifelines
     // and graph edges never bleed behind notes or git tag badges.
     style.note_fill = crate::theme::rgb(0x3a, 0x35, 0x2b);
-    style.note_border = c.warning.alpha(0.42);
+    style.note_border = tone_border(c.warning);
     style.font = TextStyle {
         size: 12.5,
         line_height: 17.0,

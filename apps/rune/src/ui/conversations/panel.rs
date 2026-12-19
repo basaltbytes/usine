@@ -1,6 +1,6 @@
 //! Slide-over `ConversationPanel` overlay mountable over any route.
 
-use rune::{Color, El, Spring, SpringPair, Transition, Tx, col, row};
+use rune::{El, Spring, SpringPair, Transition, Tx, col, row};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant, scrim};
 
 use crate::state::{AppState, ConversationPanelView};
@@ -53,7 +53,7 @@ pub fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El
         .fill(theme.colors.base)
         .radius(12.0)
         .clip_rounded(12.0)
-        .border(1.0, Color::WHITE.alpha(0.12))
+        .border(1.0, theme.colors.border_overlay)
         .hit()
         .on_press(|_: &mut AppState| {})
         .child(body);

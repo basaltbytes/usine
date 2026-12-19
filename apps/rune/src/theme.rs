@@ -2,8 +2,8 @@
 //! for `usine-rune` in essential mode.
 
 use rune::color::srgb_decode;
-use rune::{Color, TextStyle};
-use rune_kit::{Kit, PaletteFocus, PaletteSeed, StateColors};
+use rune::{Color, El, TextStyle};
+use rune_kit::{Kit, PaletteFocus, PaletteSeed, Popover, StateColors};
 
 /// Exact Catppuccin Mocha semantic colors matching `apps/web/src/index.css`.
 #[derive(Clone, Copy, Debug)]
@@ -30,7 +30,12 @@ pub struct UsineColors {
     pub border_subtle: Color,
     pub border_input: Color,
     pub border_strong: Color,
+    pub border_overlay: Color,
     pub overlay_scrim: Color,
+}
+
+pub fn tone_border(color: Color) -> Color {
+    color.alpha(0.34)
 }
 
 impl UsineColors {
@@ -58,6 +63,7 @@ impl UsineColors {
             border_subtle: Color::WHITE.alpha(0.07),
             border_input: Color::WHITE.alpha(0.10),
             border_strong: Color::WHITE.alpha(0.16),
+            border_overlay: Color::WHITE.alpha(0.12),
             overlay_scrim: rgb(0x11, 0x11, 0x1b).alpha(0.72),
         }
     }
@@ -95,6 +101,21 @@ pub struct UsineTheme {
     pub colors: UsineColors,
 }
 
+pub trait ThemedPopover {
+    fn mount(self, theme: &UsineTheme, overlays: &mut Vec<El>);
+}
+
+impl ThemedPopover for Popover {
+    fn mount(self, theme: &UsineTheme, overlays: &mut Vec<El>) {
+        // Rune Kit appends the surface after any anchor and dismiss layers, with a fixed 0.5 alpha.
+        let start = overlays.len();
+        self.build_overlay(&theme.kit, overlays);
+        if let Some(surface) = overlays[start..].last_mut() {
+            surface.set_border(1.0, theme.colors.border_overlay);
+        }
+    }
+}
+
 impl UsineTheme {
     /// Builds the Catppuccin Mocha desktop theme.
     pub fn mocha() -> Self {
@@ -111,7 +132,7 @@ impl UsineTheme {
         let make_state = |fg: Color| StateColors {
             bg: fg.alpha(0.13),
             fg,
-            border: fg.alpha(0.34),
+            border: tone_border(fg),
             icon: fg,
         };
 
@@ -158,7 +179,7 @@ impl UsineTheme {
         kit.c.border_strong = colors.border_strong;
         kit.c.border_focus = colors.mauve;
         kit.c.border_active = colors.mauve;
-        kit.c.std_border = colors.surface1;
+        kit.c.std_border = colors.border_subtle;
 
         kit.c.hover = Color::WHITE.alpha(0.06);
         kit.c.pressed = Color::WHITE.alpha(0.11);

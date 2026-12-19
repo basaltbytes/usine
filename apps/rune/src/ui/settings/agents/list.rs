@@ -1,7 +1,7 @@
 use super::form::agent_form_body;
 use super::{build_agent_json, effort_tone, harness_badge_el};
 use crate::state::{AppState, Route};
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::empty_state;
 use crate::ui::components::inset_header_corners;
 use crate::ui::markdown::sanitize_key_segment;
@@ -39,7 +39,7 @@ fn invalid_agents_alert_card(invalid: &[InvalidAgentView], theme: &UsineTheme) -
         .gap(10.0)
         .radius(theme.kit.radius.md)
         .fill(theme.colors.run_failed.alpha(0.08))
-        .border(1.0, theme.colors.run_failed.alpha(0.38))
+        .border(1.0, tone_border(theme.colors.run_failed))
         .child(
             row()
                 .gap(8.0)
@@ -71,7 +71,7 @@ fn invalid_agents_alert_card(invalid: &[InvalidAgentView], theme: &UsineTheme) -
             .flex_wrap()
             .radius(theme.kit.radius.sm)
             .fill(theme.colors.crust.alpha(0.55))
-            .border(1.0, theme.colors.run_failed.alpha(0.28))
+            .border(1.0, tone_border(theme.colors.run_failed))
             .cursor(Cursor::Pointer)
             .focusable(true)
             .hover_fill(theme.colors.run_failed.alpha(0.14))

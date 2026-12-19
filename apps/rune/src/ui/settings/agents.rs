@@ -4,7 +4,7 @@ mod form;
 mod list;
 
 use crate::state::{AppState, Route};
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::brand_mark_el;
 use crate::ui::markdown::{plain_markdown_el, sanitize_key_segment};
 use crate::ui::settings::editor::{
@@ -393,7 +393,7 @@ fn loop_links_row(
                     .center_y()
                     .radius(999.0)
                     .fill(theme.colors.mauve.alpha(0.12))
-                    .border(1.0, theme.colors.mauve.alpha(0.32))
+                    .border(1.0, tone_border(theme.colors.mauve))
                     .cursor(Cursor::Pointer)
                     .focusable(true)
                     .hover_fill(theme.colors.mauve.alpha(0.20))

@@ -11,7 +11,7 @@ use usine_rune_core::flow::{
 };
 
 use crate::state::AppState;
-use crate::theme::{UsineTheme, icons, rgb};
+use crate::theme::{UsineTheme, icons, rgb, tone_border};
 pub use crate::ui::components::{brand_mark_el, with_raised_shadow};
 use crate::ui::loops::state::{open_label_popover, open_loop_drawer, open_moment_popover};
 
@@ -163,9 +163,9 @@ pub fn label_node(
     }
 
     let (border_w, border_col) = if selected {
-        (2.0, accent)
+        (2.0, theme.colors.mauve)
     } else {
-        (1.0, accent.alpha(0.35))
+        (1.0, theme.colors.border_strong)
     };
 
     col()
@@ -202,7 +202,7 @@ pub fn label_node(
 /// Renders the dashed `+ New label` slot node (`200 × 52`) placed below the Flow layout.
 pub fn new_label_node(slot: [f32; 4], open: bool, theme: &UsineTheme) -> El {
     let border_col = if open {
-        theme.colors.mauve
+        tone_border(theme.colors.mauve)
     } else {
         theme.colors.border_strong
     };
@@ -253,9 +253,9 @@ pub fn loop_node(props: LoopNodeProps<'_>, theme: &UsineTheme) -> El {
     let loop_id_click = flow.id.clone();
 
     let (border_w, border_col) = if props.selected {
-        (2.0, theme.colors.mauve.alpha(0.72))
+        (2.0, tone_border(theme.colors.mauve))
     } else if props.failed {
-        (1.0, theme.colors.run_failed.alpha(0.65))
+        (1.0, tone_border(theme.colors.run_failed))
     } else {
         (1.0, theme.colors.border_input)
     };
@@ -554,7 +554,7 @@ fn moment_row(
 
     if has_problem {
         btn = btn
-            .border(1.0, theme.colors.run_failed.alpha(0.65))
+            .border(1.0, tone_border(theme.colors.run_failed))
             .child(icon(&icons::ALERT, 12.0).color(theme.colors.run_failed));
     }
     btn

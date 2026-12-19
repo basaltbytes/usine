@@ -16,7 +16,7 @@ use usine_rune_core::walkthrough::{
 };
 
 use crate::state::AppState;
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::task_detail::walkthrough::{WalkthroughCtx, inline, jump_to_section};
 
 const CARD_W: f32 = 204.0;
@@ -569,7 +569,7 @@ pub fn render_diagram_block(
             .center()
             .radius(999.0)
             .fill(theme.colors.base)
-            .border(1.0, color.alpha(0.45))
+            .border(1.0, tone_border(color))
             .live_opacity(&opacity)
             .child(
                 text(label)
@@ -615,8 +615,8 @@ fn render_node_card(
 ) -> El {
     let tone = change_tone(node.change, theme);
     let border_color = match node.change {
-        DiagramChange::New => theme.colors.run_succeeded.alpha(0.48),
-        DiagramChange::Mod => theme.colors.warning.alpha(0.48),
+        DiagramChange::New => tone_border(theme.colors.run_succeeded),
+        DiagramChange::Mod => tone_border(theme.colors.warning),
         DiagramChange::Ctx => theme.colors.border_input,
     };
 
@@ -683,7 +683,7 @@ fn render_node_card(
         .fill(theme.colors.base)
         .border_layout()
         .border(1.0, border_color)
-        .hover_border(theme.colors.mauve)
+        .hover_border(tone_border(theme.colors.mauve))
         .live_opacity(opacity)
         .on_hover_change(move |_s: &mut AppState, entering: bool, tx: &mut Tx| {
             hover.set_hovered_for(&nid, entering);

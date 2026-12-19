@@ -10,7 +10,7 @@ use usine_rune_core::flow::{
 };
 
 use crate::state::AppState;
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{ThemedPopover, UsineTheme, icons, tone_border};
 use crate::ui::loops::label_form::mount_label_form;
 use crate::ui::loops::nodes::{lifted_accent_color, moment_title_and_phrase};
 use crate::ui::loops::state::{FlowSceneData, OutcomeFormState, edit_loop_labels_and_check};
@@ -198,7 +198,7 @@ fn mount_change_editor(
             s.loops_ui.open_moment_anchor = None;
         })
         .child(body)
-        .build_overlay(&theme.kit, overlays);
+        .mount(theme, overlays);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -255,7 +255,7 @@ fn moment_label_section(
                     .center_y()
                     .radius(999.0)
                     .fill(tone.alpha(0.12))
-                    .border(1.0, tone.alpha(0.38))
+                    .border(1.0, tone_border(tone))
                     .child(
                         text(format!("{sign} {name}"))
                             .font(theme.kit.ty.small_medium)

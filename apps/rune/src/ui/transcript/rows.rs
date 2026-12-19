@@ -18,7 +18,7 @@ use usine_rune_core::transcript::{
 use crate::state::{
     AppState, OutlineSelection, clock_label, clock_seconds_label, day_time_label, full_time_label,
 };
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{
     github_label_chip, item_mark_el, open_external_url, state_dot, usine_mark_running_el,
     with_raised_shadow,
@@ -221,10 +221,7 @@ pub fn note_row_el(
                 .colors
                 .run_failed
                 .alpha(if is_selected { 0.14 } else { 0.08 }),
-            theme
-                .colors
-                .run_failed
-                .alpha(if is_selected { 0.55 } else { 0.28 }),
+            tone_border(theme.colors.run_failed),
         ),
         NoticeTone::Warning => (
             theme.colors.warning,
@@ -232,10 +229,7 @@ pub fn note_row_el(
                 .colors
                 .warning
                 .alpha(if is_selected { 0.14 } else { 0.07 }),
-            theme
-                .colors
-                .warning
-                .alpha(if is_selected { 0.50 } else { 0.25 }),
+            tone_border(theme.colors.warning),
         ),
         NoticeTone::Plain => (
             theme.colors.subtext0,
@@ -245,7 +239,7 @@ pub fn note_row_el(
                 theme.colors.mantle.alpha(0.65)
             },
             if is_selected {
-                theme.colors.mauve.alpha(0.45)
+                tone_border(theme.colors.mauve)
             } else {
                 theme.colors.border_subtle
             },
@@ -420,7 +414,7 @@ pub fn update_navigation_el(
     let (fill, border, hover, ink) = if has_unread {
         (
             theme.colors.mauve.alpha(0.16),
-            theme.colors.mauve.alpha(0.45),
+            tone_border(theme.colors.mauve),
             theme.colors.mauve.alpha(0.24),
             theme.colors.mauve,
         )
@@ -498,7 +492,7 @@ fn inline_pill(label: &str, tone: Color, theme: &UsineTheme) -> El {
         .center_y()
         .radius(999.0)
         .fill(tone.alpha(0.14))
-        .border(1.0, tone.alpha(0.32))
+        .border(1.0, tone_border(tone))
         .child(
             text(label.to_owned())
                 .font(theme.kit.ty.small_medium)

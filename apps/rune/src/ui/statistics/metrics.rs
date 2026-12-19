@@ -3,7 +3,7 @@ use super::{
     theme_fingerprint,
 };
 use crate::state::{format_cost, format_tokens};
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::inset_header_corners;
 use crate::ui::statistics::charts::{
     ChartHoverState, ShareBarHoverState, SparkReadoutKind, SparklineSpec, compute_spark_buckets,
@@ -270,7 +270,7 @@ pub(super) fn kpi_first_time_right_card(
                     .center_y()
                     .radius(theme.kit.radius.sm)
                     .fill(theme.colors.warning.alpha(0.11))
-                    .border(1.0, theme.colors.warning.alpha(0.36))
+                    .border(1.0, tone_border(theme.colors.warning))
                     .child(icon(&icons::ALERT, 14.0).color(theme.colors.warning))
                     .child(
                         text(memory_kills_summary(

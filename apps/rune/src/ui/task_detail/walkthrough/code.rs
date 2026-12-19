@@ -1,6 +1,7 @@
 //! Pinned `CodeBlock` excerpt viewer with `plain | change | diff` modes, mark & change
 //! highlights, `expect.mismatch` warning bar, and GitHub `#diff-<sha256>R<line>` deep links.
 
+use crate::theme::tone_border;
 use crate::ui::components::inset_header_corners;
 use std::collections::HashSet;
 
@@ -203,7 +204,7 @@ pub fn render_code_block(ctx: &WalkthroughCtx<'_>, block: &CodeBlock, block_key:
                 .center_y()
                 .flex_wrap()
                 .fill(theme.colors.warning.alpha(0.11))
-                .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.warning.alpha(0.32))
+                .border_sides([1.0, 0.0, 0.0, 0.0], tone_border(theme.colors.warning))
                 .child(icon(&icons::ALERT, 13.0).color(theme.colors.warning))
                 .child(
                     text(ctx.strings.expect_mismatch())

@@ -13,7 +13,7 @@ use super::helpers::{
 };
 use super::serialize::{build_worker_json, validate_worker_numeric_fields};
 use crate::state::{AppState, Route, day_time_label};
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::empty_state;
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
@@ -128,7 +128,7 @@ fn worker_list_row(
                 .gap(8.0)
                 .center_y()
                 .fill(theme.colors.run_failed.alpha(0.09))
-                .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.run_failed.alpha(0.28))
+                .border_sides([1.0, 0.0, 0.0, 0.0], tone_border(theme.colors.run_failed))
                 .child(icon(&icons::ALERT, 13.0).color(theme.colors.run_failed))
                 .child(
                     text(format!(

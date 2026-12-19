@@ -1,5 +1,5 @@
 use crate::state::AppState;
-use crate::theme::{UsineTheme, icons, rgb};
+use crate::theme::{UsineTheme, icons, rgb, tone_border};
 use crate::ui::components::inset_header_corners;
 use rune::{Color, El, Span, Tx, col, icon, rich, row, text};
 use rune_kit::syntax::{Syntax, SyntaxTheme, lang_for_path};
@@ -392,7 +392,7 @@ pub fn code_panel_el(
         .border(
             1.0,
             if is_error {
-                theme.colors.run_failed.alpha(0.30)
+                tone_border(theme.colors.run_failed)
             } else {
                 theme.colors.border_subtle
             },

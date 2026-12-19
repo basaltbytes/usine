@@ -3,7 +3,7 @@ use super::{
     ensure_agent_object, form_str, suggested_models_for_harness,
 };
 use crate::state::AppState;
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::brand_mark_el;
 use crate::ui::markdown::{plain_markdown_el, sanitize_key_segment};
 use crate::ui::settings::editor::{
@@ -90,12 +90,9 @@ fn harness_selector(
         if active {
             pill = pill
                 .fill(theme.colors.surface0)
-                .border(1.0, theme.colors.mauve.alpha(0.45));
-        } else {
-            pill = pill.border(1.0, Color::TRANSPARENT);
-            if !disabled {
-                pill = pill.hover_fill(Color::WHITE.alpha(0.05));
-            }
+                .border(1.0, tone_border(theme.colors.mauve));
+        } else if !disabled {
+            pill = pill.hover_fill(Color::WHITE.alpha(0.05));
         }
 
         if disabled {
@@ -192,7 +189,7 @@ pub(super) fn agent_form_body(state: &AppState, agent_name: &str, theme: &UsineT
                 .border(
                     1.0,
                     if active {
-                        theme.colors.mauve.alpha(0.45)
+                        tone_border(theme.colors.mauve)
                     } else {
                         theme.colors.border_subtle
                     },

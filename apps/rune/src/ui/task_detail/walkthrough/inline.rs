@@ -5,7 +5,7 @@
 use rune::{Color, El, Span, TextStyle, col, rich, row, text};
 use usine_rune_core::walkthrough::{Inline, MdNode};
 
-use crate::theme::UsineTheme;
+use crate::theme::{UsineTheme, tone_border};
 
 #[derive(Clone, Copy, Default)]
 struct ActiveStyle {
@@ -135,7 +135,7 @@ pub fn tag_pill(label: &str, theme: &UsineTheme) -> El {
         .center_y()
         .radius(999.0)
         .fill(theme.colors.mauve.alpha(0.14))
-        .border(1.0, theme.colors.mauve.alpha(0.28))
+        .border(1.0, tone_border(theme.colors.mauve))
         .child(
             text(label.to_owned())
                 .font(TextStyle::new(11.0, 500.0).lh(14.0))

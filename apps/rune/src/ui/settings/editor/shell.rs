@@ -13,7 +13,7 @@ use super::{
     status_pill,
 };
 use crate::state::{AppState, Route};
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{loading_skeleton_panel, usine_mark_running_el};
 use crate::ui::markdown::sanitize_key_segment;
 
@@ -424,7 +424,7 @@ pub fn entity_editor_shell(
             .gap(12.0)
             .radius(theme.kit.radius.md)
             .fill(theme.colors.run_failed.alpha(0.08))
-            .border(1.0, theme.colors.run_failed.alpha(0.42))
+            .border(1.0, tone_border(theme.colors.run_failed))
             .child(
                 row()
                     .gap(8.0)

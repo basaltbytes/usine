@@ -10,7 +10,7 @@ use super::helpers::{
 };
 use super::summary::worker_read_summary_card;
 use crate::state::{AppState, Route, day_time_label, elapsed_label};
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{brand_mark_el, empty_state};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{settings_card, status_pill};
@@ -41,7 +41,7 @@ fn machines_card(worker: &WorkerConfigurationView, theme: &UsineTheme) -> El {
                 .gap(6.0)
                 .radius(theme.kit.radius.sm)
                 .fill(theme.colors.run_failed.alpha(0.09))
-                .border(1.0, theme.colors.run_failed.alpha(0.38))
+                .border(1.0, tone_border(theme.colors.run_failed))
                 .child(
                     row()
                         .w_full()
@@ -209,7 +209,7 @@ fn machine_row(
             .center_y()
             .radius(4.0)
             .fill(theme.colors.mauve.alpha(0.14))
-            .border(1.0, theme.colors.mauve.alpha(0.32))
+            .border(1.0, tone_border(theme.colors.mauve))
             .cursor(Cursor::Pointer)
             .focusable(true)
             .hover_fill(theme.colors.mauve.alpha(0.22))
@@ -523,7 +523,7 @@ fn preflight_and_findings_card(
             .gap(6.0)
             .radius(theme.kit.radius.sm)
             .fill(theme.colors.warning.alpha(0.09))
-            .border(1.0, theme.colors.warning.alpha(0.36))
+            .border(1.0, tone_border(theme.colors.warning))
             .child(
                 row()
                     .gap(8.0)

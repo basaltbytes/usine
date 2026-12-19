@@ -13,7 +13,7 @@ use usine_rune_core::walkthrough::{
 };
 
 use crate::state::{AppState, BlobLoadCache};
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::task_detail::outputs;
 use crate::ui::task_detail::walkthrough::{
     WalkthroughCtx, file_status_tone, inline, jump_to_section, toggle_file_reviewed,
@@ -313,7 +313,7 @@ fn render_entry_row(
         .center()
         .radius(4.0)
         .fill(tone.alpha(0.14))
-        .border(1.0, tone.alpha(0.35))
+        .border(1.0, tone_border(tone))
         .child(
             text(file.status.as_str())
                 .font(TextStyle::new(11.0, 600.0).mono().lh(14.0))
@@ -456,7 +456,7 @@ fn render_entry_row(
         .border(
             1.0,
             if viewed {
-                theme.colors.run_succeeded
+                tone_border(theme.colors.run_succeeded)
             } else {
                 theme.colors.border_strong
             },

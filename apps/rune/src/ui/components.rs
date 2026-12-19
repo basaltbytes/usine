@@ -25,7 +25,7 @@ use usine_rune_core::api::types::{BrandMark, MarkDrawing, MarkFill};
 use usine_rune_core::flow::parse_hex_rgb;
 
 use crate::state::AppState;
-use crate::theme::{UsineTheme, icons, rgb};
+use crate::theme::{UsineTheme, icons, rgb, tone_border};
 
 /// Exact 7-tile coordinates on a 64×64 grid matching `apps/web/src/components/usine-mark.tsx`.
 const USINE_MARK_TILES: [(f32, f32); 7] = [
@@ -534,7 +534,7 @@ pub fn status_badge(state: &str, label: Option<&str>, theme: &UsineTheme) -> El 
         .center_y()
         .radius(999.0)
         .fill(tone.alpha(0.13))
-        .border(1.0, tone.alpha(0.30))
+        .border(1.0, tone_border(tone))
         .child(indicator)
         .child(
             text(text_label.to_owned())
