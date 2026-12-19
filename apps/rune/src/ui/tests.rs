@@ -2330,7 +2330,7 @@ fn c5_non_admin_route_guards_palette_visibility_and_hidden_admin_links() {
     // Non-admin catalog excludes configuration references.
     assert!(!rt.state.reference_catalog().shows_configuration);
 
-    // Admin-only routes & ProjectHistory (without maintain) are blocked with zero backend requests.
+    // Leaving Overview stops run statistics, even when the destination is restricted.
     for blocked in [
         Route::InstanceSettings,
         Route::Agents,
@@ -2349,10 +2349,14 @@ fn c5_non_admin_route_guards_palette_visibility_and_hidden_admin_links() {
         },
     ] {
         assert!(!rt.state.can_access_route(&blocked));
+        let leaving_overview = rt.state.route == Route::Overview;
         rt.state.navigate(blocked.clone());
+        if leaving_overview {
+            assert!(matches!(rx.try_recv(), Ok(AppCommand::CloseRunStatistics)));
+        }
         assert!(
             rx.try_recv().is_err(),
-            "non-admin navigating to {blocked:?} must fire ZERO backend commands"
+            "blocked route {blocked:?} must not request data"
         );
     }
 
