@@ -14,6 +14,12 @@ Configuration forms preserve keys that the server supplies even when the desktop
 
 On **Overview** and in the notification tray, a pending action disables the other buttons on that entry. A successful action removes the entry immediately. After a board move succeeds, you can move another card while the board syncs. See [Find page actions](../docs/src/content/docs/guides/use-the-desktop-app.md#find-page-actions).
 
+## Member access
+
+Without [project access](../docs/src/content/docs/guides/use-the-desktop-app.md#visible-pages-and-essential-mode), the sidebar offers **Tokens** and **Connections…**. The app checks posting access for each conversation scope and intervention access for each live run. If permissions block every run action, the action bar shows the server's explanation.
+
+Use `--scene conversations-read-only`, `--scene run-without-intervene`, `--scene run-access-denied`, or `--scene no-project-access` to inspect these states.
+
 ## Supervisor conversations
 
 [Message the supervisor](../docs/src/content/docs/guides/use-the-desktop-app.md#message-the-supervisor) from a conversation or the run drawer. Attach files with the picker, paste, or drag and drop. Sent messages stay visible while the thread refreshes. The thread shows image previews, download links, live reasoning, operation targets, and reported token and cost totals. The composer shows context usage when available. The sidebar, toolbar, and inbox refresh their unread counts from the server when the window regains focus.

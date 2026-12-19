@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use rune::TextEdit;
 use usine_rune_core::api::types::{
     ConversationEventEntry, ConversationListEntry, ConversationStatusView, ConversationView,
-    TurnEventPayload,
+    ProjectView, TurnEventPayload,
 };
 use usine_rune_core::commands::{AppCommand, ConversationCreateOrigin};
 use usine_rune_core::conversations::PendingMessage;
@@ -397,17 +397,41 @@ impl AppState {
         self.request_navigate(Route::Conversations);
     }
 
-    /// Resolves the default project scope for a new conversation (`active route's project` ->
-    /// `first project` -> `None` for Instance).
+    pub fn conversation_projects(&self) -> impl Iterator<Item = &ProjectView> {
+        let member = self.server.member_login.is_some() && self.can_read_overview();
+        self.ordered_projects().into_iter().filter(move |project| {
+            member && project.can.as_ref().is_some_and(|can| can.converse.allowed)
+        })
+    }
+
+    pub fn can_converse(&self, project: Option<&str>) -> bool {
+        match project {
+            Some(id) => self.conversation_projects().any(|p| p.project_id() == id),
+            None => {
+                self.server.member_login.is_some()
+                    && self.can_read_overview()
+                    && self
+                        .session_can
+                        .as_ref()
+                        .is_some_and(|can| can.converse.allowed)
+            }
+        }
+    }
+
+    /// Returns the selected scope, even if it is now read-only. Without a selection,
+    /// uses the active project if writable, then the first writable project, then
+    /// the instance (`None`).
     pub fn default_new_conversation_scope(&self) -> Option<String> {
         if let Some(chosen) = &self.conversation_ui.selected_scope {
             return chosen.clone();
         }
-        if let Some(active_proj) = self.route.active_project() {
-            return Some(active_proj.to_owned());
+        if let Some(active) = self.route.active_project()
+            && self.can_converse(Some(active))
+        {
+            return Some(active.to_owned());
         }
-        self.ordered_projects()
-            .first()
+        self.conversation_projects()
+            .next()
             .map(|p| p.project_id().into_owned())
     }
 

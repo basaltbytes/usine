@@ -19,7 +19,7 @@ use usine_rune_core::transcript::{
 
 use crate::state::{AppState, DisclosureState, OutlineSelection, RunState};
 
-pub use composer::{SessionComposerParams, active_composer_session, session_composer_view};
+pub use composer::{active_composer_session, session_composer_view};
 pub use conversation::{ConversationParams, conversation_view};
 pub use rows::{current_activity_el, update_navigation_el};
 
