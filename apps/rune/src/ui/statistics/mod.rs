@@ -891,7 +891,7 @@ mod tests {
             .statistics
             .runs_data_by_window
             .insert(StatisticsWindow::Days30, sample_run_statistics());
-        rt.click("stats-window-30d");
+        rt.click("stats-window/segment1");
         assert_eq!(rt.state.statistics.window, StatisticsWindow::Days30);
         assert!(!rt.state.statistics.loading);
         assert!(!rt.state.statistics.runs_loading);
@@ -983,7 +983,7 @@ mod tests {
                 window: StatisticsWindow::Days7
             }
         ));
-        rt2.click("agent-stats-window-developer-30d");
+        rt2.click("agent-stats-window-developer/segment1");
         assert_eq!(rt2.state.statistics.agent_window, StatisticsWindow::Days30);
         assert!(!rt2.state.statistics.agent_loading);
         assert!(rx.try_recv().is_err());
