@@ -147,9 +147,17 @@ The desktop app reads `settings.web_pages` from the connected instance and shows
 
 Changes to `settings.web_pages` apply live without restarting the app. See [Essential mode](/guides/open-the-web-ui/#essential-mode) and [Web pages](/reference/configuration/settings/#web-pages).
 
+## Check when a page last updated
+
+The page header shows **Last updated** and the local time of the latest successful read. If a read keeps failing for more than a minute, the header shows the latest error. The app keeps the last available data on screen. While live updates are disconnected, the app checks the active page every minute.
+
+- If **Board** or **Tasks** can't load a project, select **Retry**. **Project not found** means the server couldn't find the requested project.
+- If you see **Task not found**, select **Back to the board** to open the project's board. If only the description fails to load, you can still inspect the task and its run history.
+- If you see **GitHub not connected**, select **Finish setup** to open **Setup**.
+
 ## Find page actions
 
-Each page starts with a heading. Look to its right for actions such as **New loop**, **Merge**, or **Activate factory**. On a run page, the heading shows the loop name. The run status and links to related work appear below it.
+Look to the right of the page heading for actions such as **New loop**, **Merge**, or **Activate factory**. On a run page, the heading shows the loop name. The run status and links to related work appear below it.
 
 In project and instance settings, use the tabs below the heading to switch between **General**, **Access**, and **History**. Your permissions determine which tabs appear. Lists use the available width. Editors stay in a narrower column on wide windows.
 

@@ -29,6 +29,8 @@ The Cargo workspace contains two crates with `#![forbid(unsafe_code)]`:
   - Catppuccin Mocha palette and 7-tile `usine` mark (`theme.rs`)
   - Essential-mode screens: Overview (without Statistics), Project Board, Tasks, Task detail with PR merge check and merge, Run detail with Markdown transcript and live Steer composer, Loops, conditional Supervisor Conversations (one-time approval or denial only), Setup, and `⌘K` command palette (`ui/`)
 
+[Check when a page last updated](../docs/src/content/docs/guides/use-the-desktop-app.md#check-when-a-page-last-updated) explains refresh warnings, retries, and how to finish GitHub setup.
+
 ### Page layout
 
 Use `ui::components::page_header` for the page heading, optional mark, metadata, and actions. Use `page_scroll` for scrolling pages and `page_frame` for fixed headers. Settings lists use the available width and forms cap their content at 920 points. The headless tests in `src/ui/tests_design.rs` check the registered scenes at 1360 × 860 and 960 × 620.
