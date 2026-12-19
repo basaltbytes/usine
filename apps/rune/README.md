@@ -10,7 +10,11 @@ The [configuration editor](../docs/src/content/docs/guides/use-the-desktop-app.m
 
 Configuration forms preserve keys that the server supplies even when the desktop app has no control for them. Changing a worker kind removes settings specific to the previous kind.
 
-**Factory setup** supports GitHub App recovery and optional supervisor configuration. [Edit configuration](../docs/src/content/docs/guides/use-the-desktop-app.md#edit-configuration) covers loop repairs, scheduled and plugin triggers, plugin settings, and switching between forms and YAML or Markdown.
+[Factory setup](../docs/src/content/docs/guides/use-the-desktop-app.md#set-up-a-local-instance) suggests the GitHub App owner, lists fixes for each access problem, and lets you recheck GitHub access. It warns when a personal token lacks workflow access and shows supervisor readiness above the optional form.
+
+Inspect the setup flow with `--scene setup-access-problems`, `setup-workflows-withheld`, `setup-supervisor-ready`, or `setup-supervisor-not-ready`. The owner hints use `setup-no-owner`, `setup-organization`, `setup-user`, `setup-unknown-owner`, `setup-missing-owner`, and `setup-several-owners`.
+
+[Edit configuration](../docs/src/content/docs/guides/use-the-desktop-app.md#edit-configuration) covers loop repairs, scheduled and plugin triggers, plugin settings, and switching between forms and YAML or Markdown.
 
 In **Loops > Flow**, open **Loop actions** beside **Preview** to edit the loop source, view its history, or delete it after confirmation. Use `--scene loops-menu` and `--scene loops-source` to inspect the menu and the text editor.
 

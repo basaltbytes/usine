@@ -77,6 +77,14 @@ pub use task::{
 };
 pub use toasts_notify::{TOAST_ERROR_SECS, TOAST_INFO_SECS, ToastPayload};
 
+#[derive(Default)]
+pub enum SetupRead {
+    #[default]
+    Idle,
+    Checking,
+    Failed(String),
+}
+
 /// Lifecycle state of an asynchronous GitHub owner avatar image fetch/decode.
 #[derive(Clone, Debug)]
 pub enum OwnerAvatarEntry {
@@ -124,7 +132,9 @@ pub struct AppState {
     pub add_remote_name: TextEdit,
     pub add_remote_error: Option<String>,
     pub setup_credentials: TextEdit,
-    pub confirm_replace_app: bool,
+    pub setup_read: SetupRead,
+    pub setup_runtime_running: Option<bool>,
+    pub confirming_replacement: Option<serde_json::Value>,
     pub setup_app_name: TextEdit,
     pub setup_app_org: TextEdit,
     pub last_opened_auth_url: Option<String>,

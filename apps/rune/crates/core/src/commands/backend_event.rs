@@ -293,7 +293,10 @@ pub enum BackendEvent {
         events: Vec<ConversationEventEntry>,
         next: u64,
     },
+    SetupReading,
+    SetupLoadFailed(String),
     SetupLoaded {
+        runtime_running: Option<bool>,
         setup: SetupStateView,
         providers: Option<ProviderStatusView>,
     },
