@@ -304,6 +304,17 @@ pub(crate) fn scene_source(state: &mut AppState, lines: usize) {
     }
 }
 
+pub(crate) fn scene_changed_by(state: &mut AppState) {
+    scene_project_settings(state);
+    state.entity_editor.latest_revision = Some(ConfigurationRevisionSummary {
+        number: 18,
+        actor: Some("Alex".into()),
+        time: "2026-12-10T17:48:00Z".into(),
+        message: None,
+        entities: vec![ConfigurationEntityKey::new("project", "core")],
+    });
+}
+
 pub(crate) fn scene_file_error(state: &mut AppState) {
     seed_full_mode_base(state);
     state.route = Route::Loops {

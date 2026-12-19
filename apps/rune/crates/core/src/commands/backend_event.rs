@@ -313,6 +313,7 @@ pub enum BackendEvent {
         identifier: String,
         result: Result<ConfigurationEntityView, String>,
     },
+    EntityRevisionLoaded(super::EntityRevision),
     ConfigurationDraftChecked {
         request: String,
         result: Result<crate::api::types::ConfigurationDraftView, String>,

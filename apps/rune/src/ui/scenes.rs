@@ -123,6 +123,7 @@ static SCENES: &[SceneEntry] = &[
     ("editor-99", |s| full::scene_source(s, 99)),
     ("editor-1000", |s| full::scene_source(s, 1000)),
     ("editor-file-error", full::scene_file_error),
+    ("editor-changed-by", full::scene_changed_by),
     ("workers", scene_workers),
     ("worker-detail", scene_worker_detail),
     ("plugins", scene_plugins),

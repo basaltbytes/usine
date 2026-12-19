@@ -372,7 +372,11 @@ pub(super) fn repair(state: &AppState, project: &str, theme: &UsineTheme) -> El 
         can_edit: permissions.map_or(writable, |p| p.replace_configuration_entity.allowed),
         can_delete: permissions.map_or(writable, |p| p.delete_configuration_entity.allowed),
         direct_edit: true,
-        history_route: None,
+        history_route: (state.is_admin() || state.can("maintain", Some(project))).then(|| {
+            crate::state::Route::ProjectHistory {
+                project: project.to_owned(),
+            }
+        }),
         references: Vec::new(),
         allow_text_toggle: false,
     };

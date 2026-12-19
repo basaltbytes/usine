@@ -15,6 +15,7 @@ use super::{
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{loading_skeleton_panel, usine_mark_running_el};
+use crate::ui::live_clock::LiveClockKind;
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::palette::page::{self, PageButton};
 
@@ -253,6 +254,37 @@ pub fn entity_editor_shell(
     {
         let kind = config.kind.clone();
         let identifier = config.identifier.clone();
+        if let Some(revision) = &ed.latest_revision {
+            let actor = revision.actor.as_deref().unwrap_or("Local operator");
+            let clock = state.live_clocks.bind(
+                format!("entity-changed-{safe_id}"),
+                &revision.time,
+                LiveClockKind::AgoSeconds,
+                state.deterministic_now_ms,
+            );
+            actions = actions.child(
+                row()
+                    .gap(4.0)
+                    .center_y()
+                    .shrink()
+                    .min_w(0.0)
+                    .help(revision.time.clone())
+                    .child(
+                        text(format!("Changed by {actor} ·"))
+                            .font(theme.kit.ty.small)
+                            .color(theme.colors.subtext0)
+                            .truncate()
+                            .shrink()
+                            .min_w(0.0),
+                    )
+                    .child(
+                        text(LiveClockKind::AgoSeconds.placeholder())
+                            .font(theme.kit.ty.small)
+                            .color(theme.colors.subtext0)
+                            .live_text(&clock),
+                    ),
+            );
+        }
         actions = actions.child(
             Button::new("View history")
                 .icon(&icons::HISTORY)

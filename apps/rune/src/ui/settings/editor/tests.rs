@@ -645,3 +645,52 @@ fn invalid_yaml_stays_editable_and_late_diagnostics_do_not_replace_new_edits() {
     assert!(state.entity_editor.text_mode);
     assert_eq!(state.entity_editor.source_input.text, "kind: [");
 }
+
+#[test]
+fn editor_ignores_late_history_and_names_the_local_operator_for_anonymous_changes() {
+    use usine_rune_core::api::types::ConfigurationRevisionSummary;
+    use usine_rune_core::commands::{BackendEvent, EntityRevision};
+
+    let (mut state, _) = make_state();
+    state.deterministic_now_ms = Some(1_796_925_600_000);
+    let mut rt = Runtime::new(state, editor_view, (960.0, 760.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    assert!(rt.find("entity-view-history-agent-developer").is_some());
+    assert!(
+        !collect_texts(&rt)
+            .iter()
+            .any(|s| s.starts_with("Changed by"))
+    );
+    for (name, head) in [("other", 4), ("developer", 3), ("developer", 4)] {
+        rt.update(|s, tx| {
+            s.apply_backend_event(
+                BackendEvent::EntityRevisionLoaded(EntityRevision {
+                    key: ConfigurationEntityKey::new("agent", name),
+                    head,
+                    revision: ConfigurationRevisionSummary {
+                        number: 2,
+                        actor: None,
+                        time: "2026-12-10T17:48:00Z".into(),
+                        message: None,
+                        entities: vec![],
+                    },
+                }),
+                tx,
+            );
+        });
+        rt.frame(0.1);
+        assert_eq!(
+            collect_texts(&rt)
+                .iter()
+                .any(|s| s == "Changed by Local operator ·"),
+            name == "developer" && head == 4
+        );
+    }
+    assert_eq!(
+        rt.state
+            .live_clocks
+            .current_text("entity-changed-agent-developer")
+            .as_deref(),
+        Some("12m ago")
+    );
+}
