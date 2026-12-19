@@ -137,13 +137,9 @@ pub(super) fn mount_operation_confirm_dialog(
                 .variant(ButtonVariant::Contrast)
                 .control_size(ControlSize::Regular)
                 .on_press(move |s: &mut AppState| {
-                    s.pending_operation_confirm = None;
-                    s.send(AppCommand::CallOperation {
-                        operation: pending.operation.clone(),
-                        parameters: pending.parameters.clone(),
-                        repository: pending.repository.clone(),
-                        label: pending.label.clone(),
-                    });
+                    if let Some(call) = s.pending_operation_confirm.take() {
+                        s.call_operation(call);
+                    }
                 })
                 .build(&theme.kit)
                 .key("operation-confirm-submit-btn"),

@@ -499,6 +499,7 @@ impl FetchCtx {
                 }
             }
             AppCommand::CallOperation {
+                request_id,
                 operation,
                 parameters,
                 repository,
@@ -518,6 +519,7 @@ impl FetchCtx {
                             label
                         };
                         self.emit(BackendEvent::OperationResult {
+                            request_id,
                             operation,
                             label: action_label.clone(),
                             result: Ok(msg),
@@ -535,6 +537,7 @@ impl FetchCtx {
                         };
                         let err_msg = err.to_string();
                         self.emit(BackendEvent::OperationResult {
+                            request_id,
                             operation,
                             label: action_label.clone(),
                             result: Err(err_msg),

@@ -1,3 +1,4 @@
+use chrono::{DateTime, Utc};
 use usine_rune_core::api::types::{FactoryOverview, NeedView, StallReasonView};
 use usine_rune_core::commands::{AppCommand, AttentionTarget, RunActionKind};
 
@@ -10,11 +11,50 @@ pub enum NeedAction {
     Retry(String),
     RetryWithCurrentAgent(String),
     Reset(String),
-    Dismiss { id: String, revision: String },
-    Undo { id: String, revision: String },
+    Dismiss {
+        id: String,
+        revision: String,
+        run_id: Option<String>,
+    },
+    Undo {
+        id: String,
+        revision: String,
+        run_id: Option<String>,
+    },
+}
+
+#[derive(Clone, Copy)]
+pub enum NeedStatus<'a> {
+    Idle,
+    Pending(&'a NeedAction),
+    Locked,
+}
+
+impl<'a> NeedStatus<'a> {
+    pub fn busy(self) -> bool {
+        !matches!(self, Self::Idle)
+    }
+
+    pub fn pending(self) -> Option<&'a NeedAction> {
+        match self {
+            Self::Pending(action) => Some(action),
+            _ => None,
+        }
+    }
 }
 
 impl NeedAction {
+    pub(super) fn run_id(&self) -> Option<&str> {
+        match self {
+            Self::Approve(run)
+            | Self::Cancel(run)
+            | Self::Retry(run)
+            | Self::RetryWithCurrentAgent(run) => Some(run),
+            Self::Dismiss { run_id, .. } | Self::Undo { run_id, .. } => run_id.as_deref(),
+            Self::Reset(_) => None,
+        }
+    }
+
     pub fn label(&self) -> &'static str {
         match self {
             Self::Approve(_) => "Approving…",
@@ -35,7 +75,7 @@ impl NeedAction {
                 need.tag() == "RunFailureNeed" && need.run_id() == Some(run)
             }
             Self::Reset(ask) => need.ask_id() == Some(ask),
-            Self::Dismiss { id, revision } | Self::Undo { id, revision } => {
+            Self::Dismiss { id, revision, .. } | Self::Undo { id, revision, .. } => {
                 need.attention_id() == *id && need.attention_revision() == *revision
             }
         }
@@ -60,31 +100,135 @@ impl NeedAction {
                 action: RunActionKind::Retry,
             },
             Self::Reset(ask_id) => AppCommand::ResetCycleBudget { ask_id },
-            Self::Dismiss { id, revision } => AppCommand::DismissNeed { id, revision },
-            Self::Undo { id, revision } => AppCommand::UndoDismissNeed { id, revision },
+            Self::Dismiss { id, revision, .. } => AppCommand::DismissNeed { id, revision },
+            Self::Undo { id, revision, .. } => AppCommand::UndoDismissNeed { id, revision },
         }
     }
 }
 
 impl AppState {
-    pub fn pending_need(&self, need: &NeedView) -> Option<&NeedAction> {
-        self.pending_needs
+    /// Retains the first observation of each active or dismissed need across refreshes.
+    pub(crate) fn sync_attention(&mut self) {
+        let Some(overview) = &self.overview else {
+            return;
+        };
+        let now = self
+            .deterministic_now_ms
+            .and_then(DateTime::from_timestamp_millis)
+            .unwrap_or_else(|| DateTime::<Utc>::from(rune::time::system_now()))
+            .to_rfc3339();
+        self.attention_first_seen = overview
+            .needs_you()
+            .iter()
+            .chain(overview.dismissed_needs())
+            .map(|need| {
+                let id = need.attention_id();
+                let first = self
+                    .attention_first_seen
+                    .remove(&id)
+                    .unwrap_or_else(|| now.clone());
+                (id, first)
+            })
+            .collect();
+        if self
+            .need_details_id
+            .as_ref()
+            .is_some_and(|id| !self.attention_first_seen.contains_key(id))
+        {
+            self.need_details_id = None;
+        }
+    }
+
+    pub(crate) fn need_time<'a>(
+        &'a self,
+        need: &'a NeedView,
+    ) -> Option<(Option<&'static str>, &'a str)> {
+        if let Some(since) = need.str_field("since") {
+            return Some((None, since));
+        }
+        if let Some(last) = need.last_answered_at() {
+            return Some((Some("Last answered"), last));
+        }
+        if let Some(id) = need.run_id()
+            && let Some(run) = self
+                .overview
+                .iter()
+                .flat_map(|o| o.projects())
+                .chain(self.projects.values())
+                .flat_map(|project| project.runs.iter().flatten())
+                .chain(self.desk.running.iter().map(|entry| &entry.run))
+                .chain(self.desk.last_outcomes.iter().map(|entry| &entry.run))
+                .chain(
+                    self.desk
+                        .not_moving
+                        .iter()
+                        .filter_map(|entry| entry.stall_run()),
+                )
+                .find(|run| run.id == id)
+        {
+            return Some((None, run.closed_at.as_deref().unwrap_or(&run.opened_at)));
+        }
+        self.attention_first_seen
+            .get(&need.attention_id())
+            .map(|at| (Some("First seen"), at.as_str()))
+    }
+
+    pub fn need_status(&self, need: &NeedView) -> NeedStatus<'_> {
+        if let Some(action) = self
+            .pending_needs
             .iter()
             .find(|action| action.matches(need))
+        {
+            NeedStatus::Pending(action)
+        } else if need.run_id().is_some_and(|run| self.run_busy(run)) {
+            NeedStatus::Locked
+        } else {
+            NeedStatus::Idle
+        }
     }
 
     pub fn start_need_action(&mut self, action: NeedAction) {
-        if self.pending_needs.contains(&action) {
+        if self.pending_needs.contains(&action)
+            || action.run_id().is_some_and(|run| self.run_busy(run))
+        {
             return;
         }
-        let command = action.command();
-        if let AppCommand::RunAction { run_id, .. } = &command {
+        if self.send_attention_action(action.command(), action.label()) {
+            self.pending_needs.push(action);
+        }
+    }
+
+    pub fn start_run_action(&mut self, run_id: &str, action: RunActionKind, label: &'static str) {
+        if !self.run_busy(run_id) {
+            self.send_attention_action(
+                AppCommand::RunAction {
+                    run_id: run_id.to_owned(),
+                    action,
+                },
+                label,
+            );
+        }
+    }
+
+    fn send_attention_action(&mut self, command: AppCommand, label: &str) -> bool {
+        let run_id = match &command {
+            AppCommand::RunAction { run_id, .. } => Some(run_id.clone()),
+            _ => None,
+        };
+        if !self
+            .cmd_tx
+            .as_ref()
+            .is_some_and(|tx| tx.send(command).is_ok())
+        {
+            self.push_toast("The desktop app is disconnected.", true);
+            return false;
+        }
+        if let Some(run_id) = run_id {
             self.board_ui
                 .pending_run_actions
-                .insert(run_id.clone(), action.label().into());
+                .insert(run_id, label.into());
         }
-        self.pending_needs.push(action);
-        self.send(command);
+        true
     }
 
     pub(super) fn finish_need_action(&mut self, target: AttentionTarget, success: bool) {
@@ -101,7 +245,8 @@ impl AppState {
                 ) => run == id,
                 (NeedAction::Reset(ask), AttentionTarget::CycleBudget(id)) => ask == id,
                 (
-                    NeedAction::Dismiss { id, revision } | NeedAction::Undo { id, revision },
+                    NeedAction::Dismiss { id, revision, .. }
+                    | NeedAction::Undo { id, revision, .. },
                     AttentionTarget::Entry(entry),
                 ) => id == &entry.id && revision == &entry.revision,
                 _ => false,

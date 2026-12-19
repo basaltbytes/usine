@@ -278,6 +278,7 @@ fn overview_uses_the_selected_needs_operation_and_confirmation() {
     assert!(
         matches!(rx.try_recv(), Ok(AppCommand::CallOperation {operation, parameters, ..}) if operation == "source.repair" && parameters["name"] == "second")
     );
+    assert_eq!(commands(&mut rt, "Repair"), ["Repair · first"]);
     run(&mut rt, "Repair · first");
     assert_eq!(
         rt.state
