@@ -285,7 +285,7 @@ async fn fetch_task_emits_task_load_failed_on_error_without_secondary_reads() {
     assert_eq!(events.len(), 1);
     assert!(matches!(
         &events[0],
-        BackendEvent::TaskLoadFailed { key: failed_key, error }
+        BackendEvent::TaskLoadFailed { key: failed_key, error: ReadError::Failed(error) }
             if *failed_key == key && error.contains("backend timed out")
     ));
     assert_eq!(fetcher.secondary_calls.load(Ordering::SeqCst), 0);

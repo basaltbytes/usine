@@ -149,9 +149,19 @@ Changes to `settings.web_pages` apply live without restarting the app. See [Esse
 
 If you see **No project access**, ask an instance admin to grant you a role. You can still open **Tokens** to manage your tokens and **Connections…** to switch instances, even in essential mode.
 
+## Check when a page last updated
+
+Look for **Last updated** at the bottom of the page header. It shows the local time of the latest successful read. On **Loops**, it appears below the loop counts. **Setup** and **Conversations** omit this line.
+
+If a read keeps failing for more than a minute, the header shows the latest error. The app keeps the last available data on screen. While live updates are disconnected, the app checks the active page every minute.
+
+- If **Board** or **Tasks** can't load a project, select **Retry**. **Project not found** means the server couldn't find the requested project.
+- If you see **Task not found**, select **Back to the board** to open the project's board. If only the description fails to load, you can still inspect the task and its run history.
+- If you see **GitHub not connected**, select **Finish setup** to open **Setup**.
+
 ## Find page actions
 
-Each page starts with a heading. Look to its right for actions such as **New loop**, **Merge**, or **Activate factory**. On a run page, the heading shows the loop name. The run status and links to related work appear below it.
+Look to the right of the page heading for actions such as **New loop**, **Merge**, or **Activate factory**. On a run page, the heading shows the loop name. The run status and links to related work appear below it.
 
 If your permissions prevent all actions on a run, the run page and drawer show the server's explanation in place of the action buttons. When you can intervene in a live session, you can message the agent from the run page or the **Transcript** tab in the drawer.
 

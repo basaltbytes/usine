@@ -28,6 +28,7 @@ pub fn settings_page(key: &str, kind: PageKind, content: El, theme: &UsineTheme)
 }
 
 pub fn settings_page_header(
+    state: &AppState,
     title: &str,
     subtitle: Option<&str>,
     trailing_actions: Option<El>,
@@ -40,6 +41,7 @@ pub fn settings_page_header(
             .wrap()
     });
     page_header(
+        state,
         text(title.to_owned()).wrap(),
         None,
         subtitle,
@@ -58,6 +60,7 @@ pub enum EditorLayout {
 impl EditorLayout {
     pub(super) fn header(
         self,
+        state: &AppState,
         title: &str,
         subtitle: Option<&str>,
         actions: Option<El>,
@@ -65,7 +68,10 @@ impl EditorLayout {
         theme: &UsineTheme,
     ) -> El {
         let (heading, below) = match self {
-            Self::Page(below) => (settings_page_header(title, subtitle, actions, theme), below),
+            Self::Page(below) => (
+                settings_page_header(state, title, subtitle, actions, theme),
+                below,
+            ),
             Self::Embedded(below) => (
                 col()
                     .w_full()

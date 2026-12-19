@@ -5,7 +5,7 @@ use usine_rune_core::api::types::{
     FileChangesScope, FileChangesView, ItemView, PullRequestMergeCheckView, RunSummaryView,
     TaskRunsPageView, TaskView,
 };
-use usine_rune_core::commands::{AppCommand, TaskKey};
+use usine_rune_core::commands::{AppCommand, ReadError, TaskKey};
 use usine_rune_core::walkthrough::{
     WalkthroughFileDiff, WalkthroughReviewState, decode_walkthrough, empty_review_state,
     reconcile_review_state,
@@ -116,20 +116,17 @@ impl AppState {
                     t.number == key.number || t.items.iter().any(|i| i.number == key.number)
                 }))
         {
+            active.description_errors.remove(&item.number);
             active.item = Some(item);
         }
     }
 
-    pub(super) fn on_task_load_failed(&mut self, key: TaskKey, error: String) {
+    pub(super) fn on_task_load_failed(&mut self, key: TaskKey, error: ReadError) {
         if let Some(active) = self.active_task.as_mut()
             && active.key == key
         {
             active.loading = false;
-            if active.task.is_none() {
-                active.load_error = Some(error);
-            } else {
-                self.push_toast(format!("Refresh task: {error}"), true);
-            }
+            active.load_error = Some(error);
         }
     }
 
@@ -141,6 +138,7 @@ impl AppState {
                     t.number == key.number || t.items.iter().any(|i| i.number == key.number)
                 }))
         {
+            active.description_errors.remove(&item.number);
             active.pr_item = Some(item);
         }
     }

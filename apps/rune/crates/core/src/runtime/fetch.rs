@@ -17,7 +17,9 @@ use crate::api::types::{
     is_open_item_state, is_pr_kind,
 };
 use crate::auth_flow::LoopbackCallbackServer;
-use crate::commands::{BackendEvent, ConfigSection, ConfigurationEntityProbe, EventSink, TaskKey};
+use crate::commands::{
+    BackendEvent, ConfigSection, ConfigurationEntityProbe, EventSink, ReadError, TaskKey,
+};
 use crate::runtime::browser_auth::{
     BrowserAuthExchangedEvent, BrowserAuthPreparedEvent, RedactedUrl,
 };
@@ -547,6 +549,7 @@ impl FetchCtx {
             Err(err) => {
                 self.observe_api_error(&err);
                 warn!(error = %err, "Failed to fetch /api/views/attention");
+                self.emit(BackendEvent::AttentionLoadFailed(err.to_string()));
             }
         }
     }
