@@ -22,8 +22,8 @@ use crate::ui::run::parts::{
     run_verdict_with_font, run_who_el, short_loop_name, usage_fact_el, verdict_for_run,
 };
 use crate::ui::transcript::{
-    ConversationParams, SessionComposerParams, active_composer_session, conversation_view,
-    reader_document_for, session_composer_view, update_navigation_el,
+    ConversationParams, conversation_view, reader_document_for, session_composer_view,
+    update_navigation_el,
 };
 
 const READER_MAX_WIDTH: f32 = 860.0;
@@ -85,7 +85,7 @@ pub fn view(
         .child(body)
 }
 
-fn resolve_effective_selection(
+pub(super) fn resolve_effective_selection(
     run_state: &RunState,
     document: &ReaderDocument,
 ) -> OutlineSelection {
@@ -614,13 +614,7 @@ fn transcript_reader_pane(
         .min_h(0.0)
         .child(scroll_layer);
 
-    if let Some(composer_session) = active_composer_session(document, selection) {
-        let composer = session_composer_view(SessionComposerParams {
-            run_id: &detail.run.id,
-            session: composer_session,
-            run_state,
-            theme,
-        });
+    if let Some(composer) = session_composer_view(run_state, document, selection, theme) {
         column = column.child(
             row()
                 .key("run-workspace-composer-footer")
@@ -781,6 +775,7 @@ mod tests {
                 failure_unresolved: false,
                 can: usine_rune_core::api::types::RunCan {
                     cancel: usine_rune_core::api::types::Can::allowed(),
+                    intervene: usine_rune_core::api::types::Can::allowed(),
                     ..usine_rune_core::api::types::RunCan::default()
                 },
                 pickable_outcomes: None,

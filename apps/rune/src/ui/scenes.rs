@@ -3,6 +3,7 @@
 mod desktop;
 pub(crate) mod detail;
 mod full;
+mod permissions;
 mod reads;
 
 use std::path::PathBuf;
@@ -12,8 +13,8 @@ use usine_rune_core::api::types::{
     AgentBrain, AttemptOutcomeView, AttemptSummaryView, BoardItemLink, BoardLaneSource,
     BoardLaneView, BoardTaskView, BoardView, Can, CostView, CycleBudgetAskView, DeskView,
     FactoryOverview, FailureView, LabelView, LastOutcomeView, LoopStateEntry, LoopView, NeedView,
-    PollStatusView, PreflightCheckView, ProjectView, PullRequestRef, ResumeCommandView, RunCan,
-    RunStateView, RunSummaryView, RunningAttemptView, StallReasonView, StalledItemView,
+    PollStatusView, PreflightCheckView, ProjectCan, ProjectView, PullRequestRef, ResumeCommandView,
+    RunCan, RunStateView, RunSummaryView, RunningAttemptView, StallReasonView, StalledItemView,
     TaskPoolUsageView, UsageSummary, WorkerDeskView, WorkerSlots,
 };
 use usine_rune_core::commands::{LogLine, LogStream, ServerPhase, ServerSnapshot};
@@ -42,6 +43,7 @@ static SCENES: &[SceneEntry] = &[
     ("boot", scene_boot),
     ("boot-error", scene_boot_error),
     ("overview", scene_overview),
+    ("no-project-access", permissions::no_project_access),
     ("board", scene_board),
     ("board-not-found", reads::board_missing),
     ("board-error", reads::board_failed),
@@ -57,12 +59,18 @@ static SCENES: &[SceneEntry] = &[
     ("task-walkthrough", scene_task_walkthrough),
     ("walkthrough-tables", scene_walkthrough_tables),
     ("run", scene_run),
+    ("run-without-intervene", permissions::run_without_intervene),
+    ("run-access-denied", permissions::run_access_denied),
     ("run-tools", scene_run_tools),
     ("loops", scene_loops),
     ("loops-drawer", scene_loops_drawer),
     ("loops-label-edit", scene_loops_label_edit),
     ("loops-list", scene_loops_list),
     ("conversations", scene_conversations),
+    (
+        "conversations-read-only",
+        permissions::read_only_conversation,
+    ),
     ("setup", scene_setup),
     ("overview-stats", scene_overview_stats),
     ("project-settings", scene_project_settings),
@@ -474,7 +482,10 @@ fn sample_project() -> ProjectView {
             label("reliability", "f38ba8"),
         ]),
         preflight_findings: Vec::new(),
-        can: None,
+        can: Some(ProjectCan {
+            converse: Can::allowed(),
+            ..ProjectCan::default()
+        }),
     }
 }
 

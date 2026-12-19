@@ -64,6 +64,7 @@ impl AppState {
                 for project in overview.projects() {
                     self.projects
                         .entry(project.project_id().into_owned())
+                        .and_modify(|cached| cached.can.clone_from(&project.can))
                         .or_insert_with(|| project.clone());
                 }
                 self.overview = Some(overview);
@@ -479,9 +480,7 @@ impl AppState {
                 self.session_operations = session.operations;
                 self.session_loaded = true;
                 self.signed_out = false;
-                if let Some(member) = session.member {
-                    self.server.member_login = Some(member.login);
-                }
+                self.server.member_login = session.member.map(|member| member.login);
             }
             BackendEvent::StatisticsLoaded { window, result } => {
                 let matches_overview = window == self.statistics.window;
