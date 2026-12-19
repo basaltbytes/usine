@@ -1,8 +1,7 @@
-use super::{parse_window, window_options};
+use super::window_switch;
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::markdown::sanitize_key_segment;
-use crate::ui::settings::editor::choice_pills;
 use crate::ui::statistics::models::model_comparison_table;
 use rune::{El, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, Callout, ControlSize, Skeleton};
@@ -17,15 +16,9 @@ pub fn agent_models_section(state: &AppState, agent: &str, theme: &UsineTheme) -
     let safe_agent = sanitize_key_segment(agent);
     let stats = &state.statistics;
     let agent_data = stats.data_for(stats.agent_window);
-    let opts = window_options();
-
-    let toggle = choice_pills(
-        &format!("agent-stats-window-{safe_agent}"),
-        &opts,
-        stats.agent_window.as_query_str(),
-        false,
-        |s: &mut AppState, val: String| {
-            let next = parse_window(&val);
+    let toggle = window_switch(
+        stats.agent_window,
+        |s, next| {
             if s.statistics.agent_window == next
                 && s.statistics.data_for(next).is_some()
                 && !s.statistics.agent_loading
@@ -38,7 +31,8 @@ pub fn agent_models_section(state: &AppState, agent: &str, theme: &UsineTheme) -
             s.send(AppCommand::LoadStatistics { window: next });
         },
         theme,
-    );
+    )
+    .key(format!("agent-stats-window-{safe_agent}"));
 
     let configured_pair = state
         .configuration
@@ -79,7 +73,7 @@ pub fn agent_models_section(state: &AppState, agent: &str, theme: &UsineTheme) -
         let shimmer = theme.colors.surface0.alpha(0.70);
         col()
             .w_full()
-            .gap(10.0)
+            .gap(12.0)
             .child(
                 Skeleton::new()
                     .width(200.0)
@@ -150,7 +144,7 @@ pub fn agent_models_section(state: &AppState, agent: &str, theme: &UsineTheme) -
         .key(format!("section-agent-models-{safe_agent}"))
         .w_full()
         .padding(16.0)
-        .gap(14.0)
+        .gap(12.0)
         .radius(theme.kit.radius.md)
         .fill(theme.colors.mantle)
         .border(1.0, theme.colors.border_subtle)

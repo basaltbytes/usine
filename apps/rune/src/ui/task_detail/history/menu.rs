@@ -282,7 +282,7 @@ pub(super) fn step_menu_trigger_and_popover(
 
     IconButton::new(&icons::DOTS_THREE)
         .variant(IconButtonVariant::GhostMuted)
-        .control_size(ControlSize::Mini)
+        .control_size(ControlSize::Small)
         .label(format!("Actions for run {}", short_prefix(&run.id, 8)))
         .help("Run actions")
         .on_press(move |s: &mut AppState| {
@@ -325,7 +325,7 @@ fn step_menu_item(
         .h(28.0)
         .px(8.0)
         .center_y()
-        .radius(5.0)
+        .radius(theme.kit.radius.sm)
         .hover(theme.colors.surface1.alpha(0.75))
         .cursor(Cursor::Pointer)
         .child(
@@ -421,7 +421,7 @@ pub(super) fn step_edit_form(
         .key(format!("task-step-edit-form-{}", run.id))
         .w_full()
         .padding(12.0)
-        .gap(10.0)
+        .gap(12.0)
         .radius(theme.kit.radius.sm)
         .fill(theme.colors.base)
         .border(1.0, theme.colors.border_input)

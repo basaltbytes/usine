@@ -7,7 +7,9 @@ mod sidebar;
 
 use std::time::Duration;
 
-use rune::{Cursor, Cx, El, Key, KeyEvent, Spring, Tx, col, icon, row, text};
+use rune::{
+    Align, Cursor, Curve, Cx, Easing, El, Key, KeyEvent, Side, Spring, Tx, col, el, icon, row, text,
+};
 use rune_kit::shell::{self, PaneMotion, SidebarPeek, SidebarToggle, SplitView, Toolbar};
 use rune_kit::{Button, ButtonVariant, Callout, ControlSize, IconButton, IconButtonVariant, root};
 use usine_rune_core::api::types::OperatorView;
@@ -128,7 +130,7 @@ fn split_view(
 ) -> El {
     let theme = &state.theme;
     let sb = sidebar::build_sidebar(state, theme);
-    SplitView::new(main_body)
+    let split = SplitView::new(main_body)
         .sidebar(&state.sidebar, |s: &mut AppState| &mut s.sidebar, sb)
         .toolbar(toolbar)
         .titlebar_inset(cx.titlebar_inset())
@@ -141,8 +143,7 @@ fn split_view(
                 .past_lights(14.0)
                 .edge(14.0)
                 .gap(4.0)
-                .in_header()
-                .unread(unread_indicator),
+                .in_header(),
         )
         .pane_motion(
             PaneMotion::new()
@@ -158,7 +159,22 @@ fn split_view(
                 .spring(Spring::new(0.18, 0.0)),
         )
         .reduced_motion(cx.is_reduced_motion())
-        .build(&theme.kit)
+        .build(&theme.kit);
+    if !unread_indicator {
+        return split;
+    }
+    // SidebarToggle hardcodes its unread dot's radius.
+    split.child(
+        el().key("sidebar-toggle-unread")
+            .anchored("sidebar-toggle", Side::Right, Align::Start, -5.0)
+            .size(7.0, 7.0)
+            .radius(999.0)
+            .fill(theme.kit.c.bg_accent)
+            .opacity(if state.sidebar.is_open() { 0.0 } else { 1.0 })
+            .opacity_motion(Curve::tween(0.15, Easing::EASE_IN_OUT))
+            .inert()
+            .a11y_hidden(),
+    )
 }
 
 fn dismiss_shell_dialog(state: &mut AppState) -> bool {
@@ -578,7 +594,7 @@ fn build_toolbar(state: &AppState, theme: &UsineTheme) -> Toolbar {
             .role("button")
             .h(30.0)
             .px(8.0)
-            .gap(5.0)
+            .gap(4.0)
             .center_y()
             .radius(theme.kit.radius.sm)
             .fill(if active {
@@ -600,7 +616,7 @@ fn build_toolbar(state: &AppState, theme: &UsineTheme) -> Toolbar {
             conv_btn = conv_btn.child(
                 row()
                     .h(16.0)
-                    .px(5.0)
+                    .px(4.0)
                     .center()
                     .radius(999.0)
                     .fill(theme.colors.mauve)
@@ -655,7 +671,7 @@ fn page_not_shown_view(state: &AppState, view: OperatorView, theme: &UsineTheme)
         .grow(1.0)
         .shrink()
         .min_h(0.0)
-        .padding(32.0)
+        .padding(24.0)
         .center()
         .child(
             col().w_full().max_w(520.0).child(empty_state(
@@ -714,7 +730,7 @@ fn access_restricted_view(theme: &UsineTheme) -> El {
         .grow(1.0)
         .shrink()
         .min_h(0.0)
-        .padding(32.0)
+        .padding(24.0)
         .center()
         .child(
             col().w_full().max_w(520.0).child(empty_state(

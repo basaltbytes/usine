@@ -9,7 +9,7 @@ use crate::ui::statistics::charts::{
     ChartHoverState, ShareBarHoverState, SparkReadoutKind, SparklineSpec, compute_spark_buckets,
     loop_share_parts, share_bar, sparkline_canvas, waiting_share_part,
 };
-use rune::{Align, El, TextStyle, col, el, icon, memo, row, text};
+use rune::{Align, El, col, el, icon, memo, row, text};
 use usine_rune_core::api::types::{StatisticsView, TaskTimeView};
 
 pub(super) fn kpi_tasks_done_card(
@@ -68,7 +68,7 @@ pub(super) fn kpi_tasks_done_card(
             .shrink()
             .min_w(220.0)
             .padding(16.0)
-            .gap(10.0)
+            .gap(12.0)
             .radius(theme.kit.radius.md)
             .fill(theme.colors.mantle)
             .border(1.0, theme.colors.border_subtle)
@@ -83,14 +83,14 @@ pub(super) fn kpi_tasks_done_card(
                     .items_end()
                     .child(
                         text(format_int(task_count))
-                            .font(TextStyle::new(24.0, 600.0).lh(28.0).features("'tnum' 1"))
+                            .font(theme.heading_xl())
                             .color(theme.colors.text),
                     )
                     .child(
                         text(if task_count == 1 { "task" } else { "tasks" })
                             .font(theme.kit.ty.small)
                             .color(theme.colors.subtext0)
-                            .pb(3.0),
+                            .pb(2.0),
                     ),
             )
             .child(sub_row)
@@ -179,7 +179,7 @@ pub(super) fn kpi_first_time_right_card(
             .shrink()
             .min_w(260.0)
             .padding(16.0)
-            .gap(8.0)
+            .gap(12.0)
             .radius(theme.kit.radius.md)
             .fill(theme.colors.mantle)
             .border(1.0, theme.colors.border_subtle)
@@ -200,7 +200,7 @@ pub(super) fn kpi_first_time_right_card(
                             .items_end()
                             .child(
                                 text(ftr_pct)
-                                    .font(TextStyle::new(22.0, 600.0).lh(26.0).features("'tnum' 1"))
+                                    .font(theme.heading_xl())
                                     .color(theme.colors.text),
                             )
                             .child(
@@ -235,7 +235,7 @@ pub(super) fn kpi_first_time_right_card(
                             .items_end()
                             .child(
                                 text(actions_rate)
-                                    .font(TextStyle::new(16.0, 600.0).lh(20.0).features("'tnum' 1"))
+                                    .font(theme.heading_lg())
                                     .color(theme.colors.subtext1),
                             )
                             .child(
@@ -264,8 +264,8 @@ pub(super) fn kpi_first_time_right_card(
                 row()
                     .key("stats-memory-kills-warning")
                     .w_full()
-                    .px(10.0)
-                    .py(7.0)
+                    .px(8.0)
+                    .py(6.0)
                     .gap(8.0)
                     .center_y()
                     .radius(theme.kit.radius.sm)
@@ -318,7 +318,7 @@ pub(super) fn kpi_tokens_per_task_card(
             .shrink()
             .min_w(240.0)
             .padding(16.0)
-            .gap(10.0)
+            .gap(12.0)
             .radius(theme.kit.radius.md)
             .fill(theme.colors.mantle)
             .border(1.0, theme.colors.border_subtle)
@@ -360,7 +360,7 @@ pub(super) fn kpi_tokens_per_task_card(
                         .items_end()
                         .child(
                             text(median_str)
-                                .font(TextStyle::new(22.0, 600.0).lh(26.0).features("'tnum' 1"))
+                                .font(theme.heading_xl())
                                 .color(theme.colors.text),
                         )
                         .child(
@@ -424,7 +424,7 @@ pub(super) fn time_per_task_card(
                     .w_full()
                     .justify_between()
                     .center_y()
-                    .gap(10.0)
+                    .gap(12.0)
                     .child(
                         text("Time per task")
                             .font(theme.kit.ty.ui_medium)
@@ -490,7 +490,7 @@ pub(super) fn time_per_task_card(
             let mut rows = Vec::new();
             for run_time in &t.runs {
                 let r = table.row(
-                    row().py(7.0).center_y(),
+                    row().py(6.0).center_y(),
                     [
                         row().child(
                             text(run_time.loop_name.clone())

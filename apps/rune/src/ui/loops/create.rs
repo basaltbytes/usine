@@ -85,7 +85,7 @@ pub fn mount_new_loop_dialog(
     let mut body = col()
         .key("new-loop-dialog-body")
         .w_full()
-        .gap(14.0)
+        .gap(12.0)
         .child(
             text("New loops start paused. Review triggers, label changes, and preview matching items before resuming.")
                 .font(theme.kit.ty.small)
@@ -95,7 +95,7 @@ pub fn mount_new_loop_dialog(
         .child(
             col()
                 .w_full()
-                .gap(5.0)
+                .gap(4.0)
                 .child(
                     text("Step 1 · Loop name")
                         .font(theme.kit.ty.small_medium)
@@ -112,7 +112,7 @@ pub fn mount_new_loop_dialog(
         .child(
             col()
                 .w_full()
-                .gap(5.0)
+                .gap(4.0)
                 .child(
                     text("Step 2 · Agent")
                         .font(theme.kit.ty.small_medium)

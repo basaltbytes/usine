@@ -70,7 +70,7 @@ pub fn run_summary_el(detail: &RunDetailView, state: &AppState, theme: &UsineThe
         "HandedOff" => ci_handoff_line_el(run, theme),
         "Running" => live_summary_el(detail, state, theme),
         "Succeeded" => {
-            let mut body = col().w_full().gap(10.0).child(result_message_el(
+            let mut body = col().w_full().gap(12.0).child(result_message_el(
                 run.result_message.as_deref().unwrap_or(""),
                 &run.repository,
                 state,
@@ -103,7 +103,7 @@ fn ci_wait_line_el(run: &RunView, theme: &UsineTheme) -> El {
         .key("run-ci-wait-link")
         .gap(6.0)
         .center_y()
-        .radius(4.0)
+        .radius(theme.kit.radius.xs)
         .px(4.0)
         .py(2.0)
         .hover(theme.colors.surface0.alpha(0.65))
@@ -143,8 +143,8 @@ fn ci_handoff_line_el(run: &RunView, theme: &UsineTheme) -> El {
             row()
                 .key(format!("run-handoff-fix-{}", handoff.fix_run_id))
                 .px(4.0)
-                .py(1.0)
-                .radius(4.0)
+                .py(2.0)
+                .radius(theme.kit.radius.xs)
                 .hover(theme.colors.surface0.alpha(0.65))
                 .cursor(Cursor::Pointer)
                 .on_press(move |s: &mut AppState| s.open_run_drawer(fix_run_id.clone()))
@@ -204,7 +204,7 @@ fn live_summary_el(detail: &RunDetailView, state: &AppState, theme: &UsineTheme)
 
     let last_activity_at = attempt_events.last().map(|ev| ev.received_at.as_str());
 
-    let mut stack = col().key("run-live-summary").w_full().gap(14.0);
+    let mut stack = col().key("run-live-summary").w_full().gap(12.0);
 
     // Current activity row
     let mut activity = col().w_full().gap(4.0);
@@ -353,7 +353,7 @@ pub(crate) fn latest_run_message_el(
             .w_full()
             .min_w(0.0)
             .gap(4.0)
-            .padding(10.0)
+            .padding(8.0)
             .radius(theme.kit.radius.md)
             .fill(theme.colors.mantle)
             .border(1.0, theme.colors.border_subtle)
@@ -427,6 +427,7 @@ fn failed_summary_el(run: &RunView, state: &AppState, theme: &UsineTheme) -> El 
     if !message.trim().is_empty() {
         note_card = note_card.child(
             Markdown::new(&message)
+                .style(crate::ui::markdown::catppuccin_markdown_style(theme, false))
                 .scroll_wide(true)
                 .selectable(true)
                 .on_link_tx(|s: &mut AppState, url, tx: &mut Tx| open_external_url(s, url, tx))
@@ -435,7 +436,7 @@ fn failed_summary_el(run: &RunView, state: &AppState, theme: &UsineTheme) -> El 
         );
     }
 
-    let mut stack = col().w_full().gap(10.0).child(note_card);
+    let mut stack = col().w_full().gap(12.0).child(note_card);
 
     if let Some(picked) = outcome.as_deref().filter(|s| !s.is_empty()) {
         stack = stack.child(
@@ -452,7 +453,7 @@ fn failed_summary_el(run: &RunView, state: &AppState, theme: &UsineTheme) -> El 
                     row()
                         .px(6.0)
                         .py(2.0)
-                        .radius(4.0)
+                        .radius(theme.kit.radius.xs)
                         .fill(theme.colors.surface0)
                         .child(
                             text(picked.to_owned())
@@ -475,6 +476,7 @@ fn failed_summary_el(run: &RunView, state: &AppState, theme: &UsineTheme) -> El 
                 )
                 .child(
                     Markdown::new(rep)
+                        .style(crate::ui::markdown::catppuccin_markdown_style(theme, false))
                         .scroll_wide(true)
                         .selectable(true)
                         .on_link_tx(|s: &mut AppState, url, tx: &mut Tx| {

@@ -1,9 +1,17 @@
 //! Authentic Catppuccin Mocha palette, `rune_kit::Kit` configuration, and minimalist SVG icons
 //! for `usine-rune` in essential mode.
 
+mod typography;
+
 use rune::color::srgb_decode;
 use rune::{Color, El, TextStyle};
-use rune_kit::{Kit, PaletteFocus, PaletteSeed, Popover, StateColors};
+use rune_kit::{
+    DialogMetrics, Kit, PaletteFocus, PaletteSeed, Popover, ScrollBarStyle, SegmentedMetrics,
+    StateColors, SwitchMetrics, TextAreaMetrics,
+};
+
+pub const RADIUS_XXS: f32 = 2.0;
+pub const SEGMENT_PADDING: f32 = 6.0;
 
 /// Exact Catppuccin Mocha semantic colors matching `apps/web/src/index.css`.
 #[derive(Clone, Copy, Debug)]
@@ -109,7 +117,10 @@ impl ThemedPopover for Popover {
     fn mount(self, theme: &UsineTheme, overlays: &mut Vec<El>) {
         // Rune Kit appends the surface after any anchor and dismiss layers, with a fixed 0.5 alpha.
         let start = overlays.len();
-        self.build_overlay(&theme.kit, overlays);
+        // Popover reads the kit's medium radius for both its surface and arrow.
+        let mut kit = theme.kit.clone();
+        kit.radius.md = kit.radius.lg;
+        self.build_overlay(&kit, overlays);
         if let Some(surface) = overlays[start..].last_mut() {
             surface.set_border(1.0, theme.colors.border_overlay);
         }
@@ -220,45 +231,41 @@ impl UsineTheme {
         kit.ty.body_medium = TextStyle::new(14.0, 500.0).lh(20.0);
         kit.ty.mono = TextStyle::new(12.0, 400.0).mono().lh(16.0);
 
+        kit.ty.text_xsmall_medium = kit.ty.small_medium;
+        kit.ty.text_small_medium = kit.ty.ui_medium;
+        kit.metrics.text_area = Some(TextAreaMetrics {
+            style: kit.ty.ui,
+            ..TextAreaMetrics::kit(&kit)
+        });
+        let mut switches = SwitchMetrics::NS_SWITCH;
+        switches.mini.knob_height = 2.0 * kit.radius.sm;
+        switches.mini.inset = 2.0;
+        kit.metrics.switch = Some(switches);
+        kit.metrics.dialog = Some(DialogMetrics {
+            radius: kit.radius.lg,
+            title: Some(kit.ty.ui_medium),
+            ..DialogMetrics::kit(&kit)
+        });
+
         Self { kit, colors }
     }
 
-    pub fn heading_xl(&self) -> TextStyle {
-        TextStyle::new(20.0, 600.0).lh(28.0).tracking(-0.2)
+    pub fn scroll_bar(&self) -> ScrollBarStyle {
+        // Rune rounds the thumb to half its widest dimension on hover.
+        ScrollBarStyle::from_kit(&self.kit).hover_width(self.kit.radius.xs * 2.0)
     }
 
-    pub fn heading_lg(&self) -> TextStyle {
-        TextStyle::new(16.0, 600.0).lh(24.0).tracking(-0.1)
-    }
-
-    pub fn body_sm(&self) -> TextStyle {
-        self.tabular_xs()
-    }
-
-    pub fn mono_md(&self) -> TextStyle {
-        TextStyle::new(13.0, 500.0).mono().lh(20.0)
-    }
-
-    pub fn mono_sm(&self) -> TextStyle {
-        TextStyle::new(11.5, 500.0)
-            .mono()
-            .lh(16.0)
-            .features("'tnum' 1")
-    }
-
-    pub fn tabular_sm(&self) -> TextStyle {
-        TextStyle::new(12.0, 500.0).lh(16.0).features("'tnum' 1")
-    }
-
-    pub fn tabular_xs(&self) -> TextStyle {
-        TextStyle::new(12.0, 400.0).lh(16.0).features("'tnum' 1")
-    }
-
-    pub fn mono_table(&self) -> TextStyle {
-        TextStyle::new(12.0, 400.0)
-            .mono()
-            .lh(20.0)
-            .features("'tnum' 1")
+    pub fn segmented_kit(&self) -> Kit {
+        // SegmentedControl sets the line height to 13 scaled points independently of ty.ui.
+        let label = self.kit.ty.ui_compact;
+        let mut kit = self.kit.with_text_scale(label.line_height / 13.0);
+        kit.ty.ui = label;
+        kit.metrics.segmented = Some(SegmentedMetrics {
+            padding_x: SEGMENT_PADDING,
+            ..SegmentedMetrics::kit(&self.kit)
+        });
+        kit.segments_fit_labels = true;
+        kit
     }
 }
 

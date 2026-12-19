@@ -156,7 +156,7 @@ fn machine_row(safe_worker: &str, idx: usize, machine: &MachineView, theme: &Usi
             .h(22.0)
             .px(8.0)
             .center_y()
-            .radius(4.0)
+            .radius(theme.kit.radius.xs)
             .fill(theme.colors.mauve.alpha(0.14))
             .border(1.0, tone_border(theme.colors.mauve))
             .cursor(Cursor::Pointer)
@@ -286,7 +286,7 @@ fn preflight_and_findings_card(
             let r = table.row(
                 row()
                     .key(format!("worker-check-prereq-{safe_name}"))
-                    .py(9.0)
+                    .py(8.0)
                     .items_start(),
                 [
                     col()
@@ -327,7 +327,7 @@ fn preflight_and_findings_card(
                 .unwrap_or(hp.harness.as_str());
             let mut subj = row().gap(6.0).center_y().shrink().min_w(0.0);
             if let Some(mark) = harness_pres.and_then(|h| h.mark.as_ref()) {
-                subj = subj.child(brand_mark_el(mark).shrink_by(0.0));
+                subj = subj.child(brand_mark_el(mark, theme).shrink_by(0.0));
             }
             subj = subj.child(
                 text(h_label.to_owned())
@@ -350,7 +350,7 @@ fn preflight_and_findings_card(
                         "worker-check-harness-{safe_name}-{}",
                         sanitize_key_segment(&hp.harness)
                     ))
-                    .py(9.0)
+                    .py(8.0)
                     .items_start(),
                 [
                     col().gap(2.0).child(subj).child(

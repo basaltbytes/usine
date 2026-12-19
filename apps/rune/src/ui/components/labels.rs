@@ -57,7 +57,7 @@ pub fn github_label_chip_with_max_w(
         let ink = rgb(tr, tg, tb);
         return row()
             .h(20.0)
-            .px(7.0)
+            .px(6.0)
             .center_y()
             .justify_center()
             .radius(999.0)
@@ -68,7 +68,7 @@ pub fn github_label_chip_with_max_w(
 
     row()
         .h(20.0)
-        .px(7.0)
+        .px(6.0)
         .center_y()
         .justify_center()
         .radius(999.0)

@@ -79,7 +79,7 @@ fn worker_list_row(state: &AppState, worker: &WorkerConfigurationView, theme: &U
             .truncate(),
         row().center_y().child(slots_el),
         col()
-            .py(10.0)
+            .py(8.0)
             .gap(6.0)
             .child(preflight_summary_pill(worker, theme))
             .child(run_preflight_button(state, worker, "list", theme)),

@@ -66,7 +66,7 @@ pub(super) fn worker_step_info_el(attempt: &AttemptView, theme: &UsineTheme) -> 
     row()
         .w_full()
         .px(6.0)
-        .py(3.0)
+        .py(2.0)
         .gap(6.0)
         .center_y()
         .child(icon(&icons::GIT_COMMIT, 11.0).color(theme.colors.overlay0))
@@ -123,7 +123,7 @@ pub(super) fn queued_machine_step_el(
         )
         .child(
             text(subtitle)
-                .pl(18.0)
+                .pl(16.0)
                 .font(theme.kit.ty.small)
                 .color(theme.colors.subtext0)
                 .truncate()
@@ -132,7 +132,7 @@ pub(super) fn queued_machine_step_el(
         .child(
             row()
                 .w_full()
-                .pl(18.0)
+                .pl(16.0)
                 .justify_between()
                 .child(
                     text(day_time_label(&machine.since))
@@ -422,8 +422,8 @@ fn resume_popover_body(
         .child(
             row()
                 .w_full()
-                .px(10.0)
-                .py(5.0)
+                .px(8.0)
+                .py(4.0)
                 .center_y()
                 .justify_between()
                 .fill(theme.colors.mantle)
@@ -447,7 +447,7 @@ fn resume_popover_body(
                 ),
         )
         .child(
-            col().w_full().padding(10.0).child(
+            col().w_full().padding(8.0).child(
                 text(command)
                     .font(theme.kit.ty.mono)
                     .color(theme.colors.text)

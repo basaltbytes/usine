@@ -415,7 +415,7 @@ fn hetzner_labels_editor(state: &AppState, worker_name: &str, theme: &UsineTheme
             row()
                 .key(format!("worker-hetzner-lbl-{safe_w}-{idx}"))
                 .w_full()
-                .px(10.0)
+                .px(8.0)
                 .py(6.0)
                 .gap(8.0)
                 .center_y()

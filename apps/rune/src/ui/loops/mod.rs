@@ -146,7 +146,7 @@ fn header_bar(state: &AppState, project_id: &str, theme: &UsineTheme) -> El {
             };
             request_view_mode(s, target);
         })
-        .build(&theme.kit)
+        .build(&theme.segmented_kit())
         .key("loops-view-switch");
 
     let dirty = state.loops_ui.has_unsaved_changes();
@@ -211,7 +211,6 @@ fn header_bar(state: &AppState, project_id: &str, theme: &UsineTheme) -> El {
     );
 
     page_frame(col())
-        .pb(20.0)
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
         .child(page_header(
             state,
@@ -252,7 +251,7 @@ fn draft_failures_banner(state: &AppState, project_id: &str, theme: &UsineTheme)
                 .w_full()
                 .center_y()
                 .justify_between()
-                .gap(10.0)
+                .gap(12.0)
                 .child(
                     row()
                         .gap(6.0)
@@ -312,7 +311,7 @@ fn draft_failures_banner(state: &AppState, project_id: &str, theme: &UsineTheme)
                 .w_full()
                 .center_y()
                 .justify_between()
-                .gap(10.0)
+                .gap(12.0)
                 .child(
                     row()
                         .gap(6.0)
@@ -357,7 +356,7 @@ fn draft_failures_banner(state: &AppState, project_id: &str, theme: &UsineTheme)
         .key("flow-draft-failures")
         .w_full()
         .px(24.0)
-        .py(10.0)
+        .py(8.0)
         .gap(8.0)
         .fill(theme.colors.run_failed.alpha(0.12))
         .border_sides([0.0, 0.0, 1.0, 0.0], tone_border(theme.colors.run_failed));
@@ -470,8 +469,8 @@ fn flow_workspace(
             .key("flow-bottom-strips")
             .w_full()
             .px(24.0)
-            .py(10.0)
-            .gap(10.0)
+            .py(8.0)
+            .gap(12.0)
             .fill(theme.colors.base)
             .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle);
         if !schedule_loops.is_empty() {
@@ -503,7 +502,7 @@ fn flow_workspace(
 }
 
 fn schedule_strip(loops: &[&LoopFileView], theme: &UsineTheme) -> El {
-    let mut chips = row().gap(10.0).center_y().flex_wrap();
+    let mut chips = row().gap(12.0).center_y().flex_wrap();
     for lp in loops {
         let cron = lp.effective_cron().unwrap_or("schedule");
         let name_click = lp.name.clone();
@@ -514,7 +513,7 @@ fn schedule_strip(loops: &[&LoopFileView], theme: &UsineTheme) -> El {
                 .px(8.0)
                 .gap(6.0)
                 .center_y()
-                .radius(6.0)
+                .radius(theme.kit.radius.sm)
                 .hover(theme.colors.surface0)
                 .cursor(rune::Cursor::Pointer)
                 .on_press(move |s: &mut AppState| {
@@ -571,8 +570,8 @@ fn quarantined_strip(loops: &[&QuarantinedLoopView], theme: &UsineTheme) -> El {
                 .key(format!("quarantined-strip-{}", q.name))
                 .w(280.0)
                 .padding(8.0)
-                .gap(3.0)
-                .radius(6.0)
+                .gap(2.0)
+                .radius(theme.kit.radius.sm)
                 .fill(theme.colors.base)
                 .border(1.0, tone_border(theme.colors.run_failed))
                 .child(

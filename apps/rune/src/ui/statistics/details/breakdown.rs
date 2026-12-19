@@ -129,7 +129,7 @@ pub(super) fn render_breakdown_card(
                 .harness_id
                 .and_then(|hid| state.capabilities.harness(hid))
                 .and_then(|h| h.mark.as_ref())
-                .map(brand_mark_el);
+                .map(|mark| brand_mark_el(mark, theme));
 
             let mut name_cell = row().gap(6.0).center_y();
             if let Some(mark) = brand_mark {

@@ -35,7 +35,7 @@ pub fn usage_fact_el(
         .py(2.0)
         .gap(4.0)
         .center_y()
-        .radius(4.0)
+        .radius(theme.kit.radius.xs)
         .fill(if open {
             theme.colors.surface0.alpha(0.75)
         } else {
@@ -82,7 +82,7 @@ pub fn usage_breakdown_el(
     attempts: &[AttemptView],
     theme: &UsineTheme,
 ) -> El {
-    let mut root = col().key("usage-breakdown").w_full().gap(10.0);
+    let mut root = col().key("usage-breakdown").w_full().gap(12.0);
 
     // Tokens per pool
     let mut pools_sec = col().w_full().gap(4.0).child(
@@ -101,7 +101,7 @@ pub fn usage_breakdown_el(
             pools_sec = pools_sec.child(
                 row()
                     .w_full()
-                    .gap(10.0)
+                    .gap(12.0)
                     .center_y()
                     .child(
                         text(pool.label.clone())
@@ -149,7 +149,7 @@ pub fn usage_breakdown_el(
             continue;
         }
         rendered_any_session = true;
-        let mut group = col().w_full().gap(3.0).child(
+        let mut group = col().w_full().gap(2.0).child(
             text(format!("Attempt {}", attempt.number))
                 .font(theme.kit.ty.small)
                 .color(theme.colors.subtext0),
@@ -201,7 +201,7 @@ fn session_usage_row_el(sess: &SessionUsageView, theme: &UsineTheme) -> El {
 
     row()
         .w_full()
-        .gap(10.0)
+        .gap(12.0)
         .center_y()
         .child(
             row()

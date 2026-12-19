@@ -55,8 +55,8 @@ pub(super) fn timeline_el(
                     .key(format!("outline-turns-{key}"))
                     .w_full()
                     .h(24.0)
-                    .px(5.0)
-                    .gap(5.0)
+                    .px(4.0)
+                    .gap(4.0)
                     .center_y()
                     .justify_between()
                     .radius(theme.kit.radius.xs)
@@ -107,9 +107,9 @@ pub(super) fn timeline_el(
                             .motion_intent(MotionIntent::CUT),
                     );
 
-                let mut group = col().w_full().gap(1.0).child(fold_btn);
+                let mut group = col().w_full().gap(2.0).child(fold_btn);
                 if open {
-                    let mut list = col().w_full().pl(12.0).gap(1.0);
+                    let mut list = col().w_full().pl(12.0).gap(2.0);
                     for turn in turns {
                         list = list.child(checkpoint_button_el(
                             &chapter.attempt_id,
@@ -159,8 +159,8 @@ fn checkpoint_button_el(
         .key(format!("outline-cp-{}", cp.key))
         .w_full()
         .h(24.0)
-        .px(5.0)
-        .gap(5.0)
+        .px(4.0)
+        .gap(4.0)
         .center_y()
         .radius(theme.kit.radius.xs)
         .fill(if is_active {
@@ -219,7 +219,7 @@ pub(super) fn error_controls_footer(
     let mut footer = col()
         .key("outline-error-controls")
         .w_full()
-        .px(10.0)
+        .px(8.0)
         .py(8.0)
         .gap(4.0)
         .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle);

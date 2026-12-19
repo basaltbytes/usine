@@ -75,7 +75,7 @@ pub(super) fn worker_form_body(
         None,
         col()
             .w_full()
-            .gap(14.0)
+            .gap(12.0)
             .child(fact_row(
                 "Worker name",
                 text(worker_name.to_owned())
@@ -137,7 +137,7 @@ pub(super) fn worker_form_body(
     let mut form = col()
         .key(format!("worker-form-body-{safe_w}"))
         .w_full()
-        .gap(16.0)
+        .gap(20.0)
         .child(core_card);
 
     if current_kind == "ssh" {
@@ -189,7 +189,7 @@ pub(super) fn worker_form_body(
 
         let mut ssh_body = col()
             .w_full()
-            .gap(14.0)
+            .gap(12.0)
             .child(field_block(
                 "Machine provider",
                 Some("Run on a long-lived SSH machine or provision one machine per attempt."),

@@ -170,7 +170,7 @@ fn manifest_capabilities_card(
         sections.push(field_block("Operations", hint, None, ops, theme));
     }
 
-    let mut body = col().w_full().gap(14.0);
+    let mut body = col().w_full().gap(12.0);
     for (idx, sec) in sections.into_iter().enumerate() {
         if idx > 0 {
             body = body.child(field_divider(theme));

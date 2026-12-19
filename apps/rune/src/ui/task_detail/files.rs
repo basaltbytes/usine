@@ -149,7 +149,7 @@ pub fn view(
         .w_full()
         .px(24.0)
         .py(12.0)
-        .gap(10.0)
+        .gap(12.0)
         .fill(theme.colors.mantle.alpha(0.55))
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle);
 
@@ -430,7 +430,7 @@ fn pr_metadata_header(pr: &TaskItemView, theme: &UsineTheme) -> El {
                 .shrink(),
         );
 
-    let mut meta = row().gap(10.0).center_y().flex_wrap();
+    let mut meta = row().gap(12.0).center_y().flex_wrap();
     if let Some(pr_meta) = &pr.pull_request {
         meta = meta
             .child(
@@ -463,7 +463,7 @@ fn pr_metadata_header(pr: &TaskItemView, theme: &UsineTheme) -> El {
         meta = meta.child(
             row()
                 .h(20.0)
-                .px(7.0)
+                .px(6.0)
                 .center_y()
                 .radius(999.0)
                 .fill(theme.colors.run_failed.alpha(0.14))
@@ -478,7 +478,7 @@ fn pr_metadata_header(pr: &TaskItemView, theme: &UsineTheme) -> El {
     col()
         .key(format!("pr-files-header-{pr_num}"))
         .w_full()
-        .gap(5.0)
+        .gap(4.0)
         .child(title_row)
         .child(meta)
 }
@@ -595,7 +595,7 @@ fn compare_pill(
     row()
         .key(key)
         .h(24.0)
-        .px(9.0)
+        .px(8.0)
         .center_y()
         .radius(999.0)
         .fill(if active {

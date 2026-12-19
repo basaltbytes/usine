@@ -10,7 +10,7 @@ pub(super) fn render_utilization_meters(
     workers: &[WorkerUtilizationView],
     theme: &UsineTheme,
 ) -> El {
-    let mut list = col().key("stats-worker-utilization").w_full().gap(10.0);
+    let mut list = col().key("stats-worker-utilization").w_full().gap(12.0);
     for w in workers {
         let share = w.share.clamp(0.0, 1.0) as f32;
         let pct = (w.share.clamp(0.0, 1.0) * 100.0).round() as u64;
@@ -40,13 +40,13 @@ pub(super) fn render_utilization_meters(
                     row()
                         .w_full()
                         .h(6.0)
-                        .radius(3.0)
+                        .radius(999.0)
                         .fill(theme.colors.surface0)
                         .clip_soft(0.0)
                         .child(
                             el().grow(share.max(if share > 0.0 { 0.02 } else { 0.0 }))
                                 .h_full()
-                                .radius(3.0)
+                                .radius(999.0)
                                 .fill(theme.colors.mauve),
                         )
                         .child(el().grow((1.0 - share).max(0.0)).h_full()),
@@ -85,7 +85,7 @@ pub(super) fn render_machine_starts_card(runs: &RunStatisticsView, theme: &Usine
     let mut rows = Vec::new();
     for entry in visible {
         let r = table.row(
-            row().py(7.0).center_y(),
+            row().py(6.0).center_y(),
             [
                 text(entry.day.clone())
                     .font(theme.mono_sm())

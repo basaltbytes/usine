@@ -48,7 +48,7 @@ pub(super) fn recent_runs_section(
     let section = col()
         .key("section-recent-runs")
         .w_full()
-        .gap(10.0)
+        .gap(12.0)
         .child(section_heading("Recent runs", None, None, theme));
 
     if outcomes.is_empty() {
@@ -102,7 +102,7 @@ pub(super) fn recent_runs_section(
         let r = table.row(
             row()
                 .key(format!("outcome-{}", run.id))
-                .py(10.0)
+                .py(8.0)
                 .center_y()
                 .hover(theme.colors.surface0.alpha(0.65))
                 .cursor(Cursor::Pointer)

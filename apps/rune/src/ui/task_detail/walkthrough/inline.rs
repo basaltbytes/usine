@@ -131,14 +131,14 @@ fn push_inline_into_rich(
 pub fn tag_pill(label: &str, theme: &UsineTheme) -> El {
     row()
         .h(19.0)
-        .px(7.0)
+        .px(6.0)
         .center_y()
         .radius(999.0)
         .fill(theme.colors.mauve.alpha(0.14))
         .border(1.0, tone_border(theme.colors.mauve))
         .child(
             text(label.to_owned())
-                .font(TextStyle::new(11.0, 500.0).lh(14.0))
+                .font(theme.mono_sm())
                 .color(theme.colors.mauve),
         )
 }
@@ -176,15 +176,15 @@ pub fn render_inlines_styled(
     }
 }
 
-/// Renders a slice of [`Inline`] nodes in standard walkthrough body prose styling (`14px`, `lh 22px`).
+/// Renders a slice of [`Inline`] nodes in standard walkthrough body prose styling.
 pub fn render_inlines(inlines: &[Inline], theme: &UsineTheme) -> El {
-    let prose = TextStyle::new(14.0, 400.0).lh(22.0);
+    let prose = theme.body();
     render_inlines_styled(inlines, prose, theme.colors.subtext1, theme)
 }
 
 /// Renders a single [`Inline`] node in small secondary styling (e.g. file rationale line).
 pub fn render_inline_small(inline: &Inline, theme: &UsineTheme) -> El {
-    let small = TextStyle::new(12.5, 400.0).lh(18.0);
+    let small = theme.kit.ty.small;
     render_inlines_styled(
         std::slice::from_ref(inline),
         small,
@@ -195,8 +195,8 @@ pub fn render_inline_small(inline: &Inline, theme: &UsineTheme) -> El {
 
 /// Renders a sequence of structured [`MdNode`] elements (`Paragraph`, `Heading`, `List`).
 pub fn render_md_nodes(nodes: &[MdNode], key_prefix: &str, theme: &UsineTheme) -> El {
-    let prose = TextStyle::new(14.0, 400.0).lh(22.0);
-    let mut stack = col().key(key_prefix).w_full().gap(10.0);
+    let prose = theme.body();
+    let mut stack = col().key(key_prefix).w_full().gap(12.0);
 
     for (idx, node) in nodes.iter().enumerate() {
         let item = match node {
@@ -212,7 +212,7 @@ pub fn render_md_nodes(nodes: &[MdNode], key_prefix: &str, theme: &UsineTheme) -
                 )),
             MdNode::Heading(heading) => text(heading.clone())
                 .key(format!("{key_prefix}-h-{idx}"))
-                .font(TextStyle::new(17.0, 600.0).lh(24.0).tracking(-0.15))
+                .font(theme.heading_lg())
                 .color(theme.colors.text)
                 .wrap()
                 .w_full()
@@ -239,7 +239,7 @@ pub fn render_md_nodes(nodes: &[MdNode], key_prefix: &str, theme: &UsineTheme) -
                                 row()
                                     .w(if *ordered { 20.0 } else { 12.0 })
                                     .justify_end()
-                                    .pt(1.0)
+                                    .pt(2.0)
                                     .child(
                                         text(marker)
                                             .font(theme.tabular_sm())

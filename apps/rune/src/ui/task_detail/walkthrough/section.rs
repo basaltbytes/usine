@@ -1,7 +1,7 @@
 //! Left `.sections-rail` vertical timeline and section content cards.
 
 use crate::theme::tone_border;
-use rune::{Color, Cursor, El, TextStyle, Tx, col, el, icon, row, text};
+use rune::{Color, Cursor, El, Tx, col, el, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 use usine_rune_core::walkthrough::{
     BadgeTone, WalkthroughSection, is_section_reviewed, section_file_progress, section_progress,
@@ -33,9 +33,9 @@ pub fn sections_rail_view(ctx: &WalkthroughCtx<'_>) -> El {
                 row()
                     .key("walkthrough-complete-banner")
                     .w_full()
-                    .px(14.0)
-                    .py(10.0)
-                    .gap(9.0)
+                    .px(12.0)
+                    .py(8.0)
+                    .gap(8.0)
                     .center_y()
                     .radius(theme.kit.radius.md)
                     .fill(theme.colors.run_succeeded.alpha(0.11))
@@ -116,7 +116,7 @@ fn render_section(
     let dot = el()
         .key(format!("walkthrough-dot-{child_id}"))
         .size(9.0, 9.0)
-        .radius(4.5)
+        .radius(999.0)
         .fill(dot_color);
     let bottom_stem = el()
         .key(format!("walkthrough-stem-bottom-{s_idx}"))
@@ -140,7 +140,7 @@ fn render_section(
     // Section header.
     let heading_glyph = walkthrough_icon(section.icon.as_deref());
     let mut title_group = row()
-        .gap(9.0)
+        .gap(8.0)
         .center_y()
         .flex_wrap()
         .grow(1.0)
@@ -149,7 +149,7 @@ fn render_section(
         .child(icon(heading_glyph, 16.0).color(theme.colors.subtext0))
         .child(
             text(section.title.clone())
-                .font(TextStyle::new(22.0, 600.0).lh(28.0).tracking(-0.3))
+                .font(theme.heading_xl())
                 .color(theme.colors.text)
                 .wrap()
                 .shrink(),
@@ -164,16 +164,12 @@ fn render_section(
         title_group = title_group.child(
             row()
                 .h(20.0)
-                .px(7.0)
+                .px(6.0)
                 .center_y()
                 .radius(999.0)
                 .fill(tone.alpha(0.14))
                 .border(1.0, tone_border(tone))
-                .child(
-                    text(badge.label.clone())
-                        .font(TextStyle::new(11.0, 600.0).lh(14.0))
-                        .color(tone),
-                ),
+                .child(text(badge.label.clone()).font(theme.mono_sm()).color(tone)),
         );
     }
 
@@ -239,7 +235,7 @@ fn render_section(
             .px(8.0)
             .gap(6.0)
             .center_y()
-            .radius(6.0)
+            .radius(theme.kit.radius.sm)
             .fill(theme.colors.run_succeeded.alpha(0.10))
             .border(1.0, tone_border(theme.colors.run_succeeded))
             .hover(theme.colors.run_succeeded.alpha(0.16))
@@ -294,7 +290,7 @@ fn render_section(
                     .key(format!("walkthrough-related-{child_id}-{r_idx}"))
                     .h(24.0)
                     .px(8.0)
-                    .gap(5.0)
+                    .gap(4.0)
                     .center_y()
                     .radius(999.0)
                     .fill(theme.colors.mantle)
@@ -345,7 +341,7 @@ fn render_section(
             let mut pill = row()
                 .key(format!("walkthrough-mark-reviewed-{child_id}"))
                 .h(28.0)
-                .px(10.0)
+                .px(8.0)
                 .gap(6.0)
                 .center_y()
                 .radius(theme.kit.radius.sm)

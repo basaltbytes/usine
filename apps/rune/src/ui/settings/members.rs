@@ -89,7 +89,7 @@ fn add_member_card(state: &AppState, theme: &UsineTheme) -> El {
             .key("members-personal-identity-card")
             .w_full()
             .padding(16.0)
-            .gap(8.0)
+            .gap(12.0)
             .radius(theme.kit.radius.md)
             .fill(theme.colors.mantle)
             .border(1.0, tone_border(theme.colors.warning))
@@ -151,7 +151,7 @@ fn add_member_card(state: &AppState, theme: &UsineTheme) -> El {
     let mut form_body = col().key("members-add-form").w_full().gap(12.0).child(
         row()
             .w_full()
-            .gap(10.0)
+            .gap(12.0)
             .items_end()
             .flex_wrap()
             .child(col().grow(1.0).shrink().min_w(220.0).child(field_block(
@@ -213,7 +213,7 @@ fn binding_chip(binding: &RoleBindingView, theme: &UsineTheme) -> El {
         .role("button")
         .h(24.0)
         .px(8.0)
-        .gap(5.0)
+        .gap(4.0)
         .shrink()
         .min_w(0.0)
         .max_w(220.0)
@@ -269,7 +269,7 @@ fn member_row(
         name_row = name_row.child(status_pill("Personal", theme.colors.warning, theme));
     }
 
-    let member_col = col().gap(3.0).child(name_row).child(
+    let member_col = col().gap(2.0).child(name_row).child(
         text(format!(
             "GitHub ID {} · Added by {} · {date_str}",
             member.id, member.added_by
@@ -336,7 +336,7 @@ fn member_row(
     MEMBERS.row(
         row()
             .key(format!("member-row-{member_id}"))
-            .py(11.0)
+            .py(12.0)
             .center_y(),
         [member_col, bindings_col, actions_col],
     )

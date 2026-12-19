@@ -475,7 +475,7 @@ pub fn contextual_actions_el(
             "Retry uses {harness_label} · {} from the saved agent definition.",
             run.agent_brain.model
         );
-        let mut notes = col().w_full().gap(3.0).child(
+        let mut notes = col().w_full().gap(2.0).child(
             text(retry_desc)
                 .font(theme.kit.ty.small)
                 .color(theme.colors.subtext0)
@@ -560,8 +560,8 @@ fn build_overflow_menu_item(
     let mut item = row()
         .key(key)
         .w_full()
-        .px(10.0)
-        .py(7.0)
+        .px(8.0)
+        .py(6.0)
         .center_y()
         .radius(theme.kit.radius.sm)
         .hover(hover_bg)

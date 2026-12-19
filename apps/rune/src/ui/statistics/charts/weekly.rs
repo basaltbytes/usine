@@ -292,8 +292,8 @@ pub(super) fn weekly_tasks_chart(
         let x_indices = sampled_x_indices(periods.len(), 6);
         let mut x_axis = row()
             .w_full()
-            .pl(44.0)
-            .pr(52.0)
+            .pl(24.0)
+            .pr(24.0)
             .justify_between()
             .center_y();
         for idx in x_indices {
@@ -310,15 +310,15 @@ pub(super) fn weekly_tasks_chart(
         let legend = row()
             .w_full()
             .justify_end()
-            .gap(14.0)
+            .gap(12.0)
             .center_y()
             .child(
                 row()
-                    .gap(5.0)
+                    .gap(4.0)
                     .center_y()
                     .child(
                         el().size(8.0, 8.0)
-                            .radius(2.0)
+                            .radius(crate::theme::RADIUS_XXS)
                             .fill(theme.colors.run_active)
                             .a11y_hidden(),
                     )
@@ -330,11 +330,11 @@ pub(super) fn weekly_tasks_chart(
             )
             .child(
                 row()
-                    .gap(5.0)
+                    .gap(4.0)
                     .center_y()
                     .child(
                         el().size(8.0, 8.0)
-                            .radius(4.0)
+                            .radius(theme.kit.radius.xs)
                             .fill(theme.colors.mauve)
                             .a11y_hidden(),
                     )

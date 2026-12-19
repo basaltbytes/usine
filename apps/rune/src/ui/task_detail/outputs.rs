@@ -273,7 +273,7 @@ pub fn other_outputs_section(
         let mut right = row().gap(8.0).center_y().child(
             Button::new(format!("Run ({loop_name})"))
                 .variant(ButtonVariant::GhostMuted)
-                .control_size(ControlSize::Mini)
+                .control_size(ControlSize::Small)
                 .on_press(move |s: &mut AppState| s.open_run_drawer(rid.clone()))
                 .build(&theme.kit)
                 .key(format!("task-output-run-{idx}")),
@@ -298,7 +298,7 @@ pub fn other_outputs_section(
             right = right.child(
                 Button::new(if expanded { "Hide" } else { "Preview" })
                     .variant(ButtonVariant::Outline)
-                    .control_size(ControlSize::Mini)
+                    .control_size(ControlSize::Small)
                     .on_press(move |s: &mut AppState| {
                         let mut opening = false;
                         if let Some(active) = s.active_task.as_mut()
@@ -319,8 +319,8 @@ pub fn other_outputs_section(
         let mut item_col = col()
             .key(format!("task-output-{idx}-{}", output.name))
             .w_full()
-            .px(14.0)
-            .py(10.0)
+            .px(12.0)
+            .py(8.0)
             .gap(8.0)
             .child(
                 row()
@@ -347,7 +347,7 @@ pub fn other_outputs_section(
         col()
             .key("task-outputs-section")
             .w_full()
-            .gap(10.0)
+            .gap(12.0)
             .child(section_heading("Outputs", Some(outputs.len()), None, theme))
             .child(list),
     )
@@ -387,7 +387,7 @@ fn output_preview_body(
             .child(
                 Button::new("Retry")
                     .variant(ButtonVariant::Outline)
-                    .control_size(ControlSize::Mini)
+                    .control_size(ControlSize::Small)
                     .on_press(move |s: &mut AppState| {
                         dispatch_step_output(s, rid.clone(), name.clone(), true);
                     })
@@ -413,6 +413,7 @@ fn output_preview_body(
             .border(1.0, theme.colors.border_subtle)
             .child(
                 Markdown::new(md_str)
+                    .style(crate::ui::markdown::catppuccin_markdown_style(theme, false))
                     .scroll_wide(true)
                     .selectable(true)
                     .on_link_tx(|s: &mut AppState, url, tx: &mut Tx| open_external_url(s, url, tx))

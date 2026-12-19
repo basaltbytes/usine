@@ -18,7 +18,7 @@ pub(super) fn render_blocks(blocks: &[Block], key_prefix: &str, ctx: &mut Render
         .key(key_prefix.to_owned())
         .w_full()
         .min_w(0.0)
-        .gap(10.0);
+        .gap(12.0);
     for (idx, block) in blocks.iter().enumerate() {
         let bkey = format!("{key_prefix}-b{idx}");
         stack = stack.child(render_block(block, &bkey, ctx));
@@ -78,7 +78,7 @@ fn render_block(block: &Block, block_key: &str, ctx: &mut RenderCtx<'_>) -> El {
                 let href = src.clone();
                 row()
                     .key(block_key.to_owned())
-                    .gap(5.0)
+                    .gap(4.0)
                     .center_y()
                     .cursor(Cursor::Pointer)
                     .help(href.clone())
@@ -156,7 +156,7 @@ fn render_task_checkbox(state: TaskCheckbox, key: &str, theme: &UsineTheme) -> E
             .key(key)
             .size(14.0, 14.0)
             .center()
-            .radius(3.5)
+            .radius(theme.kit.radius.xs)
             .fill(theme.colors.mauve)
             .border(1.0, tone_border(theme.colors.mauve))
             .label("Checked")
@@ -169,7 +169,7 @@ fn render_task_checkbox(state: TaskCheckbox, key: &str, theme: &UsineTheme) -> E
             .key(key)
             .size(14.0, 14.0)
             .center()
-            .radius(3.5)
+            .radius(theme.kit.radius.xs)
             .fill(theme.colors.surface0.alpha(0.35))
             .border(1.0, theme.colors.border_input)
             .label("Unchecked"),
@@ -177,13 +177,13 @@ fn render_task_checkbox(state: TaskCheckbox, key: &str, theme: &UsineTheme) -> E
             .key(key)
             .size(14.0, 14.0)
             .center()
-            .radius(3.5)
+            .radius(theme.kit.radius.xs)
             .fill(theme.colors.surface0.alpha(0.35))
             .border(1.0, tone_border(theme.colors.mauve))
             .label("In progress")
             .child(
                 el().size(6.0, 6.0)
-                    .radius(3.0)
+                    .radius(999.0)
                     .fill(theme.colors.mauve)
                     .a11y_hidden(),
             ),
@@ -193,11 +193,7 @@ fn render_task_checkbox(state: TaskCheckbox, key: &str, theme: &UsineTheme) -> E
 
 fn estimate_cell_width(inl: &Inline, font: TextStyle, ctx: &RenderCtx<'_>) -> f32 {
     let replacements = collect_inline_replacements(inl, ctx.scope, ctx.catalog);
-    let mono_font = TextStyle {
-        size: font.size * 0.9,
-        ..font
-    }
-    .mono();
+    let mono_font = ctx.theme.kit.ty.mono;
     let mut content_w = 0.0_f32;
     let mut cursor = 0usize;
     for rep in replacements {
@@ -241,8 +237,8 @@ fn render_table(table: &Table, block_key: &str, ctx: &mut RenderCtx<'_>) -> El {
         return el().key(block_key.to_owned());
     }
 
-    let cell_font = TextStyle::new(13.0, 400.0).lh(20.0).features("'tnum' 1");
-    let head_font = TextStyle::new(12.5, 600.0).lh(18.0).features("'tnum' 1");
+    let cell_font = theme.kit.ty.ui;
+    let head_font = theme.kit.ty.ui_medium;
 
     // Compute shared column widths across header and all rows so every column aligns strictly.
     let mut col_widths = vec![TABLE_MIN_COL_WIDTH; col_count];
@@ -297,7 +293,7 @@ fn render_table(table: &Table, block_key: &str, ctx: &mut RenderCtx<'_>) -> El {
                     .w_frac(col_w / total_w)
                     .shrink()
                     .min_w(col_w)
-                    .px(10.0)
+                    .px(8.0)
                     .py(6.0)
                     .clip_soft(0.0)
                     .child(cell_el),
@@ -331,7 +327,7 @@ fn render_table(table: &Table, block_key: &str, ctx: &mut RenderCtx<'_>) -> El {
                     .w_frac(col_w / total_w)
                     .shrink()
                     .min_w(col_w)
-                    .px(10.0)
+                    .px(8.0)
                     .py(6.0)
                     .clip_soft(0.0)
                     .child(cell_el),
@@ -346,5 +342,5 @@ fn render_table(table: &Table, block_key: &str, ctx: &mut RenderCtx<'_>) -> El {
         .min_w(0.0)
         .scroll_x()
         .child(tbl)
-        .scroll_bar(&theme.kit)
+        .scroll_bar_styled(theme.scroll_bar())
 }
