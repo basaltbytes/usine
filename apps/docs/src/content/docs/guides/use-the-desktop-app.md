@@ -9,7 +9,7 @@ Operate local instance folders and remote usine instances from a native desktop 
 
 - **macOS**: macOS 14 (Sonoma) or later for packaged builds (Apple Silicon and Intel). Packaged installers bundle Node.js and a matching `@usine/server` runtime, so local instance folders work without installing Node.js or `@usine/server` separately.
 - **Linux**: glibc 2.36 or later (Debian 12+, Ubuntu 24.04+, Fedora 38+) on `x64` or `arm64` for packaged builds. Packaged archives and `.deb`/`.rpm` packages bundle Node.js and `@usine/server` for zero-setup local mode.
-- **Windows**: Rust (`cargo` and `rustc`) to build and run from source until native Windows installers ship.
+- **Windows** requires an x64 or Arm64 PC. The installer includes Node.js and the matching `@usine/server` runtime.
 - **Remote instances**: an instance [exposed over HTTPS](/guides/expose-an-instance/) and an enrolled member account (no local Node.js or CLI required).
 - **Running from source with local instances**: Node.js 22.22 or later and `@usine/server` built from the repository with pnpm, installed on your login shell `PATH`, or passed with `--server-entry`.
 
@@ -44,7 +44,13 @@ Install a signed Linux release with the user-local installer script (recommended
 
 ### Windows
 
-Build and [run the desktop app from source](#run-from-source) with Cargo. Native Windows installers follow in an upcoming release.
+Until the first signed Windows release is available, [build and run the desktop app from source](#run-from-source) with Cargo.
+
+1. In Windows **Settings > System > About**, check **System type**.
+2. Open the `desktop-v<version>` release on [GitHub Releases](https://github.com/basaltbytes/usine/releases). Download `usine-<version>-windows-x64-setup.exe` for an x64 PC or `usine-<version>-windows-arm64-setup.exe` for an Arm64 PC.
+3. Run the installer and open **Usine** from the Start menu. Setup installs the app for your Windows account in `%LOCALAPPDATA%\usine-rune` without administrator privileges.
+
+The app checks for updates automatically. Select **Restart to update** when an update is ready. To remove the app, uninstall **Usine** from Windows **Settings > Apps**. Your settings, logs, and instance folders stay on disk.
 
 ## Run from source
 
@@ -149,6 +155,8 @@ Each page starts with a heading. Look to its right for actions such as **New loo
 
 If your permissions prevent all actions on a run, the run page and drawer show the server's explanation in place of the action buttons. When you can intervene in a live session, you can message the agent from the run page or the **Transcript** tab in the drawer.
 
+On **Board** and **Loops**, a divider separates the fixed heading and actions from the content you can scroll.
+
 In project and instance settings, use the tabs below the heading to switch between **General**, **Access**, and **History**. Your permissions determine which tabs appear. Lists use the available width. Editors stay in a narrower column on wide windows.
 
 ## Configure the supervisor and loop access
@@ -164,6 +172,8 @@ For an issue or pull request loop, set [**Item access**](/reference/configuratio
 ## Edit configuration
 
 The server supplies the starting configuration for new entities. In an editor, select **Edit as text** to work in YAML or Markdown. The server checks your draft as you type. If the text has errors, correct them before selecting **Edit as form**. Select **View history** to see revisions for the open entity.
+
+When you save a form, the app keeps settings it doesn't display, including nested settings added in newer server versions. Clear an optional field to remove it. Changing a worker's kind keeps shared settings such as the concurrency limit and pause status. For example, switching from **SSH** to **Local** removes the SSH destination, port, and identity file.
 
 - In **Loops > List**, select **Open loop** under **Not loaded** to repair the YAML frontmatter or Markdown prompt. Save the correction, or select **Delete** and confirm to remove the loop.
 - In the loop editor, choose a stream under **Runs on**. For **Schedule**, enter a cron expression and time zone. Plugin streams show their declared settings. For item streams, use **Backfill** to include or skip existing items, or keep the stream default.
@@ -213,14 +223,14 @@ Packaged desktop builds check for updates automatically in the background:
 
 Select **Updates…** in the sidebar footer to view your installed version and active channel, check for updates manually, switch channels, or apply a staged update.
 
-Before staging an update, the app verifies the download's exact byte size and SHA-256 digest while streaming, then verifies its platform signature (Apple Developer ID signature, expected Team ID, bundle identifier `dev.usine.desktop`, Hardened Runtime, and notarization on macOS; Ed25519 signature verification on Linux). Verified updates stage beside the installed build. Select **Restart to update** to swap the active build atomically and relaunch into the new version.
+The app checks the download size and SHA-256 digest against the channel manifest. On macOS, it verifies the Apple Developer ID signature, Team ID, bundle identifier `dev.usine.desktop`, Hardened Runtime, and notarization. On Linux, it checks the Ed25519 signature. On Windows, it extracts the ZIP and checks the Authenticode signature and publisher of `usine-rune.exe`. Select **Restart to update** to launch the verified version.
 
 ### Switch between Stable and Next
 
 The desktop app publishes two release channels, each paired 1:1 with the matching `@usine/server` npm dist-tag:
 
 - **Stable** tracks stable `@usine/server` releases (`latest`).
-- **Next** tracks prerelease `@usine/server` snapshots (`next`). After CI passes on `main`, changes to the desktop app, runtime bundling, macOS or Linux packaging, or API contract trigger a new Next build. Maintainers can also publish a Next build manually.
+- **Next** tracks prerelease `@usine/server` snapshots (`next`). After CI passes on `main`, changes to the desktop app, runtime bundling, macOS, Linux, or Windows packaging, or API contract trigger a new Next build. Maintainers can also publish a Next build manually.
 
 To switch channels, open **Updates…** in the sidebar footer, select **Stable** or **Next**, and confirm the switch. Your channel preference is saved in `usine-rune/config.json`.
 
@@ -231,6 +241,7 @@ The updater follows the active channel's current manifest rather than SemVer ver
 How updates apply depends on how you installed the app:
 
 - **Writable macOS `.app` bundles** (including Homebrew cask installs in `/Applications`) and **Linux user-local installs** (`install-linux.sh`) download, verify, and swap in place.
+- **Windows per-user installs** stage updates in a new version folder and switch the Start menu shortcut and `usine-desktop://` links to the new executable on launch.
 - **Read-only or Gatekeeper App-Translocated bundles** (for example, launched directly from a mounted `.dmg` or `Downloads`) link to the download instead of updating in place. Move **Usine.app** to `/Applications` to enable in-place updates.
 - **Package-managed installs** (such as Linux `.deb`, `.rpm`, or Nix installs) display **Updated by your package manager** and show upgrade instructions instead of mutating managed files.
 - **Source builds** launched from a repository checkout or Cargo target directory display **Updated from your source checkout**.

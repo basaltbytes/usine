@@ -1,8 +1,8 @@
 use super::form::agent_form_body;
 use super::{build_agent_json, effort_tone, harness_badge_el};
 use crate::state::{AppState, Route};
-use crate::theme::{UsineTheme, icons};
-use crate::ui::components::empty_state;
+use crate::theme::{UsineTheme, icons, tone_border};
+use crate::ui::components::{empty_state, inset_header_corners};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
     EditorLayout, PageKind, create_entity_panel, dispatch_entity_save, settings_page,
@@ -38,7 +38,7 @@ fn invalid_agents_alert_card(invalid: &[InvalidAgentView], theme: &UsineTheme) -
         .gap(10.0)
         .radius(theme.kit.radius.md)
         .fill(theme.colors.run_failed.alpha(0.08))
-        .border(1.0, theme.colors.run_failed.alpha(0.38))
+        .border(1.0, tone_border(theme.colors.run_failed))
         .child(
             row()
                 .gap(8.0)
@@ -70,7 +70,7 @@ fn invalid_agents_alert_card(invalid: &[InvalidAgentView], theme: &UsineTheme) -
             .flex_wrap()
             .radius(theme.kit.radius.sm)
             .fill(theme.colors.crust.alpha(0.55))
-            .border(1.0, theme.colors.run_failed.alpha(0.28))
+            .border(1.0, tone_border(theme.colors.run_failed))
             .cursor(Cursor::Pointer)
             .focusable(true)
             .hover_fill(theme.colors.run_failed.alpha(0.14))
@@ -113,6 +113,7 @@ fn agents_table_card(state: &AppState, agents: &[AgentConfigSummary], theme: &Us
         .py(9.0)
         .gap(12.0)
         .center_y()
+        .corners(inset_header_corners(theme.kit.radius.md))
         .fill(theme.colors.surface0.alpha(0.32))
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
         .child(
@@ -238,6 +239,7 @@ fn agents_table_card(state: &AppState, agents: &[AgentConfigSummary], theme: &Us
         .w_full()
         .radius(theme.kit.radius.md)
         .fill(theme.colors.mantle)
+        .border_layout()
         .border(1.0, theme.colors.border_subtle)
         .clip_soft(0.0)
         .child(col().w_full().scroll_x().child(table_inner))

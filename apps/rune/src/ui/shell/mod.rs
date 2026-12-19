@@ -18,7 +18,7 @@ use crate::theme::{UsineTheme, icons};
 use crate::ui::{
     board, boot,
     components::{
-        empty_state, keycap, open_external_url, page_frame, page_header, toast_stack_overlay,
+        empty_state, keycap, open_external_url, page_header, page_scroll, toast_stack_overlay,
     },
     connections, conversations, first_launch, loops, notification_tray, overview, palette, run,
     settings, setup, task_detail, tasks, updates,
@@ -640,7 +640,8 @@ fn no_project_access(theme: &UsineTheme) -> El {
     .color(theme.colors.subtext0)
     .wrap()
     .w_full();
-    page_frame(col().key("no-project-access").items_start())
+    let content = col()
+        .items_start()
         .child(page_header(
             text("No project access"),
             None,
@@ -656,7 +657,8 @@ fn no_project_access(theme: &UsineTheme) -> El {
                 })
                 .build(&theme.kit)
                 .key("no-access-tokens"),
-        )
+        );
+    page_scroll("no-project-access", content, theme)
 }
 
 fn access_restricted_view(theme: &UsineTheme) -> El {

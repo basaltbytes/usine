@@ -591,6 +591,8 @@ test("ephemeral GCP runners are scoped to same-repo runs, isolated, bounded, and
     "mutation",
     "latency",
     "rune",
+    "windows-changes",
+    "rune-windows",
   ]);
 
   const workerImage = parse(

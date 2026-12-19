@@ -2,9 +2,11 @@
 
 Native Rust desktop client for `usine`, built with [Rune](https://github.com/anomalyco/rune) (`wgpu` / Metal) and `rune-kit`.
 
-For packaged macOS downloads, Homebrew installation, auto-updates, and user setup, see [Use the desktop app](../docs/src/content/docs/guides/use-the-desktop-app.md). For release channels, CI signing and notarization, and manifest publishing, see [Releasing Usine Desktop](docs/releasing.md).
+For Windows, Linux, and macOS downloads, Homebrew installation, auto-updates, and user setup, see [Use the desktop app](../docs/src/content/docs/guides/use-the-desktop-app.md). For release channels, CI signing and notarization, and manifest publishing, see [Releasing Usine Desktop](docs/releasing.md).
 
 In **Instance > Settings**, edit the supervisor persona, set a daily event turn limit, and manage supervisor rules. In **Loops**, choose **Exclusive** or **Shared** item access for issue and pull request loops. See [Configure the supervisor and loop access](../docs/src/content/docs/guides/use-the-desktop-app.md#configure-the-supervisor-and-loop-access).
+
+Configuration forms preserve keys that the server supplies even when the desktop app has no control for them. Changing a worker kind removes settings specific to the previous kind.
 
 **Factory setup** supports GitHub App recovery and optional supervisor configuration. [Edit configuration](../docs/src/content/docs/guides/use-the-desktop-app.md#edit-configuration) covers loop repairs, scheduled and plugin triggers, plugin settings, and switching between forms and YAML or Markdown.
 
@@ -38,6 +40,8 @@ The Cargo workspace contains two crates with `#![forbid(unsafe_code)]`:
 ### Page layout
 
 Use `ui::components::page_header` for the page heading, optional mark, metadata, and actions. Use `page_scroll` for scrolling pages and `page_frame` for fixed headers. Settings lists use the available width and forms cap their content at 920 points. The headless tests in `src/ui/tests_design.rs` check the registered scenes at 1360 × 860 and 960 × 620.
+
+Rune paints borders inside the element. Use `.border_layout()` when a child has a background that reaches the border. Use `inset_header_corners` for a filled header inside a one-point border. Choose `border_subtle` for dividers, `border_input` for fields, `border_strong` for emphasis, and `border_overlay` for floating panels. Use `tone_border` for state colors and accents.
 
 ## Prerequisites
 
@@ -101,6 +105,8 @@ rm -rf "$SMOKE_DIR"
 ```
 
 ## Packaging and releasing
+
+On Windows, run `scripts/package-windows.ps1` and `scripts/test-windows-installer.ps1` with PowerShell 7.4 or later (`pwsh`). Pass the same `-Channel stable` or `-Channel next` to both scripts. Packaging creates an update ZIP and a per-user installer with Inno Setup 6.7.1. The `rune-windows` CI job installs a debug build, runs it against a separately staged server, verifies the Start menu shortcut and registry entries after an update, and checks that uninstall preserves user data. See [Windows signing and packaging](docs/releasing.md#windows-signing-and-packaging) for the x64 and Arm64 release jobs.
 
 Build and validate a local ad-hoc macOS `.app` bundle with `scripts/bundle-macos.sh` and `scripts/validate-macos-app.sh`:
 

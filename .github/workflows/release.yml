@@ -125,6 +125,7 @@ jobs:
     if: needs.release.outputs.published == 'true' && needs.release.outputs.server_version != ''
     permissions:
       contents: write
+      id-token: write # Azure Artifact Signing
     uses: ./.github/workflows/desktop-release.yml
     with:
       channel: stable
@@ -214,6 +215,7 @@ jobs:
     if: needs.next.outputs.server_version != ''
     permissions:
       contents: write
+      id-token: write # Azure Artifact Signing
     uses: ./.github/workflows/desktop-release.yml
     with:
       channel: next
@@ -246,6 +248,7 @@ jobs:
     # in desktop-release.yml (including publish); publish stays skipped on check.
     permissions:
       contents: write
+      id-token: write # Azure Artifact Signing
     uses: ./.github/workflows/desktop-release.yml
     with:
       channel: check

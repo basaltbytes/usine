@@ -10,10 +10,10 @@ use super::helpers::{
     creation_failure_title, preflight_summary_pill, run_preflight_button, slot_cells_el,
     worker_kind_label, worker_location_summary, workers_snapshot,
 };
-use super::serialize::{build_worker_json, validate_worker_numeric_fields};
+use super::serialize::{WorkerMode, build_worker_json, validate_worker_numeric_fields};
 use crate::state::{AppState, Route, day_time_label};
-use crate::theme::{UsineTheme, icons};
-use crate::ui::components::empty_state;
+use crate::theme::{UsineTheme, icons, tone_border};
+use crate::ui::components::{empty_state, inset_header_corners};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
     EditorLayout, PageKind, create_entity_panel, dispatch_entity_save, field_divider,
@@ -127,7 +127,7 @@ fn worker_list_row(
                 .gap(8.0)
                 .center_y()
                 .fill(theme.colors.run_failed.alpha(0.09))
-                .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.run_failed.alpha(0.28))
+                .border_sides([1.0, 0.0, 0.0, 0.0], tone_border(theme.colors.run_failed))
                 .child(icon(&icons::ALERT, 13.0).color(theme.colors.run_failed))
                 .child(
                     text(format!(
@@ -280,7 +280,8 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
                         });
                     return;
                 }
-                let payload = build_worker_json(&s.entity_editor.form_value, &wid);
+                let payload =
+                    build_worker_json(&s.entity_editor.form_value, &wid, WorkerMode::Create);
                 dispatch_entity_save(s, "worker", &wid, Some(payload), None);
             },
             |s: &mut AppState| {
@@ -372,6 +373,7 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
             .py(9.0)
             .gap(12.0)
             .center_y()
+            .corners(inset_header_corners(theme.kit.radius.md))
             .fill(theme.colors.surface0.alpha(0.32))
             .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
             .child(
@@ -420,6 +422,7 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
             .w_full()
             .radius(theme.kit.radius.md)
             .fill(theme.colors.mantle)
+            .border_layout()
             .border(1.0, theme.colors.border_subtle)
             .clip_soft(0.0)
             .child(col().w_full().scroll_x().child(table_inner));

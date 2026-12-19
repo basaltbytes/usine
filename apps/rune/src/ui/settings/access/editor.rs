@@ -3,7 +3,7 @@ use super::{
     resolve_member_login, role_label, role_tone, serialize_binding_value, write_binding_draft,
 };
 use crate::state::{AppState, Route};
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::settings::editor::{
     EditorLayout, EntityEditorConfig, choice_pills, create_entity_panel, dispatch_entity_save,
     entity_editor_shell, fact_row, field_block, field_divider, field_problem, settings_card,
@@ -41,7 +41,7 @@ pub(super) fn binding_create_panel(
                 .center_y()
                 .radius(theme.kit.radius.sm)
                 .fill(theme.colors.mauve.alpha(0.10))
-                .border(1.0, theme.colors.mauve.alpha(0.32))
+                .border(1.0, tone_border(theme.colors.mauve))
                 .child(icon(&icons::USER, 14.0).color(theme.colors.mauve))
                 .child(
                     text(format!("Creating a role binding for @{prefill}."))
@@ -240,7 +240,7 @@ fn binding_form_body(
                 .border(
                     1.0,
                     if selected {
-                        theme.colors.mauve.alpha(0.55)
+                        tone_border(theme.colors.mauve)
                     } else {
                         theme.colors.border_subtle
                     },

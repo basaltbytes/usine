@@ -10,7 +10,7 @@ use usine_rune_core::api::types::{ConfigProjectView, LabelStateView, RepositoryC
 use usine_rune_core::flow::parse_hex_rgb;
 
 use crate::state::{AppState, Route};
-use crate::theme::{UsineTheme, rgb};
+use crate::theme::{UsineTheme, rgb, tone_border};
 use crate::ui::components::{github_label_chip, repository_mark_with_pixels};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
@@ -71,13 +71,8 @@ fn form_merge_method(form: &Value) -> String {
         .to_owned()
 }
 
-/// Builds the strict `ManagedRepoFromYaml` JSON payload for
-/// `PUT /api/configuration/entities/repository/:name`.
-///
-/// Emits only `name`, `tags`, and optional `merge_method` (omitted when Default/unset so strict
-/// `onExcessProperty: "error"` validation accepts the payload).
 pub(crate) fn build_repository_json(form: &Value, name: &str) -> Value {
-    let mut out = Map::new();
+    let mut out = form.as_object().cloned().unwrap_or_default();
     out.insert("name".to_owned(), Value::String(name.trim().to_owned()));
 
     let mut seen: HashSet<String> = HashSet::new();
@@ -90,9 +85,12 @@ pub(crate) fn build_repository_json(form: &Value, name: &str) -> Value {
         .collect();
     out.insert("tags".to_owned(), Value::Array(tags));
 
-    let method = form_merge_method(form);
-    if !method.is_empty() {
-        out.insert("merge_method".to_owned(), Value::String(method));
+    if out
+        .get("merge_method")
+        .and_then(Value::as_str)
+        .is_some_and(|s| s.trim().is_empty())
+    {
+        out.remove("merge_method");
     }
 
     Value::Object(out)
@@ -352,7 +350,7 @@ fn label_status_pill(label: &LabelStateView, theme: &UsineTheme) -> El {
         .center_y()
         .radius(999.0)
         .fill(tone.alpha(0.14))
-        .border(1.0, tone.alpha(0.32))
+        .border(1.0, tone_border(tone))
         .help(msg.to_owned())
         .child(
             text(msg.to_owned())
@@ -381,7 +379,7 @@ fn hex_swatch_el(hex_opt: Option<&str>, theme: &UsineTheme) -> El {
             el().size(10.0, 10.0)
                 .radius(5.0)
                 .fill(dot_color)
-                .border(1.0, Color::WHITE.alpha(0.18))
+                .border(1.0, theme.colors.border_strong)
                 .a11y_hidden(),
         )
         .child(
@@ -475,7 +473,7 @@ fn facts_and_labels_section(
                         .center_y()
                         .radius(999.0)
                         .fill(theme.colors.mauve.alpha(0.12))
-                        .border(1.0, theme.colors.mauve.alpha(0.32))
+                        .border(1.0, tone_border(theme.colors.mauve))
                         .cursor(Cursor::Pointer)
                         .focusable(true)
                         .hover_fill(theme.colors.mauve.alpha(0.20))
@@ -800,7 +798,7 @@ mod tests {
     }
 
     #[test]
-    fn build_repository_json_omits_default_merge_method_and_excess_properties() {
+    fn build_repository_json_omits_default_merge_method_and_deduplicates_tags() {
         let default_payload = build_repository_json(
             &json!({
                 "name": "acme/web",
@@ -811,12 +809,12 @@ mod tests {
             "acme/web",
         );
         let obj = default_payload.as_object().expect("repo json");
-        assert_eq!(obj.len(), 2);
+        assert_eq!(obj.len(), 4);
         assert_eq!(obj["name"], json!("acme/web"));
         assert_eq!(obj["tags"], json!(["frontend", "ts"]));
         assert!(obj.get("merge_method").is_none());
-        assert!(obj.get("lanes").is_none());
-        assert!(obj.get("extra").is_none());
+        assert_eq!(obj["lanes"][0]["name"], "legacy");
+        assert_eq!(obj["extra"], true);
 
         let with_method = build_repository_json(
             &json!({
@@ -866,15 +864,16 @@ mod tests {
         });
         state.entity_editor.kind = "repository".to_owned();
         state.entity_editor.identifier = "acme/web".to_owned();
+        let loaded = json!({ "name": "acme/web", "tags": ["ui"], "archived": false, "policy": {"checks": 2} });
         state.entity_editor.entity = Some(ConfigurationEntityView {
             key: ConfigurationEntityKey::new("repository", "acme/web"),
-            value: json!({ "name": "acme/web", "tags": ["ui"] }),
+            value: loaded.clone(),
             text: "name: acme/web\ntags:\n  - ui\n".to_owned(),
             number: 2,
             quarantine: None,
             can: None,
         });
-        state.entity_editor.form_value = json!({ "name": "acme/web", "tags": ["ui"] });
+        state.entity_editor.form_value = loaded;
 
         fn view(state: &AppState, _cx: &mut Cx<AppState>) -> El {
             let mut overlays = Vec::new();
@@ -918,7 +917,7 @@ mod tests {
                 let val = replacement.value.expect("json payload");
                 assert_eq!(
                     val,
-                    json!({ "name": "acme/web", "tags": ["ui"], "merge_method": "rebase" })
+                    json!({ "name": "acme/web", "tags": ["ui"], "merge_method": "rebase", "archived": false, "policy": {"checks": 2} })
                 );
             }
             _ => panic!("expected SaveConfigurationEntity"),

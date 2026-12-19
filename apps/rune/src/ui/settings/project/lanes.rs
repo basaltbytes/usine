@@ -1,10 +1,10 @@
 use super::repositories::request_missing_repo_labels;
 use super::{
-    LANE_ITEM_STATES, LaneDraft, LaneSourceDraft, clear_lane_inputs, ensure_project_object,
-    form_project_lanes, form_project_repositories, lane_drafts_to_value,
+    LANE_ITEM_STATES, clear_lane_inputs, ensure_project_object, form_project_lanes,
+    form_project_repositories,
 };
 use crate::state::AppState;
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{github_label_chip, item_state_icon};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{field_divider, field_problem, settings_card};
@@ -12,6 +12,7 @@ use rune::{Color, Cursor, El, TextEdit, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, TextInput};
 use std::collections::HashMap;
 use usine_rune_core::api::types::RepositoryLabelView;
+use usine_rune_core::flow::{FlowLane, FlowLaneSource, lanes_array_json};
 
 pub(super) fn project_label_suggestions(
     state: &AppState,
@@ -115,7 +116,7 @@ pub(super) fn state_source_chip(
         .shrink_by(0.0)
         .radius(999.0)
         .fill(tone.alpha(0.13))
-        .border(1.0, tone.alpha(0.32))
+        .border(1.0, tone_border(tone))
         .child(icon(glyph, 12.0).color(tone).a11y_hidden())
         .child(
             text(state_name.to_owned())
@@ -160,6 +161,7 @@ fn removable_label_chip(
         .radius(999.0)
         .fill(theme.colors.surface0.alpha(0.45))
         .border(1.0, theme.colors.border_subtle)
+        .border_layout()
         .child(github_label_chip(label_name, hex_color, theme));
 
     if !disabled {
@@ -233,12 +235,9 @@ pub(super) fn board_lanes_card(state: &AppState, project_id: &str, theme: &Usine
             .disabled(busy)
             .on_press(move |s: &mut AppState| {
                 let mut next = form_project_lanes(&s.entity_editor.form_value);
-                next.push(LaneDraft {
-                    name: String::new(),
-                    sources: Vec::new(),
-                });
+                next.push(FlowLane::default());
                 let obj = ensure_project_object(s, &id_add_top);
-                obj.insert("lanes".to_owned(), lane_drafts_to_value(&next));
+                obj.insert("lanes".to_owned(), lanes_array_json(&next));
                 s.entity_editor.changed();
                 request_missing_repo_labels(s, &repos_on_add);
             })
@@ -310,7 +309,7 @@ pub(super) fn board_lanes_card(state: &AppState, project_id: &str, theme: &Usine
                         slot.name = val;
                     }
                     let obj = ensure_project_object(s, &id_lane_name);
-                    obj.insert("lanes".to_owned(), lane_drafts_to_value(&next));
+                    obj.insert("lanes".to_owned(), lanes_array_json(&next));
                     s.entity_editor.changed();
                 })
                 .build(&theme.kit)
@@ -349,7 +348,7 @@ pub(super) fn board_lanes_card(state: &AppState, project_id: &str, theme: &Usine
                             if idx > 0 && idx < next.len() {
                                 next.swap(idx, idx - 1);
                                 let obj = ensure_project_object(s, &id_up);
-                                obj.insert("lanes".to_owned(), lane_drafts_to_value(&next));
+                                obj.insert("lanes".to_owned(), lanes_array_json(&next));
                                 clear_lane_inputs(s);
                                 s.entity_editor.changed();
                             }
@@ -368,7 +367,7 @@ pub(super) fn board_lanes_card(state: &AppState, project_id: &str, theme: &Usine
                             if idx + 1 < next.len() {
                                 next.swap(idx, idx + 1);
                                 let obj = ensure_project_object(s, &id_down);
-                                obj.insert("lanes".to_owned(), lane_drafts_to_value(&next));
+                                obj.insert("lanes".to_owned(), lanes_array_json(&next));
                                 clear_lane_inputs(s);
                                 s.entity_editor.changed();
                             }
@@ -387,7 +386,7 @@ pub(super) fn board_lanes_card(state: &AppState, project_id: &str, theme: &Usine
                             if idx < next.len() {
                                 next.remove(idx);
                                 let obj = ensure_project_object(s, &id_rm);
-                                obj.insert("lanes".to_owned(), lane_drafts_to_value(&next));
+                                obj.insert("lanes".to_owned(), lanes_array_json(&next));
                                 clear_lane_inputs(s);
                                 s.entity_editor.changed();
                             }
@@ -408,7 +407,8 @@ pub(super) fn board_lanes_card(state: &AppState, project_id: &str, theme: &Usine
                 for (s_idx, src) in lane.sources.iter().enumerate() {
                     let id_rm_src = project_id.to_owned();
                     match src {
-                        LaneSourceDraft::Label(lbl) => {
+                        FlowLaneSource::Other(_) => continue,
+                        FlowLaneSource::Label { label: lbl, .. } => {
                             let hex = color_map.get(&lbl.to_ascii_lowercase()).map(String::as_str);
                             active_sources = active_sources.child(removable_label_chip(
                                 format!("project-lane-{safe_id}-{idx}-lbl-{s_idx}"),
@@ -422,14 +422,14 @@ pub(super) fn board_lanes_card(state: &AppState, project_id: &str, theme: &Usine
                                     {
                                         l.sources.remove(s_idx);
                                         let obj = ensure_project_object(s, &id_rm_src);
-                                        obj.insert("lanes".to_owned(), lane_drafts_to_value(&next));
+                                        obj.insert("lanes".to_owned(), lanes_array_json(&next));
                                         s.entity_editor.changed();
                                     }
                                 },
                                 theme,
                             ));
                         }
-                        LaneSourceDraft::State(st) => {
+                        FlowLaneSource::State { state: st, .. } => {
                             active_sources = active_sources.child(state_source_chip(
                                 format!("project-lane-{safe_id}-{idx}-st-{s_idx}"),
                                 st,
@@ -441,7 +441,7 @@ pub(super) fn board_lanes_card(state: &AppState, project_id: &str, theme: &Usine
                                     {
                                         l.sources.remove(s_idx);
                                         let obj = ensure_project_object(s, &id_rm_src);
-                                        obj.insert("lanes".to_owned(), lane_drafts_to_value(&next));
+                                        obj.insert("lanes".to_owned(), lanes_array_json(&next));
                                         s.entity_editor.changed();
                                     }
                                 }),
@@ -462,7 +462,7 @@ pub(super) fn board_lanes_card(state: &AppState, project_id: &str, theme: &Usine
                 let active = lane
                     .sources
                     .iter()
-                    .any(|s| matches!(s, LaneSourceDraft::State(cur) if cur == st));
+                    .any(|s| matches!(s, FlowLaneSource::State { state: cur, .. } if cur == st));
                 let id_toggle_st = project_id.to_owned();
                 let st_owned = st.to_owned();
                 let mut pill = row()
@@ -477,7 +477,7 @@ pub(super) fn board_lanes_card(state: &AppState, project_id: &str, theme: &Usine
                     .border(
                         1.0,
                         if active {
-                            theme.colors.mauve.alpha(0.55)
+                            tone_border(theme.colors.mauve)
                         } else {
                             theme.colors.border_subtle
                         },
@@ -505,14 +505,14 @@ pub(super) fn board_lanes_card(state: &AppState, project_id: &str, theme: &Usine
                                 if let Some(pos) = l
                                     .sources
                                     .iter()
-                                    .position(|src| matches!(src, LaneSourceDraft::State(cur) if cur == &st_owned))
+                                    .position(|src| matches!(src, FlowLaneSource::State { state: cur, .. } if cur == &st_owned))
                                 {
                                     l.sources.remove(pos);
                                 } else {
-                                    l.sources.push(LaneSourceDraft::State(st_owned.clone()));
+                                    l.sources.push(FlowLaneSource::state(st_owned.clone()));
                                 }
                                 let obj = ensure_project_object(s, &id_toggle_st);
-                                obj.insert("lanes".to_owned(), lane_drafts_to_value(&next));
+                                obj.insert("lanes".to_owned(), lanes_array_json(&next));
                                 s.entity_editor.changed();
                             }
                         });
@@ -538,12 +538,12 @@ pub(super) fn board_lanes_card(state: &AppState, project_id: &str, theme: &Usine
                 let mut next = form_project_lanes(&s.entity_editor.form_value);
                 if let Some(l) = next.get_mut(idx) {
                     let exists = l.sources.iter().any(|src| {
-                        matches!(src, LaneSourceDraft::Label(cur) if cur.eq_ignore_ascii_case(&trimmed))
+                        matches!(src, FlowLaneSource::Label { label: cur, .. } if cur.eq_ignore_ascii_case(&trimmed))
                     });
                     if !exists {
-                        l.sources.push(LaneSourceDraft::Label(trimmed));
+                        l.sources.push(FlowLaneSource::label(trimmed));
                         let obj = ensure_project_object(s, pid);
-                        obj.insert("lanes".to_owned(), lane_drafts_to_value(&next));
+                        obj.insert("lanes".to_owned(), lanes_array_json(&next));
                         s.entity_editor.changed();
                     }
                 }
@@ -627,7 +627,7 @@ pub(super) fn board_lanes_card(state: &AppState, project_id: &str, theme: &Usine
                 .iter()
                 .filter(|lbl| {
                     !lane.sources.iter().any(|src| {
-                        matches!(src, LaneSourceDraft::Label(cur) if cur.eq_ignore_ascii_case(&lbl.name))
+                        matches!(src, FlowLaneSource::Label { label: cur, .. } if cur.eq_ignore_ascii_case(&lbl.name))
                     })
                 })
                 .collect();
@@ -658,14 +658,14 @@ pub(super) fn board_lanes_card(state: &AppState, project_id: &str, theme: &Usine
                                 let mut next = form_project_lanes(&s.entity_editor.form_value);
                                 if let Some(l) = next.get_mut(idx) {
                                     let exists = l.sources.iter().any(|src| {
-                                        matches!(src, LaneSourceDraft::Label(cur) if cur.eq_ignore_ascii_case(&lbl_name))
+                                        matches!(src, FlowLaneSource::Label { label: cur, .. } if cur.eq_ignore_ascii_case(&lbl_name))
                                     });
                                     if !exists {
-                                        l.sources.push(LaneSourceDraft::Label(lbl_name.clone()));
+                                        l.sources.push(FlowLaneSource::label(lbl_name.clone()));
                                         let obj = ensure_project_object(s, &id_sug);
                                         obj.insert(
                                             "lanes".to_owned(),
-                                            lane_drafts_to_value(&next),
+                                            lanes_array_json(&next),
                                         );
                                         s.entity_editor.changed();
                                     }

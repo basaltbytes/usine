@@ -2,7 +2,7 @@ use super::{
     FILE_HEADER_HEIGHT, WireStatus, diff_file_key, file_default_expanded, status_badge_spec,
 };
 use crate::state::AppState;
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::open_external_url;
 use rune::{Color, Cursor, El, Tx, el, icon, row, text};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant};
@@ -112,7 +112,7 @@ pub(super) fn render_file_header(
         .center()
         .radius(4.0)
         .fill(badge_tone.alpha(0.14))
-        .border(1.0, badge_tone.alpha(0.35))
+        .border(1.0, tone_border(badge_tone))
         .child(text(badge_letter).font(theme.mono_sm()).color(badge_tone));
 
     let mut left = row()

@@ -12,7 +12,7 @@ use usine_rune_core::api::types::{
 use usine_rune_core::commands::AppCommand;
 
 use crate::state::{AppState, BoardMovePhase, TaskState};
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{ThemedPopover, UsineTheme, icons};
 use crate::ui::components::{
     item_mark_el, item_mark_width, open_external_url, page_header, panel_card, project_label_chip,
     section_heading, status_badge,
@@ -390,7 +390,7 @@ fn move_to_dropdown(
                 }
             })
             .child(list)
-            .build_overlay(&theme.kit, overlays);
+            .mount(theme, overlays);
     }
 
     Button::new("Move to")

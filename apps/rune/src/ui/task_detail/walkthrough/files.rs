@@ -5,6 +5,7 @@
 mod diff;
 mod rows;
 
+use crate::ui::components::inset_header_corners;
 use rune::{Color, Cursor, El, TextStyle, Tx, col, el, icon, row, text};
 use std::collections::HashMap;
 use usine_rune_core::walkthrough::{
@@ -12,7 +13,7 @@ use usine_rune_core::walkthrough::{
 };
 
 use crate::state::{AppState, BlobLoadCache};
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::task_detail::outputs;
 use crate::ui::task_detail::walkthrough::{
     WalkthroughCtx, file_status_tone, inline, jump_to_section, toggle_file_reviewed,
@@ -59,6 +60,7 @@ pub fn render_files_block(
         .py(9.0)
         .gap(8.0)
         .center_y()
+        .corners(inset_header_corners(8.0))
         .fill(theme.colors.mantle)
         .child(icon(&icons::FILE_DIFF, 14.0).color(theme.colors.subtext0))
         .child(
@@ -73,6 +75,7 @@ pub fn render_files_block(
         .radius(8.0)
         .clip_rounded(8.0)
         .fill(theme.colors.base)
+        .border_layout()
         .border(1.0, theme.colors.border_subtle)
         .child(summary_header);
 
@@ -310,7 +313,7 @@ fn render_entry_row(
         .center()
         .radius(4.0)
         .fill(tone.alpha(0.14))
-        .border(1.0, tone.alpha(0.35))
+        .border(1.0, tone_border(tone))
         .child(
             text(file.status.as_str())
                 .font(TextStyle::new(11.0, 600.0).mono().lh(14.0))
@@ -453,7 +456,7 @@ fn render_entry_row(
         .border(
             1.0,
             if viewed {
-                theme.colors.run_succeeded
+                tone_border(theme.colors.run_succeeded)
             } else {
                 theme.colors.border_strong
             },

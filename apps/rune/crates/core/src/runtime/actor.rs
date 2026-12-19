@@ -417,7 +417,10 @@ async fn wait_for_termination_signal() {
     }
     #[cfg(not(unix))]
     {
-        let _ = tokio::signal::ctrl_c().await;
+        if let Err(err) = tokio::signal::ctrl_c().await {
+            tracing::warn!(error = %err, "Failed to listen for Ctrl+C");
+            std::future::pending::<()>().await;
+        }
     }
 }
 

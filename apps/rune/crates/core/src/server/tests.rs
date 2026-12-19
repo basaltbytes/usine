@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+#[cfg(unix)]
 use std::fs;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -57,17 +58,19 @@ fn crash_window_backs_off_then_exhausts_and_expires_old_crashes() {
 
 #[tokio::test]
 async fn early_exit_captures_stderr_detail() {
+    let env = std::env::vars().collect();
+    let node = resolve_node_binary(&env).expect("node binary available for test");
     let tmp = TempDir::new().expect("temp dir");
     let port = pick_loopback_port(0).expect("port");
     let spec = ServerLaunchSpec {
-        program: PathBuf::from("/bin/sh"),
+        program: node,
         args: vec![
-            "-c".to_owned(),
-            "echo 'booting...' >&2; echo 'fatal: bad config line 4' >&2; exit 2".to_owned(),
+            "-e".to_owned(),
+            "console.error('fatal: bad config line 4'); process.exitCode = 2".to_owned(),
         ],
         instance_dir: tmp.path().to_path_buf(),
         port,
-        env: std::env::vars().collect(),
+        env,
         log_file: tmp.path().join("logs/server.log"),
         timing: ServerTiming {
             poll_interval: Duration::from_millis(50),
@@ -92,6 +95,7 @@ async fn early_exit_captures_stderr_detail() {
     }
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn readiness_probe_token_load_and_sigterm_shutdown() {
     let env: HashMap<String, String> = std::env::vars().collect();
@@ -170,7 +174,13 @@ server.listen(port, '127.0.0.1', () => {
 
 #[test]
 fn append_node_dir_to_path_appends_without_shadowing_or_duplicating() {
-    let mut env = HashMap::from([("PATH".to_owned(), "/usr/bin:/bin".to_owned())]);
+    let mut env = HashMap::from([(
+        "PATH".to_owned(),
+        std::env::join_paths(["/usr/bin", "/bin"])
+            .unwrap()
+            .into_string()
+            .unwrap(),
+    )]);
     append_node_dir_to_path(&mut env, Path::new("/opt/usine/resources/node/bin/node"));
     let dirs: Vec<PathBuf> = std::env::split_paths(env.get("PATH").expect("PATH")).collect();
     assert_eq!(

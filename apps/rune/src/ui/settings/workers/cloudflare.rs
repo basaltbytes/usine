@@ -198,10 +198,12 @@ fn cloudflare_llm_providers_editor(state: &AppState, worker_name: &str, theme: &
                             .entry("llm_providers".to_owned())
                             .or_insert_with(|| Value::Array(Vec::new()));
                         if let Some(arr) = list.as_array_mut() {
-                            arr.retain(|item| {
-                                item.get("provider").and_then(Value::as_str) != Some(pid.as_str())
-                            });
-                            arr.push(json!({ "provider": pid, "api_key_env": env }));
+                            if let Some(item) = arr.iter_mut().find(|item| item["provider"] == pid)
+                            {
+                                item["api_key_env"] = Value::String(env);
+                            } else {
+                                arr.push(json!({ "provider": pid, "api_key_env": env }));
+                            }
                         }
                         s.entity_editor
                             .form_inputs

@@ -8,7 +8,7 @@ use usine_rune_core::commands::AppCommand;
 use usine_rune_core::flow::{FlowStream, short_name};
 
 use crate::state::AppState;
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::loops::nodes::{stream_icon, stream_short_label};
 
 /// Mounts the `LoopPreview` / `ResumeLoop` dialog into `overlays` when open.
@@ -225,7 +225,7 @@ fn preview_loaded_body(
             .gap(6.0)
             .radius(6.0)
             .fill(theme.colors.run_failed.alpha(0.12))
-            .border(1.0, theme.colors.run_failed.alpha(0.4))
+            .border(1.0, tone_border(theme.colors.run_failed))
             .child(
                 text("Evaluation failures")
                     .font(theme.kit.ty.small_medium)

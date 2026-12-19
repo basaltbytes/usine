@@ -8,7 +8,7 @@ use usine_rune_core::api::types::{ConversationListEntry, TurnStateView};
 use usine_rune_core::commands::AppCommand;
 
 use crate::state::{AppState, ConversationPanelView, elapsed_label, full_time_label};
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{empty_state, state_dot, usine_mark_running_el};
 use crate::ui::conversations::composer::setup_required_card;
 use crate::ui::conversations::{scope_display_name, scope_mark_el};
@@ -65,7 +65,7 @@ pub fn inbox_list_pane(
             .center_y()
             .radius(999.0)
             .fill(theme.colors.mauve.alpha(0.14))
-            .border(1.0, theme.colors.mauve.alpha(0.32))
+            .border(1.0, tone_border(theme.colors.mauve))
             .child(
                 text(format!("{unread} unread"))
                     .font(theme.tabular_sm())
@@ -342,7 +342,7 @@ fn inbox_row(
         );
 
     if kb_focused && !selected {
-        row_el = row_el.border(1.0, theme.colors.mauve.alpha(0.45));
+        row_el = row_el.border(1.0, tone_border(theme.colors.mauve));
     }
 
     row_el

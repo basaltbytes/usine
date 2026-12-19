@@ -291,13 +291,21 @@ async fn probe_login_shell(shell: &str, timeout: Duration) -> Option<BTreeMap<St
     }
 }
 
-/// Merges inherited process env, allowlisted login-shell env, and standard fallback `PATH` entries.
+/// Merges the inherited and allowlisted login-shell environments with `HOME` and `PATH` fallbacks.
 pub fn merge_environment(
     current_env: &HashMap<String, String>,
     shell_vars: &BTreeMap<String, String>,
     home_dir: Option<&Path>,
 ) -> HashMap<String, String> {
     let mut merged = current_env.clone();
+
+    // The server requires HOME, which Windows doesn't set by default.
+    if let Some(home) = home_dir.and_then(Path::to_str)
+        && merged.get("HOME").is_none_or(String::is_empty)
+    {
+        debug!("Using the system home directory for the local server");
+        merged.insert("HOME".to_owned(), home.to_owned());
+    }
 
     for (key, value) in shell_vars {
         if key == "PATH" || !is_cacheable_env_key(key) {
@@ -447,17 +455,14 @@ pub(crate) fn is_executable_file(path: &Path) -> bool {
     let Ok(meta) = fs::metadata(path) else {
         return false;
     };
-    if !meta.is_file() {
-        return false;
-    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        meta.permissions().mode() & 0o111 != 0
+        meta.is_file() && meta.permissions().mode() & 0o111 != 0
     }
     #[cfg(not(unix))]
     {
-        true
+        meta.is_file()
     }
 }
 
@@ -543,6 +548,27 @@ mod tests {
     }
 
     #[test]
+    fn server_uses_the_profile_directory_when_home_is_missing_or_empty() {
+        let profile = r"C:\Users\Ada Lovelace";
+        for inherited in [
+            HashMap::new(),
+            HashMap::from([("HOME".to_owned(), String::new())]),
+        ] {
+            let env = merge_environment(&inherited, &BTreeMap::new(), Some(Path::new(profile)));
+            assert_eq!(env.get("HOME").map(String::as_str), Some(profile));
+        }
+    }
+
+    #[test]
+    fn server_keeps_an_explicit_home_over_the_profile_directory() {
+        let inherited = HashMap::from([("HOME".to_owned(), r"D:\Custom".to_owned())]);
+        let profile = Path::new(r"C:\Users\Ada");
+        let env = merge_environment(&inherited, &BTreeMap::new(), Some(profile));
+        assert_eq!(env["HOME"], r"D:\Custom");
+    }
+
+    #[test]
+    #[cfg(unix)]
     fn merge_path_deduplicates_and_prefers_homebrew_over_gui_system_path() {
         let merged = merge_path(
             Some("/usr/bin:/bin:/usr/sbin:/sbin"),

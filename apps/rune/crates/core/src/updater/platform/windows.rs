@@ -19,7 +19,6 @@ use crate::updater::platform::{
 };
 use crate::updater::policy::InstallSource;
 use crate::updater::protocol::is_version_name;
-#[cfg(target_os = "windows")]
 use crate::updater::verify::verify_windows_authenticode;
 
 /// Windows desktop executable filename inside `<data_dir>\versions\<version>\`.
@@ -110,18 +109,6 @@ pub fn stage_windows_update_in(
         )));
     }
 
-    #[cfg(target_os = "windows")]
-    {
-        if let Some(publisher) = req
-            .windows_publisher
-            .as_deref()
-            .map(str::trim)
-            .filter(|p| !p.is_empty())
-        {
-            verify_windows_authenticode(&req.archive_path, publisher)?;
-        }
-    }
-
     let versions_dir = data_dir.join("versions");
     fs::create_dir_all(&versions_dir).map_err(|source| PlatformError::Io {
         path: versions_dir.clone(),
@@ -138,38 +125,13 @@ pub fn stage_windows_update_in(
         source,
     })?;
 
-    let staged_file_name = req
-        .archive_path
-        .file_name()
-        .and_then(OsStr::to_str)
-        .filter(|name| name.to_ascii_lowercase().ends_with(".exe"))
-        .unwrap_or(WINDOWS_BINARY_NAME);
-    let temp_target = temp_dir.join(staged_file_name);
-
-    if let Err(source) = fs::copy(&req.archive_path, &temp_target) {
-        remove_dir_best_effort(&temp_dir);
-        return Err(PlatformError::Io {
-            path: temp_target,
-            source,
-        });
-    }
-
     let final_version_dir = versions_dir.join(&req.version);
-    if final_version_dir.exists() {
-        fs::remove_dir_all(&final_version_dir).map_err(|source| PlatformError::Io {
-            path: final_version_dir.clone(),
-            source,
-        })?;
-    }
-    if let Err(source) = fs::rename(&temp_dir, &final_version_dir) {
+    if let Err(err) = install_windows_archive(req, &temp_dir, &final_version_dir) {
         remove_dir_best_effort(&temp_dir);
-        return Err(PlatformError::Io {
-            path: final_version_dir,
-            source,
-        });
+        return Err(err);
     }
 
-    let staged_path = final_version_dir.join(staged_file_name);
+    let staged_path = final_version_dir.join(WINDOWS_BINARY_NAME);
     let receipt = StagedUpdate {
         version: req.version.clone(),
         channel: req.channel.clone(),
@@ -187,6 +149,63 @@ pub fn stage_windows_update_in(
         "Staged Windows update payload"
     );
     Ok(receipt)
+}
+
+fn install_windows_archive(
+    req: &StageRequest,
+    staging: &Path,
+    destination: &Path,
+) -> Result<(), PlatformError> {
+    let file = fs::File::open(&req.archive_path).map_err(|source| PlatformError::Io {
+        path: req.archive_path.clone(),
+        source,
+    })?;
+    extract_windows_zip(file, staging).map_err(|err| {
+        PlatformError::InvalidStagedUpdate(format!("invalid Windows archive: {err}"))
+    })?;
+    let executable = staging.join(WINDOWS_BINARY_NAME);
+    if !executable.is_file() {
+        return Err(PlatformError::InvalidStagedUpdate(format!(
+            "Windows archive missing {WINDOWS_BINARY_NAME} at the root"
+        )));
+    }
+    if let Some(publisher) = req
+        .windows_publisher
+        .as_deref()
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+    {
+        verify_windows_authenticode(&executable, publisher)?;
+    }
+
+    let destination_error = |source| PlatformError::Io {
+        path: destination.to_path_buf(),
+        source,
+    };
+    if destination.exists() {
+        fs::remove_dir_all(destination).map_err(destination_error)?;
+    }
+    fs::rename(staging, destination).map_err(destination_error)
+}
+
+fn extract_windows_zip(file: fs::File, staging: &Path) -> zip::result::ZipResult<()> {
+    let mut archive = zip::ZipArchive::new(file)?;
+    for index in 0..archive.len() {
+        let entry = archive.by_index_data(index)?;
+        let name = entry.name()?;
+        // enclosed_name strips roots and permits internal parents such as a/../b.
+        if entry.is_symlink()
+            || entry.enclosed_name().is_none()
+            || name.starts_with(['/', '\\'])
+            || name.contains(':')
+            || name.split(['/', '\\']).any(|part| part == "..")
+        {
+            return Err(
+                io::Error::new(io::ErrorKind::InvalidData, "unsafe Windows zip entry").into(),
+            );
+        }
+    }
+    archive.extract(staging)
 }
 
 /// Removes superseded version directories under `<data_dir>\versions\`.
@@ -213,13 +232,37 @@ pub fn prune_old_windows_versions(data_dir: &Path, keep_versions: &[&str]) -> us
 
 /// Cleans up superseded Windows versions and applied staging receipts on startup.
 pub fn finish_on_launch_windows(data_dir: &Path, current_version: &str, updates_dir: &Path) {
+    #[cfg(not(windows))]
+    let refresh_windows_registration = |_: &Path, _: &str| true;
+    finish_on_launch_with(
+        data_dir,
+        current_version,
+        updates_dir,
+        refresh_windows_registration,
+    );
+}
+
+fn finish_on_launch_with(
+    data_dir: &Path,
+    current_version: &str,
+    updates_dir: &Path,
+    refresh_registration: impl FnOnce(&Path, &str) -> bool,
+) {
     let mut keep = vec![current_version.to_owned()];
-    if let Some(receipt) = load_windows_install_receipt(data_dir)
-        && !keep.contains(&receipt.version)
+    let installed = load_windows_install_receipt(data_dir);
+    if let Some(receipt) = &installed
+        && receipt.version != current_version
     {
-        keep.push(receipt.version);
+        keep.push(receipt.version.clone());
     }
     if let Some(staged) = load_staged_receipt(updates_dir) {
+        if staged.version == current_version
+            && installed.is_some_and(|receipt| receipt.version == current_version)
+            && !refresh_registration(data_dir, current_version)
+        {
+            // Keep the previous shortcut target and retry registration on the next launch.
+            return;
+        }
         if staged.version == current_version || !staged.staged_path.is_file() {
             clear_staged_receipt(updates_dir);
         } else if !keep.contains(&staged.version) {
@@ -231,6 +274,52 @@ pub fn finish_on_launch_windows(data_dir: &Path, current_version: &str, updates_
     if pruned > 0 {
         debug!(pruned, "Pruned superseded Windows versions on launch");
     }
+}
+
+// The previous executable disappears when its version directory is pruned.
+#[cfg(windows)]
+fn refresh_windows_registration(data_dir: &Path, version: &str) -> bool {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+
+    let executable = data_dir
+        .join("versions")
+        .join(version)
+        .join(WINDOWS_BINARY_NAME);
+    let script = r#"
+        $ErrorActionPreference = 'Stop'
+        $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{DA1DA465-0C9F-417D-8F05-773258ED0C1D}_is1'
+        Set-ItemProperty -LiteralPath $key -Name DisplayVersion -Value $env:USINE_VERSION
+        Set-ItemProperty -LiteralPath $key -Name DisplayIcon -Value $env:USINE_EXE
+        Set-Item -LiteralPath 'HKCU:\Software\Classes\usine-desktop\shell\open\command' -Value ('"' + $env:USINE_EXE + '" "%1"')
+        $path = Join-Path ([Environment]::GetFolderPath('Programs')) 'Usine.lnk'
+        if (Test-Path -LiteralPath $path) {
+            $link = (New-Object -ComObject WScript.Shell).CreateShortcut($path)
+            $link.TargetPath = $env:USINE_EXE
+            $link.WorkingDirectory = Split-Path $env:USINE_EXE
+            $link.Save()
+        }
+    "#;
+    // Windows PowerShell expects UTF-16LE for -EncodedCommand.
+    let encoded = STANDARD.encode(
+        script
+            .encode_utf16()
+            .flat_map(u16::to_le_bytes)
+            .collect::<Vec<_>>(),
+    );
+    let status = Command::new("powershell.exe")
+        .args(["-NoProfile", "-NonInteractive", "-EncodedCommand", &encoded])
+        .env("USINE_VERSION", version)
+        .env("USINE_EXE", executable)
+        .stdin(Stdio::null())
+        .status();
+    if !matches!(&status, Ok(exit) if exit.success()) {
+        warn!(
+            ?status,
+            "Failed to refresh Windows installation registration"
+        );
+        return false;
+    }
+    true
 }
 
 /// Updates `install.json` to the staged Windows version and launches the staged executable when
@@ -348,38 +437,173 @@ mod tests {
         );
     }
 
+    fn request(tmp: &TempDir, names: &[&str]) -> StageRequest {
+        use std::io::Write;
+        use zip::write::SimpleFileOptions;
+
+        let archive_path = tmp.path().join("update.zip");
+        let mut zip = zip::ZipWriter::new(fs::File::create(&archive_path).unwrap());
+        for &name in names {
+            let options = SimpleFileOptions::default();
+            if name == "link" {
+                zip.add_symlink(name, WINDOWS_BINARY_NAME, options).unwrap();
+            } else {
+                zip.start_file(name, options).unwrap();
+                zip.write_all(name.as_bytes()).unwrap();
+            }
+        }
+        zip.finish().unwrap();
+        StageRequest {
+            archive_path,
+            signature_bytes: None,
+            version: "0.11.0".to_owned(),
+            channel: "stable".to_owned(),
+            sha256: "b".repeat(64),
+            notes_url: None,
+            updates_dir: tmp.path().join("updates"),
+            signing_team_id: None,
+            linux_signing_key_hex: None,
+            windows_publisher: None,
+            check_notarized: false,
+        }
+    }
+
     #[test]
-    fn stages_windows_payload_writes_receipt_and_prunes_old_versions() {
-        let tmp = TempDir::new().expect("temp dir");
-        let data_dir = tmp.path().join("data");
-        let updates_dir = tmp.path().join("updates");
+    fn rejects_missing_root_executable_and_unsafe_entries_without_staging_files() {
+        for names in [
+            vec!["sub/usine-rune.exe"],
+            vec![WINDOWS_BINARY_NAME, r"..\outside"],
+            vec![WINDOWS_BINARY_NAME, "sub/../outside"],
+            vec![WINDOWS_BINARY_NAME, r"C:\outside"],
+            vec![WINDOWS_BINARY_NAME, "/outside"],
+            vec![WINDOWS_BINARY_NAME, "link"],
+        ] {
+            let tmp = TempDir::new().unwrap();
+            let req = request(&tmp, &names);
+            assert!(
+                matches!(
+                    stage_windows_update_in(tmp.path(), &req),
+                    Err(PlatformError::InvalidStagedUpdate(_))
+                ),
+                "{names:?}"
+            );
+            assert_eq!(
+                fs::read_dir(tmp.path().join("versions")).unwrap().count(),
+                0
+            );
+            assert!(load_staged_receipt(&req.updates_dir).is_none());
+        }
+    }
 
-        fs::create_dir_all(data_dir.join("versions/0.9.0")).expect("old version");
-        let downloaded = tmp.path().join(WINDOWS_BINARY_NAME);
-        fs::write(&downloaded, b"MZ-0.11.0").expect("write downloaded");
+    #[test]
+    fn configured_publisher_rejects_unsigned_executable_before_replacing_a_version() {
+        let tmp = TempDir::new().unwrap();
+        let mut req = request(&tmp, &[WINDOWS_BINARY_NAME]);
+        req.windows_publisher = Some("Test publisher".to_owned());
+        let versions = tmp.path().join("versions");
+        let existing = versions.join(&req.version);
+        fs::create_dir_all(&existing).unwrap();
+        fs::write(existing.join(WINDOWS_BINARY_NAME), b"previous").unwrap();
 
-        let staged = stage_windows_update_in(
-            &data_dir,
-            &StageRequest {
-                archive_path: downloaded,
-                signature_bytes: None,
-                version: "0.11.0".to_owned(),
-                channel: "stable".to_owned(),
-                sha256: "b".repeat(64),
-                notes_url: None,
-                updates_dir: updates_dir.clone(),
-                signing_team_id: None,
-                linux_signing_key_hex: None,
-                windows_publisher: None,
-                check_notarized: false,
+        assert!(matches!(
+            stage_windows_update_in(tmp.path(), &req),
+            Err(PlatformError::Verify(_))
+        ));
+        assert_eq!(
+            fs::read(existing.join(WINDOWS_BINARY_NAME)).unwrap(),
+            b"previous"
+        );
+        assert_eq!(fs::read_dir(versions).unwrap().count(), 1);
+        assert!(load_staged_receipt(&req.updates_dir).is_none());
+    }
+
+    #[test]
+    fn launching_either_version_before_handoff_skips_registration() {
+        let tmp = TempDir::new().unwrap();
+        let data_dir = tmp.path();
+        let obsolete = data_dir.join("versions/0.9.0");
+        let installed = data_dir.join("versions/0.10.0");
+        fs::create_dir_all(&obsolete).unwrap();
+        fs::create_dir_all(&installed).unwrap();
+        save_windows_install_receipt(
+            data_dir,
+            &WindowsInstallReceipt {
+                version: "0.10.0".to_owned(),
+                channel: Some("stable".to_owned()),
+                sha256: None,
             },
         )
-        .expect("stage windows");
+        .unwrap();
+        let req = request(&tmp, &[WINDOWS_BINARY_NAME]);
+        let staged = stage_windows_update_in(data_dir, &req).unwrap();
 
+        finish_on_launch_with(data_dir, "0.10.0", &req.updates_dir, |_, _| {
+            panic!("a pending update must not trigger registration on launch")
+        });
+        assert!(!obsolete.exists());
+        assert!(installed.is_dir());
         assert!(staged.staged_path.is_file());
+        assert_eq!(
+            load_staged_receipt(&req.updates_dir).as_ref(),
+            Some(&staged)
+        );
+
+        finish_on_launch_with(data_dir, &staged.version, &req.updates_dir, |_, _| {
+            panic!("the staged version must not take over registration before handoff")
+        });
+        assert!(installed.is_dir());
+        assert!(staged.staged_path.is_file());
+        assert!(load_staged_receipt(&req.updates_dir).is_none());
+    }
+
+    #[test]
+    fn download_only_launch_cleans_up_without_registering_the_staged_version() {
+        let tmp = TempDir::new().unwrap();
+        let obsolete = tmp.path().join("versions/0.10.0");
+        fs::create_dir_all(&obsolete).unwrap();
+        let req = request(&tmp, &[WINDOWS_BINARY_NAME]);
+        let staged = stage_windows_update_in(tmp.path(), &req).unwrap();
+
+        finish_on_launch_with(tmp.path(), &staged.version, &req.updates_dir, |_, _| {
+            panic!("a download-only copy must not change registration")
+        });
+        assert!(!obsolete.exists());
+        assert!(staged.staged_path.is_file());
+        assert!(load_staged_receipt(&req.updates_dir).is_none());
+    }
+
+    #[test]
+    fn stages_windows_payload_and_keeps_previous_version_until_registration_succeeds() {
+        let tmp = TempDir::new().expect("temp dir");
+        let data_dir = tmp.path().join("data");
+        let server = "resources/server/dist/main.js";
+        let req = request(&tmp, &[WINDOWS_BINARY_NAME, server]);
+        let updates_dir = req.updates_dir.clone();
+        fs::create_dir_all(data_dir.join("versions/0.9.0")).expect("old version");
+        let staged = stage_windows_update_in(&data_dir, &req).expect("stage windows");
+
+        let version = data_dir.join("versions/0.11.0");
+        assert_eq!(staged.staged_path, version.join(WINDOWS_BINARY_NAME));
+        assert_eq!(
+            fs::read_to_string(&staged.staged_path).unwrap(),
+            WINDOWS_BINARY_NAME
+        );
+        assert_eq!(fs::read_to_string(version.join(server)).unwrap(), server);
+        save_windows_install_receipt(
+            &data_dir,
+            &WindowsInstallReceipt {
+                version: staged.version.clone(),
+                channel: Some(staged.channel.clone()),
+                sha256: Some(staged.sha256.clone()),
+            },
+        )
+        .unwrap();
+
+        finish_on_launch_with(&data_dir, &req.version, &updates_dir, |_, _| false);
+        assert!(data_dir.join("versions/0.9.0").is_dir());
         assert_eq!(load_staged_receipt(&updates_dir), Some(staged));
 
-        finish_on_launch_windows(&data_dir, "0.11.0", &updates_dir);
+        finish_on_launch_with(&data_dir, &req.version, &updates_dir, |_, _| true);
         assert!(!data_dir.join("versions/0.9.0").exists());
         assert!(data_dir.join("versions/0.11.0").exists());
         assert!(load_staged_receipt(&updates_dir).is_none());

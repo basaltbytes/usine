@@ -17,7 +17,7 @@ use usine_rune_core::api::types::{
 };
 
 use crate::state::{AppState, Route, full_time_label};
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{
     empty_state, item_mark_el, page_header, page_scroll, panel_card, section_heading,
 };
@@ -581,7 +581,7 @@ fn inline_pill(label: &str, tone: rune::Color, tooltip: Option<String>, theme: &
         .center_y()
         .radius(999.0)
         .fill(tone.alpha(0.14))
-        .border(1.0, tone.alpha(0.32))
+        .border(1.0, tone_border(tone))
         .child(
             text(label.to_owned())
                 .font(theme.kit.ty.small_medium)

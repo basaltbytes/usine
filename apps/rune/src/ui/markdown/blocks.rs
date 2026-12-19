@@ -3,8 +3,8 @@ use super::inline::render_inline_el;
 use super::structure::wrap_in_fence;
 use super::{RenderCtx, TaskCheckbox, collect_inline_replacements, plain_markdown_el};
 use crate::state::AppState;
-use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{is_http_or_https_url, open_external_url};
+use crate::theme::{UsineTheme, icons, tone_border};
+use crate::ui::components::{inset_header_corners, is_http_or_https_url, open_external_url};
 use rune::{Align, Cursor, El, TextStyle, Tx, col, el, icon, row, text};
 use rune_kit::ScrollBar;
 use rune_kit::markdown::{Block, Inline, Table};
@@ -106,7 +106,7 @@ fn render_block(block: &Block, block_key: &str, ctx: &mut RenderCtx<'_>) -> El {
             .min_w(0.0)
             .pl(12.0)
             .py(2.0)
-            .border_sides([0.0, 0.0, 0.0, 2.0], ctx.theme.colors.surface1)
+            .border_sides([0.0, 0.0, 0.0, 2.0], ctx.theme.colors.border_strong)
             .child(render_blocks(inner, &format!("{block_key}-q"), ctx)),
         Block::List { start, items } => {
             let mut list = col().key(block_key.to_owned()).w_full().min_w(0.0).gap(6.0);
@@ -158,7 +158,7 @@ fn render_task_checkbox(state: TaskCheckbox, key: &str, theme: &UsineTheme) -> E
             .center()
             .radius(3.5)
             .fill(theme.colors.mauve)
-            .border(1.0, theme.colors.mauve)
+            .border(1.0, tone_border(theme.colors.mauve))
             .label("Checked")
             .child(
                 icon(&icons::CHECK, 10.0)
@@ -179,7 +179,7 @@ fn render_task_checkbox(state: TaskCheckbox, key: &str, theme: &UsineTheme) -> E
             .center()
             .radius(3.5)
             .fill(theme.colors.surface0.alpha(0.35))
-            .border(1.0, theme.colors.mauve.alpha(0.65))
+            .border(1.0, tone_border(theme.colors.mauve))
             .label("In progress")
             .child(
                 el().size(6.0, 6.0)
@@ -268,11 +268,13 @@ fn render_table(table: &Table, block_key: &str, ctx: &mut RenderCtx<'_>) -> El {
         .min_w(total_w)
         .radius(theme.kit.radius.sm)
         .clip_rounded(theme.kit.radius.sm)
+        .border_layout()
         .border(1.0, theme.colors.border_subtle);
 
     if !table.head.is_empty() {
         let mut head_row = row()
             .w_full()
+            .corners(inset_header_corners(theme.kit.radius.sm))
             .fill(theme.colors.mantle)
             .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle);
         for (c_idx, &col_w) in col_widths.iter().enumerate() {

@@ -9,7 +9,7 @@ use usine_rune_core::commands::{AppCommand, ConfigurationWriteError};
 use super::shell::reload_entity_from_latest;
 use super::{format_agent_markdown, status_pill, unified_diff_view};
 use crate::state::AppState;
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::markdown::sanitize_key_segment;
 
 pub(super) fn render_quarantine_banner(quarantine: &Value, theme: &UsineTheme) -> El {
@@ -48,7 +48,7 @@ pub(super) fn render_quarantine_banner(quarantine: &Value, theme: &UsineTheme) -
         .gap(6.0)
         .radius(theme.kit.radius.md)
         .fill(theme.colors.warning.alpha(0.10))
-        .border(1.0, theme.colors.warning.alpha(0.38))
+        .border(1.0, tone_border(theme.colors.warning))
         .child(
             row()
                 .gap(8.0)
@@ -101,7 +101,7 @@ pub fn render_write_error_banner(
                     .gap(10.0)
                     .radius(theme.kit.radius.md)
                     .fill(theme.colors.warning.alpha(0.08))
-                    .border(1.0, theme.colors.warning.alpha(0.42))
+                    .border(1.0, tone_border(theme.colors.warning))
                     .child(
                         row()
                             .w_full()
@@ -163,7 +163,7 @@ pub fn render_write_error_banner(
                 .gap(12.0)
                 .radius(theme.kit.radius.md)
                 .fill(theme.colors.warning.alpha(0.08))
-                .border(1.0, theme.colors.warning.alpha(0.42))
+                .border(1.0, tone_border(theme.colors.warning))
                 .child(
                     row()
                         .key(format!("entity-conflict-header-{safe_id}"))
@@ -314,7 +314,7 @@ pub fn render_write_error_banner(
                 .gap(8.0)
                 .radius(theme.kit.radius.md)
                 .fill(theme.colors.run_failed.alpha(0.09))
-                .border(1.0, theme.colors.run_failed.alpha(0.42))
+                .border(1.0, tone_border(theme.colors.run_failed))
                 .child(
                     row()
                         .gap(8.0)
@@ -397,7 +397,7 @@ pub fn render_write_error_banner(
                 .gap(6.0)
                 .radius(theme.kit.radius.md)
                 .fill(theme.colors.warning.alpha(0.09))
-                .border(1.0, theme.colors.warning.alpha(0.42))
+                .border(1.0, tone_border(theme.colors.warning))
                 .child(
                     row()
                         .gap(8.0)
@@ -430,7 +430,7 @@ pub fn render_write_error_banner(
                 .gap(8.0)
                 .radius(theme.kit.radius.md)
                 .fill(theme.colors.run_failed.alpha(0.09))
-                .border(1.0, theme.colors.run_failed.alpha(0.42))
+                .border(1.0, tone_border(theme.colors.run_failed))
                 .child(
                     row()
                         .gap(8.0)
@@ -506,7 +506,7 @@ pub fn render_write_error_banner(
             .gap(6.0)
             .radius(theme.kit.radius.md)
             .fill(theme.colors.run_failed.alpha(0.09))
-            .border(1.0, theme.colors.run_failed.alpha(0.42))
+            .border(1.0, tone_border(theme.colors.run_failed))
             .child(
                 text(format!("Configuration error ({stage})"))
                     .font(theme.kit.ty.ui_medium)
@@ -532,7 +532,7 @@ pub fn render_write_error_banner(
                 .gap(8.0)
                 .radius(theme.kit.radius.md)
                 .fill(theme.colors.run_failed.alpha(0.09))
-                .border(1.0, theme.colors.run_failed.alpha(0.42))
+                .border(1.0, tone_border(theme.colors.run_failed))
                 .child(
                     text(message.clone())
                         .font(theme.kit.ty.ui_medium)

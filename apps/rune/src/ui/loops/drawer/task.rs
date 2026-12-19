@@ -13,7 +13,7 @@ use usine_rune_core::flow::{
 };
 
 use crate::state::{AppState, Route};
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::loops::drawer::triggers::{field_problems, payload_field_picker, problems_list_el};
 use crate::ui::loops::nodes::{
     label_token_el, moment_icon, moment_icon_tone, moment_title_and_phrase, stream_icon,
@@ -614,7 +614,7 @@ fn drawer_moment_row(
 
     if has_prob {
         row_el = row_el
-            .border(1.0, theme.colors.run_failed.alpha(0.65))
+            .border(1.0, tone_border(theme.colors.run_failed))
             .child(icon(&icons::ALERT, 12.0).color(theme.colors.run_failed));
     }
     row_el

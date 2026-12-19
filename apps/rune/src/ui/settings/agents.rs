@@ -4,7 +4,7 @@ mod form;
 mod list;
 
 use crate::state::{AppState, Route};
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::brand_mark_el;
 use crate::ui::markdown::{plain_markdown_el, sanitize_key_segment};
 use crate::ui::settings::editor::{
@@ -164,11 +164,6 @@ fn form_str<'a>(form: &'a Value, key: &str, fallback: &'a str) -> String {
         .to_owned()
 }
 
-/// Builds the strict `AgentFile` JSON payload for `PUT /api/configuration/entities/agent/:name`.
-///
-/// Emits only `name`, `harness`, `model`, `effort`, `persona`, and optional `decision` (preserved
-/// only when present and non-null in `form`, omitted otherwise so `onExcessProperty: "error"`
-/// succeeds cleanly).
 pub(crate) fn build_agent_json(
     form: &Value,
     name: &str,
@@ -203,15 +198,13 @@ pub(crate) fn build_agent_json(
         .unwrap_or(STARTER_PERSONA)
         .to_owned();
 
-    let mut out = Map::new();
+    let mut out = form.as_object().cloned().unwrap_or_default();
     out.insert("name".to_owned(), Value::String(name.trim().to_owned()));
     out.insert("harness".to_owned(), Value::String(harness));
     out.insert("model".to_owned(), Value::String(model));
     out.insert("effort".to_owned(), Value::String(effort));
-    if let Some(decision) = form.get("decision")
-        && decision.is_object()
-    {
-        out.insert("decision".to_owned(), decision.clone());
+    if out.get("decision").is_some_and(Value::is_null) {
+        out.remove("decision");
     }
     out.insert("persona".to_owned(), Value::String(persona));
     Value::Object(out)
@@ -393,7 +386,7 @@ fn loop_links_row(
                     .center_y()
                     .radius(999.0)
                     .fill(theme.colors.mauve.alpha(0.12))
-                    .border(1.0, theme.colors.mauve.alpha(0.32))
+                    .border(1.0, tone_border(theme.colors.mauve))
                     .cursor(Cursor::Pointer)
                     .focusable(true)
                     .hover_fill(theme.colors.mauve.alpha(0.20))
@@ -601,7 +594,7 @@ mod tests {
     }
 
     #[test]
-    fn build_agent_json_is_strict_and_omits_null_decision() {
+    fn build_agent_json_omits_null_decision() {
         let caps = sample_capabilities();
         let no_decision = build_agent_json(
             &json!({
@@ -616,9 +609,9 @@ mod tests {
             &caps,
         );
         let obj = no_decision.as_object().expect("agent json");
-        assert_eq!(obj.len(), 5);
+        assert_eq!(obj.len(), 6);
         assert!(obj.get("decision").is_none());
-        assert!(obj.get("unexpected").is_none());
+        assert_eq!(obj["unexpected"], 123);
         assert_eq!(obj["name"], json!("builder"));
         assert_eq!(obj["harness"], json!("harness-alpha"));
         assert_eq!(obj["model"], json!("model-x"));
@@ -735,7 +728,9 @@ mod tests {
                 "harness": "harness-alpha",
                 "model": "alpha-1",
                 "effort": "medium",
-                "persona": "# Builder\nWrite tests."
+                "persona": "# Builder\nWrite tests.",
+                "tools": ["review"],
+                "decision": {"model": "fast", "effort": "low", "budget": 100}
             }),
             text: "---\nharness: harness-alpha\n---\n# Builder\n".to_owned(),
             number: 6,
@@ -788,7 +783,8 @@ mod tests {
                 assert_eq!(identifier, "builder");
                 let val = replacement.value.expect("agent json");
                 assert_eq!(val["model"], json!("alpha-2"));
-                assert!(val.get("decision").is_none());
+                assert_eq!(val["tools"], json!(["review"]));
+                assert_eq!(val["decision"]["budget"], 100);
             }
             _ => panic!("expected SaveConfigurationEntity"),
         }
