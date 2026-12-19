@@ -35,6 +35,27 @@ fn gate_key(scene: &str) -> Option<&'static str> {
 }
 
 #[test]
+fn editor_gutter_numbers_the_last_line_and_widens_with_more_digits() {
+    let mut previous_width = 0.0;
+    for last_line in ["9", "99", "1000"] {
+        let scene = format!("editor-{last_line}");
+        let (rt, _rx) = mount_scene(&scene, SIZES[0], |_| {});
+        let elements = rt.elements();
+        let numbers = keyed(&elements, "gutter-numbers")
+            .text
+            .as_deref()
+            .expect("line numbers");
+        assert_eq!(numbers.lines().last(), Some(last_line), "{scene}");
+        let width = keyed(&elements, "gutter").rect[2];
+        assert!(
+            width > previous_width,
+            "{scene}: {width} after {previous_width}"
+        );
+        previous_width = width;
+    }
+}
+
+#[test]
 fn gate_cards_share_the_same_width_and_vertical_center() {
     for size in SIZES {
         for &(scene, _) in scenes() {

@@ -344,6 +344,12 @@ fn drawer_switches_to_schedule_and_edits_a_registered_plugin_stream() {
 #[test]
 fn primary_enter_validates_the_label_before_saving_the_flow() {
     let (mut rt, mut rx) = build_loops_runtime("loops-label-edit");
+    crate::ui::loops::state::edit_loop_field_and_check(
+        &mut rt.state,
+        "core/implement",
+        "body",
+        Some("Updated prompt".into()),
+    );
     click_key(&mut rt, "label-form-description");
     let submit = KeyEvent {
         key: Key::Enter,
@@ -366,19 +372,21 @@ fn primary_enter_validates_the_label_before_saving_the_flow() {
     rt.frame(0.1);
     assert!(rt.find("label-form-body").is_none());
     assert!(std::iter::from_fn(|| rx.try_recv().ok()).any(|cmd| matches!(cmd,
-        AppCommand::SaveFlowBatch {project, saves} if project == "core" && saves.iter().any(|save| save.key.kind == "label")
+        AppCommand::SaveFlowBatch { project, saves } if project == "core"
+            && saves.iter().any(|save| save.key.kind == "label")
+            && saves.iter().any(|save| save.key.kind == "loop" && save.key.identifier == "core/implement")
     )));
 }
 
 #[test]
 fn control_space_opens_payload_fields_in_expressions_and_both_prompt_editors() {
-    use crate::ui::loops::state::ApprovalMode;
-    for (field, section) in [
-        ("drawer-condition-input", 0),
-        ("drawer-approval-cel", 3),
-        ("drawer-priority-input", 3),
-        ("drawer-prompt-editor", 1),
-        ("writing-sheet-editor", 1),
+    use crate::ui::loops::state::{ApprovalMode, PayloadPickerTarget};
+    for (field, section, target) in [
+        ("drawer-condition-input", 0, PayloadPickerTarget::Condition),
+        ("drawer-approval-cel", 3, PayloadPickerTarget::Approval),
+        ("drawer-priority-input", 3, PayloadPickerTarget::Priority),
+        ("drawer-prompt-editor", 1, PayloadPickerTarget::Prompt),
+        ("writing-sheet-editor", 1, PayloadPickerTarget::Prompt),
     ] {
         let (mut rt, mut rx) = build_loops_runtime("loops-drawer");
         rt.update(|s, _| {
@@ -401,7 +409,17 @@ fn control_space_opens_payload_fields_in_expressions_and_both_prompt_editors() {
             },
         });
         rt.frame(0.1);
-        assert!(rt.find("payload-field-search").is_some(), "{field}");
+        assert_eq!(
+            rt.state.loops_ui.payload_picker_open,
+            Some(target),
+            "{field}"
+        );
+        let searches = rt
+            .elements()
+            .iter()
+            .filter(|el| el.key.as_deref() == Some("payload-field-search"))
+            .count();
+        assert_eq!(searches, 1, "{field}");
         assert!(
             !std::iter::from_fn(|| rx.try_recv().ok())
                 .any(|cmd| matches!(cmd, AppCommand::CheckLoopDraft { .. })),

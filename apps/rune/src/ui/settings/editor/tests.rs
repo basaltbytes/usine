@@ -647,7 +647,7 @@ fn invalid_yaml_stays_editable_and_late_diagnostics_do_not_replace_new_edits() {
 }
 
 #[test]
-fn editor_ignores_late_history_and_names_the_local_operator_for_anonymous_changes() {
+fn editor_shows_only_the_current_revision_author_across_saves_and_conflicts() {
     use usine_rune_core::api::types::ConfigurationRevisionSummary;
     use usine_rune_core::commands::{BackendEvent, EntityRevision};
 
@@ -656,37 +656,67 @@ fn editor_ignores_late_history_and_names_the_local_operator_for_anonymous_change
     let mut rt = Runtime::new(state, editor_view, (960.0, 760.0), Env::new(true, 1.0));
     rt.frame(0.0);
     assert!(rt.find("entity-view-history-agent-developer").is_some());
-    assert!(
-        !collect_texts(&rt)
-            .iter()
-            .any(|s| s.starts_with("Changed by"))
-    );
-    for (name, head) in [("other", 4), ("developer", 3), ("developer", 4)] {
-        rt.update(|s, tx| {
-            s.apply_backend_event(
-                BackendEvent::EntityRevisionLoaded(EntityRevision {
-                    key: ConfigurationEntityKey::new("agent", name),
-                    head,
-                    revision: ConfigurationRevisionSummary {
-                        number: 2,
-                        actor: None,
-                        time: "2026-12-10T17:48:00Z".into(),
-                        message: None,
-                        entities: vec![],
-                    },
-                }),
-                tx,
-            );
-        });
+    let byline = |rt: &Runtime<AppState>| {
+        collect_texts(rt)
+            .into_iter()
+            .find(|s| s.starts_with("Changed by"))
+    };
+    let revision = |name: &str, head, actor: Option<&str>| {
+        BackendEvent::EntityRevisionLoaded(EntityRevision {
+            key: ConfigurationEntityKey::new("agent", name),
+            head,
+            revision: ConfigurationRevisionSummary {
+                number: head,
+                actor: actor.map(str::to_owned),
+                time: "2026-12-10T17:48:00Z".into(),
+                message: None,
+                entities: vec![],
+            },
+        })
+    };
+    let entity = rt.state.entity_editor.entity.clone().expect("loaded agent");
+    let load = |number| BackendEvent::ConfigurationEntityLoaded {
+        kind: "agent".into(),
+        identifier: "developer".into(),
+        result: Ok(ConfigurationEntityView {
+            number,
+            ..entity.clone()
+        }),
+    };
+    let apply = |rt: &mut Runtime<AppState>, event| {
+        rt.update(|s, tx| s.apply_backend_event(event, tx));
         rt.frame(0.1);
-        assert_eq!(
-            collect_texts(&rt)
-                .iter()
-                .any(|s| s == "Changed by Local operator ·"),
-            name == "developer" && head == 4
-        );
+    };
+
+    assert_eq!(byline(&rt), None);
+    for (name, head) in [("other", 4), ("developer", 3)] {
+        apply(&mut rt, revision(name, head, None));
+        assert_eq!(byline(&rt), None);
     }
+    apply(&mut rt, revision("developer", 4, None));
+    assert_eq!(byline(&rt).as_deref(), Some("Changed by Local operator ·"));
     assert!(collect_texts(&rt).iter().any(|s| s == "12m ago"));
+
+    apply(
+        &mut rt,
+        BackendEvent::ConfigurationEntitySaved {
+            kind: "agent".into(),
+            identifier: "developer".into(),
+            result: Ok(serde_json::from_value(json!({"number": 5})).expect("saved revision")),
+        },
+    );
+    assert_eq!(byline(&rt), None);
+    apply(&mut rt, load(5));
+    assert_eq!(byline(&rt), None);
+    apply(&mut rt, revision("developer", 5, Some("Alex")));
+    assert_eq!(byline(&rt).as_deref(), Some("Changed by Alex ·"));
+
+    rt.update(|s, _| s.entity_editor.changed());
+    apply(&mut rt, load(6));
+    assert_eq!(byline(&rt), None);
+    apply(&mut rt, revision("developer", 6, Some("Sam")));
+    apply(&mut rt, revision("developer", 5, Some("Alex")));
+    assert_eq!(byline(&rt).as_deref(), Some("Changed by Sam ·"));
 }
 
 #[test]
