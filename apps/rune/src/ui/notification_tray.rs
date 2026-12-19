@@ -175,7 +175,7 @@ pub fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El
             stick_bottom: false,
         })
         .child(body_content)
-        .scroll_bar(&theme.kit);
+        .scroll_bar_styled(theme.scroll_bar());
 
     let footer = row()
         .key("notification-tray-footer")

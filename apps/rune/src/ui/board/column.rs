@@ -258,7 +258,7 @@ pub fn board_column(params: BoardColumnParams<'_>) -> El {
         })
         .scroll_edge_fade(20.0)
         .child(cards_col)
-        .scroll_bar(&theme.kit);
+        .scroll_bar_styled(theme.scroll_bar());
 
     let lid_for_rect = lane.id().to_owned();
     let mut column = col()

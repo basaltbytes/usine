@@ -172,7 +172,7 @@ pub fn overlay(state: &AppState, theme: &UsineTheme) -> El {
                     stick_bottom: false,
                 })
                 .child(list)
-                .scroll_bar(&theme.kit),
+                .scroll_bar_styled(theme.scroll_bar()),
         )
         .child(
             row()

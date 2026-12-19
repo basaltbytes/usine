@@ -645,6 +645,7 @@ pub fn ending_row_el(
             if !msg.trim().is_empty() {
                 fail_box = fail_box.child(
                     Markdown::new(&msg)
+                        .style(crate::ui::markdown::catppuccin_markdown_style(theme, false))
                         .scroll_wide(true)
                         .selectable(true)
                         .on_link_tx(|s: &mut AppState, url, tx: &mut Tx| {
@@ -671,6 +672,7 @@ pub fn ending_row_el(
                         )
                         .child(
                             Markdown::new(rep)
+                                .style(crate::ui::markdown::catppuccin_markdown_style(theme, false))
                                 .scroll_wide(true)
                                 .selectable(true)
                                 .on_link_tx(|s: &mut AppState, url, tx: &mut Tx| {

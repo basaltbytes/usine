@@ -102,7 +102,7 @@ fn scope_toggle_pill(
         .px(8.0)
         .gap(4.0)
         .center_y()
-        .radius(theme.kit.radius.sm)
+        .radius(999.0)
         .fill(if checked {
             theme.colors.mauve.alpha(0.16)
         } else {

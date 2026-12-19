@@ -111,25 +111,22 @@ pub(crate) fn version_gate_update_action(
 /// Renders the sidebar footer row surfacing desktop update status and opening the Updates modal.
 pub fn sidebar_updates_row(state: &AppState, theme: &UsineTheme) -> El {
     let k = &theme.kit;
+    let badge = |label: &'static str, variant| {
+        Badge::new(label)
+            .standard()
+            .variant(variant)
+            .build(k)
+            .shrink_by(0.0)
+    };
     let mut row_b = match &state.updater.status {
         UpdaterStatus::ReadyToRestart { .. } => SidebarRow::new("Restart to update")
             .icon(&icons::REFRESH)
             .title_style(k.ty.ui_medium)
-            .trailing(
-                Badge::new("Ready")
-                    .variant(BadgeVariant::Accent)
-                    .build(k)
-                    .shrink_by(0.0),
-            ),
+            .trailing(badge("Ready", BadgeVariant::Accent)),
         UpdaterStatus::UpdateAvailable { .. } | UpdaterStatus::DownloadRequired { .. } => {
             SidebarRow::new("Update available")
                 .icon(&icons::ARROW_DOWN)
-                .trailing(
-                    Badge::new("New")
-                        .variant(BadgeVariant::Accent)
-                        .build(k)
-                        .shrink_by(0.0),
-                )
+                .trailing(badge("New", BadgeVariant::Accent))
         }
         UpdaterStatus::Downloading { .. } => {
             SidebarRow::new("Downloading update…").icon(&icons::ARROW_DOWN)
@@ -143,12 +140,7 @@ pub fn sidebar_updates_row(state: &AppState, theme: &UsineTheme) -> El {
             ..
         } => SidebarRow::new("Update available")
             .icon(&icons::ARROW_DOWN)
-            .trailing(
-                Badge::new("New")
-                    .variant(BadgeVariant::Subtle)
-                    .build(k)
-                    .shrink_by(0.0),
-            ),
+            .trailing(badge("New", BadgeVariant::Subtle)),
         _ => SidebarRow::new("Updates…").icon(&icons::REFRESH).trailing(
             text(sidebar_version_tag(&state.updater.current_version))
                 .font(k.ty.small)
@@ -248,8 +240,7 @@ fn version_and_source_card(state: &AppState, theme: &UsineTheme) -> El {
     let mut card = col()
         .key("updates-summary-card")
         .w_full()
-        .px(12.0)
-        .py(12.0)
+        .padding(12.0)
         .gap(8.0)
         .radius(theme.kit.radius.md)
         .fill(theme.colors.base)
@@ -366,8 +357,7 @@ fn status_section(state: &AppState, theme: &UsineTheme) -> El {
             col()
                 .key("updates-status-downloading")
                 .w_full()
-                .px(12.0)
-                .py(12.0)
+                .padding(12.0)
                 .gap(8.0)
                 .radius(k.radius.md)
                 .fill(theme.colors.base)
@@ -458,8 +448,7 @@ fn status_section(state: &AppState, theme: &UsineTheme) -> El {
                     col()
                         .key("updates-package-command")
                         .w_full()
-                        .px(8.0)
-                        .py(8.0)
+                        .padding(8.0)
                         .radius(k.radius.sm)
                         .fill(theme.colors.crust)
                         .border(1.0, theme.colors.border_subtle)
@@ -566,8 +555,7 @@ fn status_action_card(
     row()
         .key(key)
         .w_full()
-        .px(12.0)
-        .py(12.0)
+        .padding(12.0)
         .gap(12.0)
         .center_y()
         .justify_between()

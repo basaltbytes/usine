@@ -342,5 +342,5 @@ fn render_table(table: &Table, block_key: &str, ctx: &mut RenderCtx<'_>) -> El {
         .min_w(0.0)
         .scroll_x()
         .child(tbl)
-        .scroll_bar(&theme.kit)
+        .scroll_bar_styled(theme.scroll_bar())
 }

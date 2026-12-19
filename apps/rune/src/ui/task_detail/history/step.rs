@@ -219,6 +219,7 @@ pub(super) fn render_step(params: StepParams<'_>) -> El {
         if !parts.headline.is_empty() {
             card = card.child(
                 Markdown::new(&parts.headline)
+                    .style(crate::ui::markdown::catppuccin_markdown_style(theme, false))
                     .scroll_wide(true)
                     .selectable(true)
                     .on_link_tx(|s: &mut AppState, url, tx: &mut Tx| open_external_url(s, url, tx))
@@ -245,6 +246,7 @@ pub(super) fn render_step(params: StepParams<'_>) -> El {
                     .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
                     .child(
                         Markdown::new(&parts.rest)
+                            .style(crate::ui::markdown::catppuccin_markdown_style(theme, false))
                             .scroll_wide(true)
                             .selectable(true)
                             .on_link_tx(|s: &mut AppState, url, tx: &mut Tx| {

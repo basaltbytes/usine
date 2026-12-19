@@ -353,7 +353,7 @@ fn input(
             .width(None)
             .rows(4)
             .return_inserts_newline(true)
-            .scroll_bar(true)
+            .scroll_bar_styled(theme.scroll_bar())
             .invalid(invalid)
             .read_only(disabled)
             .on_edit(move |s: &mut AppState| {

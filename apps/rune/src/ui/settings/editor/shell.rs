@@ -537,7 +537,7 @@ pub fn entity_editor_shell(
                     .rows(14)
                     .max_height(460.0)
                     .return_inserts_newline(true)
-                    .scroll_bar(true)
+                    .scroll_bar_styled(theme.scroll_bar())
                     .read_only(ed.saving)
                     .on_edit(|s: &mut AppState| &mut s.entity_editor.source_input)
                     .on_change(|s: &mut AppState, _| {

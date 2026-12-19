@@ -479,7 +479,7 @@ fn result_tab_body(
             stick_bottom: false,
         })
         .child(inner)
-        .scroll_bar(&theme.kit)
+        .scroll_bar_styled(theme.scroll_bar())
 }
 
 fn transcript_tab_body(
@@ -543,7 +543,7 @@ fn transcript_tab_body(
                 })
                 .child(stream_col)
                 .children(composer.map(|input| input.px(16.0).py(12.0)))
-                .scroll_bar(&theme.kit),
+                .scroll_bar_styled(theme.scroll_bar()),
         );
 
     if let Some(pill) = update_navigation_el(
@@ -579,7 +579,7 @@ fn prompt_tab_body(task: &str, repository: &str, state: &AppState, theme: &Usine
             stick_bottom: false,
         })
         .child(col().w_full().px(16.0).py(12.0).child(md))
-        .scroll_bar(&theme.kit)
+        .scroll_bar_styled(theme.scroll_bar())
 }
 
 fn trigger_tab_body(detail: &RunDetailView, raw_open: bool, theme: &UsineTheme) -> El {
@@ -599,7 +599,7 @@ fn trigger_tab_body(detail: &RunDetailView, raw_open: bool, theme: &UsineTheme) 
                 .py(12.0)
                 .child(event_document_el(detail, raw_open, theme)),
         )
-        .scroll_bar(&theme.kit)
+        .scroll_bar_styled(theme.scroll_bar())
 }
 
 fn steer_footer(

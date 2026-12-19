@@ -437,6 +437,7 @@ fn failed_summary_el(run: &RunView, state: &AppState, theme: &UsineTheme) -> El 
     if !message.trim().is_empty() {
         note_card = note_card.child(
             Markdown::new(&message)
+                .style(crate::ui::markdown::catppuccin_markdown_style(theme, false))
                 .scroll_wide(true)
                 .selectable(true)
                 .on_link_tx(|s: &mut AppState, url, tx: &mut Tx| open_external_url(s, url, tx))
@@ -485,6 +486,7 @@ fn failed_summary_el(run: &RunView, state: &AppState, theme: &UsineTheme) -> El 
                 )
                 .child(
                     Markdown::new(rep)
+                        .style(crate::ui::markdown::catppuccin_markdown_style(theme, false))
                         .scroll_wide(true)
                         .selectable(true)
                         .on_link_tx(|s: &mut AppState, url, tx: &mut Tx| {

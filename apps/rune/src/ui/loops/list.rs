@@ -80,7 +80,7 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme) -> El {
             stick_bottom: false,
         })
         .child(content)
-        .scroll_bar(&theme.kit)
+        .scroll_bar_styled(theme.scroll_bar())
 }
 
 fn loop_list_row(state: &AppState, project_id: &str, lp: &LoopFileView, theme: &UsineTheme) -> El {

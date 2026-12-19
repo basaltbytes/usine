@@ -276,7 +276,7 @@ pub fn loop_drawer(
             stick_bottom: false,
         })
         .child(body.pb(24.0))
-        .scroll_bar(&theme.kit);
+        .scroll_bar_styled(theme.scroll_bar());
 
     let inner = col()
         .w_full()
@@ -570,7 +570,7 @@ fn yaml_mode_panel(
                 .line_numbers(true)
                 .wrap(false)
                 .height(440.0)
-                .scroll_bar(true)
+                .scroll_bar_styled(theme.scroll_bar())
                 .on_edit(|s: &mut AppState| &mut s.loops_ui.yaml_edit)
                 .build(&theme.kit)
                 .key("drawer-yaml-editor"),
@@ -707,7 +707,7 @@ pub fn writing_sheet_overlay(state: &AppState, loop_id: &str, theme: &UsineTheme
             .line_numbers(true)
             .wrap(true)
             .height(editor_h)
-            .scroll_bar(true)
+            .scroll_bar_styled(theme.scroll_bar())
             .on_edit(|s: &mut AppState| &mut s.loops_ui.prompt_edit)
             .on_change(move |s: &mut AppState, _| {
                 let body = s.loops_ui.prompt_edit.text.clone();

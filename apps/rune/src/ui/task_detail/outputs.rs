@@ -413,6 +413,7 @@ fn output_preview_body(
             .border(1.0, theme.colors.border_subtle)
             .child(
                 Markdown::new(md_str)
+                    .style(crate::ui::markdown::catppuccin_markdown_style(theme, false))
                     .scroll_wide(true)
                     .selectable(true)
                     .on_link_tx(|s: &mut AppState, url, tx: &mut Tx| open_external_url(s, url, tx))

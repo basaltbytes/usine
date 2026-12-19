@@ -267,7 +267,7 @@ fn render_code_lines(
         .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
         .scroll_xy()
         .child(rows)
-        .scroll_bars_xy(&theme.kit)
+        .scroll_bars_xy_styled(theme.scroll_bar(), theme.scroll_bar().horizontal())
 }
 
 fn render_code_diff(block: &CodeBlock, block_key: &str, ctx: &WalkthroughCtx<'_>) -> El {
@@ -383,5 +383,5 @@ fn render_code_diff(block: &CodeBlock, block_key: &str, ctx: &WalkthroughCtx<'_>
         .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
         .scroll_xy()
         .child(rows)
-        .scroll_bars_xy(&theme.kit)
+        .scroll_bars_xy_styled(theme.scroll_bar(), theme.scroll_bar().horizontal())
 }

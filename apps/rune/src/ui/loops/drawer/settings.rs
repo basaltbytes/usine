@@ -546,6 +546,7 @@ pub fn settings_section(
             sel_col = sel_col.child(
                 Checkbox::new(checked)
                     .label(repo.clone())
+                    .hide_label()
                     .on_toggle(move |s: &mut AppState| {
                         if let Some((mut lp, _, _)) = s.loops_ui.effective_loop_pair(&loop_id_repo)
                         {
@@ -568,7 +569,16 @@ pub fn settings_section(
                         }
                     })
                     .build(&theme.kit)
-                    .key(format!("drawer-repo-{repo}")),
+                    .key(format!("drawer-repo-{repo}"))
+                    .gap(6.0)
+                    .child(
+                        text(repo.clone())
+                            .font(theme.kit.ty.ui)
+                            .color(theme.colors.text)
+                            .truncate()
+                            .shrink()
+                            .a11y_hidden(),
+                    ),
             );
         }
         if let Some(tags) = flow

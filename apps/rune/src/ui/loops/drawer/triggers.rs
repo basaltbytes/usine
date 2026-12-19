@@ -431,7 +431,7 @@ pub fn payload_field_picker(
                     stick_bottom: false,
                 })
                 .child(list)
-                .scroll_bar(&theme.kit),
+                .scroll_bar_styled(theme.scroll_bar()),
         )
 }
 

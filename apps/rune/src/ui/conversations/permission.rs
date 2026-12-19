@@ -216,7 +216,7 @@ fn arguments_section(
                     stick_bottom: false,
                 })
                 .child(argument_grid(rows, theme))
-                .scroll_bar(&theme.kit),
+                .scroll_bar_styled(theme.scroll_bar()),
         );
     }
     block
@@ -461,7 +461,7 @@ fn request_footer(
                                 .wrap()
                                 .w_full(),
                         )
-                        .scroll_bar(&theme.kit),
+                        .scroll_bar_styled(theme.scroll_bar()),
                 );
             }
 

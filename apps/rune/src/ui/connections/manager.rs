@@ -302,6 +302,7 @@ fn saved_connection_row(
     if is_active {
         title_row = title_row.child(
             Badge::new("Active")
+                .standard()
                 .variant(BadgeVariant::Accent)
                 .build(&theme.kit),
         );

@@ -196,7 +196,7 @@ pub fn new_conversation_view(
         .min_h(0.0)
         .scroll(ScrollSpec { stick_bottom: true })
         .child(body_inner)
-        .scroll_bar(&theme.kit);
+        .scroll_bar_styled(theme.scroll_bar());
 
     let files = &state.conversation_ui.new_files;
     let draft_empty = !files.can_send(&state.new_conversation_input.text);

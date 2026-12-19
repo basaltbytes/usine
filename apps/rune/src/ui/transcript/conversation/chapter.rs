@@ -444,6 +444,7 @@ pub(super) fn collapsible_meta_text(
         let content = if as_markdown {
             col().w_full().child(
                 Markdown::new(body)
+                    .style(crate::ui::markdown::catppuccin_markdown_style(theme, false))
                     .scroll_wide(true)
                     .selectable(true)
                     .on_link_tx(|s: &mut AppState, url, tx: &mut Tx| open_external_url(s, url, tx))

@@ -469,7 +469,7 @@ fn task_document_pane(
             stick_bottom: false,
         })
         .child(row().w_full().justify_center().child(inner))
-        .scroll_bar(&theme.kit)
+        .scroll_bar_styled(theme.scroll_bar())
 }
 
 fn event_document_pane(
@@ -513,7 +513,7 @@ fn event_document_pane(
             stick_bottom: false,
         })
         .child(row().w_full().justify_center().child(inner))
-        .scroll_bar(&theme.kit)
+        .scroll_bar_styled(theme.scroll_bar())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -586,7 +586,7 @@ fn transcript_reader_pane(
             prev_at != rs.at_bottom || prev_unread != rs.unread_count
         })
         .child(reader_column)
-        .scroll_bar(&theme.kit);
+        .scroll_bar_styled(theme.scroll_bar());
 
     let mut scroll_layer = col()
         .key("run-detail-scroll-layer")

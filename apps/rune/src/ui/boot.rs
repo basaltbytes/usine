@@ -445,7 +445,7 @@ fn log_panel(state: &AppState, theme: &UsineTheme) -> El {
         .scroll(ScrollSpec { stick_bottom: true })
         .scroll_anchor()
         .child(lines_col)
-        .scroll_bar(&theme.kit);
+        .scroll_bar_styled(theme.scroll_bar());
 
     let mut log_header_actions = row().gap(6.0).center_y().child(
         text(format!("{} lines", state.logs.len()))

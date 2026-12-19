@@ -86,6 +86,7 @@ fn event_document_inner(
         }
         if let Some(body) = snapshot.body {
             let md = Markdown::new(&body)
+                .style(crate::ui::markdown::catppuccin_markdown_style(theme, false))
                 .scroll_wide(true)
                 .selectable(true)
                 .on_link_tx(|s: &mut AppState, url, tx: &mut Tx| open_external_url(s, url, tx))

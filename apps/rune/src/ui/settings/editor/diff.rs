@@ -374,7 +374,7 @@ pub fn unified_diff_view(
             .max_h(340.0)
             .scroll_xy()
             .child(rows)
-            .scroll_bar(&theme.kit)
+            .scroll_bar_styled(theme.scroll_bar())
     };
 
     col()

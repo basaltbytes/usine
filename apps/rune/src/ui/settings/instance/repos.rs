@@ -234,7 +234,7 @@ pub(super) fn unassigned_repositories_card(state: &AppState, theme: &UsineTheme)
                         stick_bottom: false,
                     })
                     .child(list)
-                    .scroll_bar(&theme.kit),
+                    .scroll_bar_styled(theme.scroll_bar()),
             );
         } else if !catalog.available_repos_loading && catalog.available_repos_error.is_none() {
             picker = picker.child(

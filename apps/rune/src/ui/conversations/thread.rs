@@ -245,7 +245,7 @@ pub fn thread_view(
                 || prev_unread != s.conversation_ui.unread_updates
         })
         .child(feed)
-        .scroll_bar(&theme.kit);
+        .scroll_bar_styled(theme.scroll_bar());
 
     let mut scroll_wrap = col()
         .key(format!("{prefix}-conv-viewport-{safe_cid}"))

@@ -346,7 +346,7 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &m
             stick_bottom: false,
         })
         .child(table_body)
-        .scroll_bar(&theme.kit);
+        .scroll_bar_styled(theme.scroll_bar());
 
     col()
         .key("tasks-page")

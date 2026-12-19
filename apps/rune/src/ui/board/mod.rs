@@ -209,7 +209,7 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &m
                             .child(uncarded::view(&uncarded_runs, theme)),
                     ),
             )
-            .scroll_bar(&theme.kit);
+            .scroll_bar_styled(theme.scroll_bar());
         page = page.child(body_scroll);
     }
 

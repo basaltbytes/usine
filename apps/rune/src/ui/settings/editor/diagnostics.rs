@@ -293,7 +293,7 @@ pub fn render_write_error_banner(
                                         .font(theme.mono_table())
                                         .color(theme.colors.subtext1),
                                 )
-                                .scroll_bar(&theme.kit),
+                                .scroll_bar_styled(theme.scroll_bar()),
                         ),
                 );
             }

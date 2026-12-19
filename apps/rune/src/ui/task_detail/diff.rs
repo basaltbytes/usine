@@ -408,7 +408,7 @@ pub fn file_changes_view(
     .look(catppuccin_diff_look(theme))
     .code_font(theme.mono_table())
     .fold_row(FoldRow::Summary)
-    .scroll_bar(true)
+    .scroll_bar_styled(theme.scroll_bar())
     .header_height(FILE_HEADER_HEIGHT)
     .labels(|label| match label {
         DiffLabel::BinaryFile => Some("Patch omitted (binary or too large).".to_owned()),

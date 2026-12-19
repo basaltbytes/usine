@@ -224,7 +224,7 @@ pub fn task_section(
                     .line_numbers(true)
                     .wrap(true)
                     .height(200.0)
-                    .scroll_bar(true)
+                    .scroll_bar_styled(theme.scroll_bar())
                     .invalid(!prompt_probs.is_empty())
                     .on_edit(|s: &mut AppState| &mut s.loops_ui.prompt_edit)
                     .on_change(move |s: &mut AppState, _| {
@@ -256,6 +256,7 @@ pub fn task_section(
                 .color(theme.colors.overlay0)
         } else {
             Markdown::new(prompt_text)
+                .style(crate::ui::markdown::catppuccin_markdown_style(theme, false))
                 .scroll_wide(false)
                 .build(&theme.kit)
                 .key("drawer-prompt-markdown")
@@ -276,7 +277,7 @@ pub fn task_section(
             })
             .on_press(|s: &mut AppState| s.loops_ui.prompt_editing = true)
             .child(preview_inner)
-            .scroll_bar(&theme.kit)
+            .scroll_bar_styled(theme.scroll_bar())
     };
 
     let mut prompt_block = col()

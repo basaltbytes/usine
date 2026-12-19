@@ -209,11 +209,12 @@ fn preview_loaded_body(
                         })
                         .child(
                             Markdown::new(&prompt.text)
+                                .style(crate::ui::markdown::catppuccin_markdown_style(theme, false))
                                 .scroll_wide(false)
                                 .build(&theme.kit)
                                 .key("preview-prompt-md"),
                         )
-                        .scroll_bar(&theme.kit),
+                        .scroll_bar_styled(theme.scroll_bar()),
                 ),
         );
     }

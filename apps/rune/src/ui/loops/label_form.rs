@@ -39,7 +39,7 @@ pub fn mount_label_form(
             stick_bottom: false,
         })
         .child(body)
-        .scroll_bar(&theme.kit);
+        .scroll_bar_styled(theme.scroll_bar());
 
     Popover::new("flow-label-editor")
         .anchor_key(anchor)
@@ -541,7 +541,7 @@ fn lane_pill(label: &str, active: bool, value: Option<String>, theme: &UsineThem
         .h(22.0)
         .px(8.0)
         .center()
-        .radius(theme.kit.radius.sm)
+        .radius(999.0)
         .fill(if active {
             theme.colors.mauve.alpha(0.18)
         } else {

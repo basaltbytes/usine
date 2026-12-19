@@ -1,6 +1,7 @@
 use super::rows::{render_split_diff, render_unified_row};
 use crate::state::{AppState, WalkthroughDiffMode, compute_cached_file_diff};
 use crate::theme::{UsineTheme, icons};
+use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::task_detail::outputs;
 use crate::ui::task_detail::walkthrough::WalkthroughCtx;
 use rune::{El, col, icon, row, text};
@@ -208,7 +209,7 @@ fn render_mode_toolbar(
         }
     })
     .build(&theme.segmented_kit())
-    .key(format!("{file_key}-mode"));
+    .key(format!("{}-mode", sanitize_key_segment(file_key)));
 
     row()
         .w_full()

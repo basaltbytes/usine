@@ -381,7 +381,7 @@ pub(super) fn settings_form_body(state: &AppState, theme: &UsineTheme) -> El {
                 .width(None)
                 .rows(4)
                 .return_inserts_newline(true)
-                .scroll_bar(true)
+                .scroll_bar_styled(theme.scroll_bar())
                 .invalid(problem.is_some())
                 .read_only(disabled)
                 .on_edit(move |s: &mut AppState| {

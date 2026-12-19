@@ -107,7 +107,7 @@ fn entity_pill(key: &ConfigurationEntityKey, theme: &UsineTheme) -> El {
         .min_w(0.0)
         .max_w(340.0)
         .center_y()
-        .radius(theme.kit.radius.xs)
+        .radius(999.0)
         .fill(theme.colors.surface0)
         .border(1.0, theme.colors.border_subtle)
         .help(label.clone())
@@ -549,7 +549,10 @@ fn history_page(state: &AppState, project: Option<&str>, theme: &UsineTheme) -> 
     // Fit each label at its natural width. Instance history has eleven kinds.
     let width = labels
         .iter()
-        .map(|label| rune::text::measure(label, &[], kit.ty.ui, None).0.ceil() + 16.0)
+        .map(|label| {
+            rune::text::measure(label, &[], kit.ty.ui, None).0.ceil()
+                + 2.0 * crate::theme::SEGMENT_PADDING
+        })
         .sum();
     let mut kinds = SegmentedControl::new(&labels, selected)
         .label("Revision kind")

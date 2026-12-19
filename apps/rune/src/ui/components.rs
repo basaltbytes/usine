@@ -599,7 +599,7 @@ pub fn metric_pill(
         .px(8.0)
         .gap(6.0)
         .center_y()
-        .radius(theme.kit.radius.sm)
+        .radius(999.0)
         .fill(theme.colors.mantle)
         .border(1.0, theme.colors.border_subtle)
         .child(
@@ -724,7 +724,7 @@ pub fn page_scroll(key: &str, content: El, theme: &UsineTheme) -> El {
             stick_bottom: false,
         })
         .child(page_frame(content))
-        .scroll_bar(&theme.kit)
+        .scroll_bar_styled(theme.scroll_bar())
 }
 
 /// Floating dismissible toast stack rendered in the overlay layer with auto-dismissal and

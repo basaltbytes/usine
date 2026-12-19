@@ -203,7 +203,7 @@ fn single_column_walkthrough(content: El, theme: &UsineTheme) -> El {
             stick_bottom: false,
         })
         .child(content.w_full().px(24.0).pt(16.0).pb(24.0).gap(16.0))
-        .scroll_bar(&theme.kit);
+        .scroll_bar_styled(theme.scroll_bar());
 
     col()
         .key("task-walkthrough-tab")
@@ -387,7 +387,7 @@ pub fn view(
                         stick_bottom: false,
                     })
                     .child(left_inner)
-                    .scroll_bar(&theme.kit);
+                    .scroll_bar_styled(theme.scroll_bar());
 
                 let right_scroll = col()
                     .key("walkthrough-nav-scroll")
@@ -405,7 +405,7 @@ pub fn view(
                             .pb(24.0)
                             .child(nav::walkthrough_nav_view(&ctx)),
                     )
-                    .scroll_bar(&theme.kit);
+                    .scroll_bar_styled(theme.scroll_bar());
 
                 col()
                     .key("task-walkthrough-tab")

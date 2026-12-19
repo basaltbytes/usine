@@ -186,7 +186,7 @@ pub fn inbox_list_pane(
             stick_bottom: false,
         })
         .child(list)
-        .scroll_bar(&theme.kit);
+        .scroll_bar_styled(theme.scroll_bar());
 
     let mut pane = col()
         .key(if in_panel {

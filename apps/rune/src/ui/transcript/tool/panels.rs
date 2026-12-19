@@ -280,7 +280,7 @@ pub fn render_ansi_terminal_el(
         .max_h(MAX_CODE_PANEL_HEIGHT)
         .scroll_xy()
         .child(col().padding(8.0).child(content_el))
-        .scroll_bar(&theme.kit)
+        .scroll_bar_styled(theme.scroll_bar())
 }
 
 /// Renders a code, command, terminal output, or JSON panel with a copy action, bounded 384px
@@ -371,7 +371,7 @@ pub fn code_panel_el(
             .selectable(true)
             .plain()
             .max_height(MAX_CODE_PANEL_HEIGHT)
-            .scroll_bar(true);
+            .scroll_bar_styled(theme.scroll_bar());
         if is_error && resolved_lang.is_none() && !display_body.is_empty() {
             code_view = code_view.spans(vec![
                 Span::new(0, display_body.len()).color(theme.colors.run_failed),

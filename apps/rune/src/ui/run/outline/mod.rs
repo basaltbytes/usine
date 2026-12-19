@@ -178,7 +178,7 @@ pub fn view(
             stick_bottom: false,
         })
         .child(content)
-        .scroll_bar(&theme.kit);
+        .scroll_bar_styled(theme.scroll_bar());
 
     let mut rail = col()
         .key("run-outline")

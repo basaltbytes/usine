@@ -332,7 +332,7 @@ pub(super) fn agent_form_body(state: &AppState, agent_name: &str, theme: &UsineT
                 .rows(12)
                 .max_height(420.0)
                 .return_inserts_newline(true)
-                .scroll_bar(true)
+                .scroll_bar_styled(theme.scroll_bar())
                 .read_only(busy)
                 .on_edit(move |s: &mut AppState| {
                     let cur = form_str(&s.entity_editor.form_value, "persona", STARTER_PERSONA);
