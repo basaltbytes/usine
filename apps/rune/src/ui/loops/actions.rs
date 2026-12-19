@@ -128,7 +128,7 @@ impl LoopsUiState {
         self.payload_picker_open = None;
         self.payload_filter_edit = TextEdit::default();
         self.prompt_editing = false;
-        self.confirm_delete_loop = false;
+        self.drawer_overlay = None;
         self.trigger_add_picker = None;
     }
 
@@ -291,7 +291,7 @@ pub fn close_loop_drawer(state: &mut AppState) {
     state.loops_ui.writing_sheet_open = false;
     state.loops_ui.outcome_form = None;
     state.loops_ui.payload_picker_open = None;
-    state.loops_ui.confirm_delete_loop = false;
+    state.loops_ui.drawer_overlay = None;
     state.loops_ui.trigger_add_picker = None;
 }
 
@@ -537,6 +537,9 @@ pub fn request_view_mode(state: &mut AppState, mode: LoopsViewMode) {
 
 /// Loops-scoped keyboard handler called from `shell::on_key` while on `Route::Loops`.
 pub fn handle_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if state.entity_editor.kind == "loop" {
+        return false;
+    }
     if ev.is_command('s') && state.loops_ui.has_unsaved_changes() {
         save_flow_changes(state);
         return true;
@@ -656,8 +659,7 @@ fn handle_escape_cascade(state: &mut AppState) -> bool {
         state.loops_ui.writing_sheet_open = false;
         return true;
     }
-    if state.loops_ui.confirm_delete_loop {
-        state.loops_ui.confirm_delete_loop = false;
+    if state.loops_ui.drawer_overlay.take().is_some() {
         return true;
     }
     if state.loops_ui.outcome_form.is_some() {

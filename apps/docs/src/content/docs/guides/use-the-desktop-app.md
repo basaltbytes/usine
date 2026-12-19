@@ -255,6 +255,8 @@ The server supplies the starting configuration for new entities. In an editor, s
 
 When you save a form, the app keeps settings it doesn't display, including nested settings added in newer server versions. Clear an optional field to remove it. Changing a worker's kind keeps shared settings such as the concurrency limit and pause status. For example, switching from **SSH** to **Local** removes the SSH destination, port, and identity file.
 
+- In **Loops > Flow**, select a loop and open **Loop actions** (•••) beside **Preview**. Choose **Edit as text** to change the Markdown or YAML source, including [agent tools](/reference/configuration/loops/#agent-tools). If you have unsaved Flow changes, choose **Keep editing** to return and save them or **Discard** to open the saved source. **Save changes** reloads the loop in the form.
+- When project history is available, choose **View history** from the same menu to see revisions for this loop. If you have permission to delete the loop, choose **Delete loop**, check the loop name, and confirm.
 - In **Loops > List**, select **Open loop** under **Not loaded** to repair the YAML frontmatter or Markdown prompt. Save the correction, or select **Delete** and confirm to remove the loop.
 - In the loop editor, choose a stream under **Runs on**. For **Schedule**, enter a cron expression and time zone. Plugin streams show their declared settings. For item streams, use **Backfill** to include or skip existing items, or keep the stream default.
 - In **Plugins**, open a plugin and edit its settings. For each secret, enter the name of the environment variable that holds it on the server. Keep secret values out of the configuration.

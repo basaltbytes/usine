@@ -122,9 +122,8 @@ fn page_titles_actions_and_content_align_at_both_widths() {
             if !split && scene != "conversations-empty" {
                 let available: f32 = if size.0 == 1360.0 { 1067.0 } else { 667.0 };
                 let width = match scene {
-                    "agent-detail" | "worker-detail" | "instance-settings" | "project-settings" => {
-                        available.min(920.0)
-                    }
+                    "agent-detail" | "worker-detail" | "instance-settings" | "project-settings"
+                    | "loops-source" => available.min(920.0),
                     _ => available,
                 };
                 assert_eq!(header.rect[2], width, "{context}");

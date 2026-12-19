@@ -4,7 +4,6 @@
 use rune::{El, ScrollSpec, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, Callout, ControlSize, ScrollBar};
 use usine_rune_core::api::types::{LoopFileView, QuarantinedLoopView};
-use usine_rune_core::commands::AppCommand;
 use usine_rune_core::flow::{FlowStream, project_loops, project_quarantined, short_name};
 
 use crate::state::AppState;
@@ -326,14 +325,7 @@ fn quarantined_card(q: &QuarantinedLoopView, theme: &UsineTheme) -> El {
         .child(
             Button::new("Open loop")
                 .variant(ButtonVariant::Outline)
-                .on_press(move |s: &mut AppState| {
-                    s.entity_editor.open_for("loop", name.clone(), true);
-                    s.entity_editor.text_mode = true;
-                    s.send(AppCommand::LoadConfigurationEntity {
-                        kind: "loop".into(),
-                        identifier: name.clone(),
-                    });
-                })
+                .on_press(move |s: &mut AppState| super::source::open(s, &name))
                 .build(&theme.kit)
                 .key(format!(
                     "open-quarantined-{}",
@@ -348,53 +340,4 @@ fn quarantined_card(q: &QuarantinedLoopView, theme: &UsineTheme) -> El {
         )
         .build(&theme.kit)
         .key(format!("list-quarantined-{}", q.name))
-}
-
-pub(super) fn repair(state: &AppState, project: &str, theme: &UsineTheme) -> El {
-    use crate::ui::settings::editor::{
-        EditorLayout, EntityEditorConfig, PageKind, entity_editor_shell, settings_page,
-    };
-
-    let ed = &state.entity_editor;
-    let permissions = ed.entity.as_ref().and_then(|entity| entity.can.as_ref());
-    let writable = state.can_edit_entity("loop", Some(project));
-    let config = EntityEditorConfig {
-        title: format!("Repair {}", ed.identifier),
-        subtitle: Some("Edit the YAML frontmatter and Markdown prompt.".into()),
-        file_path: None,
-        kind: "loop".into(),
-        identifier: ed.identifier.clone(),
-        can_edit: permissions.map_or(writable, |p| p.replace_configuration_entity.allowed),
-        can_delete: permissions.map_or(writable, |p| p.delete_configuration_entity.allowed),
-        direct_edit: true,
-        history_route: None,
-        references: Vec::new(),
-        allow_text_toggle: false,
-    };
-    let back = Button::new("Back to loops")
-        .icon(&icons::ARROW_LEFT)
-        .disabled(ed.saving || ed.deleting)
-        .on_press(|s: &mut AppState| {
-            if s.entity_editor.dirty {
-                s.entity_editor.leave_guard =
-                    Some(crate::state::PendingEditorLeave::Route(s.route.clone()));
-            } else {
-                s.entity_editor.reset();
-            }
-        })
-        .build(&theme.kit)
-        .key("loop-repair-back");
-    let source = text(ed.source_input.text.clone())
-        .font(theme.mono_sm())
-        .wrap();
-    let editor = entity_editor_shell(
-        state,
-        &config,
-        EditorLayout::Page(vec![row().child(back)]),
-        None,
-        source,
-        |_| {},
-        theme,
-    );
-    settings_page("loop-repair", PageKind::Form, editor, theme)
 }
