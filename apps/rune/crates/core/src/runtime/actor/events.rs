@@ -65,8 +65,35 @@ impl RuntimeActor {
                     );
                 }
             }
-            InternalEvent::ConversationsChanged { generation } if generation == current => {
-                self.refresh_conversations();
+            InternalEvent::RefreshAfterWrite {
+                family,
+                generation,
+                plan,
+            } => {
+                if generation != current {
+                    info!(
+                        family,
+                        generation,
+                        current,
+                        ?plan,
+                        "Dropped stale post-write refresh"
+                    );
+                } else if self.client.is_none() {
+                    info!(
+                        family,
+                        generation,
+                        ?plan,
+                        "Skipped post-write refresh while offline"
+                    );
+                } else {
+                    let view = &self.active_view;
+                    info!(family, generation, ?plan, board = view.board_or_tasks_open,
+                        project = ?view.project, task = view.task.is_some(), run = ?view.run_id,
+                        loops = view.loops_open, setup = view.setup_open,
+                        configuration = ?view.config_section, conversation = view.conversation_id.is_some(),
+                        "Dispatching post-write refresh for active views");
+                    self.dispatch_refresh_plan(plan, RefreshSource::AfterWrite);
+                }
             }
             InternalEvent::ConversationSelected {
                 generation,
@@ -92,11 +119,6 @@ impl RuntimeActor {
             InternalEvent::ProviderLoginsActive { generation, active } if generation == current => {
                 self.provider_login_polling = active;
             }
-            InternalEvent::RefreshTask { generation, key } if generation == current => {
-                if self.active_view.task.as_ref() == Some(&key) {
-                    self.dispatch_refresh_slot(RefreshSlot::Task(key), SlotOptions::default());
-                }
-            }
             InternalEvent::TaskFetched {
                 generation,
                 requested,
@@ -107,18 +129,23 @@ impl RuntimeActor {
             }
             InternalEvent::SetupActivated { generation } if generation == current => {
                 self.bootstrap_member_absent = false;
-                self.dispatch_refresh_slot(RefreshSlot::Session, SlotOptions::default());
-                self.dispatch_refresh_slot(
-                    RefreshSlot::Overview,
-                    SlotOptions {
-                        overview_full: true,
-                        upgrade_member_if_ready: true,
-                        ..SlotOptions::default()
+                self.dispatch_refresh_plan(
+                    RefreshPlan {
+                        session: true,
+                        overview_shell: true,
+                        attention: true,
+                        desk: true,
+                        capabilities: true,
+                        plugin_operations: true,
+                        agents: true,
+                        conversation_status: true,
+                        conversations: true,
+                        unread: true,
+                        setup: true,
+                        ..Default::default()
                     },
+                    RefreshSource::AfterWrite,
                 );
-                self.dispatch_refresh_slot(RefreshSlot::Desk, SlotOptions::default());
-                self.load_instance_details();
-                self.dispatch_refresh_slot(RefreshSlot::Setup, SlotOptions::default());
             }
             InternalEvent::WalkthroughReviewSaveDone {
                 generation,
@@ -179,6 +206,11 @@ impl RuntimeActor {
             }
             InternalEvent::ConfigWriteDone { generation } if generation == current => {
                 self.config_save_in_flight = self.config_save_in_flight.saturating_sub(1);
+                info!(
+                    generation,
+                    remaining = self.config_save_in_flight,
+                    "Released configuration write"
+                );
             }
             InternalEvent::RemoteUnauthorized {
                 generation,

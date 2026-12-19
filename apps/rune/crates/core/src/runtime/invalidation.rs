@@ -4,7 +4,7 @@ use crate::api::types::{ChangeNotice, ChangeTarget};
 use crate::commands::ConfigSection;
 use crate::runtime::fetch::ActiveView;
 
-/// Which reads need refreshing in response to one or more coalesced [`ChangeNotice`] frames.
+/// Reads invalidated by a write or coalesced [`ChangeNotice`] frames.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct RefreshPlan {
     pub session: bool,
@@ -37,6 +37,8 @@ pub(crate) struct RefreshPlan {
     pub setup: bool,
     pub providers: bool,
     pub plugins: bool,
+    pub plugin_operations: bool,
+    pub github_identity: bool,
 }
 
 impl RefreshPlan {
@@ -80,6 +82,8 @@ impl RefreshPlan {
         self.setup |= other.setup;
         self.providers |= other.providers;
         self.plugins |= other.plugins;
+        self.plugin_operations |= other.plugin_operations;
+        self.github_identity |= other.github_identity;
     }
 
     /// Returns `true` when no read is scheduled in this plan.
@@ -113,7 +117,9 @@ impl RefreshPlan {
             || self.supervisor_actions
             || self.setup
             || self.providers
-            || self.plugins)
+            || self.plugins
+            || self.plugin_operations
+            || self.github_identity)
     }
 
     pub(crate) fn all_active(view: &ActiveView) -> Self {
@@ -156,6 +162,8 @@ impl RefreshPlan {
             setup: view.setup_open,
             providers: view.is_providers_active(),
             plugins: view.is_configuration_active(),
+            plugin_operations: view.is_tokens_active(),
+            github_identity: view.is_members_active(),
         }
     }
 }
@@ -179,7 +187,8 @@ pub(crate) fn plan_invalidation(notice: &ChangeNotice, view: &ActiveView) -> Ref
             }
             "configuration" => {
                 plan.session = true;
-                plan.overview = true;
+                plan.overview_shell = true;
+                plan.attention = true;
                 plan.project |=
                     (view.board_or_tasks_open || view.task.is_some()) && view.project.is_some();
                 if view.board_or_tasks_open
@@ -620,7 +629,7 @@ mod tests {
             ..ActiveView::default()
         };
         let plan = plan_invalidation(&cfg, &active_flow);
-        assert!(plan.overview);
+        assert!(plan.overview_shell && plan.attention && !plan.overview);
         assert!(plan.configuration);
         assert!(plan.flow_project);
         assert!(plan.conversation_status);
@@ -636,7 +645,7 @@ mod tests {
             ..ActiveView::default()
         };
         let board_plan = plan_invalidation(&cfg, &on_board);
-        assert!(board_plan.overview);
+        assert!(board_plan.overview_shell && board_plan.attention && !board_plan.overview);
         assert!(board_plan.project);
         assert!(board_plan.conversation_status);
         assert!(!board_plan.run_tail);
@@ -652,7 +661,7 @@ mod tests {
             ..ActiveView::default()
         };
         let run_plan = plan_invalidation(&cfg, &with_open_run);
-        assert!(run_plan.overview);
+        assert!(run_plan.overview_shell && run_plan.attention && !run_plan.overview);
         assert!(run_plan.run_tail);
         assert!(!run_plan.run_github_changes);
     }
@@ -904,8 +913,10 @@ mod tests {
         });
         assert!(check(&view).task);
         view.enter_config_section(ConfigSection::Members);
-        assert!(check(&view).members);
+        let members = check(&view);
+        assert!(members.members && members.github_identity);
         view.enter_config_section(ConfigSection::Tokens);
-        assert!(check(&view).tokens);
+        let tokens = check(&view);
+        assert!(tokens.tokens && tokens.plugin_operations);
     }
 }

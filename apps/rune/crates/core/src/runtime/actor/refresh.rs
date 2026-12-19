@@ -103,12 +103,26 @@ impl RuntimeActor {
         slot: RefreshSlot,
         options: SlotOptions,
     ) {
-        if self.client.is_some()
-            && let Some(options) = self
-                .refreshes
-                .request(&slot, options, self.sink.is_visible())
-            && let Some(ctx) = self.fetch_ctx()
-        {
+        let Some(ctx) = self.fetch_ctx() else {
+            return;
+        };
+        if matches!(
+            slot,
+            RefreshSlot::Configuration | RefreshSlot::FlowProject(_)
+        ) {
+            self.dispatch_refresh_slot(
+                RefreshSlot::Capabilities,
+                SlotOptions {
+                    source: options.source,
+                    ..SlotOptions::default()
+                },
+            );
+        }
+        let start = self
+            .refreshes
+            .request(&slot, options, self.sink.is_visible());
+        debug!(?slot, start = start.is_some(), "Requested refresh slot");
+        if let Some(options) = start {
             self.spawn_refresh_slot(ctx, slot, options);
         }
     }
@@ -169,7 +183,7 @@ impl RuntimeActor {
             _ => false,
         };
 
-        let overview_full = options.overview_full || !self.overview_loaded;
+        let overview_full = options.overview_full;
         let statistics_window = self.active_view.statistics_window;
         let run_statistics_window = self.active_view.run_statistics_window;
         let revisions_filter = self.active_view.revisions_filter.clone();
@@ -321,7 +335,7 @@ impl RuntimeActor {
         if self.client.is_none() {
             return;
         }
-        let live = source == RefreshSource::Live;
+        let reload = source == RefreshSource::Direct;
         let options = || SlotOptions {
             source,
             ..SlotOptions::default()
@@ -349,19 +363,20 @@ impl RuntimeActor {
             self.dispatch_refresh_slot(RefreshSlot::Desk, options());
         }
         if plan.statistics
-            && (!live
+            && (reload
                 || ((self.active_view.overview_open || self.active_view.is_configuration_active())
                     && self.active_view.statistics_active))
         {
             self.dispatch_refresh_slot(RefreshSlot::Statistics, options());
         }
         if plan.run_statistics
-            && (!live || (self.active_view.overview_open && self.active_view.run_statistics_active))
+            && (reload
+                || (self.active_view.overview_open && self.active_view.run_statistics_active))
         {
             self.dispatch_refresh_slot(RefreshSlot::RunStatistics, options());
         }
         if plan.project
-            && (!live || self.active_view.board_or_tasks_open || self.active_view.task.is_some())
+            && (reload || self.active_view.board_or_tasks_open || self.active_view.task.is_some())
             && let Some(project) = project_name.clone()
         {
             self.dispatch_refresh_slot(
@@ -373,7 +388,7 @@ impl RuntimeActor {
             );
         }
         if plan.unfolded_lanes
-            && (!live || self.active_view.board_or_tasks_open)
+            && (reload || self.active_view.board_or_tasks_open)
             && !project_full
             && let Some(project) = project_name.as_deref()
         {
@@ -395,7 +410,7 @@ impl RuntimeActor {
             self.dispatch_refresh_slot(
                 RefreshSlot::Run(run_id),
                 SlotOptions {
-                    full_reload: !live,
+                    full_reload: reload,
                     ..options()
                 },
             );
@@ -407,13 +422,13 @@ impl RuntimeActor {
         }
         let mut fetched_capabilities = false;
         if plan.flow_project
-            && (!live || self.active_view.loops_open)
+            && (reload || self.active_view.loops_open)
             && let Some(project) = project_name
         {
             self.dispatch_refresh_slot(RefreshSlot::FlowProject(project), options());
             fetched_capabilities = true;
         } else if plan.configuration
-            && (!live || self.active_view.loops_open || self.active_view.is_configuration_active())
+            && (reload || self.active_view.loops_open || self.active_view.is_configuration_active())
         {
             self.dispatch_refresh_slot(RefreshSlot::Configuration, options());
             fetched_capabilities = true;
@@ -421,19 +436,22 @@ impl RuntimeActor {
         if plan.capabilities && !fetched_capabilities {
             self.dispatch_refresh_slot(RefreshSlot::Capabilities, options());
         }
-        if plan.plugins && (!live || self.active_view.is_configuration_active()) {
+        if plan.plugins && (reload || self.active_view.is_configuration_active()) {
             self.dispatch_refresh_slot(RefreshSlot::Plugins, options());
+        }
+        if plan.plugin_operations {
+            self.dispatch_refresh_slot(RefreshSlot::PluginOperations, options());
         }
         if plan.agents {
             self.dispatch_refresh_slot(RefreshSlot::Agents, options());
         }
-        if plan.workers && (!live || self.active_view.is_workers_active()) {
+        if plan.workers && (reload || self.active_view.is_workers_active()) {
             self.dispatch_refresh_slot(RefreshSlot::Workers, options());
         }
-        if plan.upgrade && (!live || self.active_view.is_upgrades_active()) {
+        if plan.upgrade && (reload || self.active_view.is_upgrades_active()) {
             self.dispatch_refresh_slot(RefreshSlot::Upgrade, options());
         }
-        if plan.config_revisions && (!live || self.active_view.is_history_active()) {
+        if plan.config_revisions && (reload || self.active_view.is_history_active()) {
             self.dispatch_refresh_slot(RefreshSlot::ConfigRevisions, options());
         }
         if plan.conversation_status {
@@ -448,27 +466,29 @@ impl RuntimeActor {
         if plan.active_conversation && self.active_view.conversation_id.is_some() {
             self.dispatch_refresh_slot(RefreshSlot::ActiveConversation, options());
         }
-        if plan.supervisor_grants && (!live || self.active_view.is_supervisor_permissions_active())
+        if plan.supervisor_grants && (reload || self.active_view.is_supervisor_permissions_active())
         {
             self.dispatch_refresh_slot(RefreshSlot::SupervisorGrants, options());
         }
-        if plan.supervisor_actions && (!live || self.active_view.is_supervisor_permissions_active())
+        if plan.supervisor_actions
+            && (reload || self.active_view.is_supervisor_permissions_active())
         {
             self.dispatch_refresh_slot(RefreshSlot::SupervisorActions, options());
         }
-        if plan.setup && (!live || self.active_view.setup_open) {
+        if plan.setup && (reload || self.active_view.setup_open) {
             self.dispatch_refresh_slot(RefreshSlot::Setup, options());
         }
-        if plan.providers && (!live || self.active_view.is_providers_active()) {
+        if plan.providers && (reload || self.active_view.is_providers_active()) {
             self.dispatch_refresh_slot(RefreshSlot::Providers, options());
         }
-        if plan.members && self.active_view.is_members_active() {
+        if plan.members && self.active_view.is_slot_relevant(&RefreshSlot::Members) {
             self.dispatch_refresh_slot(RefreshSlot::Members, options());
+        }
+        if plan.github_identity && self.active_view.is_members_active() {
             self.dispatch_refresh_slot(RefreshSlot::GitHubIdentity, options());
         }
         if plan.tokens && self.active_view.is_tokens_active() {
             self.dispatch_refresh_slot(RefreshSlot::Tokens, options());
-            self.dispatch_refresh_slot(RefreshSlot::PluginOperations, options());
         }
     }
 

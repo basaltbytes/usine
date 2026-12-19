@@ -140,13 +140,6 @@ pub(super) async fn fetch_run_with<F: RunFetcher>(
 }
 
 impl FetchCtx {
-    pub fn request_task_refresh(&self, key: TaskKey) {
-        self.send_internal(InternalEvent::RefreshTask {
-            generation: self.my_gen,
-            key,
-        });
-    }
-
     pub async fn fetch_task(&self, key: TaskKey, source: RefreshSource) {
         match self.client.task(&key.repository, key.number).await {
             Ok(task) => self.send_internal(InternalEvent::TaskFetched {

@@ -260,6 +260,7 @@ impl std::fmt::Debug for AppCommand {
                 item_key,
                 run_id,
                 open_on_claim,
+                ..
             } => f
                 .debug_struct("RunAgainUnchanged")
                 .field("item_key", item_key)

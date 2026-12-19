@@ -20,7 +20,7 @@ use crate::ui::components::status_badge;
 use crate::ui::loops::nodes::{stream_icon, stream_short_label};
 use crate::ui::loops::state::{
     DRAWER_WIDTH, DrawerEditorMode, FlowSceneData, PayloadPickerTarget, close_loop_drawer,
-    edit_loop_field_and_check, open_preview_modal, trigger_loop_check,
+    edit_loop_field_and_check, open_preview_modal, save_flow_changes, trigger_loop_check,
 };
 use settings::settings_section;
 use task::{labels_section, task_section};
@@ -262,15 +262,7 @@ pub fn loop_drawer(
                 ));
         }
         DrawerEditorMode::Yaml => {
-            body = body.child(yaml_mode_panel(
-                state,
-                project_id,
-                &flow.id,
-                stored.number,
-                &stored.text,
-                &problems,
-                theme,
-            ));
+            body = body.child(yaml_mode_panel(state, &flow.id, &problems, theme));
         }
     }
 
@@ -525,21 +517,14 @@ fn drawer_section(idx: usize, title: &str, open: bool, content: El, theme: &Usin
     sec
 }
 
-#[allow(clippy::too_many_arguments)]
 fn yaml_mode_panel(
     state: &AppState,
-    project_id: &str,
     loop_id: &str,
-    expected: u64,
-    original_text: &str,
     problems: &[usine_rune_core::api::types::ConfigProblem],
     theme: &UsineTheme,
 ) -> El {
     let lid_check = loop_id.to_owned();
-    let lid_save = loop_id.to_owned();
-    let proj_save = project_id.to_owned();
-    let orig_text = original_text.to_owned();
-    let is_dirty = state.loops_ui.yaml_edit.text != original_text;
+    let is_dirty = state.loops_ui.is_yaml_dirty();
 
     let mut panel = col()
         .key("drawer-yaml-panel")
@@ -620,18 +605,8 @@ fn yaml_mode_panel(
                             Button::new("Save YAML")
                                 .variant(ButtonVariant::Contrast)
                                 .control_size(ControlSize::Small)
-                                .disabled(!is_dirty)
-                                .on_press(move |s: &mut AppState| {
-                                    let raw = s.loops_ui.yaml_edit.text.clone();
-                                    s.send(AppCommand::SaveLoopText {
-                                        project: proj_save.clone(),
-                                        name: lid_save.clone(),
-                                        expected,
-                                        original_text: orig_text.clone(),
-                                        text: raw,
-                                        message: None,
-                                    });
-                                })
+                                .disabled(!is_dirty || state.loops_ui.saving)
+                                .on_press(save_flow_changes)
                                 .build(&theme.kit)
                                 .key("drawer-yaml-save-btn"),
                         ),

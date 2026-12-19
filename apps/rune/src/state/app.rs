@@ -95,6 +95,7 @@ impl AppState {
             active_run: None,
             run_drawer: None,
             notification_tray_open: false,
+            pending_needs: Vec::new(),
             tray_confirm_cancel: None,
             overview_confirm_cancel: None,
             configuration: None,
@@ -154,6 +155,7 @@ impl AppState {
             is_scene_fixture: false,
             desk_loaded: false,
             dismissed_expanded: false,
+            tray_dismissed_expanded: false,
             live_clocks: LiveClockStore::new(),
             deterministic_now_ms: None,
             empty_diff_state: DiffState::default(),
@@ -202,6 +204,7 @@ impl AppState {
         self.active_run = None;
         self.run_drawer = None;
         self.notification_tray_open = false;
+        self.pending_needs.clear();
         self.tray_confirm_cancel = None;
         self.overview_confirm_cancel = None;
         self.configuration = None;
@@ -254,6 +257,7 @@ impl AppState {
         self.attention_seeded = false;
         self.desk_loaded = false;
         self.dismissed_expanded = false;
+        self.tray_dismissed_expanded = false;
         self.live_clocks.clear();
     }
 

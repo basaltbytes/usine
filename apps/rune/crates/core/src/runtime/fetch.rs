@@ -50,7 +50,9 @@ pub(crate) enum InternalEvent {
         detail: Option<Box<ConversationView>>,
         events: Option<(Vec<ConversationEventEntry>, u64)>,
     },
-    ConversationsChanged {
+    RefreshAfterWrite {
+        family: &'static str,
+        plan: crate::runtime::invalidation::RefreshPlan,
         generation: u64,
     },
     ConversationSelected {
@@ -70,10 +72,6 @@ pub(crate) enum InternalEvent {
     ProviderLoginsActive {
         generation: u64,
         active: bool,
-    },
-    RefreshTask {
-        generation: u64,
-        key: TaskKey,
     },
     TaskFetched {
         generation: u64,

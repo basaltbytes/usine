@@ -82,6 +82,7 @@ impl RefreshSlot {
 pub(crate) enum RefreshSource {
     #[default]
     Direct,
+    AfterWrite,
     Live,
 }
 
@@ -105,7 +106,7 @@ pub(crate) struct SlotOptions {
 
 impl SlotOptions {
     pub(crate) fn merge(&mut self, other: Self) {
-        if other.source == RefreshSource::Direct {
+        if other.source != RefreshSource::Live {
             self.source = RefreshSource::Direct;
         }
         self.merge_head = other.merge_head;
@@ -130,7 +131,7 @@ impl SlotState {
         if self.in_flight {
             return None;
         }
-        if options.source == RefreshSource::Direct {
+        if options.source != RefreshSource::Live {
             return Some(now);
         }
         if !visible && !slot.runs_while_hidden() {

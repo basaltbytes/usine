@@ -155,11 +155,7 @@ pub(super) fn step_menu_trigger_and_popover(
                 theme,
                 move |s: &mut AppState| {
                     close_step_menu(s);
-                    s.send(AppCommand::RunAgainUnchanged {
-                        item_key: None,
-                        run_id: rid.clone(),
-                        open_on_claim: true,
-                    });
+                    s.run_again_unchanged(&rid, None);
                 },
             ));
 
