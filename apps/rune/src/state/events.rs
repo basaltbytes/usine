@@ -479,9 +479,9 @@ impl AppState {
             BackendEvent::SetupLoaded {
                 setup,
                 providers,
-                can_replace,
+                runtime_running,
             } => {
-                self.on_setup_loaded(setup, providers, can_replace);
+                self.on_setup_loaded(setup, providers, runtime_running);
             }
             BackendEvent::ProvidersLoaded(result) => match result {
                 Ok(providers) => {

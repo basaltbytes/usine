@@ -4,7 +4,7 @@ use usine_rune_core::api::types::AccessProblemEntry;
 use usine_rune_core::commands::AppCommand;
 
 use super::{muted_small, nested_card, title_text};
-use crate::state::{AppState, SetupReplacement};
+use crate::state::AppState;
 use crate::theme::UsineTheme;
 use crate::ui::components::status_badge;
 use crate::ui::settings::{editor, instance};
@@ -42,25 +42,22 @@ pub(super) fn replace(
     entry: &AccessProblemEntry,
     theme: &UsineTheme,
 ) -> Option<El> {
-    if !entry.allows_replacement()
-        || matches!(state.setup_replacement, SetupReplacement::Unavailable)
-    {
+    if !entry.allows_replacement() || state.setup_runtime_running != Some(false) {
         return None;
     }
     let mut body = col().w_full().gap(8.0);
-    if matches!(&state.setup_replacement, SetupReplacement::Confirming(problem) if *problem == entry.problem)
-    {
+    if state.confirming_replacement.as_ref() == Some(&entry.problem) {
         body = body.child(muted_small(
             "usine moves the saved credentials to a backup file. The old App remains on GitHub.",
             theme,
         )).child(row().gap(8.0)
             .child(Button::new("Keep current App")
-                .on_press(|s: &mut AppState| s.setup_replacement = SetupReplacement::Available)
+                .on_press(|s: &mut AppState| s.confirming_replacement = None)
                 .build(&theme.kit))
             .child(Button::new("Set aside credentials")
                 .variant(ButtonVariant::Danger)
                 .on_press(|s: &mut AppState| {
-                    s.setup_replacement = SetupReplacement::Available;
+                    s.confirming_replacement = None;
                     s.send(AppCommand::ReplaceSetupApp);
                 })
                 .build(&theme.kit)
@@ -71,7 +68,7 @@ pub(super) fn replace(
             row().child(
                 Button::new("Create another App")
                     .on_press(move |s: &mut AppState| {
-                        s.setup_replacement = SetupReplacement::Confirming(problem.clone())
+                        s.confirming_replacement = Some(problem.clone())
                     })
                     .build(&theme.kit)
                     .key("setup-replace"),
@@ -96,27 +93,10 @@ pub(super) fn supervisor(state: &AppState, theme: &UsineTheme) -> El {
         references: Vec::new(),
         allow_text_toggle: false,
     };
-    let status = state.conversation_status.as_ref().map(|status| {
-        let ready = status.is_ready();
-        let badge = if ready {
-            status_badge("live", Some("Ready"), theme)
-        } else {
-            status_badge("needs-you", Some("Not ready"), theme)
-        };
-        let mut line = row()
-            .w_full()
-            .center_y()
-            .gap(8.0)
-            .child(badge.shrink_by(0.0));
-        if !ready && let Some(reason) = &status.reason {
-            line = line.child(col().grow(1.0).min_w(0.0).child(muted_small(reason, theme)));
-        }
-        line.key("setup-supervisor-status")
-    });
     let form = col()
         .w_full()
         .gap(12.0)
-        .children(status)
+        .children(supervisor_status(state, theme))
         .child(instance::supervisor_fields(
             state,
             ed.saving || ed.entity.is_none(),
@@ -135,4 +115,26 @@ pub(super) fn supervisor(state: &AppState, theme: &UsineTheme) -> El {
         },
         theme,
     )
+}
+
+fn supervisor_status(state: &AppState, theme: &UsineTheme) -> Option<El> {
+    if !state.setup_runtime_running? {
+        return Some(muted_small("Checked when usine opens", theme).key("setup-supervisor-status"));
+    }
+    let status = state.conversation_status.as_ref()?;
+    let ready = status.is_ready();
+    let badge = if ready {
+        status_badge("live", Some("Ready"), theme)
+    } else {
+        status_badge("needs-you", Some("Not ready"), theme)
+    };
+    let mut line = row()
+        .w_full()
+        .center_y()
+        .gap(8.0)
+        .child(badge.shrink_by(0.0));
+    if !ready && let Some(reason) = &status.reason {
+        line = line.child(col().grow(1.0).min_w(0.0).child(muted_small(reason, theme)));
+    }
+    Some(line.key("setup-supervisor-status"))
 }

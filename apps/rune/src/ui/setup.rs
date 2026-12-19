@@ -739,6 +739,27 @@ mod tests {
         let texts = visible_texts(&rt);
         assert!(texts.iter().any(|t| t == "Not ready"));
         assert!(texts.iter().any(|t| t == "Model unavailable."));
+
+        rt.update(|s, tx| {
+            s.apply_backend_event(
+                BackendEvent::SetupLoaded {
+                    setup: SetupStateView {
+                        raw: json!({"_tag": "Ready"}),
+                    },
+                    providers: None,
+                    runtime_running: Some(false),
+                },
+                tx,
+            );
+        });
+        rt.frame(1.0 / 60.0);
+        let texts = visible_texts(&rt);
+        assert!(texts.iter().any(|t| t == "Checked when usine opens"));
+        assert!(
+            !texts
+                .iter()
+                .any(|t| t == "Not ready" || t == "Model unavailable.")
+        );
     }
 
     #[test]
@@ -824,7 +845,7 @@ mod tests {
                         raw: json!({"_tag": "Ready"}),
                     },
                     providers: None,
-                    can_replace: false,
+                    runtime_running: Some(false),
                 },
                 tx,
             );
@@ -834,16 +855,16 @@ mod tests {
 
     #[test]
     fn rejected_app_requires_confirmation_before_replacement() {
-        let (mut rt, mut rx) = build_setup_runtime(|s| {
-            s.on_setup_loaded(
-                SetupStateView {
-                    raw: json!({"_tag":"NeedsInstallation",
+        let setup = SetupStateView {
+            raw: json!({"_tag":"NeedsInstallation",
                 "problems":[{"_tag":"AppCredentialsRejected"}]}),
-                },
-                None,
-                true,
-            );
+        };
+        let (mut rt, mut rx) = build_setup_runtime(|s| {
+            s.on_setup_loaded(setup.clone(), None, Some(true));
         });
+        assert!(rt.find("setup-replace").is_none());
+        rt.update(|s, _| s.on_setup_loaded(setup, None, Some(false)));
+        rt.frame(1.0 / 60.0);
         click(&mut rt, "setup-replace");
         assert!(rx.try_recv().is_err());
         click(&mut rt, "setup-confirm-replace");
@@ -879,7 +900,7 @@ mod tests {
                     BackendEvent::SetupLoaded {
                         setup,
                         providers: None,
-                        can_replace: false,
+                        runtime_running: Some(false),
                     },
                     tx,
                 );
@@ -1111,18 +1132,25 @@ mod tests {
     }
 
     #[test]
-    fn installation_check_blocks_repeated_clicks_until_success_or_failure() {
+    fn installation_check_blocks_repeated_clicks_until_success_failure_or_server_stop() {
+        use usine_rune_core::commands::ServerPhase;
         let setup = SetupStateView {
             raw: json!({"_tag":"NeedsInstallation", "problems":[]}),
         };
-        let (mut rt, mut rx) = build_setup_runtime(|s| s.setup = Some(setup.clone()));
+        let (mut rt, mut rx) = build_setup_runtime(|s| {
+            s.setup = Some(setup.clone());
+            s.server.phase = ServerPhase::Ready;
+        });
+        let mut stopped = rt.state.server.clone();
+        stopped.phase = ServerPhase::Idle;
         for result in [
             BackendEvent::SetupLoadFailed("GitHub is offline".into()),
             BackendEvent::SetupLoaded {
                 setup,
                 providers: None,
-                can_replace: false,
+                runtime_running: Some(false),
             },
+            BackendEvent::ServerStatusChanged(stopped),
         ] {
             assert!(visible_texts(&rt).iter().any(|t| t == "Check installation"));
             click(&mut rt, "setup-check");

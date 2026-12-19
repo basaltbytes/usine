@@ -296,7 +296,7 @@ pub enum BackendEvent {
     SetupReading,
     SetupLoadFailed(String),
     SetupLoaded {
-        can_replace: bool,
+        runtime_running: Option<bool>,
         setup: SetupStateView,
         providers: Option<ProviderStatusView>,
     },

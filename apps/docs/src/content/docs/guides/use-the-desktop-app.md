@@ -148,7 +148,7 @@ A token without the `workflow` scope can still sign in, but GitHub rejects pushe
 
 Under **Model connections**, sign in to providers or save API keys for your worker targets.
 
-Once GitHub setup is ready, you can turn on **Enable supervisor** under **Supervisor setup**. Choose a harness, enter a model, select an effort level, and save. The status above the form shows **Ready** or **Not ready** and any reason the server gives. Select **Activate factory** to finish setup. You can also configure the supervisor later in instance settings.
+Once GitHub setup is ready, you can turn on **Enable supervisor** under **Supervisor setup**. Choose a harness, enter a model, select an effort level, and save. Before activation, the status above the form says **Checked when usine opens**. Select **Activate factory** to finish setup. When the runtime is running, the status shows **Ready** or **Not ready** and any reason the server gives. You can also configure the supervisor later in instance settings.
 
 ## Visible pages and essential mode
 

@@ -13,7 +13,7 @@ fn owners(state: &mut AppState, accounts: &[(&str, &str)], repositories: &[&str]
             "_tag": "NoApp", "owners": owners, "repositories": repositories,
             "personal": { "_tag": "PersonalUnavailable", "message": "Sign in to GitHub with gh auth login." }
         }),
-    }, None, false);
+    }, None, Some(false));
 }
 
 pub(super) fn access_problems(state: &mut AppState) {
@@ -48,7 +48,7 @@ pub(super) fn access_problems(state: &mut AppState) {
                 }
             ]
         }),
-    }, None, true);
+    }, None, Some(false));
 }
 
 pub(super) fn workflows_withheld(state: &mut AppState) {
@@ -64,6 +64,7 @@ fn supervisor(state: &mut AppState, reason: Option<&str>) {
     state.setup = Some(SetupStateView {
         raw: json!({"_tag":"Ready","problems":[]}),
     });
+    state.setup_runtime_running = Some(true);
     state.conversation_status = Some(ConversationStatusView {
         state: if reason.is_some() {
             "setup-required"

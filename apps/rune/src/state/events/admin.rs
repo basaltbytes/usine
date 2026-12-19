@@ -7,7 +7,7 @@ use usine_rune_core::api::types::{
     UpgradeView, WorkerPreflightView, WorkersResponse,
 };
 
-use crate::state::{AppState, Route, SetupRead, SetupReplacement};
+use crate::state::{AppState, Route, SetupRead};
 use usine_rune_core::api::types::{ProviderStatusView, SetupStateView};
 use usine_rune_core::commands::{AppCommand, SetupManifestState};
 
@@ -47,6 +47,7 @@ impl AppState {
         {
             SetupRead::Checking
         } else {
+            tracing::info!("Cannot send manual GitHub access check while disconnected");
             SetupRead::Failed("The desktop app is disconnected.".into())
         };
     }
@@ -55,7 +56,7 @@ impl AppState {
         &mut self,
         setup: SetupStateView,
         providers: Option<ProviderStatusView>,
-        can_replace: bool,
+        runtime_running: Option<bool>,
     ) {
         if self.route == Route::Setup
             && setup.can_activate()
@@ -81,13 +82,18 @@ impl AppState {
             self.setup_app_org = TextEdit::new(suggestion.unwrap_or_default());
         }
         self.setup_read = SetupRead::Idle;
-        if !can_replace {
-            self.setup_replacement = SetupReplacement::Unavailable;
-        } else if self.setup.as_ref() != Some(&setup)
-            || matches!(self.setup_replacement, SetupReplacement::Unavailable)
+        if runtime_running == Some(true)
+            && setup
+                .problems()
+                .iter()
+                .any(|entry| entry.allows_replacement())
         {
-            self.setup_replacement = SetupReplacement::Available;
+            tracing::info!("Withheld GitHub App replacement while the runtime is running");
         }
+        if runtime_running != Some(false) || self.setup.as_ref() != Some(&setup) {
+            self.confirming_replacement = None;
+        }
+        self.setup_runtime_running = runtime_running;
         self.setup = Some(setup);
         if providers.is_some() {
             self.providers = providers;

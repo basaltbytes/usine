@@ -85,14 +85,6 @@ pub enum SetupRead {
     Failed(String),
 }
 
-#[derive(Default)]
-pub enum SetupReplacement {
-    #[default]
-    Unavailable,
-    Available,
-    Confirming(serde_json::Value),
-}
-
 /// Lifecycle state of an asynchronous GitHub owner avatar image fetch/decode.
 #[derive(Clone, Debug)]
 pub enum OwnerAvatarEntry {
@@ -141,7 +133,8 @@ pub struct AppState {
     pub add_remote_error: Option<String>,
     pub setup_credentials: TextEdit,
     pub setup_read: SetupRead,
-    pub setup_replacement: SetupReplacement,
+    pub setup_runtime_running: Option<bool>,
+    pub confirming_replacement: Option<serde_json::Value>,
     pub setup_app_name: TextEdit,
     pub setup_app_org: TextEdit,
     pub last_opened_auth_url: Option<String>,

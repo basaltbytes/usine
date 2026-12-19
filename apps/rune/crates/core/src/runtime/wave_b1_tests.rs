@@ -973,6 +973,7 @@ async fn remote_browser_signin_handles_pkce_guards_loopback_noweb_sse_signout_an
 #[tokio::test]
 async fn local_setup_manifest_polling_personal_cutover_and_first_member_enrolment() {
     struct LocalMockState {
+        setup_unavailable: bool,
         setup_tag: String,
         last_manifest_return_to: Option<String>,
         last_app_req_auth: Option<String>,
@@ -987,6 +988,7 @@ async fn local_setup_manifest_polling_personal_cutover_and_first_member_enrolmen
     let enrolled_token = "enrolled-app-member-tok".to_owned();
 
     let st = Arc::new(Mutex::new(LocalMockState {
+        setup_unavailable: false,
         setup_tag: "NoApp".to_owned(),
         last_manifest_return_to: None,
         last_app_req_auth: None,
@@ -1025,9 +1027,10 @@ async fn local_setup_manifest_polling_personal_cutover_and_first_member_enrolmen
             ("GET", "/api/providers") => {
                 MockReply::json(200, json!({ "targets": [], "logins": [] }))
             }
-            ("GET", "/api/conversations/status") => MockReply::json(200, json!({
-                "state": "setup-required", "reason": "Model unavailable."
-            })),
+            ("GET", "/api/setup/runtime") => MockReply::json(200, json!({"ready": false})),
+            ("GET", "/api/setup") if s.setup_unavailable => {
+                MockReply::json(503, json!({"message":"Setup unavailable"}))
+            }
             ("GET", "/api/setup") => {
                 let tag = s.setup_tag.clone();
                 MockReply::json(200, json!({ "_tag": tag, "problems": [] }))
@@ -1290,13 +1293,6 @@ async fn local_setup_manifest_polling_personal_cutover_and_first_member_enrolmen
         })
         .await;
 
-        sink.wait_for(idx, |ev| {
-            matches!(ev, BackendEvent::ConversationStatusLoaded(status)
-                if status.reason.as_deref() == Some("Model unavailable."))
-            .then_some(())
-        })
-        .await;
-
         let post_reqs: Vec<RecordedReq> =
             recorded.lock().expect("lock")[req_count_before..].to_vec();
         let upgraded_setup_call = post_reqs.iter().any(|r| {
@@ -1309,15 +1305,14 @@ async fn local_setup_manifest_polling_personal_cutover_and_first_member_enrolmen
             "subsequent /api/setup must carry upgraded personal member token"
         );
 
-        // A manual check must bypass the navigation cache even without a change notice.
-        st.lock().expect("lock").setup_tag = "Ready".into();
+        st.lock().expect("lock").setup_unavailable = true;
         let idx = sink.len();
         handle.send(AppCommand::CheckSetup);
         sink.wait_for(idx, |ev| {
-            matches!(ev, BackendEvent::SetupLoaded { setup, .. } if setup.tag() == "Ready")
-                .then_some(())
+            matches!(ev, BackendEvent::SetupLoadFailed(_)).then_some(())
         })
         .await;
+        st.lock().expect("lock").setup_unavailable = false;
 
         handle.shutdown_and_wait();
     }

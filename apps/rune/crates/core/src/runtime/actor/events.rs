@@ -271,8 +271,9 @@ impl RuntimeActor {
                 generation,
                 tag,
                 can_activate,
+                runtime_running,
             } if generation == current => {
-                if can_activate {
+                if can_activate && runtime_running == Some(true) {
                     self.navigate_slot(RefreshSlot::ConversationStatus, SlotOptions::default());
                 }
                 self.on_setup_state_observed(tag);

@@ -6,24 +6,16 @@ impl FetchCtx {
         match self.client.setup_state().await {
             Ok(setup) => {
                 let tag = setup.tag().to_owned();
-                let replacement = async {
-                    if !setup
-                        .problems()
-                        .iter()
-                        .any(|entry| entry.allows_replacement())
-                    {
-                        return false;
-                    }
-                    match self.client.setup_runtime_ready().await {
-                        Ok(running) => !running,
-                        Err(err) => {
-                            self.observe_api_error(&err);
-                            warn!(error = %err, "Cannot verify that the App can be replaced");
-                            false
-                        }
+                let (providers, runtime) =
+                    tokio::join!(self.client.providers(), self.client.setup_runtime_ready());
+                let runtime_running = match runtime {
+                    Ok(running) => Some(running),
+                    Err(err) => {
+                        self.observe_api_error(&err);
+                        warn!(error = %err, "Failed to fetch /api/setup/runtime");
+                        None
                     }
                 };
-                let (providers, can_replace) = tokio::join!(self.client.providers(), replacement);
                 let providers = match providers {
                     Ok(p) => {
                         self.send_internal(InternalEvent::ProviderLoginsActive {
@@ -46,12 +38,13 @@ impl FetchCtx {
                     generation: self.my_gen,
                     tag,
                     can_activate: setup.can_activate(),
+                    runtime_running,
                 });
-                let complete = providers.is_some();
+                let complete = providers.is_some() && runtime_running.is_some();
                 self.emit(BackendEvent::SetupLoaded {
                     setup,
                     providers,
-                    can_replace,
+                    runtime_running,
                 });
                 complete
             }

@@ -380,8 +380,10 @@ impl RuntimeActor {
             }
             AppCommand::CheckSetup => {
                 if self.client.is_some() {
+                    info!("Requested a manual GitHub access check");
                     self.dispatch_refresh_slot(RefreshSlot::Setup, SlotOptions::default());
                 } else {
+                    info!("Skipped manual GitHub access check while disconnected");
                     self.sink.emit(BackendEvent::SetupLoadFailed(
                         "The desktop app is disconnected.".into(),
                     ));
