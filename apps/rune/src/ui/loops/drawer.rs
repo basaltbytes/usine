@@ -1,6 +1,7 @@
 //! Floating right `LoopDrawer` (`448 px`) with Form & YAML modes, plus the full-canvas
 //! `WritingSheet` prompt overlay.
 
+mod menu;
 pub mod settings;
 pub mod task;
 pub mod triggers;
@@ -47,7 +48,8 @@ pub fn loop_drawer(
     let check_error = state.loops_ui.check_errors.get(loop_id);
     let is_checking = state.loops_ui.checking_loop.as_deref() == Some(loop_id);
 
-    let header = drawer_header(state, &flow, is_checking, &problems, theme);
+    let menu = menu::actions(state, project_id, loop_id, &stored, theme, overlays);
+    let header = drawer_header(state, &flow, is_checking, &problems, menu, theme);
 
     let mut body = col().w_full().gap(0.0);
 
@@ -131,74 +133,6 @@ pub fn loop_drawer(
 
     if has_alerts {
         body = body.child(alerts.pb(12.0));
-    }
-
-    if state.loops_ui.confirm_delete_loop {
-        let proj = project_id.to_owned();
-        let lid = flow.id.clone();
-        let expected = stored.number;
-        let orig_val = stored.value.clone();
-        body = body.child(
-            col()
-                .key("drawer-delete-confirm")
-                .w_full()
-                .px(16.0)
-                .pb(12.0)
-                .child(
-                    col()
-                        .w_full()
-                        .padding(12.0)
-                        .gap(8.0)
-                        .radius(theme.kit.radius.md)
-                        .fill(theme.colors.run_failed.alpha(0.12))
-                        .border(1.0, tone_border(theme.colors.run_failed))
-                        .child(
-                            text(format!("Delete {}?", flow.short_name))
-                                .font(theme.kit.ty.body_medium)
-                                .color(theme.colors.text),
-                        )
-                        .child(
-                            text("This removes the loop definition from instance configuration.")
-                                .font(theme.kit.ty.small)
-                                .color(theme.colors.subtext0)
-                                .wrap(),
-                        )
-                        .child(
-                            row()
-                                .w_full()
-                                .justify_end()
-                                .gap(6.0)
-                                .child(
-                                    Button::new("Cancel")
-                                        .variant(ButtonVariant::GhostMuted)
-                                        .control_size(ControlSize::Small)
-                                        .on_press(|s: &mut AppState| {
-                                            s.loops_ui.confirm_delete_loop = false;
-                                        })
-                                        .build(&theme.kit)
-                                        .key("drawer-delete-cancel"),
-                                )
-                                .child(
-                                    Button::new("Confirm delete")
-                                        .icon(&icons::TRASH)
-                                        .variant(ButtonVariant::Danger)
-                                        .control_size(ControlSize::Small)
-                                        .on_press(move |s: &mut AppState| {
-                                            s.send(AppCommand::DeleteLoop {
-                                                project: proj.clone(),
-                                                name: lid.clone(),
-                                                expected,
-                                                original_value: Some(orig_val.clone()),
-                                                message: None,
-                                            });
-                                            s.loops_ui.confirm_delete_loop = false;
-                                        })
-                                        .build(&theme.kit)
-                                        .key("drawer-delete-confirm-btn"),
-                                ),
-                        ),
-                ),
-        );
     }
 
     match state.loops_ui.drawer_mode {
@@ -291,6 +225,7 @@ fn drawer_header(
     flow: &FlowLoop,
     is_checking: bool,
     problems: &[usine_rune_core::api::types::ConfigProblem],
+    menu: El,
     theme: &UsineTheme,
 ) -> El {
     let loop_id_preview = flow.id.clone();
@@ -394,18 +329,7 @@ fn drawer_header(
                         .build(&theme.kit)
                         .key("drawer-preview-btn"),
                 )
-                .child(
-                    IconButton::new(&icons::TRASH)
-                        .variant(IconButtonVariant::GhostMuted)
-                        .control_size(ControlSize::Small)
-                        .label("Delete loop")
-                        .help("Delete loop")
-                        .on_press(|s: &mut AppState| {
-                            s.loops_ui.confirm_delete_loop = !s.loops_ui.confirm_delete_loop;
-                        })
-                        .build(&theme.kit)
-                        .key("drawer-delete-btn"),
-                ),
+                .child(menu),
         );
 
     let (check_color, check_text) = if is_checking {

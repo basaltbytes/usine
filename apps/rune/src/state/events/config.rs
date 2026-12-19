@@ -148,7 +148,7 @@ impl AppState {
                     format!("Saved {kind} {identifier} (rev #{})", rev.number),
                     false,
                 );
-                if matches_editor && self.finish_loop_repair(&kind) {
+                if matches_editor && self.finish_loop_edit(&kind, Some(rev.number)) {
                     return;
                 }
                 if was_creating {
@@ -227,10 +227,21 @@ impl AppState {
         }
     }
 
-    fn finish_loop_repair(&mut self, kind: &str) -> bool {
+    fn finish_loop_edit(&mut self, kind: &str, saved_revision: Option<u64>) -> bool {
         if kind == "loop"
             && let Route::Loops { project } = &self.route
         {
+            let id = &self.entity_editor.identifier;
+            if let Some(revision) = saved_revision
+                && self.loops_ui.drawer_loop.as_ref() == Some(id)
+            {
+                self.loops_ui.handle_loop_text_saved(
+                    project,
+                    id.clone(),
+                    revision,
+                    self.entity_editor.source_input.text.clone(),
+                );
+            }
             self.entity_editor.reset();
             self.send(AppCommand::FetchFlowProject {
                 project: project.clone(),
@@ -260,7 +271,8 @@ impl AppState {
                     format!("Deleted {kind} {identifier} (rev #{})", rev.number),
                     false,
                 );
-                if self.entity_editor.identifier == identifier && self.finish_loop_repair(&kind) {
+                if self.entity_editor.identifier == identifier && self.finish_loop_edit(&kind, None)
+                {
                     return;
                 }
                 let fallback = match (&self.route, kind.as_str()) {
