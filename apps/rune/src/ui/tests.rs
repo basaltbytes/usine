@@ -60,7 +60,7 @@ fn build_scene_runtime(
 #[test]
 fn all_debug_scenes_layout_and_render_without_panicking() {
     let list = scenes();
-    assert_eq!(list.len(), 38, "expected exactly 38 headless scenes");
+    assert_eq!(list.len(), 40, "expected exactly 40 headless scenes");
 
     for (name, _) in list {
         let (rt, _rx) = build_scene_runtime(name);

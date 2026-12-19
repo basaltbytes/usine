@@ -4,10 +4,9 @@ mod conversations;
 mod loops;
 mod task;
 
-use crate::state::{AppState, Route, RunState};
+use crate::state::{AppState, DisclosureState, Route, RunState};
 use crate::ui::scenes::{demo_brain, ready_server, seed_ready_base};
 use serde_json::json;
-use std::collections::HashSet;
 use usine_rune_core::api::types::{
     AgentSessionView, AttemptGitHubChangesView, AttemptOutcomeView, AttemptView, Can, CostView,
     EarlierTranscriptCursor, FactoryOverview, FailureView, GitHubChangeView, LabelView,
@@ -18,7 +17,9 @@ use usine_rune_core::api::types::{
 
 pub(crate) use conversations::scene_conversations;
 pub(crate) use loops::{scene_loops, scene_loops_drawer, scene_loops_label_edit, scene_loops_list};
-pub(crate) use task::{scene_task, scene_task_files, scene_task_walkthrough};
+pub(crate) use task::{
+    scene_task, scene_task_files, scene_task_walkthrough, scene_walkthrough_tables,
+};
 
 pub(crate) fn scene_run(state: &mut AppState) {
     seed_ready_base(state);
@@ -26,8 +27,6 @@ pub(crate) fn scene_run(state: &mut AppState) {
         project: Some("core".to_owned()),
         run_id: "run-142".to_owned(),
     };
-    let mut expanded_tools = HashSet::new();
-    expanded_tools.insert("tool-att-142-2-call-1".to_owned());
 
     let mut run_state = RunState::from_detail(RunDetailView {
         run: RunView {
@@ -147,7 +146,7 @@ pub(crate) fn scene_run(state: &mut AppState) {
                     "event": {
                         "_tag": "ToolStarted",
                         "callId": "call-edit",
-                        "tool": "edit_file",
+                        "tool": "edit",
                         "input": { "path": "src/state.rs", "old_string": "self.events = incoming;", "new_string": "self.events.extend(incoming);" },
                         "session": { "_tag": "ParentSession", "id": "sess-1", "agent": "coding-agent" }
                     }
@@ -165,9 +164,9 @@ pub(crate) fn scene_run(state: &mut AppState) {
                     "event": {
                         "_tag": "ToolFinished",
                         "callId": "call-edit",
-                        "tool": "edit_file",
+                        "tool": "edit",
                         "isError": false,
-                        "output": "@@ -114,3 +114,5 @@\n-self.events = incoming;\n+self.events.extend(incoming);\n+self.events.dedup_by(|a, b| a.sequence == b.sequence);",
+                        "output": { "details": { "patch": "@@ -114,3 +114,5 @@\n-self.events = incoming;\n+self.events.extend(incoming);\n+self.events.dedup_by(|a, b| a.sequence == b.sequence);" } },
                         "session": { "_tag": "ParentSession", "id": "sess-1", "agent": "coding-agent" }
                     }
                 }),
@@ -257,7 +256,6 @@ pub(crate) fn scene_run(state: &mut AppState) {
         machine: None,
     });
     run_state.selected_attempt = Some("att-142-2".to_owned());
-    run_state.expanded_tools = expanded_tools;
     run_state.github_changes = Some(RunGitHubChangesView {
         attempts: vec![AttemptGitHubChangesView {
             attempt_id: "att-142-2".to_owned(),
@@ -283,6 +281,16 @@ pub(crate) fn scene_run(state: &mut AppState) {
         }],
     });
     state.active_run = Some(run_state);
+}
+
+pub(crate) fn scene_run_tools(state: &mut AppState) {
+    scene_run(state);
+    if let Some(run) = &mut state.active_run {
+        let edit = json!(["att-142-2", "sess-1", "call-edit"]).to_string();
+        run.disclosures
+            .insert(format!("burst:{edit}"), DisclosureState::Open);
+        run.disclosures.insert(edit, DisclosureState::Raw);
+    }
 }
 
 pub(crate) fn scene_run_drawer(state: &mut AppState) {
