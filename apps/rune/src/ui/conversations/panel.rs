@@ -54,6 +54,7 @@ pub fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El
         .radius(12.0)
         .clip_rounded(12.0)
         .border(1.0, theme.colors.border_overlay)
+        .border_layout()
         .hit()
         .on_press(|_: &mut AppState| {})
         .child(body);

@@ -2,7 +2,6 @@
 //! highlights, `expect.mismatch` warning bar, and GitHub `#diff-<sha256>R<line>` deep links.
 
 use crate::theme::tone_border;
-use crate::ui::components::inset_header_corners;
 use std::collections::HashSet;
 
 use rune::{Color, Cursor, El, TextStyle, Tx, col, icon, row, text};
@@ -11,7 +10,7 @@ use usine_rune_core::walkthrough::{CodeBlock, CodeView, build_code_excerpt_unifi
 
 use crate::state::AppState;
 use crate::theme::icons;
-use crate::ui::components::open_external_url;
+use crate::ui::components::{inset_header_corners, open_external_url};
 use crate::ui::task_detail::walkthrough::WalkthroughCtx;
 
 /// Renders a single pinned [`CodeBlock`] excerpt card.

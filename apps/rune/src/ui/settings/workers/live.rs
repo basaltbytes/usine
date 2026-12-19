@@ -1,6 +1,5 @@
 //! Worker live machines table, preflight checks & findings card, and operational read body.
 
-use crate::ui::components::inset_header_corners;
 use rune::{Cursor, El, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 use usine_rune_core::api::types::{MachineView, PreflightCheckView, WorkerConfigurationView};
@@ -11,7 +10,7 @@ use super::helpers::{
 use super::summary::worker_read_summary_card;
 use crate::state::{AppState, Route, day_time_label, elapsed_label};
 use crate::theme::{UsineTheme, icons, tone_border};
-use crate::ui::components::{brand_mark_el, empty_state};
+use crate::ui::components::{brand_mark_el, empty_state, inset_header_corners};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{settings_card, status_pill};
 

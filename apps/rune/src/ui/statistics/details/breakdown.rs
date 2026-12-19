@@ -1,8 +1,7 @@
 use super::{detail_card, median_label, outcome_total, right_cell, right_head};
 use crate::state::{AppState, StatisticsBreakdownTab, format_cost, format_tokens};
 use crate::theme::UsineTheme;
-use crate::ui::components::brand_mark_el;
-use crate::ui::components::inset_header_corners;
+use crate::ui::components::{brand_mark_el, inset_header_corners};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::choice_pills;
 use crate::ui::statistics::models::harness_display_label;

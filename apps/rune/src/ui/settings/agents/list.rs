@@ -2,8 +2,7 @@ use super::form::agent_form_body;
 use super::{build_agent_json, effort_tone, harness_badge_el};
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons, tone_border};
-use crate::ui::components::empty_state;
-use crate::ui::components::inset_header_corners;
+use crate::ui::components::{empty_state, inset_header_corners};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
     EditorLayout, PageKind, create_entity_panel, dispatch_entity_save, settings_page,

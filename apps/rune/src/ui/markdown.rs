@@ -9,8 +9,7 @@ mod structure;
 
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons, tone_border};
-use crate::ui::components::inset_header_corners;
-use crate::ui::components::open_markdown_link;
+use crate::ui::components::{inset_header_corners, open_markdown_link};
 use blocks::render_blocks;
 use rune::{Color, El, TextStyle, Tx, col, row, text};
 use rune_kit::markdown::{Block, CodeFrame, Inline, MarkdownStyle, Style, parse_cached};

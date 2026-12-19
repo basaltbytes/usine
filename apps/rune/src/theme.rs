@@ -180,6 +180,8 @@ impl UsineTheme {
         kit.c.border_focus = colors.mauve;
         kit.c.border_active = colors.mauve;
         kit.c.std_border = colors.border_subtle;
+        // Rune Kit uses the top of the knob gradient for the switch thumb border.
+        kit.c.depth_top = colors.border_strong;
 
         kit.c.hover = Color::WHITE.alpha(0.06);
         kit.c.pressed = Color::WHITE.alpha(0.11);

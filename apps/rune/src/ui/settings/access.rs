@@ -7,8 +7,7 @@ mod grants;
 
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::empty_state;
-use crate::ui::components::inset_header_corners;
+use crate::ui::components::{empty_state, inset_header_corners};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
     PageKind, settings_card, settings_page, settings_page_header, status_pill,

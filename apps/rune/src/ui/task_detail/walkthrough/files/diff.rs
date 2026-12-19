@@ -86,6 +86,7 @@ pub(super) fn render_expanded_diff(
 
     let mut body = col()
         .key(format!("{file_key}-body"))
+        .border_layout()
         .w_full()
         .fill(theme.colors.crust)
         .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle);

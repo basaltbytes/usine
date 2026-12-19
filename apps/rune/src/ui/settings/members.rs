@@ -1,7 +1,6 @@
 //! Instance Members administration view (`Route::Members`): GitHub identity notice,
 //! member enrollment, member role binding chips, and two-step member removal.
 
-use crate::ui::components::inset_header_corners;
 use chrono::{Local, TimeZone, Utc};
 use rune::{Cursor, El, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, Callout, ControlSize, TextInput};
@@ -12,7 +11,7 @@ use usine_rune_core::commands::AppCommand;
 
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons, tone_border};
-use crate::ui::components::{empty_state, loading_skeleton_panel};
+use crate::ui::components::{empty_state, inset_header_corners, loading_skeleton_panel};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
     PageKind, field_block, settings_card, settings_page, settings_page_header, status_pill,

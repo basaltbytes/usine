@@ -160,6 +160,7 @@ fn removable_label_chip(
         .radius(999.0)
         .fill(theme.colors.surface0.alpha(0.45))
         .border(1.0, theme.colors.border_subtle)
+        .border_layout()
         .child(github_label_chip(label_name, hex_color, theme));
 
     if !disabled {

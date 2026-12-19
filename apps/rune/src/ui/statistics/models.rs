@@ -1,13 +1,12 @@
 //! Per-agent model comparison table and comparative summary shared by Overview Statistics and
 //! `Route::AgentDetail`.
 
-use crate::ui::components::inset_header_corners;
 use rune::{Cursor, El, col, el, memo, row, text};
 use usine_rune_core::api::types::{AgentModelsView, ModelOutcomeView, OperatorView};
 
 use crate::state::{AppState, Route, format_cost, format_tokens};
 use crate::theme::UsineTheme;
-use crate::ui::components::brand_mark_el;
+use crate::ui::components::{brand_mark_el, inset_header_corners};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::status_pill;
 use crate::ui::statistics::{

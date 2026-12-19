@@ -289,8 +289,8 @@ pub fn loop_drawer(
     let inner = col()
         .w_full()
         .h_full()
-        .radius(12.0)
-        .clip_rounded(12.0)
+        .radius(11.0)
+        .clip_rounded(11.0)
         .child(header)
         .child(scroll);
 
@@ -303,6 +303,7 @@ pub fn loop_drawer(
             .radius(12.0)
             .fill(theme.colors.base)
             .border(1.0, theme.colors.border_overlay)
+            .border_layout()
             .child(inner),
     ))
 }

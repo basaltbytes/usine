@@ -1,7 +1,6 @@
 //! Shared native Settings design primitives: pages, headers, cards, field rows/blocks,
 //! status pills, two-step danger buttons, toggle switches, and choice pills.
 
-use crate::ui::components::inset_header_corners;
 use std::rc::Rc;
 
 use rune::{Color, Cursor, El, col, el, row, text};
@@ -9,7 +8,7 @@ use rune_kit::{Button, ButtonVariant, ControlSize};
 
 use crate::state::AppState;
 use crate::theme::{UsineTheme, tone_border};
-use crate::ui::components::{page_header, page_scroll};
+use crate::ui::components::{inset_header_corners, page_header, page_scroll};
 use crate::ui::markdown::sanitize_key_segment;
 
 pub enum PageKind {

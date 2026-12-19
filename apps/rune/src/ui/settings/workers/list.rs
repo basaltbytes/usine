@@ -1,6 +1,5 @@
 //! Workers list view (`Route::Workers`), active worker table rows, and removed workers card.
 
-use crate::ui::components::inset_header_corners;
 use rune::{Color, Cursor, El, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, Callout, ControlSize};
 use usine_rune_core::api::types::{RemovedWorkerView, WorkerConfigurationView};
@@ -14,7 +13,7 @@ use super::helpers::{
 use super::serialize::{build_worker_json, validate_worker_numeric_fields};
 use crate::state::{AppState, Route, day_time_label};
 use crate::theme::{UsineTheme, icons, tone_border};
-use crate::ui::components::empty_state;
+use crate::ui::components::{empty_state, inset_header_corners};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
     EditorLayout, PageKind, create_entity_panel, dispatch_entity_save, field_divider,

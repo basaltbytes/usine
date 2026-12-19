@@ -1,9 +1,12 @@
-//! Page geometry and semantics across the registered desktop scenes.
+//! Page geometry, borders, and semantics across the registered desktop scenes.
 
-use rune::ElementInfo;
+use std::collections::BTreeMap;
+
+use rune::motion_gate::{Sampler, check::paint::S_BORDER};
+use rune::{ElementInfo, Pixels, Runtime};
 
 use super::tests_layout::mount_scene;
-use crate::state::scenes;
+use crate::state::{AppState, scenes};
 use crate::theme::UsineTheme;
 
 const SIZES: [(f32, f32); 2] = [(1360.0, 860.0), (960.0, 620.0)];
@@ -257,5 +260,222 @@ fn conversations_pane_header_dividers_meet() {
                 "{size:?} unread={unread}"
             );
         }
+    }
+}
+
+fn ancestors<'a>(
+    elements: &'a [ElementInfo],
+    el: &ElementInfo,
+) -> impl Iterator<Item = usize> + 'a {
+    std::iter::successors(el.parent, |&i| elements[i].parent)
+}
+
+fn edges([x, y, w, h]: [f32; 4]) -> [f32; 4] {
+    [x, y, x + w, y + h]
+}
+
+fn overlaps(parent: &ElementInfo, child: &ElementInfo, side: usize) -> bool {
+    let a = edges(parent.rect);
+    let b = edges(child.rect);
+    let axis = 1 - side % 2;
+    (a[side] - b[side]).abs() <= 0.5
+        && a[axis + 2].min(b[axis + 2]) - a[axis].max(b[axis]) >= parent.rect[axis + 2] / 2.0
+}
+
+#[test]
+fn scene_borders_stay_visible_and_use_theme_colors() {
+    for size in SIZES {
+        for &(name, _) in scenes() {
+            let (mut rt, _rx) = mount_scene(name, size, |_| {});
+            let elements = rt.elements();
+            let context = format!("{name} {size:?}");
+            check_colors(&mut rt, &elements, &context);
+            let mut covered = BTreeMap::<usize, [Option<&ElementInfo>; 4]>::new();
+            for el in &elements {
+                if el.key.as_deref() == Some("page-header")
+                    && !ancestors(&elements, el).any(|i| elements[i].scroll_axes[1])
+                {
+                    // The full-width band contains the inset heading and any fixed controls.
+                    let band = &elements[el.parent.expect("fixed header band")];
+                    assert!(
+                        [band, el]
+                            .iter()
+                            .any(|e| e.border_color.is_some() && drawn_edges(&rt, e)[3]),
+                        "{context} missing divider on {}",
+                        el.path
+                    );
+                }
+                if el.fill.a <= 0.0 {
+                    continue;
+                }
+                for index in ancestors(&elements, el) {
+                    let parent = &elements[index];
+                    if parent.key.as_deref() == Some("page-container") {
+                        assert!(
+                            el.rect[0] != parent.rect[0] && el.rect[1] != parent.rect[1],
+                            "{context} {} covers a shell divider",
+                            el.path
+                        );
+                    }
+                    if parent.border_color.is_some() && el.fill.a >= 0.1 {
+                        for side in 0..4 {
+                            if overlaps(parent, el, side) {
+                                covered.entry(index).or_default()[side] = Some(el);
+                            }
+                        }
+                    }
+                }
+            }
+            for (index, children) in covered {
+                check_edges(&mut rt, &elements[index], children, &context);
+            }
+        }
+    }
+}
+
+// ElementInfo reports a single color even for dividers. At the scene's 1x scale
+// Rune stores per-side widths in the rectangle instance in top/right/bottom/left order.
+fn drawn_edges(rt: &Runtime<AppState>, el: &ElementInfo) -> [bool; 4] {
+    for inst in &rt.instances {
+        if inst.params[1] == rune::render::KIND_RECT
+            && inst.params[0] > 0.0
+            && inst.uv != [0.0; 4]
+            && inst
+                .rect
+                .iter()
+                .zip(el.rect)
+                .all(|(a, b)| (a - b).abs() <= 0.5)
+        {
+            let [top, right, bottom, left] = inst.uv;
+            return [left, top, right, bottom].map(|w| w > 0.0);
+        }
+    }
+    [true; 4]
+}
+
+fn check_edges(
+    rt: &mut Runtime<AppState>,
+    parent: &ElementInfo,
+    children: [Option<&ElementInfo>; 4],
+    context: &str,
+) {
+    let drawn = drawn_edges(rt, parent);
+    if !(0..4).any(|i| drawn[i] && children[i].is_some()) {
+        return;
+    }
+    let capture = rt.capture_subtree_pixels(&parent.path);
+    let steps = capture
+        .as_ref()
+        .map(|pixels| edge_steps(pixels, parent.radius));
+    for (side, child) in children.iter().enumerate() {
+        let Some(child) = child else { continue };
+        if !drawn[side] {
+            continue;
+        }
+        let label = format!("{context} {} side {side} under {}", parent.path, child.path);
+        match steps {
+            Ok(steps) => {
+                let reference = (0..4)
+                    .filter(|&i| drawn[i] && children[i].is_none())
+                    .map(|i| steps[i])
+                    .reduce(f32::max);
+                assert!(
+                    reference.is_some_and(|step| step > 0.0 && steps[side] >= 0.8 * step),
+                    "{label} luminance steps {steps:?} drawn {drawn:?}"
+                );
+            }
+            Err(error) => {
+                let gap = edges(child.rect)[side] - edges(parent.rect)[side];
+                let inset = if side < 2 { gap } else { -gap };
+                assert!(inset >= 1.0, "{label} inset {inset} ({error})");
+            }
+        }
+    }
+}
+
+// Median contrast between the outermost pixel and its neighbor, away from rounded corners.
+fn edge_steps(pixels: &Pixels, radius: f32) -> [f32; 4] {
+    let (w, h) = pixels.size();
+    assert!(
+        w >= 2 && h >= 2,
+        "border has no adjacent pixels ({w} × {h})"
+    );
+    let rgba = pixels.rgba();
+    let luminance = |x: u32, y: u32| {
+        let i = ((y * w + x) * 4) as usize;
+        let [r, g, b, a] = [0, 1, 2, 3].map(|offset| f32::from(rgba[i + offset]));
+        (0.2126 * r + 0.7152 * g + 0.0722 * b) * a / 255.0
+    };
+    [0, 1, 2, 3].map(|side| {
+        let length = if side % 2 == 0 { h } else { w };
+        let margin = (radius.ceil() as u32).min(length.saturating_sub(1) / 2);
+        let mut steps: Vec<_> = (margin..length - margin)
+            .map(|p| {
+                let at = |depth| match side {
+                    0 => luminance(depth, p),
+                    1 => luminance(p, depth),
+                    2 => luminance(w - 1 - depth, p),
+                    _ => luminance(p, h - 1 - depth),
+                };
+                (at(0) - at(1)).abs()
+            })
+            .collect();
+        let mid = steps.len() / 2;
+        *steps.select_nth_unstable_by(mid, f32::total_cmp).1
+    })
+}
+
+fn check_colors(rt: &mut Runtime<AppState>, elements: &[ElementInfo], context: &str) {
+    let c = crate::theme::UsineColors::mocha();
+    let borders = [
+        c.border_subtle,
+        c.border_input,
+        c.border_strong,
+        c.border_overlay,
+    ];
+    let tones = [
+        c.mauve,
+        c.run_active,
+        c.run_waiting,
+        c.needs_you,
+        c.run_failed,
+        c.run_succeeded,
+        c.run_canceled,
+        c.warning,
+        c.sapphire,
+        c.text,
+        c.subtext0,
+        c.subtext1,
+    ];
+    let mut sampler = None;
+    for el in elements {
+        let Some(color) = el.border_color else {
+            continue;
+        };
+        if borders.contains(&color) || tones.iter().any(|tone| tone.alpha(0.34) == color) {
+            continue;
+        }
+        assert!(
+            tones.contains(&color),
+            "{context} {} unexpected border {color:?}",
+            el.path
+        );
+        // ElementInfo omits widths. The motion sampler records the painted width by path.
+        let frame = sampler.get_or_insert_with(|| {
+            let mut sample = Sampler::new(rt, 60.0);
+            sample.frame(rt, false);
+            sample.rec
+        });
+        let paint = frame
+            .tracks
+            .iter()
+            .find(|t| t.path == el.path)
+            .and_then(|t| t.paint_at(0))
+            .expect("solid accent paint");
+        assert_eq!(
+            paint.sizes[S_BORDER], 2.0,
+            "{context} {} solid accent",
+            el.path
+        );
     }
 }
