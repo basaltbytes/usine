@@ -165,7 +165,13 @@ pub fn render_need_row(need: &NeedView, state: &AppState, compact: bool, theme: 
             .radius(theme.kit.radius.md)
             .fill(theme.colors.mantle)
             .border(1.0, theme.colors.border_subtle)
-            .child(el().w(3.0).h(36.0).radius(crate::theme::RADIUS_XXS).fill(accent).a11y_hidden())
+            .child(
+                el().w(3.0)
+                    .h(36.0)
+                    .radius(crate::theme::RADIUS_XXS)
+                    .fill(accent)
+                    .a11y_hidden(),
+            )
             .child(
                 col()
                     .grow(1.0)

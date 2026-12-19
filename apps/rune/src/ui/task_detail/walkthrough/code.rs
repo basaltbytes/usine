@@ -4,8 +4,8 @@
 use crate::theme::tone_border;
 use std::collections::HashSet;
 
-use rune::{Color, Cursor, El, TextStyle, Tx, col, icon, row, text};
-use rune_kit::{ControlSize, IconButton, IconButtonVariant, ScrollBar};
+use rune::{Color, Cursor, El, Tx, col, icon, row, text};
+use rune_kit::{ControlSize, IconButton, IconButtonVariant, ScrollBar, SegmentedControl};
 use usine_rune_core::walkthrough::{CodeBlock, CodeView, build_code_excerpt_unified, sha256_hex};
 
 use crate::state::AppState;
@@ -109,62 +109,28 @@ pub fn render_code_block(ctx: &WalkthroughCtx<'_>, block: &CodeBlock, block_key:
     }
 
     let (lbl_plain, lbl_change, lbl_diff) = ctx.strings.code_view_labels();
-    let modes = [
-        (CodeView::Plain, lbl_plain, "plain"),
-        (CodeView::Change, lbl_change, "change"),
-        (CodeView::Diff, lbl_diff, "diff"),
-    ];
-
-    let mut switcher = row()
-        .padding(2.0)
-        .gap(2.0)
-        .radius(theme.kit.radius.sm)
-        .fill(theme.colors.base)
-        .border(1.0, theme.colors.border_subtle);
-
-    for (mode, label, suffix) in modes {
-        let is_selected = active_view == mode;
-        let bkey = block_key.to_owned();
-        switcher = switcher.child(
-            row()
-                .key(format!("{block_key}-view-{suffix}"))
-                .h(22.0)
-                .px(8.0)
-                .center()
-                .radius(theme.kit.radius.xs)
-                .fill(if is_selected {
-                    theme.colors.mauve.alpha(0.16)
-                } else {
-                    Color::TRANSPARENT
-                })
-                .hover(if is_selected {
-                    theme.colors.mauve.alpha(0.20)
-                } else {
-                    theme.colors.surface0.alpha(0.70)
-                })
-                .cursor(Cursor::Pointer)
-                .on_press(move |s: &mut AppState| {
-                    if let Some(active) = s.active_task.as_mut() {
-                        active.walkthrough.code_views.insert(bkey.clone(), mode);
-                        active
-                            .walkthrough
-                            .code_collapsed
-                            .insert(bkey.clone(), false);
-                    }
-                })
-                .child(
-                    text(label)
-                        .font(
-                            TextStyle::new(11.5, if is_selected { 600.0 } else { 400.0 }).lh(14.0),
-                        )
-                        .color(if is_selected {
-                            theme.colors.mauve
-                        } else {
-                            theme.colors.subtext0
-                        }),
-                ),
-        );
-    }
+    let modes = [CodeView::Plain, CodeView::Change, CodeView::Diff];
+    let bkey = block_key.to_owned();
+    let switcher = SegmentedControl::new(
+        &[lbl_plain, lbl_change, lbl_diff],
+        modes.iter().position(|&mode| mode == active_view),
+    )
+    .label("Code view")
+    .fit()
+    .on_pick(move |s: &mut AppState, index, _| {
+        if let Some(active) = s.active_task.as_mut() {
+            active
+                .walkthrough
+                .code_views
+                .insert(bkey.clone(), modes[index]);
+            active
+                .walkthrough
+                .code_collapsed
+                .insert(bkey.clone(), false);
+        }
+    })
+    .build(&theme.segmented_kit())
+    .key(format!("{block_key}-view"));
 
     let header = row()
         .w_full()

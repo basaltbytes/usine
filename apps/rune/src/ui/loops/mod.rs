@@ -116,7 +116,7 @@ fn header_bar(state: &AppState, project_id: &str, theme: &UsineTheme) -> El {
             };
             request_view_mode(s, target);
         })
-        .build(&theme.kit)
+        .build(&theme.segmented_kit())
         .key("loops-view-switch");
 
     let dirty = state.loops_ui.has_unsaved_changes();

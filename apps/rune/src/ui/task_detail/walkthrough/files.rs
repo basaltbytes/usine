@@ -258,7 +258,11 @@ fn change_bar(additions: u64, deletions: u64, theme: &UsineTheme) -> El {
         } else {
             theme.colors.run_failed
         };
-        bar = bar.child(el().size(8.0, 8.0).radius(crate::theme::RADIUS_XXS).fill(color));
+        bar = bar.child(
+            el().size(8.0, 8.0)
+                .radius(crate::theme::RADIUS_XXS)
+                .fill(color),
+        );
     }
     bar
 }
@@ -314,11 +318,7 @@ fn render_entry_row(
         .radius(theme.kit.radius.xs)
         .fill(tone.alpha(0.14))
         .border(1.0, tone_border(tone))
-        .child(
-            text(file.status.as_str())
-                .font(theme.mono_sm())
-                .color(tone),
-        );
+        .child(text(file.status.as_str()).font(theme.mono_sm()).color(tone));
 
     let toggle_key = file_key.to_owned();
     let project_for_blob = ctx.project_id.to_owned();

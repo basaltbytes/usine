@@ -1,8 +1,8 @@
 //! Floating non-modal `RunDrawer` overlay (`Result`, `Transcript`, `Prompt`, `Trigger`, and
 //! supervisor `Steer` footer).
 
-use rune::{Color, Cursor, El, ScrollSpec, Spring, SpringPair, Transition, Tx, col, row, text};
-use rune_kit::{ControlSize, IconButton, IconButtonVariant, ScrollBar, TextArea};
+use rune::{Cursor, El, ScrollSpec, Spring, SpringPair, Transition, Tx, col, row, text};
+use rune_kit::{ControlSize, IconButton, IconButtonVariant, ScrollBar, SegmentedControl, TextArea};
 use usine_rune_core::api::types::{ConversationAnchorPayload, RunDetailView};
 use usine_rune_core::commands::{AppCommand, ConversationCreateOrigin};
 
@@ -374,68 +374,25 @@ fn clickable_task_heading(task: &ResolvedTaskHeading, state: &AppState, theme: &
 
 fn drawer_tabs_bar(active: RunDrawerTab, theme: &UsineTheme) -> El {
     let tabs = [
-        (RunDrawerTab::Result, "Result", "run-drawer-tab-result"),
-        (
-            RunDrawerTab::Transcript,
-            "Transcript",
-            "run-drawer-tab-transcript",
-        ),
-        (RunDrawerTab::Prompt, "Prompt", "run-drawer-tab-prompt"),
-        (RunDrawerTab::Trigger, "Trigger", "run-drawer-tab-trigger"),
+        RunDrawerTab::Result,
+        RunDrawerTab::Transcript,
+        RunDrawerTab::Prompt,
+        RunDrawerTab::Trigger,
     ];
-
-    let mut strip = row()
-        .key("run-drawer-tabs")
-        .w_full()
-        .padding(2.0)
-        .gap(2.0)
-        .radius(theme.kit.radius.md)
-        .fill(theme.colors.mantle)
-        .border(1.0, theme.colors.border_subtle);
-
-    for (tab, label, key) in tabs {
-        let is_active = tab == active;
-        strip = strip.child(
-            row()
-                .key(key)
-                .role("tab")
-                .a11y_selected(is_active)
-                .grow(1.0)
-                .h(26.0)
-                .px(8.0)
-                .center()
-                .radius(theme.kit.radius.sm)
-                .fill(if is_active {
-                    theme.colors.surface0
-                } else {
-                    Color::TRANSPARENT
-                })
-                .hover(if is_active {
-                    theme.colors.surface0
-                } else {
-                    theme.colors.surface0.alpha(0.50)
-                })
-                .cursor(Cursor::Pointer)
-                .on_press(move |s: &mut AppState| {
-                    if let Some(d) = s.run_drawer.as_mut() {
-                        d.tab = tab;
-                    }
-                })
-                .child(
-                    text(label)
-                        .font(if is_active {
-                            theme.kit.ty.small_medium
-                        } else {
-                            theme.kit.ty.small
-                        })
-                        .color(if is_active {
-                            theme.colors.text
-                        } else {
-                            theme.colors.subtext0
-                        }),
-                ),
-        );
-    }
+    let strip = SegmentedControl::new(
+        &["Result", "Transcript", "Prompt", "Trigger"],
+        tabs.iter().position(|&tab| tab == active),
+    )
+    .as_tabs()
+    .label("Run details")
+    .width(None)
+    .on_pick(move |s: &mut AppState, index, _| {
+        if let Some(drawer) = s.run_drawer.as_mut() {
+            drawer.tab = tabs[index];
+        }
+    })
+    .build(&theme.segmented_kit())
+    .key("run-drawer-tabs");
 
     col()
         .w_full()

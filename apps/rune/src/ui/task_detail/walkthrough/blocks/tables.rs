@@ -205,11 +205,7 @@ pub(super) fn render_i18n(
                         .radius(theme.kit.radius.xs)
                         .fill(tone.alpha(0.14))
                         .border(1.0, tone_border(tone))
-                        .child(
-                            text(item.status.as_str())
-                                .font(theme.mono_sm())
-                                .color(tone),
-                        ),
+                        .child(text(item.status.as_str()).font(theme.mono_sm()).color(tone)),
                 )
                 .child(
                     text(item.path.clone())

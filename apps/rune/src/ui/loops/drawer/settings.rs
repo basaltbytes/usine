@@ -37,7 +37,7 @@ pub(in crate::ui::loops) fn item_access(
                 .on_pick(move |s: &mut AppState, idx, _| {
                     on_change(s, if idx == 1 { "shared" } else { "exclusive" });
                 })
-                .build(&theme.kit)
+                .build(&theme.segmented_kit())
                 .key("loop-item-access"),
         )
         .child(
@@ -120,7 +120,7 @@ pub fn settings_section(
         s.loops_ui.approval_mode = mode;
         edit_loop_field_and_check(s, &loop_id_app, "approval", Some(Value::String(next)));
     })
-    .build(&theme.kit)
+    .build(&theme.segmented_kit())
     .key("drawer-approval-seg");
 
     let mut approval_block = col()
@@ -357,7 +357,7 @@ pub fn settings_section(
                 Some(Value::String(next.to_owned())),
             );
         })
-        .build(&theme.kit)
+        .build(&theme.segmented_kit())
         .key("drawer-permissions-seg");
 
     sec = sec.child(

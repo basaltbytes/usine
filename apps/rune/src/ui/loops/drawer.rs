@@ -401,7 +401,7 @@ fn drawer_header(
             }
             s.loops_ui.drawer_mode = next_mode;
         })
-        .build(&theme.kit)
+        .build(&theme.segmented_kit())
         .key("drawer-mode-seg");
 
     let actions_row = row()

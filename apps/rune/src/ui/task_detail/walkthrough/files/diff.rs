@@ -3,8 +3,8 @@ use crate::state::{AppState, WalkthroughDiffMode, compute_cached_file_diff};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::task_detail::outputs;
 use crate::ui::task_detail::walkthrough::WalkthroughCtx;
-use rune::{Color, Cursor, El, TextStyle, col, icon, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune::{El, col, icon, row, text};
+use rune_kit::{Button, ButtonVariant, ControlSize, SegmentedControl};
 use std::collections::HashMap;
 use usine_rune_core::walkthrough::{
     FileContentResolution, OmissionReason, WalkthroughFile, WalkthroughFileDiff,
@@ -188,65 +188,27 @@ fn render_mode_toolbar(
     active_mode: WalkthroughDiffMode,
 ) -> El {
     let theme = ctx.theme;
-    let modes = [
-        (
-            WalkthroughDiffMode::Unified,
-            ctx.strings.unified(),
-            "unified",
-        ),
-        (WalkthroughDiffMode::Split, ctx.strings.split(), "split"),
-    ];
-
-    let mut seg = row()
-        .padding(2.0)
-        .gap(2.0)
-        .radius(theme.kit.radius.sm)
-        .fill(theme.colors.base)
-        .border(1.0, theme.colors.border_subtle);
-
-    for (mode, label, suffix) in modes {
-        let selected = active_mode == mode;
-        let fkey = file_key.to_owned();
-        seg = seg.child(
-            row()
-                .key(format!("{file_key}-mode-{suffix}"))
-                .h(22.0)
-                .px(8.0)
-                .center()
-                .radius(theme.kit.radius.xs)
-                .fill(if selected {
-                    theme.colors.mauve.alpha(0.16)
-                } else {
-                    Color::TRANSPARENT
-                })
-                .hover(if selected {
-                    theme.colors.mauve.alpha(0.20)
-                } else {
-                    theme.colors.surface0.alpha(0.65)
-                })
-                .cursor(Cursor::Pointer)
-                .on_press(move |s: &mut AppState| {
-                    if let Some(active) = s.active_task.as_mut() {
-                        active
-                            .walkthrough
-                            .file_diff_modes
-                            .insert(fkey.clone(), mode);
-                        if !active.walkthrough.file_diff_cache.contains_key(&fkey) {
-                            active.recompute_open_file_diffs();
-                        }
-                    }
-                })
-                .child(
-                    text(label)
-                        .font(TextStyle::new(11.5, if selected { 600.0 } else { 400.0 }).lh(14.0))
-                        .color(if selected {
-                            theme.colors.mauve
-                        } else {
-                            theme.colors.subtext0
-                        }),
-                ),
-        );
-    }
+    let modes = [WalkthroughDiffMode::Unified, WalkthroughDiffMode::Split];
+    let fkey = file_key.to_owned();
+    let seg = SegmentedControl::new(
+        &[ctx.strings.unified(), ctx.strings.split()],
+        modes.iter().position(|&mode| mode == active_mode),
+    )
+    .label("Diff mode")
+    .fit()
+    .on_pick(move |s: &mut AppState, index, _| {
+        if let Some(active) = s.active_task.as_mut() {
+            active
+                .walkthrough
+                .file_diff_modes
+                .insert(fkey.clone(), modes[index]);
+            if !active.walkthrough.file_diff_cache.contains_key(&fkey) {
+                active.recompute_open_file_diffs();
+            }
+        }
+    })
+    .build(&theme.segmented_kit())
+    .key(format!("{file_key}-mode"));
 
     row()
         .w_full()

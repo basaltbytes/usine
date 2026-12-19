@@ -169,11 +169,7 @@ fn render_section(
                 .radius(999.0)
                 .fill(tone.alpha(0.14))
                 .border(1.0, tone_border(tone))
-                .child(
-                    text(badge.label.clone())
-                        .font(theme.mono_sm())
-                        .color(tone),
-                ),
+                .child(text(badge.label.clone()).font(theme.mono_sm()).color(tone)),
         );
     }
 

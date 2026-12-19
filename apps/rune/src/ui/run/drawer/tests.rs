@@ -372,7 +372,7 @@ fn drawer_switches_all_four_tabs_and_toggles_raw_trigger() {
         "Result tab should render cleaned result message"
     );
 
-    click(&mut rt, "run-drawer-tab-transcript");
+    click(&mut rt, "run-drawer-tabs/segment1");
     assert_eq!(
         rt.state.run_drawer.as_ref().map(|d| d.tab),
         Some(RunDrawerTab::Transcript)
@@ -384,7 +384,7 @@ fn drawer_switches_all_four_tabs_and_toggles_raw_trigger() {
         "Transcript tab should render transcript stream"
     );
 
-    click(&mut rt, "run-drawer-tab-prompt");
+    click(&mut rt, "run-drawer-tabs/segment2");
     assert_eq!(
         rt.state.run_drawer.as_ref().map(|d| d.tab),
         Some(RunDrawerTab::Prompt)
@@ -396,7 +396,7 @@ fn drawer_switches_all_four_tabs_and_toggles_raw_trigger() {
         "Prompt tab should render run.task"
     );
 
-    click(&mut rt, "run-drawer-tab-trigger");
+    click(&mut rt, "run-drawer-tabs/segment3");
     assert_eq!(
         rt.state.run_drawer.as_ref().map(|d| d.tab),
         Some(RunDrawerTab::Trigger)
@@ -714,7 +714,7 @@ fn drawer_burst_disclosure_persists_across_tabs_and_expand_to_workspace() {
     let tool_toggle = format!("tool-toggle-{tool_key}");
 
     // Drawer transcript must not show outline, error controls, or session composer
-    click(&mut rt, "run-drawer-tab-transcript");
+    click(&mut rt, "run-drawer-tabs/segment1");
     assert!(rt.find("run-outline").is_none());
     assert!(rt.find("outline-error-controls").is_none());
     assert!(rt.find("session-composer").is_none());
@@ -727,8 +727,8 @@ fn drawer_burst_disclosure_persists_across_tabs_and_expand_to_workspace() {
     );
 
     // Switch away to Prompt and back to Transcript -> disclosure persists
-    click(&mut rt, "run-drawer-tab-prompt");
-    click(&mut rt, "run-drawer-tab-transcript");
+    click(&mut rt, "run-drawer-tabs/segment2");
+    click(&mut rt, "run-drawer-tabs/segment1");
     assert!(
         rt.find(&tool_toggle).is_some(),
         "Burst disclosure must persist across drawer tab switches"
@@ -763,7 +763,7 @@ fn drawer_live_result_renders_current_activity_and_transcript_unread_pill() {
     );
 
     // Switch to Transcript tab: starts at_bottom == true with zero unread.
-    click(&mut rt, "run-drawer-tab-transcript");
+    click(&mut rt, "run-drawer-tabs/segment1");
     let drawer = rt.state.run_drawer.as_ref().expect("drawer");
     assert!(drawer.at_bottom);
     assert_eq!(drawer.unread_count, 0);

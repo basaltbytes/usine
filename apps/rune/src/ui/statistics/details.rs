@@ -488,9 +488,7 @@ fn kpi_card(label: &str, value: String, detail: Option<&str>, theme: &UsineTheme
         )
         .child(
             text(value)
-                .font(
-                    theme.heading_xl(),
-                )
+                .font(theme.heading_xl())
                 .color(theme.colors.text),
         );
     if let Some(sub) = detail {

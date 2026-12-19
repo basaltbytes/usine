@@ -38,9 +38,15 @@ pub fn walkthrough_nav_view(ctx: &WalkthroughCtx<'_>) -> El {
         theme.colors.mauve
     };
     let progress_bar = if total == 0 || done == 0 {
-        el().w_full().h(3.0).radius(crate::theme::RADIUS_XXS).fill(theme.colors.surface0)
+        el().w_full()
+            .h(3.0)
+            .radius(crate::theme::RADIUS_XXS)
+            .fill(theme.colors.surface0)
     } else if done >= total {
-        el().w_full().h(3.0).radius(crate::theme::RADIUS_XXS).fill(progress_fill)
+        el().w_full()
+            .h(3.0)
+            .radius(crate::theme::RADIUS_XXS)
+            .fill(progress_fill)
     } else {
         row()
             .w_full()
@@ -296,11 +302,7 @@ fn render_nav_leaf(
                 .center()
                 .radius(theme.kit.radius.xs)
                 .fill(tone.alpha(0.14))
-                .child(
-                    text(status.as_str())
-                        .font(theme.mono_sm())
-                        .color(tone),
-                ),
+                .child(text(status.as_str()).font(theme.mono_sm()).color(tone)),
         );
     }
 

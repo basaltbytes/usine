@@ -7,8 +7,8 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use rune::{
-    Color, Cursor, El, LineCap, Live, LiveRev, Shape, Tx, canvas_with_live, col, el,
-    icon, row, text,
+    Color, Cursor, El, LineCap, Live, LiveRev, Shape, Tx, canvas_with_live, col, el, icon, row,
+    text,
 };
 use usine_rune_core::flow::{arrowhead_triangle, sample_rounded_polyline, split_dashed};
 use usine_rune_core::walkthrough::{
@@ -571,11 +571,7 @@ pub fn render_diagram_block(
             .fill(theme.colors.base)
             .border(1.0, tone_border(color))
             .live_opacity(&opacity)
-            .child(
-                text(label)
-                    .font(theme.mono_sm())
-                    .color(color),
-            );
+            .child(text(label).font(theme.mono_sm()).color(color));
         stage = stage.child(pill);
     }
 
@@ -638,11 +634,7 @@ fn render_node_card(
                 .center()
                 .radius(999.0)
                 .fill(tone.alpha(0.15))
-                .child(
-                    text(badge.clone())
-                        .font(theme.mono_sm())
-                        .color(tone),
-                ),
+                .child(text(badge.clone()).font(theme.mono_sm()).color(tone)),
         );
     }
 

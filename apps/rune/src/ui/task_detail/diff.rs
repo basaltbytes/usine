@@ -5,11 +5,11 @@ mod header;
 use crate::state::{AppState, TaskState};
 use crate::theme::{UsineTheme, icons, tone_border};
 use header::render_file_header;
-use rune::{Color, Cursor, El, KeyEvent, TextStyle, Tx, col, icon, row, text};
+use rune::{Color, Cursor, El, KeyEvent, Tx, col, icon, row, text};
 use rune_kit::diff::{
     DiffLabel, DiffLook, DiffMode, DiffState, DiffView, FileDiff, FoldRow, parse,
 };
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune_kit::{Button, ButtonVariant, ControlSize, SegmentedControl};
 use usine_rune_core::api::types::{
     ChangedFileView, FileChangesScope, FileChangesView, FilePatchView,
 };
@@ -448,62 +448,25 @@ pub fn file_changes_view(
 }
 
 fn render_mode_segmented(pull_number: u64, active: DiffMode, theme: &UsineTheme) -> El {
-    let modes = [
-        (DiffMode::Unified, "Unified", "unified"),
-        (DiffMode::Split, "Split", "split"),
-    ];
-    let mut seg = row()
-        .key(format!("diff-mode-switch-{pull_number}"))
-        .padding(2.0)
-        .gap(2.0)
-        .radius(theme.kit.radius.sm)
-        .fill(theme.colors.base)
-        .border(1.0, theme.colors.border_subtle);
-
-    for (mode, label, suffix) in modes {
-        let selected = active == mode;
-        seg = seg.child(
-            row()
-                .key(format!("diff-mode-{suffix}-{pull_number}"))
-                .role("button")
-                .a11y_selected(selected)
-                .h(22.0)
-                .px(8.0)
-                .center()
-                .radius(theme.kit.radius.xs)
-                .fill(if selected {
-                    theme.colors.mauve.alpha(0.16)
-                } else {
-                    Color::TRANSPARENT
-                })
-                .hover(if selected {
-                    theme.colors.mauve.alpha(0.22)
-                } else {
-                    theme.colors.surface0.alpha(0.65)
-                })
-                .cursor(Cursor::Pointer)
-                .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
-                    if let Some(active_task) = s.active_task.as_mut() {
-                        active_task.diff_mode = mode;
-                        for ds in active_task.pr_diff_states.values_mut() {
-                            ds.set_mode(mode);
-                        }
-                        tx.animated();
-                    }
-                })
-                .child(
-                    text(label)
-                        .font(TextStyle::new(11.5, if selected { 600.0 } else { 400.0 }).lh(14.0))
-                        .color(if selected {
-                            theme.colors.mauve
-                        } else {
-                            theme.colors.subtext0
-                        }),
-                ),
-        );
-    }
-
-    seg
+    let modes = [DiffMode::Unified, DiffMode::Split];
+    SegmentedControl::new(
+        &["Unified", "Split"],
+        modes.iter().position(|&mode| mode == active),
+    )
+    .label("Diff mode")
+    .fit()
+    .on_pick(move |s: &mut AppState, index, tx| {
+        if let Some(task) = s.active_task.as_mut() {
+            let mode = modes[index];
+            task.diff_mode = mode;
+            for diff in task.pr_diff_states.values_mut() {
+                diff.set_mode(mode);
+            }
+            tx.animated();
+        }
+    })
+    .build(&theme.segmented_kit())
+    .key(format!("diff-mode-switch-{pull_number}"))
 }
 
 fn render_wrap_toggle(pull_number: u64, wrap: bool, theme: &UsineTheme) -> El {
@@ -511,7 +474,7 @@ fn render_wrap_toggle(pull_number: u64, wrap: bool, theme: &UsineTheme) -> El {
         .key(format!("diff-wrap-toggle-{pull_number}"))
         .role("button")
         .a11y_selected(wrap)
-        .h(26.0)
+        .h(28.0)
         .px(8.0)
         .center()
         .radius(theme.kit.radius.sm)
@@ -545,7 +508,11 @@ fn render_wrap_toggle(pull_number: u64, wrap: bool, theme: &UsineTheme) -> El {
         })
         .child(
             text("Wrap")
-                .font(if wrap { theme.kit.ty.small_medium } else { theme.kit.ty.small })
+                .font(if wrap {
+                    theme.kit.ty.small_medium
+                } else {
+                    theme.kit.ty.small
+                })
                 .color(if wrap {
                     theme.colors.mauve
                 } else {
@@ -773,7 +740,7 @@ mod tests {
         }
 
         // Switch Unified -> Split mode.
-        click_key(&mut rt, "diff-mode-split-188");
+        click_key(&mut rt, "diff-mode-switch-188/segment1");
         {
             let ts = rt.state.active_task.as_ref().unwrap();
             assert_eq!(ts.diff_mode, DiffMode::Split);
@@ -831,7 +798,7 @@ mod tests {
 
         // Expand back & switch to Unified, then verify click-to-focus on the diff viewport.
         click_key(&mut rt, "diff-expand-all-188");
-        click_key(&mut rt, "diff-mode-unified-188");
+        click_key(&mut rt, "diff-mode-switch-188/segment0");
         click_key(&mut rt, "pr-diff-viewport-188");
         assert!(
             rt.elements()

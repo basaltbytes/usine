@@ -3,7 +3,9 @@
 
 use rune::color::srgb_decode;
 use rune::{Color, El, TextStyle};
-use rune_kit::{DialogMetrics, Kit, PaletteFocus, PaletteSeed, Popover, StateColors};
+use rune_kit::{
+    DialogMetrics, Kit, PaletteFocus, PaletteSeed, Popover, SegmentedMetrics, StateColors,
+};
 
 pub const RADIUS_XXS: f32 = 2.0;
 
@@ -232,6 +234,19 @@ impl UsineTheme {
         });
 
         Self { kit, colors }
+    }
+
+    pub fn segmented_kit(&self) -> Kit {
+        // SegmentedControl sets the line height to 13 scaled points independently of ty.ui.
+        let label = self.kit.ty.ui_compact;
+        let mut kit = self.kit.with_text_scale(label.line_height / 13.0);
+        kit.ty.ui = label;
+        kit.metrics.segmented = Some(SegmentedMetrics {
+            padding_x: 8.0,
+            ..SegmentedMetrics::kit(&self.kit)
+        });
+        kit.segments_fit_labels = true;
+        kit
     }
 
     pub fn heading_xl(&self) -> TextStyle {

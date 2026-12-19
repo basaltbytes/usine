@@ -6,6 +6,7 @@ mod labels;
 mod link_routing;
 pub(crate) mod read;
 mod table;
+mod tabs;
 
 pub use gate::{gate_card, gate_screen};
 pub use header::page_heading;
@@ -13,6 +14,7 @@ pub use labels::{
     described_label_chip, github_label_chip, github_label_chip_with_max_w, project_label_chip,
 };
 pub(crate) use table::{Column, DataTable, data_table};
+pub(crate) use tabs::{page_tab, page_tabs};
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
