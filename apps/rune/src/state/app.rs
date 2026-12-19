@@ -74,7 +74,9 @@ impl AppState {
             add_remote_name: TextEdit::default(),
             add_remote_error: None,
             setup_credentials: TextEdit::default(),
-            confirm_replace_app: false,
+            setup_read: Default::default(),
+            setup_runtime_running: None,
+            confirming_replacement: None,
             setup_app_name: TextEdit::default(),
             setup_app_org: TextEdit::default(),
             last_opened_auth_url: None,
@@ -191,7 +193,9 @@ impl AppState {
         self.version_gate = VersionGateState::Compatible;
         self.current_device_token = None;
         self.setup_credentials = TextEdit::default();
-        self.confirm_replace_app = false;
+        self.setup_read = Default::default();
+        self.setup_runtime_running = None;
+        self.confirming_replacement = None;
         self.setup_manifest = SetupManifestState::Idle;
         self.setup_identity_refusal = None;
         self.last_opened_setup_url = None;
@@ -252,6 +256,7 @@ impl AppState {
         self.preloaded_reference_projects.clear();
         self.preloaded_configuration = false;
         self.setup = None;
+        self.setup_app_org = TextEdit::default();
         self.providers = None;
         self.providers_error = None;
         self.api_key_inputs.clear();

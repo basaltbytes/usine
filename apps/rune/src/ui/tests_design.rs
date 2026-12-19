@@ -35,6 +35,27 @@ fn gate_key(scene: &str) -> Option<&'static str> {
 }
 
 #[test]
+fn editor_gutter_numbers_the_last_line_and_widens_with_more_digits() {
+    let mut previous_width = 0.0;
+    for last_line in ["9", "99", "1000"] {
+        let scene = format!("editor-{last_line}");
+        let (rt, _rx) = mount_scene(&scene, SIZES[0], |_| {});
+        let elements = rt.elements();
+        let numbers = keyed(&elements, "gutter-numbers")
+            .text
+            .as_deref()
+            .expect("line numbers");
+        assert_eq!(numbers.lines().last(), Some(last_line), "{scene}");
+        let width = keyed(&elements, "gutter").rect[2];
+        assert!(
+            width > previous_width,
+            "{scene}: {width} after {previous_width}"
+        );
+        previous_width = width;
+    }
+}
+
+#[test]
 fn gate_cards_share_the_same_width_and_vertical_center() {
     for size in SIZES {
         for &(scene, _) in scenes() {
@@ -121,11 +142,19 @@ fn page_titles_actions_and_content_align_at_both_widths() {
             let header = keyed(&elements, "page-header");
             if !split && scene != "conversations-empty" {
                 let available: f32 = if size.0 == 1360.0 { 1067.0 } else { 667.0 };
-                let width = match scene {
-                    "agent-detail" | "worker-detail" | "instance-settings" | "project-settings" => {
-                        available.min(920.0)
-                    }
-                    _ => available,
+                let form = scene.starts_with("editor-")
+                    || matches!(
+                        scene,
+                        "agent-detail"
+                            | "worker-detail"
+                            | "instance-settings"
+                            | "project-settings"
+                            | "loops-source"
+                    );
+                let width = if form {
+                    available.min(920.0)
+                } else {
+                    available
                 };
                 assert_eq!(header.rect[2], width, "{context}");
             }
@@ -135,7 +164,12 @@ fn page_titles_actions_and_content_align_at_both_widths() {
             }
             if matches!(
                 scene,
-                "access" | "project-access" | "history" | "project-settings" | "instance-settings"
+                "access"
+                    | "project-access"
+                    | "history"
+                    | "project-settings"
+                    | "editor-changed-by"
+                    | "instance-settings"
             ) {
                 let tab = elements
                     .iter()
@@ -215,10 +249,14 @@ fn check_page_content(scene: &str, elements: &[ElementInfo], header: &ElementInf
         .iter()
         .filter(|e| e.key.as_deref() == Some("refresh-status"))
         .collect();
-    if matches!(
-        scene,
-        "setup" | "conversations" | "conversations-read-only" | "conversations-empty"
-    ) {
+    if elements
+        .iter()
+        .any(|e| e.key.as_deref() == Some("setup-content"))
+        || matches!(
+            scene,
+            "conversations" | "conversations-read-only" | "conversations-empty"
+        )
+    {
         assert!(statuses.is_empty(), "{context}");
     } else {
         assert_eq!(statuses.len(), 1, "{context}");

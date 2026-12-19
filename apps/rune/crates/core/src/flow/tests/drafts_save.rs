@@ -130,6 +130,7 @@ fn stored_loop_pair(name: &str, rev: u64) -> (StoredEntity, FlowLoop) {
     let flow = read_flow_loop(name, &val).expect("flow");
     (
         StoredEntity {
+            can: None,
             value: val,
             text: String::new(),
             number: rev,
@@ -140,6 +141,7 @@ fn stored_loop_pair(name: &str, rev: u64) -> (StoredEntity, FlowLoop) {
 
 fn stored_project(rev: u64) -> StoredEntity {
     StoredEntity {
+        can: None,
         value: dogfood_project_json(),
         text: String::new(),
         number: rev,
@@ -603,6 +605,7 @@ fn drafts_rename_label_updates_github_labels_effects_and_preserves_plugin_fields
         "body": "Triage #{{ item.number }}.\n"
     });
     let stored = StoredEntity {
+        can: None,
         value: raw.clone(),
         text: String::new(),
         number: 10,

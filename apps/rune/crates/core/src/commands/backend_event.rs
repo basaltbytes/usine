@@ -300,7 +300,10 @@ pub enum BackendEvent {
         events: Vec<ConversationEventEntry>,
         next: u64,
     },
+    SetupReading,
+    SetupLoadFailed(String),
     SetupLoaded {
+        runtime_running: Option<bool>,
         setup: SetupStateView,
         providers: Option<ProviderStatusView>,
     },
@@ -320,6 +323,7 @@ pub enum BackendEvent {
         identifier: String,
         result: Result<ConfigurationEntityView, String>,
     },
+    EntityRevisionLoaded(super::EntityRevision),
     ConfigurationDraftChecked {
         request: String,
         result: Result<crate::api::types::ConfigurationDraftView, String>,

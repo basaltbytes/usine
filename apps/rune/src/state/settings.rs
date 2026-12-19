@@ -167,6 +167,7 @@ pub struct EntityEditorState {
     pub creating: bool,
     pub loading: bool,
     pub entity: Option<ConfigurationEntityView>,
+    pub latest_revision: Option<ConfigurationRevisionSummary>,
     pub load_error: Option<String>,
     pub editing: bool,
     pub text_mode: bool,
@@ -208,6 +209,7 @@ impl Default for EntityEditorState {
             creating: false,
             loading: false,
             entity: None,
+            latest_revision: None,
             load_error: None,
             editing: false,
             text_mode: false,
@@ -436,6 +438,16 @@ pub struct ConfigCatalogState {
 }
 
 impl AppState {
+    pub fn open_entity_history(&mut self, route: Route, kind: &str, identifier: &str) {
+        self.history_ui = HistoryUiState {
+            project: route.active_project().map(str::to_owned),
+            kind_filter: Some(kind.to_owned()),
+            identifier_filter: TextEdit::new(identifier.to_owned()),
+            ..Default::default()
+        };
+        self.request_navigate(route);
+    }
+
     /// Returns cached pre-parsed [`ScatterPlotData`] for `view` enriched with task titles and
     /// project IDs resolved from cached projects and overview identities (zero network calls).
     pub(crate) fn scatter_plot_data(

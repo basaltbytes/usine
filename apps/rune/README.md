@@ -6,9 +6,17 @@ For Windows, Linux, and macOS downloads, Homebrew installation, auto-updates, an
 
 In **Instance > Settings**, edit the supervisor persona, set a daily event turn limit, and manage supervisor rules. In **Loops**, choose **Exclusive** or **Shared** item access for issue and pull request loops. See [Configure the supervisor and loop access](../docs/src/content/docs/guides/use-the-desktop-app.md#configure-the-supervisor-and-loop-access).
 
+The [configuration editor](../docs/src/content/docs/guides/use-the-desktop-app.md#edit-configuration) shows line numbers, file errors, and the latest change. Inspect the gutter at different widths with the debug scenes `editor-9`, `editor-99`, and `editor-1000`. Use `editor-file-error` for a failing expression and `editor-changed-by` for the revision author and relative time.
+
 Configuration forms preserve keys that the server supplies even when the desktop app has no control for them. Changing a worker kind removes settings specific to the previous kind.
 
-**Factory setup** supports GitHub App recovery and optional supervisor configuration. [Edit configuration](../docs/src/content/docs/guides/use-the-desktop-app.md#edit-configuration) covers loop repairs, scheduled and plugin triggers, plugin settings, and switching between forms and YAML or Markdown.
+[Factory setup](../docs/src/content/docs/guides/use-the-desktop-app.md#set-up-a-local-instance) suggests the GitHub App owner, lists fixes for each access problem, and lets you recheck GitHub access. It warns when a personal token lacks workflow access and shows supervisor readiness above the optional form.
+
+Inspect the setup flow with `--scene setup-access-problems`, `setup-workflows-withheld`, `setup-supervisor-ready`, or `setup-supervisor-not-ready`. The owner hints use `setup-no-owner`, `setup-organization`, `setup-user`, `setup-unknown-owner`, `setup-missing-owner`, and `setup-several-owners`.
+
+[Edit configuration](../docs/src/content/docs/guides/use-the-desktop-app.md#edit-configuration) covers loop repairs, scheduled and plugin triggers, plugin settings, and switching between forms and YAML or Markdown.
+
+In **Loops > Flow**, open **Loop actions** beside **Preview** to edit the loop source, view its history, or delete it after confirmation. Use `--scene loops-menu` and `--scene loops-source` to inspect the menu and the text editor.
 
 ## Task and run navigation
 
@@ -43,6 +51,8 @@ Use `--scene conversations-read-only`, `--scene run-without-intervene`, `--scene
 ## Supervisor conversations
 
 [Message the supervisor](../docs/src/content/docs/guides/use-the-desktop-app.md#message-the-supervisor) from a conversation or the run drawer. Attach files with the picker, paste, or drag and drop. Sent messages stay visible while the thread refreshes. The thread shows image previews, download links, live reasoning, operation targets, and reported token and cost totals. The composer shows context usage when available. The sidebar, toolbar, and inbox refresh their unread counts from the server when the window regains focus.
+
+The Flow editor lists the selected stream's expression fields from the connected server. Search by path to insert a field in a condition or prompt. You can also copy paths from the repository selector and the project label form.
 
 The board supports GitHub issue creation in a project repository, with optional labels from a writable lane. **Needs attention** on Overview and in the notification tray links to pending supervisor conversations and lets operators return an answer while background work is running. The Flow editor preserves cycle refunds on loop outcomes. In instance settings, **Check** requests fresh server upgrade status when the session permits it.
 

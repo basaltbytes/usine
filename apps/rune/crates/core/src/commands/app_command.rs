@@ -165,6 +165,7 @@ pub enum AppCommand {
     OpenConversations,
     SelectConversation(String),
     OpenSetup,
+    CheckSetup,
     DismissNeed {
         id: String,
         revision: String,

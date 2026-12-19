@@ -48,6 +48,12 @@ pub enum DrawerEditorMode {
     Yaml,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DrawerOverlay {
+    Menu,
+    ConfirmDelete,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ApprovalMode {
     #[default]
@@ -59,6 +65,7 @@ pub enum ApprovalMode {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PendingLeave {
     Route(Route),
+    LoopSource(String),
     ViewMode(LoopsViewMode),
     ConnectionSwitch(crate::state::PendingConnectionSwitch),
 }
@@ -66,8 +73,10 @@ pub enum PendingLeave {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PayloadPickerTarget {
     Condition,
+    Priority,
     Prompt,
     Approval,
+    Selector,
 }
 
 #[derive(Clone, Debug)]
@@ -79,6 +88,7 @@ pub struct LabelFormState {
     pub color_hex: Option<String>,
     pub color_edit: TextEdit,
     pub desc_edit: TextEdit,
+    pub field_stream: Option<String>,
     pub lane: Option<String>,
     pub new_lane_edit: TextEdit,
     pub confirm_delete: bool,
@@ -187,7 +197,7 @@ pub struct LoopsUiState {
     pub payload_picker_open: Option<PayloadPickerTarget>,
     pub payload_filter_edit: TextEdit,
     pub prompt_editing: bool,
-    pub confirm_delete_loop: bool,
+    pub drawer_overlay: Option<DrawerOverlay>,
     pub trigger_add_picker: Option<TriggerLabelKey>,
 
     // Live check diagnostics
@@ -257,7 +267,7 @@ impl Default for LoopsUiState {
             payload_picker_open: None,
             payload_filter_edit: TextEdit::default(),
             prompt_editing: false,
-            confirm_delete_loop: false,
+            drawer_overlay: None,
             trigger_add_picker: None,
             next_check_id: 1,
             active_check_id: None,
@@ -283,7 +293,7 @@ impl LoopsUiState {
         self.open_label = None;
         self.outcome_form = None;
         self.payload_picker_open = None;
-        self.confirm_delete_loop = false;
+        self.drawer_overlay = None;
         self.trigger_add_picker = None;
         self.new_loop = None;
         self.preview = None;
@@ -388,7 +398,7 @@ impl LoopsUiState {
                 self.writing_sheet_open = false;
                 self.open_moment = None;
                 self.open_moment_anchor = None;
-                self.confirm_delete_loop = false;
+                self.drawer_overlay = None;
                 if matches!(&self.selected, Some(Focus::Loop(sel)) if sel == &open_id) {
                     self.selected = None;
                 }
@@ -666,7 +676,7 @@ impl LoopsUiState {
         if self.drawer_loop.as_deref() == Some(name) {
             self.drawer_loop = None;
             self.writing_sheet_open = false;
-            self.confirm_delete_loop = false;
+            self.drawer_overlay = None;
         }
         if matches!(&self.selected, Some(Focus::Loop(id)) if id == name) {
             self.selected = None;
@@ -683,6 +693,7 @@ impl LoopsUiState {
             "lanes": usine_rune_core::flow::lanes_array_json(&self.stored_lanes),
         });
         StoredEntity {
+            can: None,
             value: base,
             text: String::new(),
             number: self.head_number,

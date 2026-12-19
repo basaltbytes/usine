@@ -128,15 +128,27 @@ Removing a saved remote connection in **Connections…** also deletes its stored
 
 ## Set up a local instance
 
-When a local instance folder has no GitHub identity configured, the app opens **Factory setup** natively:
+When a local instance folder has no GitHub identity, the app opens **Factory setup**. Choose a GitHub App or a personal login.
 
-- **Create a GitHub App**: Under **Create GitHub App**, enter an App name (up to 34 characters) and an optional organization, then select **Create GitHub App**. Confirm creation on GitHub in your browser; the browser returns to the app via `usine-desktop://setup` (or a temporary loopback callback when unbundled). Install the App on the account that owns your repositories, then select **Sign in with GitHub** to enroll as the first instance admin.
-- **Use a personal GitHub account**: When a local `gh` login or `USINE_GITHUB_TOKEN` is detected and every configured worker is local, select **Use personal GitHub account** to run as your own GitHub account. See [Use your GitHub login](/guides/use-your-github-login/).
-- **Connect model providers**: Under **Model connections**, sign in to providers or save API keys for your worker targets.
+### Create a GitHub App
 
-If credentials are missing, paste the contents of your saved `github-app.json` into **Restore GitHub App credentials** and select **Restore credentials**. If GitHub rejects the credentials or the App belongs to another account, select **Create another GitHub App**. Confirm **Set aside credentials** to move the old file to a backup. The old App stays on GitHub.
+Enter an App name of up to 34 characters. If one organization owns all the repositories in the registry, the app fills in **GitHub organization**. For a personal account, leave the field blank and sign in to GitHub as the repository owner. One installation covers one account. If the registry lists several owners or GitHub can't find an account, [change the registry](/guides/fix-github-access/#change-the-registry) before creating the App.
 
-Once GitHub setup is ready, you can turn on **Enable supervisor** under **Supervisor setup**. Choose a harness, enter a model, select an effort level, and save. Select **Activate factory** to finish setup. You can also configure the supervisor later in instance settings.
+Select **Create GitHub App** and confirm in your browser. The browser returns to the app through `usine-desktop://setup` or a temporary loopback callback. Install the App on the account that owns your repositories. The desktop app checks the installation automatically. Each access problem has its own row with the available actions. After fixing a problem, select **Check installation** to check immediately. Select **Sign in with GitHub** to enroll as the first instance admin.
+
+If credentials are missing, paste the contents of your saved `github-app.json` into **Restore GitHub App credentials** and select **Restore credentials**. If GitHub rejects the credentials or the App belongs to another account, select **Create another App** before activation. Confirm **Set aside credentials** to move the old file to a backup. The old App stays on GitHub.
+
+### Use a personal GitHub account
+
+If every worker is local, select **Use personal GitHub account** to use your local `gh` login or `USINE_GITHUB_TOKEN`. If the login is unavailable, fix the reported problem and select **Check again**.
+
+A token without the `workflow` scope can still sign in, but GitHub rejects pushes that change files in `.github/workflows`. For a `gh` login, run `gh auth refresh --scopes workflow`. For `USINE_GITHUB_TOKEN`, update the token's permissions. See [Use your GitHub login](/guides/use-your-github-login/).
+
+### Connect model providers and activate the factory
+
+Under **Model connections**, sign in to providers or save API keys for your worker targets.
+
+Once GitHub setup is ready, you can turn on **Enable supervisor** under **Supervisor setup**. Choose a harness, enter a model, select an effort level, and save. Before activation, the status above the form says **Checked when usine opens**. Select **Activate factory** to finish setup. When the runtime is running, the status shows **Ready** or **Not ready** and any reason the server gives. You can also configure the supervisor later in instance settings.
 
 ## Visible pages and essential mode
 
@@ -255,12 +267,22 @@ For an issue or pull request loop, set [**Item access**](/reference/configuratio
 
 ## Edit configuration
 
-The server supplies the starting configuration for new entities. In an editor, select **Edit as text** to work in YAML or Markdown. The server checks your draft as you type. If the text has errors, correct them before selecting **Edit as form**. Select **View history** to see revisions for the open entity.
+The server supplies the starting configuration for new entities. In an editor, select **Edit as text** to work in YAML or Markdown. The server checks your draft as you type. Use the line numbers beside the text to find a reported error. If a file fails to load, the editor explains what went wrong and shows the failing expression when the server supplies one. Correct any errors before selecting **Edit as form**.
+
+When the entity has a revision, **Changed by** shows who made the last change and how long ago. Select **View history** to see revisions for the open entity.
+
+- To save from a configuration form or the source editor, press **Command+Enter** on macOS or **Ctrl+Enter** on Windows and Linux.
+- In the label form, the same shortcut applies the label and saves pending Flow changes. To stage the label without saving, use the form button. **Command+S** on macOS or **Ctrl+S** on Windows and Linux saves pending changes on **Loops**.
+- To insert a payload field, press **Ctrl+Space** in a loop condition, approval expression, priority, or prompt. This also works in the expanded prompt editor.
 
 When you save a form, the app keeps settings it doesn't display, including nested settings added in newer server versions. Clear an optional field to remove it. Changing a worker's kind keeps shared settings such as the concurrency limit and pause status. For example, switching from **SSH** to **Local** removes the SSH destination, port, and identity file.
 
+- In **Loops > Flow**, select a loop and open **Loop actions** (•••) beside **Preview**. Choose **Edit as text** to change the Markdown or YAML source, including [agent tools](/reference/configuration/loops/#agent-tools). If you have unsaved Flow changes, choose **Keep editing** to return and save them or **Discard** to open the saved source. **Save changes** reloads the loop in the form.
+- When project history is available, choose **View history** from the same menu to see revisions for this loop. If you have permission to delete the loop, choose **Delete loop**, check the loop name, and confirm.
 - In **Loops > List**, select **Open loop** under **Not loaded** to repair the YAML frontmatter or Markdown prompt. Save the correction, or select **Delete** and confirm to remove the loop.
 - In the loop editor, choose a stream under **Runs on**. For **Schedule**, enter a cron expression and time zone. Plugin streams show their declared settings. For item streams, use **Backfill** to include or skip existing items, or keep the stream default.
+- Select **Fields** beside a trigger condition, approval condition, or prompt to search the fields that the server provides for the selected stream, including plugin streams. Select a path to insert it at the cursor. In a prompt, the app adds `{{ }}` around a new expression. Replace `[0]` with the list index you need.
+- To copy a path, select **Copy field** beside **Repositories**, or choose a stream under **Copy a loop field** in the label form. Select a path to copy it to the clipboard.
 - In **Plugins**, open a plugin and edit its settings. For each secret, enter the name of the environment variable that holds it on the server. Keep secret values out of the configuration.
 
 Hover over a board title, repository, loop, or worker name to read the full text. Hover over a label to read its GitHub description or over a machine's elapsed time to see the timestamp.

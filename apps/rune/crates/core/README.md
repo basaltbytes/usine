@@ -14,6 +14,12 @@ The actor reports project and task read errors separately from missing resources
 
 If an instance or project omits `can.converse`, the client treats that scope as read-only. The conversation client sends uploads with a new conversation and posts attachment references in replies. The actor reads selected files and saves attachments and step outputs off the UI thread. It writes the JSON response directly to the chosen path and reports read and write errors to the app. The conversation timeline pairs tool events, groups reasoning and calls between messages and permission requests, and exposes the latest reasoning line. The usage projection compares the latest two cumulative reports in message order.
 
-The client restores GitHub App credentials and requests a backup before replacing an App. The configuration client reads server templates and checks drafts without saving them. The loop codec preserves registered stream names, trigger settings, and explicit backfill choices. Loop and board lane edits retain additional server fields in nested objects, including outcomes and lane sources.
+Manual GitHub access checks bypass the navigation cache and share the setup read with automatic polling. The actor reports when a check starts, completes, or fails. It includes the runtime state with each setup read and requests the supervisor's conversation status when setup allows activation and the runtime is running. The desktop offers to replace a GitHub App only when the runtime is stopped. The client restores GitHub App credentials and requests a backup before replacing an App.
+
+After a configuration entity loads, the actor requests its newest revision with `limit=1`. The editor can display the entity while the request runs. The revision event identifies the entity and configuration head so the editor can ignore late results.
+
+The configuration client reads server templates and checks drafts without saving them. Flow snapshots retain the edit and delete permissions that the server reports for each entity. The loop codec preserves registered stream names, trigger settings, and explicit backfill choices. Loop and board lane edits retain additional server fields in nested objects, including outcomes and lane sources.
+
+The configuration client decodes each stream's CEL environment from `GET /api/configuration/capabilities`. The Flow editor groups field paths by variable and nested object in declaration order. List members use `[0]` as an editable index.
 
 The actor returns the request ID from each `CallOperation` in its `OperationResult`, including when the local server is offline. The desktop client uses the ID to match concurrent calls to the same operation on different runs.

@@ -151,6 +151,8 @@ pub(crate) enum InternalEvent {
     },
     SetupStateObserved {
         generation: u64,
+        can_activate: bool,
+        runtime_running: Option<bool>,
         tag: String,
     },
 }

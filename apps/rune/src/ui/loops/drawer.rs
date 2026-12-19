@@ -1,6 +1,7 @@
 //! Floating right `LoopDrawer` (`448 px`) with Form & YAML modes, plus the full-canvas
 //! `WritingSheet` prompt overlay.
 
+mod menu;
 pub mod settings;
 pub mod task;
 pub mod triggers;
@@ -17,6 +18,7 @@ use usine_rune_core::flow::{EntitySaveStatus, FlowLoop, ProblemPlace, problem_pl
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{overlay_surface, status_badge};
+use crate::ui::loops::fields::{field_button, payload_field_picker, picker_shortcut};
 use crate::ui::loops::nodes::{stream_icon, stream_short_label};
 use crate::ui::loops::state::{
     DRAWER_WIDTH, DrawerEditorMode, FlowSceneData, PayloadPickerTarget, close_loop_drawer,
@@ -24,7 +26,7 @@ use crate::ui::loops::state::{
 };
 use settings::settings_section;
 use task::{labels_section, task_section};
-use triggers::{field_problems, payload_field_picker, problems_list_el, triggers_section};
+use triggers::{field_problems, problems_list_el, triggers_section};
 
 /// Renders the docked `448 px` right-side `LoopDrawer` for `loop_id`, if loaded.
 pub fn loop_drawer(
@@ -47,7 +49,8 @@ pub fn loop_drawer(
     let check_error = state.loops_ui.check_errors.get(loop_id);
     let is_checking = state.loops_ui.checking_loop.as_deref() == Some(loop_id);
 
-    let header = drawer_header(state, &flow, is_checking, &problems, theme);
+    let menu = menu::actions(state, project_id, loop_id, &stored, theme, overlays);
+    let header = drawer_header(state, &flow, is_checking, &problems, menu, theme);
 
     let mut body = col().w_full().gap(0.0);
 
@@ -123,62 +126,6 @@ pub fn loop_drawer(
 
     if has_alerts {
         body = body.child(alerts.pb(12.0));
-    }
-
-    if state.loops_ui.confirm_delete_loop {
-        let proj = project_id.to_owned();
-        let lid = flow.id.clone();
-        let expected = stored.number;
-        let orig_val = stored.value.clone();
-        body = body.child(
-            col()
-                .key("drawer-delete-confirm")
-                .w_full()
-                .px(16.0)
-                .pb(12.0)
-                .child(
-                    Callout::danger()
-                        .title(format!("Delete {}?", flow.short_name))
-                        .description(
-                            "This removes the loop definition from instance configuration.",
-                        )
-                        .child(
-                            row()
-                                .w_full()
-                                .justify_end()
-                                .gap(6.0)
-                                .child(
-                                    Button::new("Cancel")
-                                        .variant(ButtonVariant::GhostMuted)
-                                        .control_size(ControlSize::Small)
-                                        .on_press(|s: &mut AppState| {
-                                            s.loops_ui.confirm_delete_loop = false;
-                                        })
-                                        .build(&theme.kit)
-                                        .key("drawer-delete-cancel"),
-                                )
-                                .child(
-                                    Button::new("Confirm delete")
-                                        .icon(&icons::TRASH)
-                                        .variant(ButtonVariant::Danger)
-                                        .control_size(ControlSize::Small)
-                                        .on_press(move |s: &mut AppState| {
-                                            s.send(AppCommand::DeleteLoop {
-                                                project: proj.clone(),
-                                                name: lid.clone(),
-                                                expected,
-                                                original_value: Some(orig_val.clone()),
-                                                message: None,
-                                            });
-                                            s.loops_ui.confirm_delete_loop = false;
-                                        })
-                                        .build(&theme.kit)
-                                        .key("drawer-delete-confirm-btn"),
-                                ),
-                        )
-                        .build(&theme.kit),
-                ),
-        );
     }
 
     match state.loops_ui.drawer_mode {
@@ -262,6 +209,7 @@ fn drawer_header(
     flow: &FlowLoop,
     is_checking: bool,
     problems: &[usine_rune_core::api::types::ConfigProblem],
+    menu: El,
     theme: &UsineTheme,
 ) -> El {
     let loop_id_preview = flow.id.clone();
@@ -365,18 +313,7 @@ fn drawer_header(
                         .build(&theme.kit)
                         .key("drawer-preview-btn"),
                 )
-                .child(
-                    IconButton::new(&icons::TRASH)
-                        .variant(IconButtonVariant::GhostMuted)
-                        .control_size(ControlSize::Small)
-                        .label("Delete loop")
-                        .help("Delete loop")
-                        .on_press(|s: &mut AppState| {
-                            s.loops_ui.confirm_delete_loop = !s.loops_ui.confirm_delete_loop;
-                        })
-                        .build(&theme.kit)
-                        .key("drawer-delete-btn"),
-                ),
+                .child(menu),
         );
 
     let (check_color, check_text) = if is_checking {
@@ -585,23 +522,7 @@ pub fn writing_sheet_overlay(state: &AppState, loop_id: &str, theme: &UsineTheme
                 .gap(8.0)
                 .center_y()
                 .child(
-                    Button::new("Insert field")
-                        .icon(&icons::CODE)
-                        .variant(if picker_open {
-                            ButtonVariant::Neutral
-                        } else {
-                            ButtonVariant::GhostMuted
-                        })
-                        .control_size(ControlSize::Small)
-                        .on_press(|s: &mut AppState| {
-                            if s.loops_ui.payload_picker_open == Some(PayloadPickerTarget::Prompt) {
-                                s.loops_ui.payload_picker_open = None;
-                            } else {
-                                s.loops_ui.payload_picker_open = Some(PayloadPickerTarget::Prompt);
-                                s.loops_ui.payload_filter_edit = rune::TextEdit::default();
-                            }
-                        })
-                        .build(&theme.kit)
+                    field_button(state, PayloadPickerTarget::Prompt, "Insert field", theme)
                         .key("writing-sheet-fields-btn"),
                 )
                 .child(
@@ -648,6 +569,7 @@ pub fn writing_sheet_overlay(state: &AppState, loop_id: &str, theme: &UsineTheme
                 edit_loop_field_and_check(s, &loop_id_edit, "body", Some(Value::String(body)));
             })
             .build(&theme.kit)
+            .on_key_preview(picker_shortcut(PayloadPickerTarget::Prompt))
             .key("writing-sheet-editor"),
     );
 

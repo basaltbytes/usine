@@ -1,7 +1,9 @@
 //! Configuration entity editor shell, save dispatch, mode switching, and draft management.
 
+use std::rc::Rc;
+
 use rune::{El, TextEdit, col, row, text};
-use rune_kit::{Button, ButtonVariant, Callout, ControlSize, TextArea, TextAreaMetrics, TextInput};
+use rune_kit::{Button, ButtonVariant, Callout, CodeEditor, ControlSize, TextInput};
 use serde_json::Value;
 use usine_rune_core::api::types::{ConfigurationReplacement, ConfigurationWrite};
 use usine_rune_core::commands::{AppCommand, ConfigurationWriteError};
@@ -15,6 +17,7 @@ use super::{
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{loading_skeleton_panel, standard_card, usine_mark_running_el};
+use crate::ui::live_clock::LiveClockKind;
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::palette::page::{self, PageButton};
 
@@ -150,7 +153,7 @@ fn discard_entity_draft(state: &mut AppState, direct_edit: bool) {
 /// - Structured write error & conflict diagnostics (`StaleRevision`, `ConfigurationInvalid`,
 ///   `RestartRequired`, `ReloadPreflight`, `Other`)
 /// - Inline Delete confirmation card with entity references and optional commit message
-/// - Structured `form_body` or monospace `TextArea` source editor
+/// - Structured `form_body` or numbered `CodeEditor` source editor
 /// - Bottom Save bar with optional commit message, live `SaveProgress`, Discard, and Save changes
 pub fn entity_editor_shell(
     state: &AppState,
@@ -253,22 +256,44 @@ pub fn entity_editor_shell(
     {
         let kind = config.kind.clone();
         let identifier = config.identifier.clone();
+        if let Some(revision) = &ed.latest_revision {
+            let actor = revision.actor.as_deref().unwrap_or("Local operator");
+            let clock = state.live_clocks.bind(
+                format!("entity-changed-{safe_id}"),
+                &revision.time,
+                LiveClockKind::AgoSeconds,
+                state.deterministic_now_ms,
+            );
+            actions = actions.child(
+                row()
+                    .gap(4.0)
+                    .center_y()
+                    .shrink()
+                    .min_w(0.0)
+                    .help(revision.time.clone())
+                    .child(
+                        text(format!("Changed by {actor} ·"))
+                            .font(theme.kit.ty.small)
+                            .color(theme.colors.subtext0)
+                            .truncate()
+                            .shrink()
+                            .min_w(0.0),
+                    )
+                    .child(
+                        text(LiveClockKind::AgoSeconds.placeholder())
+                            .font(theme.kit.ty.small)
+                            .color(theme.colors.subtext0)
+                            .live_text(&clock),
+                    ),
+            );
+        }
         actions = actions.child(
             Button::new("View history")
                 .icon(&icons::HISTORY)
                 .variant(ButtonVariant::Ghost)
                 .control_size(ControlSize::Regular)
                 .on_press(move |s: &mut AppState| {
-                    s.history_ui = crate::state::HistoryUiState {
-                        project: match &history_route {
-                            Route::ProjectHistory { project } => Some(project.clone()),
-                            _ => None,
-                        },
-                        kind_filter: Some(kind.clone()),
-                        identifier_filter: TextEdit::new(identifier.clone()),
-                        ..Default::default()
-                    };
-                    s.request_navigate(history_route.clone());
+                    s.open_entity_history(history_route.clone(), &kind, &identifier);
                 })
                 .build(&theme.kit)
                 .key(format!("entity-view-history-{safe_id}")),
@@ -504,31 +529,35 @@ pub fn entity_editor_shell(
         root = root.child(delete_card);
     }
 
-    // 6. Main body: source TextArea in text_mode, structured form_body when editing, or read_body.
+    // 6. Main body: source editor in text_mode, structured form_body when editing, or read_body.
     let main_body = if show_editor {
         if ed.text_mode {
-            let mut mono_kit = theme.kit.clone();
-            mono_kit.metrics.text_area = Some(TextAreaMetrics {
-                style: theme.mono_table(),
-                padding: 12.0,
-            });
+            let language = match config.kind.as_str() {
+                "agent" | "loop" => "markdown",
+                _ => "yaml",
+            };
             settings_card(
                 "Configuration source",
                 Some("Edit YAML or Markdown. The server checks your draft as you type."),
                 None,
-                TextArea::new(&ed.source_input)
+                CodeEditor::new(&ed.source_input)
+                    .language(language)
+                    .label("Configuration source")
+                    .style(theme.mono_table())
+                    .gutter_digits(1)
+                    .highlight_active_line(false)
+                    .wrap(false)
                     .placeholder("Paste or edit configuration text…")
                     .width(None)
                     .rows(14)
                     .max_height(460.0)
-                    .return_inserts_newline(true)
                     .scroll_bar_styled(theme.scroll_bar())
                     .read_only(ed.saving)
                     .on_edit(|s: &mut AppState| &mut s.entity_editor.source_input)
                     .on_change(|s: &mut AppState, _| {
                         s.entity_editor.changed();
                     })
-                    .build(&mono_kit)
+                    .build(&theme.kit)
                     .key(format!("entity-source-textarea-{safe_id}")),
                 theme,
             )
@@ -554,6 +583,24 @@ pub fn entity_editor_shell(
         let save_kind = config.kind.clone();
         let save_id = config.identifier.clone();
         let text_mode = ed.text_mode;
+        let save = Rc::new(move |s: &mut AppState| {
+            if text_mode {
+                let raw = s.entity_editor.source_input.text.clone();
+                dispatch_entity_save(s, &save_kind, &save_id, None, Some(raw));
+            } else {
+                on_save(s);
+            }
+        });
+        if enabled {
+            let submit = save.clone();
+            root = root.on_key_preview(move |s: &mut AppState, event, tx| {
+                if !super::SAVE_SHORTCUT.matches_tx(event, tx) {
+                    return false;
+                }
+                submit(s);
+                true
+            });
+        }
 
         let mut footer = standard_card(theme).key(format!("entity-save-bar-{safe_id}"));
 
@@ -618,14 +665,7 @@ pub fn entity_editor_shell(
                         })
                         .variant(ButtonVariant::Contrast)
                         .control_size(ControlSize::Regular)
-                        .page_action(save_title, enabled, move |s: &mut AppState| {
-                            if text_mode {
-                                let raw = s.entity_editor.source_input.text.clone();
-                                dispatch_entity_save(s, &save_kind, &save_id, None, Some(raw));
-                            } else {
-                                on_save(s);
-                            }
-                        })
+                        .page_action(save_title, enabled, move |s| save(s))
                         .build(&theme.kit)
                         .key(format!("entity-save-{safe_id}")),
                     ),

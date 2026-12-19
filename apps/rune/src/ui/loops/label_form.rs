@@ -1,5 +1,7 @@
 //! `LabelForm` popover for creating, renaming, coloring, re-laning, and deleting project labels.
 
+use std::rc::Rc;
+
 use rune::{Cursor, El, ScrollSpec, TextEdit, col, el, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Placement, Popover, ScrollBar, TextInput};
 use usine_rune_core::flow::{
@@ -10,7 +12,8 @@ use usine_rune_core::flow::{
 
 use crate::state::AppState;
 use crate::theme::{ThemedOverlay, UsineTheme, icons, rgb, tone_border};
-use crate::ui::loops::state::{FlowSceneData, LabelFormState};
+use crate::ui::loops::state::{FlowSceneData, LabelFormState, save_flow_changes};
+use crate::ui::settings::editor::SAVE_SHORTCUT;
 
 /// Mounts the `LabelForm` popover into `overlays` when a label is open for editing/creation.
 pub fn mount_label_form(
@@ -252,6 +255,8 @@ fn label_edit_form_body(state: &AppState, scene: &FlowSceneData, theme: &UsineTh
     // Board lane picker
     content = content.child(label_lane_section(form, scene, theme));
 
+    content = content.child(label_fields(state, form, theme));
+
     // Footer buttons
     let apply_label = if form.is_new {
         "Add label"
@@ -279,7 +284,8 @@ fn label_edit_form_body(state: &AppState, scene: &FlowSceneData, theme: &UsineTh
         footer = footer.child(el());
     }
 
-    let existing_for_apply = existing_names;
+    let names = Rc::new(existing_names);
+    let existing_for_apply = names.clone();
     footer = footer.child(
         row()
             .gap(6.0)
@@ -308,7 +314,61 @@ fn label_edit_form_body(state: &AppState, scene: &FlowSceneData, theme: &UsineTh
             ),
     );
 
-    content.child(footer)
+    content
+        .child(footer)
+        .on_key_preview(move |s: &mut AppState, event, tx| {
+            if !SAVE_SHORTCUT.matches_tx(event, tx) {
+                return false;
+            }
+            if !s.loops_ui.saving && apply_label_form_submit(s, &names) {
+                save_flow_changes(s);
+            }
+            true
+        })
+}
+
+fn label_fields(state: &AppState, form: &LabelFormState, theme: &UsineTheme) -> El {
+    let mut section = col().w_full().gap(4.0).child(
+        text("Copy a loop field")
+            .font(theme.kit.ty.small_medium)
+            .color(theme.colors.subtext1),
+    );
+    let mut streams = row().w_full().gap(4.0).flex_wrap();
+    for stream in &state.capabilities.streams {
+        let name = stream.name.clone();
+        let selected = form.field_stream.as_ref() == Some(&name);
+        streams = streams.child(
+            Button::new(name.clone())
+                .variant(if selected {
+                    ButtonVariant::Neutral
+                } else {
+                    ButtonVariant::Outline
+                })
+                .control_size(ControlSize::Small)
+                .on_press(move |s: &mut AppState| {
+                    if let Some(form) = &mut s.loops_ui.open_label {
+                        form.field_stream = (!selected).then(|| name.clone());
+                        s.loops_ui.payload_filter_edit = TextEdit::default();
+                    }
+                })
+                .build(&theme.kit)
+                .key(format!("label-fields-{}", stream.name)),
+        );
+    }
+    section = section.child(streams);
+    if form.field_stream.is_some() || state.capabilities.streams.is_empty() {
+        let stream = form
+            .field_stream
+            .as_deref()
+            .and_then(|name| state.capabilities.stream(name));
+        section = section.child(super::fields::picker(
+            state,
+            stream,
+            theme,
+            |_, tx, path| tx.copy(path),
+        ));
+    }
+    section
 }
 
 fn label_color_section(
@@ -573,9 +633,9 @@ fn lane_pill(label: &str, active: bool, value: Option<String>, theme: &UsineThem
         )
 }
 
-fn apply_label_form_submit(state: &mut AppState, existing_names: &[String]) {
+fn apply_label_form_submit(state: &mut AppState, existing_names: &[String]) -> bool {
     let Some(form) = state.loops_ui.open_label.as_mut() else {
-        return;
+        return false;
     };
     form.tried_submit = true;
     let trimmed_name = form.name_edit.text.trim().to_owned();
@@ -602,13 +662,13 @@ fn apply_label_form_submit(state: &mut AppState, existing_names: &[String]) {
     };
 
     if name_problem(existing_names, from.as_deref(), &trimmed_name).is_some() {
-        return;
+        return false;
     }
     if next_color.as_deref().is_some_and(color_problem) {
-        return;
+        return false;
     }
     if next_desc.as_deref().is_some_and(description_problem) {
-        return;
+        return false;
     }
 
     let next_fields = LabelFields {
@@ -635,4 +695,5 @@ fn apply_label_form_submit(state: &mut AppState, existing_names: &[String]) {
     state.loops_ui.open_label = None;
     state.loops_ui.selected = None;
     state.loops_ui.save_summary = None;
+    true
 }

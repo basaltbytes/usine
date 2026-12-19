@@ -17,6 +17,7 @@ pub(super) fn check_surfaces(
         "desktop-updates" => Some("updates-modal-dialog"),
         "need-details" => Some("need-details-dialog-dialog"),
         "notification-tray" => Some("notification-tray-content"),
+        "loops-menu" => Some("drawer-actions-popover-content"),
         "loops-label-edit" => Some("flow-label-editor-content"),
         "loops-drawer" => Some("flow-loop-drawer"),
         "run-drawer" | "run-drawer-loading" => Some("run-drawer"),

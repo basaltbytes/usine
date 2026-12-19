@@ -2,7 +2,10 @@
 //! editor scaffold (structured form + YAML/Markdown/JSON text mode, conflict resolution,
 //! validation diagnostics, preflight/restart notices, delete confirmation, and 2-step create).
 
+use rune::{Chord, ChordKey, ChordMod};
 use serde_json::{Map, Value};
+
+pub(crate) const SAVE_SHORTCUT: Chord = Chord::new(ChordKey::Enter).with(ChordMod::Primary);
 
 mod create;
 mod diagnostics;

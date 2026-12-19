@@ -5,11 +5,13 @@ pub mod actions;
 pub mod canvas;
 pub mod create;
 pub mod drawer;
+mod fields;
 pub mod label_form;
 pub mod list;
 pub mod nodes;
 pub mod popovers;
 pub mod preview;
+mod source;
 pub mod state;
 
 use rune::{Cx, El, col, el, icon, row, text};
@@ -41,7 +43,7 @@ pub fn view(
     overlays: &mut Vec<El>,
 ) -> El {
     if state.entity_editor.kind == "loop" {
-        return list::repair(state, project_id, theme);
+        return source::view(state, project_id, theme);
     }
     let scene = state
         .loops_ui
@@ -644,6 +646,7 @@ pub fn mount_leave_guard_dialog(state: &AppState, theme: &UsineTheme, overlays: 
                     s.loops_ui.leave_guard = None;
                     match pending.clone() {
                         PendingLeave::Route(route) => s.navigate(route),
+                        PendingLeave::LoopSource(id) => source::open(s, &id),
                         PendingLeave::ViewMode(mode) => {
                             s.loops_ui.view_mode = mode;
                             s.loops_ui.live_hover.clear();

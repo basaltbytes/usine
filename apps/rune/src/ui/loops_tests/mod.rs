@@ -2,6 +2,7 @@
 //! LeaveGuard, and New loop dialog.
 
 mod drawer;
+mod menu;
 
 use std::path::PathBuf;
 
@@ -706,8 +707,8 @@ fn flow_edge_hover_clears_on_viewport_leave_and_view_mode_switch_with_zero_live_
 #[test]
 fn quarantined_loop_repairs_and_deletes_use_the_loaded_revision() {
     use usine_rune_core::api::types::{
-        Can, ConfigurationEntityCan, ConfigurationEntityKey, ConfigurationEntityView,
-        ConfigurationRevisionView, QuarantinedLoopView,
+        Can, ConfigFileError, ConfigurationEntityCan, ConfigurationEntityKey,
+        ConfigurationEntityView, ConfigurationRevisionView, QuarantinedLoopView,
     };
     use usine_rune_core::commands::BackendEvent;
 
@@ -744,7 +745,10 @@ fn quarantined_loop_repairs_and_deletes_use_the_loaded_revision() {
                         key: ConfigurationEntityKey::new("loop", name),
                         value: serde_json::Value::Null,
                         text: "---\nagent: dev\n---\n".into(),
-                        quarantine: Some(serde_json::json!({"message":"Missing prompt"})),
+                        quarantine: Some(ConfigFileError {
+                            message: "Missing prompt".into(),
+                            ..Default::default()
+                        }),
                         number: 42,
                         can: (!delete).then(|| ConfigurationEntityCan {
                             replace_configuration_entity: Can::allowed(),
