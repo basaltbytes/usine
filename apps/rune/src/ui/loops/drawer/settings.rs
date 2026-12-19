@@ -617,6 +617,7 @@ mod tests {
             flow.id.clone(),
             (
                 StoredEntity {
+                    can: None,
                     value,
                     text: String::new(),
                     number: 1,

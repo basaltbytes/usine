@@ -683,6 +683,7 @@ impl LoopsUiState {
             "lanes": usine_rune_core::flow::lanes_array_json(&self.stored_lanes),
         });
         StoredEntity {
+            can: None,
             value: base,
             text: String::new(),
             number: self.head_number,
