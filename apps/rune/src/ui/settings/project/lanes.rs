@@ -1,3 +1,4 @@
+use super::reorder;
 use super::repositories::request_missing_repo_labels;
 use super::{
     LANE_ITEM_STATES, clear_lane_inputs, ensure_project_object, form_project_lanes,
@@ -311,14 +312,19 @@ pub(super) fn board_lanes_card(state: &AppState, project_id: &str, theme: &Usine
                 .build(&theme.kit)
                 .key(format!("project-lane-name-{safe_id}-{idx}"));
 
-            let id_up = project_id.to_owned();
-            let id_down = project_id.to_owned();
             let id_rm = project_id.to_owned();
 
             let top_row = row()
                 .w_full()
                 .gap(8.0)
                 .center_y()
+                .child(reorder::handle(
+                    format!("project-lane-drag-{safe_id}-{idx}"),
+                    idx,
+                    count,
+                    busy,
+                    theme,
+                ))
                 .child(
                     row()
                         .h(22.0)
@@ -340,14 +346,7 @@ pub(super) fn board_lanes_card(state: &AppState, project_id: &str, theme: &Usine
                         .control_size(ControlSize::Small)
                         .disabled(busy || idx == 0)
                         .on_press(move |s: &mut AppState| {
-                            let mut next = form_project_lanes(&s.entity_editor.form_value);
-                            if idx > 0 && idx < next.len() {
-                                next.swap(idx, idx - 1);
-                                let obj = ensure_project_object(s, &id_up);
-                                obj.insert("lanes".to_owned(), lanes_array_json(&next));
-                                clear_lane_inputs(s);
-                                s.entity_editor.changed();
-                            }
+                            reorder::move_lane(s, idx, idx.saturating_sub(1));
                         })
                         .build(&theme.kit)
                         .key(format!("project-lane-up-{safe_id}-{idx}")),
@@ -359,14 +358,7 @@ pub(super) fn board_lanes_card(state: &AppState, project_id: &str, theme: &Usine
                         .control_size(ControlSize::Small)
                         .disabled(busy || idx + 1 >= count)
                         .on_press(move |s: &mut AppState| {
-                            let mut next = form_project_lanes(&s.entity_editor.form_value);
-                            if idx + 1 < next.len() {
-                                next.swap(idx, idx + 1);
-                                let obj = ensure_project_object(s, &id_down);
-                                obj.insert("lanes".to_owned(), lanes_array_json(&next));
-                                clear_lane_inputs(s);
-                                s.entity_editor.changed();
-                            }
+                            reorder::move_lane(s, idx, idx + 1);
                         })
                         .build(&theme.kit)
                         .key(format!("project-lane-down-{safe_id}-{idx}")),
@@ -669,7 +661,13 @@ pub(super) fn board_lanes_card(state: &AppState, project_id: &str, theme: &Usine
                 lane_card = lane_card.child(sug_row);
             }
 
-            body = body.child(lane_card);
+            body = body.child(reorder::drop_target(
+                lane_card,
+                idx,
+                count,
+                ed.lane_drop_slot,
+                theme,
+            ));
         }
     }
 

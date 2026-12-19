@@ -78,6 +78,7 @@ impl FetchCtx {
                 self.emit(BackendEvent::FoldedLaneLoadFailed {
                     project: project.to_owned(),
                     lane: lane.to_owned(),
+                    offset,
                     error: err.to_string(),
                 });
                 return false;

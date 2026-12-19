@@ -1,17 +1,19 @@
 //! Kanban board columns: transparent 272px `BoardColumn`, `LaneSources`, inline 40px folded
-//! `LaneRail`, paginated history loading/retry/load-more, and `on_layout_tx` drop rect tracking
+//! `LaneRail`, paginated history, and `on_layout_tx` drop rect tracking
 //! matching `apps/web/src/features/projects/components/column.tsx`.
 
 use std::collections::HashMap;
 use std::f32::consts::FRAC_PI_2;
 
-use rune::{Cursor, El, ScrollSpec, col, el, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, ScrollBar};
+use rune::{Cursor, El, IntersectionSpec, ScrollSpec, col, el, row, text};
+use rune_kit::{
+    Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, ScrollBar, Spinner,
+};
 use usine_rune_core::api::types::{BoardLaneSource, BoardLaneView, LabelView, ProjectView};
-use usine_rune_core::commands::AppCommand;
+use usine_rune_core::commands::{AppCommand, ServerPhase};
 use usine_rune_core::config::lane_fold_key;
 
-use crate::state::{AppState, TrackedBoardMove};
+use crate::state::{AppState, LanePage, TrackedBoardMove};
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::board::card::{BoardCardParams, board_card, task_stall};
 use crate::ui::board::flow::{LaneFlow, flow_arrow};
@@ -139,7 +141,12 @@ pub fn board_column(params: BoardColumnParams<'_>) -> El {
     let history_state = state
         .folded_lanes
         .get(&(pid.to_owned(), lane.id().to_owned()));
-    let is_loading_history = history_state.is_some_and(|h| h.loading);
+    let page = match history_state {
+        Some(history) => history.page,
+        None if count > lane.items().len() => LanePage::Next(0),
+        None => LanePage::Complete,
+    };
+    let is_loading_history = matches!(page, LanePage::Loading(_));
 
     let mut cards_col = col().w_full().gap(8.0).pb(4.0);
     if count == 0 && !is_loading_history {
@@ -173,76 +180,63 @@ pub fn board_column(params: BoardColumnParams<'_>) -> El {
         }));
     }
 
-    // Paginated history states (when lane reports `total_items: Some(_)`).
-    if lane.total_items().is_some()
-        && let Some(history) = history_state
-    {
-        if history.loading {
-            cards_col = cards_col.child(
-                text("Loading tasks…")
-                    .key(format!("lane-loading-{}", lane.id()))
-                    .font(theme.kit.ty.small)
-                    .color(theme.colors.subtext0),
-            );
-        } else if history.error.is_some() {
-            let proj = pid.to_owned();
-            let lid = lane.id().to_owned();
-            let retry_offset = history.next_offset.unwrap_or(history.items.len() as u64);
-            cards_col = cards_col.child(
+    let scroll_key = format!("lane-scroll-{}", lane.id());
+    if lane.total_items().is_some() && state.server.phase == ServerPhase::Ready {
+        let project = pid.to_owned();
+        let lane = lane.id().to_owned();
+        cards_col = match page {
+            LanePage::Complete => cards_col,
+            LanePage::Loading(_) => cards_col.child(
                 row()
-                    .key(format!("lane-retry-{}", lane.id()))
+                    .key(format!("lane-loading-{lane}"))
+                    .w_full()
+                    .center()
+                    .gap(6.0)
                     .py(4.0)
-                    .px(2.0)
-                    .radius(theme.kit.radius.xs)
-                    .hover(theme.colors.run_failed.alpha(0.10))
-                    .cursor(Cursor::Pointer)
-                    .on_press(move |s: &mut AppState| {
-                        let entry = s
-                            .folded_lanes
-                            .entry((proj.clone(), lid.clone()))
-                            .or_default();
-                        entry.loading = true;
-                        entry.error = None;
-                        s.send(AppCommand::LoadFoldedLane {
-                            project: proj.clone(),
-                            lane: lid.clone(),
-                            offset: retry_offset,
-                        });
-                    })
+                    .child(Spinner::new().build(&theme.kit))
                     .child(
-                        text("Could not load tasks. Retry")
-                            .font(theme.kit.ty.small_medium)
-                            .color(theme.colors.run_failed),
+                        text("Loading tasks…")
+                            .font(theme.kit.ty.small)
+                            .color(theme.colors.subtext0),
                     ),
-            );
-        } else if let Some(next_offset) = history.next_offset {
-            let proj = pid.to_owned();
-            let lid = lane.id().to_owned();
-            cards_col = cards_col.child(
-                Button::new("Load more")
-                    .variant(ButtonVariant::Outline)
-                    .control_size(ControlSize::Small)
-                    .on_press(move |s: &mut AppState| {
-                        let entry = s
-                            .folded_lanes
-                            .entry((proj.clone(), lid.clone()))
-                            .or_default();
-                        entry.loading = true;
-                        entry.error = None;
-                        s.send(AppCommand::LoadFoldedLane {
-                            project: proj.clone(),
-                            lane: lid.clone(),
-                            offset: next_offset,
-                        });
-                    })
-                    .build(&theme.kit)
-                    .key(format!("lane-load-more-{}", lane.id())),
-            );
-        }
+            ),
+            LanePage::Retry(_) => {
+                let retry_key = format!("lane-retry-{lane}");
+                cards_col.child(
+                    Button::new("Retry")
+                        .variant(ButtonVariant::Outline)
+                        .control_size(ControlSize::Small)
+                        .on_press(move |s: &mut AppState| {
+                            s.load_lane_page(&project, &lane, page);
+                        })
+                        .build(&theme.kit)
+                        .key(retry_key),
+                )
+            }
+            LanePage::Next(0) => cards_col.on_mount(move |s: &mut AppState, _| {
+                s.load_lane_page(&project, &lane, page);
+            }),
+            LanePage::Next(offset) => {
+                // A new marker per offset also loads another page when the first is too short to scroll.
+                let spec = IntersectionSpec::new()
+                    .root(scroll_key.clone())
+                    .root_margin([0.0, 0.0, 400.0, 0.0]);
+                cards_col.pb(0.0).child(
+                    el().key(format!("lane-end-{lane}-{offset}"))
+                        .w_full()
+                        .h(1.0)
+                        .on_intersection(spec, move |s: &mut AppState, entry, tx| {
+                            if !entry.is_intersecting || !s.load_lane_page(&project, &lane, page) {
+                                tx.live_only();
+                            }
+                        }),
+                )
+            }
+        };
     }
 
     let cards_scroll = col()
-        .key(format!("lane-scroll-{}", lane.id()))
+        .key(scroll_key)
         .w_full()
         .grow(1.0)
         .shrink()
@@ -314,7 +308,6 @@ fn lane_sources(
 fn lane_rail(project_id: &str, lane: &BoardLaneView, theme: &UsineTheme) -> El {
     let pid = project_id.to_owned();
     let lid = lane.id().to_owned();
-    let needs_paginated_load = lane.total_items().is_some();
     let open_tip = format!("Open {}", lane.name());
     let name_font = theme.kit.ty.ui_medium;
     let label_span = (lane.name().chars().count() as f32 * 8.0 + 16.0).clamp(48.0, 220.0);
@@ -358,23 +351,6 @@ fn lane_rail(project_id: &str, lane: &BoardLaneView, theme: &UsineTheme) -> El {
                     lane_id: lid.clone(),
                     folded: false,
                 });
-                if needs_paginated_load {
-                    let cache_key = (pid.clone(), lid.clone());
-                    let should_load = s
-                        .folded_lanes
-                        .get(&cache_key)
-                        .is_none_or(|f| !f.loading && f.items.is_empty());
-                    if should_load {
-                        let entry = s.folded_lanes.entry(cache_key).or_default();
-                        entry.loading = true;
-                        entry.error = None;
-                        s.send(AppCommand::LoadFoldedLane {
-                            project: pid.clone(),
-                            lane: lid.clone(),
-                            offset: 0,
-                        });
-                    }
-                }
             },
         ))
         .child(

@@ -156,7 +156,12 @@ pub(super) fn build_sidebar(state: &AppState, theme: &UsineTheme) -> El {
                         .color(theme.colors.needs_you),
                 );
             }
-            section = section.row(proj_row.build(k).key(format!("nav-project-{pid}")));
+            let mut project_row = proj_row.build(k).key(format!("nav-project-{pid}"));
+            if project.repositories.len() > 1 {
+                project_row =
+                    project_row.help(format!("{} repositories", project.repositories.len()));
+            }
+            section = section.row(project_row);
 
             if is_current || single_project {
                 section = append_project_subrows(section, state, &pid, theme);
