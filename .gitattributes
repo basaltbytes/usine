@@ -1,2 +1,3 @@
 apps/docs/public/openapi.json linguist-generated=true
 packages/agents/protocol-conformance/codex/** linguist-generated=true
+.github/release/*.sh text eol=lf

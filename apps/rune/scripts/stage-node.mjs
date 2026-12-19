@@ -186,6 +186,8 @@ function extractArchive(archivePath, extractDir) {
   } else if (archivePath.endsWith(".zip")) {
     if (process.platform === "darwin" && existsSync("/usr/bin/ditto")) {
       execFileSync("/usr/bin/ditto", ["-x", "-k", archivePath, extractDir], { stdio: "inherit" });
+    } else if (process.platform === "win32") {
+      execFileSync("tar", ["-xf", archivePath, "-C", extractDir], { stdio: "inherit" });
     } else {
       execFileSync("unzip", ["-q", archivePath, "-d", extractDir], { stdio: "inherit" });
     }

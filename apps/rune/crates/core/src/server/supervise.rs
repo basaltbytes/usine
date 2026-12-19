@@ -1,11 +1,16 @@
 //! Rolling crash-window supervisor and graceful `SIGTERM` termination helpers.
 
 use std::collections::VecDeque;
+#[cfg(unix)]
 use std::io;
-use std::process::{ExitStatus, Stdio};
+use std::process::ExitStatus;
+#[cfg(unix)]
+use std::process::Stdio;
 use std::time::{Duration, Instant};
 
-use tokio::process::{Child, Command};
+use tokio::process::Child;
+#[cfg(unix)]
+use tokio::process::Command;
 use tracing::{debug, info, warn};
 
 /// Default rolling crash-window duration (`60s`).
