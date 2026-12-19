@@ -92,6 +92,91 @@ fn approval_disables_the_entry_until_failure_or_removes_it_on_success() {
     }
 }
 
+fn failure_row() -> (Runtime<AppState>, mpsc::UnboundedReceiver<AppCommand>) {
+    let (tx, rx) = mpsc::unbounded_channel();
+    let state = AppState::new(Default::default(), Some(tx));
+    let mut rt = Runtime::new(
+        state,
+        |s, _| {
+            let need = NeedView::from_raw(json!({
+                "_tag":"RunFailureNeed", "id":"failure", "runId":"run-9",
+                "can":{"retry":{"allowed":true}, "dismissNeed":{"allowed":true}},
+                "outcomePick":{"attemptId":"a","outcomes":["ship"]},
+                "unfinishedCiAttemptId":"a",
+                "notice":{"actions":[
+                    {"_tag":"Operation", "label":"Pick outcome", "operation":"usine.pick_outcome",
+                     "parameters":{"runId":"run-9","attemptId":"a","outcome":"ship"}}
+                ]}
+            }));
+            super::render_need_row(&need, s, false, &s.theme)
+        },
+        (960.0, 480.0),
+        Env::new(true, 1.0),
+    );
+    rt.frame(0.0);
+    (rt, rx)
+}
+
+fn assert_disabled(rt: &Runtime<AppState>, label: &str) {
+    assert!(
+        rt.accessibility_tree()
+            .nodes
+            .iter()
+            .any(|(_, node)| node.role() == rune::accesskit::Role::Button
+                && node.label() == Some(label)
+                && node.is_disabled()),
+        "{label} should be disabled"
+    );
+}
+
+#[test]
+fn built_in_actions_disable_the_declared_pick_operation_on_the_failed_run() {
+    use super::RunActionKind;
+
+    for key in [
+        "retry-failure",
+        "pick-failure-0",
+        "ci-failure",
+        "dismiss-failure",
+    ] {
+        let (mut rt, mut rx) = failure_row();
+        rt.click(&format!("need-{key}"));
+        match rx.try_recv().expect("expected the built-in action") {
+            AppCommand::RunAction { run_id, action } => {
+                assert_eq!(run_id, "run-9");
+                assert!(matches!(
+                    (key, action),
+                    ("retry-failure", RunActionKind::Retry)
+                        | ("pick-failure-0", RunActionKind::PickOutcome { .. })
+                        | ("ci-failure", RunActionKind::ApplyCiLabels { .. })
+                ));
+            }
+            AppCommand::DismissNeed { id, .. } if key == "dismiss-failure" => {
+                assert_eq!(id, "failure")
+            }
+            other => panic!("unexpected command for {key}: {other:?}"),
+        }
+        assert_disabled(&rt, "Pick outcome");
+        rt.click("need-notice-action-failure-0");
+        assert!(rx.try_recv().is_err());
+    }
+}
+
+#[test]
+fn declared_pick_disables_retry_and_other_actions_on_the_failed_run() {
+    let (mut rt, mut rx) = failure_row();
+    rt.click("need-notice-action-failure-0");
+    assert!(
+        matches!(rx.try_recv(), Ok(AppCommand::CallOperation {operation, ..})
+        if operation == "usine.pick_outcome")
+    );
+    for label in ["Retry", "Pick: ship", "Apply CI labels", "Dismiss"] {
+        assert_disabled(&rt, label);
+    }
+    rt.click("need-retry-failure");
+    assert!(rx.try_recv().is_err());
+}
+
 #[test]
 fn refused_approval_and_budget_reset_show_the_reason_and_send_no_write() {
     let (tx, mut rx) = mpsc::unbounded_channel();

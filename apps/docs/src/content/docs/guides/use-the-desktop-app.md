@@ -177,9 +177,9 @@ Open **Overview** or select the bell in the toolbar. **Needs attention** groups 
 
 Select **Details** to read the full notice with Markdown formatting. Select a linked heading to open the issue or pull request in your browser. For an exhausted cycle budget, you can also select **Open item**.
 
-When you approve, cancel, or retry a run, the selected button shows progress, such as **Approving…**. The same applies when you dismiss an entry or reset a cycle budget. Until the server responds, you can’t repeat the action or select another built-in action on that entry. On success, the entry disappears. If the action fails, the app shows the error and enables the buttons again. To restore a dismissed entry, expand **Dismissed** and select **Undo**.
+When you approve, cancel, or retry a run, the selected button shows progress, such as **Approving…**. The same applies when you dismiss an entry or reset a cycle budget. Until the server responds, you can’t repeat the action or select another action on that entry or run. On success, the entry disappears. If the action fails, the app shows the error and enables the buttons again. To restore a dismissed entry, expand **Dismissed** and select **Undo**.
 
-While an operation runs, its button shows a spinner and other operations on the same target are disabled. If the operation fails or you lack permission, the reason appears beside the button. If the server restarts during an operation, the buttons become available again. Check the result before you retry.
+While an operation runs, its button shows a spinner. Other actions on the same target, including **Retry** and **Dismiss** for the same run, are disabled. If the operation fails or you lack permission, the reason appears beside the button. If the server restarts during an operation, the buttons become available again. Check the result before you retry.
 
 On **Overview**, **Running** and **Recent runs** show the approval reason when the run has one. Hover over the reason to read the full text.
 

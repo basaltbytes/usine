@@ -38,7 +38,7 @@ impl AppState {
                     && snapshot.phase != ServerPhase::Ready
                 {
                     // The actor drops results from the previous server generation.
-                    self.operations.clear_pending();
+                    self.clear_pending_actions();
                 }
                 let became_ready =
                     self.server.phase != ServerPhase::Ready && snapshot.phase == ServerPhase::Ready;

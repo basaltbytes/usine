@@ -50,45 +50,76 @@ pub(crate) struct Operations {
     errors: Vec<(OperationCall, String)>,
 }
 
-impl Operations {
-    pub fn status(&self, call: &OperationCall) -> OperationStatus<'_> {
-        if let Some(active) = self
+enum PendingAction<'a> {
+    BuiltIn,
+    Operation(&'a OperationCall),
+}
+
+impl AppState {
+    fn pending_run(&self, run: &str) -> Option<PendingAction<'_>> {
+        if self.board_ui.pending_run_actions.contains_key(run)
+            || self
+                .pending_needs
+                .iter()
+                .any(|action| action.run_id() == Some(run))
+        {
+            return Some(PendingAction::BuiltIn);
+        }
+        self.operations
             .pending
             .values()
-            .find(|active| active.same_target(call))
-        {
-            return if active.same_action(call) {
+            .find(|call| call.run_id() == Some(run))
+            .map(PendingAction::Operation)
+    }
+
+    pub fn run_busy(&self, run: &str) -> bool {
+        self.pending_run(run).is_some()
+    }
+
+    pub fn operation_status(&self, call: &OperationCall) -> OperationStatus<'_> {
+        let pending = match call.run_id() {
+            Some(run) => self.pending_run(run),
+            None => self
+                .operations
+                .pending
+                .values()
+                .find(|active| active.same_target(call))
+                .map(PendingAction::Operation),
+        };
+        match pending {
+            Some(PendingAction::Operation(active)) if active.same_action(call) => {
                 OperationStatus::Pending
-            } else {
-                OperationStatus::Locked
-            };
-        }
-        match self
-            .errors
-            .iter()
-            .find(|(failed, _)| failed.same_action(call))
-        {
-            Some((_, message)) => OperationStatus::Failed(message),
-            None => OperationStatus::Idle,
+            }
+            Some(_) => OperationStatus::Locked,
+            None => match self
+                .operations
+                .errors
+                .iter()
+                .find(|(failed, _)| failed.same_action(call))
+            {
+                Some((_, message)) => OperationStatus::Failed(message),
+                None => OperationStatus::Idle,
+            },
         }
     }
 
-    pub(crate) fn begin(&mut self, call: OperationCall) -> Option<u64> {
-        if self.status(&call).busy() {
+    pub(crate) fn begin_operation(&mut self, call: OperationCall) -> Option<u64> {
+        if self.operation_status(&call).busy() {
             return None;
         }
-        self.errors.retain(|(failed, _)| !failed.same_target(&call));
-        self.next_id += 1;
-        self.pending.insert(self.next_id, call);
-        Some(self.next_id)
+        let operations = &mut self.operations;
+        operations
+            .errors
+            .retain(|(failed, _)| !failed.same_target(&call));
+        operations.next_id += 1;
+        operations.pending.insert(operations.next_id, call);
+        Some(operations.next_id)
     }
+}
 
-    pub(super) fn clear_pending(&mut self) {
-        self.pending.clear();
-    }
-
+impl Operations {
     pub(super) fn clear(&mut self) {
-        self.clear_pending();
+        self.pending.clear();
         self.errors.clear();
     }
 
@@ -102,8 +133,14 @@ impl Operations {
 }
 
 impl AppState {
+    pub(super) fn clear_pending_actions(&mut self) {
+        self.operations.pending.clear();
+        self.pending_needs.clear();
+        self.board_ui.pending_run_actions.clear();
+    }
+
     pub(crate) fn call_operation(&mut self, call: OperationCall) {
-        let Some(request_id) = self.operations.begin(call.clone()) else {
+        let Some(request_id) = self.begin_operation(call.clone()) else {
             return;
         };
         let cmd = AppCommand::CallOperation {
@@ -123,6 +160,7 @@ impl AppState {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::state::NeedAction;
     use rune::Tx;
     use serde_json::json;
     use tokio::sync::mpsc;
@@ -167,11 +205,13 @@ mod tests {
             Ok(AppCommand::CallOperation { .. })
         ));
 
+        state.start_need_action(NeedAction::Retry("b".into()));
+        assert!(matches!(rx.try_recv(), Ok(AppCommand::RunAction { .. })));
         let retry = call("a", "retry");
         server.phase = ServerPhase::Starting;
         state.apply_backend_event(BackendEvent::ServerStatusChanged(server.clone()), &mut tx);
         assert!(matches!(
-            state.operations.status(&retry),
+            state.operation_status(&retry),
             OperationStatus::Idle
         ));
 
@@ -183,10 +223,16 @@ mod tests {
             Ok(AppCommand::CallOperation { .. })
         ));
 
+        state.call_operation(call("b", "pick"));
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(AppCommand::CallOperation { .. })
+        ));
+
         server.phase = ServerPhase::Error;
         state.apply_backend_event(BackendEvent::ServerStatusChanged(server), &mut tx);
         assert!(matches!(
-            state.operations.status(&retry),
+            state.operation_status(&retry),
             OperationStatus::Idle
         ));
     }
@@ -197,7 +243,7 @@ mod tests {
         let retry = call("a", "retry");
         state.call_operation(retry.clone());
         assert!(matches!(
-            state.operations.status(&retry),
+            state.operation_status(&retry),
             OperationStatus::Failed("The desktop app is disconnected.")
         ));
 
@@ -211,13 +257,31 @@ mod tests {
         ));
         state.reset_instance_state();
         assert!(matches!(
-            state.operations.status(&retry),
+            state.operation_status(&retry),
             OperationStatus::Idle
         ));
         assert!(matches!(
-            state.operations.status(&other),
+            state.operation_status(&other),
             OperationStatus::Idle
         ));
+    }
+
+    #[test]
+    fn run_lock_rejects_stale_presses_in_both_directions_but_allows_other_runs() {
+        let (sender, mut rx) = mpsc::unbounded_channel();
+        let mut state = AppState::new(Default::default(), Some(sender));
+        state.start_need_action(NeedAction::Retry("a".into()));
+        assert!(matches!(rx.try_recv(), Ok(AppCommand::RunAction { run_id, .. }) if run_id == "a"));
+        state.call_operation(call("a", "pick"));
+        assert!(rx.try_recv().is_err());
+
+        state.call_operation(call("b", "pick"));
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(AppCommand::CallOperation { .. })
+        ));
+        state.start_need_action(NeedAction::Retry("b".into()));
+        assert!(rx.try_recv().is_err());
     }
 
     #[test]
@@ -243,11 +307,11 @@ mod tests {
         };
         state.apply_backend_event(result(b, Err("Permission denied".into())), &mut tx);
         assert!(matches!(
-            state.operations.status(&call("b", "retry")),
+            state.operation_status(&call("b", "retry")),
             OperationStatus::Failed("Permission denied")
         ));
         assert!(matches!(
-            state.operations.status(&call("b", "resolve")),
+            state.operation_status(&call("b", "resolve")),
             OperationStatus::Idle
         ));
         state.trigger_operation_action(action("a", "retry"), &mut tx);

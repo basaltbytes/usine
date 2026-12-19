@@ -6,7 +6,7 @@ use super::{
     actions::primary_action_button, need_accent_color, render_notice_action_button,
     resolve_need_copy,
 };
-use crate::state::{AppState, NeedAction};
+use crate::state::{AppState, NeedStatus};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::open_external_url;
 use crate::ui::markdown::plain_markdown_el;
@@ -50,13 +50,13 @@ pub(super) fn reading_actions(
     need: &NeedView,
     prefix: &str,
     key: &str,
-    pending: Option<&NeedAction>,
+    status: NeedStatus<'_>,
     theme: &UsineTheme,
 ) -> Vec<El> {
     let id = need.attention_id();
     let mut actions = vec![
         Button::new("Details")
-            .disabled(pending.is_some())
+            .disabled(status.busy())
             .variant(ButtonVariant::Neutral)
             .control_size(ControlSize::Small)
             .on_press(move |s: &mut AppState| {
@@ -72,7 +72,7 @@ pub(super) fn reading_actions(
     {
         actions.push(
             Button::new("Open item")
-                .disabled(pending.is_some())
+                .disabled(status.busy())
                 .variant(ButtonVariant::Neutral)
                 .icon(&icons::EXTERNAL)
                 .control_size(ControlSize::Small)
@@ -120,8 +120,8 @@ pub(in crate::ui) fn mount_details(state: &AppState, theme: &UsineTheme, overlay
             theme,
         ));
     if !notice.actions.is_empty() {
-        let pending = state.pending_need(need);
-        let primary = primary_action_button(need, pending, &mut notice.actions, theme)
+        let status = state.need_status(need);
+        let primary = primary_action_button(need, status, &mut notice.actions, theme)
             .map(|button| button.key("need-details-primary"));
         let actions = notice
             .actions
@@ -133,7 +133,7 @@ pub(in crate::ui) fn mount_details(state: &AppState, theme: &UsineTheme, overlay
                     action,
                     format!("need-details-action-{idx}"),
                     ControlSize::Small,
-                    pending.is_some(),
+                    status.busy(),
                     theme,
                 )
             });
@@ -183,7 +183,7 @@ mod tests {
     }
 
     #[test]
-    fn details_sends_approval_once_and_tracks_declared_operations_independently() {
+    fn details_locks_approval_and_declared_operations_until_their_results() {
         use tokio::sync::mpsc;
         use usine_rune_core::commands::{AppCommand, BackendEvent, RunActionKind};
 
@@ -217,6 +217,24 @@ mod tests {
         }) if run_id == "run-142"));
         rt.click("need-details-primary");
         rt.click("need-details-action-0");
+        assert!(rx.try_recv().is_err());
+        assert!(
+            rt.elements()
+                .iter()
+                .any(|el| el.path.contains("need-details-dialog")
+                    && el.label.as_deref() == Some("Approving…"))
+        );
+        rt.update(|s, tx| {
+            s.apply_backend_event(
+                BackendEvent::RunActionFinished {
+                    run_id: "run-142".into(),
+                    label: "Approve".into(),
+                    error: Some("Approval refused".into()),
+                },
+                tx,
+            )
+        });
+        rt.click("need-details-action-0");
         let Ok(AppCommand::CallOperation {
             request_id,
             operation,
@@ -226,6 +244,7 @@ mod tests {
             panic!("expected the declared check operation");
         };
         assert_eq!(operation, "acme.check");
+        rt.click("need-details-primary");
         rt.click("need-details-action-0");
         assert!(rx.try_recv().is_err());
         rt.update(|s, tx| {
@@ -241,16 +260,20 @@ mod tests {
         });
         rt.frame(1.0 / 60.0);
         rt.settle_all();
-        for label in ["Approving…", "Check failed"] {
-            assert!(
-                rt.elements()
-                    .iter()
-                    .any(|el| el.path.contains("need-details-dialog")
-                        && (el.text.as_deref() == Some(label)
-                            || el.label.as_deref() == Some(label))),
-                "missing {label}"
-            );
-        }
+        assert!(
+            rt.elements()
+                .iter()
+                .any(|el| el.path.contains("need-details-dialog")
+                    && el.text.as_deref() == Some("Check failed"))
+        );
+        rt.click("need-details-primary");
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(AppCommand::RunAction {
+                action: RunActionKind::Approve,
+                ..
+            })
+        ));
     }
 
     #[test]

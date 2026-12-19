@@ -46,7 +46,7 @@ pub(super) fn needs_attention(state: &mut AppState) {
         overview.set_attention(vec![pending, budget, refused], vec![]);
     }
     state.sync_attention();
-    let _request = state.operations.begin(send);
+    let _request = state.begin_operation(send);
 }
 
 pub(super) fn need_details(state: &mut AppState) {
@@ -110,6 +110,7 @@ pub(super) fn dismissing(state: &mut AppState) {
         state.pending_needs.push(NeedAction::Dismiss {
             id: need.attention_id(),
             revision: need.attention_revision(),
+            run_id: need.run_id().map(str::to_owned),
         });
     }
 }
@@ -122,6 +123,7 @@ pub(super) fn undoing(state: &mut AppState) {
         state.pending_needs.push(NeedAction::Undo {
             id: need.attention_id(),
             revision: need.attention_revision(),
+            run_id: need.run_id().map(str::to_owned),
         });
         overview.set_attention(Vec::new(), vec![need]);
         state.dismissed_expanded = true;

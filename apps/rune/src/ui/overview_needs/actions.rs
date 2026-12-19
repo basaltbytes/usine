@@ -6,7 +6,7 @@ use usine_rune_core::commands::InterveneKind;
 /// A dedicated button replaces the matching notice operation and honors both permission checks.
 pub(super) fn primary_action_button(
     need: &NeedView,
-    pending: Option<&NeedAction>,
+    status: NeedStatus<'_>,
     operations: &mut Vec<Action>,
     theme: &UsineTheme,
 ) -> Option<El> {
@@ -39,7 +39,7 @@ pub(super) fn primary_action_button(
         }
         true
     });
-    let mut button = Button::new(if pending == Some(&action) {
+    let mut button = Button::new(if status.pending() == Some(&action) {
         action.label()
     } else {
         label
@@ -47,7 +47,7 @@ pub(super) fn primary_action_button(
     .icon(icon)
     .variant(ButtonVariant::Contrast)
     .control_size(ControlSize::Small)
-    .disabled(pending.is_some() || !permission.allowed)
+    .disabled(status.busy() || !permission.allowed)
     .on_press(move |s: &mut AppState| s.start_need_action(action.clone()));
     if !permission.allowed
         && let Some(reason) = permission.reason_plain()
@@ -75,8 +75,9 @@ pub(super) fn build_active_need_actions(
     let can_dismiss = need.can_dismiss();
     let tag = need.tag();
     let mut notice_actions = need.actions();
-    let pending = state.pending_need(need);
-    let busy = pending.is_some();
+    let status = state.need_status(need);
+    let pending = status.pending();
+    let busy = status.busy();
     let button = |label: &str| Button::new(label.to_owned()).disabled(busy);
 
     if let Some((run, attempt, target)) = need.background_wait_target() {
@@ -162,8 +163,7 @@ pub(super) fn build_active_need_actions(
                 return actions;
             }
 
-            if let Some(approve) = primary_action_button(need, pending, &mut notice_actions, theme)
-            {
+            if let Some(approve) = primary_action_button(need, status, &mut notice_actions, theme) {
                 actions = actions.child(approve.key(format!("{prefix}-approve-{need_id}")));
             }
             if let Some(run_id) = need.run_id() {
@@ -199,7 +199,7 @@ pub(super) fn build_active_need_actions(
             }
         }
         "CycleBudgetNeed" => {
-            if let Some(reset) = primary_action_button(need, pending, &mut notice_actions, theme) {
+            if let Some(reset) = primary_action_button(need, status, &mut notice_actions, theme) {
                 actions = actions.child(reset.key(format!("{prefix}-reset-budget-{need_id}")));
             }
         }
@@ -238,13 +238,14 @@ pub(super) fn build_active_need_actions(
                                 .variant(ButtonVariant::Neutral)
                                 .control_size(ControlSize::Small)
                                 .on_press(move |s: &mut AppState| {
-                                    s.send(AppCommand::RunAction {
-                                        run_id: rid.clone(),
-                                        action: RunActionKind::PickOutcome {
+                                    s.start_run_action(
+                                        &rid,
+                                        RunActionKind::PickOutcome {
                                             attempt_id: aid.clone(),
                                             outcome: outcome.clone(),
                                         },
-                                    });
+                                        "Picking outcome…",
+                                    );
                                 })
                                 .build(&theme.kit)
                                 .key(format!("{prefix}-pick-{need_id}-{o_idx}")),
@@ -259,12 +260,13 @@ pub(super) fn build_active_need_actions(
                             .variant(ButtonVariant::Neutral)
                             .control_size(ControlSize::Small)
                             .on_press(move |s: &mut AppState| {
-                                s.send(AppCommand::RunAction {
-                                    run_id: rid.clone(),
-                                    action: RunActionKind::ApplyCiLabels {
+                                s.start_run_action(
+                                    &rid,
+                                    RunActionKind::ApplyCiLabels {
                                         attempt_id: aid.clone(),
                                     },
-                                });
+                                    "Applying CI labels…",
+                                );
                             })
                             .build(&theme.kit)
                             .key(format!("{prefix}-ci-{need_id}")),
@@ -385,9 +387,9 @@ pub(super) fn build_active_need_actions(
             {
                 let target_worker = worker.to_owned();
                 let running = need.running_count().unwrap_or(0);
-                let busy = state.workers_ui.discarding.contains(worker);
-                let disabled = running > 0 || busy || pending.is_some();
-                let mut discard_btn = Button::new(if busy {
+                let discarding = state.workers_ui.discarding.contains(worker);
+                let disabled = running > 0 || discarding || busy;
+                let mut discard_btn = Button::new(if discarding {
                     "Discarding…"
                 } else {
                     "Discard leftovers"
@@ -456,7 +458,7 @@ pub(super) fn build_active_need_actions(
         }
     }
 
-    actions = actions.children(reading_actions(need, prefix, &need_id, pending, theme));
+    actions = actions.children(reading_actions(need, prefix, &need_id, status, theme));
 
     let mut dismiss_btn = button(
         pending
@@ -472,10 +474,12 @@ pub(super) fn build_active_need_actions(
     if can_dismiss.allowed {
         dismiss_btn = dismiss_btn.on_press({
             let id = attention_id.clone();
+            let run_id = need.run_id().map(str::to_owned);
             move |s: &mut AppState| {
                 s.start_need_action(NeedAction::Dismiss {
                     id: id.clone(),
                     revision: revision.clone(),
+                    run_id: run_id.clone(),
                 });
             }
         });

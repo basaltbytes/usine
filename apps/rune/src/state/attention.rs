@@ -11,11 +11,50 @@ pub enum NeedAction {
     Retry(String),
     RetryWithCurrentAgent(String),
     Reset(String),
-    Dismiss { id: String, revision: String },
-    Undo { id: String, revision: String },
+    Dismiss {
+        id: String,
+        revision: String,
+        run_id: Option<String>,
+    },
+    Undo {
+        id: String,
+        revision: String,
+        run_id: Option<String>,
+    },
+}
+
+#[derive(Clone, Copy)]
+pub enum NeedStatus<'a> {
+    Idle,
+    Pending(&'a NeedAction),
+    Locked,
+}
+
+impl<'a> NeedStatus<'a> {
+    pub fn busy(self) -> bool {
+        !matches!(self, Self::Idle)
+    }
+
+    pub fn pending(self) -> Option<&'a NeedAction> {
+        match self {
+            Self::Pending(action) => Some(action),
+            _ => None,
+        }
+    }
 }
 
 impl NeedAction {
+    pub(super) fn run_id(&self) -> Option<&str> {
+        match self {
+            Self::Approve(run)
+            | Self::Cancel(run)
+            | Self::Retry(run)
+            | Self::RetryWithCurrentAgent(run) => Some(run),
+            Self::Dismiss { run_id, .. } | Self::Undo { run_id, .. } => run_id.as_deref(),
+            Self::Reset(_) => None,
+        }
+    }
+
     pub fn label(&self) -> &'static str {
         match self {
             Self::Approve(_) => "Approving…",
@@ -36,7 +75,7 @@ impl NeedAction {
                 need.tag() == "RunFailureNeed" && need.run_id() == Some(run)
             }
             Self::Reset(ask) => need.ask_id() == Some(ask),
-            Self::Dismiss { id, revision } | Self::Undo { id, revision } => {
+            Self::Dismiss { id, revision, .. } | Self::Undo { id, revision, .. } => {
                 need.attention_id() == *id && need.attention_revision() == *revision
             }
         }
@@ -61,8 +100,8 @@ impl NeedAction {
                 action: RunActionKind::Retry,
             },
             Self::Reset(ask_id) => AppCommand::ResetCycleBudget { ask_id },
-            Self::Dismiss { id, revision } => AppCommand::DismissNeed { id, revision },
-            Self::Undo { id, revision } => AppCommand::UndoDismissNeed { id, revision },
+            Self::Dismiss { id, revision, .. } => AppCommand::DismissNeed { id, revision },
+            Self::Undo { id, revision, .. } => AppCommand::UndoDismissNeed { id, revision },
         }
     }
 }
@@ -134,24 +173,62 @@ impl AppState {
             .map(|at| (Some("First seen"), at.as_str()))
     }
 
-    pub fn pending_need(&self, need: &NeedView) -> Option<&NeedAction> {
-        self.pending_needs
+    pub fn need_status(&self, need: &NeedView) -> NeedStatus<'_> {
+        if let Some(action) = self
+            .pending_needs
             .iter()
             .find(|action| action.matches(need))
+        {
+            NeedStatus::Pending(action)
+        } else if need.run_id().is_some_and(|run| self.run_busy(run)) {
+            NeedStatus::Locked
+        } else {
+            NeedStatus::Idle
+        }
     }
 
     pub fn start_need_action(&mut self, action: NeedAction) {
-        if self.pending_needs.contains(&action) {
+        if self.pending_needs.contains(&action)
+            || action.run_id().is_some_and(|run| self.run_busy(run))
+        {
             return;
         }
-        let command = action.command();
-        if let AppCommand::RunAction { run_id, .. } = &command {
+        if self.send_attention_action(action.command(), action.label()) {
+            self.pending_needs.push(action);
+        }
+    }
+
+    pub fn start_run_action(&mut self, run_id: &str, action: RunActionKind, label: &'static str) {
+        if !self.run_busy(run_id) {
+            self.send_attention_action(
+                AppCommand::RunAction {
+                    run_id: run_id.to_owned(),
+                    action,
+                },
+                label,
+            );
+        }
+    }
+
+    fn send_attention_action(&mut self, command: AppCommand, label: &str) -> bool {
+        let run_id = match &command {
+            AppCommand::RunAction { run_id, .. } => Some(run_id.clone()),
+            _ => None,
+        };
+        if !self
+            .cmd_tx
+            .as_ref()
+            .is_some_and(|tx| tx.send(command).is_ok())
+        {
+            self.push_toast("The desktop app is disconnected.", true);
+            return false;
+        }
+        if let Some(run_id) = run_id {
             self.board_ui
                 .pending_run_actions
-                .insert(run_id.clone(), action.label().into());
+                .insert(run_id, label.into());
         }
-        self.pending_needs.push(action);
-        self.send(command);
+        true
     }
 
     pub(super) fn finish_need_action(&mut self, target: AttentionTarget, success: bool) {
@@ -168,7 +245,8 @@ impl AppState {
                 ) => run == id,
                 (NeedAction::Reset(ask), AttentionTarget::CycleBudget(id)) => ask == id,
                 (
-                    NeedAction::Dismiss { id, revision } | NeedAction::Undo { id, revision },
+                    NeedAction::Dismiss { id, revision, .. }
+                    | NeedAction::Undo { id, revision, .. },
                     AttentionTarget::Entry(entry),
                 ) => id == &entry.id && revision == &entry.revision,
                 _ => false,

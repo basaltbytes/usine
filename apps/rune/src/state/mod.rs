@@ -45,7 +45,7 @@ use crate::ui::live_clock::LiveClockStore;
 
 pub use crate::ui::scenes::scenes;
 pub use attachments::{Composer, DraftFiles};
-pub use attention::NeedAction;
+pub use attention::{NeedAction, NeedStatus};
 pub use board::{
     BoardCancelConfirm, BoardDragState, BoardMenuSub, BoardMovePhase, BoardUiState,
     FoldedLaneState, IssueDraft, IssueMenu, IssuePhase, TaskRunHistoryCache, TrackedBoardMove,

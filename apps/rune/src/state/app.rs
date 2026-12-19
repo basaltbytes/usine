@@ -322,7 +322,7 @@ impl AppState {
                     repository,
                 };
                 if confirm {
-                    if !self.operations.status(&call).busy() {
+                    if !self.operation_status(&call).busy() {
                         self.pending_operation_confirm = Some(call);
                     }
                 } else {

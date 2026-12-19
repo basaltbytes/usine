@@ -14,7 +14,7 @@ use rune_kit::{Button, ButtonVariant, ControlSize};
 use usine_rune_core::api::types::{FailureView, NeedView, OperatorView};
 use usine_rune_core::commands::{AppCommand, RunActionKind};
 
-use crate::state::{AppState, NeedAction, Route};
+use crate::state::{AppState, NeedAction, NeedStatus, Route};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{empty_state, section_heading};
 use crate::ui::live_clock::LiveClockKind;
@@ -289,7 +289,7 @@ pub(super) fn render_dismissed_card(
     let attention_id = need.attention_id();
     let revision = need.attention_revision();
     let can_undo = need.can_undo_dismiss();
-    let pending = state.pending_need(need);
+    let status = state.need_status(need);
     let (title, detail_line) = resolve_need_copy(need, state);
     let meta = need_meta_row(need, state, theme);
 
@@ -298,7 +298,7 @@ pub(super) fn render_dismissed_card(
         let rid = run_id.to_owned();
         actions = actions.child(
             Button::new("Open run")
-                .disabled(pending.is_some())
+                .disabled(status.busy())
                 .variant(ButtonVariant::Neutral)
                 .control_size(ControlSize::Small)
                 .on_press(move |s: &mut AppState| s.open_run_drawer(rid.clone()))
@@ -306,20 +306,22 @@ pub(super) fn render_dismissed_card(
                 .key(format!("{prefix}-dismissed-open-run-{key_id}")),
         );
     }
-    let mut undo_btn = Button::new(pending.map_or("Undo", NeedAction::label))
+    let mut undo_btn = Button::new(status.pending().map_or("Undo", NeedAction::label))
         .variant(ButtonVariant::Neutral)
         .control_size(ControlSize::Small)
-        .disabled(pending.is_some() || !can_undo.allowed);
+        .disabled(status.busy() || !can_undo.allowed);
     if let Some(reason) = can_undo.reason_plain() {
         undo_btn = undo_btn.help(reason);
     }
     if can_undo.allowed {
         undo_btn = undo_btn.on_press({
             let id = attention_id.clone();
+            let run_id = need.run_id().map(str::to_owned);
             move |s: &mut AppState| {
                 s.start_need_action(NeedAction::Undo {
                     id: id.clone(),
                     revision: revision.clone(),
+                    run_id: run_id.clone(),
                 });
             }
         });
@@ -335,7 +337,7 @@ pub(super) fn render_dismissed_card(
         need,
         &dismissed_prefix,
         &key_id,
-        pending,
+        status,
         theme,
     ));
     let mut body = col()
