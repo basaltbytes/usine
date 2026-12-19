@@ -2,8 +2,7 @@
 
 use rune::{El, Tx, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, Callout, ControlSize, ScrollBar};
-use serde_json::Value;
-use usine_rune_core::api::types::ReloadPreflightCause;
+use usine_rune_core::api::types::{ConfigFileError, ReloadPreflightCause};
 use usine_rune_core::commands::{AppCommand, ConfigurationWriteError};
 
 use super::shell::reload_entity_from_latest;
@@ -12,34 +11,19 @@ use crate::state::AppState;
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::markdown::sanitize_key_segment;
 
-pub(super) fn render_quarantine_banner(quarantine: &Value, theme: &UsineTheme) -> El {
-    let file = quarantine
-        .get("file")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
-    let stage = quarantine
-        .get("stage")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
-    let message = quarantine
-        .get("message")
-        .and_then(Value::as_str)
-        .map(ToOwned::to_owned)
-        .unwrap_or_else(|| {
-            quarantine
-                .as_str()
-                .map(ToOwned::to_owned)
-                .unwrap_or_else(|| quarantine.to_string())
-        });
-
-    let mut meta_parts = Vec::new();
-    if !file.is_empty() {
-        meta_parts.push(file.to_owned());
+fn stage_label(stage: &str) -> &str {
+    match stage {
+        "read" => "Could not read the file",
+        "yaml" => "Frontmatter is not valid YAML",
+        "frontmatter" => "Frontmatter block missing or not closed",
+        "schema" => "Invalid file name or field value",
+        "expression" => "Invalid expression",
+        "reference" => "Unknown agent, repository, or tag",
+        _ => "Configuration error",
     }
-    if !stage.is_empty() {
-        meta_parts.push(format!("stage: {stage}"));
-    }
+}
 
+pub(super) fn render_quarantine_banner(error: &ConfigFileError, theme: &UsineTheme) -> El {
     let mut inner = col()
         .key("entity-quarantine-banner")
         .role("alert")
@@ -61,20 +45,37 @@ pub(super) fn render_quarantine_banner(quarantine: &Value, theme: &UsineTheme) -
                 ),
         );
 
-    if !meta_parts.is_empty() {
+    if !error.file.is_empty() {
         inner = inner.child(
-            text(meta_parts.join(" · "))
+            text(error.file.clone())
                 .font(theme.mono_sm())
-                .color(theme.colors.subtext1),
+                .color(theme.colors.subtext1)
+                .wrap(),
         );
     }
 
-    inner.child(
-        text(message)
-            .font(theme.kit.ty.small)
-            .color(theme.colors.text)
-            .wrap(),
-    )
+    inner = inner
+        .child(
+            text(stage_label(&error.stage))
+                .font(theme.kit.ty.small_medium)
+                .color(theme.colors.warning)
+                .wrap(),
+        )
+        .child(
+            text(error.display_message().to_owned())
+                .font(theme.kit.ty.small)
+                .color(theme.colors.text)
+                .wrap(),
+        );
+    if let Some(expression) = &error.expression {
+        inner = inner.child(
+            text(expression.clone())
+                .font(theme.mono_sm())
+                .color(theme.colors.subtext0)
+                .wrap_anywhere(),
+        );
+    }
+    inner
 }
 
 /// Renders structured error / conflict diagnostics for a [`ConfigurationWriteError`].
@@ -508,7 +509,7 @@ pub fn render_write_error_banner(
             .fill(theme.colors.run_failed.alpha(0.09))
             .border(1.0, tone_border(theme.colors.run_failed))
             .child(
-                text(format!("Configuration error ({stage})"))
+                text(stage_label(stage))
                     .font(theme.kit.ty.ui_medium)
                     .color(theme.colors.run_failed),
             )
@@ -558,5 +559,24 @@ pub fn render_write_error_banner(
             .description(message.clone())
             .build(&theme.kit)
             .key(format!("entity-other-err-{safe_id}")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::stage_label;
+
+    #[test]
+    fn file_errors_explain_every_server_stage() {
+        for (stage, label) in [
+            ("read", "Could not read the file"),
+            ("yaml", "Frontmatter is not valid YAML"),
+            ("frontmatter", "Frontmatter block missing or not closed"),
+            ("schema", "Invalid file name or field value"),
+            ("expression", "Invalid expression"),
+            ("reference", "Unknown agent, repository, or tag"),
+        ] {
+            assert_eq!(stage_label(stage), label);
+        }
     }
 }

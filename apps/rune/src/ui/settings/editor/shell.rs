@@ -1,7 +1,7 @@
 //! Configuration entity editor shell, save dispatch, mode switching, and draft management.
 
 use rune::{El, TextEdit, col, icon, row, text};
-use rune_kit::{Button, ButtonVariant, Callout, ControlSize, TextArea, TextAreaMetrics, TextInput};
+use rune_kit::{Button, ButtonVariant, Callout, CodeEditor, ControlSize, TextInput};
 use serde_json::Value;
 use usine_rune_core::api::types::{ConfigurationReplacement, ConfigurationWrite};
 use usine_rune_core::commands::{AppCommand, ConfigurationWriteError};
@@ -150,7 +150,7 @@ fn discard_entity_draft(state: &mut AppState, direct_edit: bool) {
 /// - Structured write error & conflict diagnostics (`StaleRevision`, `ConfigurationInvalid`,
 ///   `RestartRequired`, `ReloadPreflight`, `Other`)
 /// - Inline Delete confirmation card with entity references and optional commit message
-/// - Structured `form_body` or monospace `TextArea` source editor
+/// - Structured `form_body` or numbered `CodeEditor` source editor
 /// - Bottom Save bar with optional commit message, live `SaveProgress`, Discard, and Save changes
 pub fn entity_editor_shell(
     state: &AppState,
@@ -523,31 +523,35 @@ pub fn entity_editor_shell(
         root = root.child(delete_card);
     }
 
-    // 6. Main body: source TextArea in text_mode, structured form_body when editing, or read_body.
+    // 6. Main body: source editor in text_mode, structured form_body when editing, or read_body.
     let main_body = if show_editor {
         if ed.text_mode {
-            let mut mono_kit = theme.kit.clone();
-            mono_kit.metrics.text_area = Some(TextAreaMetrics {
-                style: theme.mono_table(),
-                padding: 12.0,
-            });
+            let language = match config.kind.as_str() {
+                "agent" | "loop" => "markdown",
+                _ => "yaml",
+            };
             settings_card(
                 "Configuration source",
                 Some("Edit YAML or Markdown. The server checks your draft as you type."),
                 None,
-                TextArea::new(&ed.source_input)
+                CodeEditor::new(&ed.source_input)
+                    .language(language)
+                    .label("Configuration source")
+                    .style(theme.mono_table())
+                    .gutter_digits(1)
+                    .highlight_active_line(false)
+                    .wrap(false)
                     .placeholder("Paste or edit configuration text…")
                     .width(None)
                     .rows(14)
                     .max_height(460.0)
-                    .return_inserts_newline(true)
                     .scroll_bar_styled(theme.scroll_bar())
                     .read_only(ed.saving)
                     .on_edit(|s: &mut AppState| &mut s.entity_editor.source_input)
                     .on_change(|s: &mut AppState, _| {
                         s.entity_editor.changed();
                     })
-                    .build(&mono_kit)
+                    .build(&theme.kit)
                     .key(format!("entity-source-textarea-{safe_id}")),
                 theme,
             )
