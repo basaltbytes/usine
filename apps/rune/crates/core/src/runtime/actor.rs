@@ -204,7 +204,7 @@ pub(super) struct RuntimeActor {
     pub(super) pending_loop_checks: HashMap<String, JoinHandle<()>>,
     pub(super) review_saves: ReviewSaveQueue,
     pub(super) refreshes: RefreshCoordinator,
-    pub(super) pending_sse_plan: Option<RefreshPlan>,
+    pending_sse_plan: refresh::PendingNotices,
     pub(super) sse_flush_deadline: Option<tokio::time::Instant>,
     pub(super) overview_loaded: bool,
     pub(super) initial_reads: Option<InitialReads>,
@@ -304,7 +304,7 @@ pub(crate) async fn run_actor(
         pending_loop_checks: HashMap::new(),
         review_saves: ReviewSaveQueue::default(),
         refreshes: RefreshCoordinator::default(),
-        pending_sse_plan: None,
+        pending_sse_plan: Default::default(),
         sse_flush_deadline: None,
         overview_loaded: false,
         initial_reads: None,
@@ -449,7 +449,7 @@ impl RuntimeActor {
     pub(super) fn clear_refresh_state(&mut self) {
         self.refreshes.clear();
         self.active_view.clear_task_pulls();
-        self.pending_sse_plan = None;
+        self.pending_sse_plan = Default::default();
         self.sse_flush_deadline = None;
         self.overview_loaded = false;
         self.initial_reads = None;

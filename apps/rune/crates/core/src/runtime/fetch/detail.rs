@@ -1,4 +1,6 @@
 use super::*;
+use crate::api::types::ItemView;
+use crate::runtime::refresh::{MergeOrigin, PullKey};
 
 /// Returns the highest sequence present in `detail.transcript` only.
 ///
@@ -159,30 +161,39 @@ impl FetchCtx {
         }
     }
 
-    pub async fn fetch_task_item(&self, key: TaskKey, pull: Option<u64>) {
-        let number = pull.unwrap_or(key.number);
+    pub async fn fetch_task_item(&self, key: TaskKey) {
+        if let Some(item) = self.task_description(&key, key.number).await {
+            self.emit(BackendEvent::TaskItemLoaded { key, item });
+        }
+    }
+
+    pub async fn fetch_task_pr_item(&self, key: TaskKey, pull_number: u64) {
+        if let Some(item) = self.task_description(&key, pull_number).await {
+            self.emit(BackendEvent::TaskPrItemLoaded {
+                key,
+                pull_number,
+                item,
+            });
+        }
+    }
+
+    async fn task_description(&self, key: &TaskKey, number: u64) -> Option<ItemView> {
         match self.client.item(&key.repository, number, None, None).await {
-            Ok(item) => self.emit(match pull {
-                Some(pull_number) => BackendEvent::TaskPrItemLoaded {
-                    key,
-                    pull_number,
-                    item,
-                },
-                None => BackendEvent::TaskItemLoaded { key, item },
-            }),
+            Ok(item) => Some(item),
             Err(err) => {
                 self.observe_api_error(&err);
                 debug!(repository = %key.repository, number, error = %err, "Optional item entries unavailable for task");
                 self.emit(BackendEvent::TaskDescriptionFailed {
-                    key,
+                    key: key.clone(),
                     number,
                     error: err.to_string(),
                 });
+                None
             }
         }
     }
 
-    pub async fn fetch_merge_check(&self, pull: &TaskKey, head: Option<&str>, report: bool) {
+    pub async fn fetch_merge_check(&self, pull: &PullKey, head: Option<&str>, origin: MergeOrigin) {
         let result = self
             .client
             .check_merge(&pull.repository, pull.number, head)
@@ -194,7 +205,7 @@ impl FetchCtx {
                     merge,
                 });
             });
-        if report {
+        if origin == MergeOrigin::Operator {
             self.finish_action("Check merge", result);
         } else if let Err(err) = result {
             self.observe_api_error(&err);

@@ -405,9 +405,9 @@ impl ActiveView {
                         .contains(&(project.clone(), lane.clone()))
             }
             RefreshSlot::Task(key) | RefreshSlot::TaskItem(key) => self.task.as_ref() == Some(key),
-            RefreshSlot::TaskPrItem(pull) => self.task.as_ref().is_some_and(|task| {
-                task.repository == pull.repository && self.newest_pull == Some(pull.number)
-            }),
+            RefreshSlot::TaskPrItem { task, pull } => {
+                self.task.as_ref() == Some(task) && self.newest_pull == Some(*pull)
+            }
             RefreshSlot::MergeCheck(pull) => self.task.as_ref().is_some_and(|task| {
                 task.repository == pull.repository && self.open_pulls.contains_key(&pull.number)
             }),

@@ -260,8 +260,7 @@ async fn first_notice_dispatches_immediately_and_next_notice_waits_for_window_en
         changes: Vec::new(),
     });
     assert!(actor.seen_initial_sse_reset);
-    assert!(actor.pending_sse_plan.is_none());
-    assert!(actor.sse_flush_deadline.is_none());
+    assert!(actor.next_refresh_deadline().is_none());
 
     // Irrelevant run notice on Overview does not arm a flush deadline.
     actor.handle_change_notice(ChangeNotice {
@@ -273,8 +272,7 @@ async fn first_notice_dispatches_immediately_and_next_notice_waits_for_window_en
             repository: None,
         }],
     });
-    assert!(actor.pending_sse_plan.is_none());
-    assert!(actor.sse_flush_deadline.is_none());
+    assert!(actor.next_refresh_deadline().is_none());
 
     tokio::time::advance(std::time::Duration::from_secs(1)).await;
     let start = tokio::time::Instant::now();
@@ -446,7 +444,7 @@ fn test_actor(sink: Arc<dyn EventSink>) -> (RuntimeActor, mpsc::UnboundedReceive
         pending_loop_checks: HashMap::new(),
         review_saves: ReviewSaveQueue::default(),
         refreshes: RefreshCoordinator::default(),
-        pending_sse_plan: None,
+        pending_sse_plan: Default::default(),
         sse_flush_deadline: None,
         overview_loaded: true,
         initial_reads: None,
@@ -540,7 +538,7 @@ async fn full_mode_sections_offline_errors_and_sse_reconnect_session_refresh_wor
         pending_loop_checks: HashMap::new(),
         review_saves: ReviewSaveQueue::default(),
         refreshes: RefreshCoordinator::default(),
-        pending_sse_plan: None,
+        pending_sse_plan: Default::default(),
         sse_flush_deadline: None,
         overview_loaded: true,
         initial_reads: None,
@@ -822,7 +820,7 @@ async fn sign_out_error_preserves_client_and_providers_and_config_write_tracking
         pending_loop_checks: HashMap::new(),
         review_saves: ReviewSaveQueue::default(),
         refreshes: RefreshCoordinator::default(),
-        pending_sse_plan: None,
+        pending_sse_plan: Default::default(),
         sse_flush_deadline: None,
         overview_loaded: true,
         initial_reads: None,

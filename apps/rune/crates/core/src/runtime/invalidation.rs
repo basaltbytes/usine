@@ -42,50 +42,6 @@ pub(crate) struct RefreshPlan {
 }
 
 impl RefreshPlan {
-    pub(crate) fn take_badges(&mut self) -> Self {
-        Self {
-            attention: std::mem::take(&mut self.attention),
-            unread: std::mem::take(&mut self.unread),
-            ..Self::default()
-        }
-    }
-
-    /// Merges another [`RefreshPlan`] into `self` by OR-ing every requested read flag.
-    pub(crate) fn merge(&mut self, other: Self) {
-        self.session |= other.session;
-        self.overview |= other.overview;
-        self.overview_shell |= other.overview_shell;
-        self.attention |= other.attention;
-        self.desk |= other.desk;
-        self.statistics |= other.statistics;
-        self.run_statistics |= other.run_statistics;
-        self.project |= other.project;
-        self.unfolded_lanes |= other.unfolded_lanes;
-        self.task |= other.task;
-        self.run_tail |= other.run_tail;
-        self.run_github_changes |= other.run_github_changes;
-        self.configuration |= other.configuration;
-        self.capabilities |= other.capabilities;
-        self.agents |= other.agents;
-        self.flow_project |= other.flow_project;
-        self.workers |= other.workers;
-        self.tokens |= other.tokens;
-        self.members |= other.members;
-        self.upgrade |= other.upgrade;
-        self.config_revisions |= other.config_revisions;
-        self.conversation_status |= other.conversation_status;
-        self.conversations |= other.conversations;
-        self.unread |= other.unread;
-        self.active_conversation |= other.active_conversation;
-        self.supervisor_grants |= other.supervisor_grants;
-        self.supervisor_actions |= other.supervisor_actions;
-        self.setup |= other.setup;
-        self.providers |= other.providers;
-        self.plugins |= other.plugins;
-        self.plugin_operations |= other.plugin_operations;
-        self.github_identity |= other.github_identity;
-    }
-
     /// Returns `true` when no read is scheduled in this plan.
     pub(crate) fn is_empty(&self) -> bool {
         !(self.session
@@ -667,7 +623,7 @@ mod tests {
     }
 
     #[test]
-    fn reset_notice_and_plan_merge_combine_active_reads() {
+    fn reset_notice_refreshes_all_active_reads() {
         let view = ActiveView {
             overview_open: false,
             board_or_tasks_open: true,
@@ -697,14 +653,6 @@ mod tests {
         assert!(plan.agents);
         assert!(plan.conversation_status);
         assert!(plan.conversations);
-
-        let mut merged = plan_invalidation(&notice("attention", "instance"), &view);
-        merged.merge(plan_invalidation(&notice("run", "run-1"), &view));
-        assert!(merged.attention);
-        assert!(merged.run_tail);
-        assert!(merged.run_github_changes);
-        assert!(!merged.overview);
-        assert!(!merged.is_empty());
     }
 
     #[test]

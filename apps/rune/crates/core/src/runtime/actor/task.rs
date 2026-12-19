@@ -1,6 +1,7 @@
 use super::*;
 use crate::api::types::TaskView;
 use crate::runtime::fetch::PullRevision;
+use crate::runtime::refresh::{MergeOrigin, PullKey};
 
 impl RuntimeActor {
     pub(super) fn check_merge(&mut self, repository: String, number: u64, head: Option<String>) {
@@ -12,10 +13,10 @@ impl RuntimeActor {
             return;
         }
         self.dispatch_refresh_slot(
-            RefreshSlot::MergeCheck(TaskKey { repository, number }),
+            RefreshSlot::MergeCheck(PullKey { repository, number }),
             SlotOptions {
                 merge_head: head,
-                report_merge: true,
+                merge_origin: MergeOrigin::Operator,
                 ..SlotOptions::default()
             },
         );
@@ -62,10 +63,6 @@ impl RuntimeActor {
             merge: None,
         });
 
-        let key = |number| TaskKey {
-            repository: canonical.repository.clone(),
-            number,
-        };
         self.dispatch_refresh_slot(
             RefreshSlot::TaskItem(canonical.clone()),
             SlotOptions {
@@ -75,7 +72,10 @@ impl RuntimeActor {
         );
         if let Some(number) = newest.filter(|n| *n != canonical.number) {
             self.dispatch_refresh_slot(
-                RefreshSlot::TaskPrItem(key(number)),
+                RefreshSlot::TaskPrItem {
+                    task: canonical.clone(),
+                    pull: number,
+                },
                 SlotOptions {
                     source,
                     ..SlotOptions::default()
@@ -84,7 +84,10 @@ impl RuntimeActor {
         }
         for (number, head) in changed {
             self.dispatch_refresh_slot(
-                RefreshSlot::MergeCheck(key(number)),
+                RefreshSlot::MergeCheck(PullKey {
+                    repository: canonical.repository.clone(),
+                    number,
+                }),
                 SlotOptions {
                     source,
                     merge_head: head,

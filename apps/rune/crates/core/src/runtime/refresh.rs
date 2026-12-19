@@ -11,6 +11,19 @@ use tokio::time::Instant;
 
 use crate::commands::TaskKey;
 
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct PullKey {
+    pub repository: String,
+    pub number: u64,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum MergeOrigin {
+    #[default]
+    Automatic,
+    Operator,
+}
+
 /// Logical read slot governed by single-flight deduplication.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum RefreshSlot {
@@ -22,8 +35,8 @@ pub(crate) enum RefreshSlot {
     UnfoldedLane(String, String),
     Task(TaskKey),
     TaskItem(TaskKey),
-    TaskPrItem(TaskKey),
-    MergeCheck(TaskKey),
+    TaskPrItem { task: TaskKey, pull: u64 },
+    MergeCheck(PullKey),
     Run(String),
     RunGitHubChanges(String),
     Capabilities,
@@ -63,7 +76,7 @@ impl RefreshSlot {
             | Self::UnfoldedLane(..)
             | Self::Task(_)
             | Self::TaskItem(_)
-            | Self::TaskPrItem(_)
+            | Self::TaskPrItem { .. }
             | Self::MergeCheck(_)
             | Self::RunGitHubChanges(_)
             | Self::Conversations
@@ -73,8 +86,8 @@ impl RefreshSlot {
         }
     }
 
-    fn runs_while_hidden(&self) -> bool {
-        matches!(self, Self::Attention | Self::UnreadConversations)
+    pub(crate) fn can_run_live(&self, visible: bool) -> bool {
+        visible || matches!(self, Self::Attention | Self::UnreadConversations)
     }
 }
 
@@ -92,8 +105,7 @@ pub(crate) struct SlotOptions {
     /// Only event-stream reads wait for the interval and a visible window.
     pub source: RefreshSource,
     pub merge_head: Option<String>,
-    /// Report the outcome of an explicit merge check to the operator.
-    pub report_merge: bool,
+    pub merge_origin: MergeOrigin,
     /// Upgrades a [`RefreshSlot::Overview`] fetch from `shell` view to `full` view.
     pub overview_full: bool,
     /// Upgrades a [`RefreshSlot::Project`] fetch from `board` view to `full` view.
@@ -110,7 +122,9 @@ impl SlotOptions {
             self.source = RefreshSource::Direct;
         }
         self.merge_head = other.merge_head;
-        self.report_merge |= other.report_merge;
+        if other.merge_origin == MergeOrigin::Operator {
+            self.merge_origin = MergeOrigin::Operator;
+        }
         self.overview_full |= other.overview_full;
         self.project_full |= other.project_full;
         self.full_reload |= other.full_reload;
@@ -134,7 +148,7 @@ impl SlotState {
         if options.source != RefreshSource::Live {
             return Some(now);
         }
-        if !visible && !slot.runs_while_hidden() {
+        if !slot.can_run_live(visible) {
             return None;
         }
         Some(self.last_start.map_or(now, |start| start + slot.interval()))
@@ -185,8 +199,6 @@ impl RefreshCoordinator {
                 if state.in_flight || state.pending.is_none() {
                     return None;
                 }
-                // Rune has no callback specific to showing a hidden window. Recheck only
-                // while there is deferred work, even if the event stream goes quiet.
                 state
                     .deadline(slot, visible, now)
                     .or_else(|| Some(now + Duration::from_millis(250)))
