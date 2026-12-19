@@ -1,4 +1,4 @@
-//! Deterministic headless UI scenes (part 1): registry, shared fixtures, boot, overview, board, tasks.
+//! Deterministic headless UI scenes (part 1): registry, shared fixtures, boot, overview.
 
 mod attention;
 mod desktop;
@@ -23,7 +23,7 @@ use usine_rune_core::commands::{LogLine, LogStream, ServerPhase, ServerSnapshot}
 use self::detail::{
     scene_conversations, scene_loops, scene_loops_drawer, scene_loops_label_edit, scene_loops_list,
     scene_notification_tray, scene_run, scene_run_drawer, scene_run_tools, scene_setup, scene_task,
-    scene_task_files, scene_task_walkthrough, scene_walkthrough_tables,
+    scene_task_files, scene_task_palette, scene_task_walkthrough, scene_walkthrough_tables,
 };
 use self::full::{
     scene_access, scene_agent_detail, scene_agents, scene_history, scene_instance_settings,
@@ -44,6 +44,9 @@ static SCENES: &[SceneEntry] = &[
     ("boot", scene_boot),
     ("boot-error", scene_boot_error),
     ("overview", scene_overview),
+    ("needs-attention", attention::needs_attention),
+    ("need-details", attention::need_details),
+    ("overview-approvals", attention::overview_approvals),
     ("overview-approving", attention::approving),
     ("overview-cancelling", attention::cancelling),
     ("overview-retrying", attention::retrying),
@@ -51,7 +54,7 @@ static SCENES: &[SceneEntry] = &[
     ("overview-undoing", attention::undoing),
     ("overview-resetting", attention::resetting),
     ("no-project-access", permissions::no_project_access),
-    ("board", scene_board),
+    ("board", reads::board),
     ("board-not-found", reads::board_missing),
     ("board-error", reads::board_failed),
     ("task-not-found", reads::task_missing),
@@ -60,10 +63,10 @@ static SCENES: &[SceneEntry] = &[
     ("setup-banner", reads::setup_banner),
     ("run-drawer", scene_run_drawer),
     ("notification-tray", scene_notification_tray),
-    ("tasks", scene_tasks),
+    ("tasks", reads::tasks),
     ("task", scene_task),
     ("task-from-card", reads::task_from_card),
-    ("task-palette", reads::task_palette),
+    ("task-palette", scene_task_palette),
     ("task-multi-repo", reads::multi_repository_task),
     ("task-truncated", reads::truncated_description),
     ("task-files", scene_task_files),
@@ -583,6 +586,7 @@ pub(crate) fn seed_ready_base(state: &mut AppState) {
         dismissed_needs: Vec::new(),
         web_pages: "essential".to_owned(),
     });
+    state.sync_attention();
     state.desk = DeskView {
         running: vec![RunningAttemptView {
             run: sample_run_summary("run-142", "core/implement", "Running"),
@@ -783,18 +787,4 @@ fn scene_boot_error(state: &mut AppState) {
 fn scene_overview(state: &mut AppState) {
     seed_ready_base(state);
     state.route = Route::Overview;
-}
-
-fn scene_board(state: &mut AppState) {
-    seed_ready_base(state);
-    state.route = Route::Board {
-        project: "core".to_owned(),
-    };
-}
-
-fn scene_tasks(state: &mut AppState) {
-    seed_ready_base(state);
-    state.route = Route::Tasks {
-        project: "core".to_owned(),
-    };
 }

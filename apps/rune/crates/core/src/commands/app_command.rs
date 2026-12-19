@@ -377,6 +377,7 @@ pub enum AppCommand {
         id: String,
     },
     CallOperation {
+        request_id: u64,
         operation: String,
         parameters: Map<String, Value>,
         repository: Option<String>,

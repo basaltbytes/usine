@@ -2,13 +2,10 @@
 
 use rune::{Color, Cursor, El, ScrollSpec, col, icon, row, text};
 use rune_kit::{Placement, Popover, ScrollBar};
-use usine_rune_core::api::types::NeedView;
 
 use crate::state::{AppState, Route};
 use crate::theme::{ThemedPopover, UsineTheme, icons};
-use crate::ui::overview_needs::{
-    DismissedList, need_kind_label, render_dismissed_card, render_need_row,
-};
+use crate::ui::overview_needs::{DismissedList, need_groups, render_dismissed_card};
 
 /// Renders the topbar Attention Bell button with a peach count badge when needs are present.
 pub fn bell_button(state: &AppState, theme: &UsineTheme) -> El {
@@ -115,41 +112,7 @@ pub fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El
                     .color(theme.colors.subtext0),
             )
     } else {
-        let grouped = group_needs_by_tag(needs);
-        let mut groups_col = col().key("notification-tray-groups").w_full().pb(8.0);
-        for (tag, entries) in grouped {
-            let mut group = col()
-                .key(format!("notification-tray-group-{tag}"))
-                .w_full()
-                .child(
-                    row()
-                        .w_full()
-                        .px(12.0)
-                        .pt(8.0)
-                        .pb(4.0)
-                        .gap(6.0)
-                        .center_y()
-                        .child(
-                            text(need_kind_label(tag))
-                                .font(theme.kit.ty.small_medium)
-                                .color(theme.colors.needs_you),
-                        )
-                        .child(
-                            text(entries.len().to_string())
-                                .font(theme.tabular_sm())
-                                .color(theme.colors.needs_you),
-                        ),
-                );
-            for (idx, need) in entries.iter().enumerate() {
-                let mut row_el = render_need_row(need, state, true, theme);
-                if idx > 0 {
-                    row_el = row_el.border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle);
-                }
-                group = group.child(row_el);
-            }
-            groups_col = groups_col.child(group);
-        }
-        groups_col
+        need_groups(state, needs, true, theme)
     };
 
     if let Some(overview) = &state.overview
@@ -225,19 +188,6 @@ pub fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El
         })
         .child(tray_content)
         .mount(theme, overlays);
-}
-
-fn group_needs_by_tag(needs: &[NeedView]) -> Vec<(&str, Vec<&NeedView>)> {
-    let mut groups: Vec<(&str, Vec<&NeedView>)> = Vec::new();
-    for need in needs {
-        let tag = need.tag();
-        if let Some((_, list)) = groups.iter_mut().find(|(existing, _)| *existing == tag) {
-            list.push(need);
-        } else {
-            groups.push((tag, vec![need]));
-        }
-    }
-    groups
 }
 
 #[cfg(test)]

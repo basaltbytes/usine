@@ -23,8 +23,8 @@ use crate::ui::{
     components::{
         empty_state, keycap, open_external_url, page_header, page_scroll, toast_stack_overlay,
     },
-    connections, conversations, first_launch, loops, notification_tray, overview, palette, run,
-    settings, setup, task_detail, tasks, updates,
+    connections, conversations, first_launch, loops, notification_tray, overview, overview_needs,
+    palette, run, settings, setup, task_detail, tasks, updates,
 };
 
 /// Main Rune view entry point for `usine-rune`.
@@ -105,6 +105,7 @@ fn shell_body(state: &AppState, cx: &mut Cx<AppState>, overlays: &mut Vec<El>) -
         overlays.push(palette::overlay(state, theme, commands));
     }
     mount_shell_dialogs(state, overlays);
+    overview_needs::mount_details(state, theme, overlays);
     dialogs::mount_operation_confirm_dialog(state, theme, overlays);
 
     let unread_indicator = state.needs_you_total() > 0
@@ -252,7 +253,7 @@ pub fn on_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
             state.pending_operation_confirm = None;
             return true;
         }
-        if dismiss_shell_dialog(state) {
+        if state.need_details_id.take().is_some() || dismiss_shell_dialog(state) {
             return true;
         }
         if state.notification_tray_open {
@@ -915,6 +916,12 @@ mod tests {
         rt.frame(1.0 / 60.0);
         assert!(rt.state.pending_operation_confirm.is_none());
         let cmd = rx.try_recv().expect("immediate CallOperation command");
+        let AppCommand::CallOperation {
+            request_id: id1, ..
+        } = cmd
+        else {
+            panic!("expected operation")
+        };
         assert!(matches!(
             cmd,
             AppCommand::CallOperation {
@@ -926,6 +933,18 @@ mod tests {
                 && label == "Refresh source"
                 && repository.as_deref() == Some("acme/core")
         ));
+
+        rt.update(|s, rtx| {
+            s.apply_backend_event(
+                BackendEvent::OperationResult {
+                    request_id: id1,
+                    operation: "github.poll".to_owned(),
+                    label: "Refresh source".to_owned(),
+                    result: Err("upstream timeout".to_owned()),
+                },
+                rtx,
+            );
+        });
 
         // 3. Confirmed operation opens dialog; Cancel clears without dispatching.
         let confirmed_action = Action::Operation {
@@ -964,6 +983,12 @@ mod tests {
         rt.frame(1.0 / 60.0);
         assert!(rt.state.pending_operation_confirm.is_none());
         let cmd = rx.try_recv().expect("confirmed CallOperation command");
+        let AppCommand::CallOperation {
+            request_id: id2, ..
+        } = cmd
+        else {
+            panic!("expected operation")
+        };
         assert!(matches!(
             cmd,
             AppCommand::CallOperation {
@@ -980,6 +1005,7 @@ mod tests {
         rt.update(|s, rtx| {
             s.apply_backend_event(
                 BackendEvent::OperationResult {
+                    request_id: id2,
                     operation: "github.reset_cursor".to_owned(),
                     label: "Reset source cursor".to_owned(),
                     result: Ok(Message {
@@ -987,14 +1013,6 @@ mod tests {
                         data: json!({}),
                         message: "Cursor reset for acme/core.".to_owned(),
                     }),
-                },
-                rtx,
-            );
-            s.apply_backend_event(
-                BackendEvent::OperationResult {
-                    operation: "github.reset_cursor".to_owned(),
-                    label: "Reset source cursor".to_owned(),
-                    result: Err("upstream timeout".to_owned()),
                 },
                 rtx,
             );
@@ -1007,7 +1025,7 @@ mod tests {
                 .any(|t| !t.options.is_error && t.options.title == "Cursor reset for acme/core.")
         );
         assert!(rt.state.toast_stack.entries().iter().any(|t| {
-            t.options.is_error && t.options.title == "Reset source cursor failed: upstream timeout"
+            t.options.is_error && t.options.title == "Refresh source failed: upstream timeout"
         }));
     }
 }

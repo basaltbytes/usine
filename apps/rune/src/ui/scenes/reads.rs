@@ -1,16 +1,30 @@
-use super::{scene_board, scene_setup, scene_task, scene_task_files};
+use super::{scene_setup, scene_task, scene_task_files, seed_ready_base};
 use crate::state::{AppState, Route, TaskTab};
 use usine_rune_core::commands::ReadError;
 
+pub(super) fn board(state: &mut AppState) {
+    seed_ready_base(state);
+    state.route = Route::Board {
+        project: "core".to_owned(),
+    };
+}
+
+pub(super) fn tasks(state: &mut AppState) {
+    seed_ready_base(state);
+    state.route = Route::Tasks {
+        project: "core".to_owned(),
+    };
+}
+
 pub(super) fn board_missing(state: &mut AppState) {
-    scene_board(state);
+    board(state);
     state.refresh.board_updated.clear();
     state.refresh.last_updated = None;
     state.project_error = Some(ReadError::NotFound);
 }
 
 pub(super) fn board_failed(state: &mut AppState) {
-    scene_board(state);
+    board(state);
     state.refresh.board_updated.clear();
     state.refresh.last_updated = None;
     state.project_error = Some(ReadError::Failed(
@@ -43,12 +57,6 @@ pub(super) fn description_failed(state: &mut AppState) {
             .description_errors
             .insert(188, "GitHub unavailable".to_owned());
     }
-}
-
-pub(super) fn task_palette(state: &mut AppState) {
-    scene_task(state);
-    state.palette_open = true;
-    state.palette_query.focused = true;
 }
 
 pub(super) fn multi_repository_task(state: &mut AppState) {
@@ -96,7 +104,7 @@ pub(super) fn setup_banner(state: &mut AppState) {
 }
 
 pub(super) fn task_from_card(state: &mut AppState) {
-    scene_board(state);
+    board(state);
     state.navigate(Route::TaskDetail {
         project: "core".into(),
         repository: "acme/core".into(),

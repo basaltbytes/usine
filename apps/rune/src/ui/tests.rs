@@ -63,7 +63,7 @@ fn build_scene_runtime(
 #[test]
 fn all_debug_scenes_layout_and_render_without_panicking() {
     let list = scenes();
-    assert_eq!(list.len(), 62, "expected all 62 registered debug scenes");
+    assert_eq!(list.len(), 65, "expected all 65 registered debug scenes");
 
     for (name, _) in list {
         let (rt, _rx) = build_scene_runtime(name);
@@ -71,6 +71,72 @@ fn all_debug_scenes_layout_and_render_without_panicking() {
         assert!(
             !elements.is_empty(),
             "scene `{name}` should produce rendered elements"
+        );
+    }
+}
+
+#[test]
+fn overview_refresh_keeps_first_seen_times_pending_spinners_and_refusals() {
+    let (mut rt, _) = build_scene_runtime("needs-attention");
+    rt.update(|state, tx| {
+        let overview = state.overview.clone().expect("ready overview");
+        state.deterministic_now_ms = state.deterministic_now_ms.map(|now| now + 120_000);
+        state.apply_backend_event(BackendEvent::OverviewLoaded(overview), tx);
+    });
+    rt.frame(1.0 / 60.0);
+    rt.settle_all();
+    let elements = rt.elements();
+    assert!(
+        elements.iter().any(|el| el.role == "progressbar"
+            && el
+                .path
+                .split('/')
+                .any(|key| key == "need-notice-action-delivery-0")),
+        "the pending Send again button should contain a spinner"
+    );
+    for expected in ["First seen", "You need write access to this repository."] {
+        assert!(
+            elements
+                .iter()
+                .any(|el| el.text.as_deref() == Some(expected)),
+            "missing {expected}"
+        );
+    }
+    for (relative, exact) in [
+        ("24m ago", "2026-12-08T21:24:00Z"),
+        ("38m ago", "2026-12-08T21:10:00Z"),
+        ("2m ago", "2026-12-08T21:46:00+00:00"),
+    ] {
+        assert!(
+            elements.iter().any(|el| el.text.as_deref() == Some(relative) && el.help.as_deref() == Some(exact)),
+            "missing {relative} with tooltip {exact}"
+        );
+    }
+}
+
+#[test]
+fn overview_truncates_approval_reasons_to_one_line_with_full_tooltips_in_both_lists() {
+    let (rt, _) = build_scene_runtime("overview-approvals");
+    let elements = rt.elements();
+    for (row, run) in [
+        ("running", &rt.state.desk.running[0].run),
+        ("outcome", &rt.state.desk.last_outcomes[0].run),
+    ] {
+        let key = format!("{row}-{}", run.id);
+        let reason = run
+            .approval_reason
+            .as_deref()
+            .expect("scene approval reason");
+        let line = reason.replace('\n', " ");
+        assert!(
+            elements
+                .iter()
+                .any(|el| el.path.split('/').any(|part| part == key)
+                    && el.text.as_deref() == Some(line.as_str())
+                    && el.truncate
+                    && !el.wrap
+                    && el.help.as_deref() == Some(reason)),
+            "missing single-line approval reason with full tooltip in {key}"
         );
     }
 }
