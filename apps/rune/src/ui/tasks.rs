@@ -367,7 +367,23 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &m
         )
 }
 
-fn repository_filter_strip(
+fn select_repository(state: &mut AppState, project: &str, repository: Option<&str>) {
+    if let Some(repo) = repository {
+        state
+            .tasks_repository_filter
+            .insert(project.to_owned(), repo.to_owned());
+    } else {
+        state.tasks_repository_filter.remove(project);
+    }
+    state.tasks_pool_popover = None;
+    if matches!(state.route, Route::TaskDetail { .. }) {
+        state.navigate(Route::Tasks {
+            project: project.to_owned(),
+        });
+    }
+}
+
+pub(super) fn repository_filter_strip(
     state: &AppState,
     project_id: &str,
     repositories: &[String],
@@ -390,10 +406,7 @@ fn repository_filter_strip(
         None,
         all_active,
         theme,
-        move |s: &mut AppState| {
-            s.tasks_repository_filter.remove(&pid_all);
-            s.tasks_pool_popover = None;
-        },
+        move |s| select_repository(s, &pid_all, None),
     ));
 
     for repo in repositories {
@@ -407,11 +420,7 @@ fn repository_filter_strip(
             Some(repo.as_str()),
             active,
             theme,
-            move |s: &mut AppState| {
-                s.tasks_repository_filter
-                    .insert(pid_repo.clone(), repo_val.clone());
-                s.tasks_pool_popover = None;
-            },
+            move |s| select_repository(s, &pid_repo, Some(&repo_val)),
         ));
     }
 

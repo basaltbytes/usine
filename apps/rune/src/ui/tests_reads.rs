@@ -487,3 +487,21 @@ fn files_distinguishes_unrecorded_attempts_from_attempts_without_new_commits() {
         assert!(shows(&rt, hint), "{scene}");
     }
 }
+
+#[test]
+fn task_header_opens_the_project_tasks_filtered_by_repository() {
+    let (rt, _) = mount_scene("task", SIZE, |_| {});
+    assert!(rt.find("tasks-repo-filter").is_none());
+
+    let (mut rt, _) = mount_scene("task-multi-repo", SIZE, |_| {});
+    click(&mut rt, "tasks-repo-pill-acme/sdk");
+    assert_eq!(
+        rt.state.route,
+        Route::Tasks {
+            project: "core".into()
+        }
+    );
+    assert!(shows(&rt, "No runs yet"));
+    click(&mut rt, "tasks-repo-pill-all");
+    assert!(rt.find("task-row-acme/core#142").is_some());
+}

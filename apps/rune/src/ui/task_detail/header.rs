@@ -261,6 +261,15 @@ pub fn view(
     let actions = (!action_items.is_empty())
         .then(|| row().gap(8.0).center_y().flex_wrap().children(action_items));
     let mut subtitle = col().w_full().gap(4.0).child(facts);
+    if let Some(project) = project.filter(|p| p.repositories.len() > 1) {
+        subtitle = subtitle.child(crate::ui::tasks::repository_filter_strip(
+            state,
+            project_id,
+            &project.repositories,
+            Some(&task.repository),
+            theme,
+        ));
+    }
     if let Some(opened_by) = &task.opened_by {
         subtitle = subtitle.child(opened_by_line(opened_by, theme));
     }
