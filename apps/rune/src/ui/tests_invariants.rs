@@ -44,8 +44,8 @@ fn all_debug_scenes_satisfy_strict_paint_keep_and_live_only_invariants() {
     let list = scenes();
     assert_eq!(
         list.len(),
-        43,
-        "expected exactly 43 registered debug scenes"
+        47,
+        "expected exactly 47 registered debug scenes"
     );
 
     for &(name, _) in list {
