@@ -14,8 +14,8 @@ use crate::theme::UsineTheme;
 use crate::ui::components::github_label_chip;
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
-    EntityEditorConfig, create_entity_panel, dispatch_entity_save, entity_editor_shell, fact_row,
-    field_divider, settings_card, settings_page,
+    EditorLayout, EntityEditorConfig, PageKind, create_entity_panel, dispatch_entity_save,
+    entity_editor_shell, fact_row, field_divider, settings_card, settings_page,
 };
 use crate::ui::settings::tabs::project_settings_tabs;
 use lanes::{board_lanes_card, project_label_suggestions, state_source_chip};
@@ -292,6 +292,7 @@ pub fn new_project_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Ve
 
     let content = create_entity_panel(
         state,
+        EditorLayout::Page(vec![]),
         "project",
         "New project",
         "Project ID",
@@ -310,7 +311,7 @@ pub fn new_project_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Ve
         theme,
     );
 
-    settings_page("new-project-scroll", 920.0, content, theme)
+    settings_page("new-project-scroll", PageKind::Form, content, theme)
 }
 
 /// Renders `Route::ProjectSettings`.
@@ -359,6 +360,7 @@ pub fn settings_view(
     let editor = entity_editor_shell(
         state,
         &cfg,
+        EditorLayout::Page(vec![project_settings_tabs(state, project, theme)]),
         Some(read_body),
         form_body,
         move |s: &mut AppState| {
@@ -387,10 +389,9 @@ pub fn settings_view(
         .grow(1.0)
         .shrink()
         .min_h(0.0)
-        .child(project_settings_tabs(state, project, theme))
         .child(settings_page(
             &format!("project-settings-scroll-{project}"),
-            920.0,
+            PageKind::Form,
             page_content,
             theme,
         ))

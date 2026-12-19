@@ -18,7 +18,9 @@ use usine_rune_core::api::types::{
 
 use crate::state::{AppState, Route, full_time_label};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{empty_state, item_mark_el, page_scroll, panel_card, section_heading};
+use crate::ui::components::{
+    empty_state, item_mark_el, page_header, page_scroll, panel_card, section_heading,
+};
 use crate::ui::live_clock::LiveClockKind;
 use crate::ui::overview_needs::attention_section;
 use crate::ui::run::parts::{short_loop_name, short_prefix};
@@ -168,40 +170,16 @@ pub fn view(state: &AppState, theme: &UsineTheme) -> El {
         )
     };
 
-    let header = row()
-        .key("overview-header")
-        .w_full()
-        .center_y()
-        .justify_between()
-        .gap(12.0)
-        .flex_wrap()
-        .child(
-            row()
-                .gap(12.0)
-                .center_y()
-                .flex_wrap()
-                .child(
-                    text("Overview")
-                        .font(theme.heading_xl())
-                        .color(theme.colors.text),
-                )
-                .child(
-                    text(counts)
-                        .key("overview-desk-counts")
-                        .font(theme.tabular_xs())
-                        .color(theme.colors.subtext0),
-                ),
-        )
-        .children(checked_el);
+    let counts = text(counts)
+        .key("overview-desk-counts")
+        .font(theme.kit.ty.ui)
+        .color(theme.colors.subtext0);
+    let header = page_header(text("Overview"), None, Some(counts), checked_el, theme);
 
     let ordered_projects = state.ordered_projects();
     let origin_lookup = OriginLookup::build(state, &ordered_projects);
 
-    let mut content = col()
-        .key("overview-content")
-        .w_full()
-        .gap(24.0)
-        .child(header);
+    let mut content = col().key("overview-content").child(header);
 
     if state.shows_statistics() {
         content = content.child(statistics::overview_section(state, theme));

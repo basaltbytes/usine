@@ -14,8 +14,9 @@ use crate::theme::{UsineTheme, rgb};
 use crate::ui::components::{github_label_chip, repository_mark_with_pixels};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
-    EntityEditorConfig, choice_pills, dispatch_entity_save, entity_editor_shell, fact_row,
-    field_block, field_divider, field_problem, settings_card, settings_page, status_pill,
+    EditorLayout, EntityEditorConfig, PageKind, choice_pills, dispatch_entity_save,
+    entity_editor_shell, fact_row, field_block, field_divider, field_problem, settings_card,
+    settings_page, status_pill,
 };
 use crate::ui::settings::tabs::{instance_settings_tabs, project_settings_tabs};
 
@@ -687,6 +688,10 @@ fn repository_detail_page(
     let editor = entity_editor_shell(
         state,
         &cfg,
+        EditorLayout::Page(vec![match project {
+            Some(project) => project_settings_tabs(state, project, theme),
+            None => instance_settings_tabs(state, theme),
+        }]),
         Some(read_body),
         form_body,
         move |s: &mut AppState| {
@@ -709,10 +714,6 @@ fn repository_detail_page(
             theme,
         ));
 
-    let tabs = match project {
-        Some(proj) => project_settings_tabs(state, proj, theme),
-        None => instance_settings_tabs(state, theme),
-    };
     let page_key = match project {
         Some(proj) => format!(
             "project-repo-page-{}-{safe_repo}",
@@ -734,8 +735,12 @@ fn repository_detail_page(
         .grow(1.0)
         .shrink()
         .min_h(0.0)
-        .child(tabs)
-        .child(settings_page(&scroll_key, 920.0, page_content, theme))
+        .child(settings_page(
+            &scroll_key,
+            PageKind::Form,
+            page_content,
+            theme,
+        ))
 }
 
 // ---------------------------------------------------------------------------

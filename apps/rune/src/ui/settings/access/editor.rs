@@ -5,10 +5,11 @@ use super::{
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::settings::editor::{
-    EntityEditorConfig, choice_pills, create_entity_panel, dispatch_entity_save,
+    EditorLayout, EntityEditorConfig, choice_pills, create_entity_panel, dispatch_entity_save,
     entity_editor_shell, fact_row, field_block, field_divider, field_problem, settings_card,
     status_pill,
 };
+use crate::ui::settings::tabs::{instance_settings_tabs, project_settings_tabs};
 use rune::{Cursor, El, TextEdit, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, TextInput};
 use usine_rune_core::api::types::PermissionScope;
@@ -52,6 +53,7 @@ pub(super) fn binding_create_panel(
 
     wrapper.child(create_entity_panel(
         state,
+        EditorLayout::Embedded(vec![]),
         "binding",
         "New role binding",
         "Binding name",
@@ -110,6 +112,10 @@ pub(super) fn binding_detail_page(
     entity_editor_shell(
         state,
         &cfg,
+        EditorLayout::Page(vec![match project {
+            Some(project) => project_settings_tabs(state, project, theme),
+            None => instance_settings_tabs(state, theme),
+        }]),
         Some(binding_readonly_card(state, binding, project, theme)),
         binding_form_body(state, binding, project, theme),
         move |s: &mut AppState| {

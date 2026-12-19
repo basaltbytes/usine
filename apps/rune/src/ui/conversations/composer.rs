@@ -91,40 +91,26 @@ pub fn new_conversation_view(
     let projects = state.ordered_projects();
     let creating = state.conversation_ui.creating_pending.is_some();
 
-    let mut title_left = row().gap(8.0).center_y().grow(1.0).shrink().min_w(0.0);
-    if in_panel {
-        title_left = title_left.child(
-            IconButton::new(&icons::ARROW_LEFT)
-                .variant(IconButtonVariant::GhostMuted)
-                .control_size(ControlSize::Small)
-                .label("Back to conversations")
-                .help("Back to conversations")
-                .on_press(|s: &mut AppState| {
-                    s.return_panel_to_inbox();
-                })
-                .build(&theme.kit)
-                .key("panel-new-back"),
-        );
-    }
-    title_left = title_left.child(
-        text("New conversation")
-            .font(theme.heading_lg())
-            .color(theme.colors.text),
+    let back = in_panel.then(|| {
+        IconButton::new(&icons::ARROW_LEFT)
+            .variant(IconButtonVariant::GhostMuted)
+            .control_size(ControlSize::Small)
+            .label("Back to conversations")
+            .help("Back to conversations")
+            .on_press(|s: &mut AppState| {
+                s.return_panel_to_inbox();
+            })
+            .build(&theme.kit)
+            .key("panel-new-back")
+    });
+    let header = super::pane_header(
+        "New conversation",
+        back,
+        None,
+        header_controls,
+        in_panel,
+        theme,
     );
-
-    let mut header = row()
-        .w_full()
-        .min_h(52.0)
-        .px(18.0)
-        .py(11.0)
-        .gap(8.0)
-        .center_y()
-        .justify_between()
-        .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
-        .child(title_left);
-    if let Some(ctrl) = header_controls {
-        header = header.child(ctrl);
-    }
 
     let mut scope_pills = row().w_full().gap(6.0).flex_wrap().center_y();
 

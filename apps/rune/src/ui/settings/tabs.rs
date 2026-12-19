@@ -17,7 +17,6 @@ fn settings_tab_button(
         .key(key)
         .role("tab")
         .h(38.0)
-        .px(4.0)
         .center_y()
         .cursor(Cursor::Pointer)
         .focusable(true)
@@ -65,7 +64,6 @@ pub fn project_settings_tabs(state: &AppState, project: &str, theme: &UsineTheme
         .key(format!("project-settings-tabs-{safe_project}"))
         .role("tablist")
         .w_full()
-        .px(24.0)
         .gap(20.0)
         .center_y()
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
@@ -122,7 +120,6 @@ pub fn instance_settings_tabs(state: &AppState, theme: &UsineTheme) -> El {
         .key("instance-settings-tabs")
         .role("tablist")
         .w_full()
-        .px(24.0)
         .gap(20.0)
         .center_y()
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle);

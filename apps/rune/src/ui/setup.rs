@@ -14,7 +14,7 @@ use usine_rune_core::commands::{AppCommand, BrowserAuthState, SetupManifestState
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
-    empty_state, open_external_url, page_scroll, panel_card, status_badge,
+    empty_state, open_external_url, page_header, page_scroll, panel_card, status_badge,
 };
 use crate::ui::stall::render_notice_action_button;
 
@@ -35,30 +35,19 @@ pub fn view(state: &AppState, theme: &UsineTheme) -> El {
     let activate_btn = Button::new("Activate factory")
         .icon(&icons::PLAY)
         .variant(ButtonVariant::Contrast)
-        .control_size(ControlSize::Large)
+        .control_size(ControlSize::Regular)
         .disabled(!can_activate || state.entity_editor.dirty || state.entity_editor.saving)
         .on_press(|s: &mut AppState| s.send(AppCommand::ActivateSetup))
         .build(&theme.kit)
         .shrink_by(0.0)
         .key("setup-activate-btn");
-    let header = spread_row()
-        .key("setup-header")
-        .gap(12.0)
-        .flex_wrap()
-        .child(
-            col()
-                .grow(1.0)
-                .shrink()
-                .min_w(220.0)
-                .gap(4.0)
-                .child(
-                    text("Factory setup")
-                        .font(theme.heading_xl())
-                        .color(theme.colors.text),
-                )
-                .child(subtitle),
-        )
-        .child(activate_btn);
+    let header = page_header(
+        text("Factory setup"),
+        None,
+        Some(subtitle),
+        Some(activate_btn),
+        theme,
+    );
 
     let providers = match &state.providers {
         Some(p) => providers_section(state, p, theme),

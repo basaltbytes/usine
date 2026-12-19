@@ -250,6 +250,8 @@ fn clicking_loop_header_opens_drawer_and_close_or_escape_dismisses_it() {
     assert!(rt.find("flow-loop-drawer").is_none());
 
     // Re-open, then press Escape to close
+    click_key(&mut rt, "flow-zoom-fit");
+    rt.settle_all();
     click_key(&mut rt, "flow-loop-header-core/review");
     assert_eq!(
         rt.state.loops_ui.drawer_loop.as_deref(),

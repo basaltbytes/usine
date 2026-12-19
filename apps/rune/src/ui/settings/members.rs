@@ -14,7 +14,7 @@ use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{empty_state, loading_skeleton_panel};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
-    field_block, settings_card, settings_page, settings_page_header, status_pill,
+    PageKind, field_block, settings_card, settings_page, settings_page_header, status_pill,
     two_step_danger_button,
 };
 
@@ -76,7 +76,7 @@ pub fn view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) -> El
         .child(add_member_card(state, theme))
         .child(members_table_card(state, theme));
 
-    settings_page("members-scroll", 1040.0, body, theme)
+    settings_page("members-scroll", PageKind::List, body, theme)
 }
 
 fn add_member_card(state: &AppState, theme: &UsineTheme) -> El {

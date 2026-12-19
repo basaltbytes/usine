@@ -10,7 +10,8 @@ use crate::theme::{UsineTheme, icons};
 use crate::ui::components::empty_state;
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
-    scope_value, set_optional, settings_card, settings_page, settings_page_header, status_pill,
+    PageKind, scope_value, set_optional, settings_card, settings_page, settings_page_header,
+    status_pill,
 };
 use crate::ui::settings::tabs::{instance_settings_tabs, project_settings_tabs};
 use editor::{binding_create_panel, binding_detail_page};
@@ -58,7 +59,8 @@ pub fn project_access_view(
             Some("Project role bindings and standing supervisor grants."),
             new_btn,
             theme,
-        ));
+        ))
+        .child(project_settings_tabs(state, project, theme));
 
     if creating_binding {
         content = content.child(binding_create_panel(state, Some(project), theme));
@@ -76,10 +78,9 @@ pub fn project_access_view(
         .grow(1.0)
         .shrink()
         .min_h(0.0)
-        .child(project_settings_tabs(state, project, theme))
         .child(settings_page(
             &format!("project-access-scroll-{safe_project}"),
-            1080.0,
+            PageKind::List,
             content,
             theme,
         ))
@@ -103,10 +104,9 @@ pub fn project_binding_view(
         .grow(1.0)
         .shrink()
         .min_h(0.0)
-        .child(project_settings_tabs(state, project, theme))
         .child(settings_page(
             &format!("project-binding-scroll-{safe_binding}"),
-            920.0,
+            PageKind::Form,
             binding_detail_page(state, Some(project), binding, theme),
             theme,
         ))
@@ -140,7 +140,8 @@ pub fn instance_access_view(state: &AppState, theme: &UsineTheme, _overlays: &mu
             Some("Instance role bindings and calls executed by supervisor turns."),
             new_btn,
             theme,
-        ));
+        ))
+        .child(instance_settings_tabs(state, theme));
 
     if creating_binding {
         content = content.child(binding_create_panel(state, None, theme));
@@ -158,10 +159,9 @@ pub fn instance_access_view(state: &AppState, theme: &UsineTheme, _overlays: &mu
         .grow(1.0)
         .shrink()
         .min_h(0.0)
-        .child(instance_settings_tabs(state, theme))
         .child(settings_page(
             "instance-access-scroll",
-            1080.0,
+            PageKind::List,
             content,
             theme,
         ))
@@ -181,10 +181,9 @@ pub fn instance_binding_view(
         .grow(1.0)
         .shrink()
         .min_h(0.0)
-        .child(instance_settings_tabs(state, theme))
         .child(settings_page(
             &format!("instance-binding-scroll-{safe_binding}"),
-            920.0,
+            PageKind::Form,
             binding_detail_page(state, None, binding, theme),
             theme,
         ))

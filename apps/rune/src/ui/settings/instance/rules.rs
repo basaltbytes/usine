@@ -10,9 +10,9 @@ use crate::state::{AppState, CreateEntityStep, HistoryUiState, Route};
 use crate::theme::UsineTheme;
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
-    EntityEditorConfig, choice_pills, create_entity_panel, dispatch_entity_save,
-    entity_editor_shell, field_block, field_divider, field_problem, field_row, scope_value,
-    settings_card, settings_page, status_pill, toggle_switch,
+    EditorLayout, EntityEditorConfig, PageKind, choice_pills, create_entity_panel,
+    dispatch_entity_save, entity_editor_shell, field_block, field_divider, field_problem,
+    field_row, scope_value, settings_card, settings_page, status_pill, toggle_switch,
 };
 use crate::ui::settings::tabs::instance_settings_tabs;
 
@@ -129,10 +129,9 @@ pub(crate) fn rule_view(state: &AppState, theme: &UsineTheme) -> El {
         .grow(1.0)
         .shrink()
         .min_h(0.0)
-        .child(instance_settings_tabs(state, theme))
         .child(settings_page(
             "rule-editor-scroll",
-            980.0,
+            PageKind::Form,
             editor(state, theme),
             theme,
         ))
@@ -146,9 +145,9 @@ fn editor(state: &AppState, theme: &UsineTheme) -> El {
         .and_then(|e| e.can.as_ref())
         .is_none_or(|can| can.replace_configuration_entity.allowed);
     let form = rule_form(state, ed.saving || !can_edit, theme);
-    let mut page = col().w_full().gap(12.0);
+    let mut navigation = vec![instance_settings_tabs(state, theme)];
     if !ed.creating || ed.create_step == CreateEntityStep::Form {
-        page = page.child(
+        navigation.push(
             row().child(
                 Button::new("Back to instance settings")
                     .variant(ButtonVariant::GhostMuted)
@@ -160,8 +159,9 @@ fn editor(state: &AppState, theme: &UsineTheme) -> El {
         );
     }
     if ed.creating {
-        return page.child(create_entity_panel(
+        return create_entity_panel(
             state,
+            EditorLayout::Page(navigation),
             "rule",
             "New supervisor rule",
             "Rule name",
@@ -171,7 +171,7 @@ fn editor(state: &AppState, theme: &UsineTheme) -> El {
             save,
             back,
             theme,
-        ));
+        );
     }
     let cfg = EntityEditorConfig {
         title: format!("Supervisor rule · {}", ed.identifier),
@@ -186,7 +186,15 @@ fn editor(state: &AppState, theme: &UsineTheme) -> El {
         references: Vec::new(),
         allow_text_toggle: true,
     };
-    page.child(entity_editor_shell(state, &cfg, None, form, save, theme))
+    entity_editor_shell(
+        state,
+        &cfg,
+        EditorLayout::Page(navigation),
+        None,
+        form,
+        save,
+        theme,
+    )
 }
 
 fn back(state: &mut AppState) {

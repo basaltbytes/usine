@@ -139,6 +139,12 @@ The desktop app reads `settings.web_pages` from the connected instance and shows
 
 Changes to `settings.web_pages` apply live without restarting the app. See [Essential mode](/guides/open-the-web-ui/#essential-mode) and [Web pages](/reference/configuration/settings/#web-pages).
 
+## Find page actions
+
+Each page starts with a heading. Look to its right for actions such as **New loop**, **Merge**, or **Activate factory**. On a run page, the heading shows the loop name. The run status and links to related work appear below it.
+
+In project and instance settings, use the tabs below the heading to switch between **General**, **Access**, and **History**. Your permissions determine which tabs appear. Lists use the available width. Editors stay in a narrower column on wide windows.
+
 ## Configure the supervisor and loop access
 
 As an instance admin, open **Instance > Settings**. Enter Markdown in **Supervisor persona** to give the supervisor [standing instructions](/reference/configuration/settings/#standing-instructions). Turning off the supervisor preserves the instructions. Clear the field and save to remove them.

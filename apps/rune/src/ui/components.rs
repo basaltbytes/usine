@@ -1,8 +1,10 @@
 //! Shared Catppuccin Mocha UI primitives and reusable view helpers.
 
+mod gate;
 mod labels;
 mod link_routing;
 
+pub use gate::{gate_card, gate_screen};
 pub use labels::{
     described_label_chip, github_label_chip, github_label_chip_with_max_w, project_label_chip,
 };
@@ -14,8 +16,8 @@ pub(crate) use link_routing::{is_http_or_https_url, is_root_relative_link};
 pub use link_routing::{open_external_url, open_markdown_link, resolve_in_app_route};
 
 use rune::{
-    Area, Color, Cursor, Cycle, El, FillRule, Icon, MotionIntent, Path, ScrollSpec, Shadow, Shape,
-    ShapeGradient, Tx, canvas, col, el, icon, row, text,
+    Area, Color, Cursor, Cycle, El, FillRule, Icon, InlineAlign, InlineBox, MotionIntent, Path,
+    ScrollSpec, Shadow, Shape, ShapeGradient, Tx, canvas, col, el, icon, row, text,
 };
 use rune_kit::toast_stack::VISIBLE as MAX_VISIBLE_TOASTS;
 use rune_kit::{ScrollBar, Skeleton, Toast, ToastRegion};
@@ -412,6 +414,18 @@ pub fn item_state_icon(kind: &str, state: &str) -> &'static Icon {
     }
 }
 
+const ITEM_MARK_ICON: f32 = 14.0;
+const ITEM_MARK_GAP: f32 = 4.0;
+const ITEM_MARK_FONT: rune::TextStyle = rune::TextStyle::new(12.0, 400.0)
+    .mono()
+    .lh(16.0)
+    .features("'tnum' 1");
+
+pub fn item_mark_width(number: u64) -> f32 {
+    let (width, _) = rune::text::measure(&format!("#{number}"), &[], ITEM_MARK_FONT, None);
+    ITEM_MARK_ICON + ITEM_MARK_GAP + width.ceil()
+}
+
 /// Renders a GitHub item mark (`icon + #number`) colored by exact item state, optionally clickable
 /// to open its GitHub URL.
 pub fn item_mark_el(
@@ -437,11 +451,7 @@ pub fn item_mark_el(
     let tip = format!("{kind_word} #{number}, {state_word}");
     let href = url.filter(|u| is_http_or_https_url(u));
 
-    let num_font = rune::TextStyle::new(12.0, 400.0)
-        .mono()
-        .lh(16.0)
-        .features("'tnum' 1");
-    let num_el = text(format!("#{number}")).font(num_font).color(tone);
+    let num_el = text(format!("#{number}")).font(ITEM_MARK_FONT).color(tone);
     let num_wrap = if href.is_some() {
         el().child(num_el).child(
             el().pin(Some(0.0), None, Some(0.0), Some(0.0))
@@ -455,11 +465,11 @@ pub fn item_mark_el(
     };
 
     let mut chip = row()
-        .gap(4.0)
+        .gap(ITEM_MARK_GAP)
         .center_y()
         .shrink_by(0.0)
         .help(tip)
-        .child(icon(glyph, 14.0).color(tone).a11y_hidden())
+        .child(icon(glyph, ITEM_MARK_ICON).color(tone).a11y_hidden())
         .child(num_wrap);
 
     if let Some(href) = href {
@@ -677,6 +687,54 @@ pub fn keycap(label: &str, theme: &UsineTheme) -> El {
         )
 }
 
+/// A leading mark occupies the start of the first line, including when the title wraps.
+pub fn page_header(
+    title: El,
+    mark: Option<(El, f32)>,
+    subtitle: Option<El>,
+    actions: Option<El>,
+    theme: &UsineTheme,
+) -> El {
+    let style = theme.heading_xl();
+    let mut title = title
+        .key("page-title")
+        .role("heading")
+        .font(style)
+        .color(theme.colors.text)
+        .grow(1.0)
+        .shrink()
+        .min_w(0.0);
+    if let Some((mark, width)) = mark {
+        title = title.inline(
+            0,
+            InlineBox::new(width + 10.0, 20.0).align(InlineAlign::TextCenter),
+            row().center_y().child(mark),
+        );
+    }
+    let mut line = row().w_full().gap(12.0).items_start().child(title);
+    if let Some(actions) = actions {
+        line = line.child(
+            row()
+                .key("page-actions")
+                .min_h(style.line_height)
+                .center_y()
+                .shrink()
+                .min_w(0.0)
+                .child(actions),
+        );
+    }
+    let mut header = col().key("page-header").w_full().gap(4.0).child(line);
+    if let Some(subtitle) = subtitle {
+        header = header.child(col().key("page-subtitle").w_full().child(subtitle));
+    }
+    header
+}
+
+/// Shared content insets for scrolling pages and fixed headers above separate viewports.
+pub fn page_frame(content: El) -> El {
+    content.w_full().px(24.0).pt(20.0).gap(20.0)
+}
+
 /// Standard vertical scrolling page container with balanced padding and native scroll bar.
 pub fn page_scroll(key: &str, content: El, theme: &UsineTheme) -> El {
     col()
@@ -688,7 +746,7 @@ pub fn page_scroll(key: &str, content: El, theme: &UsineTheme) -> El {
         .scroll(ScrollSpec {
             stick_bottom: false,
         })
-        .child(content.w_full().px(24.0).py(20.0).gap(20.0))
+        .child(page_frame(content).pb(20.0))
         .scroll_bar(&theme.kit)
 }
 

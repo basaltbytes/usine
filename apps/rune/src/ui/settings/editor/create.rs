@@ -5,7 +5,8 @@ use rune_kit::{Button, ButtonVariant, ControlSize, TextInput};
 use usine_rune_core::commands::AppCommand;
 
 use super::{
-    EntityEditorConfig, entity_editor_shell, field_block, settings_card, settings_page_header,
+    EditorLayout, EntityEditorConfig, entity_editor_shell, field_block, settings_card,
+    settings_page_header,
 };
 use crate::state::{AppState, CreateEntityStep};
 use crate::theme::{UsineTheme, icons};
@@ -15,6 +16,7 @@ use crate::ui::markdown::sanitize_key_segment;
 #[allow(clippy::too_many_arguments)]
 pub fn create_entity_panel(
     state: &AppState,
+    layout: EditorLayout,
     kind: &str,
     title: &str,
     name_label: &str,
@@ -106,8 +108,8 @@ pub fn create_entity_panel(
             col()
                 .key(format!("create-entity-step-name-{safe_kind}"))
                 .w_full()
-                .gap(16.0)
-                .child(settings_page_header(title, None, None, theme))
+                .gap(20.0)
+                .child(layout.header(title, None, None, None, theme))
                 .child(settings_card(
                     "Choose a name",
                     Some("The name uniquely identifies this configuration entity."),
@@ -146,13 +148,15 @@ pub fn create_entity_panel(
                     .key(format!("create-entity-back-{safe_kind}")),
             );
 
+            let mut layout = layout;
+            match &mut layout {
+                EditorLayout::Page(items) | EditorLayout::Embedded(items) => items.push(back_row),
+            }
             col()
                 .key(format!("create-entity-step-form-{safe_kind}"))
                 .w_full()
-                .gap(12.0)
-                .child(back_row)
                 .child(entity_editor_shell(
-                    state, &cfg, None, form_body, on_save, theme,
+                    state, &cfg, layout, None, form_body, on_save, theme,
                 ))
         }
     }
@@ -182,11 +186,7 @@ pub fn entity_editor_placeholder(
         .key(format!("entity-editor-{safe_id}"))
         .w_full()
         .gap(12.0)
-        .child(
-            text(title.to_owned())
-                .font(theme.heading_xl())
-                .color(theme.colors.text),
-        )
+        .child(settings_page_header(title, None, None, theme))
         .child(settings_card(
             &format!("{kind}: {identifier}"),
             None,

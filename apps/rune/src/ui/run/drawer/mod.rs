@@ -59,6 +59,8 @@ pub fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El
             .radius(12.0)
             .clip_rounded(12.0)
             .border(1.0, Color::WHITE.alpha(0.12))
+            // Children lay out inside the border, so a filled child can't paint over it.
+            .border_layout()
             .hit()
             .on_press(|_: &mut AppState| {}),
     )
@@ -243,7 +245,14 @@ fn loaded_drawer_card(
         theme,
         Some(drawer_overlays),
     ) {
-        header = header.child(actions);
+        header = header.child(
+            col()
+                .key("run-drawer-actions")
+                .w_full()
+                .gap(8.0)
+                .child(actions.bar.w_full())
+                .children(actions.details),
+        );
     }
 
     let tabs_bar = drawer_tabs_bar(drawer.tab, theme);
@@ -684,6 +693,7 @@ fn steer_footer(
         .px(16.0)
         .py(10.0)
         .fill(theme.colors.mantle)
+        .corners([0.0, 0.0, 11.0, 11.0])
         .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
         .child(with_files(
             composer,

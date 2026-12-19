@@ -9,8 +9,8 @@ use usine_rune_core::commands::{AppCommand, ConfigurationWriteError};
 use super::diagnostics::render_quarantine_banner;
 use super::text::save_step_label;
 use super::{
-    field_block, generate_save_token, render_write_error_banner, settings_card,
-    settings_page_header, status_pill,
+    EditorLayout, field_block, generate_save_token, render_write_error_banner, settings_card,
+    status_pill,
 };
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
@@ -154,6 +154,7 @@ fn discard_entity_draft(state: &mut AppState, direct_edit: bool) {
 pub fn entity_editor_shell(
     state: &AppState,
     config: &EntityEditorConfig,
+    layout: EditorLayout,
     read_body: Option<El>,
     form_body: El,
     on_save: impl Fn(&mut AppState) + 'static,
@@ -171,13 +172,8 @@ pub fn entity_editor_shell(
             return col()
                 .key(format!("entity-editor-shell-{safe_id}"))
                 .w_full()
-                .gap(16.0)
-                .child(settings_page_header(
-                    &config.title,
-                    config.subtitle.as_deref(),
-                    None,
-                    theme,
-                ))
+                .gap(20.0)
+                .child(layout.header(&config.title, config.subtitle.as_deref(), None, None, theme))
                 .child(loading_skeleton_panel(
                     "Loading configuration…",
                     &format!("{}: {}", config.kind, config.identifier),
@@ -191,13 +187,8 @@ pub fn entity_editor_shell(
             return col()
                 .key(format!("entity-editor-shell-{safe_id}"))
                 .w_full()
-                .gap(16.0)
-                .child(settings_page_header(
-                    &config.title,
-                    config.subtitle.as_deref(),
-                    None,
-                    theme,
-                ))
+                .gap(20.0)
+                .child(layout.header(&config.title, config.subtitle.as_deref(), None, None, theme))
                 .child(
                     col()
                         .w_full()
@@ -364,21 +355,18 @@ pub fn entity_editor_shell(
         meta_badges = meta_badges.child(status_pill("Unsaved", theme.colors.warning, theme));
     }
 
-    let header_block = col()
-        .w_full()
-        .gap(8.0)
-        .child(settings_page_header(
-            &config.title,
-            config.subtitle.as_deref(),
-            Some(actions),
-            theme,
-        ))
-        .child(meta_badges);
+    let header_block = layout.header(
+        &config.title,
+        config.subtitle.as_deref(),
+        Some(actions),
+        Some(meta_badges),
+        theme,
+    );
 
     let mut root = col()
         .key(format!("entity-editor-shell-{safe_id}"))
         .w_full()
-        .gap(16.0)
+        .gap(20.0)
         .child(header_block);
 
     // 3. Quarantine banner if present.

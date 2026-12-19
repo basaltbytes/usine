@@ -89,6 +89,7 @@ fn uncarded_runs_banners_multi_repo_and_label_overflow_render_and_open_drawer() 
             .any(|t| t == "1 run with no card on this board")
     );
 
+    rt.update(|_, tx| tx.scroll_to_bottom_instant("board-scroll-y"));
     click_key(&mut rt, "uncarded-open-run-run-sched-1");
     assert_eq!(
         rt.state.run_drawer.as_ref().map(|d| d.run_id.as_str()),

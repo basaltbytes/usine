@@ -15,7 +15,9 @@ use usine_rune_core::version_gate::{CLIENT_VERSION, VersionGateState};
 
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{open_external_url, usine_mark_badge, usine_mark_running_el};
+use crate::ui::components::{
+    gate_card, gate_screen, open_external_url, usine_mark_badge, usine_mark_running_el,
+};
 
 use manager::device_token_card;
 pub use manager::mount_connections_modal;
@@ -87,13 +89,14 @@ pub fn version_gate_view(state: &AppState, theme: &UsineTheme, overlays: &mut Ve
         )
         .child(
             col()
-                .gap(3.0)
+                .gap(4.0)
                 .grow(1.0)
                 .shrink()
                 .min_w(0.0)
                 .child(
                     text(headline)
                         .font(theme.heading_xl())
+                        .role("heading")
                         .color(theme.colors.text),
                 )
                 .child(
@@ -164,15 +167,7 @@ pub fn version_gate_view(state: &AppState, theme: &UsineTheme, overlays: &mut Ve
         actions = actions.child(check_again_btn).child(switch_btn);
     }
 
-    let mut card = col()
-        .key("version-gate-screen")
-        .w_full()
-        .max_w(520.0)
-        .padding(24.0)
-        .gap(16.0)
-        .radius(theme.kit.radius.lg)
-        .fill(theme.colors.mantle)
-        .border(1.0, theme.colors.border_subtle)
+    let mut card = gate_card("version-gate-screen", theme)
         .child(header)
         .child(details);
     if let Some(hint) = channel_hint {
@@ -184,23 +179,7 @@ pub fn version_gate_view(state: &AppState, theme: &UsineTheme, overlays: &mut Ve
 
     mount_connections_modal(state, theme, overlays);
 
-    col()
-        .key("version-gate-root")
-        .w_full()
-        .h_full()
-        .fill(theme.colors.crust)
-        .child(el().w_full().h(36.0).window_drag())
-        .child(
-            col()
-                .w_full()
-                .grow(1.0)
-                .shrink()
-                .min_h(0.0)
-                .center()
-                .px(24.0)
-                .pb(24.0)
-                .child(card),
-        )
+    gate_screen("version-gate-root", card, theme)
 }
 
 /// Compact non-blocking warning strip shown at the top of the workspace when the connected
@@ -233,9 +212,10 @@ pub fn remote_sign_in_panel(state: &AppState, theme: &UsineTheme) -> El {
         BrowserAuthState::Failed { .. } => (false, "Sign-in failed", None),
     };
 
-    let mut title_col = col().gap(3.0).grow(1.0).shrink().min_w(0.0).child(
+    let mut title_col = col().gap(4.0).grow(1.0).shrink().min_w(0.0).child(
         text(title)
             .font(theme.heading_xl())
+            .role("heading")
             .color(theme.colors.text),
     );
     if let Some(sub) = subtitle {
