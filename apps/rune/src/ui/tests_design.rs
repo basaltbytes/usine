@@ -750,6 +750,19 @@ fn tasks_scroll_horizontally_inside_the_card_only_in_narrow_windows() {
 
 fn check_surfaces(elements: &[ElementInfo], scene: &str, size: (f32, f32), theme: &UsineTheme) {
     let context = format!("{scene} {size:?}");
+    let overlay = match scene {
+        "connections" => Some("connections-modal-dialog"),
+        "desktop-updates" => Some("updates-modal-dialog"),
+        "notification-tray" => Some("notification-tray-content"),
+        "loops-label-edit" => Some("flow-label-editor-content"),
+        "loops-drawer" => Some("flow-loop-drawer"),
+        "run-drawer" | "run-drawer-loading" => Some("run-drawer"),
+        "task-palette" => Some("command-palette-panel"),
+        _ => None,
+    };
+    if let Some(key) = overlay {
+        assert_eq!(keyed(elements, key).role, "dialog", "{context} {key}");
+    }
     let card = |key: &str| key.ends_with("-card") && !key.contains("panel-card");
     for el in elements {
         let key = el.key.as_deref().unwrap_or_default();
