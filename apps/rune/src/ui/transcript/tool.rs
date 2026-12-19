@@ -4,7 +4,7 @@
 mod panels;
 
 use crate::state::{AppState, DisclosureState};
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{open_external_url, usine_mark_running_el};
 use crate::ui::live_clock::LiveClockKind;
 use chrono::DateTime;
@@ -239,11 +239,11 @@ pub fn tool_row_el(
     if is_selected_error {
         card = card
             .fill(theme.colors.run_failed.alpha(0.08))
-            .border(1.0, theme.colors.run_failed.alpha(0.60));
+            .border(1.0, tone_border(theme.colors.run_failed));
     } else if entry.state.is_error() {
         card = card
             .fill(theme.colors.run_failed.alpha(0.04))
-            .border(1.0, theme.colors.run_failed.alpha(0.32));
+            .border(1.0, tone_border(theme.colors.run_failed));
     } else if framed {
         card = card
             .fill(theme.colors.mantle)

@@ -1,4 +1,5 @@
 use super::*;
+use crate::theme::tone_border;
 
 pub(super) fn render_virtual_item(
     state: &AppState,
@@ -125,7 +126,7 @@ pub(super) fn render_virtual_item(
                             .justify_between()
                             .radius(theme.kit.radius.sm)
                             .fill(theme.colors.mauve.alpha(0.10))
-                            .border(1.0, theme.colors.mauve.alpha(0.30))
+                            .border(1.0, tone_border(theme.colors.mauve))
                             .child(
                                 text(format!("Filtered to session: {session_label}"))
                                     .font(theme.kit.ty.small_medium)

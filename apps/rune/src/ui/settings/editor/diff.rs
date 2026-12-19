@@ -1,5 +1,6 @@
 //! Unified line diff engine and scrollable diff card shared by conflict resolution and history.
 
+use crate::ui::components::inset_header_corners;
 use rune::{Color, El, Tx, col, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, ScrollBar};
 use serde_json::Value;
@@ -301,6 +302,7 @@ pub fn unified_diff_view(
         .gap(8.0)
         .justify_between()
         .center_y()
+        .corners(inset_header_corners(theme.kit.radius.sm))
         .fill(theme.colors.surface0.alpha(0.35))
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
         .child(header_left)
@@ -380,6 +382,7 @@ pub fn unified_diff_view(
         .w_full()
         .radius(theme.kit.radius.sm)
         .fill(theme.colors.crust.alpha(0.75))
+        .border_layout()
         .border(1.0, theme.colors.border_subtle)
         .clip_soft(0.0)
         .child(header)

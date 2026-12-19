@@ -1,4 +1,5 @@
 use super::*;
+use crate::theme::tone_border;
 
 /// Renders an inline GitHub change row (labels changed, commented, or reviewed).
 pub fn github_change_row_el(
@@ -422,7 +423,7 @@ pub fn effect_applied_row_el(p: EffectAppliedRowParams<'_>) -> El {
             theme.colors.mantle.alpha(0.55)
         });
     if is_failure {
-        container = container.border(1.0, theme.colors.run_failed.alpha(0.28));
+        container = container.border(1.0, tone_border(theme.colors.run_failed));
     }
 
     container
@@ -539,7 +540,7 @@ pub fn tool_action_row_el(p: ToolActionRowParams<'_>) -> El {
             theme.colors.mantle.alpha(0.55)
         });
     if is_failure {
-        container = container.border(1.0, theme.colors.run_failed.alpha(0.28));
+        container = container.border(1.0, tone_border(theme.colors.run_failed));
     }
 
     container.child(body).child(
@@ -575,7 +576,7 @@ pub fn ending_row_el(
                 .gap(8.0)
                 .radius(theme.kit.radius.md)
                 .fill(theme.colors.run_succeeded.alpha(0.07))
-                .border(1.0, theme.colors.run_succeeded.alpha(0.28))
+                .border(1.0, tone_border(theme.colors.run_succeeded))
                 .child(
                     row()
                         .w_full()
@@ -622,13 +623,7 @@ pub fn ending_row_el(
                         .run_failed
                         .alpha(if is_selected { 0.14 } else { 0.08 }),
                 )
-                .border(
-                    1.0,
-                    theme
-                        .colors
-                        .run_failed
-                        .alpha(if is_selected { 0.60 } else { 0.30 }),
-                )
+                .border(1.0, tone_border(theme.colors.run_failed))
                 .child(
                     row()
                         .w_full()

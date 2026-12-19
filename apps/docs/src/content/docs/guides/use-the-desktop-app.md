@@ -151,6 +151,8 @@ Changes to `settings.web_pages` apply live without restarting the app. See [Esse
 
 Each page starts with a heading. Look to its right for actions such as **New loop**, **Merge**, or **Activate factory**. On a run page, the heading shows the loop name. The run status and links to related work appear below it.
 
+On **Board** and **Loops**, a divider separates the fixed heading and actions from the content you can scroll.
+
 In project and instance settings, use the tabs below the heading to switch between **General**, **Access**, and **History**. Your permissions determine which tabs appear. Lists use the available width. Editors stay in a narrower column on wide windows.
 
 ## Review items that need attention

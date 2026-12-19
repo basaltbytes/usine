@@ -8,7 +8,7 @@ use usine_rune_core::commands::AppCommand;
 use usine_rune_core::flow::{FlowStream, project_loops, project_quarantined, short_name};
 
 use crate::state::AppState;
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{described_label_chip, empty_state, panel_card, status_badge};
 use crate::ui::loops::nodes::{stream_icon, stream_short_label};
 use crate::ui::loops::state::{
@@ -320,7 +320,7 @@ fn quarantined_card(q: &QuarantinedLoopView, theme: &UsineTheme) -> El {
         .gap(6.0)
         .radius(8.0)
         .fill(theme.colors.mantle)
-        .border(1.0, theme.colors.run_failed.alpha(0.45))
+        .border(1.0, tone_border(theme.colors.run_failed))
         .child(
             row()
                 .w_full()

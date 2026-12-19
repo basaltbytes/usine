@@ -3,7 +3,7 @@
 mod header;
 
 use crate::state::{AppState, TaskState};
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{UsineTheme, icons, tone_border};
 use header::render_file_header;
 use rune::{Color, Cursor, El, KeyEvent, TextStyle, Tx, col, icon, row, text};
 use rune_kit::diff::{
@@ -358,7 +358,7 @@ pub fn file_changes_view(
                 .gap(8.0)
                 .center_y()
                 .fill(theme.colors.warning.alpha(0.08))
-                .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.warning.alpha(0.28))
+                .border_sides([0.0, 0.0, 1.0, 0.0], tone_border(theme.colors.warning))
                 .child(icon(&icons::INFO, 13.0).color(theme.colors.warning))
                 .child(
                     text("GitHub limited this file list. Open the pull request on GitHub for the full list.")
@@ -523,7 +523,7 @@ fn render_wrap_toggle(pull_number: u64, wrap: bool, theme: &UsineTheme) -> El {
         .border(
             1.0,
             if wrap {
-                theme.colors.mauve.alpha(0.45)
+                tone_border(theme.colors.mauve)
             } else {
                 theme.colors.border_subtle
             },

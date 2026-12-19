@@ -8,7 +8,7 @@ use usine_rune_core::commands::{AppCommand, TokenView};
 use usine_rune_core::config::SavedConnection;
 
 use crate::state::{AppState, PendingConnectionSwitch};
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{UsineTheme, icons, tone_border};
 
 use super::{
     base_row, format_token_expiry, is_remote_connection, keychain_notice_callout, labeled_input,
@@ -216,7 +216,7 @@ fn saved_connection_row(
     let (fill, border) = if is_active {
         (
             theme.colors.mauve.alpha(0.09),
-            theme.colors.mauve.alpha(0.32),
+            tone_border(theme.colors.mauve),
         )
     } else {
         (theme.colors.base, theme.colors.border_subtle)

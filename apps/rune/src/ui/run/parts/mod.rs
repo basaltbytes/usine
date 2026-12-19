@@ -15,7 +15,7 @@ use usine_rune_core::api::types::{CostView, loop_short_name};
 use usine_rune_core::references::ReferenceScope;
 
 use crate::state::{AppState, RunDrawerTab, RunEditFormState, format_cost};
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::markdown::{plain_markdown_el, usine_markdown_el};
 
 pub use actions::{ActionPlan, PlannedAction, action_plan, contextual_actions_el};
@@ -346,7 +346,7 @@ pub fn inline_error_el(message: &str, theme: &UsineTheme) -> El {
         .items_start()
         .radius(theme.kit.radius.sm)
         .fill(theme.colors.run_failed.alpha(0.12))
-        .border(1.0, theme.colors.run_failed.alpha(0.35))
+        .border(1.0, tone_border(theme.colors.run_failed))
         .child(icon(&icons::ALERT, 13.0).color(theme.colors.run_failed))
         .child(
             text(message.to_owned())

@@ -1,6 +1,7 @@
 //! Pinned `CodeBlock` excerpt viewer with `plain | change | diff` modes, mark & change
 //! highlights, `expect.mismatch` warning bar, and GitHub `#diff-<sha256>R<line>` deep links.
 
+use crate::theme::tone_border;
 use std::collections::HashSet;
 
 use rune::{Color, Cursor, El, TextStyle, Tx, col, icon, row, text};
@@ -9,7 +10,7 @@ use usine_rune_core::walkthrough::{CodeBlock, CodeView, build_code_excerpt_unifi
 
 use crate::state::AppState;
 use crate::theme::icons;
-use crate::ui::components::open_external_url;
+use crate::ui::components::{inset_header_corners, open_external_url};
 use crate::ui::task_detail::walkthrough::WalkthroughCtx;
 
 /// Renders a single pinned [`CodeBlock`] excerpt card.
@@ -173,6 +174,7 @@ pub fn render_code_block(ctx: &WalkthroughCtx<'_>, block: &CodeBlock, block_key:
         .center_y()
         .justify_between()
         .flex_wrap()
+        .corners(inset_header_corners(theme.kit.radius.md))
         .fill(theme.colors.mantle)
         .child(left)
         .child(switcher);
@@ -183,6 +185,7 @@ pub fn render_code_block(ctx: &WalkthroughCtx<'_>, block: &CodeBlock, block_key:
         .radius(theme.kit.radius.md)
         .clip_rounded(theme.kit.radius.md)
         .fill(theme.colors.crust)
+        .border_layout()
         .border(1.0, theme.colors.border_subtle)
         .child(header);
 
@@ -200,7 +203,7 @@ pub fn render_code_block(ctx: &WalkthroughCtx<'_>, block: &CodeBlock, block_key:
                 .center_y()
                 .flex_wrap()
                 .fill(theme.colors.warning.alpha(0.11))
-                .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.warning.alpha(0.32))
+                .border_sides([1.0, 0.0, 0.0, 0.0], tone_border(theme.colors.warning))
                 .child(icon(&icons::ALERT, 13.0).color(theme.colors.warning))
                 .child(
                     text(ctx.strings.expect_mismatch())

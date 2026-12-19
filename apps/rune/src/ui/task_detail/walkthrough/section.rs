@@ -1,5 +1,6 @@
 //! Left `.sections-rail` vertical timeline and section content cards.
 
+use crate::theme::tone_border;
 use rune::{Color, Cursor, El, TextStyle, Tx, col, el, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 use usine_rune_core::walkthrough::{
@@ -38,7 +39,7 @@ pub fn sections_rail_view(ctx: &WalkthroughCtx<'_>) -> El {
                     .center_y()
                     .radius(theme.kit.radius.md)
                     .fill(theme.colors.run_succeeded.alpha(0.11))
-                    .border(1.0, theme.colors.run_succeeded.alpha(0.35))
+                    .border(1.0, tone_border(theme.colors.run_succeeded))
                     .child(icon(&icons::GREEN_CHECK, 15.0).color(theme.colors.run_succeeded))
                     .child(
                         text(ctx.strings.all_sections_reviewed())
@@ -167,7 +168,7 @@ fn render_section(
                 .center_y()
                 .radius(999.0)
                 .fill(tone.alpha(0.14))
-                .border(1.0, tone.alpha(0.32))
+                .border(1.0, tone_border(tone))
                 .child(
                     text(badge.label.clone())
                         .font(TextStyle::new(11.0, 600.0).lh(14.0))
@@ -240,7 +241,7 @@ fn render_section(
             .center_y()
             .radius(6.0)
             .fill(theme.colors.run_succeeded.alpha(0.10))
-            .border(1.0, theme.colors.run_succeeded.alpha(0.28))
+            .border(1.0, tone_border(theme.colors.run_succeeded))
             .hover(theme.colors.run_succeeded.alpha(0.16))
             .cursor(Cursor::Pointer)
             .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
@@ -349,7 +350,7 @@ fn render_section(
                 .center_y()
                 .radius(theme.kit.radius.sm)
                 .fill(theme.colors.run_succeeded.alpha(0.13))
-                .border(1.0, theme.colors.run_succeeded.alpha(0.35))
+                .border(1.0, tone_border(theme.colors.run_succeeded))
                 .child(icon(&icons::CHECK, 13.0).color(theme.colors.run_succeeded))
                 .child(
                     text(ctx.strings.reviewed())

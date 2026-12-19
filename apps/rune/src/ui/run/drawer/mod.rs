@@ -58,7 +58,7 @@ pub fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El
             .fill(theme.colors.base)
             .radius(12.0)
             .clip_rounded(12.0)
-            .border(1.0, Color::WHITE.alpha(0.12))
+            .border(1.0, theme.colors.border_overlay)
             // Children lay out inside the border, so a filled child can't paint over it.
             .border_layout()
             .hit()

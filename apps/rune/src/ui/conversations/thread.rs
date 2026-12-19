@@ -20,7 +20,7 @@ use usine_rune_core::references::ReferenceScope;
 use usine_rune_core::transcript::ToolState;
 
 use crate::state::{AppState, DisclosureState, day_time_label, full_time_label};
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{
     loading_skeleton_panel, state_dot, usine_mark_running_el, with_raised_shadow,
 };
@@ -482,7 +482,7 @@ fn jump_to_latest_pill(
     let (fill, border, hover, ink): (Color, Color, Color, Color) = if has_new {
         (
             theme.colors.mauve.alpha(0.22),
-            theme.colors.mauve.alpha(0.50),
+            tone_border(theme.colors.mauve),
             theme.colors.mauve.alpha(0.32),
             theme.colors.mauve,
         )

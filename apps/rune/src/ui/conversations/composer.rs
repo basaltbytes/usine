@@ -9,7 +9,7 @@ use usine_rune_core::conversations::PendingMessage;
 
 use super::attachments::with_files;
 use crate::state::{AppState, Composer};
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::conversations::{handle_key as handle_conv_key, scope_display_name, scope_mark_el};
 use crate::ui::markdown::sanitize_key_segment;
 
@@ -285,7 +285,7 @@ fn scope_pill_el(
         theme.colors.surface0.alpha(0.35)
     };
     let border = if active {
-        theme.colors.mauve.alpha(0.55)
+        tone_border(theme.colors.mauve)
     } else {
         theme.colors.border_input
     };
@@ -605,7 +605,7 @@ fn circular_action_button(
         .child(icon(glyph, 14.0).color(fg));
 
     if !primary && !disabled {
-        btn = btn.border(1.0, theme.colors.run_failed.alpha(0.45));
+        btn = btn.border(1.0, tone_border(theme.colors.run_failed));
     }
 
     if !disabled {

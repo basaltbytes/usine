@@ -4,7 +4,7 @@ use rune::{Color, Cursor, El, ScrollSpec, col, icon, row, text};
 use rune_kit::{Placement, Popover, ScrollBar};
 
 use crate::state::{AppState, Route};
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{ThemedPopover, UsineTheme, icons};
 use crate::ui::overview_needs::need_groups;
 
 /// Renders the topbar Attention Bell button with a peach count badge when needs are present.
@@ -173,7 +173,7 @@ pub fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El
             s.tray_confirm_cancel = None;
         })
         .child(tray_content)
-        .build_overlay(&theme.kit, overlays);
+        .mount(theme, overlays);
 }
 
 #[cfg(test)]

@@ -4,7 +4,7 @@ use super::{
     form_project_repositories,
 };
 use crate::state::AppState;
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{github_label_chip, item_state_icon};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{field_divider, field_problem, settings_card};
@@ -116,7 +116,7 @@ pub(super) fn state_source_chip(
         .shrink_by(0.0)
         .radius(999.0)
         .fill(tone.alpha(0.13))
-        .border(1.0, tone.alpha(0.32))
+        .border(1.0, tone_border(tone))
         .child(icon(glyph, 12.0).color(tone).a11y_hidden())
         .child(
             text(state_name.to_owned())
@@ -161,6 +161,7 @@ fn removable_label_chip(
         .radius(999.0)
         .fill(theme.colors.surface0.alpha(0.45))
         .border(1.0, theme.colors.border_subtle)
+        .border_layout()
         .child(github_label_chip(label_name, hex_color, theme));
 
     if !disabled {
@@ -476,7 +477,7 @@ pub(super) fn board_lanes_card(state: &AppState, project_id: &str, theme: &Usine
                     .border(
                         1.0,
                         if active {
-                            theme.colors.mauve.alpha(0.55)
+                            tone_border(theme.colors.mauve)
                         } else {
                             theme.colors.border_subtle
                         },
