@@ -1,7 +1,7 @@
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::inset_header_corners;
 use crate::ui::task_detail::walkthrough::{WalkthroughCtx, file_status_tone, inline};
-use rune::{El, TextStyle, col, icon, row, text};
+use rune::{El, col, icon, row, text};
 use usine_rune_core::walkthrough::{I18nRow, Inline, MatrixRow};
 
 pub(super) fn render_matrix(
@@ -207,7 +207,7 @@ pub(super) fn render_i18n(
                         .border(1.0, tone_border(tone))
                         .child(
                             text(item.status.as_str())
-                                .font(TextStyle::new(10.5, 600.0).mono().lh(13.0))
+                                .font(theme.mono_sm())
                                 .color(tone),
                         ),
                 )

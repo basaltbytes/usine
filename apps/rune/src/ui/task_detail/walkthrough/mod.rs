@@ -19,7 +19,7 @@ use crate::theme::{UsineTheme, icons};
 use crate::ui::components::panel_card;
 use crate::ui::task_detail::outputs;
 use controls::{reset_banner_view, stale_banner_view};
-use rune::{Color, El, Icon, ScrollSpec, TextStyle, Tx, col, el, icon, row, text};
+use rune::{Color, El, Icon, ScrollSpec, Tx, col, el, icon, row, text};
 use rune_kit::{Button, ButtonVariant, Callout, ControlSize, ScrollBar};
 use usine_rune_core::api::types::{TaskOutputView, TaskView};
 use usine_rune_core::commands::AppCommand;
@@ -526,7 +526,7 @@ fn loading_skeleton(theme: &UsineTheme) -> El {
                 .child(icon(&icons::REFRESH, 14.0).color(theme.colors.subtext0))
                 .child(
                     text("Loading walkthrough…")
-                        .font(TextStyle::new(13.0, 400.0).lh(18.0))
+                        .font(theme.kit.ty.ui)
                         .color(theme.colors.subtext0),
                 ),
         )

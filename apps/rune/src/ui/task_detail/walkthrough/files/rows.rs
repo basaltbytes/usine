@@ -1,6 +1,6 @@
 use crate::state::AppState;
 use crate::theme::UsineTheme;
-use rune::{Color, Cursor, El, Span, TextStyle, col, rich, row, text};
+use rune::{Color, Cursor, El, Span, col, rich, row, text};
 use usine_rune_core::walkthrough::{
     GapExpansion, GapPosition, HunkGap, SplitCell, SplitCellKind, SplitDiffRow, UnifiedDiffRow,
 };
@@ -68,7 +68,7 @@ fn render_hunk_gap_row(file_key: &str, gap: &HunkGap, theme: &UsineTheme) -> El 
                     })
                     .child(
                         text(label)
-                            .font(TextStyle::new(11.0, 500.0).lh(14.0))
+                            .font(theme.mono_sm())
                             .color(theme.colors.sapphire),
                     )
             };

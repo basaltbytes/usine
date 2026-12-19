@@ -1,6 +1,6 @@
 use crate::theme::{UsineTheme, icons};
 use crate::ui::task_detail::walkthrough::{inline, walkthrough_icon};
-use rune::{El, TextStyle, col, el, icon, row, text};
+use rune::{El, col, el, icon, row, text};
 use usine_rune_core::walkthrough::{CardItem, PatternItem, TestCaseItem, TestKind};
 
 pub(super) fn render_tests(items: &[TestCaseItem], block_key: &str, theme: &UsineTheme) -> El {
@@ -56,7 +56,7 @@ fn render_test_card(item: &TestCaseItem, key: &str, theme: &UsineTheme) -> El {
                         .child(icon(kind_glyph, 13.5).color(kind_tone))
                         .child(
                             text(item.name.clone())
-                                .font(TextStyle::new(12.5, 600.0).mono().lh(17.0))
+                                .font(theme.mono_md())
                                 .color(theme.colors.text)
                                 .truncate()
                                 .grow(1.0)
@@ -74,7 +74,7 @@ fn render_test_card(item: &TestCaseItem, key: &str, theme: &UsineTheme) -> El {
                         .fill(kind_tone.alpha(0.14))
                         .child(
                             text(item.kind.as_str())
-                                .font(TextStyle::new(10.5, 600.0).lh(13.0))
+                                .font(theme.mono_sm())
                                 .color(kind_tone),
                         ),
                 ),

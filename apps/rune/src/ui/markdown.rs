@@ -83,6 +83,12 @@ pub fn catppuccin_markdown_style(theme: &UsineTheme, muted: bool) -> MarkdownSty
     let c = &theme.colors;
     let diagram = catppuccin_diagram_style(theme);
     let mut style = MarkdownStyle::from_kit(&theme.kit)
+        .body_font(theme.body())
+        .code_block_font(theme.kit.ty.mono)
+        .heading_font(1, theme.heading_lg())
+        .heading_font(2, theme.heading_lg())
+        .heading_font(3, theme.kit.ty.ui_medium)
+        .heading_font(4, theme.kit.ty.ui_medium)
         .diagram(diagram.node_fill, diagram.node_border, diagram.line)
         .diagram_surface(
             diagram.surface,
@@ -246,27 +252,20 @@ impl RenderCtx<'_> {
     }
 
     fn body_style(&self) -> TextStyle {
-        TextStyle {
-            line_height: 22.4,
-            ..self.theme.kit.ty.body
-        }
+        self.theme.body()
     }
 
     fn heading_style(&self, level: u8) -> (TextStyle, Color) {
-        let size = match level {
-            1 => (17.0, 24.0),
-            2 => (15.0, 24.0),
-            _ => (13.0, 20.0),
+        let heading = match level {
+            1 | 2 => self.theme.heading_lg(),
+            _ => self.theme.kit.ty.ui_medium,
         };
         let color = if level >= 4 || self.muted {
             self.theme.colors.subtext0
         } else {
             self.theme.colors.text
         };
-        (
-            TextStyle::new(size.0, 600.0).lh(size.1).tracking(-0.1),
-            color,
-        )
+        (heading, color)
     }
 
     fn take_code_lang(&mut self) -> Option<&str> {

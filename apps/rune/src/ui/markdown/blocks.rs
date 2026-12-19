@@ -193,11 +193,7 @@ fn render_task_checkbox(state: TaskCheckbox, key: &str, theme: &UsineTheme) -> E
 
 fn estimate_cell_width(inl: &Inline, font: TextStyle, ctx: &RenderCtx<'_>) -> f32 {
     let replacements = collect_inline_replacements(inl, ctx.scope, ctx.catalog);
-    let mono_font = TextStyle {
-        size: font.size * 0.9,
-        ..font
-    }
-    .mono();
+    let mono_font = ctx.theme.kit.ty.mono;
     let mut content_w = 0.0_f32;
     let mut cursor = 0usize;
     for rep in replacements {
@@ -241,8 +237,8 @@ fn render_table(table: &Table, block_key: &str, ctx: &mut RenderCtx<'_>) -> El {
         return el().key(block_key.to_owned());
     }
 
-    let cell_font = TextStyle::new(13.0, 400.0).lh(20.0).features("'tnum' 1");
-    let head_font = TextStyle::new(12.5, 600.0).lh(18.0).features("'tnum' 1");
+    let cell_font = theme.kit.ty.ui;
+    let head_font = theme.kit.ty.ui_medium;
 
     // Compute shared column widths across header and all rows so every column aligns strictly.
     let mut col_widths = vec![TABLE_MIN_COL_WIDTH; col_count];

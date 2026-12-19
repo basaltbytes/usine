@@ -236,7 +236,7 @@ pub(super) fn reset_banner_view(
 
     let dismiss_btn = Button::new(strings.dismiss())
         .variant(ButtonVariant::GhostMuted)
-        .control_size(ControlSize::Mini)
+        .control_size(ControlSize::Small)
         .on_press(move |s: &mut AppState| {
             if let Some(active) = s.active_task.as_mut()
                 && let Some(review) = active

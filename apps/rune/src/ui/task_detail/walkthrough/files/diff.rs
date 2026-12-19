@@ -105,7 +105,7 @@ pub(super) fn render_expanded_diff(
             Some(
                 Button::new(ctx.strings.retry())
                     .variant(ButtonVariant::Outline)
-                    .control_size(ControlSize::Mini)
+                    .control_size(ControlSize::Small)
                     .on_press(move |s: &mut AppState| {
                         outputs::dispatch_project_blob(
                             s,

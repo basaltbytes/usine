@@ -273,7 +273,7 @@ pub fn other_outputs_section(
         let mut right = row().gap(8.0).center_y().child(
             Button::new(format!("Run ({loop_name})"))
                 .variant(ButtonVariant::GhostMuted)
-                .control_size(ControlSize::Mini)
+                .control_size(ControlSize::Small)
                 .on_press(move |s: &mut AppState| s.open_run_drawer(rid.clone()))
                 .build(&theme.kit)
                 .key(format!("task-output-run-{idx}")),
@@ -298,7 +298,7 @@ pub fn other_outputs_section(
             right = right.child(
                 Button::new(if expanded { "Hide" } else { "Preview" })
                     .variant(ButtonVariant::Outline)
-                    .control_size(ControlSize::Mini)
+                    .control_size(ControlSize::Small)
                     .on_press(move |s: &mut AppState| {
                         let mut opening = false;
                         if let Some(active) = s.active_task.as_mut()
@@ -387,7 +387,7 @@ fn output_preview_body(
             .child(
                 Button::new("Retry")
                     .variant(ButtonVariant::Outline)
-                    .control_size(ControlSize::Mini)
+                    .control_size(ControlSize::Small)
                     .on_press(move |s: &mut AppState| {
                         dispatch_step_output(s, rid.clone(), name.clone(), true);
                     })

@@ -1,6 +1,6 @@
 //! Navigation sidebar construction for `ui::shell`.
 
-use rune::{Cycle, El, TextStyle, Tx, el, row, text};
+use rune::{Cycle, El, Tx, el, row, text};
 use rune_kit::shell::{Sidebar, SidebarRow, SidebarSection};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant};
 use usine_rune_core::api::types::OperatorView;
@@ -27,7 +27,7 @@ pub(super) fn build_sidebar(state: &AppState, theme: &UsineTheme) -> El {
             .build(k);
     }
 
-    let brand_style = TextStyle::new(14.0, 600.0).lh(20.0).tracking(-0.2);
+    let brand_style = theme.kit.ty.body_medium;
     let brand_row = row()
         .key("sidebar-brand")
         .w_full()

@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use rune::{
-    Color, Cursor, El, LineCap, Live, LiveRev, Shape, TextStyle, Tx, canvas_with_live, col, el,
+    Color, Cursor, El, LineCap, Live, LiveRev, Shape, Tx, canvas_with_live, col, el,
     icon, row, text,
 };
 use usine_rune_core::flow::{arrowhead_triangle, sample_rounded_polyline, split_dashed};
@@ -300,8 +300,8 @@ fn estimate_node_height(node: &DiagramNode) -> f32 {
         h += 18.0;
     }
     for comp in &node.compartments {
-        // Compartment padding (12) + border (1) + uppercase label (12) + gap (4).
-        h += 29.0;
+        // Compartment padding (12) + border (1) + uppercase label (16) + gap (4).
+        h += 33.0;
         for row_inlines in &comp.rows {
             let plain = inline_plain_text(row_inlines);
             // Conservative 7.2px char width accounts for mixed mono/code/body spans.
@@ -573,7 +573,7 @@ pub fn render_diagram_block(
             .live_opacity(&opacity)
             .child(
                 text(label)
-                    .font(TextStyle::new(10.5, 500.0).lh(13.0))
+                    .font(theme.mono_sm())
                     .color(color),
             );
         stage = stage.child(pill);
@@ -622,7 +622,7 @@ fn render_node_card(
 
     let mut header = row().w_full().gap(6.0).center_y().justify_between().child(
         text(node.model.clone())
-            .font(TextStyle::new(12.0, 600.0).mono().lh(16.0))
+            .font(theme.kit.ty.mono)
             .color(theme.colors.text)
             .truncate()
             .grow(1.0)
@@ -640,7 +640,7 @@ fn render_node_card(
                 .fill(tone.alpha(0.15))
                 .child(
                     text(badge.clone())
-                        .font(TextStyle::new(10.0, 600.0).lh(12.0))
+                        .font(theme.mono_sm())
                         .color(tone),
                 ),
         );
@@ -666,7 +666,7 @@ fn render_node_card(
     if let Some(nlabel) = &node.nlabel {
         top = top.child(
             text(nlabel.clone())
-                .font(TextStyle::new(11.0, 400.0).lh(14.0))
+                .font(theme.mono_sm())
                 .color(theme.colors.subtext0)
                 .truncate(),
         );
@@ -700,13 +700,13 @@ fn render_node_card(
             .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
             .child(
                 text(comp.label.to_ascii_uppercase())
-                    .font(TextStyle::new(9.5, 600.0).lh(12.0).tracking(0.5))
+                    .font(theme.mono_sm())
                     .color(theme.colors.overlay0),
             );
         for row_inlines in &comp.rows {
             comp_col = comp_col.child(inline::render_inlines_styled(
                 row_inlines,
-                TextStyle::new(11.0, 400.0).lh(15.0),
+                theme.mono_sm(),
                 theme.colors.subtext1,
                 theme,
             ));

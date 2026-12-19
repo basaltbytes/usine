@@ -9,7 +9,7 @@ use crate::ui::statistics::charts::{
     ChartHoverState, ShareBarHoverState, SparkReadoutKind, SparklineSpec, compute_spark_buckets,
     loop_share_parts, share_bar, sparkline_canvas, waiting_share_part,
 };
-use rune::{Align, El, TextStyle, col, el, icon, memo, row, text};
+use rune::{Align, El, col, el, icon, memo, row, text};
 use usine_rune_core::api::types::{StatisticsView, TaskTimeView};
 
 pub(super) fn kpi_tasks_done_card(
@@ -83,7 +83,7 @@ pub(super) fn kpi_tasks_done_card(
                     .items_end()
                     .child(
                         text(format_int(task_count))
-                            .font(TextStyle::new(24.0, 600.0).lh(28.0).features("'tnum' 1"))
+                            .font(theme.heading_xl())
                             .color(theme.colors.text),
                     )
                     .child(
@@ -200,7 +200,7 @@ pub(super) fn kpi_first_time_right_card(
                             .items_end()
                             .child(
                                 text(ftr_pct)
-                                    .font(TextStyle::new(22.0, 600.0).lh(26.0).features("'tnum' 1"))
+                                    .font(theme.heading_xl())
                                     .color(theme.colors.text),
                             )
                             .child(
@@ -235,7 +235,7 @@ pub(super) fn kpi_first_time_right_card(
                             .items_end()
                             .child(
                                 text(actions_rate)
-                                    .font(TextStyle::new(16.0, 600.0).lh(20.0).features("'tnum' 1"))
+                                    .font(theme.heading_lg())
                                     .color(theme.colors.subtext1),
                             )
                             .child(
@@ -360,7 +360,7 @@ pub(super) fn kpi_tokens_per_task_card(
                         .items_end()
                         .child(
                             text(median_str)
-                                .font(TextStyle::new(22.0, 600.0).lh(26.0).features("'tnum' 1"))
+                                .font(theme.heading_xl())
                                 .color(theme.colors.text),
                         )
                         .child(

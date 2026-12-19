@@ -1,6 +1,6 @@
 //! Conversations inbox list pane shared by `Route::Conversations` and the slide-over `ConversationPanel`.
 
-use rune::{Color, Cursor, El, ScrollSpec, TextStyle, col, el, row, text};
+use rune::{Color, Cursor, El, ScrollSpec, col, el, row, text};
 use rune_kit::{
     Button, ButtonVariant, Callout, ControlSize, IconButton, IconButtonVariant, ScrollBar, Skeleton,
 };
@@ -226,7 +226,7 @@ fn inbox_row(
     let project_scope = entry.conversation.project_scope();
     let scope_name = scope_display_name(state, project_scope);
     let title_font = if unread {
-        TextStyle::new(13.0, 600.0).lh(19.0)
+        theme.kit.ty.ui_medium
     } else {
         theme.kit.ty.ui
     };

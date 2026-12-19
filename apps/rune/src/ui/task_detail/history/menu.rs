@@ -255,7 +255,7 @@ pub(super) fn step_menu_trigger_and_popover(
 
     IconButton::new(&icons::DOTS_THREE)
         .variant(IconButtonVariant::GhostMuted)
-        .control_size(ControlSize::Mini)
+        .control_size(ControlSize::Small)
         .label(format!("Actions for run {}", short_prefix(&run.id, 8)))
         .help("Run actions")
         .on_press(move |s: &mut AppState| {

@@ -7,7 +7,7 @@ use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::inset_header_corners;
 use crate::ui::task_detail::walkthrough::{WalkthroughCtx, code, diagram, files, inline, mermaid};
 use cards::{render_cards, render_patterns, render_tests};
-use rune::{El, TextStyle, col, icon, row, text};
+use rune::{El, col, icon, row, text};
 use tables::{render_i18n, render_matrix, render_table};
 use usine_rune_core::walkthrough::{Block, CalloutTone, FieldRow, Inline, WalkthroughSection};
 
@@ -256,7 +256,7 @@ fn render_method(
 
     let mut sig_row = row().w_full().gap(8.0).center_y().flex_wrap().child(
         text(sig.to_owned())
-            .font(TextStyle::new(13.0, 600.0).mono().lh(19.0))
+            .font(theme.mono_md())
             .color(theme.colors.text)
             .wrap()
             .shrink(),

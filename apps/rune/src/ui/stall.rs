@@ -23,7 +23,7 @@ pub enum StallActionAppearance {
 impl StallActionAppearance {
     fn control_size(self) -> ControlSize {
         match self {
-            Self::Card => ControlSize::Mini,
+            Self::Card => ControlSize::Small,
             Self::Row => ControlSize::Small,
         }
     }

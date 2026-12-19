@@ -385,7 +385,6 @@ pub fn repository_mark_with_pixels(
         .find(|c| c.is_ascii_alphanumeric())
         .map(|c| c.to_ascii_uppercase().to_string())
         .unwrap_or_else(|| "R".to_owned());
-    let font_size = (size * 0.56).clamp(9.0, 13.0);
     row()
         .size(size, size)
         .shrink_by(0.0)
@@ -396,7 +395,7 @@ pub fn repository_mark_with_pixels(
         .a11y_hidden()
         .child(
             text(initial)
-                .font(rune::TextStyle::new(font_size, 600.0).lh(size))
+                .font(theme.kit.ty.small_medium)
                 .color(theme.colors.text),
         )
 }

@@ -1,7 +1,7 @@
 //! Left `.sections-rail` vertical timeline and section content cards.
 
 use crate::theme::tone_border;
-use rune::{Color, Cursor, El, TextStyle, Tx, col, el, icon, row, text};
+use rune::{Color, Cursor, El, Tx, col, el, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 use usine_rune_core::walkthrough::{
     BadgeTone, WalkthroughSection, is_section_reviewed, section_file_progress, section_progress,
@@ -149,7 +149,7 @@ fn render_section(
         .child(icon(heading_glyph, 16.0).color(theme.colors.subtext0))
         .child(
             text(section.title.clone())
-                .font(TextStyle::new(22.0, 600.0).lh(28.0).tracking(-0.3))
+                .font(theme.heading_xl())
                 .color(theme.colors.text)
                 .wrap()
                 .shrink(),
@@ -171,7 +171,7 @@ fn render_section(
                 .border(1.0, tone_border(tone))
                 .child(
                     text(badge.label.clone())
-                        .font(TextStyle::new(11.0, 600.0).lh(14.0))
+                        .font(theme.mono_sm())
                         .color(tone),
                 ),
         );

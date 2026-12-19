@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::f32::consts::FRAC_PI_2;
 
-use rune::{Cursor, El, ScrollSpec, TextStyle, col, el, row, text};
+use rune::{Cursor, El, ScrollSpec, col, el, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, ScrollBar};
 use usine_rune_core::api::types::{BoardLaneSource, BoardLaneView, LabelView, ProjectView};
 use usine_rune_core::commands::AppCommand;
@@ -68,7 +68,7 @@ pub fn board_column(params: BoardColumnParams<'_>) -> El {
     }) && lane.is_writable();
 
     let count = lane.total_count();
-    let heading_font = TextStyle::new(14.0, 600.0).lh(20.0);
+    let heading_font = theme.kit.ty.body_medium;
 
     // Top header row: lane name + tabular count + right-aligned FlowArrow / Fold button.
     let mut title_row = row()
@@ -322,7 +322,7 @@ fn lane_rail(project_id: &str, lane: &BoardLaneView, theme: &UsineTheme) -> El {
     let lid = lane.id().to_owned();
     let needs_paginated_load = lane.total_items().is_some();
     let open_tip = format!("Open {}", lane.name());
-    let name_font = TextStyle::new(13.0, 600.0).lh(18.0);
+    let name_font = theme.kit.ty.ui_medium;
     let label_span = (lane.name().chars().count() as f32 * 8.0 + 16.0).clamp(48.0, 220.0);
 
     // Position the unclipped horizontal text box centered inside a 20×label_span vertical slot

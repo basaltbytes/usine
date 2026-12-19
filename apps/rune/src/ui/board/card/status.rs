@@ -259,7 +259,7 @@ pub(super) fn retry_button(
     Some(
         Button::new("Retry")
             .variant(ButtonVariant::Outline)
-            .control_size(ControlSize::Mini)
+            .control_size(ControlSize::Small)
             .help(tip)
             .on_press(move |s: &mut AppState| {
                 s.board_ui

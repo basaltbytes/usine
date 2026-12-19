@@ -294,7 +294,7 @@ pub fn file_changes_view(
                         .child(
                             Button::new("Expand all")
                                 .variant(ButtonVariant::GhostMuted)
-                                .control_size(ControlSize::Mini)
+                                .control_size(ControlSize::Small)
                                 .on_press(move |s: &mut AppState| {
                                     if let Some(active) = s.active_task.as_mut() {
                                         for (idx, k, def_exp) in &expand_entries {
@@ -317,7 +317,7 @@ pub fn file_changes_view(
                         .child(
                             Button::new("Collapse all")
                                 .variant(ButtonVariant::GhostMuted)
-                                .control_size(ControlSize::Mini)
+                                .control_size(ControlSize::Small)
                                 .on_press(move |s: &mut AppState| {
                                     if let Some(active) = s.active_task.as_mut() {
                                         for (idx, k, def_exp) in &collapse_entries {
@@ -545,7 +545,7 @@ fn render_wrap_toggle(pull_number: u64, wrap: bool, theme: &UsineTheme) -> El {
         })
         .child(
             text("Wrap")
-                .font(TextStyle::new(11.5, if wrap { 600.0 } else { 400.0 }).lh(14.0))
+                .font(if wrap { theme.kit.ty.small_medium } else { theme.kit.ty.small })
                 .color(if wrap {
                     theme.colors.mauve
                 } else {

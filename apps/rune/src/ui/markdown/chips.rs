@@ -32,10 +32,7 @@ pub(super) fn build_task_chip(
     let glyph = item_state_icon(&task.kind, &task.state);
     let tone = theme.colors.item_state_tone(&task.state);
     let num_text = format!("#{}", task.number);
-    let num_font = TextStyle::new(11.5, 500.0)
-        .mono()
-        .lh(16.0)
-        .features("'tnum' 1");
+    let num_font = theme.mono_sm();
     let title_font = theme.kit.ty.small;
     let status_font = theme.kit.ty.small;
 

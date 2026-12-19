@@ -6,7 +6,7 @@ mod diff;
 mod rows;
 
 use crate::ui::components::inset_header_corners;
-use rune::{Color, Cursor, El, TextStyle, Tx, col, el, icon, row, text};
+use rune::{Color, Cursor, El, Tx, col, el, icon, row, text};
 use std::collections::HashMap;
 use usine_rune_core::walkthrough::{
     ContentOmission, FileGroup, FileStatus, WalkthroughFile, WalkthroughFileDiff, is_file_reviewed,
@@ -316,7 +316,7 @@ fn render_entry_row(
         .border(1.0, tone_border(tone))
         .child(
             text(file.status.as_str())
-                .font(TextStyle::new(11.0, 600.0).mono().lh(14.0))
+                .font(theme.mono_sm())
                 .color(tone),
         );
 
@@ -381,7 +381,7 @@ fn render_entry_row(
     }
     name_group = name_group.child(
         text(filename.to_owned())
-            .font(TextStyle::new(11.5, 600.0).mono().lh(16.0))
+            .font(theme.mono_sm())
             .color(theme.colors.text),
     );
     path_row = path_row.child(name_group);
@@ -404,7 +404,7 @@ fn render_entry_row(
                 .fill(theme.colors.surface0)
                 .child(
                     text(ctx.strings.generated_tag())
-                        .font(TextStyle::new(10.5, 500.0).lh(14.0))
+                        .font(theme.mono_sm())
                         .color(theme.colors.subtext0),
                 ),
         );
@@ -478,7 +478,7 @@ fn render_entry_row(
         .child(checkbox_box)
         .child(
             text(ctx.strings.viewed())
-                .font(TextStyle::new(11.5, 500.0).lh(14.0))
+                .font(theme.mono_sm())
                 .color(if viewed {
                     theme.colors.run_succeeded
                 } else {

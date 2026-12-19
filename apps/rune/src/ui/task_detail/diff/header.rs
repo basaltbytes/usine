@@ -201,7 +201,7 @@ pub(super) fn render_file_header(
         .child(
             IconButton::new(&icons::COPY)
                 .variant(IconButtonVariant::GhostMuted)
-                .control_size(ControlSize::Mini)
+                .control_size(ControlSize::Small)
                 .label(format!("Copy path {path}"))
                 .help("Copy file path")
                 .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
@@ -216,7 +216,7 @@ pub(super) fn render_file_header(
         right = right.child(
             IconButton::new(&icons::EXTERNAL)
                 .variant(IconButtonVariant::GhostMuted)
-                .control_size(ControlSize::Mini)
+                .control_size(ControlSize::Small)
                 .label(format!("Open {path} on GitHub"))
                 .help("Open file on GitHub")
                 .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {

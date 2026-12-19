@@ -118,7 +118,7 @@ pub(super) fn render_step(params: StepParams<'_>) -> El {
         .child(
             Button::new("Open run")
                 .variant(ButtonVariant::GhostMuted)
-                .control_size(ControlSize::Mini)
+                .control_size(ControlSize::Small)
                 .on_press(move |s: &mut AppState| s.open_run_drawer(rid_open.clone()))
                 .build(&theme.kit)
                 .key(format!("task-step-open-run-{}", run.id)),
@@ -276,7 +276,7 @@ pub(super) fn render_step(params: StepParams<'_>) -> El {
                     .child(
                         Button::new("Retry")
                             .variant(ButtonVariant::Outline)
-                            .control_size(ControlSize::Mini)
+                            .control_size(ControlSize::Small)
                             .on_press(move |s: &mut AppState| {
                                 dispatch_run_result_text(s, rid_retry.clone(), true);
                             })
@@ -305,7 +305,7 @@ pub(super) fn render_step(params: StepParams<'_>) -> El {
                         "Details"
                     })
                     .variant(ButtonVariant::GhostMuted)
-                    .control_size(ControlSize::Mini)
+                    .control_size(ControlSize::Small)
                     .on_press(move |s: &mut AppState| {
                         let mut opening = false;
                         if let Some(active) = s.active_task.as_mut()
@@ -381,7 +381,7 @@ pub(super) fn render_step(params: StepParams<'_>) -> El {
                     Button::new("Confirm cancel")
                         .icon(&icons::CLOSE)
                         .variant(ButtonVariant::Danger)
-                        .control_size(ControlSize::Mini)
+                        .control_size(ControlSize::Small)
                         .on_press(move |s: &mut AppState| {
                             if let Some(active) = s.active_task.as_mut() {
                                 active.step_confirm_cancel = None;
@@ -397,7 +397,7 @@ pub(super) fn render_step(params: StepParams<'_>) -> El {
                 .child(
                     Button::new("Keep running")
                         .variant(ButtonVariant::GhostMuted)
-                        .control_size(ControlSize::Mini)
+                        .control_size(ControlSize::Small)
                         .on_press(|s: &mut AppState| {
                             if let Some(active) = s.active_task.as_mut() {
                                 active.step_confirm_cancel = None;

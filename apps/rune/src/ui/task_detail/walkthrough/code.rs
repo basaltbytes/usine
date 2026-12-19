@@ -97,7 +97,7 @@ pub fn render_code_block(ctx: &WalkthroughCtx<'_>, block: &CodeBlock, block_key:
         left = left.child(
             IconButton::new(&icons::EXTERNAL)
                 .variant(IconButtonVariant::GhostMuted)
-                .control_size(ControlSize::Mini)
+                .control_size(ControlSize::Small)
                 .label(format!("View {} on GitHub", block.file))
                 .help("View this file's diff on GitHub")
                 .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {

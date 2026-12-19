@@ -489,9 +489,7 @@ fn kpi_card(label: &str, value: String, detail: Option<&str>, theme: &UsineTheme
         .child(
             text(value)
                 .font(
-                    rune::TextStyle::new(19.0, 600.0)
-                        .lh(24.0)
-                        .features("'tnum' 1"),
+                    theme.heading_xl(),
                 )
                 .color(theme.colors.text),
         );
