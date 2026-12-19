@@ -13,10 +13,10 @@ use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{item_mark_el, loading_skeleton_panel, overlay_surface};
 use crate::ui::run::parts::{
     ResolvedTaskHeading, RunTarget, contextual_actions_el, duration_fact_el, edit_and_retry_el,
-    event_document_el, latest_run_message_el, personal_token_badge_el, provider_retry_banner_el,
-    resolve_run_task_heading, result_message_el, run_issues_strip_el, run_item_ref_el,
-    run_markdown_el, run_summary_el, run_verdict_el, run_who_el, short_loop_name, usage_fact_el,
-    verdict_for_run,
+    event_document_el, latest_run_message_el, personal_token_badge_el, personal_token_warning_el,
+    provider_retry_banner_el, resolve_run_task_heading, result_message_el, run_issues_strip_el,
+    run_item_ref_el, run_markdown_el, run_state_line_el, run_summary_el, run_who_el,
+    short_loop_name, usage_fact_el, wait_line,
 };
 use crate::ui::transcript::{
     ConversationParams, conversation_view, current_activity_el, reader_document_for,
@@ -96,7 +96,6 @@ fn loaded_drawer_card(
     drawer_overlays: &mut Vec<El>,
 ) -> El {
     let run = &detail.run;
-    let verdict = verdict_for_run(run);
     let task_heading = resolve_run_task_heading(detail, state);
     let latest_brain = run
         .attempts
@@ -110,20 +109,13 @@ fn loaded_drawer_card(
         .items_start()
         .justify_between()
         .child(
-            row()
-                .gap(12.0)
-                .center_y()
-                .flex_wrap()
+            text(short_loop_name(&run.loop_name).to_owned())
+                .font(theme.heading_lg())
+                .color(theme.colors.text)
                 .grow(1.0)
                 .shrink()
                 .min_w(0.0)
-                .child(
-                    text(short_loop_name(&run.loop_name).to_owned())
-                        .font(theme.heading_lg())
-                        .color(theme.colors.text)
-                        .wrap(),
-                )
-                .child(run_verdict_el(&verdict, theme)),
+                .wrap(),
         )
         .child(drawer_window_controls(theme));
 
@@ -146,6 +138,8 @@ fn loaded_drawer_card(
     {
         header = header.child(row().w_full().child(chip));
     }
+
+    header = header.child(run_state_line_el(detail, theme));
 
     let mut facts = row()
         .key("run-drawer-facts")
@@ -184,7 +178,12 @@ fn loaded_drawer_card(
             theme,
         ));
     }
-    header = header.child(facts);
+    header = header.child(facts).children(
+        detail
+            .personal_token
+            .as_ref()
+            .map(|token| personal_token_warning_el(token, theme)),
+    );
 
     if let Some(issues_strip) = run_issues_strip_el(&run.issues, "run-drawer", theme) {
         header = header.child(issues_strip);
@@ -409,7 +408,7 @@ fn result_tab_body(
             state,
             theme,
         ));
-    } else if run.state == "Running" && run.upgrade_wait.is_none() && run.machine_wait.is_none() {
+    } else if run.state == "Running" && wait_line(detail).is_none() {
         let document = reader_document_for(detail, run_state, state);
         if let Some(live_chapter) = document
             .chapters

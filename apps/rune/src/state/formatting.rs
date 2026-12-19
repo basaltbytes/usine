@@ -1,7 +1,15 @@
-//! Timestamp, duration, token count, and USD cost formatting helpers.
+//! Display labels for workers, times, usage, and costs.
 
 use chrono::{DateTime, Utc};
 use usine_rune_core::transcript::duration_label as core_duration_label;
+
+pub fn machine_provider_label(tag: &str) -> &str {
+    match tag {
+        "hetzner" => "Hetzner",
+        "boat" => "Boat",
+        other => other,
+    }
+}
 
 /// Formats an ISO-8601 timestamp as a compact human-readable relative label.
 pub fn relative_time(iso: &str) -> String {

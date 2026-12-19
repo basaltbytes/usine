@@ -55,7 +55,8 @@ pub use board::{
 pub use conversations::{ConversationPanelState, ConversationPanelView, ConversationUiState};
 pub use formatting::{
     clock_label, clock_seconds_label, day_time_label, duration_label_web, elapsed_label,
-    format_cost, format_duration_ms, format_tokens, full_time_label, relative_time,
+    format_cost, format_duration_ms, format_tokens, full_time_label, machine_provider_label,
+    relative_time,
 };
 pub use operations::{OperationCall, OperationStatus};
 pub use preview::TaskPreview;

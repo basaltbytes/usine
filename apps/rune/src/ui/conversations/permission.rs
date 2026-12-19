@@ -537,7 +537,8 @@ fn result_disclosure(result: &str, safe_id: &str, state: &AppState, theme: &Usin
             lang,
             false,
             &format!("perm-res-{safe_id}"),
-            theme,
+            DisclosureScope::Conversation,
+            state,
         ));
     }
     block
