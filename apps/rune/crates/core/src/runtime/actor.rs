@@ -344,8 +344,9 @@ pub(crate) async fn run_actor(
                 return;
             }
         }
-        let sse_flush_fut = async {
-            match actor.sse_flush_deadline {
+        let deadline = actor.next_refresh_deadline();
+        let refresh_timer = async {
+            match deadline {
                 Some(deadline) => tokio::time::sleep_until(deadline).await,
                 None => std::future::pending().await,
             }
@@ -367,8 +368,8 @@ pub(crate) async fn run_actor(
                     break;
                 }
             }
-            () = sse_flush_fut => {
-                actor.flush_pending_sse_plan();
+            () = refresh_timer => {
+                actor.flush_due_refreshes();
             }
             () = wait_for_termination_signal() => {
                 info!("Received OS termination signal; shutting down managed local server");

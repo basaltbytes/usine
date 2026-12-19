@@ -1,4 +1,5 @@
 use super::*;
+use tokio::time::Instant;
 
 impl RuntimeActor {
     pub(super) fn handle_change_notice(&mut self, notice: ChangeNotice) {
@@ -24,30 +25,40 @@ impl RuntimeActor {
                 revision = notice.revision,
                 "SSE replay gap reset received; refreshing active views"
             );
-            let mut combined = self.pending_sse_plan.take().unwrap_or_default();
-            combined.merge(plan);
-            self.sse_flush_deadline = None;
-            self.dispatch_refresh_plan(combined, false, true);
-            return;
         }
-
-        match &mut self.pending_sse_plan {
-            Some(existing) => existing.merge(plan),
-            None => self.pending_sse_plan = Some(plan),
-        }
-        if self.sse_flush_deadline.is_none() {
-            self.sse_flush_deadline = Some(tokio::time::Instant::now() + SSE_COALESCE_WINDOW);
+        self.pending_sse_plan.get_or_insert_default().merge(plan);
+        if notice.reset
+            || self
+                .sse_flush_deadline
+                .is_none_or(|deadline| deadline <= Instant::now())
+        {
+            self.flush_pending_sse_plan();
         }
     }
 
-    pub(super) fn flush_pending_sse_plan(&mut self) {
-        self.sse_flush_deadline = None;
-        let Some(plan) = self.pending_sse_plan.take() else {
-            return;
-        };
-        if !plan.is_empty() {
+    fn flush_pending_sse_plan(&mut self) {
+        if let Some(plan) = self.pending_sse_plan.take() {
+            self.sse_flush_deadline = Some(Instant::now() + SSE_COALESCE_WINDOW);
             self.dispatch_refresh_plan(plan, false, true);
         }
+    }
+
+    pub(super) fn next_refresh_deadline(&self) -> Option<Instant> {
+        let batch = self.pending_sse_plan.as_ref().and(self.sse_flush_deadline);
+        batch
+            .into_iter()
+            .chain(self.refreshes.next_deadline(self.sink.is_visible()))
+            .min()
+    }
+
+    pub(super) fn flush_due_refreshes(&mut self) {
+        if self
+            .sse_flush_deadline
+            .is_some_and(|deadline| deadline <= Instant::now())
+        {
+            self.flush_pending_sse_plan();
+        }
+        self.start_ready_slots();
     }
 
     pub(in crate::runtime) fn load_instance_details(&mut self) {
@@ -68,27 +79,31 @@ impl RuntimeActor {
         slot: RefreshSlot,
         options: SlotOptions,
     ) {
-        let Some(ctx) = self.fetch_ctx() else {
-            return;
-        };
-        if self.refreshes.request(slot.clone(), options) {
+        if self.client.is_some()
+            && let Some(options) = self
+                .refreshes
+                .request(&slot, options, self.sink.is_visible())
+            && let Some(ctx) = self.fetch_ctx()
+        {
             self.spawn_refresh_slot(ctx, slot, options);
         }
     }
 
     pub(super) fn on_refresh_slot_done(&mut self, slot: RefreshSlot) {
-        let Some(next_options) = self.refreshes.complete(&slot) else {
-            return;
-        };
-        let relevant = self.active_view.is_slot_relevant(&slot)
-            || (matches!(slot, RefreshSlot::Setup)
-                && (self.pending_setup_manifest.is_some() || self.setup_needs_installation));
-        if let Some(ctx) = self.fetch_ctx()
-            && relevant
-        {
-            self.spawn_refresh_slot(ctx, slot, next_options);
-        } else {
-            self.refreshes.release(&slot);
+        self.refreshes.complete(&slot);
+        self.start_ready_slots();
+    }
+
+    fn start_ready_slots(&mut self) {
+        for (slot, options) in self.refreshes.take_ready(self.sink.is_visible()) {
+            let relevant = self.active_view.is_slot_relevant(&slot)
+                || (matches!(slot, RefreshSlot::Setup)
+                    && (self.pending_setup_manifest.is_some() || self.setup_needs_installation));
+            if relevant && let Some(ctx) = self.fetch_ctx() {
+                self.spawn_refresh_slot(ctx, slot, options);
+            } else {
+                self.refreshes.complete(&slot);
+            }
         }
     }
 
@@ -262,16 +277,20 @@ impl RuntimeActor {
         &mut self,
         plan: RefreshPlan,
         full_run_reload: bool,
-        respect_route_focus: bool,
+        live: bool,
     ) {
         if self.client.is_none() {
             return;
         }
+        let options = SlotOptions {
+            live,
+            ..SlotOptions::default()
+        };
         let project_name = self.active_view.project.clone();
         let project_full = self.active_view.project_full;
 
         if plan.session {
-            self.dispatch_refresh_slot(RefreshSlot::Session, SlotOptions::default());
+            self.dispatch_refresh_slot(RefreshSlot::Session, options);
         }
         if plan.overview || plan.overview_shell {
             self.dispatch_refresh_slot(
@@ -279,59 +298,56 @@ impl RuntimeActor {
                 SlotOptions {
                     overview_full: plan.overview,
                     upgrade_member_if_ready: true,
-                    ..SlotOptions::default()
+                    ..options
                 },
             );
         }
-        if plan.attention && !plan.overview {
-            self.dispatch_refresh_slot(RefreshSlot::Attention, SlotOptions::default());
+        if plan.attention && (!plan.overview || (live && !self.sink.is_visible())) {
+            self.dispatch_refresh_slot(RefreshSlot::Attention, options);
         }
         if plan.desk {
-            self.dispatch_refresh_slot(RefreshSlot::Desk, SlotOptions::default());
+            self.dispatch_refresh_slot(RefreshSlot::Desk, options);
         }
         if plan.statistics
-            && (!respect_route_focus
+            && (!live
                 || ((self.active_view.overview_open || self.active_view.is_configuration_active())
                     && self.active_view.statistics_active))
         {
-            self.dispatch_refresh_slot(RefreshSlot::Statistics, SlotOptions::default());
+            self.dispatch_refresh_slot(RefreshSlot::Statistics, options);
         }
         if plan.run_statistics
-            && (!respect_route_focus
-                || (self.active_view.overview_open && self.active_view.run_statistics_active))
+            && (!live || (self.active_view.overview_open && self.active_view.run_statistics_active))
         {
-            self.dispatch_refresh_slot(RefreshSlot::RunStatistics, SlotOptions::default());
+            self.dispatch_refresh_slot(RefreshSlot::RunStatistics, options);
         }
         if plan.project
-            && (!respect_route_focus
-                || self.active_view.board_or_tasks_open
-                || self.active_view.task.is_some())
+            && (!live || self.active_view.board_or_tasks_open || self.active_view.task.is_some())
             && let Some(project) = project_name.clone()
         {
             self.dispatch_refresh_slot(
                 RefreshSlot::Project(project),
                 SlotOptions {
                     project_full: project_full && self.active_view.board_or_tasks_open,
-                    ..SlotOptions::default()
+                    ..options
                 },
             );
         }
         if plan.unfolded_lanes
-            && (!respect_route_focus || self.active_view.board_or_tasks_open)
+            && (!live || self.active_view.board_or_tasks_open)
             && !project_full
             && let Some(project) = project_name.as_deref()
         {
             for lane in self.active_view.unfolded_lanes_for(project) {
                 self.dispatch_refresh_slot(
                     RefreshSlot::UnfoldedLane(project.to_owned(), lane),
-                    SlotOptions::default(),
+                    options,
                 );
             }
         }
         if plan.task
             && let Some(task_key) = self.active_view.task.clone()
         {
-            self.dispatch_refresh_slot(RefreshSlot::Task(task_key), SlotOptions::default());
+            self.dispatch_refresh_slot(RefreshSlot::Task(task_key), options);
         }
         if plan.run_tail
             && let Some(run_id) = self.active_view.run_id.clone()
@@ -340,75 +356,69 @@ impl RuntimeActor {
                 RefreshSlot::Run(run_id),
                 SlotOptions {
                     full_reload: full_run_reload,
-                    ..SlotOptions::default()
+                    ..options
                 },
             );
         }
         if plan.run_github_changes
             && let Some(run_id) = self.active_view.run_id.clone()
         {
-            self.dispatch_refresh_slot(
-                RefreshSlot::RunGitHubChanges(run_id),
-                SlotOptions::default(),
-            );
+            self.dispatch_refresh_slot(RefreshSlot::RunGitHubChanges(run_id), options);
         }
         let mut fetched_capabilities = false;
         if plan.flow_project
-            && (!respect_route_focus || self.active_view.loops_open)
+            && (!live || self.active_view.loops_open)
             && let Some(project) = project_name
         {
-            self.dispatch_refresh_slot(RefreshSlot::FlowProject(project), SlotOptions::default());
+            self.dispatch_refresh_slot(RefreshSlot::FlowProject(project), options);
             fetched_capabilities = true;
         } else if plan.configuration
-            && (!respect_route_focus
-                || self.active_view.loops_open
-                || self.active_view.is_configuration_active())
+            && (!live || self.active_view.loops_open || self.active_view.is_configuration_active())
         {
-            self.dispatch_refresh_slot(RefreshSlot::Configuration, SlotOptions::default());
+            self.dispatch_refresh_slot(RefreshSlot::Configuration, options);
             fetched_capabilities = true;
         }
         if plan.capabilities && !fetched_capabilities {
-            self.dispatch_refresh_slot(RefreshSlot::Capabilities, SlotOptions::default());
+            self.dispatch_refresh_slot(RefreshSlot::Capabilities, options);
         }
-        if plan.plugins && (!respect_route_focus || self.active_view.is_configuration_active()) {
-            self.dispatch_refresh_slot(RefreshSlot::Plugins, SlotOptions::default());
+        if plan.plugins && (!live || self.active_view.is_configuration_active()) {
+            self.dispatch_refresh_slot(RefreshSlot::Plugins, options);
         }
         if plan.agents {
-            self.dispatch_refresh_slot(RefreshSlot::Agents, SlotOptions::default());
+            self.dispatch_refresh_slot(RefreshSlot::Agents, options);
         }
-        if plan.workers && (!respect_route_focus || self.active_view.is_workers_active()) {
-            self.dispatch_refresh_slot(RefreshSlot::Workers, SlotOptions::default());
+        if plan.workers && (!live || self.active_view.is_workers_active()) {
+            self.dispatch_refresh_slot(RefreshSlot::Workers, options);
         }
-        if plan.upgrade && (!respect_route_focus || self.active_view.is_upgrades_active()) {
-            self.dispatch_refresh_slot(RefreshSlot::Upgrade, SlotOptions::default());
+        if plan.upgrade && (!live || self.active_view.is_upgrades_active()) {
+            self.dispatch_refresh_slot(RefreshSlot::Upgrade, options);
         }
-        if plan.config_revisions && (!respect_route_focus || self.active_view.is_history_active()) {
-            self.dispatch_refresh_slot(RefreshSlot::ConfigRevisions, SlotOptions::default());
+        if plan.config_revisions && (!live || self.active_view.is_history_active()) {
+            self.dispatch_refresh_slot(RefreshSlot::ConfigRevisions, options);
         }
         if plan.conversation_status {
-            self.dispatch_refresh_slot(RefreshSlot::ConversationStatus, SlotOptions::default());
+            self.dispatch_refresh_slot(RefreshSlot::ConversationStatus, options);
         }
         if plan.conversations {
-            self.refresh_conversations();
+            self.dispatch_refresh_slot(RefreshSlot::Conversations, options);
+            self.dispatch_refresh_slot(RefreshSlot::UnreadConversations, options);
         }
         if plan.active_conversation && self.active_view.conversation_id.is_some() {
-            self.dispatch_refresh_slot(RefreshSlot::ActiveConversation, SlotOptions::default());
+            self.dispatch_refresh_slot(RefreshSlot::ActiveConversation, options);
         }
-        if plan.supervisor_grants
-            && (!respect_route_focus || self.active_view.is_supervisor_permissions_active())
+        if plan.supervisor_grants && (!live || self.active_view.is_supervisor_permissions_active())
         {
-            self.dispatch_refresh_slot(RefreshSlot::SupervisorGrants, SlotOptions::default());
+            self.dispatch_refresh_slot(RefreshSlot::SupervisorGrants, options);
         }
-        if plan.supervisor_actions
-            && (!respect_route_focus || self.active_view.is_supervisor_permissions_active())
+        if plan.supervisor_actions && (!live || self.active_view.is_supervisor_permissions_active())
         {
-            self.dispatch_refresh_slot(RefreshSlot::SupervisorActions, SlotOptions::default());
+            self.dispatch_refresh_slot(RefreshSlot::SupervisorActions, options);
         }
-        if plan.setup && (!respect_route_focus || self.active_view.setup_open) {
-            self.dispatch_refresh_slot(RefreshSlot::Setup, SlotOptions::default());
+        if plan.setup && (!live || self.active_view.setup_open) {
+            self.dispatch_refresh_slot(RefreshSlot::Setup, options);
         }
-        if plan.providers && (!respect_route_focus || self.active_view.is_providers_active()) {
-            self.dispatch_refresh_slot(RefreshSlot::Providers, SlotOptions::default());
+        if plan.providers && (!live || self.active_view.is_providers_active()) {
+            self.dispatch_refresh_slot(RefreshSlot::Providers, options);
         }
     }
 

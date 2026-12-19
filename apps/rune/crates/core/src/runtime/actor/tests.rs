@@ -8,6 +8,7 @@ use crate::keychain::MemorySecretStore;
 use crate::version_gate::CLIENT_VERSION;
 
 struct RecordingSink {
+    hidden: std::sync::atomic::AtomicBool,
     events: Mutex<Vec<BackendEvent>>,
 }
 
@@ -15,6 +16,7 @@ impl RecordingSink {
     fn new() -> Self {
         Self {
             events: Mutex::new(Vec::new()),
+            hidden: Default::default(),
         }
     }
 
@@ -24,6 +26,10 @@ impl RecordingSink {
 }
 
 impl EventSink for RecordingSink {
+    fn is_visible(&self) -> bool {
+        !self.hidden.load(Ordering::Relaxed)
+    }
+
     fn emit(&self, event: BackendEvent) {
         self.events.lock().expect("lock").push(event);
     }
@@ -237,10 +243,8 @@ async fn serializes_and_coalesces_walkthrough_review_saves_per_key_in_order() {
     );
 }
 
-#[tokio::test]
-async fn sse_notices_coalesce_within_window_and_route_intents_track_focus() {
-    let sink = Arc::new(RecordingSink::new());
-    let (internal_tx, _internal_rx) = mpsc::unbounded_channel();
+fn test_actor(sink: Arc<dyn EventSink>) -> (RuntimeActor, mpsc::UnboundedReceiver<InternalEvent>) {
+    let (internal_tx, internal_rx) = mpsc::unbounded_channel();
     let root = std::env::temp_dir().join("usine-rune-actor-test");
     let paths = DesktopPaths::from_roots(
         root.join("config"),
@@ -248,9 +252,8 @@ async fn sse_notices_coalesce_within_window_and_route_intents_track_focus() {
         root.join("data"),
         root.join("instance"),
     );
-    let client = Arc::new(UsineClient::new("http://127.0.0.1:1", "tok").expect("client"));
 
-    let mut actor = RuntimeActor {
+    let actor = RuntimeActor {
         options: LaunchOptions::default(),
         paths,
         persisted: PersistedConfig::default(),
@@ -267,12 +270,12 @@ async fn sse_notices_coalesce_within_window_and_route_intents_track_focus() {
         active_pid: Arc::new(AtomicU32::new(0)),
         generation: Arc::new(AtomicU64::new(1)),
         server: None,
-        client: Some(client),
+        client: None,
         snapshot: ServerSnapshot::idle(root.join("instance")),
         crash_window: CrashWindow::default(),
         sse_shutdown: None,
         sse_task: None,
-        seen_initial_sse_reset: false,
+        seen_initial_sse_reset: true,
         had_sse_disconnect: false,
         active_view: ActiveView::default(),
         internal_tx,
@@ -293,7 +296,7 @@ async fn sse_notices_coalesce_within_window_and_route_intents_track_focus() {
         refreshes: RefreshCoordinator::default(),
         pending_sse_plan: None,
         sse_flush_deadline: None,
-        overview_loaded: false,
+        overview_loaded: true,
         initial_reads: None,
         avatar_client: None,
         in_flight_avatars: HashSet::new(),
@@ -304,6 +307,18 @@ async fn sse_notices_coalesce_within_window_and_route_intents_track_focus() {
         preconnected_local: None,
         updater_override: None,
     };
+    (actor, internal_rx)
+}
+
+#[tokio::test(start_paused = true)]
+async fn first_notice_dispatches_immediately_and_next_notice_waits_for_window_end() {
+    let sink = Arc::new(RecordingSink::new());
+    let (mut actor, _internal_rx) = test_actor(sink);
+    actor.client = Some(Arc::new(
+        UsineClient::new("http://127.0.0.1:1", "tok").expect("client"),
+    ));
+    actor.seen_initial_sse_reset = false;
+    actor.overview_loaded = false;
 
     // Initial reset frame is consumed without arming a refresh.
     actor.handle_change_notice(ChangeNotice {
@@ -328,7 +343,8 @@ async fn sse_notices_coalesce_within_window_and_route_intents_track_focus() {
     assert!(actor.pending_sse_plan.is_none());
     assert!(actor.sse_flush_deadline.is_none());
 
-    // Burst of attention + activity notices coalesce into one pending plan with a fixed deadline.
+    tokio::time::advance(std::time::Duration::from_secs(1)).await;
+    let start = tokio::time::Instant::now();
     actor.handle_change_notice(ChangeNotice {
         revision: 3,
         reset: false,
@@ -338,7 +354,8 @@ async fn sse_notices_coalesce_within_window_and_route_intents_track_focus() {
             repository: None,
         }],
     });
-    let first_deadline = actor.sse_flush_deadline.expect("deadline armed");
+    assert_eq!(actor.refreshes.in_flight_count(), 1);
+    tokio::time::advance(std::time::Duration::from_millis(100)).await;
 
     actor.handle_change_notice(ChangeNotice {
         revision: 4,
@@ -349,16 +366,14 @@ async fn sse_notices_coalesce_within_window_and_route_intents_track_focus() {
             repository: None,
         }],
     });
-    assert_eq!(
-        actor.sse_flush_deadline,
-        Some(first_deadline),
-        "subsequent notices inside the 250ms batch window must not starve the flush deadline"
-    );
-    let pending = actor.pending_sse_plan.as_ref().expect("coalesced plan");
-    assert!(pending.attention);
-    assert!(pending.desk);
-    assert!(!pending.overview);
-    assert_eq!(actor.refreshes.in_flight_count(), 0);
+    let deadline = actor.next_refresh_deadline().expect("pending activity");
+    assert_eq!(deadline, start + std::time::Duration::from_millis(250));
+    tokio::time::advance(std::time::Duration::from_millis(149)).await;
+    actor.flush_due_refreshes();
+    assert_eq!(actor.refreshes.in_flight_count(), 1);
+    tokio::time::advance(std::time::Duration::from_millis(1)).await;
+    actor.flush_due_refreshes();
+    assert_eq!(actor.refreshes.in_flight_count(), 2);
 
     // Route intent tracking across Board -> TaskDetail -> Overview.
     actor.record_view_intent(&AppCommand::SelectProject("alpha".to_owned()));
@@ -449,6 +464,7 @@ async fn sse_notices_coalesce_within_window_and_route_intents_track_focus() {
 
 mod conversations;
 mod mutations;
+mod notices;
 
 #[tokio::test]
 async fn full_mode_sections_offline_errors_and_sse_reconnect_session_refresh_work() {
