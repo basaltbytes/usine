@@ -1,9 +1,11 @@
 use rune::Runtime;
-use usine_rune_core::api::types::{Can, InstanceCan, PermissionGrant, PermissionScope};
+use usine_rune_core::api::types::{
+    Can, InstanceCan, Message, PermissionGrant, PermissionScope, RunCan,
+};
 use usine_rune_core::commands::AppCommand;
 
 use super::{build_scene_runtime, collect_visible_text};
-use crate::state::{AppState, Route};
+use crate::state::{AppState, Route, RunDrawerTab};
 
 fn click(rt: &mut Runtime<AppState>, key: &str) {
     let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));
@@ -128,4 +130,82 @@ fn new_panel_skips_a_read_only_active_project() {
     refresh(&mut rt);
     assert!(rt.find("panel-new-conv-input").is_none());
     assert!(rt.find("attach-files").is_none());
+}
+
+fn run_can(state: &mut AppState) -> &mut RunCan {
+    &mut state
+        .active_run
+        .as_mut()
+        .unwrap()
+        .detail
+        .as_mut()
+        .unwrap()
+        .run
+        .can
+}
+
+#[test]
+fn live_session_controls_follow_intervene_on_the_run_page_and_drawer() {
+    for scene in ["run", "run-drawer"] {
+        let (mut rt, _rx) = build_scene_runtime(scene);
+        reader(&mut rt.state);
+        if let Some(drawer) = &mut rt.state.run_drawer {
+            drawer.tab = RunDrawerTab::Transcript;
+        }
+        run_can(&mut rt.state).intervene = Can::denied();
+        refresh(&mut rt);
+        assert!(rt.find("session-composer-input").is_none());
+        assert!(rt.find("session-composer-interrupt").is_none());
+        run_can(&mut rt.state).intervene = Can::allowed();
+        refresh(&mut rt);
+        assert!(rt.find("session-composer-input").is_some(), "{scene}");
+        assert!(rt.find("session-composer-interrupt").is_some(), "{scene}");
+    }
+}
+
+#[test]
+fn empty_run_actions_show_the_first_access_refusal_and_ignore_state_refusals() {
+    for scene in ["run", "run-drawer"] {
+        let (mut rt, _rx) = build_scene_runtime(scene);
+        reader(&mut rt.state);
+        let refused = |code: &str, message: &str| {
+            Can::refused(Message {
+                code: code.into(),
+                message: message.into(),
+                ..Message::default()
+            })
+        };
+        *run_can(&mut rt.state) = RunCan {
+            approve: refused("run.closed", "Already closed."),
+            cancel: refused("access.denied", "You need operate access."),
+            intervene: refused("access.denied", "Cannot intervene."),
+            ..RunCan::default()
+        };
+        refresh(&mut rt);
+        let texts = collect_visible_text(&rt);
+        assert!(
+            texts.iter().any(|t| t == "You need operate access."),
+            "{scene}"
+        );
+        assert!(
+            !texts
+                .iter()
+                .any(|t| t == "Cannot intervene." || t == "Already closed.")
+        );
+
+        run_can(&mut rt.state).cancel = Can::allowed();
+        refresh(&mut rt);
+        let texts = collect_visible_text(&rt);
+        assert!(texts.iter().any(|t| t == "Cancel run"));
+        assert!(!texts.iter().any(|t| t == "Cannot intervene."));
+
+        run_can(&mut rt.state).cancel = Can::denied();
+        run_can(&mut rt.state).intervene = Can::denied();
+        refresh(&mut rt);
+        assert!(
+            !collect_visible_text(&rt)
+                .iter()
+                .any(|t| t == "Already closed.")
+        );
+    }
 }

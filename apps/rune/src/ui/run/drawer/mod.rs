@@ -22,7 +22,7 @@ use crate::ui::run::parts::{
 };
 use crate::ui::transcript::{
     ConversationParams, conversation_view, current_activity_el, reader_document_for,
-    update_navigation_el,
+    session_composer_view, update_navigation_el,
 };
 
 const DRAWER_WIDTH: f32 = 552.0;
@@ -539,6 +539,8 @@ fn transcript_tab_body(
             "Running" | "Pending" | "Queued" | "Waiting"
         );
 
+    let selection = super::detail::resolve_effective_selection(run_state, &document);
+    let composer = session_composer_view(run_state, &document, &selection, theme);
     let stream_col = conversation_view(ConversationParams {
         state,
         detail,
@@ -583,6 +585,7 @@ fn transcript_tab_body(
                     prev_at != d.at_bottom || prev_unread != d.unread_count
                 })
                 .child(stream_col)
+                .children(composer.map(|input| input.px(18.0).py(12.0)))
                 .scroll_bar(&theme.kit),
         );
 

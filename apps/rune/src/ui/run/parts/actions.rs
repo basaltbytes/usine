@@ -5,7 +5,9 @@ use rune_kit::{
     Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Placement, Popover,
     SelectState,
 };
-use usine_rune_core::api::types::{AttemptOutcomeView, FailureView, RunDetailView, RunView};
+use usine_rune_core::api::types::{
+    AttemptOutcomeView, FailureView, RunCan, RunDetailView, RunView,
+};
 use usine_rune_core::commands::{AppCommand, RunActionKind};
 
 use crate::state::{AppState, RunEditFormState, RunEditIntent};
@@ -184,6 +186,29 @@ pub fn action_plan(detail: &RunDetailView) -> ActionPlan {
     }
 }
 
+fn access_refusal(can: &RunCan) -> Option<String> {
+    [
+        &can.approve,
+        &can.retry,
+        &can.retry_with_current_agent,
+        &can.edit_and_retry,
+        &can.resolve_failure,
+        &can.apply_ci_labels,
+        &can.pick_outcome,
+        &can.cancel,
+        &can.run_again,
+        &can.intervene,
+    ]
+    .into_iter()
+    .filter(|entry| {
+        entry
+            .reason
+            .as_ref()
+            .is_some_and(|reason| reason.code == "access.denied")
+    })
+    .find_map(|entry| entry.reason_plain())
+}
+
 pub struct RunActions {
     pub bar: El,
     pub details: Vec<El>,
@@ -229,7 +254,12 @@ pub fn contextual_actions_el(
 
     let cycle_blocked = target.cycle_blocked(state);
     let action_error = target.action_error(state);
-    if !has_any_action && !cycle_blocked && action_error.is_none() {
+    let refusal = if has_any_action {
+        None
+    } else {
+        access_refusal(&run.can)
+    };
+    if !has_any_action && refusal.is_none() && !cycle_blocked && action_error.is_none() {
         return None;
     }
 
@@ -241,7 +271,15 @@ pub fn contextual_actions_el(
     let mut details = Vec::new();
 
     let mut bar = row().gap(6.0).center_y().flex_wrap();
-    if confirm_cancel {
+    if let Some(reason) = refusal {
+        bar = text(reason)
+            .font(theme.kit.ty.small)
+            .color(theme.colors.subtext0)
+            .wrap()
+            .shrink()
+            .min_w(0.0)
+            .max_w(380.0);
+    } else if confirm_cancel && run.can.cancel.allowed {
         let rid = run.id.clone();
         bar = bar
             .child(
