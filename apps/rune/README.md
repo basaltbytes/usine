@@ -28,7 +28,7 @@ The Cargo workspace contains two crates with `#![forbid(unsafe_code)]`:
   - Login-shell `PATH` discovery with marker-delimited parsing and a non-secret allowlist cache (`shell_env.rs`)
   - Idempotent essential-mode workspace bootstrap (`bootstrap.rs`)
   - Managed local `@usine/server` child process lifecycle with bounded log rotation, secret redaction, rolling crash-window backoff, and two-stage `SIGTERM` shutdown (`server/`)
-  - Strict loopback-only async HTTP client with automatic member-session upgrade for Supervisor conversations (`api/client/`)
+  - Async HTTP client with local member-session upgrades and a shared connection pool for remote API requests and events (`api/client/`)
   - Chunk-safe SSE change stream (`GET /api/changes`) with `Last-Event-ID` reconnection (`api/sse.rs`)
   - Background Tokio runtime actor and headless live smoke test (`runtime/`)
 - **`usine-rune` (`src/`)** — Native GPU-rendered Rune desktop app:

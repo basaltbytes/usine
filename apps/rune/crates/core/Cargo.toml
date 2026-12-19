@@ -22,7 +22,10 @@ keyring = { version = "3", features = [
 ] }
 mime_guess = "2"
 reqwest = { version = "0.12", default-features = false, features = [
+  "brotli",
   "charset",
+  "gzip",
+  "http2",
   "json",
   "rustls-tls",
   "stream",
@@ -53,6 +56,8 @@ core-foundation = "0.10"
 security-framework = "3.7"
 
 [dev-dependencies]
+brotli = "9"
+flate2 = "1"
 tempfile = "3"
 
 [lints]

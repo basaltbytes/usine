@@ -4,8 +4,8 @@ use chrono::Utc;
 use tokio::sync::{mpsc, oneshot};
 use tracing::{debug, info, warn};
 
-use crate::api::client::ApiError;
-use crate::api::types::{ApiVersions, SetupManifestRequest};
+use crate::api::client::{ApiError, UsineClient};
+use crate::api::types::{ApiVersions, AuthSessionResponse, SetupManifestRequest};
 use crate::auth_flow::{
     DESKTOP_APP_SETUP_RETURN, LoopbackCallbackKind, LoopbackCallbackServer,
     SETUP_MANIFEST_TTL_SECS, SetupCallback,
@@ -23,78 +23,161 @@ pub(super) struct PendingSetupManifest {
     pub loopback_cancel: Option<oneshot::Sender<()>>,
 }
 
-/// Outcome of pre-flight `GET /api/versions` + `GET /api/auth/info`.
-pub(super) enum PreflightOutcome {
-    Passed { versions: Option<ApiVersions> },
+pub(super) enum PreflightError {
     Blocked { versions: Option<ApiVersions> },
     Error(String),
     Interrupted(BootOutcome),
 }
 
-enum VersionEvalOutcome {
-    Passed { versions: Option<ApiVersions> },
-    Blocked { versions: Option<ApiVersions> },
-    Error(String),
+pub(super) struct RemotePreflight {
+    pub release: Option<String>,
+    pub session: Option<(UsineClient, Result<AuthSessionResponse, ApiError>)>,
 }
 
 impl RuntimeActor {
-    /// Runs pre-flight `GET /api/versions` (and `GET /api/auth/info` when compatible) against a
-    /// remote origin while remaining interruptible by commands on `cmd_rx`.
-    pub(super) async fn preflight_remote_version_and_auth_info(
+    async fn boot_request<T>(
+        &mut self,
+        request: impl Future<Output = T>,
+        cmd_rx: &mut mpsc::UnboundedReceiver<AppCommand>,
+    ) -> Result<T, PreflightError> {
+        let mut request = std::pin::pin!(request);
+        loop {
+            tokio::select! {
+                result = &mut request => return Ok(result),
+                cmd = cmd_rx.recv() => {
+                    if let Some(outcome) = self.handle_boot_interrupt(cmd).await {
+                        return Err(PreflightError::Interrupted(outcome));
+                    }
+                }
+            }
+        }
+    }
+
+    pub(super) async fn preflight_remote(
         &mut self,
         origin: &str,
+        saved_token: Option<String>,
+        cli_token: Option<String>,
         cmd_rx: &mut mpsc::UnboundedReceiver<AppCommand>,
-    ) -> PreflightOutcome {
-        let public_client = match self.build_public_client(origin) {
-            Ok(client) => client,
-            Err(err) => return PreflightOutcome::Error(err.to_string()),
-        };
-
+    ) -> Result<RemotePreflight, PreflightError> {
+        let public = self
+            .build_public_client(origin)
+            .map_err(|err| PreflightError::Error(err.to_string()))?;
         self.set_version_gate(VersionGateState::Checking);
 
-        let versions_res = {
-            let mut fut = std::pin::pin!(public_client.versions());
-            loop {
-                tokio::select! {
-                    res = &mut fut => break res,
-                    maybe_cmd = cmd_rx.recv() => {
-                        if let Some(outcome) = self.handle_boot_interrupt(maybe_cmd).await {
-                            return PreflightOutcome::Interrupted(outcome);
-                        }
-                    }
-                }
-            }
-        };
-
-        let versions = match self.apply_versions_result(origin, versions_res) {
-            VersionEvalOutcome::Passed { versions } => versions,
-            VersionEvalOutcome::Blocked { versions } => {
-                return PreflightOutcome::Blocked { versions };
-            }
-            VersionEvalOutcome::Error(msg) => return PreflightOutcome::Error(msg),
-        };
-
-        let public_client =
-            public_client.with_client_version(self.effective_client_version(origin));
-        let auth_info_res = {
-            let mut fut = std::pin::pin!(public_client.auth_info());
-            loop {
-                tokio::select! {
-                    res = &mut fut => break res,
-                    maybe_cmd = cmd_rx.recv() => {
-                        if let Some(outcome) = self.handle_boot_interrupt(maybe_cmd).await {
-                            return PreflightOutcome::Interrupted(outcome);
-                        }
-                    }
-                }
-            }
-        };
-        match auth_info_res {
-            Ok(info) => self.sink.emit(BackendEvent::AuthInfoLoaded(info)),
-            Err(err) => debug!(origin = %origin, error = %err, "Failed to fetch /api/auth/info"),
+        if let Some(token) = saved_token {
+            return self
+                .check_saved_session(origin, public, token, cmd_rx)
+                .await;
         }
 
-        PreflightOutcome::Passed { versions }
+        let result = self.boot_request(public.versions(), cmd_rx).await?;
+        let versions = self.apply_versions_result(origin, result)?;
+        let public = public.with_client_version(self.effective_client_version(origin));
+        match self.boot_request(public.auth_info(), cmd_rx).await? {
+            Ok(info) => self.sink.emit(BackendEvent::AuthInfoLoaded(info)),
+            Err(err) => debug!(%origin, error = %err, "Failed to fetch /api/auth/info"),
+        }
+        let session = if let Some(token) = cli_token {
+            let client = public
+                .with_device_token(token)
+                .map_err(|err| PreflightError::Error(err.to_string()))?;
+            let result = self.boot_request(client.verify_session(), cmd_rx).await?;
+            Some((client, result))
+        } else {
+            None
+        };
+        Ok(RemotePreflight {
+            release: versions.map(|v| v.release),
+            session,
+        })
+    }
+
+    async fn check_saved_session(
+        &mut self,
+        origin: &str,
+        public: UsineClient,
+        token: String,
+        cmd_rx: &mut mpsc::UnboundedReceiver<AppCommand>,
+    ) -> Result<RemotePreflight, PreflightError> {
+        // Use the embedded fingerprint until /versions identifies a release-only server.
+        let header = (!self.options.allow_version_mismatch).then(|| {
+            self.client_contract
+                .unwrap_or(&self.client_version)
+                .to_owned()
+        });
+        let client = public
+            .with_device_token(token)
+            .map_err(|err| PreflightError::Error(err.to_string()))?
+            .with_client_version(header.clone());
+        let info_client = self
+            .remote_pool
+            .public_client(origin)
+            .map_err(|err| PreflightError::Error(err.to_string()))?
+            .with_client_version(header.clone());
+
+        let mut info = Box::pin(async move { info_client.auth_info().await });
+        let mut info_result = None;
+        let mut session_result = None;
+        let mut session = Box::pin(client.verify_session());
+        let versions = self.boot_request(async {
+            let mut versions = std::pin::pin!(public.versions());
+            loop {
+                tokio::select! {
+                    result = &mut versions => break result,
+                    result = &mut session, if session_result.is_none() => session_result = Some(result),
+                    result = &mut info, if info_result.is_none() => info_result = Some(result),
+                }
+            }
+        }, cmd_rx).await?;
+        let versions = self.apply_versions_result(origin, versions)?;
+        let negotiated = self.effective_client_version(origin);
+        let changed = negotiated != header;
+        let generation = self.generation.clone();
+        let current = self.current_gen();
+        let sink = self.sink.clone();
+        let public = public.with_client_version(negotiated.clone());
+        let initial_header = header.clone();
+        tokio::spawn(async move {
+            let origin = public.base_url();
+            let mut result = match info_result {
+                Some(result) => result,
+                None => info.await,
+            };
+            if changed && matches!(result, Err(ApiError::VersionMismatch { .. })) {
+                info!(
+                    %origin, old_header = ?initial_header, new_header = ?public.client_version(),
+                    "Retrying /api/auth/info after HTTP 426"
+                );
+                result = public.auth_info().await;
+            }
+            if generation.load(std::sync::atomic::Ordering::Acquire) != current {
+                debug!(%origin, "Discarding /api/auth/info from a superseded connection");
+                return;
+            }
+            match result {
+                Ok(info) => sink.emit(BackendEvent::AuthInfoLoaded(info)),
+                Err(err) => debug!(%origin, error = %err, "Failed to fetch /api/auth/info"),
+            }
+        });
+
+        let mut result = match session_result {
+            Some(result) => result,
+            None => self.boot_request(&mut session, cmd_rx).await?,
+        };
+        drop(session);
+        let client = client.with_client_version(negotiated);
+        if changed && matches!(result, Err(ApiError::VersionMismatch { .. })) {
+            info!(
+                %origin, old_header = ?header, new_header = ?client.client_version(),
+                "Retrying /api/auth/session after HTTP 426"
+            );
+            result = self.boot_request(client.verify_session(), cmd_rx).await?;
+        }
+        Ok(RemotePreflight {
+            release: versions.map(|v| v.release),
+            session: Some((client, result)),
+        })
     }
 
     /// Runs pre-flight `GET /api/versions` (and `GET /api/auth/info` when compatible) against a
@@ -102,22 +185,15 @@ impl RuntimeActor {
     pub(super) async fn preflight_local_version_and_auth_info(
         &mut self,
         base_url: &str,
-    ) -> PreflightOutcome {
+    ) -> Result<Option<ApiVersions>, PreflightError> {
         let public_client = match self.build_public_client(base_url) {
             Ok(client) => client,
-            Err(err) => return PreflightOutcome::Error(err.to_string()),
+            Err(err) => return Err(PreflightError::Error(err.to_string())),
         };
 
         self.set_version_gate(VersionGateState::Checking);
         let versions_res = public_client.versions().await;
-        let versions = match self.apply_versions_result(base_url, versions_res) {
-            VersionEvalOutcome::Passed { versions } => versions,
-            VersionEvalOutcome::Blocked { versions } => {
-                return PreflightOutcome::Blocked { versions };
-            }
-            VersionEvalOutcome::Error(msg) => return PreflightOutcome::Error(msg),
-        };
-
+        let versions = self.apply_versions_result(base_url, versions_res)?;
         let public_client =
             public_client.with_client_version(self.effective_client_version(base_url));
         match public_client.auth_info().await {
@@ -127,7 +203,7 @@ impl RuntimeActor {
             }
         }
 
-        PreflightOutcome::Passed { versions }
+        Ok(versions)
     }
 
     pub(super) fn set_version_gate(&mut self, mut gate: VersionGateState) {
@@ -145,7 +221,7 @@ impl RuntimeActor {
         &mut self,
         origin: &str,
         res: Result<ApiVersions, ApiError>,
-    ) -> VersionEvalOutcome {
+    ) -> Result<Option<ApiVersions>, PreflightError> {
         match res {
             Ok(versions) => {
                 let gate = evaluate_versions(
@@ -169,28 +245,26 @@ impl RuntimeActor {
                     .emit(BackendEvent::VersionsLoaded(versions.clone()));
                 self.set_version_gate(gate.clone());
                 if gate.blocks_connection() {
-                    VersionEvalOutcome::Blocked {
+                    Err(PreflightError::Blocked {
                         versions: Some(versions),
-                    }
+                    })
                 } else {
                     self.remember_version(origin, &versions);
-                    VersionEvalOutcome::Passed {
-                        versions: Some(versions),
-                    }
+                    Ok(Some(versions))
                 }
             }
             Err(ApiError::VersionMismatch { server, client, .. }) => {
                 let gate = VersionGateState::Mismatched { server, client };
                 warn!(gate = ?gate, "GET /api/versions rejected with 426 version mismatch");
                 self.set_version_gate(gate);
-                VersionEvalOutcome::Blocked { versions: None }
+                Err(PreflightError::Blocked { versions: None })
             }
             Err(ApiError::Http { status: 404, .. }) if self.options.allow_version_mismatch => {
                 debug!("GET /api/versions returned 404; allowed by --allow-version-mismatch");
                 self.set_version_gate(VersionGateState::Compatible);
-                VersionEvalOutcome::Passed { versions: None }
+                Ok(None)
             }
-            Err(err) => VersionEvalOutcome::Error(err.to_string()),
+            Err(err) => Err(PreflightError::Error(err.to_string())),
         }
     }
 
@@ -444,8 +518,8 @@ pub(super) async fn boot_preconnected_local_for_test(
 
     let preflight = actor.preflight_local_version_and_auth_info(&base_url).await;
     let version = match preflight {
-        PreflightOutcome::Passed { versions } => versions.map(|v| v.release),
-        PreflightOutcome::Blocked { versions } => {
+        Ok(versions) => versions.map(|v| v.release),
+        Err(PreflightError::Blocked { versions }) => {
             actor.snapshot = crate::commands::ServerSnapshot {
                 phase: crate::commands::ServerPhase::Idle,
                 instance_dir: actor.instance_dir.clone(),
@@ -462,11 +536,11 @@ pub(super) async fn boot_preconnected_local_for_test(
             actor.emit_snapshot();
             return BootOutcome::Failed;
         }
-        PreflightOutcome::Error(err) => {
+        Err(PreflightError::Error(err)) => {
             actor.enter_terminal_error(err, 0);
             return BootOutcome::Failed;
         }
-        PreflightOutcome::Interrupted(outcome) => return outcome,
+        Err(PreflightError::Interrupted(outcome)) => return outcome,
     };
 
     let client = match actor.build_local_client(&base_url, &admin_token) {
@@ -492,6 +566,6 @@ pub(super) async fn boot_preconnected_local_for_test(
     actor.client = Some(std::sync::Arc::clone(&client));
     actor.emit_snapshot();
     actor.start_sse_stream(gen_id, std::sync::Arc::clone(&client));
-    actor.spawn_initial_load();
+    actor.spawn_initial_load(crate::runtime::actor::InitialReads::AfterOverview);
     BootOutcome::Started
 }

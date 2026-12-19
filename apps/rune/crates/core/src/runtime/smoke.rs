@@ -76,8 +76,10 @@ async fn run_smoke_test_async(options: LaunchOptions) -> Result<SmokeTestSummary
             .resolve_remote_token()
             .map_err(|err| format!("failed to read remote token: {err}"))?
             .ok_or_else(|| "USINE_TOKEN (or --token-file) is required with --origin".to_owned())?;
-        let client_version = smoke_version(&origin, options.allow_version_mismatch).await?;
-        let client = UsineClient::new_remote(&origin, token)
+        let public = UsineClient::new_public(&origin).map_err(|err| err.to_string())?;
+        let client_version = smoke_version(&public, options.allow_version_mismatch).await?;
+        let client = public
+            .with_device_token(token)
             .map_err(|err| format!("failed to build remote client: {err}"))?
             .with_client_version(client_version);
         let session = client
@@ -215,12 +217,14 @@ struct VerifiedLiveState {
     sse_reset: bool,
 }
 
-async fn smoke_version(origin: &str, allow_mismatch: bool) -> Result<Option<String>, String> {
+async fn smoke_version(
+    public: &UsineClient,
+    allow_mismatch: bool,
+) -> Result<Option<String>, String> {
     if allow_mismatch {
         return Ok(None);
     }
-    let versions = UsineClient::new_public(origin)
-        .map_err(|err| err.to_string())?
+    let versions = public
         .versions()
         .await
         .map_err(|err| format!("GET /api/versions failed: {err}"))?;
@@ -238,7 +242,8 @@ async fn verify_live_endpoints(
     admin_token: &str,
     allow_mismatch: bool,
 ) -> Result<VerifiedLiveState, String> {
-    let client_version = smoke_version(base_url, allow_mismatch).await?;
+    let public = UsineClient::new_public(base_url).map_err(|err| err.to_string())?;
+    let client_version = smoke_version(&public, allow_mismatch).await?;
     let client = UsineClient::new(base_url, admin_token)
         .map_err(|err| format!("failed to build loopback client: {err}"))?
         .with_client_version(client_version);

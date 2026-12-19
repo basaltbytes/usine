@@ -91,6 +91,8 @@ Select **Connections…** in the sidebar footer to switch between saved local fo
 - **Local folders**: Select **Add local folder…** in **Connections…** and choose a directory. If `usine.yaml` is absent, the app writes a starter `usine.yaml`, creates `agents/` and `.gitignore`, and starts `@usine/server` on loopback. Switching connections or quitting the app stops the managed local server cleanly.
 - **Remote instances**: Enter an `https://` origin URL (or a loopback `http://` URL with an explicit port) and an optional display name, then select **Add & connect**.
 
+The app uses HTTP/2 when the remote server offers it and also supports HTTP/1.1. It requests Brotli or gzip compression for API responses. The live event stream stays uncompressed.
+
 Connection names, folder paths, and remote origins are saved in `usine-rune/config.json` under your platform's configuration directory. Bearer tokens are never written to `config.json`.
 
 ## Sign in to a remote instance
@@ -246,7 +248,7 @@ Disable update checks with an environment variable or a macOS preference:
 
 ## Version compatibility
 
-One app can connect to local and remote instances on different releases, including different **Next** builds. Before sending authenticated requests, the app checks each instance’s [API versions](/reference/operator-api/#paths-and-versions).
+One app can connect to local and remote instances on different releases, including different **Next** builds. When reconnecting with a saved token, the app checks the instance’s [API versions](/reference/operator-api/#paths-and-versions) and your session in parallel. It reports any version mismatch first. Once both checks pass, the app loads the overview and other instance data together.
 
 For API 0.x, the app and instance compare fingerprints of the API and message catalog. An older instance without a fingerprint requires the exact same release of the app. Update both the app and the instance to use fingerprint matching.
 

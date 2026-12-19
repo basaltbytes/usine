@@ -113,12 +113,8 @@ impl RuntimeActor {
                     },
                 );
                 self.dispatch_refresh_slot(RefreshSlot::Desk, SlotOptions::default());
-                self.dispatch_refresh_slot(RefreshSlot::Capabilities, SlotOptions::default());
-                self.dispatch_refresh_slot(RefreshSlot::PluginOperations, SlotOptions::default());
-                self.dispatch_refresh_slot(RefreshSlot::Agents, SlotOptions::default());
+                self.load_instance_details();
                 self.dispatch_refresh_slot(RefreshSlot::Setup, SlotOptions::default());
-                self.dispatch_refresh_slot(RefreshSlot::ConversationStatus, SlotOptions::default());
-                self.refresh_conversations();
             }
             InternalEvent::WalkthroughReviewSaveDone {
                 generation,
@@ -138,25 +134,11 @@ impl RuntimeActor {
                 if full {
                     self.overview_loaded = true;
                 }
-                if self.initial_load_pending {
-                    self.initial_load_pending = false;
+                if let Some(reads) = self.initial_reads.take() {
                     if needs_setup {
                         self.dispatch_refresh_slot(RefreshSlot::Setup, SlotOptions::default());
-                    } else {
-                        self.dispatch_refresh_slot(
-                            RefreshSlot::Capabilities,
-                            SlotOptions::default(),
-                        );
-                        self.dispatch_refresh_slot(
-                            RefreshSlot::PluginOperations,
-                            SlotOptions::default(),
-                        );
-                        self.dispatch_refresh_slot(RefreshSlot::Agents, SlotOptions::default());
-                        self.dispatch_refresh_slot(
-                            RefreshSlot::ConversationStatus,
-                            SlotOptions::default(),
-                        );
-                        self.refresh_conversations();
+                    } else if reads == InitialReads::AfterOverview {
+                        self.load_instance_details();
                     }
                 }
             }
