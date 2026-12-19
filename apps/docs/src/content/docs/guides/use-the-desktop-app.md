@@ -163,7 +163,7 @@ If the head changes while you confirm a merge, the dialog closes and the task pa
 
 Open a task from **Board** or **Tasks**. If the project has several repositories, select a repository in the task header to open **Tasks** for that repository. Select **All** to see tasks across the project.
 
-- On **Result**, select **Download JSON** beside a step output and choose where to save `<name>.json`. A **Pruned** output is no longer available to download.
+- On **Result**, select **Download JSON** beside a step output and choose where to save `<name>.json`. The app marks outputs removed by the retention policy as **Pruned**.
 - If the server returned only part of an issue or pull request description, select **The rest is on GitHub** to read the full text.
 - On **Files**, compare the whole pull request or select an attempt that pushed commits. If only the whole pull request is available, the page tells you whether usine recorded any attempts for that pull request and whether they pushed new commits.
 
