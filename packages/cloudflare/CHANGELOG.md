@@ -1,5 +1,46 @@
 # @usine/cloudflare
 
+## 0.3.3
+
+### Patch Changes
+
+- 33f1ddd: Add `credentialRequest` to `@usine/core/credential/request`. The Cloudflare sandbox and the supervisor's host route use it to attach provider credentials only to the configured origin and disable automatic redirects. `@usine/gateway/llm` exposes the configured base URL and the credential header separately so the host route can check the origin before adding the credential.
+- Updated dependencies [ef995b1]
+- Updated dependencies [68fd65f]
+- Updated dependencies [905f42e]
+- Updated dependencies [5cf410b]
+- Updated dependencies [14edee7]
+- Updated dependencies [d4f63fe]
+- Updated dependencies [b26993c]
+- Updated dependencies [94fdae5]
+- Updated dependencies [33f1ddd]
+- Updated dependencies [b26993c]
+- Updated dependencies [93a9fa8]
+- Updated dependencies [3609688]
+- Updated dependencies [249ba15]
+- Updated dependencies [499b12f]
+- Updated dependencies [905f42e]
+- Updated dependencies [b26993c]
+- Updated dependencies [5cf410b]
+- Updated dependencies [693902a]
+- Updated dependencies [1736da4]
+- Updated dependencies [586f618]
+- Updated dependencies [db87691]
+- Updated dependencies [3f9b7bd]
+- Updated dependencies [db87691]
+- Updated dependencies [58faf80]
+- Updated dependencies [026a1a1]
+- Updated dependencies [7555b53]
+- Updated dependencies [cfdb0ee]
+- Updated dependencies [1e1b721]
+- Updated dependencies [93a9fa8]
+- Updated dependencies [50e4ee3]
+- Updated dependencies [28a98b1]
+- Updated dependencies [0937b22]
+- Updated dependencies [b26993c]
+  - @usine/core@0.11.0
+  - @usine/agents@0.9.0
+
 ## 0.3.2
 
 ### Patch Changes

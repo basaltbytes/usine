@@ -1,5 +1,0 @@
----
-"@usine/plugin": minor
----
-
-A plugin can declare three more entry points. `webhook` (`@usine/plugin/webhook`) declares how the server verifies a delivery from the plugin's tool, an HMAC-SHA256 signature or a bearer token checked against one of its secrets, and the source's `delivered` handler takes each verified delivery as a signal to read again. `operations` (`@usine/plugin/operation`) declares what a signed-in person can ask the plugin to do, as data with a label, a parameters schema, a right, and a scope, and the layer provides their handlers through the `Operations` service; a failure's repair can name one. `checkSettings` (`@usine/plugin/settings-check`) checks the plugin's settings against the instance before they are saved and before the layer is built, and reads the facts of the host services the plugin lists, named as `definePlugin`'s third type argument. `manifestJson` encodes the webhook and the operations, and `checkRepairs` refuses a repair that names an operation the plugin doesn't declare.
