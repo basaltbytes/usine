@@ -11,13 +11,14 @@ mod summary;
 mod trigger;
 mod usage;
 
-use rune::{Align, El, icon, row, text};
+use rune::{Align, El, row, text};
 use usine_rune_core::api::types::{CostView, loop_short_name};
 use usine_rune_core::references::ReferenceScope;
 
 use crate::state::{AppState, RunDrawerTab, RunEditFormState, format_cost};
-use crate::theme::{UsineTheme, icons, tone_border};
+use crate::theme::UsineTheme;
 use crate::ui::markdown::{plain_markdown_el, usine_markdown_el};
+use rune_kit::Callout;
 
 pub use actions::{ActionPlan, PlannedAction, action_plan, contextual_actions_el};
 pub use edit_form::{edit_and_retry_el, edit_applies};
@@ -340,25 +341,10 @@ pub fn harness_label_for<'a>(state: &'a AppState, harness_id: &'a str) -> &'a st
 
 /// Renders an inline danger message banner.
 pub fn inline_error_el(message: &str, theme: &UsineTheme) -> El {
-    row()
-        .w_full()
-        .px(8.0)
-        .py(8.0)
-        .gap(8.0)
-        .items_start()
-        .radius(theme.kit.radius.sm)
-        .fill(theme.colors.run_failed.alpha(0.12))
-        .border(1.0, tone_border(theme.colors.run_failed))
-        .child(icon(&icons::ALERT, 13.0).color(theme.colors.run_failed))
-        .child(
-            text(message.to_owned())
-                .font(theme.kit.ty.small)
-                .color(theme.colors.run_failed)
-                .wrap()
-                .grow(1.0)
-                .shrink()
-                .min_w(0.0),
-        )
+    Callout::danger()
+        .role("alert")
+        .title(message)
+        .build(&theme.kit)
 }
 
 /// Renders a right-aligned tabular USD cost cell with optional `"at least"` and `"estimate"` labels.

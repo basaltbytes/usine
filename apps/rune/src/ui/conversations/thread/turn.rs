@@ -1,5 +1,6 @@
 use super::*;
-use crate::theme::tone_border;
+use crate::ui::components::{panel_card, usine_mark_running_el};
+use rune_kit::Callout;
 
 pub(super) fn render_turn(
     state: &AppState,
@@ -177,15 +178,12 @@ pub(super) fn render_prompt(
                     .wrap()
             };
 
-            col()
+            panel_card(col(), theme)
                 .key(key_prefix.to_owned())
                 .w_full()
                 .px(12.0)
                 .py(8.0)
                 .gap(6.0)
-                .radius(theme.kit.radius.md)
-                .fill(theme.colors.surface0.alpha(0.28))
-                .border(1.0, theme.colors.border_subtle)
                 .child(
                     row()
                         .gap(6.0)
@@ -431,26 +429,8 @@ pub(super) fn render_turn_state_footer(
         TurnStateView::Failed { failure, .. } => {
             let reason = failure_reason(failure);
             Some(
-                col()
-                    .key(format!("turn-failed-{safe_tid}"))
-                    .w_full()
-                    .px(12.0)
-                    .py(8.0)
-                    .gap(4.0)
-                    .radius(theme.kit.radius.sm)
-                    .fill(theme.colors.run_failed.alpha(0.08))
-                    .border(1.0, tone_border(theme.colors.run_failed))
-                    .child(
-                        row()
-                            .gap(6.0)
-                            .center_y()
-                            .child(state_dot("Failed", theme))
-                            .child(
-                                text("Failed")
-                                    .font(theme.kit.ty.small_medium)
-                                    .color(theme.colors.run_failed),
-                            ),
-                    )
+                Callout::danger()
+                    .title("Failed")
                     .children((!reason.trim().is_empty()).then(|| {
                         text(reason)
                             .font(theme.kit.ty.small)
@@ -458,7 +438,9 @@ pub(super) fn render_turn_state_footer(
                             .selectable(true)
                             .wrap()
                             .w_full()
-                    })),
+                    }))
+                    .build(&theme.kit)
+                    .key(format!("turn-failed-{safe_tid}")),
             )
         }
         TurnStateView::Canceled { by, .. } => Some(

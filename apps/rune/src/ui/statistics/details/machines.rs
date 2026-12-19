@@ -107,9 +107,7 @@ pub(super) fn render_machine_starts_card(runs: &RunStatisticsView, theme: &Usine
         );
         rows.push(r);
     }
-    let table = table
-        .build(rows, theme)
-        .fill(theme.colors.crust.alpha(0.42));
+    let table = table.build(rows, theme);
     let body = if omitted > 0 {
         let note = if omitted == 1 {
             "+1 earlier entry".to_owned()

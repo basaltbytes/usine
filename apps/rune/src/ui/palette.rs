@@ -14,7 +14,7 @@ use usine_rune_core::commands::AppCommand;
 
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::keycap;
+use crate::ui::components::{compact_empty_state, keycap, overlay_surface};
 use crate::ui::run::parts::{short_loop_name, short_prefix};
 
 const MAX_DYNAMIC_TASK_RESULTS: usize = 12;
@@ -94,13 +94,7 @@ pub(crate) fn overlay(state: &AppState, theme: &UsineTheme, page: PageCommands) 
 
     let mut list = col().w_full().padding(6.0).gap(2.0);
     if entries.is_empty() {
-        list = list.child(
-            row().w_full().py(16.0).center().child(
-                text("No matching commands")
-                    .font(theme.kit.ty.ui)
-                    .color(theme.colors.subtext0),
-            ),
-        );
+        list = list.child(compact_empty_state("No matching commands", theme));
     } else {
         let mut previous_group = None;
         for (idx, item) in entries.iter().enumerate() {
@@ -190,19 +184,14 @@ pub(crate) fn overlay(state: &AppState, theme: &UsineTheme, page: PageCommands) 
         }
     }
 
-    let modal_panel = col()
+    let modal_panel = overlay_surface(col(), theme)
         .key("command-palette-panel")
         .role("dialog")
         .label("Command palette")
         .hit()
         .on_press(|_: &mut AppState| {})
-        .border_layout()
-        .w(540.0)
+        .w(crate::theme::DIALOG_WIDTH)
         .max_h(440.0)
-        .radius(theme.kit.radius.lg)
-        .fill(theme.colors.mantle)
-        .border(1.0, theme.colors.border_strong)
-        .clip_rounded(theme.kit.radius.lg)
         .child(
             row()
                 .w_full()
@@ -232,7 +221,7 @@ pub(crate) fn overlay(state: &AppState, theme: &UsineTheme, page: PageCommands) 
                 .py(8.0)
                 .gap(12.0)
                 .center_y()
-                .fill(theme.colors.crust)
+                .fill(theme.colors.mantle)
                 .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
                 .child(keycap("↑↓", theme))
                 .child(

@@ -8,6 +8,7 @@ use rune_kit::{ControlSize, IconButton, IconButtonVariant};
 
 use crate::state::AppState;
 use crate::theme::icons;
+use crate::ui::components::panel_card;
 use crate::ui::markdown::catppuccin_diagram_style;
 use crate::ui::task_detail::walkthrough::WalkthroughCtx;
 
@@ -110,14 +111,11 @@ fn render_fallback(
         .build(&theme.kit)
         .key(format!("{block_key}-fallback-copy"));
 
-    col()
+    panel_card(col(), theme)
         .key(block_key)
         .w_full()
         .min_w(0.0)
-        .radius(theme.kit.radius.md)
         .clip_rounded(theme.kit.radius.md)
-        .fill(theme.colors.crust)
-        .border(1.0, theme.colors.border_subtle)
         .child(
             row()
                 .key(format!("{block_key}-unsupported-header"))

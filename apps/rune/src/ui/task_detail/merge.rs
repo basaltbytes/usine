@@ -9,7 +9,7 @@ use usine_rune_core::api::types::{PullRequestMergeCheckView, TaskItemView, TaskV
 use usine_rune_core::commands::AppCommand;
 
 use crate::state::{AppState, TaskState};
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{ThemedOverlay, UsineTheme, icons};
 use crate::ui::palette::page::{self, PageButton};
 use crate::ui::run::parts::short_prefix;
 
@@ -363,7 +363,6 @@ fn mount_merge_confirm_dialog(
         format!("Merge pull request #{pr_num}?"),
     )
     .open(true)
-    .width(460.0)
     .fit()
     .body_padded(true)
     .on_close(|s: &mut AppState| {
@@ -373,7 +372,7 @@ fn mount_merge_confirm_dialog(
     })
     .child(body)
     .footer(footer)
-    .build(&theme.kit, overlays);
+    .mount(theme, overlays);
 }
 
 /// Renders an inline danger callout when `task_state.merge_error` is set.

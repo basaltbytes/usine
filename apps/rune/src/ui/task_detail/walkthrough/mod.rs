@@ -16,10 +16,10 @@ mod tests;
 
 use crate::state::{AppState, TaskState, full_time_label};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::panel_card;
+use crate::ui::components::{compact_empty_state, loading_skeleton_panel, standard_card};
 use crate::ui::task_detail::outputs;
 use controls::{reset_banner_view, stale_banner_view};
-use rune::{Color, El, Icon, ScrollSpec, Tx, col, el, icon, row, text};
+use rune::{Color, El, Icon, ScrollSpec, Tx, col, row, text};
 use rune_kit::{Button, ButtonVariant, Callout, ControlSize, ScrollBar};
 use usine_rune_core::api::types::{TaskOutputView, TaskView};
 use usine_rune_core::commands::AppCommand;
@@ -226,11 +226,7 @@ pub fn view(
 ) -> El {
     let Some(selected) = outputs::selected_walkthrough(walkthroughs, task_state) else {
         return single_column_walkthrough(
-            col().child(
-                text("No walkthrough available.")
-                    .font(theme.kit.ty.ui)
-                    .color(theme.colors.subtext0),
-            ),
+            col().child(compact_empty_state("No walkthrough available.", theme)),
             theme,
         );
     };
@@ -281,7 +277,15 @@ pub fn view(
             if let Some(banner) = stale_banner_view(selected, pr_head, 0, default_strings, theme) {
                 inner = inner.child(banner);
             }
-            single_column_walkthrough(inner.child(loading_skeleton(theme)), theme)
+            single_column_walkthrough(
+                inner.child(loading_skeleton_panel(
+                    "Loading walkthrough…",
+                    "Fetching the selected walkthrough.",
+                    4,
+                    theme,
+                )),
+                theme,
+            )
         }
         Some(c) if c.error.is_some() => {
             let err = c.error.clone().unwrap_or_default();
@@ -391,6 +395,7 @@ pub fn view(
 
                 let right_scroll = col()
                     .key("walkthrough-nav-scroll")
+                    .fill(theme.colors.mantle)
                     .w(268.0)
                     .h_full()
                     .min_h(0.0)
@@ -478,68 +483,39 @@ pub fn view(
             }
             single_column_walkthrough(
                 inner.child(
-                    panel_card(theme).key("task-walkthrough-load-card").child(
-                        row()
-                            .w_full()
-                            .center_y()
-                            .justify_between()
-                            .gap(12.0)
-                            .child(
-                                text("Walkthrough ready to load from server.")
-                                    .font(theme.kit.ty.ui)
-                                    .color(theme.colors.subtext0),
-                            )
-                            .child(
-                                Button::new("Load walkthrough")
-                                    .icon(&icons::LAYERS)
-                                    .variant(ButtonVariant::Contrast)
-                                    .control_size(ControlSize::Small)
-                                    .on_press(move |s: &mut AppState| {
-                                        outputs::dispatch_walkthrough_load(
-                                            s,
-                                            rid.clone(),
-                                            name.clone(),
-                                            false,
-                                        );
-                                    })
-                                    .build(&theme.kit)
-                                    .key("task-walkthrough-load-btn"),
-                            ),
-                    ),
+                    standard_card(theme)
+                        .key("task-walkthrough-load-card")
+                        .child(
+                            row()
+                                .w_full()
+                                .center_y()
+                                .justify_between()
+                                .gap(12.0)
+                                .child(
+                                    text("Walkthrough ready to load from server.")
+                                        .font(theme.kit.ty.ui)
+                                        .color(theme.colors.subtext0),
+                                )
+                                .child(
+                                    Button::new("Load walkthrough")
+                                        .icon(&icons::LAYERS)
+                                        .variant(ButtonVariant::Contrast)
+                                        .control_size(ControlSize::Small)
+                                        .on_press(move |s: &mut AppState| {
+                                            outputs::dispatch_walkthrough_load(
+                                                s,
+                                                rid.clone(),
+                                                name.clone(),
+                                                false,
+                                            );
+                                        })
+                                        .build(&theme.kit)
+                                        .key("task-walkthrough-load-btn"),
+                                ),
+                        ),
                 ),
                 theme,
             )
         }
     }
-}
-
-fn loading_skeleton(theme: &UsineTheme) -> El {
-    col()
-        .key("task-walkthrough-loading")
-        .w_full()
-        .gap(12.0)
-        .py(4.0)
-        .child(
-            row()
-                .gap(8.0)
-                .center_y()
-                .child(icon(&icons::REFRESH, 14.0).color(theme.colors.subtext0))
-                .child(
-                    text("Loading walkthrough…")
-                        .font(theme.kit.ty.ui)
-                        .color(theme.colors.subtext0),
-                ),
-        )
-        .child(
-            el().w_full()
-                .h(32.0)
-                .radius(theme.kit.radius.md)
-                .fill(theme.colors.surface0.alpha(0.50)),
-        )
-        .child(
-            el().w_full()
-                .h(96.0)
-                .radius(theme.kit.radius.md)
-                .fill(theme.colors.surface0.alpha(0.40)),
-        )
 }

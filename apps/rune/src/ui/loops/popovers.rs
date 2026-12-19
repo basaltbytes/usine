@@ -10,7 +10,8 @@ use usine_rune_core::flow::{
 };
 
 use crate::state::AppState;
-use crate::theme::{ThemedPopover, UsineTheme, icons};
+use crate::theme::{ThemedOverlay, UsineTheme, icons};
+use crate::ui::components::surface_card;
 use crate::ui::loops::label_form::mount_label_form;
 use crate::ui::loops::nodes::{lifted_accent_color, moment_title_and_phrase};
 use crate::ui::loops::state::{FlowSceneData, OutcomeFormState, edit_loop_labels_and_check};
@@ -364,14 +365,11 @@ pub fn outcome_form_el(
     let loop_id = flow.id.clone();
     let current_cloned = current.cloned();
 
-    let mut box_col = col()
+    let mut box_col = surface_card(col(), theme)
         .key("outcome-form")
         .w_full()
         .padding(8.0)
         .gap(8.0)
-        .radius(theme.kit.radius.sm)
-        .fill(theme.colors.base)
-        .border(1.0, theme.colors.border_strong)
         .child(
             text("Name")
                 .font(theme.kit.ty.small_medium)

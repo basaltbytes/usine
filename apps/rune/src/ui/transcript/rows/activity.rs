@@ -1,5 +1,6 @@
 use super::*;
 use crate::theme::tone_border;
+use crate::ui::components::panel_card;
 
 /// Renders the live activity footer bar for an active chapter: running `ToolActivity` label or
 /// `"Working…"` / `"Attempt starting"`, connectivity warnings, and `PoolMeter` rate-limit bars.
@@ -90,14 +91,12 @@ pub fn current_activity_el(chapter: &Chapter, state: &AppState, theme: &UsineThe
             )
         };
 
-    let mut stack = col()
+    let mut stack = panel_card(col(), theme)
         .key(format!("current-activity-{}", chapter.attempt_id))
         .w_full()
         .px(12.0)
         .py(8.0)
         .gap(6.0)
-        .radius(theme.kit.radius.md)
-        .fill(theme.colors.mantle)
         .border(1.0, tone_border(theme.colors.run_active));
 
     let mut primary_row = row().w_full().gap(8.0).center_y().justify_between().child(

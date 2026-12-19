@@ -6,7 +6,7 @@ use crate::ui::components::{open_external_url, usine_mark_running_el};
 use crate::ui::live_clock::LiveClockKind;
 use crate::ui::stall::{self, StallActionAppearance};
 use rune::{Cursor, El, Tx, col, el, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune_kit::{Button, ButtonVariant, Callout, ControlSize};
 use usine_rune_core::api::types::{BoardTaskView, RunSummaryView, StalledItemView};
 use usine_rune_core::commands::{AppCommand, RunActionKind};
 
@@ -218,27 +218,19 @@ pub(super) fn failure_note(
     action: Option<El>,
     theme: &UsineTheme,
 ) -> El {
-    let mut note = col()
-        .key(format!("card-failure-note-{}", item.item_key))
-        .w_full()
-        .items_start()
-        .gap(6.0)
-        .radius(theme.kit.radius.sm)
-        .fill(theme.colors.run_failed.alpha(0.08))
-        .px(8.0)
-        .py(6.0)
-        .child(
-            text(failure.message.clone())
-                .font(theme.kit.ty.small)
-                .color(theme.colors.run_failed)
-                .max_lines(2)
-                .w_full()
-                .help(failure.message.clone()),
-        );
+    let mut note = Callout::danger().child(
+        text(failure.message.clone())
+            .font(theme.kit.ty.small)
+            .color(theme.colors.run_failed)
+            .max_lines(2)
+            .w_full()
+            .help(failure.message.clone()),
+    );
     if let Some(btn) = action {
-        note = note.child(btn);
+        note = note.action(btn);
     }
-    note
+    note.build(&theme.kit)
+        .key(format!("card-failure-note-{}", item.item_key))
 }
 
 pub(super) fn retry_button(

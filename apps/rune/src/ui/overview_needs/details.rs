@@ -7,7 +7,7 @@ use super::{
     resolve_need_copy,
 };
 use crate::state::{AppState, NeedStatus};
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{ThemedOverlay, UsineTheme, icons};
 use crate::ui::components::open_external_url;
 use crate::ui::markdown::plain_markdown_el;
 use crate::ui::stall::NoticeContext;
@@ -154,13 +154,12 @@ pub(in crate::ui) fn mount_details(state: &AppState, theme: &UsineTheme, overlay
     }
     Dialog::new("need-details-dialog", "Details")
         .open(true)
-        .width(560.0)
         .fit()
         .body_padded(true)
         .body_scrollable(true)
         .on_close(|s: &mut AppState| s.need_details_id = None)
         .child(body)
-        .build(&theme.kit, overlays);
+        .mount(theme, overlays);
 }
 
 #[cfg(test)]

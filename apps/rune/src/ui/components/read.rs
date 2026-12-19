@@ -1,5 +1,5 @@
 use rune::{El, col, text};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune_kit::{Button, ButtonVariant, Callout, ControlSize};
 use usine_rune_core::commands::{DetailKey, ReadError, TaskKey};
 
 use super::{page_header, page_scroll};
@@ -100,13 +100,14 @@ fn error_page(
     action: Option<El>,
     theme: &UsineTheme,
 ) -> El {
-    let subtitle = text(message.to_owned())
-        .font(theme.kit.ty.ui)
-        .color(theme.colors.subtext0)
-        .wrap();
+    let subtitle = Callout::danger()
+        .role("alert")
+        .description(message)
+        .build(&theme.kit)
+        .key(key);
     page_scroll(
         "read-error-scroll",
-        col().key(key).role("alert").child(page_header(
+        col().child(page_header(
             state,
             text(title.to_owned()),
             None,

@@ -17,6 +17,7 @@ use usine_rune_core::flow::{
 
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
+use crate::ui::components::{compact_empty_state, surface_card};
 use crate::ui::loops::nodes::lifted_accent_color;
 use crate::ui::loops::state::{
     FlowSceneData, PayloadPickerTarget, edit_loop_field_and_check, edit_loop_labels_and_check,
@@ -273,14 +274,11 @@ fn trigger_label_chips(
         .child(chips);
 
     if picker_open && !choices.is_empty() {
-        let mut pick_row = row()
+        let mut pick_row = surface_card(row(), theme)
             .w_full()
             .padding(6.0)
             .gap(4.0)
-            .flex_wrap()
-            .radius(theme.kit.radius.sm)
-            .fill(theme.colors.base)
-            .border(1.0, theme.colors.border_subtle);
+            .flex_wrap();
         for choice in choices {
             let loop_id = flow.id.clone();
             let choice_c = choice.clone();
@@ -403,9 +401,7 @@ pub fn payload_field_picker(
     let mut list = col().w_full().gap(2.0);
     if filtered.is_empty() {
         list = list.child(
-            text("No matching field.")
-                .font(theme.kit.ty.small)
-                .color(theme.colors.overlay0)
+            compact_empty_state("No matching field.", theme)
                 .px(6.0)
                 .py(8.0),
         );
@@ -445,14 +441,11 @@ pub fn payload_field_picker(
         }
     }
 
-    col()
+    surface_card(col(), theme)
         .key("payload-field-picker")
         .w_full()
         .padding(8.0)
         .gap(6.0)
-        .radius(theme.kit.radius.sm)
-        .fill(theme.colors.crust)
-        .border(1.0, theme.colors.border_strong)
         .child(search)
         .child(
             col()

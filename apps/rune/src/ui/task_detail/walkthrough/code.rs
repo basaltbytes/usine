@@ -10,7 +10,7 @@ use usine_rune_core::walkthrough::{CodeBlock, CodeView, build_code_excerpt_unifi
 
 use crate::state::AppState;
 use crate::theme::icons;
-use crate::ui::components::{inset_header_corners, open_external_url};
+use crate::ui::components::{inset_header_corners, open_external_url, panel_card};
 use crate::ui::task_detail::walkthrough::WalkthroughCtx;
 
 /// Renders a single pinned [`CodeBlock`] excerpt card.
@@ -145,14 +145,11 @@ pub fn render_code_block(ctx: &WalkthroughCtx<'_>, block: &CodeBlock, block_key:
         .child(left)
         .child(switcher);
 
-    let mut card = col()
+    let mut card = panel_card(col(), theme)
         .key(block_key)
         .w_full()
-        .radius(theme.kit.radius.md)
-        .clip_rounded(theme.kit.radius.md)
-        .fill(theme.colors.crust)
         .border_layout()
-        .border(1.0, theme.colors.border_subtle)
+        .clip_rounded(theme.kit.radius.md)
         .child(header);
 
     // Amber `expect.mismatch` warning bar right under the header.

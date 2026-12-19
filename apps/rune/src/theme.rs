@@ -1,13 +1,16 @@
 //! Authentic Catppuccin Mocha palette, `rune_kit::Kit` configuration, and minimalist SVG icons
 //! for `usine-rune` in essential mode.
 
+mod overlay;
 mod typography;
 
+pub use overlay::{DIALOG_WIDTH, ThemedOverlay, raised_shadow};
+
 use rune::color::srgb_decode;
-use rune::{Color, El, TextStyle};
+use rune::{Color, TextStyle};
 use rune_kit::{
-    DialogMetrics, Kit, PaletteFocus, PaletteSeed, Popover, ScrollBarStyle, SegmentedMetrics,
-    StateColors, SwitchMetrics, TextAreaMetrics,
+    DialogMetrics, Kit, PaletteFocus, PaletteSeed, ScrollBarStyle, SegmentedMetrics, StateColors,
+    SwitchMetrics, TextAreaMetrics,
 };
 
 pub const RADIUS_XXS: f32 = 2.0;
@@ -109,24 +112,6 @@ pub struct UsineTheme {
     pub colors: UsineColors,
 }
 
-pub trait ThemedPopover {
-    fn mount(self, theme: &UsineTheme, overlays: &mut Vec<El>);
-}
-
-impl ThemedPopover for Popover {
-    fn mount(self, theme: &UsineTheme, overlays: &mut Vec<El>) {
-        // Rune Kit appends the surface after any anchor and dismiss layers, with a fixed 0.5 alpha.
-        let start = overlays.len();
-        // Popover reads the kit's medium radius for both its surface and arrow.
-        let mut kit = theme.kit.clone();
-        kit.radius.md = kit.radius.lg;
-        self.build_overlay(&kit, overlays);
-        if let Some(surface) = overlays[start..].last_mut() {
-            surface.set_border(1.0, theme.colors.border_overlay);
-        }
-    }
-}
-
 impl UsineTheme {
     /// Builds the Catppuccin Mocha desktop theme.
     pub fn mocha() -> Self {
@@ -203,6 +188,7 @@ impl UsineTheme {
         kit.c.surface_raised_base = colors.surface0;
         kit.c.surface_raised_hover = colors.surface1;
         kit.c.scrim = colors.overlay_scrim;
+        kit.elevation.overlay = raised_shadow().into();
 
         kit.c.success = make_state(colors.run_succeeded);
         kit.c.warning = make_state(colors.warning);

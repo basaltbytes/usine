@@ -1,18 +1,16 @@
 //! Full-window screens shown before the application shell opens.
 
 use crate::theme::UsineTheme;
+use crate::ui::components::panel_card;
 use rune::{El, ScrollSpec, col, el};
 
 pub fn gate_card(key: &str, theme: &UsineTheme) -> El {
-    col()
+    panel_card(col(), theme)
         .key(key)
         .w_full()
         .max_w(520.0)
         .padding(24.0)
         .gap(16.0)
-        .radius(theme.kit.radius.lg)
-        .fill(theme.colors.mantle)
-        .border(1.0, theme.colors.border_subtle)
 }
 
 pub fn gate_screen(key: &str, card: El, theme: &UsineTheme) -> El {

@@ -730,6 +730,35 @@ fn primary_enter_saves_the_active_form_or_source_once() {
 }
 
 #[test]
+fn failed_save_explains_the_file_stage_in_the_alert() {
+    let (mut state, _) = make_state();
+    state.entity_editor.write_error = Some(ConfigurationWriteError::FactoryConfig {
+        file: "agents/developer.md".into(),
+        stage: "yaml".into(),
+        message: "Line 2: incomplete sequence".into(),
+    });
+    let mut rt = Runtime::new(state, editor_view, (960.0, 760.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    let elements = rt.elements();
+    let alert = elements
+        .iter()
+        .find(|el| el.role == "alert")
+        .expect("save error");
+    for expected in [
+        "Frontmatter is not valid YAML",
+        "agents/developer.md",
+        "Line 2: incomplete sequence",
+    ] {
+        assert!(
+            elements
+                .iter()
+                .any(|el| el.path.starts_with(&alert.path) && el.text.as_deref() == Some(expected)),
+            "missing {expected} in the save error"
+        );
+    }
+}
+
+#[test]
 fn quarantine_explains_each_file_stage_and_shows_the_failing_expression() {
     use usine_rune_core::api::types::ConfigFileError;
     for (stage, label) in [

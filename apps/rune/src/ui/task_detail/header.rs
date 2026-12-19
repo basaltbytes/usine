@@ -13,7 +13,7 @@ use usine_rune_core::api::types::{
 use usine_rune_core::commands::AppCommand;
 
 use crate::state::{AppState, BoardMovePhase, Route, TaskState};
-use crate::theme::{ThemedPopover, UsineTheme, icons};
+use crate::theme::{ThemedOverlay, UsineTheme, icons};
 use crate::ui::components::{
     item_mark_el, item_mark_width, open_external_url, page_header, panel_card, project_label_chip,
     section_heading, status_badge,
@@ -532,7 +532,7 @@ pub fn opened_issues_section(task: &TaskView, theme: &UsineTheme) -> Option<El> 
         return None;
     }
 
-    let mut card = panel_card(theme).padding(0.0).gap(0.0);
+    let mut card = panel_card(col(), theme).w_full();
     for (idx, link) in task.issues.iter().enumerate() {
         let issue = &link.issue;
         let href = issue.url.clone();

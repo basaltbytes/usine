@@ -9,6 +9,7 @@ use usine_rune_core::walkthrough::{
 
 use crate::state::AppState;
 use crate::theme::icons;
+use crate::ui::components::panel_card;
 use crate::ui::task_detail::walkthrough::{
     WalkthroughCtx, file_status_tone, jump_to_section, sanitize_section_key,
     toggle_section_reviewed,
@@ -73,14 +74,11 @@ pub fn walkthrough_nav_view(ctx: &WalkthroughCtx<'_>) -> El {
             progress_header.child(icon(&icons::CHECK, 13.5).color(theme.colors.run_succeeded));
     }
 
-    let mut progress_card = col()
+    let mut progress_card = panel_card(col(), theme)
         .key("walkthrough-nav-progress")
         .w_full()
         .padding(12.0)
         .gap(8.0)
-        .radius(theme.kit.radius.md)
-        .fill(theme.colors.mantle)
-        .border(1.0, theme.colors.border_subtle)
         .child(progress_header)
         .child(progress_bar);
 

@@ -1,7 +1,7 @@
 use super::{ensure_project_object, form_project_name, form_project_repositories};
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::repository_mark_with_pixels;
+use crate::ui::components::{compact_empty_state, repository_mark_with_pixels, surface_card};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
     fact_row, field_block, field_divider, field_problem, settings_card, status_pill,
@@ -137,16 +137,13 @@ pub(super) fn identity_and_repos_card(
 
     if !can_edit_identity {
         body = body.child(
-            row()
+            surface_card(row(), theme)
                 .key(format!("project-admin-only-note-{safe_id}"))
                 .w_full()
                 .px(12.0)
                 .py(8.0)
                 .gap(8.0)
                 .center_y()
-                .radius(theme.kit.radius.sm)
-                .fill(theme.colors.surface0.alpha(0.35))
-                .border(1.0, theme.colors.border_subtle)
                 .child(
                     icon(&icons::INFO, 14.0)
                         .color(theme.colors.subtext0)
@@ -195,21 +192,12 @@ pub(super) fn identity_and_repos_card(
     let mut repos_col = col().w_full().gap(8.0);
 
     if selected_repos.is_empty() {
-        repos_col = repos_col.child(
-            row()
-                .w_full()
-                .px(12.0)
-                .py(8.0)
-                .radius(theme.kit.radius.sm)
-                .fill(theme.colors.crust.alpha(0.45))
-                .border(1.0, theme.colors.border_subtle)
-                .child(
-                    text("No repositories selected yet. Add at least one registered repository below.")
-                        .font(theme.kit.ty.small)
-                        .color(theme.colors.subtext0)
-                        .wrap(),
-                ),
-        );
+        repos_col = repos_col.child(surface_card(row(), theme).w_full().px(12.0).py(8.0).child(
+            compact_empty_state(
+                "No repositories selected yet. Add at least one registered repository below.",
+                theme,
+            ),
+        ));
     } else {
         let count = selected_repos.len();
         for (idx, repo) in selected_repos.iter().enumerate() {
@@ -218,16 +206,13 @@ pub(super) fn identity_and_repos_card(
             let id_down = project_id.to_owned();
             let id_rm = project_id.to_owned();
 
-            let mut item_row = row()
+            let mut item_row = surface_card(row(), theme)
                 .key(format!("project-repo-row-{safe_id}-{safe_repo}"))
                 .w_full()
                 .px(8.0)
                 .py(6.0)
                 .gap(8.0)
                 .center_y()
-                .radius(theme.kit.radius.sm)
-                .fill(theme.colors.surface0.alpha(0.32))
-                .border(1.0, theme.colors.border_subtle)
                 .child(
                     text(format!("{}", idx + 1))
                         .font(theme.tabular_xs())
@@ -339,11 +324,10 @@ pub(super) fn identity_and_repos_card(
                     .gap(8.0)
                     .center_y()
                     .flex_wrap()
-                    .child(
-                        text("No unassigned registered repositories.")
-                            .font(theme.kit.ty.small)
-                            .color(theme.colors.subtext0),
-                    )
+                    .child(compact_empty_state(
+                        "No unassigned registered repositories.",
+                        theme,
+                    ))
                     .child(
                         Button::new("Register repositories in Instance Settings")
                             .icon(&icons::GEAR)
@@ -449,11 +433,10 @@ pub(super) fn project_repositories_card(state: &AppState, project: &str, theme: 
     let (new_repository, picker) = crate::ui::settings::instance::repository_picker(state, theme);
     let mut body = col().w_full().gap(6.0).children(picker);
     if repos.is_empty() {
-        body = body.child(
-            text("No repositories belong to this project yet.")
-                .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0),
-        );
+        body = body.child(compact_empty_state(
+            "No repositories belong to this project yet.",
+            theme,
+        ));
     } else {
         for (idx, repo) in repos.iter().enumerate() {
             let safe_repo = sanitize_key_segment(&repo.name);

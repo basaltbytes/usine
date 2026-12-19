@@ -9,7 +9,7 @@ use usine_rune_core::commands::AppCommand;
 use usine_rune_core::conversations::requests::NO_ISSUE_LANE;
 
 use crate::state::{AppState, IssueDraft, IssueMenu, IssuePhase};
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{ThemedOverlay, UsineTheme, icons};
 
 pub(super) fn allowed(project: &ProjectView) -> bool {
     project.id.is_some()
@@ -181,14 +181,13 @@ pub(super) fn mount_dialog(
         );
     Dialog::new("board-issue-dialog", "New issue")
         .open(true)
-        .width(510.0)
         .fit()
         .body_padded(true)
         .close_disabled(publishing)
         .on_close(close)
         .child(content)
         .footer(footer)
-        .build(&theme.kit, overlays);
+        .mount(theme, overlays);
     overlays.extend(menus);
 }
 
