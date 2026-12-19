@@ -1,5 +1,6 @@
 //! Deterministic headless UI scenes (part 1): registry, shared fixtures, boot, overview, board, tasks.
 
+mod attention;
 mod desktop;
 pub(crate) mod detail;
 mod full;
@@ -41,6 +42,12 @@ static SCENES: &[SceneEntry] = &[
     ("boot", scene_boot),
     ("boot-error", scene_boot_error),
     ("overview", scene_overview),
+    ("overview-approving", attention::approving),
+    ("overview-cancelling", attention::cancelling),
+    ("overview-retrying", attention::retrying),
+    ("overview-dismissing", attention::dismissing),
+    ("overview-undoing", attention::undoing),
+    ("overview-resetting", attention::resetting),
     ("board", scene_board),
     ("run-drawer", scene_run_drawer),
     ("notification-tray", scene_notification_tray),
@@ -84,7 +91,7 @@ static SCENES: &[SceneEntry] = &[
     ("first-launch", scene_first_launch),
 ];
 
-/// Returns all 38 deterministic headless scenes for `--scene` / `--snap` and tests.
+/// Returns the deterministic headless scenes for `--scene` / `--snap` and tests.
 pub fn scenes() -> &'static [SceneEntry] {
     SCENES
 }
@@ -522,6 +529,7 @@ pub(crate) fn seed_ready_base(state: &mut AppState) {
                 "_tag": "RunFailureNeed",
                 "id": "need-failure-1",
                 "runId": "run-135",
+                "can": { "retry": { "allowed": true } },
                 "repository": "acme/core",
                 "loop": "core/implement",
                 "failure": { "_tag": "CommandFailed", "message": "Integration check exited with status 1 on port bind test." }

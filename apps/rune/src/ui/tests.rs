@@ -60,7 +60,7 @@ fn build_scene_runtime(
 #[test]
 fn all_debug_scenes_layout_and_render_without_panicking() {
     let list = scenes();
-    assert_eq!(list.len(), 38, "expected exactly 38 headless scenes");
+    assert_eq!(list.len(), 44, "expected all 44 headless scenes");
 
     for (name, _) in list {
         let (rt, _rx) = build_scene_runtime(name);
@@ -70,6 +70,40 @@ fn all_debug_scenes_layout_and_render_without_panicking() {
             "scene `{name}` should produce rendered elements"
         );
     }
+}
+
+#[test]
+fn pending_scenes_show_the_action_in_progress() {
+    for (scene, label) in [
+        ("overview-approving", "Approving…"),
+        ("overview-cancelling", "Cancelling…"),
+        ("overview-retrying", "Retrying…"),
+        ("overview-dismissing", "Dismissing…"),
+        ("overview-undoing", "Undoing…"),
+        ("overview-resetting", "Resetting…"),
+    ] {
+        let (rt, _) = build_scene_runtime(scene);
+        assert!(
+            collect_visible_text(&rt).iter().any(|text| text == label),
+            "{scene}"
+        );
+    }
+}
+
+#[test]
+fn run_again_unchanged_reuses_only_the_matching_loaded_run() {
+    let (rt, mut rx) = build_scene_runtime("run");
+    while rx.try_recv().is_ok() {}
+    rt.state.run_again_unchanged("run-142", None);
+    assert!(
+        matches!(rx.try_recv(), Ok(AppCommand::RunAgainUnchanged {loaded:Some(request), ..})
+        if request.agent=="coding-agent" && request.task=="Implement SSE delta tailing for run transcripts.")
+    );
+    rt.state.run_again_unchanged("other", None);
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(AppCommand::RunAgainUnchanged { loaded: None, .. })
+    ));
 }
 
 #[test]

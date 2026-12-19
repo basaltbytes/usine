@@ -10,7 +10,7 @@ use rune_kit::{Button, ButtonVariant, ControlSize};
 use usine_rune_core::api::types::{FailureView, NeedView, OperatorView};
 use usine_rune_core::commands::{AppCommand, RunActionKind};
 
-use crate::state::{AppState, Route, relative_time};
+use crate::state::{AppState, NeedAction, Route, relative_time};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{empty_state, section_heading};
 use crate::ui::run::parts::{harness_label_for, short_loop_name, short_prefix};
@@ -188,7 +188,7 @@ pub fn render_need_row(need: &NeedView, state: &AppState, compact: bool, theme: 
     }
 }
 
-fn render_dismissed_card(need: &NeedView, state: &AppState, theme: &UsineTheme) -> El {
+pub(super) fn render_dismissed_card(need: &NeedView, state: &AppState, theme: &UsineTheme) -> El {
     let key_id = if need.id().is_empty() {
         need.attention_id()
     } else {
@@ -197,6 +197,7 @@ fn render_dismissed_card(need: &NeedView, state: &AppState, theme: &UsineTheme) 
     let attention_id = need.attention_id();
     let revision = need.attention_revision();
     let can_undo = need.can_undo_dismiss();
+    let pending = state.pending_need(need);
     let (title, detail_line) = resolve_need_copy(need, state);
     let meta = need_meta_row(need, theme);
 
@@ -205,6 +206,7 @@ fn render_dismissed_card(need: &NeedView, state: &AppState, theme: &UsineTheme) 
         let rid = run_id.to_owned();
         actions = actions.child(
             Button::new("Open run")
+                .disabled(pending.is_some())
                 .variant(ButtonVariant::Neutral)
                 .control_size(ControlSize::Small)
                 .on_press(move |s: &mut AppState| s.open_run_drawer(rid.clone()))
@@ -212,10 +214,10 @@ fn render_dismissed_card(need: &NeedView, state: &AppState, theme: &UsineTheme) 
                 .key(format!("need-dismissed-open-run-{key_id}")),
         );
     }
-    let mut undo_btn = Button::new("Undo")
+    let mut undo_btn = Button::new(pending.map_or("Undo", NeedAction::label))
         .variant(ButtonVariant::Neutral)
         .control_size(ControlSize::Small)
-        .disabled(!can_undo.allowed);
+        .disabled(pending.is_some() || !can_undo.allowed);
     if let Some(reason) = can_undo.reason_plain() {
         undo_btn = undo_btn.help(reason);
     }
@@ -223,7 +225,7 @@ fn render_dismissed_card(need: &NeedView, state: &AppState, theme: &UsineTheme) 
         undo_btn = undo_btn.on_press({
             let id = attention_id.clone();
             move |s: &mut AppState| {
-                s.send(AppCommand::UndoDismissNeed {
+                s.start_need_action(NeedAction::Undo {
                     id: id.clone(),
                     revision: revision.clone(),
                 });
@@ -490,6 +492,75 @@ mod tests {
             }
         }
         out
+    }
+
+    #[test]
+    fn approval_disables_the_entry_until_failure_or_removes_it_on_success() {
+        use usine_rune_core::commands::BackendEvent;
+
+        for compact in [false, true] {
+            let (tx, mut rx) = mpsc::unbounded_channel();
+            let mut state = AppState::new(PathBuf::from("/tmp/usine-approve"), Some(tx));
+            let (_, setup) = crate::state::scenes()
+                .iter()
+                .find(|(name, _)| *name == "overview")
+                .unwrap();
+            setup(&mut state);
+            state.notification_tray_open = compact;
+            let mut rt = Runtime::new(
+                state,
+                |s, _| {
+                    let mut rows = col().w(800.0);
+                    for need in s.overview.as_ref().unwrap().needs_you() {
+                        rows = rows.child(super::render_need_row(
+                            need,
+                            s,
+                            s.notification_tray_open,
+                            &s.theme,
+                        ));
+                    }
+                    rows
+                },
+                (840.0, 720.0),
+                Env::new(true, 1.0),
+            );
+            rt.frame(0.0);
+            let prefix = if compact { "tray-need" } else { "need" };
+            let approve = format!("{prefix}-approve-need-approval-1");
+            for error in [Some("Approval refused".to_owned()), None] {
+                rt.click(&approve);
+                assert!(matches!(
+                    rx.try_recv(),
+                    Ok(AppCommand::RunAction {
+                        action: super::RunActionKind::Approve,
+                        ..
+                    })
+                ));
+                assert!(collect_text(&rt).iter().any(|label| label == "Approving…"));
+                for action in ["approve", "cancel-run", "open-run", "dismiss"] {
+                    rt.click(&format!("{prefix}-{action}-need-approval-1"));
+                }
+                assert!(rx.try_recv().is_err());
+                assert!(
+                    rt.find(&format!("{prefix}-confirm-cancel-need-approval-1"))
+                        .is_none()
+                );
+                let failed = error.is_some();
+                rt.update(|s, tx| {
+                    s.apply_backend_event(
+                        BackendEvent::RunActionFinished {
+                            run_id: "run-142".into(),
+                            label: "Approve run".into(),
+                            error,
+                        },
+                        tx,
+                    )
+                });
+                rt.frame(1.0 / 60.0);
+                assert_eq!(rt.find(&approve).is_some(), failed);
+                assert!(rt.find(&format!("{prefix}-retry-need-failure-1")).is_some());
+            }
+        }
     }
 
     #[test]

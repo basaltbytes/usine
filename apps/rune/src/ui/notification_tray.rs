@@ -1,12 +1,12 @@
 //! Topbar Attention Bell button and floating `NotificationTray` popover.
 
 use rune::{Color, Cursor, El, ScrollSpec, col, icon, row, text};
-use rune_kit::{Placement, Popover, ScrollBar};
+use rune_kit::{Button, ButtonVariant, ControlSize, Placement, Popover, ScrollBar};
 use usine_rune_core::api::types::NeedView;
 
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::overview_needs::{need_kind_label, render_need_row};
+use crate::ui::overview_needs::{need_kind_label, render_dismissed_card, render_need_row};
 
 /// Renders the topbar Attention Bell button with a peach count badge when needs are present.
 pub fn bell_button(state: &AppState, theme: &UsineTheme) -> El {
@@ -101,7 +101,7 @@ pub fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El
                 .color(theme.colors.needs_you),
         );
 
-    let body_content = if needs.is_empty() {
+    let mut body_content = if needs.is_empty() {
         col()
             .key("notification-tray-empty")
             .w_full()
@@ -149,6 +149,30 @@ pub fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El
         }
         groups_col
     };
+
+    if let Some(overview) = &state.overview
+        && !overview.dismissed_needs().is_empty()
+    {
+        let dismissed = overview.dismissed_needs();
+        let label = if state.dismissed_expanded {
+            "Hide dismissed"
+        } else {
+            "Dismissed"
+        };
+        body_content = body_content.child(
+            Button::new(format!("{label} ({})", dismissed.len()))
+                .variant(ButtonVariant::GhostMuted)
+                .control_size(ControlSize::Small)
+                .on_press(|s: &mut AppState| s.dismissed_expanded = !s.dismissed_expanded)
+                .build(&theme.kit)
+                .key("tray-toggle-dismissed"),
+        );
+        if state.dismissed_expanded {
+            for need in dismissed {
+                body_content = body_content.child(render_dismissed_card(need, state, theme));
+            }
+        }
+    }
 
     let scrollable_body = col()
         .key("notification-tray-scroll")
@@ -345,6 +369,47 @@ mod tests {
         click(&mut rt, "notification-tray-view-all");
         assert!(!rt.state.notification_tray_open);
         assert_eq!(rt.state.route, Route::Overview);
+    }
+
+    #[test]
+    fn tray_undo_stays_pending_until_the_matching_dismissal_is_restored() {
+        use usine_rune_core::api::types::AttentionRef;
+        use usine_rune_core::commands::{AttentionTarget, BackendEvent};
+        let (mut rt, mut rx) = setup_tray_runtime();
+        rt.update(|s, tx| {
+            s.apply_backend_event(
+                BackendEvent::AttentionLoaded {
+                    needs_you: Vec::new(),
+                    dismissed_needs: vec![NeedView::from_raw(json!({
+                        "_tag":"ApprovalNeed", "id":"approval", "runId":"r",
+                        "attention":{"id":"a","revision":"v"}
+                    }))],
+                },
+                tx,
+            )
+        });
+        rt.frame(1.0 / 60.0);
+        rt.click("toolbar-notifications");
+        rt.click("tray-toggle-dismissed");
+        rt.click("need-undo-approval");
+        assert!(
+            matches!(rx.try_recv(),Ok(AppCommand::UndoDismissNeed { id, revision }) if id=="a" && revision=="v")
+        );
+        assert!(collect_text(&rt).iter().any(|label| label == "Undoing…"));
+        rt.update(|s, tx| {
+            s.apply_backend_event(
+                BackendEvent::AttentionActionFinished {
+                    target: AttentionTarget::Entry(AttentionRef {
+                        id: "a".into(),
+                        revision: "v".into(),
+                    }),
+                    success: true,
+                },
+                tx,
+            )
+        });
+        rt.frame(1.0 / 60.0);
+        assert!(rt.find("need-undo-approval").is_none());
     }
 
     #[test]
