@@ -154,6 +154,7 @@ impl AppState {
             is_scene_fixture: false,
             desk_loaded: false,
             dismissed_expanded: false,
+            tray_dismissed_expanded: false,
             live_clocks: LiveClockStore::new(),
             deterministic_now_ms: None,
             empty_diff_state: DiffState::default(),
@@ -253,6 +254,7 @@ impl AppState {
         self.attention_seeded = false;
         self.desk_loaded = false;
         self.dismissed_expanded = false;
+        self.tray_dismissed_expanded = false;
         self.live_clocks.clear();
     }
 

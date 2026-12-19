@@ -1,12 +1,14 @@
 //! Topbar Attention Bell button and floating `NotificationTray` popover.
 
 use rune::{Color, Cursor, El, ScrollSpec, col, icon, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, Placement, Popover, ScrollBar};
+use rune_kit::{Placement, Popover, ScrollBar};
 use usine_rune_core::api::types::NeedView;
 
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::overview_needs::{need_kind_label, render_dismissed_card, render_need_row};
+use crate::ui::overview_needs::{
+    need_kind_label, render_dismissed_card, render_need_row, toggle_dismissed,
+};
 
 /// Renders the topbar Attention Bell button with a peach count badge when needs are present.
 pub fn bell_button(state: &AppState, theme: &UsineTheme) -> El {
@@ -154,22 +156,11 @@ pub fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El
         && !overview.dismissed_needs().is_empty()
     {
         let dismissed = overview.dismissed_needs();
-        let label = if state.dismissed_expanded {
-            "Hide dismissed"
-        } else {
-            "Dismissed"
-        };
-        body_content = body_content.child(
-            Button::new(format!("{label} ({})", dismissed.len()))
-                .variant(ButtonVariant::GhostMuted)
-                .control_size(ControlSize::Small)
-                .on_press(|s: &mut AppState| s.dismissed_expanded = !s.dismissed_expanded)
-                .build(&theme.kit)
-                .key("tray-toggle-dismissed"),
-        );
-        if state.dismissed_expanded {
+        body_content = body_content.child(toggle_dismissed(dismissed.len(), state, true, theme));
+        if state.tray_dismissed_expanded {
             for need in dismissed {
-                body_content = body_content.child(render_dismissed_card(need, state, theme));
+                body_content =
+                    body_content.child(render_dismissed_card(need, state, "tray-need", theme));
             }
         }
     }
@@ -391,7 +382,8 @@ mod tests {
         rt.frame(1.0 / 60.0);
         rt.click("toolbar-notifications");
         rt.click("tray-toggle-dismissed");
-        rt.click("need-undo-approval");
+        assert!(!rt.state.dismissed_expanded);
+        rt.click("tray-need-undo-approval");
         assert!(
             matches!(rx.try_recv(),Ok(AppCommand::UndoDismissNeed { id, revision }) if id=="a" && revision=="v")
         );
@@ -409,7 +401,7 @@ mod tests {
             )
         });
         rt.frame(1.0 / 60.0);
-        assert!(rt.find("need-undo-approval").is_none());
+        assert!(rt.find("tray-need-undo-approval").is_none());
     }
 
     #[test]

@@ -58,18 +58,8 @@ pub fn attention_section(
     dismissed: &[NeedView],
     theme: &UsineTheme,
 ) -> El {
-    let dismissed_toggle = (!dismissed.is_empty()).then(|| {
-        Button::new(if state.dismissed_expanded {
-            format!("Hide dismissed ({})", dismissed.len())
-        } else {
-            format!("Dismissed ({})", dismissed.len())
-        })
-        .variant(ButtonVariant::GhostMuted)
-        .control_size(ControlSize::Small)
-        .on_press(|s: &mut AppState| s.dismissed_expanded = !s.dismissed_expanded)
-        .build(&theme.kit)
-        .key("overview-toggle-dismissed")
-    });
+    let dismissed_toggle =
+        (!dismissed.is_empty()).then(|| toggle_dismissed(dismissed.len(), state, false, theme));
 
     let mut section = col()
         .key("section-attention")
@@ -99,7 +89,7 @@ pub fn attention_section(
     if state.dismissed_expanded && !dismissed.is_empty() {
         let mut dismissed_col = col().key("dismissed-needs-list").w_full().gap(8.0).pt(4.0);
         for need in dismissed {
-            dismissed_col = dismissed_col.child(render_dismissed_card(need, state, theme));
+            dismissed_col = dismissed_col.child(render_dismissed_card(need, state, "need", theme));
         }
         section = section.child(dismissed_col);
     }
@@ -188,7 +178,46 @@ pub fn render_need_row(need: &NeedView, state: &AppState, compact: bool, theme: 
     }
 }
 
-pub(super) fn render_dismissed_card(need: &NeedView, state: &AppState, theme: &UsineTheme) -> El {
+pub(super) fn toggle_dismissed(
+    count: usize,
+    state: &AppState,
+    tray: bool,
+    theme: &UsineTheme,
+) -> El {
+    let expanded = if tray {
+        state.tray_dismissed_expanded
+    } else {
+        state.dismissed_expanded
+    };
+    let label = if expanded {
+        "Hide dismissed"
+    } else {
+        "Dismissed"
+    };
+    Button::new(format!("{label} ({count})"))
+        .variant(ButtonVariant::GhostMuted)
+        .control_size(ControlSize::Small)
+        .on_press(move |s: &mut AppState| {
+            if tray {
+                s.tray_dismissed_expanded = !s.tray_dismissed_expanded;
+            } else {
+                s.dismissed_expanded = !s.dismissed_expanded;
+            }
+        })
+        .build(&theme.kit)
+        .key(if tray {
+            "tray-toggle-dismissed"
+        } else {
+            "overview-toggle-dismissed"
+        })
+}
+
+pub(super) fn render_dismissed_card(
+    need: &NeedView,
+    state: &AppState,
+    prefix: &str,
+    theme: &UsineTheme,
+) -> El {
     let key_id = if need.id().is_empty() {
         need.attention_id()
     } else {
@@ -211,7 +240,7 @@ pub(super) fn render_dismissed_card(need: &NeedView, state: &AppState, theme: &U
                 .control_size(ControlSize::Small)
                 .on_press(move |s: &mut AppState| s.open_run_drawer(rid.clone()))
                 .build(&theme.kit)
-                .key(format!("need-dismissed-open-run-{key_id}")),
+                .key(format!("{prefix}-dismissed-open-run-{key_id}")),
         );
     }
     let mut undo_btn = Button::new(pending.map_or("Undo", NeedAction::label))
@@ -235,7 +264,7 @@ pub(super) fn render_dismissed_card(need: &NeedView, state: &AppState, theme: &U
     actions = actions.child(
         undo_btn
             .build(&theme.kit)
-            .key(format!("need-undo-{key_id}")),
+            .key(format!("{prefix}-undo-{key_id}")),
     );
 
     let mut body = col().grow(1.0).shrink().min_w(0.0).gap(4.0).child(
@@ -259,7 +288,7 @@ pub(super) fn render_dismissed_card(need: &NeedView, state: &AppState, theme: &U
     }
 
     row()
-        .key(format!("need-card-d-{key_id}"))
+        .key(format!("{prefix}-card-d-{key_id}"))
         .w_full()
         .padding(14.0)
         .gap(12.0)

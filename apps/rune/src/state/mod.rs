@@ -201,6 +201,7 @@ pub struct AppState {
     pub is_scene_fixture: bool,
     desk_loaded: bool,
     pub dismissed_expanded: bool,
+    pub tray_dismissed_expanded: bool,
     pub live_clocks: LiveClockStore,
     pub deterministic_now_ms: Option<i64>,
     pub(crate) empty_diff_state: DiffState,
