@@ -669,15 +669,26 @@ fn retry_with_current_agent_requires_a_changed_definition_and_permission() {
             .chain(plan.more)
             .any(|action| action == PlannedAction::RetryCurrentAgent)
     };
+    let shows_retry_note = |detail: &RunDetailView| {
+        let (rt, _rx) = setup_drawer_runtime(detail.clone());
+        collect_text(&rt)
+            .iter()
+            .any(|text| text.contains("from the saved agent definition"))
+    };
     let mut detail = sample_detail("r-retry", "Failed");
+    detail.run.can.retry = Can::denied();
+    detail.run.can.edit_and_retry = Can::denied();
     detail.run.can.retry_with_current_agent = Can::allowed();
     assert!(!offers_retry(&detail));
+    assert!(!shows_retry_note(&detail));
 
     detail.agent_definition_changed = true;
     assert!(offers_retry(&detail));
+    assert!(shows_retry_note(&detail));
 
     detail.run.can.retry_with_current_agent = Can::denied();
     assert!(!offers_retry(&detail));
+    assert!(!shows_retry_note(&detail));
 }
 
 #[test]
@@ -784,6 +795,22 @@ fn drawer_burst_disclosure_persists_across_tabs_and_expand_to_workspace() {
         rt.find(&tool_toggle).is_some(),
         "Burst disclosure must persist when expanding RunDrawer into RunWorkspace"
     );
+}
+
+#[test]
+fn drawer_result_shows_the_pending_stop_instead_of_live_activity() {
+    let mut detail = sample_detail("run-stopping", "Running");
+    detail.unconfirmed_stop = Some(usine_rune_core::api::types::UnconfirmedStopView {
+        run_id: detail.run.id.clone(),
+        attempt_number: 1,
+        worker: "local-worker".into(),
+    });
+    let (rt, _rx) = setup_drawer_runtime(detail);
+    assert!(rt.elements().iter().any(|el| {
+        el.path.contains("run-drawer-result-body")
+            && el.text.as_deref() == Some("Waiting for attempt 1 to stop on local-worker")
+    }));
+    assert!(rt.find("run-live-summary").is_none());
 }
 
 #[test]
