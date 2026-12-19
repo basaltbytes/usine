@@ -2,6 +2,7 @@
 //! first-member enrolment, factory activation, and dynamic provider connection cards rendered
 //! from `ProviderStatusView` (zero hardcoded provider names).
 
+mod access;
 mod organization;
 mod providers;
 mod recovery;
@@ -17,7 +18,6 @@ use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{
     empty_state, open_external_url, page_heading, page_scroll, panel_card, status_badge,
 };
-use crate::ui::stall::{NoticeContext, render_notice_action_button};
 
 use providers::providers_section;
 
@@ -64,7 +64,6 @@ pub fn view(state: &AppState, theme: &UsineTheme) -> El {
         .key("setup-content")
         .child(header)
         .child(github_identity_section(state, setup, theme))
-        .children(setup.and_then(|view| recovery::replace(state, view, theme)))
         .children(can_activate.then(|| recovery::supervisor(state, theme)))
         .child(providers);
     page_scroll("setup-scroll", content, theme)
@@ -204,6 +203,19 @@ fn github_identity_section(
             .children(badge),
     );
 
+    if let crate::state::SetupRead::Failed(message) = &state.setup_read {
+        card = card.child(callout_box(
+            Callout::danger().role("alert"),
+            "Could not check GitHub access",
+            message,
+            "setup-read-error",
+            theme,
+        ));
+        if setup.is_none() {
+            return card.child(access::check_button(state, "Check again", theme));
+        }
+    }
+
     let Some(setup_view) = setup else {
         return card.child(
             text("Checking local GitHub credentials…")
@@ -228,8 +240,6 @@ fn github_identity_section(
         "PersonalReady" | "PersonalUnavailable" => {
             append_personal_identity(card, state, setup_view, theme)
         }
-        "NeedsInstallation" => append_needs_installation(card, state, setup_view, theme),
-        "Repositories" => append_repositories_state(card, state, setup_view, theme),
         "MissingKey" => {
             let msg = setup_view
                 .raw
@@ -254,32 +264,9 @@ fn github_identity_section(
                 )
                 .key("setup-identity-ready"),
             );
-            append_problem_warning(
-                card,
-                state,
-                setup_view,
-                "GitHub App access",
-                "setup-ready-problems",
-                ControlSize::Small,
-                theme,
-            )
+            access::append(card, state, setup_view, theme)
         }
-        _ if setup_view.can_activate() => card.child(
-            muted_small(
-                "Click Activate factory above to start running loops.",
-                theme,
-            )
-            .key("setup-identity-ready"),
-        ),
-        _ => append_problem_warning(
-            card,
-            state,
-            setup_view,
-            "GitHub setup",
-            "setup-unknown-problems",
-            ControlSize::Small,
-            theme,
-        ),
+        _ => access::append(card, state, setup_view, theme),
     }
 }
 
@@ -465,13 +452,15 @@ fn append_personal_identity(
             ),
         );
     } else if let Some(msg) = setup_view.personal_unavailable_message() {
-        card = card.child(callout_box(
-            Callout::warning(),
-            "Personal GitHub account unavailable",
-            msg,
-            "setup-personal-unavailable",
-            theme,
-        ));
+        card = card
+            .child(callout_box(
+                Callout::warning(),
+                "Personal GitHub account unavailable",
+                msg,
+                "setup-personal-unavailable",
+                theme,
+            ))
+            .child(access::check_button(state, "Check again", theme));
     } else if let Some(personal) = setup_view.personal()
         && personal.get("_tag").and_then(Value::as_str) == Some("PersonalNotLocal")
     {
@@ -514,77 +503,6 @@ fn append_personal_identity(
         );
     }
     card
-}
-
-fn append_needs_installation(
-    mut card: El,
-    state: &AppState,
-    setup_view: &SetupStateView,
-    theme: &UsineTheme,
-) -> El {
-    let problems = setup_view.problem_messages();
-    let description = if problems.is_empty() {
-        "The GitHub App credentials are saved. Install the App on the account that owns your repositories.".to_owned()
-    } else {
-        problems.join(" · ")
-    };
-    card = card
-        .child(callout_box(
-            Callout::warning(),
-            "Install your GitHub App",
-            description,
-            "setup-needs-installation",
-            theme,
-        ))
-        .children(render_problem_actions(
-            state,
-            setup_view,
-            ControlSize::Regular,
-            theme,
-        ));
-    card.child(
-        title_text(
-            "After you install the App on GitHub, return to this window.",
-            theme,
-        )
-        .wrap()
-        .w_full()
-        .key("setup-install-return-hint"),
-    )
-    .child(
-        muted_small("Checking installation status automatically…", theme)
-            .key("setup-install-polling-status"),
-    )
-}
-
-fn append_repositories_state(
-    mut card: El,
-    state: &AppState,
-    setup_view: &SetupStateView,
-    theme: &UsineTheme,
-) -> El {
-    if setup_view.needs_sign_in() {
-        card = card.child(first_member_card(state, setup_view, theme));
-    } else if setup_view.can_activate() && setup_view.problem_messages().is_empty() {
-        return card
-            .child(callout_box(
-                Callout::success(),
-                "Identity configured",
-                "GitHub identity is configured. No repositories are listed yet — activate the factory now, then add repositories anytime.",
-                "setup-repositories-ready",
-                theme,
-            ))
-            .children(render_problem_actions(state, setup_view, ControlSize::Small, theme));
-    }
-    append_problem_warning(
-        card,
-        state,
-        setup_view,
-        "Repository setup",
-        "setup-repositories-warning",
-        ControlSize::Small,
-        theme,
-    )
 }
 
 fn first_member_card(state: &AppState, setup_view: &SetupStateView, theme: &UsineTheme) -> El {
@@ -658,63 +576,6 @@ fn first_member_card(state: &AppState, setup_view: &SetupStateView, theme: &Usin
             .child(start_signin()),
         _ => card.child(start_signin()),
     }
-}
-
-fn append_problem_warning(
-    mut card: El,
-    state: &AppState,
-    setup_view: &SetupStateView,
-    title: &str,
-    callout_key: &str,
-    action_size: ControlSize,
-    theme: &UsineTheme,
-) -> El {
-    let problems = setup_view.problem_messages();
-    if !problems.is_empty() {
-        card = card.child(callout_box(
-            Callout::warning(),
-            title,
-            problems.join(" · "),
-            callout_key,
-            theme,
-        ));
-    }
-    card.children(render_problem_actions(
-        state,
-        setup_view,
-        action_size,
-        theme,
-    ))
-}
-
-fn render_problem_actions(
-    state: &AppState,
-    setup_view: &SetupStateView,
-    size: ControlSize,
-    theme: &UsineTheme,
-) -> Option<El> {
-    let actions: Vec<_> = setup_view
-        .problem_notices()
-        .into_iter()
-        .flat_map(|n| n.actions)
-        .collect();
-    if actions.is_empty() {
-        return None;
-    }
-    let mut row_el = action_row();
-    for (idx, action) in actions.into_iter().enumerate() {
-        if let Some(btn) = render_notice_action_button(
-            state,
-            action,
-            format!("setup-problem-action-{idx}"),
-            size,
-            NoticeContext::Standalone,
-            theme,
-        ) {
-            row_el = row_el.child(btn);
-        }
-    }
-    Some(row_el)
 }
 
 #[cfg(test)]
@@ -927,6 +788,7 @@ mod tests {
                         raw: json!({"_tag": "Ready"}),
                     },
                     providers: None,
+                    can_replace: false,
                 },
                 tx,
             );
@@ -937,10 +799,14 @@ mod tests {
     #[test]
     fn rejected_app_requires_confirmation_before_replacement() {
         let (mut rt, mut rx) = build_setup_runtime(|s| {
-            s.setup = Some(SetupStateView {
-                raw: json!({"_tag":"NeedsInstallation",
+            s.on_setup_loaded(
+                SetupStateView {
+                    raw: json!({"_tag":"NeedsInstallation",
                 "problems":[{"_tag":"AppCredentialsRejected"}]}),
-            });
+                },
+                None,
+                true,
+            );
         });
         click(&mut rt, "setup-replace");
         assert!(rx.try_recv().is_err());
@@ -977,6 +843,7 @@ mod tests {
                     BackendEvent::SetupLoaded {
                         setup,
                         providers: None,
+                        can_replace: false,
                     },
                     tx,
                 );
@@ -1187,6 +1054,78 @@ mod tests {
     }
 
     #[test]
+    fn installation_check_blocks_repeated_clicks_until_success_or_failure() {
+        let setup = SetupStateView {
+            raw: json!({"_tag":"NeedsInstallation", "problems":[]}),
+        };
+        let (mut rt, mut rx) = build_setup_runtime(|s| s.setup = Some(setup.clone()));
+        for result in [
+            BackendEvent::SetupLoadFailed("GitHub is offline".into()),
+            BackendEvent::SetupLoaded {
+                setup,
+                providers: None,
+                can_replace: false,
+            },
+        ] {
+            assert!(visible_texts(&rt).iter().any(|t| t == "Check installation"));
+            click(&mut rt, "setup-check");
+            assert!(matches!(rx.try_recv().unwrap(), AppCommand::CheckSetup));
+            assert!(rt.find("setup-spinner").is_some());
+            click(&mut rt, "setup-check");
+            assert!(rx.try_recv().is_err());
+            rt.update(|s, tx| s.apply_backend_event(result, tx));
+            rt.frame(1.0 / 60.0);
+            assert!(rt.find("setup-spinner").is_none());
+        }
+        click(&mut rt, "setup-check");
+        assert!(matches!(rx.try_recv().unwrap(), AppCommand::CheckSetup));
+    }
+
+    #[test]
+    fn unavailable_personal_login_can_be_checked_again_with_or_without_an_app_choice() {
+        let unavailable = json!({"_tag":"PersonalUnavailable", "message":"Sign in to GitHub."});
+        for raw in [
+            json!({"_tag":"NoApp", "personal": unavailable}),
+            unavailable,
+        ] {
+            let (mut rt, mut rx) = build_setup_runtime(|s| s.setup = Some(SetupStateView { raw }));
+            assert!(visible_texts(&rt).iter().any(|t| t == "Check again"));
+            click(&mut rt, "setup-check");
+            assert!(matches!(rx.try_recv().unwrap(), AppCommand::CheckSetup));
+        }
+    }
+
+    #[test]
+    fn access_warnings_keep_each_repair_link_in_its_own_row() {
+        for tag in ["Ready", "Repositories"] {
+            let (mut rt, _) = build_setup_runtime(|s| {
+                s.setup = Some(SetupStateView {
+                    raw: json!({"_tag":tag, "problems": [
+                        {"problem": {"_tag":"AppCredentialsRejected"}, "notice": {
+                            "title":"Credentials rejected", "message":"Check your private key."
+                        }},
+                        {"notice":{"title":"Repository unavailable", "message":"Check acme/web.",
+                            "actions":[{"_tag":"Open","label":"Open repository","url":"https://github.com/acme/web"}]}}
+                    ]}),
+                });
+            });
+            assert!(rt.find("setup-check").is_some());
+            assert!(rt.find("setup-replace").is_none());
+            let elements = rt.elements();
+            let second = elements
+                .iter()
+                .find(|e| e.key.as_deref() == Some("setup-problem-1"))
+                .unwrap();
+            assert!(elements.iter().any(|e| e.path.starts_with(&second.path)
+                && e.text.as_deref() == Some("Check acme/web.")));
+            assert!(elements.iter().any(|e| e.path.starts_with(&second.path)
+                && e.key.as_deref() == Some("setup-problem-1-action-0")));
+            click(&mut rt, "setup-problem-1-action-0");
+            assert_eq!(rt.take_url_requests(), ["https://github.com/acme/web"]);
+        }
+    }
+
+    #[test]
     fn needs_installation_renders_notices_actions_and_return_guidance() {
         let install_url = "https://github.com/apps/usine/installations/new".to_owned();
         let (mut rt, _rx) = build_setup_runtime(|s| {
@@ -1211,7 +1150,7 @@ mod tests {
             });
         });
 
-        assert!(rt.find("setup-needs-installation").is_some());
+        assert!(rt.find("setup-problem-0").is_some());
         assert!(rt.find("setup-install-return-hint").is_some());
         let texts = visible_texts(&rt);
         assert!(
@@ -1227,7 +1166,7 @@ mod tests {
         assert!(texts.iter().any(|t| t.contains("Install the App on acme.")));
         assert_setup_invariants(&rt, "NeedsInstallation");
 
-        click(&mut rt, "setup-problem-action-0");
+        click(&mut rt, "setup-problem-0-action-0");
         assert_eq!(rt.take_url_requests(), vec![install_url]);
     }
 

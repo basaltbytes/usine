@@ -7,15 +7,55 @@ use usine_rune_core::api::types::{
     UpgradeView, WorkerPreflightView, WorkersResponse,
 };
 
-use crate::state::{AppState, Route};
+use crate::state::{AppState, Route, SetupRead, SetupReplacement};
 use usine_rune_core::api::types::{ProviderStatusView, SetupStateView};
-use usine_rune_core::commands::AppCommand;
+use usine_rune_core::commands::{AppCommand, SetupManifestState};
 
 impl AppState {
+    pub(super) fn on_setup_manifest_changed(
+        &mut self,
+        state: SetupManifestState,
+        tx: &mut rune::Tx,
+    ) {
+        match &state {
+            SetupManifestState::Waiting { start_url, .. }
+                if self.last_opened_setup_url.as_deref() != Some(start_url.as_str()) =>
+            {
+                let url = start_url.clone();
+                self.last_opened_setup_url = Some(url.clone());
+                self.open_browser_flow_url(&url, "GitHub App setup page", tx);
+            }
+            SetupManifestState::Waiting { .. } => {}
+            SetupManifestState::Idle
+            | SetupManifestState::Submitting
+            | SetupManifestState::Expired { .. }
+            | SetupManifestState::Failed { .. } => {
+                self.last_opened_setup_url = None;
+            }
+        }
+        self.setup_manifest = state;
+    }
+
+    pub(crate) fn check_setup(&mut self) {
+        if matches!(self.setup_read, SetupRead::Checking) {
+            return;
+        }
+        self.setup_read = if self
+            .cmd_tx
+            .as_ref()
+            .is_some_and(|tx| tx.send(AppCommand::CheckSetup).is_ok())
+        {
+            SetupRead::Checking
+        } else {
+            SetupRead::Failed("The desktop app is disconnected.".into())
+        };
+    }
+
     pub(crate) fn on_setup_loaded(
         &mut self,
         setup: SetupStateView,
         providers: Option<ProviderStatusView>,
+        can_replace: bool,
     ) {
         if self.route == Route::Setup
             && setup.can_activate()
@@ -40,8 +80,13 @@ impl AppState {
         {
             self.setup_app_org = TextEdit::new(suggestion.unwrap_or_default());
         }
-        if self.setup.as_ref() != Some(&setup) {
-            self.confirm_replace_app = false;
+        self.setup_read = SetupRead::Idle;
+        if !can_replace {
+            self.setup_replacement = SetupReplacement::Unavailable;
+        } else if self.setup.as_ref() != Some(&setup)
+            || matches!(self.setup_replacement, SetupReplacement::Unavailable)
+        {
+            self.setup_replacement = SetupReplacement::Available;
         }
         self.setup = Some(setup);
         if providers.is_some() {

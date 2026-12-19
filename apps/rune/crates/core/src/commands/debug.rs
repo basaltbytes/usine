@@ -214,6 +214,7 @@ impl std::fmt::Debug for AppCommand {
             Self::OpenConversations => f.write_str("OpenConversations"),
             Self::SelectConversation(id) => f.debug_tuple("SelectConversation").field(id).finish(),
             Self::OpenSetup => f.write_str("OpenSetup"),
+            Self::CheckSetup => f.write_str("CheckSetup"),
             Self::DismissNeed { id, .. } => f.debug_struct("DismissNeed").field("id", id).finish(),
             Self::UndoDismissNeed { id, .. } => {
                 f.debug_struct("UndoDismissNeed").field("id", id).finish()

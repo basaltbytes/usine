@@ -112,6 +112,7 @@ static SCENES: &[SceneEntry] = &[
         permissions::read_only_conversation,
     ),
     ("setup", scene_setup),
+    ("setup-access-problems", setup::access_problems),
     ("setup-no-owner", |s| setup::owners(s, &[], &[])),
     ("setup-organization", |s| {
         setup::owners(

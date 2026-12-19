@@ -2,10 +2,29 @@ use super::*;
 
 impl FetchCtx {
     pub async fn fetch_setup(&self) -> bool {
+        self.emit(BackendEvent::SetupReading);
         match self.client.setup_state().await {
             Ok(setup) => {
                 let tag = setup.tag().to_owned();
-                let providers = match self.client.providers().await {
+                let replacement = async {
+                    if !setup
+                        .problems()
+                        .iter()
+                        .any(|entry| entry.allows_replacement())
+                    {
+                        return false;
+                    }
+                    match self.client.setup_runtime_ready().await {
+                        Ok(running) => !running,
+                        Err(err) => {
+                            self.observe_api_error(&err);
+                            warn!(error = %err, "Cannot verify that the App can be replaced");
+                            false
+                        }
+                    }
+                };
+                let (providers, can_replace) = tokio::join!(self.client.providers(), replacement);
+                let providers = match providers {
                     Ok(p) => {
                         self.send_internal(InternalEvent::ProviderLoginsActive {
                             generation: self.my_gen,
@@ -28,12 +47,17 @@ impl FetchCtx {
                     tag,
                 });
                 let complete = providers.is_some();
-                self.emit(BackendEvent::SetupLoaded { setup, providers });
+                self.emit(BackendEvent::SetupLoaded {
+                    setup,
+                    providers,
+                    can_replace,
+                });
                 complete
             }
             Err(err) => {
                 self.observe_api_error(&err);
                 warn!(error = %err, "Failed to fetch /api/setup");
+                self.emit(BackendEvent::SetupLoadFailed(err.to_string()));
                 false
             }
         }

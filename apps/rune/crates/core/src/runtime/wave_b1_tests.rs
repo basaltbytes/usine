@@ -1299,6 +1299,16 @@ async fn local_setup_manifest_polling_personal_cutover_and_first_member_enrolmen
             "subsequent /api/setup must carry upgraded personal member token"
         );
 
+        // A manual check must bypass the navigation cache even without a change notice.
+        st.lock().expect("lock").setup_tag = "Ready".into();
+        let idx = sink.len();
+        handle.send(AppCommand::CheckSetup);
+        sink.wait_for(idx, |ev| {
+            matches!(ev, BackendEvent::SetupLoaded { setup, .. } if setup.tag() == "Ready")
+                .then_some(())
+        })
+        .await;
+
         handle.shutdown_and_wait();
     }
 

@@ -378,6 +378,15 @@ impl RuntimeActor {
                 self.active_view.enter_setup();
                 self.navigate_slot(RefreshSlot::Setup, SlotOptions::default());
             }
+            AppCommand::CheckSetup => {
+                if self.client.is_some() {
+                    self.dispatch_refresh_slot(RefreshSlot::Setup, SlotOptions::default());
+                } else {
+                    self.sink.emit(BackendEvent::SetupLoadFailed(
+                        "The desktop app is disconnected.".into(),
+                    ));
+                }
+            }
             AppCommand::LoadSession => {
                 self.dispatch_refresh_slot(RefreshSlot::Session, SlotOptions::default());
             }

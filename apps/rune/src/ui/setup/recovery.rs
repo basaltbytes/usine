@@ -1,10 +1,10 @@
 use rune::{El, col, row};
 use rune_kit::{Button, ButtonVariant, TextArea};
-use usine_rune_core::api::types::SetupStateView;
+use usine_rune_core::api::types::AccessProblemEntry;
 use usine_rune_core::commands::AppCommand;
 
 use super::{muted_small, nested_card, title_text};
-use crate::state::AppState;
+use crate::state::{AppState, SetupReplacement};
 use crate::theme::UsineTheme;
 use crate::ui::settings::{editor, instance};
 
@@ -36,37 +36,42 @@ pub(super) fn restore(state: &AppState, theme: &UsineTheme) -> El {
         )
 }
 
-pub(super) fn replace(state: &AppState, setup: &SetupStateView, theme: &UsineTheme) -> Option<El> {
-    if !setup.problems().iter().any(|entry| {
-        matches!(
-            entry.problem["_tag"].as_str(),
-            Some("AppOwnedByOtherAccount" | "AppCredentialsRejected")
-        )
-    }) {
+pub(super) fn replace(
+    state: &AppState,
+    entry: &AccessProblemEntry,
+    theme: &UsineTheme,
+) -> Option<El> {
+    if !entry.allows_replacement()
+        || matches!(state.setup_replacement, SetupReplacement::Unavailable)
+    {
         return None;
     }
     let mut body = col().w_full().gap(8.0);
-    if state.confirm_replace_app {
+    if matches!(&state.setup_replacement, SetupReplacement::Confirming(problem) if *problem == entry.problem)
+    {
         body = body.child(muted_small(
             "usine moves the saved credentials to a backup file. The old App remains on GitHub.",
             theme,
         )).child(row().gap(8.0)
             .child(Button::new("Keep current App")
-                .on_press(|s: &mut AppState| s.confirm_replace_app = false)
+                .on_press(|s: &mut AppState| s.setup_replacement = SetupReplacement::Available)
                 .build(&theme.kit))
             .child(Button::new("Set aside credentials")
                 .variant(ButtonVariant::Danger)
                 .on_press(|s: &mut AppState| {
-                    s.confirm_replace_app = false;
+                    s.setup_replacement = SetupReplacement::Available;
                     s.send(AppCommand::ReplaceSetupApp);
                 })
                 .build(&theme.kit)
                 .key("setup-confirm-replace")));
     } else {
+        let problem = entry.problem.clone();
         body = body.child(
             row().child(
-                Button::new("Create another GitHub App")
-                    .on_press(|s: &mut AppState| s.confirm_replace_app = true)
+                Button::new("Create another App")
+                    .on_press(move |s: &mut AppState| {
+                        s.setup_replacement = SetupReplacement::Confirming(problem.clone())
+                    })
                     .build(&theme.kit)
                     .key("setup-replace"),
             ),
