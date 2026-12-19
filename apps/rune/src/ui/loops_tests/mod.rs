@@ -409,7 +409,8 @@ fn clicking_new_loop_button_opens_creation_dialog() {
 fn hovering_flow_labels_loops_and_edges_triggers_zero_rebuilds_and_preserves_selection() {
     use usine_rune_core::flow::Focus;
 
-    let (mut rt, _rx) = build_loops_runtime("loops");
+    // Keep both loop centers in view without panning between hover targets.
+    let (mut rt, _rx) = super::tests_layout::mount_scene("loops", (1360.0, 1080.0), |_| {});
 
     let Some((label_x, label_y)) = rt.find("flow-label-ready") else {
         panic!("ready label mounted");
@@ -417,15 +418,12 @@ fn hovering_flow_labels_loops_and_edges_triggers_zero_rebuilds_and_preserves_sel
     let Some((loop_x, loop_y)) = rt.find("flow-loop-node-core/implement") else {
         panic!("implement loop mounted");
     };
-    let Some((review_rect, _)) = rt.presented("flow-loop-node-core/review") else {
+    let Some((review_loop_x, review_loop_y)) = rt.find("flow-loop-node-core/review") else {
         panic!("review loop mounted");
     };
     let Some((vp_rect, _)) = rt.presented("flow-viewport-core") else {
         panic!("viewport mounted");
     };
-    // Target the visible upper portion of `core/review` inside the clipped viewport.
-    let review_loop_x = review_rect[0] + review_rect[2] * 0.5;
-    let review_loop_y = (review_rect[1] + 24.0).min(vp_rect[1] + vp_rect[3] - 12.0);
     let empty_x = vp_rect[0] + 4.0;
     let empty_y = vp_rect[1] + vp_rect[3] - 4.0;
 
@@ -728,6 +726,11 @@ fn quarantined_loop_repairs_and_deletes_use_the_loaded_revision() {
         }];
         rt.invalidate();
         rt.frame(0.1);
+        assert!(
+            rt.elements()
+                .iter()
+                .any(|e| e.text.as_deref() == Some("0 loops, 1 not loaded"))
+        );
         click_key(&mut rt, "open-quarantined-core_broken");
         assert!(std::iter::from_fn(|| rx.try_recv().ok()).any(|cmd| matches!(
             cmd, AppCommand::LoadConfigurationEntity { kind, identifier } if kind=="loop" && identifier == name

@@ -247,6 +247,7 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
             .w_full()
             .gap(16.0)
             .child(settings_page_header(
+                state,
                 "Agents",
                 Some(&subtitle),
                 new_btn,

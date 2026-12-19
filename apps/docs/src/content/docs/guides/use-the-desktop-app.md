@@ -147,9 +147,23 @@ The desktop app reads `settings.web_pages` from the connected instance and shows
 
 Changes to `settings.web_pages` apply live without restarting the app. See [Essential mode](/guides/open-the-web-ui/#essential-mode) and [Web pages](/reference/configuration/settings/#web-pages).
 
+If you see **No project access**, ask an instance admin to grant you a role. You can still open **Tokens** to manage your tokens and **Connections…** to switch instances, even in essential mode.
+
+## Check when a page last updated
+
+Look for **Last updated** at the bottom of the page header. It shows the local time of the latest successful read. On **Loops**, it appears below the loop counts. **Setup** and **Conversations** omit this line.
+
+If a read keeps failing for more than a minute, the header shows the latest error. The app keeps the last available data on screen. While live updates are disconnected, the app checks the active page every minute.
+
+- If **Board** or **Tasks** can't load a project, select **Retry**. **Project not found** means the server couldn't find the requested project.
+- If you see **Task not found**, select **Back to the board** to open the project's board. If only the description fails to load, you can still inspect the task and its run history.
+- If you see **GitHub not connected**, select **Finish setup** to open **Setup**.
+
 ## Find page actions
 
-Each page starts with a heading. Look to its right for actions such as **New loop**, **Merge**, or **Activate factory**. On a run page, the heading shows the loop name. The run status and links to related work appear below it.
+Look to the right of the page heading for actions such as **New loop**, **Merge**, or **Activate factory**. On a run page, the heading shows the loop name. The run status and links to related work appear below it.
+
+If your permissions prevent all actions on a run, the run page and drawer show the server's explanation in place of the action buttons. When you can intervene in a live session, you can message the agent from the run page or the **Transcript** tab in the drawer.
 
 On **Board** and **Loops**, a divider separates the fixed heading and actions from the content you can scroll.
 
@@ -186,6 +200,8 @@ Hover over a board title, repository, loop, or worker name to read the full text
 ## Message the supervisor
 
 Open **Conversations** to start a thread or reply to a message. To ask about a specific run, open the run drawer and use **Message the supervisor about this run**. Press **Enter** to send or **Shift+Enter** to start a new line.
+
+The scope picker lists only the projects and instance where you can post. Posting requires **operate** access to the selected scope. If you lack access, the app shows a read-only notice in place of the message box and attachment controls.
 
 Select **Attach files**, paste a screenshot or copied files, or drop files onto the message box. A message can include up to eight files totaling 2 MiB. Select a filename to remove it before sending. The thread shows image previews and captions. Select an attachment's filename in the thread to save a copy. Everyone who can read the thread can download its files.
 

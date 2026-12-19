@@ -1,0 +1,202 @@
+use super::*;
+use crate::api::client::tests::{MockResponse, spawn_mock_http};
+use crate::commands::ReadError;
+use serde_json::json;
+use std::sync::atomic::AtomicUsize;
+use std::time::Duration;
+
+#[tokio::test]
+async fn project_reads_distinguish_missing_projects_and_retry_the_requested_projection() {
+    for full in [false, true] {
+        let path = if full {
+            "/api/views/projects/core"
+        } else {
+            "/api/views/projects/core/board"
+        };
+        let attempts = AtomicUsize::new(0);
+        let (url, _) = spawn_mock_http(move |request| {
+            if request.target != path {
+                return MockResponse::json(200, &json!({}));
+            }
+            match attempts.fetch_add(1, Ordering::SeqCst) {
+                0 => MockResponse::json(404, &json!({"code":"usine.project_not_found"})),
+                1 => MockResponse::json(500, &json!({"message":"Project unavailable"})),
+                _ => MockResponse::json(
+                    200,
+                    &json!({
+                        "id": "core", "repository": "acme/core",
+                        "status": "active", "board": {"lanes": []}
+                    }),
+                ),
+            }
+        })
+        .await;
+        let (tx, mut events) = mpsc::unbounded_channel();
+        let (mut actor, mut internal) = test_actor(Arc::new(EventChannel(tx)));
+        actor.client = Some(Arc::new(UsineClient::new(&url, "token").unwrap()));
+        let mut commands = mpsc::unbounded_channel().1;
+        for attempt in 0..3 {
+            let cmd = if full {
+                AppCommand::SelectProjectFull("core".into())
+            } else {
+                AppCommand::SelectProject("core".into())
+            };
+            actor.handle_command(cmd, &mut commands).await;
+            let response = tokio::time::timeout(Duration::from_secs(6), async {
+                loop {
+                    tokio::select! {
+                        Some(event) = internal.recv() => {
+                            actor.handle_internal(event, &mut commands).await;
+                        }
+                        Some(event) = events.recv() => match event {
+                            BackendEvent::ProjectLoaded(_)
+                            | BackendEvent::ProjectFullLoaded(_)
+                            | BackendEvent::ProjectLoadFailed { .. } => break event,
+                            _ => {}
+                        }
+                    }
+                }
+            })
+            .await
+            .expect("project response");
+            match response {
+                BackendEvent::ProjectLoadFailed {
+                    project,
+                    full: requested,
+                    error,
+                } => {
+                    assert_eq!(project, "core");
+                    assert_eq!(requested, full);
+                    match error {
+                        ReadError::NotFound => assert_eq!(attempt, 0),
+                        ReadError::Failed(message) => {
+                            assert_eq!(attempt, 1);
+                            assert!(message.contains("Project unavailable"));
+                        }
+                    }
+                }
+                BackendEvent::ProjectLoaded(_) if !full => assert_eq!(attempt, 2),
+                BackendEvent::ProjectFullLoaded(_) if full => assert_eq!(attempt, 2),
+                other => panic!("unexpected project response {other:?}"),
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn missing_task_and_unavailable_description_report_different_failures() {
+    let (url, _) = spawn_mock_http(|request| match request.target.as_str() {
+        "/api/views/tasks/acme/core/1" => {
+            MockResponse::json(404, &json!({"code":"usine.item_not_found"}))
+        }
+        "/api/views/tasks/acme/core/2" => MockResponse::json(
+            200,
+            &json!({
+                "repository": "acme/core", "number": 2, "title": "Handle retries",
+                "current": "acme/core#2", "lane": {"id": "ready", "name": "Ready"}
+            }),
+        ),
+        "/api/projects/acme/core/items/2" => {
+            MockResponse::json(503, &json!({"message":"GitHub unavailable"}))
+        }
+        _ => MockResponse::json(404, &json!({})),
+    })
+    .await;
+    let (tx, mut events) = mpsc::unbounded_channel();
+    let (mut actor, _internal) = test_actor(Arc::new(EventChannel(tx)));
+    actor.client = Some(Arc::new(UsineClient::new(&url, "token").unwrap()));
+    let mut commands = mpsc::unbounded_channel().1;
+    tokio::time::timeout(Duration::from_secs(6), async {
+        let open = |number| AppCommand::OpenTask {
+            repository: "acme/core".into(),
+            number,
+        };
+        actor.handle_command(open(1), &mut commands).await;
+        assert!(matches!(
+            events.recv().await,
+            Some(BackendEvent::TaskLoadFailed { key, error: ReadError::NotFound })
+                if key.number == 1
+        ));
+
+        actor.handle_command(open(2), &mut commands).await;
+        assert!(matches!(
+            events.recv().await,
+            Some(BackendEvent::TaskLoaded { task, .. }) if task.number == 2
+        ));
+        assert!(matches!(
+            events.recv().await,
+            Some(BackendEvent::TaskDescriptionFailed { key, number: 2, error })
+                if key.number == 2 && error.contains("GitHub unavailable")
+        ));
+    })
+    .await
+    .expect("task and description responses");
+}
+
+#[tokio::test]
+async fn run_failure_reaches_the_current_session_but_not_its_replacement() {
+    let (url, _) = spawn_mock_http(|request| match request.target.as_str() {
+        "/api/views/runs/run-1" => MockResponse::json(503, &json!({"message":"Run unavailable"})),
+        _ => MockResponse::json(404, &json!({})),
+    })
+    .await;
+    let (tx, mut events) = mpsc::unbounded_channel();
+    let (mut actor, _internal) = test_actor(Arc::new(EventChannel(tx)));
+    actor.client = Some(Arc::new(UsineClient::new(&url, "token").unwrap()));
+    let session = actor.fetch_ctx().unwrap();
+    session.fetch_run("run-1", None).await;
+    assert!(matches!(
+        events.try_recv(),
+        Ok(BackendEvent::RunLoadFailed { run_id, error })
+            if run_id == "run-1" && error.contains("Run unavailable")
+    ));
+
+    actor.bump_gen();
+    session.fetch_run("run-1", None).await;
+    assert!(events.is_empty());
+}
+
+#[tokio::test]
+async fn desk_and_settings_failures_report_the_server_message() {
+    let (url, _) = spawn_mock_http(|request| match request.target.as_str() {
+        "/api/views/desk" => MockResponse::json(503, &json!({"message":"Desk unavailable"})),
+        "/api/views/configuration" => {
+            MockResponse::json(503, &json!({"message":"Settings unavailable"}))
+        }
+        _ => MockResponse::json(200, &json!({})),
+    })
+    .await;
+    let sink = Arc::new(RecordingSink::new());
+    let (mut actor, _internal) = test_actor(sink.clone());
+    actor.client = Some(Arc::new(UsineClient::new(&url, "token").unwrap()));
+    let session = actor.fetch_ctx().unwrap();
+    session.fetch_desk().await;
+    session.fetch_configuration().await;
+    let events = sink.snapshot();
+    assert!(events.iter().any(|e| matches!(e,
+        BackendEvent::DeskLoadFailed(error) if error.contains("Desk unavailable")
+    )));
+    assert!(events.iter().any(|e| matches!(e,
+        BackendEvent::ConfigurationLoadFailed(error) if error.contains("Settings unavailable")
+    )));
+}
+
+#[tokio::test]
+async fn loops_reports_a_failed_project_read_alongside_the_loaded_revision() {
+    let (url, _) = spawn_mock_http(|request| match request.target.as_str() {
+        "/api/configuration/head" => MockResponse::json(200, &json!({"number":12})),
+        "/api/configuration/entities/project/core" => {
+            MockResponse::json(503, &json!({"message":"Project unavailable"}))
+        }
+        _ => MockResponse::json(200, &json!({})),
+    })
+    .await;
+    let sink = Arc::new(RecordingSink::new());
+    let (mut actor, _internal) = test_actor(sink.clone());
+    actor.client = Some(Arc::new(UsineClient::new(&url, "token").unwrap()));
+    actor.fetch_ctx().unwrap().fetch_flow_project("core").await;
+    assert!(sink.snapshot().iter().any(|e| matches!(e,
+        BackendEvent::FlowProjectLoaded { project, head_number: 12, error: Some(error), .. }
+            if project == "core" && error.contains("Project unavailable")
+    )));
+}

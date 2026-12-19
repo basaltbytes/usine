@@ -24,6 +24,8 @@ pub(crate) struct RefreshPlan {
     pub agents: bool,
     pub flow_project: bool,
     pub workers: bool,
+    pub tokens: bool,
+    pub members: bool,
     pub upgrade: bool,
     pub config_revisions: bool,
     pub conversation_status: bool,
@@ -56,6 +58,8 @@ impl RefreshPlan {
         self.agents |= other.agents;
         self.flow_project |= other.flow_project;
         self.workers |= other.workers;
+        self.tokens |= other.tokens;
+        self.members |= other.members;
         self.upgrade |= other.upgrade;
         self.config_revisions |= other.config_revisions;
         self.conversation_status |= other.conversation_status;
@@ -87,6 +91,8 @@ impl RefreshPlan {
             || self.agents
             || self.flow_project
             || self.workers
+            || self.tokens
+            || self.members
             || self.upgrade
             || self.config_revisions
             || self.conversation_status
@@ -98,41 +104,15 @@ impl RefreshPlan {
             || self.providers
             || self.plugins)
     }
-}
 
-fn is_known_change_kind(kind: &str) -> bool {
-    matches!(
-        kind,
-        "project"
-            | "item"
-            | "run"
-            | "attempt"
-            | "worker"
-            | "configuration"
-            | "attention"
-            | "activity"
-            | "navigation"
-            | "conversation"
-            | "permission"
-    )
-}
-
-/// Computes the minimal set of active-view refetches needed for `notice`, matching
-/// `packages/api/src/changes.ts` and `apps/web`'s query invalidation predicates.
-pub(crate) fn plan_invalidation(notice: &ChangeNotice, view: &ActiveView) -> RefreshPlan {
-    if notice.reset
-        || notice
-            .changes
-            .iter()
-            .any(|target| !is_known_change_kind(&target.kind))
-    {
+    pub(crate) fn all_active(view: &ActiveView) -> Self {
         let has_unfolded = view.board_or_tasks_open
             && !view.project_full
             && view
                 .project
                 .as_deref()
                 .is_some_and(|project| view.has_unfolded_lanes_for(project));
-        return RefreshPlan {
+        Self {
             session: true,
             overview: true,
             overview_shell: false,
@@ -152,6 +132,8 @@ pub(crate) fn plan_invalidation(notice: &ChangeNotice, view: &ActiveView) -> Ref
             agents: true,
             flow_project: view.loops_open && view.project.is_some(),
             workers: view.is_workers_active(),
+            tokens: view.is_tokens_active(),
+            members: view.is_members_active(),
             upgrade: view.is_upgrades_active(),
             config_revisions: view.is_history_active(),
             conversation_status: true,
@@ -162,7 +144,15 @@ pub(crate) fn plan_invalidation(notice: &ChangeNotice, view: &ActiveView) -> Ref
             setup: view.setup_open,
             providers: view.is_providers_active(),
             plugins: view.is_configuration_active(),
-        };
+        }
+    }
+}
+
+/// Computes the minimal set of active-view refetches needed for `notice`, matching
+/// `packages/api/src/changes.ts` and `apps/web`'s query invalidation predicates.
+pub(crate) fn plan_invalidation(notice: &ChangeNotice, view: &ActiveView) -> RefreshPlan {
+    if notice.reset {
+        return RefreshPlan::all_active(view);
     }
 
     let mut plan = RefreshPlan::default();
@@ -270,7 +260,7 @@ pub(crate) fn plan_invalidation(notice: &ChangeNotice, view: &ActiveView) -> Ref
                 plan.supervisor_grants |= view.is_supervisor_permissions_active();
                 plan.supervisor_actions |= view.is_supervisor_permissions_active();
             }
-            _ => {}
+            _ => return RefreshPlan::all_active(view),
         }
     }
     plan
@@ -859,7 +849,7 @@ mod tests {
     }
 
     #[test]
-    fn item_target_uses_explicit_repository_field_and_unknown_kind_triggers_reset() {
+    fn item_target_uses_explicit_repository_field() {
         let on_task = ActiveView {
             overview_open: false,
             board_or_tasks_open: false,
@@ -895,15 +885,35 @@ mod tests {
             }],
         };
         assert!(!plan_invalidation(&other_repo_item, &on_task).task);
+    }
 
-        // Unknown future ChangeTarget.kind triggers a full reset plan matching packages/api/src/changes.ts.
-        let unknown_kind = notice("future_kind", "anything");
-        let reset_plan = plan_invalidation(&unknown_kind, &on_task);
-        assert!(reset_plan.overview);
-        assert!(reset_plan.attention);
-        assert!(reset_plan.desk);
-        assert!(reset_plan.task);
-        assert!(reset_plan.project);
-        assert!(reset_plan.capabilities);
+    #[test]
+    fn unknown_change_reloads_the_same_reads_as_reset_even_in_a_mixed_notice() {
+        let mut unknown = notice("future_kind", "anything");
+        unknown.changes.extend(notice("navigation", "").changes);
+        let reset = ChangeNotice {
+            reset: true,
+            revision: 2,
+            changes: vec![],
+        };
+        let mut view = ActiveView::default();
+        let check = |view: &ActiveView| {
+            let plan = plan_invalidation(&unknown, view);
+            assert_eq!(plan, plan_invalidation(&reset, view));
+            plan
+        };
+        view.enter_overview();
+        assert!(check(&view).overview);
+        view.enter_project("alpha".to_owned(), false);
+        assert!(check(&view).project);
+        view.enter_task(TaskKey {
+            repository: "org/repo".to_owned(),
+            number: 42,
+        });
+        assert!(check(&view).task);
+        view.enter_config_section(ConfigSection::Members);
+        assert!(check(&view).members);
+        view.enter_config_section(ConfigSection::Tokens);
+        assert!(check(&view).tokens);
     }
 }

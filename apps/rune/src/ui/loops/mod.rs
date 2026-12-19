@@ -78,32 +78,29 @@ pub fn view(
     page.child(workspace)
 }
 
-fn header_bar(state: &AppState, project_id: &str, theme: &UsineTheme) -> El {
+fn loop_summary(state: &AppState, project_id: &str) -> String {
     let config = state.configuration.as_ref();
-    let loops_count = config
+    let loops = config
         .map(|c| project_loops(c, project_id))
         .unwrap_or_default();
-    let paused_count = loops_count.iter().filter(|l| l.paused).count();
-    let quarantined_count = config
-        .map(|c| project_quarantined(c, project_id).len())
-        .unwrap_or(0);
-
-    let mut summary_parts = vec![format!(
-        "{} {}",
-        loops_count.len(),
-        if loops_count.len() == 1 {
-            "loop"
-        } else {
-            "loops"
-        }
-    )];
-    if paused_count > 0 {
-        summary_parts.push(format!("{paused_count} paused"));
+    let count = loops.len();
+    let paused = loops.iter().filter(|lp| lp.paused).count();
+    let quarantined = config.map_or(0, |c| project_quarantined(c, project_id).len());
+    let mut summary = if count == 1 {
+        "1 loop".to_owned()
+    } else {
+        format!("{count} loops")
+    };
+    if paused > 0 {
+        summary.push_str(&format!(", {paused} paused"));
     }
-    if quarantined_count > 0 {
-        summary_parts.push(format!("{quarantined_count} not loaded"));
+    if quarantined > 0 {
+        summary.push_str(&format!(", {quarantined} not loaded"));
     }
+    summary
+}
 
+fn header_bar(state: &AppState, project_id: &str, theme: &UsineTheme) -> El {
     let mode_idx = match state.loops_ui.view_mode {
         LoopsViewMode::Flow => 0,
         LoopsViewMode::List => 1,
@@ -121,15 +118,6 @@ fn header_bar(state: &AppState, project_id: &str, theme: &UsineTheme) -> El {
         })
         .build(&theme.kit)
         .key("loops-view-switch");
-
-    let left_text = match &state.last_updated {
-        Some(ts) => format!("Last updated {ts}"),
-        None => summary_parts.join(", "),
-    };
-    let left = text(left_text)
-        .font(theme.kit.ty.ui)
-        .color(theme.colors.subtext0)
-        .truncate();
 
     let dirty = state.loops_ui.has_unsaved_changes();
     let dirty_total =
@@ -197,9 +185,15 @@ fn header_bar(state: &AppState, project_id: &str, theme: &UsineTheme) -> El {
         .pb(20.0)
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
         .child(page_header(
+            state,
             text("Loops"),
             None,
-            Some(left),
+            Some(
+                text(loop_summary(state, project_id))
+                    .font(theme.kit.ty.ui)
+                    .color(theme.colors.subtext0)
+                    .truncate(),
+            ),
             Some(right),
             theme,
         ))

@@ -3,8 +3,9 @@ use std::path::PathBuf;
 use rune::{Env, Runtime};
 use serde_json::json;
 use usine_rune_core::api::types::{
-    ATTACHMENT_LIMIT, AttachmentUpload, AuthMember, ConversationMessageView, ConversationRecord,
-    ConversationStatusView, ConversationView, MAX_ATTACHMENT_BYTES, TurnView, Uploads,
+    ATTACHMENT_LIMIT, AttachmentUpload, AuthMember, Can, ConversationMessageView,
+    ConversationRecord, ConversationStatusView, ConversationView, InstanceCan,
+    MAX_ATTACHMENT_BYTES, TurnView, Uploads,
 };
 use usine_rune_core::commands::{AppCommand, BackendEvent};
 
@@ -410,6 +411,11 @@ fn supervisor_runtime() -> (
     let mut state = AppState::new(PathBuf::from("/tmp/usine-supervisor"), Some(tx));
     state.route = Route::Conversations;
     state.server.phase = ServerPhase::Ready;
+    state.server.member_login = Some("ada".into());
+    state.session_can = Some(InstanceCan {
+        converse: Can::allowed(),
+        ..InstanceCan::default()
+    });
     state.conversation_status = Some(serde_json::from_value(json!({"state":"ready"})).unwrap());
     state.conversation_ui.selected_conversation_id = Some("c".into());
     state.active_conversation = Some(serde_json::from_value(json!({

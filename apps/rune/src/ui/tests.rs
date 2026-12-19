@@ -1,5 +1,7 @@
 //! Headless layout, essential-mode invariant, keyboard shortcut, and command dispatch tests.
 
+mod access;
+
 use std::path::PathBuf;
 
 use rune::{Env, ImageCache, Key, KeyEvent, Mods, Runtime, TextEdit, Tx};
@@ -60,7 +62,7 @@ fn build_scene_runtime(
 #[test]
 fn all_debug_scenes_layout_and_render_without_panicking() {
     let list = scenes();
-    assert_eq!(list.len(), 40, "expected exactly 40 headless scenes");
+    assert_eq!(list.len(), 50, "expected all 50 registered debug scenes");
 
     for (name, _) in list {
         let (rt, _rx) = build_scene_runtime(name);
@@ -2390,12 +2392,12 @@ fn c5_non_admin_route_guards_palette_visibility_and_hidden_admin_links() {
         "read-only viewer must not see ProjectHistory in command palette"
     );
 
-    rt.state.session_permissions = vec![PermissionGrant {
+    rt.state.session_permissions.push(PermissionGrant {
         permission: "maintain".to_owned(),
         scope: PermissionScope::Project {
             project: "core".to_owned(),
         },
-    }];
+    });
     assert!(rt.state.can_access_route(&Route::ProjectHistory {
         project: "core".to_owned()
     }));

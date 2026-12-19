@@ -34,7 +34,27 @@ pub enum Composer {
 }
 
 impl Composer {
+    pub fn can_post(&self, state: &AppState) -> bool {
+        match self {
+            Self::New => state.can_converse(state.default_new_conversation_scope().as_deref()),
+            Self::Reply(id) => state.active_conversation.as_ref().is_some_and(|view| {
+                view.conversation.id == *id && state.can_converse(view.conversation.project_scope())
+            }),
+            Self::Steer(id) => state
+                .active_run
+                .as_ref()
+                .and_then(|run| run.detail.as_ref())
+                .filter(|detail| detail.run.id == *id)
+                .and_then(|detail| state.project_for_repository(&detail.run.repository))
+                .is_some_and(|project| state.can_converse(Some(&project))),
+        }
+    }
+
     pub fn draft_mut<'a>(&self, state: &'a mut AppState) -> Option<&'a mut DraftFiles> {
+        // A file dialog can outlive the permission that opened it.
+        if !self.can_post(state) {
+            return None;
+        }
         let ui = &mut state.conversation_ui;
         match self {
             Self::New if ui.creating_pending.is_none() => Some(&mut ui.new_files),
@@ -141,11 +161,12 @@ mod tests {
     fn out_of_order_reads_keep_reply_and_run_drawer_files_in_their_own_drafts() {
         let (tx, mut commands) = tokio::sync::mpsc::unbounded_channel();
         let mut state = AppState::new(PathBuf::from("/tmp/usine-supervisor"), Some(tx));
-        state.open_run_drawer("run".into());
+        crate::ui::scenes::detail::scene_conversations(&mut state);
+        crate::ui::scenes::detail::scene_run_drawer(&mut state);
         while commands.try_recv().is_ok() {}
 
-        let reply = Composer::Reply("thread".into());
-        let steer = Composer::Steer("run".into());
+        let reply = Composer::Reply("conv-1".into());
+        let steer = Composer::Steer("run-142".into());
         let mut read = |composer: &Composer, name: &str| {
             composer.read(&mut state, vec![PathBuf::from(name)]);
             let AppCommand::ReadAttachments { request, .. } = commands.try_recv().unwrap() else {
