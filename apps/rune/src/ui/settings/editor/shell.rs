@@ -1,6 +1,6 @@
 //! Configuration entity editor shell, save dispatch, mode switching, and draft management.
 
-use rune::{El, TextEdit, col, icon, row, text};
+use rune::{El, TextEdit, col, row, text};
 use rune_kit::{Button, ButtonVariant, Callout, ControlSize, TextArea, TextAreaMetrics, TextInput};
 use serde_json::Value;
 use usine_rune_core::api::types::{ConfigurationReplacement, ConfigurationWrite};
@@ -13,8 +13,8 @@ use super::{
     status_pill,
 };
 use crate::state::{AppState, Route};
-use crate::theme::{UsineTheme, icons, tone_border};
-use crate::ui::components::{loading_skeleton_panel, usine_mark_running_el};
+use crate::theme::{UsineTheme, icons};
+use crate::ui::components::{loading_skeleton_panel, standard_card, usine_mark_running_el};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::palette::page::{self, PageButton};
 
@@ -259,16 +259,7 @@ pub fn entity_editor_shell(
                 .variant(ButtonVariant::Ghost)
                 .control_size(ControlSize::Regular)
                 .on_press(move |s: &mut AppState| {
-                    s.history_ui = crate::state::HistoryUiState {
-                        project: match &history_route {
-                            Route::ProjectHistory { project } => Some(project.clone()),
-                            _ => None,
-                        },
-                        kind_filter: Some(kind.clone()),
-                        identifier_filter: TextEdit::new(identifier.clone()),
-                        ..Default::default()
-                    };
-                    s.request_navigate(history_route.clone());
+                    s.open_entity_history(history_route.clone(), &kind, &identifier);
                 })
                 .build(&theme.kit)
                 .key(format!("entity-view-history-{safe_id}")),
@@ -435,32 +426,11 @@ pub fn entity_editor_shell(
         let del_id = config.identifier.clone();
         let expected = ed.entity.as_ref().map_or(0, |e| e.number);
 
-        let delete_card = col()
-            .key(format!("entity-delete-confirm-card-{safe_id}"))
+        let delete_card = Callout::danger()
             .role("alert")
-            .w_full()
-            .padding(16.0)
-            .gap(12.0)
-            .radius(theme.kit.radius.md)
-            .fill(theme.colors.run_failed.alpha(0.08))
-            .border(1.0, tone_border(theme.colors.run_failed))
-            .child(
-                row()
-                    .gap(8.0)
-                    .center_y()
-                    .child(icon(&icons::TRASH, 15.0).color(theme.colors.run_failed))
-                    .child(
-                        text(format!("Delete {}?", config.identifier))
-                            .font(theme.kit.ty.body_medium)
-                            .color(theme.colors.run_failed),
-                    ),
-            )
-            .child(
-                text(refs_text)
-                    .font(theme.kit.ty.small)
-                    .color(theme.colors.text)
-                    .wrap(),
-            )
+            .icon(&icons::TRASH)
+            .title(format!("Delete {}?", config.identifier))
+            .description(refs_text)
             .child(field_block(
                 "Message (optional)",
                 None,
@@ -519,7 +489,9 @@ pub fn entity_editor_shell(
                         .build(&theme.kit)
                         .key(format!("entity-delete-confirm-{safe_id}")),
                     ),
-            );
+            )
+            .build(&theme.kit)
+            .key(format!("entity-delete-confirm-card-{safe_id}"));
         root = root.child(delete_card);
     }
 
@@ -574,14 +546,7 @@ pub fn entity_editor_shell(
         let save_id = config.identifier.clone();
         let text_mode = ed.text_mode;
 
-        let mut footer = col()
-            .key(format!("entity-save-bar-{safe_id}"))
-            .w_full()
-            .padding(16.0)
-            .gap(12.0)
-            .radius(theme.kit.radius.md)
-            .fill(theme.colors.surface0.alpha(0.35))
-            .border(1.0, theme.colors.border_subtle);
+        let mut footer = standard_card(theme).key(format!("entity-save-bar-{safe_id}"));
 
         if ed.saving {
             let progress_text = ed

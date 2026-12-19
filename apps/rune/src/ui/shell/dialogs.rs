@@ -5,6 +5,7 @@ use rune_kit::{Button, ButtonVariant, ControlSize, Dialog};
 use usine_rune_core::commands::AppCommand;
 
 use crate::state::{AppState, PendingEditorLeave};
+use crate::theme::ThemedOverlay;
 use crate::theme::UsineTheme;
 use crate::ui::connections;
 
@@ -47,7 +48,6 @@ pub(super) fn mount_entity_leave_guard_dialog(
 
     Dialog::new("entity-leave-guard-dialog", "Unsaved changes")
         .open(true)
-        .width(420.0)
         .fit()
         .body_padded(true)
         .on_close(|s: &mut AppState| s.entity_editor.leave_guard = None)
@@ -58,7 +58,7 @@ pub(super) fn mount_entity_leave_guard_dialog(
                 .wrap(),
         )
         .footer(footer)
-        .build(&theme.kit, overlays);
+        .mount(theme, overlays);
 }
 
 pub(super) fn mount_operation_confirm_dialog(
@@ -147,13 +147,12 @@ pub(super) fn mount_operation_confirm_dialog(
 
     Dialog::new("operation-confirm-dialog", title)
         .open(true)
-        .width(420.0)
         .fit()
         .body_padded(true)
         .on_close(|s: &mut AppState| s.pending_operation_confirm = None)
         .child(prompt_line)
         .footer(footer)
-        .build(&theme.kit, overlays);
+        .mount(theme, overlays);
 }
 
 pub(super) fn mount_sign_out_dialog(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El>) {
@@ -227,7 +226,6 @@ pub(super) fn mount_sign_out_dialog(state: &AppState, theme: &UsineTheme, overla
 
     let mut dialog = Dialog::new("sign-out-confirm-dialog", title)
         .open(true)
-        .width(480.0)
         .fit()
         .body_padded(true)
         .on_close(|s: &mut AppState| {
@@ -244,5 +242,5 @@ pub(super) fn mount_sign_out_dialog(state: &AppState, theme: &UsineTheme, overla
     if is_remote && let Some(tok) = &state.current_device_token {
         dialog = dialog.child(connections::device_token_metadata_row(tok, state, theme));
     }
-    dialog.footer(footer).build(&theme.kit, overlays);
+    dialog.footer(footer).mount(theme, overlays);
 }

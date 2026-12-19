@@ -9,7 +9,7 @@ use usine_rune_core::flow::{
 };
 
 use crate::state::AppState;
-use crate::theme::{ThemedPopover, UsineTheme, icons, rgb, tone_border};
+use crate::theme::{ThemedOverlay, UsineTheme, icons, rgb, tone_border};
 use crate::ui::loops::state::{FlowSceneData, LabelFormState};
 
 /// Mounts the `LabelForm` popover into `overlays` when a label is open for editing/creation.

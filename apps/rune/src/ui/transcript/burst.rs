@@ -5,10 +5,11 @@ use usine_rune_core::conversations::{ReasoningStep, ToolBurstGroup};
 use usine_rune_core::transcript::{ToolCallEntry, burst_span, burst_summary, call_activity_label};
 
 use crate::state::{AppState, DisclosureState, duration_label_web};
-use crate::theme::{UsineTheme, icons, tone_border};
+use crate::theme::{UsineTheme, icons};
 use crate::ui::components::usine_mark_running_el;
 use crate::ui::live_clock::LiveClockKind;
 use crate::ui::transcript::tool::{DisclosureScope, tool_row_el};
+use rune_kit::Callout;
 
 /// Renders a collapsible tool burst containing one or more consecutive tool calls, shared by
 /// Run transcripts (`DisclosureScope::Run`) and supervisor Conversations (`DisclosureScope::Conversation`).
@@ -217,18 +218,13 @@ fn burst_el(
 
     if failed > 0 {
         summary_row = summary_row.child(
-            row()
-                .h(18.0)
+            Callout::danger()
+                .hide_icon()
+                .title(format!("{failed} failed"))
+                .build(&theme.kit)
+                .w_fit()
                 .px(6.0)
-                .center_y()
-                .radius(999.0)
-                .fill(theme.colors.run_failed.alpha(0.14))
-                .border(1.0, tone_border(theme.colors.run_failed))
-                .child(
-                    text(format!("{failed} failed"))
-                        .font(theme.kit.ty.small_medium)
-                        .color(theme.colors.run_failed),
-                ),
+                .py(2.0),
         );
     }
 

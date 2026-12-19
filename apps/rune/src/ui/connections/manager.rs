@@ -8,7 +8,8 @@ use usine_rune_core::commands::{AppCommand, TokenView};
 use usine_rune_core::config::SavedConnection;
 
 use crate::state::{AppState, PendingConnectionSwitch};
-use crate::theme::{UsineTheme, icons, tone_border};
+use crate::theme::{ThemedOverlay, UsineTheme, icons, tone_border};
+use crate::ui::components::{compact_empty_state, standard_card};
 
 use super::{
     base_row, format_token_expiry, is_remote_connection, keychain_notice_callout, labeled_input,
@@ -59,7 +60,6 @@ pub fn mount_connections_modal(state: &AppState, theme: &UsineTheme, overlays: &
     Dialog::new("connections-modal", "Connections")
         .open(true)
         .description("Switch between local folders and remote usine instances.")
-        .width(540.0)
         .fit()
         .body_padded(true)
         .body_scrollable(true)
@@ -69,7 +69,7 @@ pub fn mount_connections_modal(state: &AppState, theme: &UsineTheme, overlays: &
             s.renaming_connection_id = None;
         })
         .child(body)
-        .build(&theme.kit, overlays);
+        .mount(theme, overlays);
 }
 
 pub(super) fn device_token_card(
@@ -151,14 +151,10 @@ fn saved_connections_section(state: &AppState, theme: &UsineTheme) -> El {
 
     let mut list = col().key("connections-list").w_full().gap(6.0);
     if state.connections.is_empty() {
-        list = list.child(
-            base_row(theme).padding(12.0).child(
-                text("No saved connections yet. Add a local folder or remote instance below.")
-                    .font(theme.kit.ty.small)
-                    .color(theme.colors.subtext0)
-                    .wrap(),
-            ),
-        );
+        list = list.child(base_row(theme).padding(12.0).child(compact_empty_state(
+            "No saved connections yet. Add a local folder or remote instance below.",
+            theme,
+        )));
     } else {
         let can_remove = state.connections.len() > 1;
         let running_id = state.effective_connection_id();
@@ -452,14 +448,8 @@ fn add_remote_section(state: &AppState, theme: &UsineTheme) -> El {
         .build(&theme.kit)
         .key("connections-add-remote-btn");
 
-    let mut form = col()
+    let mut form = standard_card(theme)
         .key("connections-add-remote-form")
-        .w_full()
-        .padding(16.0)
-        .gap(12.0)
-        .radius(theme.kit.radius.md)
-        .fill(theme.colors.base)
-        .border(1.0, theme.colors.border_subtle)
         .child(
             text("Add remote instance")
                 .font(theme.kit.ty.small_medium)

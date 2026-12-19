@@ -23,7 +23,7 @@ use usine_rune_core::transcript::ToolState;
 use crate::state::{AppState, DisclosureState, day_time_label, full_time_label};
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{
-    loading_skeleton_panel, state_dot, usine_mark_running_el, with_raised_shadow,
+    compact_empty_state, loading_skeleton_panel, state_dot, with_raised_shadow,
 };
 use crate::ui::conversations::{
     composer, permission, scope_display_name, scope_mark_el, scope_repository,
@@ -40,19 +40,14 @@ pub fn loading_thread_view(
     header_controls: Option<El>,
     theme: &UsineTheme,
 ) -> El {
-    let leading = row()
-        .gap(8.0)
-        .center_y()
-        .children(in_panel.then(|| back_to_inbox_button(theme)))
-        .child(usine_mark_running_el(14.0, theme));
-    let header = super::pane_header(
-        "Loading conversation…",
-        Some(leading),
-        None,
-        header_controls,
-        in_panel,
-        theme,
-    );
+    let controls = in_panel.then(|| {
+        row()
+            .w_full()
+            .center_y()
+            .justify_between()
+            .child(back_to_inbox_button(theme))
+            .children(header_controls)
+    });
 
     col()
         .key(format!(
@@ -65,19 +60,15 @@ pub fn loading_thread_view(
         .min_w(0.0)
         .h_full()
         .min_h(0.0)
-        .child(header)
-        .child(
-            col()
-                .w_full()
-                .grow(1.0)
-                .padding(20.0)
-                .child(loading_skeleton_panel(
-                    "Loading conversation…",
-                    "Fetching messages, supervisor turns, and permission requests.",
-                    4,
-                    theme,
-                )),
-        )
+        .padding(16.0)
+        .gap(12.0)
+        .children(controls)
+        .child(loading_skeleton_panel(
+            "Loading conversation…",
+            "Fetching messages, supervisor turns, and permission requests.",
+            4,
+            theme,
+        ))
 }
 
 /// Renders one loaded conversation thread (shared by `Route::Conversations` and `ConversationPanel`).
@@ -148,11 +139,7 @@ pub fn thread_view(
             .px(24.0)
             .py(20.0)
             .gap(20.0)
-            .child(
-                text("No messages yet")
-                    .font(theme.kit.ty.ui)
-                    .color(theme.colors.subtext0),
-            )
+            .child(compact_empty_state("No messages yet", theme))
     } else {
         // Pre-bind active tool clocks during `view()` (before `live_clocks.end_frame()`) so lazy
         // or memoized virtualized turns never lose their `LiveText` handles across commits.

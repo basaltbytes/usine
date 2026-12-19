@@ -2,15 +2,17 @@
 
 use crate::ui::components::read::DetailPrefetch;
 use rune::{Cursor, El, Tx, col, icon, row, text};
-use rune_kit::Markdown;
+use rune_kit::{Callout, Markdown};
 use serde_json::Value;
 use usine_rune_core::api::types::{AttemptOutcomeView, FailureView, RunDetailView, RunView};
 
 use crate::state::{
     AppState, day_time_label, full_time_label, machine_provider_label, relative_time,
 };
-use crate::theme::{UsineTheme, icons, tone_border};
-use crate::ui::components::{open_external_url, state_dot, usine_mark_running_el};
+use crate::theme::{UsineTheme, icons};
+use crate::ui::components::{
+    compact_empty_state, open_external_url, panel_card, state_dot, usine_mark_running_el,
+};
 
 use super::state_line::{provider_retry_line, wait_line};
 use super::{
@@ -350,15 +352,12 @@ pub(crate) fn latest_run_message_el(
         body
     };
     Some(
-        col()
+        panel_card(col(), theme)
             .key("run-live-latest-message")
             .w_full()
             .min_w(0.0)
             .gap(4.0)
             .padding(8.0)
-            .radius(theme.kit.radius.md)
-            .fill(theme.colors.mantle)
-            .border(1.0, theme.colors.border_subtle)
             .child(
                 row()
                     .w_full()
@@ -390,9 +389,7 @@ pub(crate) fn latest_run_message_el(
 
 fn failed_summary_el(run: &RunView, state: &AppState, theme: &UsineTheme) -> El {
     let Some(attempt) = run.attempts.last() else {
-        return text("No attempt started")
-            .font(theme.kit.ty.ui)
-            .color(theme.colors.subtext0);
+        return compact_empty_state("No attempt started", theme);
     };
     let Some(AttemptOutcomeView::Failed {
         failure,
@@ -413,19 +410,7 @@ fn failed_summary_el(run: &RunView, state: &AppState, theme: &UsineTheme) -> El 
     };
     let message = failure.display_message(harness_label);
 
-    let mut note_card = col()
-        .key("run-failure-note")
-        .w_full()
-        .padding(12.0)
-        .gap(6.0)
-        .radius(theme.kit.radius.md)
-        .fill(theme.colors.run_failed.alpha(0.10))
-        .border(1.0, tone_border(theme.colors.run_failed))
-        .child(
-            text(failure.short_reason())
-                .font(theme.kit.ty.ui_medium)
-                .color(theme.colors.run_failed),
-        );
+    let mut note_card = Callout::danger().title(failure.short_reason());
     if !message.trim().is_empty() {
         note_card = note_card.child(
             Markdown::new(&message)
@@ -438,7 +423,10 @@ fn failed_summary_el(run: &RunView, state: &AppState, theme: &UsineTheme) -> El 
         );
     }
 
-    let mut stack = col().w_full().gap(12.0).child(note_card);
+    let mut stack = col()
+        .w_full()
+        .gap(12.0)
+        .child(note_card.build(&theme.kit).key("run-failure-note"));
 
     if let Some(picked) = outcome.as_deref().filter(|s| !s.is_empty()) {
         stack = stack.child(
@@ -501,9 +489,7 @@ fn failed_summary_el(run: &RunView, state: &AppState, theme: &UsineTheme) -> El 
 
 fn canceled_summary_el(run: &RunView, theme: &UsineTheme) -> El {
     let Some(attempt) = run.attempts.last() else {
-        return text("No attempt started")
-            .font(theme.kit.ty.ui)
-            .color(theme.colors.subtext0);
+        return compact_empty_state("No attempt started", theme);
     };
 
     let mut stack = col()

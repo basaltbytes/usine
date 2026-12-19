@@ -2,7 +2,7 @@
 
 use crate::ui::components::read::DetailPrefetch;
 use rune::{Cursor, El, col, icon, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune_kit::{Button, ButtonVariant, Callout, ControlSize};
 use usine_rune_core::api::types::{MachineView, PreflightCheckView, WorkerConfigurationView};
 
 use super::helpers::{
@@ -11,7 +11,9 @@ use super::helpers::{
 use super::summary::worker_read_summary_card;
 use crate::state::{AppState, Route, day_time_label, elapsed_label};
 use crate::theme::{UsineTheme, icons, tone_border};
-use crate::ui::components::{Column, DataTable, brand_mark_el, data_table, empty_state};
+use crate::ui::components::{
+    Column, DataTable, brand_mark_el, compact_empty_state, data_table, empty_state,
+};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{settings_card, status_pill};
 
@@ -32,44 +34,15 @@ fn machines_card(worker: &WorkerConfigurationView, theme: &UsineTheme) -> El {
     let mut body = col().w_full().gap(12.0);
 
     if let Some(pause) = worker.provisioning.as_ref() {
-        let mut alert =
-            col()
-                .key(format!("worker-prov-alert-{safe_name}"))
-                .role("alert")
-                .w_full()
-                .padding(12.0)
-                .gap(6.0)
-                .radius(theme.kit.radius.sm)
-                .fill(theme.colors.run_failed.alpha(0.09))
-                .border(1.0, tone_border(theme.colors.run_failed))
-                .child(
-                    row()
-                        .w_full()
-                        .justify_between()
-                        .center_y()
-                        .gap(8.0)
-                        .child(
-                            row()
-                                .gap(8.0)
-                                .center_y()
-                                .child(icon(&icons::ALERT, 14.0).color(theme.colors.run_failed))
-                                .child(
-                                    text(creation_failure_title(pause))
-                                        .font(theme.kit.ty.ui_medium)
-                                        .color(theme.colors.run_failed),
-                                ),
-                        )
-                        .children(pause.blocked.then(|| {
-                            status_pill("Backoff active", theme.colors.run_failed, theme)
-                        })),
-                );
-        if !pause.message.trim().is_empty() {
-            alert = alert.child(
-                text(pause.message.clone())
-                    .font(theme.kit.ty.small)
-                    .color(theme.colors.text)
-                    .wrap(),
-            );
+        let mut alert = Callout::danger()
+            .title(creation_failure_title(pause))
+            .description(pause.message.clone());
+        if pause.blocked {
+            alert = alert.trailing(status_pill(
+                "Backoff active",
+                theme.colors.run_failed,
+                theme,
+            ));
         }
         let fail_count = if pause.failures == 1 {
             "Failed once".to_owned()
@@ -89,24 +62,22 @@ fn machines_card(worker: &WorkerConfigurationView, theme: &UsineTheme) -> El {
             .font(theme.tabular_xs())
             .color(theme.colors.subtext0),
         );
-        body = body.child(alert);
+        body = body.child(
+            alert
+                .build(&theme.kit)
+                .key(format!("worker-prov-alert-{safe_name}")),
+        );
     }
 
     if worker.machines.is_empty() {
-        body = body.child(
-            text("No active machines.")
-                .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0),
-        );
+        body = body.child(compact_empty_state("No active machines.", theme));
     } else {
         let rows = worker
             .machines
             .iter()
             .enumerate()
             .map(|(idx, machine)| machine_row(&safe_name, idx, machine, theme));
-        let table = MACHINES
-            .build(rows, theme)
-            .fill(theme.colors.crust.alpha(0.45));
+        let table = MACHINES.build(rows, theme);
         body = body.child(table);
     }
 
@@ -255,11 +226,10 @@ fn preflight_and_findings_card(
 
     let has_any = worker.prerequisites.is_some() || !worker.harnesses.is_empty();
     if !has_any {
-        body = body.child(
-            text("No preflight results recorded since the server started.")
-                .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0),
-        );
+        body = body.child(compact_empty_state(
+            "No preflight results recorded since the server started.",
+            theme,
+        ));
     } else {
         let table = data_table(
             "worker-preflight",
@@ -377,9 +347,7 @@ fn preflight_and_findings_card(
             rows.push(r);
         }
 
-        let table = table
-            .build(rows, theme)
-            .fill(theme.colors.crust.alpha(0.45));
+        let table = table.build(rows, theme);
         body = body.child(table);
     }
 

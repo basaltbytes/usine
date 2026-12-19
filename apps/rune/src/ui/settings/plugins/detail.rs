@@ -6,6 +6,7 @@ use usine_rune_core::commands::AppCommand;
 
 use crate::state::AppState;
 use crate::theme::UsineTheme;
+use crate::ui::components::compact_empty_state;
 
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
@@ -94,7 +95,10 @@ fn manifest_capabilities_card(
 
     let mut reach = col().w_full().gap(6.0);
     if manifest.egress.is_empty() {
-        reach = reach.child(muted_small("No hosts outside this instance.", theme));
+        reach = reach.child(compact_empty_state(
+            "No hosts outside this instance.",
+            theme,
+        ));
     } else {
         let mut hosts = row().w_full().gap(6.0).center_y().flex_wrap();
         for host in &manifest.egress {

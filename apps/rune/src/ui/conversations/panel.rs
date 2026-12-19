@@ -5,7 +5,7 @@ use rune_kit::{ControlSize, IconButton, IconButtonVariant, scrim};
 
 use crate::state::{AppState, ConversationPanelView};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::with_raised_shadow;
+use crate::ui::components::overlay_surface;
 use crate::ui::conversations::{composer, inbox, thread};
 
 const PANEL_WIDTH: f32 = 512.0;
@@ -44,24 +44,18 @@ pub fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El
         }
     };
 
-    let card = col()
+    let card = overlay_surface(col(), theme)
         .key("conv-panel")
         .role("dialog")
         .label("Conversations")
         .w(PANEL_WIDTH)
         .min_h(0.0)
-        .fill(theme.colors.base)
-        .radius(theme.kit.radius.lg)
-        .clip_rounded(theme.kit.radius.lg)
-        .border(1.0, theme.colors.border_overlay)
-        .border_layout()
         .hit()
         .on_press(|_: &mut AppState| {})
         .child(body);
 
     overlays.push(
-        with_raised_shadow(card)
-            .pin(None, Some(56.0), Some(16.0), Some(16.0))
+        card.pin(None, Some(56.0), Some(16.0), Some(16.0))
             .transition(
                 Transition::offset(PANEL_WIDTH + 24.0, 0.0)
                     .fade_last(0.01)

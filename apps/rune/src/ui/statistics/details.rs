@@ -7,7 +7,9 @@ mod machines;
 
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::loading_skeleton_panel;
+use crate::ui::components::{
+    compact_empty_state, loading_skeleton_panel, panel_card, standard_card, surface_card,
+};
 use crate::ui::statistics::charts::{needs_attention_chart, throughput_chart};
 use crate::ui::statistics::{count_label, format_int, percent_label, span_label, window_phrase};
 use breakdown::render_breakdown_card;
@@ -222,9 +224,7 @@ fn render_run_details(state: &AppState, runs: &RunStatisticsView, theme: &UsineT
         &format!("Runs closed per {period_word}"),
         None,
         if closed == 0 {
-            text(format!("No closed runs {phrase}."))
-                .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0)
+            compact_empty_state(format!("No closed runs {phrase}."), theme)
         } else {
             throughput_chart(
                 data_revision,
@@ -238,9 +238,7 @@ fn render_run_details(state: &AppState, runs: &RunStatisticsView, theme: &UsineT
     );
 
     let attention_body = if attention.approvals + attention.failures == 0 {
-        text(format!("No approvals or failures {phrase}."))
-            .font(theme.kit.ty.small)
-            .color(theme.colors.subtext0)
+        compact_empty_state(format!("No approvals or failures {phrase}."), theme)
     } else {
         col()
             .w_full()
@@ -302,9 +300,7 @@ fn render_run_details(state: &AppState, runs: &RunStatisticsView, theme: &UsineT
         "Attempts per run",
         None,
         if runs.attempts_per_run.is_empty() {
-            text(format!("No closed runs with an attempt {phrase}."))
-                .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0)
+            compact_empty_state(format!("No closed runs with an attempt {phrase}."), theme)
         } else {
             render_attempts_distribution(&runs.attempts_per_run, theme)
         },
@@ -315,9 +311,7 @@ fn render_run_details(state: &AppState, runs: &RunStatisticsView, theme: &UsineT
         "Queue wait",
         None,
         if runs.queue_wait.is_empty() {
-            text(format!("No attempts started {phrase}."))
-                .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0)
+            compact_empty_state(format!("No attempts started {phrase}."), theme)
         } else {
             let mut list = col().w_full().gap(8.0);
             for item in &runs.queue_wait {
@@ -350,9 +344,7 @@ fn render_run_details(state: &AppState, runs: &RunStatisticsView, theme: &UsineT
         "Worker utilization",
         None,
         if runs.utilization.is_empty() {
-            text("No configured workers in this window.")
-                .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0)
+            compact_empty_state("No configured workers in this window.", theme)
         } else {
             render_utilization_meters(&runs.utilization, theme)
         },
@@ -470,15 +462,12 @@ fn render_attempts_distribution(counts: &[AttemptCountView], theme: &UsineTheme)
 }
 
 fn kpi_card(label: &str, value: String, detail: Option<&str>, theme: &UsineTheme) -> El {
-    let mut card = col()
+    let mut card = panel_card(col(), theme)
         .grow(1.0)
         .shrink()
         .min_w(150.0)
         .padding(16.0)
         .gap(4.0)
-        .radius(theme.kit.radius.md)
-        .fill(theme.colors.mantle)
-        .border(1.0, theme.colors.border_subtle)
         .child(
             text(label.to_owned())
                 .font(theme.kit.ty.small)
@@ -500,14 +489,11 @@ fn kpi_card(label: &str, value: String, detail: Option<&str>, theme: &UsineTheme
 }
 
 fn wait_stat_cell(label: &str, value: String, theme: &UsineTheme) -> El {
-    col()
+    surface_card(col(), theme)
         .grow(1.0)
         .min_w(110.0)
         .padding(8.0)
         .gap(2.0)
-        .radius(theme.kit.radius.sm)
-        .fill(theme.colors.surface0.alpha(0.35))
-        .border(1.0, theme.colors.border_subtle)
         .child(
             text(label.to_owned())
                 .font(theme.kit.ty.small)
@@ -535,13 +521,5 @@ fn detail_card(title: &str, trailing: Option<El>, body: El, theme: &UsineTheme) 
     if let Some(right) = trailing {
         header = header.child(right);
     }
-    col()
-        .w_full()
-        .padding(16.0)
-        .gap(12.0)
-        .radius(theme.kit.radius.md)
-        .fill(theme.colors.mantle)
-        .border(1.0, theme.colors.border_subtle)
-        .child(header)
-        .child(body)
+    standard_card(theme).child(header).child(body)
 }

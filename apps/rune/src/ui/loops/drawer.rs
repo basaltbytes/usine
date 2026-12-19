@@ -1,6 +1,7 @@
 //! Floating right `LoopDrawer` (`448 px`) with Form & YAML modes, plus the full-canvas
 //! `WritingSheet` prompt overlay.
 
+mod menu;
 pub mod settings;
 pub mod task;
 pub mod triggers;
@@ -15,8 +16,8 @@ use usine_rune_core::commands::AppCommand;
 use usine_rune_core::flow::{EntitySaveStatus, FlowLoop, ProblemPlace, problem_place};
 
 use crate::state::AppState;
-use crate::theme::{UsineTheme, icons, tone_border};
-use crate::ui::components::status_badge;
+use crate::theme::{UsineTheme, icons};
+use crate::ui::components::{overlay_surface, status_badge};
 use crate::ui::loops::nodes::{stream_icon, stream_short_label};
 use crate::ui::loops::state::{
     DRAWER_WIDTH, DrawerEditorMode, FlowSceneData, PayloadPickerTarget, close_loop_drawer,
@@ -47,7 +48,8 @@ pub fn loop_drawer(
     let check_error = state.loops_ui.check_errors.get(loop_id);
     let is_checking = state.loops_ui.checking_loop.as_deref() == Some(loop_id);
 
-    let header = drawer_header(state, &flow, is_checking, &problems, theme);
+    let menu = menu::actions(state, project_id, loop_id, &stored, theme, overlays);
+    let header = drawer_header(state, &flow, is_checking, &problems, menu, theme);
 
     let mut body = col().w_full().gap(0.0);
 
@@ -113,92 +115,16 @@ pub fn loop_drawer(
     if let Some(gen_el) = problems_list_el(&general_probs, theme) {
         has_alerts = true;
         alerts = alerts.child(
-            col()
-                .w_full()
-                .padding(8.0)
-                .gap(4.0)
-                .radius(theme.kit.radius.sm)
-                .fill(theme.colors.run_failed.alpha(0.12))
-                .border(1.0, tone_border(theme.colors.run_failed))
-                .child(
-                    text("The server refused this loop:")
-                        .font(theme.kit.ty.small_medium)
-                        .color(theme.colors.run_failed),
-                )
-                .child(gen_el),
+            Callout::danger()
+                .role("alert")
+                .title("The server refused this loop:")
+                .child(gen_el)
+                .build(&theme.kit),
         );
     }
 
     if has_alerts {
         body = body.child(alerts.pb(12.0));
-    }
-
-    if state.loops_ui.confirm_delete_loop {
-        let proj = project_id.to_owned();
-        let lid = flow.id.clone();
-        let expected = stored.number;
-        let orig_val = stored.value.clone();
-        body = body.child(
-            col()
-                .key("drawer-delete-confirm")
-                .w_full()
-                .px(16.0)
-                .pb(12.0)
-                .child(
-                    col()
-                        .w_full()
-                        .padding(12.0)
-                        .gap(8.0)
-                        .radius(theme.kit.radius.md)
-                        .fill(theme.colors.run_failed.alpha(0.12))
-                        .border(1.0, tone_border(theme.colors.run_failed))
-                        .child(
-                            text(format!("Delete {}?", flow.short_name))
-                                .font(theme.kit.ty.body_medium)
-                                .color(theme.colors.text),
-                        )
-                        .child(
-                            text("This removes the loop definition from instance configuration.")
-                                .font(theme.kit.ty.small)
-                                .color(theme.colors.subtext0)
-                                .wrap(),
-                        )
-                        .child(
-                            row()
-                                .w_full()
-                                .justify_end()
-                                .gap(6.0)
-                                .child(
-                                    Button::new("Cancel")
-                                        .variant(ButtonVariant::GhostMuted)
-                                        .control_size(ControlSize::Small)
-                                        .on_press(|s: &mut AppState| {
-                                            s.loops_ui.confirm_delete_loop = false;
-                                        })
-                                        .build(&theme.kit)
-                                        .key("drawer-delete-cancel"),
-                                )
-                                .child(
-                                    Button::new("Confirm delete")
-                                        .icon(&icons::TRASH)
-                                        .variant(ButtonVariant::Danger)
-                                        .control_size(ControlSize::Small)
-                                        .on_press(move |s: &mut AppState| {
-                                            s.send(AppCommand::DeleteLoop {
-                                                project: proj.clone(),
-                                                name: lid.clone(),
-                                                expected,
-                                                original_value: Some(orig_val.clone()),
-                                                message: None,
-                                            });
-                                            s.loops_ui.confirm_delete_loop = false;
-                                        })
-                                        .build(&theme.kit)
-                                        .key("drawer-delete-confirm-btn"),
-                                ),
-                        ),
-                ),
-        );
     }
 
     match state.loops_ui.drawer_mode {
@@ -264,26 +190,17 @@ pub fn loop_drawer(
         .child(body.pb(24.0))
         .scroll_bar_styled(theme.scroll_bar());
 
-    let inner = col()
-        .w_full()
-        .h_full()
-        .radius(theme.kit.radius.lg)
-        .clip_rounded(theme.kit.radius.lg)
-        .child(header)
-        .child(scroll);
-
-    Some(crate::ui::loops::nodes::with_raised_shadow(
-        col()
+    Some(
+        overlay_surface(col(), theme)
             .key("flow-loop-drawer")
+            .role("dialog")
+            .label("Loop editor")
             .pin(None, Some(12.0), Some(16.0), Some(16.0))
             .w(DRAWER_WIDTH)
             .min_h(0.0)
-            .radius(theme.kit.radius.lg)
-            .fill(theme.colors.base)
-            .border(1.0, theme.colors.border_overlay)
-            .border_layout()
-            .child(inner),
-    ))
+            .child(header)
+            .child(scroll),
+    )
 }
 
 fn drawer_header(
@@ -291,6 +208,7 @@ fn drawer_header(
     flow: &FlowLoop,
     is_checking: bool,
     problems: &[usine_rune_core::api::types::ConfigProblem],
+    menu: El,
     theme: &UsineTheme,
 ) -> El {
     let loop_id_preview = flow.id.clone();
@@ -394,18 +312,7 @@ fn drawer_header(
                         .build(&theme.kit)
                         .key("drawer-preview-btn"),
                 )
-                .child(
-                    IconButton::new(&icons::TRASH)
-                        .variant(IconButtonVariant::GhostMuted)
-                        .control_size(ControlSize::Small)
-                        .label("Delete loop")
-                        .help("Delete loop")
-                        .on_press(|s: &mut AppState| {
-                            s.loops_ui.confirm_delete_loop = !s.loops_ui.confirm_delete_loop;
-                        })
-                        .build(&theme.kit)
-                        .key("drawer-delete-btn"),
-                ),
+                .child(menu),
         );
 
     let (check_color, check_text) = if is_checking {
@@ -508,13 +415,7 @@ fn yaml_mode_panel(
         );
 
     if !problems.is_empty() {
-        let mut prob_col = col()
-            .w_full()
-            .padding(8.0)
-            .gap(4.0)
-            .radius(theme.kit.radius.sm)
-            .fill(theme.colors.run_failed.alpha(0.12))
-            .border(1.0, tone_border(theme.colors.run_failed));
+        let mut prob_col = Callout::danger().role("alert");
         for p in problems {
             let path = p.path_strings().join(".");
             let line = if path.is_empty() {
@@ -529,7 +430,7 @@ fn yaml_mode_panel(
                     .wrap(),
             );
         }
-        panel = panel.child(prob_col);
+        panel = panel.child(prob_col.build(&theme.kit));
     }
 
     panel
@@ -687,10 +588,9 @@ pub fn writing_sheet_overlay(state: &AppState, loop_id: &str, theme: &UsineTheme
     );
 
     Some(
-        col()
+        overlay_surface(col(), theme)
             .key("flow-writing-sheet")
             .pin(Some(0.0), Some(0.0), Some(DRAWER_WIDTH + 24.0), Some(0.0))
-            .fill(theme.colors.base)
             .child(header)
             .child(content),
     )

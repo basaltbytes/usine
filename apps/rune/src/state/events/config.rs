@@ -138,6 +138,17 @@ impl AppState {
                     self.entity_editor.commit_message = TextEdit::default();
                     self.entity_editor.creating = false;
                     self.entity_editor.editing = false;
+                    if kind == "loop"
+                        && let Route::Loops { project } = &self.route
+                        && self.loops_ui.drawer_loop.as_ref() == Some(&identifier)
+                    {
+                        self.loops_ui.handle_loop_text_saved(
+                            project,
+                            identifier.clone(),
+                            rev.number,
+                            self.entity_editor.source_input.text.clone(),
+                        );
+                    }
                 }
                 if kind == "repository" && self.config_catalog.creating_repo_picker_open {
                     self.config_catalog.creating_repo_picker_open = false;

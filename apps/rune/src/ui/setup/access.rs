@@ -2,11 +2,10 @@ use rune::{El, row};
 use rune_kit::{Button, ButtonVariant, Callout, ControlSize, Spinner};
 use usine_rune_core::api::types::{AccessProblemEntry, SetupStateView};
 
-use super::{
-    action_row, callout_box, first_member_card, muted_small, nested_card, recovery, title_text,
-};
+use super::{action_row, callout_box, first_member_card, muted_small, recovery, title_text};
 use crate::state::{AppState, SetupRead};
 use crate::theme::UsineTheme;
+use crate::ui::components::nested_standard_card;
 use crate::ui::stall::{NoticeContext, render_notice_action_button};
 
 pub(super) fn check_button(state: &AppState, label: &str, theme: &UsineTheme) -> El {
@@ -34,7 +33,7 @@ fn problem_row(
 ) -> El {
     let replacement = recovery::replace(state, &entry, theme);
     let notice = entry.notice;
-    let mut problem = nested_card(theme)
+    let mut problem = nested_standard_card(theme)
         .key(format!("setup-problem-{index}"))
         .child(title_text(notice.title_plain(), theme).wrap().w_full());
     if !notice.message.is_empty() {

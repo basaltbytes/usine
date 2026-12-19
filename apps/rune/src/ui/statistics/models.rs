@@ -6,7 +6,9 @@ use usine_rune_core::api::types::{AgentModelsView, ModelOutcomeView, OperatorVie
 
 use crate::state::{AppState, Route, format_cost, format_tokens};
 use crate::theme::UsineTheme;
-use crate::ui::components::{Column, brand_mark_el, data_table};
+use crate::ui::components::{
+    Column, brand_mark_el, compact_empty_state, data_table, standard_card,
+};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::status_pill;
 use crate::ui::statistics::right_cell;
@@ -116,11 +118,10 @@ pub(crate) fn model_comparison_table(
     }
 
     if models.is_empty() {
-        return container.child(
-            text("No model outcomes recorded in this window.")
-                .font(theme.kit.ty.small)
-                .color(theme.colors.subtext0),
-        );
+        return container.child(compact_empty_state(
+            "No model outcomes recorded in this window.",
+            theme,
+        ));
     }
 
     let table = data_table(
@@ -270,11 +271,7 @@ pub(crate) fn model_comparison_table(
         );
         rows.push(r);
     }
-    container.child(
-        table
-            .build(rows, theme)
-            .fill(theme.colors.crust.alpha(0.42)),
-    )
+    container.child(table.build(rows, theme))
 }
 
 /// Renders one `AgentModelsView` block for the Overview Statistics Models section, linking the
@@ -373,13 +370,7 @@ pub(crate) fn overview_agent_models_card(
             count_label(entry.tasks, "completed task", "completed tasks")
         };
 
-        col()
-            .w_full()
-            .padding(16.0)
-            .gap(12.0)
-            .radius(theme.kit.radius.md)
-            .fill(theme.colors.mantle)
-            .border(1.0, theme.colors.border_subtle)
+        standard_card(theme)
             .child(
                 row()
                     .w_full()

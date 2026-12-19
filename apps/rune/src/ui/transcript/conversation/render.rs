@@ -1,5 +1,6 @@
 use super::*;
 use crate::theme::tone_border;
+use crate::ui::components::compact_empty_state;
 
 pub(super) fn render_virtual_item(
     state: &AppState,
@@ -190,12 +191,9 @@ pub(super) fn render_virtual_item(
         } => {
             let memo_id = format!("tx-{scope_tag}-{run_id}-{row_key}");
             memo(memo_id, attempt_id.as_str(), || {
-                col().w_full().child(
-                    text("No activity recorded")
-                        .key(row_key.clone())
-                        .font(theme.kit.ty.small)
-                        .color(theme.colors.overlay0),
-                )
+                col()
+                    .w_full()
+                    .child(compact_empty_state("No activity recorded", theme).key(row_key.clone()))
             })
         }
         TranscriptVirtualItem::Row {

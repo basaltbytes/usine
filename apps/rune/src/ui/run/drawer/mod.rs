@@ -10,9 +10,7 @@ use crate::state::{
     AppState, Route, RunDrawerState, RunDrawerTab, RunState, day_time_label, full_time_label,
 };
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{
-    item_mark_el, loading_skeleton_panel, usine_mark_running_el, with_raised_shadow,
-};
+use crate::ui::components::{item_mark_el, loading_skeleton_panel, overlay_surface};
 use crate::ui::run::parts::{
     ResolvedTaskHeading, RunTarget, contextual_actions_el, duration_fact_el, edit_and_retry_el,
     event_document_el, latest_run_message_el, personal_token_badge_el, personal_token_warning_el,
@@ -49,78 +47,44 @@ pub fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El
         _ => loading_drawer_card(run_state.and_then(|r| r.preview.as_deref()), theme),
     };
 
-    let positioned = with_raised_shadow(
-        card.key("run-drawer")
-            .role("dialog")
-            .label("Run details")
-            .w(DRAWER_WIDTH)
-            .min_h(0.0)
-            .fill(theme.colors.base)
-            .radius(theme.kit.radius.lg)
-            .clip_rounded(theme.kit.radius.lg)
-            .border(1.0, theme.colors.border_overlay)
-            // Children lay out inside the border, so a filled child can't paint over it.
-            .border_layout()
-            .hit()
-            .on_press(|_: &mut AppState| {}),
-    )
-    .pin(None, Some(64.0), Some(16.0), Some(16.0))
-    .transition(
-        Transition::offset(DRAWER_WIDTH + 24.0, 0.0)
-            .fade_last(0.01)
-            .springs(SpringPair::new(
-                Spring::new(0.42, 0.0),
-                Spring::new(0.42, 0.0),
-            )),
-    );
+    let positioned = overlay_surface(card, theme)
+        .key("run-drawer")
+        .role("dialog")
+        .label("Run details")
+        .w(DRAWER_WIDTH)
+        .min_h(0.0)
+        .hit()
+        .on_press(|_: &mut AppState| {})
+        .pin(None, Some(64.0), Some(16.0), Some(16.0))
+        .transition(
+            Transition::offset(DRAWER_WIDTH + 24.0, 0.0)
+                .fade_last(0.01)
+                .springs(SpringPair::new(
+                    Spring::new(0.42, 0.0),
+                    Spring::new(0.42, 0.0),
+                )),
+        );
 
     overlays.push(positioned);
     overlays.extend(drawer_overlays);
 }
 
 fn loading_drawer_card(preview: Option<&str>, theme: &UsineTheme) -> El {
-    let header = row()
-        .key("run-drawer-header")
-        .w_full()
-        .px(16.0)
-        .py(12.0)
-        .gap(8.0)
-        .center_y()
-        .justify_between()
-        .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
+    col()
+        .padding(16.0)
+        .gap(12.0)
         .child(
             row()
-                .gap(8.0)
-                .center_y()
-                .shrink()
-                .min_w(0.0)
-                .child(usine_mark_running_el(14.0, theme))
-                .child(
-                    text(preview.unwrap_or("Loading run…").to_owned())
-                        .wrap()
-                        .shrink()
-                        .min_w(0.0)
-                        .font(theme.heading_lg())
-                        .color(theme.colors.text),
-                ),
-        )
-        .child(drawer_window_controls(theme));
-
-    col()
-        .min_h(0.0)
-        .child(header)
-        .child(
-            col()
                 .w_full()
-                .grow(1.0)
-                .padding(16.0)
-                .child(loading_skeleton_panel(
-                    "Loading transcript…",
-                    "Fetching run details and transcript events.",
-                    4,
-                    theme,
-                )),
+                .justify_end()
+                .child(drawer_window_controls(theme)),
         )
+        .child(loading_skeleton_panel(
+            preview.unwrap_or("Loading run…"),
+            "Fetching run details and transcript events.",
+            4,
+            theme,
+        ))
 }
 
 fn loaded_drawer_card(

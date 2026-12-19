@@ -5,7 +5,7 @@
 mod diff;
 mod rows;
 
-use crate::ui::components::inset_header_corners;
+use crate::ui::components::{inset_header_corners, panel_card};
 use rune::{Color, Cursor, El, Tx, col, el, icon, row, text};
 use std::collections::HashMap;
 use usine_rune_core::walkthrough::{
@@ -69,14 +69,11 @@ pub fn render_files_block(
                 .color(theme.colors.text),
         );
 
-    let mut card = col()
+    let mut card = panel_card(col(), theme)
         .key(block_key)
         .w_full()
-        .radius(theme.kit.radius.md)
-        .clip_rounded(theme.kit.radius.md)
-        .fill(theme.colors.base)
         .border_layout()
-        .border(1.0, theme.colors.border_subtle)
+        .clip_rounded(theme.kit.radius.md)
         .child(summary_header);
 
     // Collapsible file groups first (default collapsed).

@@ -4,7 +4,7 @@ use usine_rune_core::api::types::ConversationView;
 use usine_rune_core::conversations::{ConversationUsage, conversation_usage};
 
 use crate::state::{AppState, format_cost, format_tokens};
-use crate::theme::{ThemedPopover, UsineTheme};
+use crate::theme::{ThemedOverlay, UsineTheme};
 use crate::ui::run::parts::format_commas;
 
 const TRIGGER: &str = "conversation-usage";

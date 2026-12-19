@@ -5,7 +5,8 @@ use rune_kit::{Placement, Popover};
 use usine_rune_core::api::types::{AgentSessionView, AttemptView, RunUsageView, SessionUsageView};
 
 use crate::state::{AppState, format_tokens};
-use crate::theme::{ThemedPopover, UsineTheme};
+use crate::theme::{ThemedOverlay, UsineTheme};
+use crate::ui::components::compact_empty_state;
 
 use super::{RunTarget, cost_cell_el, format_commas};
 
@@ -91,11 +92,7 @@ pub fn usage_breakdown_el(
             .color(theme.colors.text),
     );
     if usage.pools.is_empty() {
-        pools_sec = pools_sec.child(
-            text("No pool breakdown recorded.")
-                .font(theme.kit.ty.small)
-                .color(theme.colors.overlay0),
-        );
+        pools_sec = pools_sec.child(compact_empty_state("No pool breakdown recorded.", theme));
     } else {
         for pool in &usage.pools {
             pools_sec = pools_sec.child(
@@ -160,11 +157,8 @@ pub fn usage_breakdown_el(
         sessions_sec = sessions_sec.child(group);
     }
     if !rendered_any_session {
-        sessions_sec = sessions_sec.child(
-            text("No session usage recorded yet.")
-                .font(theme.kit.ty.small)
-                .color(theme.colors.overlay0),
-        );
+        sessions_sec =
+            sessions_sec.child(compact_empty_state("No session usage recorded yet.", theme));
     }
     root = root.child(sessions_sec);
 

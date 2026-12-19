@@ -11,6 +11,7 @@ use usine_rune_core::commands::{AppCommand, BackendEvent};
 use usine_rune_core::walkthrough::{CodeView, ReviewMark, WalkthroughReviewState};
 
 use crate::state::{AppState, StepOutputCache, TaskTab, WalkthroughReviewCache, scenes};
+use crate::ui::tests_design::keyed;
 use crate::ui::{on_key, view as app_view};
 
 fn build_scene(scene_name: &str) -> (Runtime<AppState>, mpsc::UnboundedReceiver<AppCommand>) {
@@ -339,6 +340,10 @@ fn all_sixteen_blocks_preset_placeholder_and_hostile_xss_render_safely() {
             .any(|t| t == "No renderer for “custom/widget” blocks.")
     );
     assert!(texts.iter().any(|t| t == "E_REF"));
+    assert_eq!(
+        keyed(&rt.elements(), "walkthrough-section-error-sec-all-0").role,
+        "note"
+    );
     assert!(
         texts
             .iter()

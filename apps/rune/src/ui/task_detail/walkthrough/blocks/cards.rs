@@ -1,4 +1,5 @@
 use crate::theme::{UsineTheme, icons};
+use crate::ui::components::panel_card;
 use crate::ui::task_detail::walkthrough::{inline, walkthrough_icon};
 use rune::{El, col, el, icon, row, text};
 use usine_rune_core::walkthrough::{CardItem, PatternItem, TestCaseItem, TestKind};
@@ -29,16 +30,13 @@ fn render_test_card(item: &TestCaseItem, key: &str, theme: &UsineTheme) -> El {
         TestKind::Http => (&icons::GREEN_CHECK, theme.colors.run_succeeded),
     };
 
-    let mut card = col()
+    let mut card = panel_card(col(), theme)
         .key(key)
         .grow(1.0)
         .shrink()
         .min_w(0.0)
         .padding(16.0)
         .gap(12.0)
-        .radius(theme.kit.radius.md)
-        .fill(theme.colors.mantle)
-        .border(1.0, theme.colors.border_subtle)
         .child(
             row()
                 .w_full()
@@ -139,16 +137,13 @@ pub(super) fn render_cards(
     for (r_idx, chunk) in items.chunks(per_row).enumerate() {
         let mut r = row().w_full().gap(12.0).items_stretch();
         for (c_idx, item) in chunk.iter().enumerate() {
-            let mut card = col()
+            let mut card = panel_card(col(), theme)
                 .key(format!("{block_key}-c-{r_idx}-{c_idx}"))
                 .grow(1.0)
                 .shrink()
                 .min_w(0.0)
                 .padding(16.0)
-                .gap(12.0)
-                .radius(theme.kit.radius.md)
-                .fill(theme.colors.mantle)
-                .border(1.0, theme.colors.border_subtle);
+                .gap(12.0);
 
             if item.icon.is_some() || item.title.is_some() {
                 let mut hdr = row().gap(8.0).center_y();
@@ -194,16 +189,13 @@ pub(super) fn render_patterns(items: &[PatternItem], block_key: &str, theme: &Us
     for (r_idx, chunk) in items.chunks(2).enumerate() {
         let mut r = row().w_full().gap(12.0).items_stretch();
         for (c_idx, item) in chunk.iter().enumerate() {
-            let mut card = col()
+            let mut card = panel_card(col(), theme)
                 .key(format!("{block_key}-pat-{r_idx}-{c_idx}"))
                 .grow(1.0)
                 .shrink()
                 .min_w(0.0)
                 .padding(16.0)
                 .gap(6.0)
-                .radius(theme.kit.radius.md)
-                .fill(theme.colors.mantle)
-                .border(1.0, theme.colors.border_subtle)
                 .child(
                     row()
                         .gap(6.0)

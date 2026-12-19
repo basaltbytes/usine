@@ -17,7 +17,7 @@ use crate::state::{AppState, BoardDragState, BoardMovePhase, Route, full_time_la
 use crate::theme::{UsineTheme, tone_border};
 use crate::ui::board::{commit_board_move, menu::card_menu_trigger};
 use crate::ui::components::{
-    item_mark_el, project_label_chip, repository_mark_with_pixels, with_raised_shadow,
+    item_mark_el, panel_card, project_label_chip, repository_mark_with_pixels, with_raised_shadow,
 };
 use crate::ui::stall;
 use status::{
@@ -292,11 +292,9 @@ fn card_frame(needs_you: bool, elevated: bool, theme: &UsineTheme) -> El {
     } else {
         theme.colors.border_subtle
     };
-    let mut frame = col()
+    let mut frame = panel_card(col(), theme)
         .w_full()
         .py(8.0)
-        .radius(theme.kit.radius.md)
-        .fill(theme.colors.mantle)
         .border(1.0, border_color);
 
     if !elevated && !needs_you {
