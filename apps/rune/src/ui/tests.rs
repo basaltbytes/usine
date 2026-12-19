@@ -1,6 +1,7 @@
 //! Headless layout, essential-mode invariant, keyboard shortcut, and command dispatch tests.
 
 mod access;
+mod palette;
 
 use std::path::PathBuf;
 
@@ -62,7 +63,7 @@ fn build_scene_runtime(
 #[test]
 fn all_debug_scenes_layout_and_render_without_panicking() {
     let list = scenes();
-    assert_eq!(list.len(), 50, "expected all 50 registered debug scenes");
+    assert_eq!(list.len(), 51, "expected all 51 registered debug scenes");
 
     for (name, _) in list {
         let (rt, _rx) = build_scene_runtime(name);
