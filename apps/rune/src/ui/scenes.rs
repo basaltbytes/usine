@@ -112,42 +112,16 @@ static SCENES: &[SceneEntry] = &[
         permissions::read_only_conversation,
     ),
     ("setup", scene_setup),
-    ("setup-supervisor-ready", |s| setup::supervisor(s, None)),
-    ("setup-supervisor-not-ready", |s| {
-        setup::supervisor(
-            s,
-            Some("Sign in to the model provider on the local worker."),
-        )
-    }),
+    ("setup-supervisor-ready", setup::supervisor_ready),
+    ("setup-supervisor-not-ready", setup::supervisor_not_ready),
     ("setup-workflows-withheld", setup::workflows_withheld),
     ("setup-access-problems", setup::access_problems),
-    ("setup-no-owner", |s| setup::owners(s, &[], &[])),
-    ("setup-organization", |s| {
-        setup::owners(
-            s,
-            &[("Humans-Connexion", "Organization")],
-            &["humans-connexion/OSports_Odoo", "Humans-Connexion/web"],
-        )
-    }),
-    ("setup-user", |s| {
-        setup::owners(s, &[("andril-huco", "User")], &["andril-huco/odoo"])
-    }),
-    ("setup-unknown-owner", |s| {
-        setup::owners(s, &[("acme", "Unknown")], &["acme/app"])
-    }),
-    ("setup-missing-owner", |s| {
-        setup::owners(s, &[("YOUR_ORG", "Missing")], &["YOUR_ORG/YOUR_REPO"])
-    }),
-    ("setup-several-owners", |s| {
-        setup::owners(
-            s,
-            &[
-                ("Humans-Connexion", "Organization"),
-                ("andril-huco", "User"),
-            ],
-            &["Humans-Connexion/OSports_Odoo", "andril-huco/odoo"],
-        )
-    }),
+    ("setup-no-owner", setup::no_owner),
+    ("setup-organization", setup::organization),
+    ("setup-user", setup::user),
+    ("setup-unknown-owner", setup::unknown_owner),
+    ("setup-missing-owner", setup::missing_owner),
+    ("setup-several-owners", setup::several_owners),
     ("overview-stats", scene_overview_stats),
     ("project-settings", scene_project_settings),
     ("agents", scene_agents),

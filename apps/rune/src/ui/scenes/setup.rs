@@ -2,7 +2,7 @@ use super::{AppState, scene_instance_settings, scene_setup};
 use serde_json::json;
 use usine_rune_core::api::types::{ConversationStatusView, SetupStateView};
 
-pub(super) fn owners(state: &mut AppState, accounts: &[(&str, &str)], repositories: &[&str]) {
+fn owners(state: &mut AppState, accounts: &[(&str, &str)], repositories: &[&str]) {
     scene_setup(state);
     let owners: Vec<_> = accounts
         .iter()
@@ -58,7 +58,7 @@ pub(super) fn workflows_withheld(state: &mut AppState) {
     });
 }
 
-pub(super) fn supervisor(state: &mut AppState, reason: Option<&str>) {
+fn supervisor(state: &mut AppState, reason: Option<&str>) {
     scene_instance_settings(state);
     scene_setup(state);
     state.setup = Some(SetupStateView {
@@ -76,4 +76,50 @@ pub(super) fn supervisor(state: &mut AppState, reason: Option<&str>) {
         tools: None,
         refusal: None,
     });
+}
+
+pub(super) fn supervisor_ready(s: &mut AppState) {
+    supervisor(s, None);
+}
+
+pub(super) fn supervisor_not_ready(s: &mut AppState) {
+    supervisor(
+        s,
+        Some("Sign in to the model provider on the local worker."),
+    );
+}
+
+pub(super) fn no_owner(s: &mut AppState) {
+    owners(s, &[], &[]);
+}
+
+pub(super) fn organization(s: &mut AppState) {
+    owners(
+        s,
+        &[("Humans-Connexion", "Organization")],
+        &["humans-connexion/OSports_Odoo", "Humans-Connexion/web"],
+    );
+}
+
+pub(super) fn user(s: &mut AppState) {
+    owners(s, &[("andril-huco", "User")], &["andril-huco/odoo"]);
+}
+
+pub(super) fn unknown_owner(s: &mut AppState) {
+    owners(s, &[("acme", "Unknown")], &["acme/app"]);
+}
+
+pub(super) fn missing_owner(s: &mut AppState) {
+    owners(s, &[("YOUR_ORG", "Missing")], &["YOUR_ORG/YOUR_REPO"]);
+}
+
+pub(super) fn several_owners(s: &mut AppState) {
+    owners(
+        s,
+        &[
+            ("Humans-Connexion", "Organization"),
+            ("andril-huco", "User"),
+        ],
+        &["Humans-Connexion/OSports_Odoo", "andril-huco/odoo"],
+    );
 }
