@@ -5,6 +5,7 @@ pub mod actions;
 pub mod canvas;
 pub mod create;
 pub mod drawer;
+mod fields;
 pub mod label_form;
 pub mod list;
 pub mod nodes;

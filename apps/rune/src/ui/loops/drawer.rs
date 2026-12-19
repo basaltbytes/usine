@@ -17,6 +17,7 @@ use usine_rune_core::flow::{EntitySaveStatus, FlowLoop, ProblemPlace, problem_pl
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::status_badge;
+use crate::ui::loops::fields::{field_button, payload_field_picker};
 use crate::ui::loops::nodes::{stream_icon, stream_short_label};
 use crate::ui::loops::state::{
     DRAWER_WIDTH, DrawerEditorMode, FlowSceneData, PayloadPickerTarget, close_loop_drawer,
@@ -24,7 +25,7 @@ use crate::ui::loops::state::{
 };
 use settings::settings_section;
 use task::{labels_section, task_section};
-use triggers::{field_problems, payload_field_picker, problems_list_el, triggers_section};
+use triggers::{field_problems, problems_list_el, triggers_section};
 
 /// Renders the docked `448 px` right-side `LoopDrawer` for `loop_id`, if loaded.
 pub fn loop_drawer(
@@ -620,23 +621,7 @@ pub fn writing_sheet_overlay(state: &AppState, loop_id: &str, theme: &UsineTheme
                 .gap(8.0)
                 .center_y()
                 .child(
-                    Button::new("Insert field")
-                        .icon(&icons::CODE)
-                        .variant(if picker_open {
-                            ButtonVariant::Neutral
-                        } else {
-                            ButtonVariant::GhostMuted
-                        })
-                        .control_size(ControlSize::Small)
-                        .on_press(|s: &mut AppState| {
-                            if s.loops_ui.payload_picker_open == Some(PayloadPickerTarget::Prompt) {
-                                s.loops_ui.payload_picker_open = None;
-                            } else {
-                                s.loops_ui.payload_picker_open = Some(PayloadPickerTarget::Prompt);
-                                s.loops_ui.payload_filter_edit = rune::TextEdit::default();
-                            }
-                        })
-                        .build(&theme.kit)
+                    field_button(state, PayloadPickerTarget::Prompt, "Insert field", theme)
                         .key("writing-sheet-fields-btn"),
                 )
                 .child(

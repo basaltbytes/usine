@@ -45,7 +45,7 @@ pub use model::{
     new_loop_template_on, problem_place, problem_place_for_path, read_flow_loop, rows, short_name,
     start_id, starts, write_flow_loop, write_flow_loop_labels,
 };
-pub use payload_fields::{PayloadField, insert_payload_field, payload_fields_for_stream};
+pub use payload_fields::{PayloadGroup, insert_payload_field, payload_groups};
 pub use save::{
     EntitySave, EntitySaveBase, EntitySavePayload, EntitySaveResult, EntitySaveStatus,
     execute_flow_saves, new_save_id, plan_flow_saves, summarize_save_results,

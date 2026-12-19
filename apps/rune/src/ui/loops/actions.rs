@@ -312,6 +312,7 @@ pub fn open_label_popover(state: &mut AppState, label: Option<&FlowLabel>, ancho
                 desc_edit: TextEdit::new(lbl.description.clone().unwrap_or_default()),
                 lane: lbl.lane.clone(),
                 new_lane_edit: TextEdit::default(),
+                field_stream: None,
                 confirm_delete: false,
                 tried_submit: false,
             }
@@ -328,11 +329,13 @@ pub fn open_label_popover(state: &mut AppState, label: Option<&FlowLabel>, ancho
                 desc_edit: TextEdit::default(),
                 lane: None,
                 new_lane_edit: TextEdit::default(),
+                field_stream: None,
                 confirm_delete: false,
                 tried_submit: false,
             }
         }
     };
+    state.loops_ui.payload_picker_open = None;
     state.loops_ui.open_label = Some(form);
 }
 
