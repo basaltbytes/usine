@@ -137,6 +137,55 @@ async fn saved_session_starts_all_initial_reads_before_overview_or_auth_info_ret
     }
 }
 
+#[tokio::test]
+async fn connected_operations_return_their_request_ids_on_success_and_refusal() {
+    let state = default_remote_state("0.14.0", "saved");
+    let (origin, _) =
+        spawn_mock_server(
+            move |req| match (req.method.as_str(), req.target.as_str()) {
+                ("POST", "/api/operations/sync") => MockReply::json(
+                    200,
+                    json!({"code": "synced", "data": {}, "message": "Synced"}),
+                ),
+                ("POST", "/api/operations/publish") => MockReply::json(
+                    403,
+                    json!({"code": "access.denied", "data": {}, "message": "Permission denied"}),
+                ),
+                _ => handle_remote_request(&state, req),
+            },
+        )
+        .await;
+    let app = reconnect(origin);
+    app.sink
+        .wait_for(0, |event| {
+            matches!(event, BackendEvent::ServerStatusChanged(snap) if snap.phase == ServerPhase::Ready)
+                .then_some(())
+        })
+        .await;
+
+    for (request_id, operation, success) in [(42, "sync", true), (73, "publish", false)] {
+        let start = app.sink.len();
+        assert!(app.handle.send(AppCommand::CallOperation {
+            request_id,
+            operation: operation.into(),
+            parameters: Default::default(),
+            repository: None,
+            label: operation.into(),
+        }));
+        let result = app
+            .sink
+            .wait_for(start, |event| match event {
+                BackendEvent::OperationResult {
+                    request_id, result, ..
+                } => Some((*request_id, result.is_ok())),
+                _ => None,
+            })
+            .await;
+        assert_eq!(result, (request_id, success));
+    }
+    app.handle.shutdown_and_wait();
+}
+
 async fn loopback() -> (String, TcpListener) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     (

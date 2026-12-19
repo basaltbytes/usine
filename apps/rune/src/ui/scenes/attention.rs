@@ -63,7 +63,7 @@ pub(super) fn overview_approvals(state: &mut AppState) {
     state.desk.not_moving.clear();
     for entry in &mut state.desk.running {
         entry.run.approval_reason = Some(
-            "Review changes to the deployment workflow before pushing to the release branch."
+            "Review changes to the deployment workflow\nbefore pushing to the release branch."
                 .into(),
         );
     }
