@@ -7,7 +7,7 @@ use rune::{Live, TextEdit};
 use usine_rune_core::api::types::{
     BoardLaneView, BoardTaskView, CreatedIssue, ProjectView, RunSummaryView,
 };
-use usine_rune_core::commands::ReadError;
+use usine_rune_core::commands::{AppCommand, ReadError};
 use usine_rune_core::config::lane_fold_key;
 
 /// Phase of an optimistic Board card lane move.
@@ -69,9 +69,26 @@ pub struct BoardCancelConfirm {
 #[derive(Clone, Debug, Default)]
 pub struct FoldedLaneState {
     pub items: Vec<BoardTaskView>,
-    pub next_offset: Option<u64>,
-    pub loading: bool,
-    pub error: Option<String>,
+    pub page: LanePage,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LanePage {
+    #[default]
+    Complete,
+    Next(u64),
+    Loading(u64),
+    Retry(u64),
+}
+
+impl LanePage {
+    // Change notices refresh offset zero independently of scrolling.
+    pub(super) fn accepts(self, offset: u64) -> bool {
+        match self {
+            Self::Loading(requested) | Self::Retry(requested) => requested == offset,
+            Self::Complete | Self::Next(_) => offset == 0,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -224,6 +241,62 @@ impl BoardUiState {
 }
 
 impl AppState {
+    pub fn load_lane_page(&mut self, project: &str, lane: &str, page: LanePage) -> bool {
+        let (LanePage::Next(offset) | LanePage::Retry(offset)) = page else {
+            return false;
+        };
+        let key = (project.to_owned(), lane.to_owned());
+        let history = self
+            .folded_lanes
+            .entry(key.clone())
+            .or_insert_with(|| FoldedLaneState {
+                page: LanePage::Next(0),
+                ..Default::default()
+            });
+        if history.page != page {
+            return false;
+        }
+        history.page = LanePage::Loading(offset);
+        self.send(AppCommand::LoadFoldedLane {
+            project: key.0,
+            lane: key.1,
+            offset,
+        });
+        true
+    }
+
+    pub(super) fn on_lane_page_loaded(
+        &mut self,
+        project: String,
+        lane: String,
+        offset: u64,
+        items: Vec<BoardTaskView>,
+        next_offset: Option<u64>,
+    ) {
+        let entry = self
+            .folded_lanes
+            .entry((project.clone(), lane))
+            .or_default();
+        if !entry.page.accepts(offset) {
+            return;
+        }
+        if offset == 0 {
+            entry.items = items;
+        } else {
+            for item in items {
+                if let Some(slot) = entry.items.iter_mut().find(|e| e.item_key == item.item_key) {
+                    *slot = item;
+                } else {
+                    entry.items.push(item);
+                }
+            }
+        }
+        entry.page = next_offset.map_or(LanePage::Complete, LanePage::Next);
+        if let Some(proj) = self.projects.get(&project) {
+            self.board_ui.reconcile_moves(proj, &self.folded_lanes);
+        }
+    }
+
     pub(super) fn on_project_loaded(
         &mut self,
         project: ProjectView,

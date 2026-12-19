@@ -50,7 +50,8 @@ pub use attachments::{Composer, DraftFiles};
 pub use attention::{NeedAction, NeedStatus};
 pub use board::{
     BoardCancelConfirm, BoardDragState, BoardMenuSub, BoardMovePhase, BoardUiState,
-    FoldedLaneState, IssueDraft, IssueMenu, IssuePhase, TaskRunHistoryCache, TrackedBoardMove,
+    FoldedLaneState, IssueDraft, IssueMenu, IssuePhase, LanePage, TaskRunHistoryCache,
+    TrackedBoardMove,
 };
 pub use conversations::{ConversationPanelState, ConversationPanelView, ConversationUiState};
 pub use formatting::{

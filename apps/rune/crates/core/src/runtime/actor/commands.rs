@@ -123,6 +123,7 @@ impl RuntimeActor {
                     self.sink.emit(BackendEvent::FoldedLaneLoadFailed {
                         project,
                         lane,
+                        offset,
                         error: "Local server is not running".to_owned(),
                     });
                 }

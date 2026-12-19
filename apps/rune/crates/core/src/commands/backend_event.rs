@@ -61,6 +61,7 @@ pub enum BackendEvent {
     FoldedLaneLoadFailed {
         project: String,
         lane: String,
+        offset: u64,
         error: String,
     },
     IssueCreated {

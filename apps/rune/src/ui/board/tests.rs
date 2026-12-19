@@ -446,7 +446,7 @@ fn clicking_draggable_card_under_threshold_navigates_to_origin_issue() {
 }
 
 #[test]
-fn foldable_lane_rail_expands_loads_history_retries_and_refolds() {
+fn foldable_lane_rail_requests_one_page_near_the_end_and_retries_the_failed_offset() {
     let (mut rt, mut rx) = build_board_runtime();
 
     // Closed lane folds by default into a 40px inline rail.
@@ -479,28 +479,62 @@ fn foldable_lane_rail_expands_loads_history_retries_and_refolds() {
             if project == "core" && lane == "closed"
     )));
 
-    // Deliver paginated page 0 with next_offset -> renders items and Load more button.
     apply_event(
         &mut rt,
         BackendEvent::FoldedLaneLoaded {
             project: "core".to_owned(),
             lane: "closed".to_owned(),
             offset: 0,
-            items: vec![make_task(101, "Archived task 101", &["ui"])],
+            items: (101..=120)
+                .map(|n| make_task(n, "Archived task", &["ui"]))
+                .collect(),
+            next_offset: Some(20),
+        },
+    );
+    let elements = rt.elements();
+    let bottom = |key| {
+        let rect = crate::ui::tests_design::keyed(&elements, key).rect;
+        rect[1] + rect[3]
+    };
+    let end = bottom("board-card-acme/core#120") - bottom("lane-scroll-closed");
+    assert!(end > 500.0);
+    let scroll = |rt: &mut Runtime<AppState>, y| {
+        rt.update(|_, tx| tx.scroll_to_y("lane-scroll-closed", y));
+        rt.frame(1.0 / 60.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+    };
+    let requested_offsets = |rx: &mut mpsc::UnboundedReceiver<AppCommand>| {
+        drain_commands(rx)
+            .into_iter()
+            .filter_map(|command| match command {
+                AppCommand::LoadFoldedLane {
+                    project,
+                    lane,
+                    offset,
+                } if project == "core" && lane == "closed" => Some(offset),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    scroll(&mut rt, end - 500.0);
+    assert!(requested_offsets(&mut rx).is_empty());
+    scroll(&mut rt, end - 350.0);
+    assert!(rt.find("lane-loading-closed").is_some());
+    // A live refresh of page zero must not release the pending request for page two.
+    apply_event(
+        &mut rt,
+        BackendEvent::FoldedLaneLoaded {
+            project: "core".to_owned(),
+            lane: "closed".to_owned(),
+            offset: 0,
+            items: vec![make_task(101, "Refreshed task", &[])],
             next_offset: Some(1),
         },
     );
-    assert!(rt.find("board-card-acme/core#101").is_some());
-    assert!(rt.find("lane-load-more-closed").is_some());
-
-    // Clicking Load more requests offset 1.
-    click_key(&mut rt, "lane-load-more-closed");
-    let more_cmds = drain_commands(&mut rx);
-    assert!(more_cmds.iter().any(|c| matches!(
-        c,
-        AppCommand::LoadFoldedLane { project, lane, offset: 1 }
-            if project == "core" && lane == "closed"
-    )));
+    scroll(&mut rt, 0.0);
+    scroll(&mut rt, end + 100.0);
+    assert_eq!(requested_offsets(&mut rx), [20]);
 
     // Deliver failure -> renders retry button, clicking retries.
     apply_event(
@@ -508,17 +542,30 @@ fn foldable_lane_rail_expands_loads_history_retries_and_refolds() {
         BackendEvent::FoldedLaneLoadFailed {
             project: "core".to_owned(),
             lane: "closed".to_owned(),
+            offset: 20,
             error: "timeout".to_owned(),
         },
     );
+    scroll(&mut rt, end + 100.0);
     assert!(rt.find("lane-retry-closed").is_some());
+    assert!(requested_offsets(&mut rx).is_empty());
     click_key(&mut rt, "lane-retry-closed");
-    let retry_cmds = drain_commands(&mut rx);
-    assert!(retry_cmds.iter().any(|c| matches!(
-        c,
-        AppCommand::LoadFoldedLane { project, lane, .. }
-            if project == "core" && lane == "closed"
-    )));
+    assert_eq!(requested_offsets(&mut rx), [20]);
+
+    apply_event(
+        &mut rt,
+        BackendEvent::FoldedLaneLoaded {
+            project: "core".to_owned(),
+            lane: "closed".to_owned(),
+            offset: 20,
+            items: vec![make_task(121, "Last archived task", &[])],
+            next_offset: None,
+        },
+    );
+    scroll(&mut rt, end + 1000.0);
+    assert!(rt.find("board-card-acme/core#120").is_some());
+    assert!(rt.find("board-card-acme/core#121").is_some());
+    assert!(requested_offsets(&mut rx).is_empty());
 
     // Refold via lane header fold button.
     click_key(&mut rt, "lane-fold-btn-closed");
