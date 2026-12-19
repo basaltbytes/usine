@@ -491,6 +491,30 @@ fn click(rt: &mut Runtime<AppState>, key: &str) {
 }
 
 #[test]
+fn show_all_expands_a_long_permission_result_in_the_open_turn() {
+    let result = format!("{}All labels reconciled.", "Checking labels\n".repeat(1000));
+    let (mut rt, _rx) =
+        crate::ui::tests_layout::mount_scene("conversations", (1360.0, 1800.0), |state| {
+            let conversation = state.active_conversation.as_mut().unwrap();
+            let request = conversation
+                .requests
+                .iter_mut()
+                .find(|r| r.id == "perm-ran")
+                .unwrap();
+            request.state["result"] = json!(result);
+        });
+    rt.click("perm-result-toggle-perm-ran");
+    let shows_full_result = |rt: &Runtime<AppState>| {
+        rt.elements()
+            .iter()
+            .any(|el| el.text.as_deref() == Some(result.as_str()))
+    };
+    assert!(!shows_full_result(&rt));
+    rt.click("tool-show-all-perm-res-perm-ran");
+    assert!(shows_full_result(&rt));
+}
+
+#[test]
 fn conversation_displays_attachments_live_reasoning_usage_and_server_unread_count() {
     let (mut rt, mut rx) = supervisor_runtime();
     let texts = |rt: &Runtime<AppState>| {

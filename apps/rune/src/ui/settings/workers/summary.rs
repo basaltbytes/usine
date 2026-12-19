@@ -5,9 +5,8 @@ use rune_kit::Callout;
 use serde_json::Value;
 use usine_rune_core::api::types::{ContainerLimitsView, ContainerView, WorkerConfigurationView};
 
-use super::helpers::{
-    prov_bool, prov_provider_label, prov_str, provisioner_tag, slot_cells_el, worker_kind_label,
-};
+use super::helpers::{prov_bool, prov_str, provisioner_tag, slot_cells_el, worker_kind_label};
+use crate::state::machine_provider_label;
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::settings::editor::{fact_row, field_divider, settings_card, status_pill};
 
@@ -274,7 +273,7 @@ pub(super) fn worker_read_summary_card(worker: &WorkerConfigurationView, theme: 
         let tag = provisioner_tag(prov);
         facts = facts.child(field_divider(theme)).child(fact_row(
             "Provisioner",
-            status_pill(prov_provider_label(tag), theme.colors.sapphire, theme),
+            status_pill(machine_provider_label(tag), theme.colors.sapphire, theme),
             theme,
         ));
         match tag {

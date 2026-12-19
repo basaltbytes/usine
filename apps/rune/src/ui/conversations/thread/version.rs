@@ -159,6 +159,8 @@ pub(super) fn turn_memo_version(
         }
     }
 
+    // Show all adds a panel disclosure without changing the enclosing tool or request.
+    state.conversation_ui.disclosures.len().hash(&mut hasher);
     turn.activity.len().hash(&mut hasher);
     for step in &turn.activity {
         match step {
