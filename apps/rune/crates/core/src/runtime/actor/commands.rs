@@ -142,7 +142,9 @@ impl RuntimeActor {
                 } else {
                     self.sink.emit(BackendEvent::TaskLoadFailed {
                         key,
-                        error: "Local server is not running".to_owned(),
+                        error: crate::commands::ReadError::Failed(
+                            "Local server is not running".to_owned(),
+                        ),
                     });
                 }
             }

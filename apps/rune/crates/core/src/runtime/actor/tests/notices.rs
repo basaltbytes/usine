@@ -1,6 +1,7 @@
 use super::*;
 use crate::api::client::tests::{MockResponse, spawn_mock_http};
 use crate::api::types::ChangeTarget;
+use crate::commands::ReadError;
 use serde_json::json;
 use std::time::Duration;
 
@@ -16,14 +17,6 @@ fn notice(kinds: &[&str]) -> ChangeNotice {
                 repository: None,
             })
             .collect(),
-    }
-}
-
-async fn finish_reads(actor: &mut RuntimeActor, rx: &mut mpsc::UnboundedReceiver<InternalEvent>) {
-    let (_, mut cmd_rx) = mpsc::unbounded_channel();
-    while actor.refreshes.in_flight_count() > 0 {
-        let event = rx.recv().await.expect("read completion");
-        actor.handle_internal(event, &mut cmd_rx).await;
     }
 }
 
@@ -296,7 +289,8 @@ async fn failed_task_reports_the_requested_key_and_skips_secondary_reads() {
         .await;
     finish_reads(&mut actor, &mut rx).await;
     assert!(
-        matches!(sink.snapshot().as_slice(), [BackendEvent::TaskLoadFailed {key, ..}] if key.number == 142)
+        matches!(sink.snapshot().as_slice(), [BackendEvent::TaskLoadFailed {key, error: ReadError::Failed(error)}]
+            if key.number == 142 && error.contains("Read failed"))
     );
     assert_eq!(requests.lock().expect("requests").len(), 1);
 }

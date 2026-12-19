@@ -624,6 +624,7 @@ fn history_page(state: &AppState, project: Option<&str>, theme: &UsineTheme) -> 
         .w_full()
         .gap(16.0)
         .child(settings_page_header(
+            state,
             "History",
             Some(&subtitle),
             Some(refresh_btn),

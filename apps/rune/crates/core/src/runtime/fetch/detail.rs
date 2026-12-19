@@ -64,6 +64,12 @@ pub(super) async fn fetch_run_with<F: RunFetcher>(
         Err(err) => {
             notify_terminal_api_error(&err, fetcher.is_remote(), &generation, my_gen, &internal_tx);
             warn!(run_id = %run_id, append_tail, error = %err, "Failed to fetch run detail");
+            if generation.load(Ordering::Acquire) == my_gen {
+                sink.emit(BackendEvent::RunLoadFailed {
+                    run_id: run_id.to_owned(),
+                    error: err.to_string(),
+                });
+            }
             return;
         }
     };
@@ -154,7 +160,7 @@ impl FetchCtx {
                 warn!(repository = %key.repository, number = key.number, error = %err, "Failed to fetch task detail");
                 self.emit(BackendEvent::TaskLoadFailed {
                     key,
-                    error: err.to_string(),
+                    error: ReadError::from_api(&err, "usine.item_not_found"),
                 });
             }
         }
@@ -174,6 +180,11 @@ impl FetchCtx {
             Err(err) => {
                 self.observe_api_error(&err);
                 debug!(repository = %key.repository, number, error = %err, "Optional item entries unavailable for task");
+                self.emit(BackendEvent::TaskDescriptionFailed {
+                    key,
+                    number,
+                    error: err.to_string(),
+                });
             }
         }
     }

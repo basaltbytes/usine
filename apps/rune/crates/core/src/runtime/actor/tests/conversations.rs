@@ -156,14 +156,6 @@ async fn conversation_panel_creation_preserves_active_view_and_guards_stale_fetc
     );
 }
 
-struct EventChannel(mpsc::UnboundedSender<BackendEvent>);
-
-impl EventSink for EventChannel {
-    fn emit(&self, event: BackendEvent) {
-        self.0.send(event).unwrap();
-    }
-}
-
 #[tokio::test]
 async fn local_attachment_read_completes_across_a_server_restart() {
     let (tx, mut events) = mpsc::unbounded_channel();

@@ -1,10 +1,13 @@
 //! Shared Catppuccin Mocha UI primitives and reusable view helpers.
 
 mod gate;
+mod header;
 mod labels;
 mod link_routing;
+pub(crate) mod read;
 
 pub use gate::{gate_card, gate_screen};
+pub use header::page_heading;
 pub use labels::{
     described_label_chip, github_label_chip, github_label_chip_with_max_w, project_label_chip,
 };
@@ -16,8 +19,8 @@ pub(crate) use link_routing::{is_http_or_https_url, is_root_relative_link};
 pub use link_routing::{open_external_url, open_markdown_link, resolve_in_app_route};
 
 use rune::{
-    Area, Color, Cursor, Cycle, El, FillRule, Icon, InlineAlign, InlineBox, MotionIntent, Path,
-    ScrollSpec, Shadow, Shape, ShapeGradient, Tx, canvas, col, el, icon, row, text,
+    Area, Color, Cursor, Cycle, El, FillRule, Icon, MotionIntent, Path, ScrollSpec, Shadow, Shape,
+    ShapeGradient, Tx, canvas, col, el, icon, row, text,
 };
 use rune_kit::toast_stack::VISIBLE as MAX_VISIBLE_TOASTS;
 use rune_kit::{ScrollBar, Skeleton, Toast, ToastRegion};
@@ -692,47 +695,15 @@ pub fn keycap(label: &str, theme: &UsineTheme) -> El {
         )
 }
 
-/// A leading mark occupies the start of the first line, including when the title wraps.
 pub fn page_header(
+    state: &AppState,
     title: El,
     mark: Option<(El, f32)>,
     subtitle: Option<El>,
     actions: Option<El>,
     theme: &UsineTheme,
 ) -> El {
-    let style = theme.heading_xl();
-    let mut title = title
-        .key("page-title")
-        .role("heading")
-        .font(style)
-        .color(theme.colors.text)
-        .grow(1.0)
-        .shrink()
-        .min_w(0.0);
-    if let Some((mark, width)) = mark {
-        title = title.inline(
-            0,
-            InlineBox::new(width + 10.0, 20.0).align(InlineAlign::TextCenter),
-            row().center_y().child(mark),
-        );
-    }
-    let mut line = row().w_full().gap(12.0).items_start().child(title);
-    if let Some(actions) = actions {
-        line = line.child(
-            row()
-                .key("page-actions")
-                .min_h(style.line_height)
-                .center_y()
-                .shrink()
-                .min_w(0.0)
-                .child(actions),
-        );
-    }
-    let mut header = col().key("page-header").w_full().gap(4.0).child(line);
-    if let Some(subtitle) = subtitle {
-        header = header.child(col().key("page-subtitle").w_full().child(subtitle));
-    }
-    header
+    page_heading(title, mark, subtitle, actions, theme).child(header::page_status(state, theme))
 }
 
 /// Shared content insets for scrolling pages and fixed headers above separate viewports.

@@ -16,6 +16,24 @@ use crate::api::types::{
 pub use app_command::AppCommand;
 pub use backend_event::{BackendEvent, EventSink};
 
+/// A missing resource has its own screen. Other failures can be retried.
+#[derive(Clone, Debug)]
+pub enum ReadError {
+    NotFound,
+    Failed(String),
+}
+
+impl ReadError {
+    pub(crate) fn from_api(error: &ApiError, missing_code: &str) -> Self {
+        match error {
+            ApiError::Http {
+                code: Some(code), ..
+            } if code == missing_code => Self::NotFound,
+            _ => Self::Failed(error.to_string()),
+        }
+    }
+}
+
 /// Alias for [`InstanceTokenView`] used by desktop connection token metadata events.
 pub type TokenView = InstanceTokenView;
 

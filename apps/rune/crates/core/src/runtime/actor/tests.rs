@@ -243,73 +243,6 @@ async fn serializes_and_coalesces_walkthrough_review_saves_per_key_in_order() {
     );
 }
 
-fn test_actor(sink: Arc<dyn EventSink>) -> (RuntimeActor, mpsc::UnboundedReceiver<InternalEvent>) {
-    let (internal_tx, internal_rx) = mpsc::unbounded_channel();
-    let root = std::env::temp_dir().join("usine-rune-actor-test");
-    let paths = DesktopPaths::from_roots(
-        root.join("config"),
-        root.join("cache"),
-        root.join("data"),
-        root.join("instance"),
-    );
-
-    let actor = RuntimeActor {
-        options: LaunchOptions::default(),
-        paths,
-        persisted: PersistedConfig::default(),
-        secret_store: Arc::new(MemorySecretStore::persistent()),
-        client_version: CLIENT_VERSION.to_owned(),
-        client_contract: None,
-        supported_api_major: None,
-        active_target: ActiveTarget::Local {
-            connection_id: None,
-            instance_dir: root.join("instance"),
-        },
-        instance_dir: root.join("instance"),
-        sink,
-        active_pid: Arc::new(AtomicU32::new(0)),
-        generation: Arc::new(AtomicU64::new(1)),
-        server: None,
-        client: None,
-        snapshot: ServerSnapshot::idle(root.join("instance")),
-        crash_window: CrashWindow::default(),
-        sse_shutdown: None,
-        sse_task: None,
-        seen_initial_sse_reset: true,
-        had_sse_disconnect: false,
-        active_view: ActiveView::default(),
-        internal_tx,
-        allow_volatile_fallback: true,
-        bootstrap_member_absent: false,
-        provider_login_polling: false,
-        url_scheme_registered: false,
-        verified_version: None,
-        remote_pool: Default::default(),
-        browser_auth_seq: 0,
-        pending_browser_auth: None,
-        setup_manifest_seq: 0,
-        pending_setup_manifest: None,
-        setup_needs_installation: false,
-        last_setup_tag: None,
-        pending_loop_checks: HashMap::new(),
-        review_saves: ReviewSaveQueue::default(),
-        refreshes: RefreshCoordinator::default(),
-        pending_sse_plan: None,
-        sse_flush_deadline: None,
-        overview_loaded: true,
-        initial_reads: None,
-        avatar_client: None,
-        in_flight_avatars: HashSet::new(),
-        config_save_in_flight: 0,
-        deferred_commands: VecDeque::new(),
-        headless: true,
-        updater: None,
-        preconnected_local: None,
-        updater_override: None,
-    };
-    (actor, internal_rx)
-}
-
 #[tokio::test(start_paused = true)]
 async fn first_notice_dispatches_immediately_and_next_notice_waits_for_window_end() {
     let sink = Arc::new(RecordingSink::new());
@@ -462,9 +395,93 @@ async fn first_notice_dispatches_immediately_and_next_notice_waits_for_window_en
     assert!(actor.overview_loaded);
 }
 
+fn test_actor(sink: Arc<dyn EventSink>) -> (RuntimeActor, mpsc::UnboundedReceiver<InternalEvent>) {
+    let (internal_tx, internal_rx) = mpsc::unbounded_channel();
+    let root = std::env::temp_dir().join("usine-rune-actor-test");
+    let paths = DesktopPaths::from_roots(
+        root.join("config"),
+        root.join("cache"),
+        root.join("data"),
+        root.join("instance"),
+    );
+
+    let actor = RuntimeActor {
+        options: LaunchOptions::default(),
+        paths,
+        persisted: PersistedConfig::default(),
+        secret_store: Arc::new(MemorySecretStore::persistent()),
+        client_version: CLIENT_VERSION.to_owned(),
+        client_contract: None,
+        supported_api_major: None,
+        active_target: ActiveTarget::Local {
+            connection_id: None,
+            instance_dir: root.join("instance"),
+        },
+        instance_dir: root.join("instance"),
+        sink,
+        active_pid: Arc::new(AtomicU32::new(0)),
+        generation: Arc::new(AtomicU64::new(1)),
+        server: None,
+        client: None,
+        snapshot: ServerSnapshot::idle(root.join("instance")),
+        crash_window: CrashWindow::default(),
+        sse_shutdown: None,
+        sse_task: None,
+        seen_initial_sse_reset: true,
+        had_sse_disconnect: false,
+        active_view: ActiveView::default(),
+        internal_tx,
+        allow_volatile_fallback: true,
+        bootstrap_member_absent: false,
+        provider_login_polling: false,
+        url_scheme_registered: false,
+        verified_version: None,
+        remote_pool: Default::default(),
+        browser_auth_seq: 0,
+        pending_browser_auth: None,
+        setup_manifest_seq: 0,
+        pending_setup_manifest: None,
+        setup_needs_installation: false,
+        last_setup_tag: None,
+        pending_loop_checks: HashMap::new(),
+        review_saves: ReviewSaveQueue::default(),
+        refreshes: RefreshCoordinator::default(),
+        pending_sse_plan: None,
+        sse_flush_deadline: None,
+        overview_loaded: true,
+        initial_reads: None,
+        avatar_client: None,
+        in_flight_avatars: HashSet::new(),
+        config_save_in_flight: 0,
+        deferred_commands: VecDeque::new(),
+        headless: true,
+        updater: None,
+        preconnected_local: None,
+        updater_override: None,
+    };
+    (actor, internal_rx)
+}
+
+async fn finish_reads(actor: &mut RuntimeActor, rx: &mut mpsc::UnboundedReceiver<InternalEvent>) {
+    let (_, mut cmd_rx) = mpsc::unbounded_channel();
+    while actor.refreshes.in_flight_count() > 0 {
+        let event = rx.recv().await.expect("read completion");
+        actor.handle_internal(event, &mut cmd_rx).await;
+    }
+}
+
+struct EventChannel(mpsc::UnboundedSender<BackendEvent>);
+
+impl EventSink for EventChannel {
+    fn emit(&self, event: BackendEvent) {
+        self.0.send(event).unwrap();
+    }
+}
+
 mod conversations;
 mod mutations;
 mod notices;
+mod reads;
 
 #[tokio::test]
 async fn full_mode_sections_offline_errors_and_sse_reconnect_session_refresh_work() {

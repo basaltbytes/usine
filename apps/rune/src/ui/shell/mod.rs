@@ -61,7 +61,7 @@ fn shell_body(state: &AppState, cx: &mut Cx<AppState>, overlays: &mut Vec<El>) -
         let page = if state.route == Route::Tokens {
             settings::tokens::view(state, theme, overlays)
         } else {
-            no_project_access(theme)
+            no_project_access(state, theme)
         };
         mount_shell_dialogs(state, overlays);
         return split_view(
@@ -448,6 +448,33 @@ fn main_content(
     };
 
     let mut container = page_container(state);
+    if state.in_setup() && state.route != Route::Setup {
+        container = container.child(
+            row()
+                .key("setup-banner")
+                .w_full()
+                .px(24.0)
+                .py(6.0)
+                .gap(8.0)
+                .center_y()
+                .fill(theme.colors.run_waiting.alpha(0.12))
+                .child(
+                    text("GitHub not connected.")
+                        .font(theme.kit.ty.ui)
+                        .color(theme.colors.text),
+                )
+                .child(
+                    Button::new("Finish setup")
+                        .control_size(ControlSize::Small)
+                        .on_press_tx(|state: &mut AppState, tx| {
+                            state.request_navigate_tx(Route::Setup, tx)
+                        })
+                        .build(&theme.kit)
+                        .key("finish-setup"),
+                ),
+        );
+    }
+
     if let Some(err) = &state.error_banner {
         container = container.child(
             col().w_full().px(24.0).pt(12.0).child(
@@ -632,7 +659,7 @@ fn page_not_shown_view(state: &AppState, view: OperatorView, theme: &UsineTheme)
         )
 }
 
-fn no_project_access(theme: &UsineTheme) -> El {
+fn no_project_access(state: &AppState, theme: &UsineTheme) -> El {
     let description = text(
         "Ask an instance admin to grant you a role. You can still manage your tokens or sign out.",
     )
@@ -643,6 +670,7 @@ fn no_project_access(theme: &UsineTheme) -> El {
     let content = col()
         .items_start()
         .child(page_header(
+            state,
             text("No project access"),
             None,
             Some(description),
