@@ -138,6 +138,17 @@ impl AppState {
                     self.entity_editor.commit_message = TextEdit::default();
                     self.entity_editor.creating = false;
                     self.entity_editor.editing = false;
+                    if kind == "loop"
+                        && let Route::Loops { project } = &self.route
+                        && self.loops_ui.drawer_loop.as_ref() == Some(&identifier)
+                    {
+                        self.loops_ui.handle_loop_text_saved(
+                            project,
+                            identifier.clone(),
+                            rev.number,
+                            self.entity_editor.source_input.text.clone(),
+                        );
+                    }
                 }
                 if kind == "repository" && self.config_catalog.creating_repo_picker_open {
                     self.config_catalog.creating_repo_picker_open = false;
@@ -148,7 +159,7 @@ impl AppState {
                     format!("Saved {kind} {identifier} (rev #{})", rev.number),
                     false,
                 );
-                if matches_editor && self.finish_loop_edit(&kind, Some(rev.number)) {
+                if matches_editor && self.finish_loop_repair(&kind) {
                     return;
                 }
                 if was_creating {
@@ -227,21 +238,10 @@ impl AppState {
         }
     }
 
-    fn finish_loop_edit(&mut self, kind: &str, saved_revision: Option<u64>) -> bool {
+    fn finish_loop_repair(&mut self, kind: &str) -> bool {
         if kind == "loop"
             && let Route::Loops { project } = &self.route
         {
-            let id = &self.entity_editor.identifier;
-            if let Some(revision) = saved_revision
-                && self.loops_ui.drawer_loop.as_ref() == Some(id)
-            {
-                self.loops_ui.handle_loop_text_saved(
-                    project,
-                    id.clone(),
-                    revision,
-                    self.entity_editor.source_input.text.clone(),
-                );
-            }
             self.entity_editor.reset();
             self.send(AppCommand::FetchFlowProject {
                 project: project.clone(),
@@ -271,8 +271,7 @@ impl AppState {
                     format!("Deleted {kind} {identifier} (rev #{})", rev.number),
                     false,
                 );
-                if self.entity_editor.identifier == identifier && self.finish_loop_edit(&kind, None)
-                {
+                if self.entity_editor.identifier == identifier && self.finish_loop_repair(&kind) {
                     return;
                 }
                 let fallback = match (&self.route, kind.as_str()) {

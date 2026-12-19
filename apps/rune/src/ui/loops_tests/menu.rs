@@ -1,12 +1,12 @@
 use rune::{Key, KeyEvent, Mods};
 use usine_rune_core::api::types::{
-    ConfigurationEntityCan, ConfigurationEntityKey, ConfigurationEntityView, PermissionGrant,
-    PermissionScope,
+    ConfigurationEntityCan, ConfigurationEntityKey, ConfigurationEntityView, FactoryOverview,
+    PermissionGrant, PermissionScope,
 };
 use usine_rune_core::commands::{AppCommand, BackendEvent, ConfigSection};
 
 use super::{build_loops_runtime, click_key};
-use crate::state::AppState;
+use crate::state::{AppState, Route};
 
 const ID: &str = "core/implement";
 
@@ -25,6 +25,19 @@ fn loop_entity(state: &AppState) -> ConfigurationEntityView {
 #[test]
 fn editing_loop_tools_writes_the_full_source_and_reloads_the_form() {
     let (mut rt, mut rx) = build_loops_runtime("loops-drawer");
+    rt.update(|s, tx| {
+        s.apply_backend_event(
+            BackendEvent::LoopCheckLoaded {
+                request_id: 1,
+                name: ID.into(),
+                problems: vec![],
+                error: Some("Could not check the draft".into()),
+            },
+            tx,
+        )
+    });
+    rt.frame(0.1);
+    assert!(rt.find("drawer-check-error").is_some());
     click_key(&mut rt, "drawer-actions-btn");
     click_key(&mut rt, "drawer-actions-menu-item-edit");
     assert!(std::iter::from_fn(|| rx.try_recv().ok()).any(|cmd| matches!(
@@ -44,6 +57,8 @@ fn editing_loop_tools_writes_the_full_source_and_reloads_the_form() {
     });
     rt.frame(0.1);
     assert!(rt.find("flow-loop-drawer").is_none());
+    rt.key(KeyEvent::from(Key::Escape));
+    rt.frame(0.1);
     click_key(&mut rt, "entity-source-textarea-loop-core_implement");
     rt.key(KeyEvent {
         key: Key::Command('a'),
@@ -80,6 +95,8 @@ fn editing_loop_tools_writes_the_full_source_and_reloads_the_form() {
             cmd, AppCommand::FetchFlowProject { project } if project == "core"
         ))
     );
+    rt.frame(0.1);
+    assert!(rt.find("drawer-check-error").is_none());
     entity.text = edited;
     entity.number = 43;
     entity.value["tools"] = serde_json::json!(["tracker.list_issues"]);
@@ -180,10 +197,14 @@ fn delete_waits_for_confirmation_and_closes_the_drawer_on_success() {
 }
 
 #[test]
-fn delete_is_hidden_without_project_or_entity_permission() {
+fn restricted_loop_actions_hide_delete_and_disable_history() {
     for read_only in [true, false] {
-        let (mut rt, _) = build_loops_runtime("loops-drawer");
+        let (mut rt, mut rx) = build_loops_runtime("loops-drawer");
+        let Some(FactoryOverview::Ready { web_pages, .. }) = rt.state.overview.as_mut() else {
+            panic!("expected a ready factory");
+        };
         if read_only {
+            *web_pages = "all".into();
             rt.state.session_loaded = true;
             rt.state.session_permissions = vec![PermissionGrant {
                 permission: "read".into(),
@@ -192,6 +213,7 @@ fn delete_is_hidden_without_project_or_entity_permission() {
                 },
             }];
         } else {
+            *web_pages = "essential".into();
             let mut entity = loop_entity(&rt.state);
             entity.can = Some(ConfigurationEntityCan::default());
             rt.update(|s, tx| {
@@ -205,7 +227,12 @@ fn delete_is_hidden_without_project_or_entity_permission() {
             });
         }
         click_key(&mut rt, "drawer-actions-btn");
-        assert!(rt.find("drawer-actions-menu-item-history").is_some());
         assert!(rt.find("drawer-actions-menu-item-delete").is_none());
+        click_key(&mut rt, "drawer-actions-menu-item-history");
+        assert!(matches!(rt.state.route, Route::Loops { ref project } if project == "core"));
+        assert!(
+            !std::iter::from_fn(|| rx.try_recv().ok())
+                .any(|cmd| matches!(cmd, AppCommand::EnterConfigSection { .. }))
+        );
     }
 }
