@@ -114,31 +114,37 @@ pub fn new_conversation_view(
 
     let mut scope_pills = row().w_full().gap(6.0).flex_wrap().center_y();
 
-    // Instance scope option.
-    scope_pills = scope_pills.child(scope_pill_el(
-        state,
-        None,
-        selected_scope.is_none(),
-        creating,
-        theme,
-    ));
-
-    // Every project from overview.
-    for proj in &projects {
+    let mut has_choices = state.can_converse(None);
+    if has_choices {
+        scope_pills = scope_pills.child(scope_pill_el(
+            state,
+            None,
+            selected_scope.is_none(),
+            creating,
+            theme,
+        ));
+    }
+    for proj in projects {
         let pid = proj.project_id().into_owned();
-        let active = selected_scope.as_deref() == Some(pid.as_str());
-        scope_pills = scope_pills.child(scope_pill_el(state, Some(pid), active, creating, theme));
+        if state.can_converse(Some(&pid)) {
+            has_choices = true;
+            let active = selected_scope.as_deref() == Some(pid.as_str());
+            scope_pills =
+                scope_pills.child(scope_pill_el(state, Some(pid), active, creating, theme));
+        }
     }
 
-    let scope_section = col()
-        .w_full()
-        .gap(6.0)
-        .child(
-            text("Scope")
-                .font(theme.kit.ty.small_medium)
-                .color(theme.colors.subtext0),
-        )
-        .child(scope_pills);
+    let scope_section = has_choices.then(|| {
+        col()
+            .w_full()
+            .gap(6.0)
+            .child(
+                text("Scope")
+                    .font(theme.kit.ty.small_medium)
+                    .color(theme.colors.subtext0),
+            )
+            .child(scope_pills)
+    });
 
     let notice = row()
         .w_full()
@@ -173,7 +179,7 @@ pub fn new_conversation_view(
         .px(18.0)
         .py(18.0)
         .gap(16.0)
-        .child(scope_section)
+        .children(scope_section)
         .child(notice);
 
     if let Some(pending) = &state.conversation_ui.creating_pending {
@@ -260,7 +266,14 @@ pub fn new_conversation_view(
         .child(header)
         .child(body_scroll);
 
-    if let Some(footer) = panel_footer_el(state, None, composer_col, theme) {
+    let reason = if state.server.member_login.is_none() {
+        Some("Read only. Posting needs a member sign-in".to_owned())
+    } else if !has_choices {
+        Some("Read only. Posting needs operate access on a project".to_owned())
+    } else {
+        read_only_reason(state, selected_scope.as_deref())
+    };
+    if let Some(footer) = panel_footer_el(state, reason.as_deref(), composer_col, theme) {
         root = root.child(footer);
     }
 
@@ -466,11 +479,21 @@ pub fn thread_composer_footer(
     if let Some(meter) = usage.and_then(|usage| super::usage::context_meter(usage, theme)) {
         composer_col = composer_col.child(meter);
     }
-    panel_footer_el(state, None, composer_col, theme)
+    let reason = read_only_reason(state, conv.conversation.project_scope());
+    panel_footer_el(state, reason.as_deref(), composer_col, theme)
+}
+
+pub(crate) fn read_only_reason(state: &AppState, project: Option<&str>) -> Option<String> {
+    (!state.can_converse(project)).then(|| {
+        format!(
+            "Read only. Posting needs operate access on {}",
+            scope_display_name(state, project)
+        )
+    })
 }
 
 fn submit_new_conversation(state: &mut AppState, in_panel: bool) {
-    if state.conversation_ui.creating_pending.is_some() {
+    if !Composer::New.can_post(state) || state.conversation_ui.creating_pending.is_some() {
         return;
     }
     let body = state.new_conversation_input.text.trim().to_owned();
@@ -509,10 +532,11 @@ fn submit_new_conversation(state: &mut AppState, in_panel: bool) {
 }
 
 fn submit_thread_message(state: &mut AppState, conversation_id: &str) {
-    if state
-        .conversation_ui
-        .posting_pending
-        .contains_key(conversation_id)
+    if !Composer::Reply(conversation_id.to_owned()).can_post(state)
+        || state
+            .conversation_ui
+            .posting_pending
+            .contains_key(conversation_id)
     {
         return;
     }

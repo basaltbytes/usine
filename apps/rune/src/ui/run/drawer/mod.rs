@@ -271,17 +271,29 @@ fn loaded_drawer_card(
         .child(tabs_bar)
         .child(tab_body);
 
-    // Supervisor Steer footer: shown ONLY when conversations are active, project resolves, and no refusal.
     let supervisor_unblocked = state
         .conversation_status
         .as_ref()
         .is_none_or(|st| st.refusal.is_none());
     if state.shows_conversations()
-        && supervisor_unblocked
         && let Some(project) = state.project_for_repository(&run.repository)
     {
-        let item_number = task_heading.as_ref().map(|t| t.number);
-        card = card.child(steer_footer(drawer, detail, &project, item_number, theme));
+        if let Some(reason) =
+            crate::ui::conversations::composer::read_only_reason(state, Some(&project))
+        {
+            card = card.child(
+                text(reason)
+                    .font(theme.kit.ty.small)
+                    .color(theme.colors.subtext0)
+                    .wrap()
+                    .w_full()
+                    .px(16.0)
+                    .py(10.0),
+            );
+        } else if supervisor_unblocked {
+            let item_number = task_heading.as_ref().map(|t| t.number);
+            card = card.child(steer_footer(drawer, detail, &project, item_number, theme));
+        }
     }
 
     card
@@ -713,6 +725,9 @@ fn submit_drawer_steer(
     repository: &str,
     item_number: Option<u64>,
 ) {
+    if !state.can_converse(Some(project)) {
+        return;
+    }
     let Some(drawer) = state.run_drawer.as_mut() else {
         return;
     };

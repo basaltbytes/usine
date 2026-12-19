@@ -1,5 +1,7 @@
 //! Headless layout, essential-mode invariant, keyboard shortcut, and command dispatch tests.
 
+mod access;
+
 use std::path::PathBuf;
 
 use rune::{Env, ImageCache, Key, KeyEvent, Mods, Runtime, TextEdit, Tx};

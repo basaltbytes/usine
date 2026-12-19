@@ -378,18 +378,34 @@ impl AppState {
         self.request_navigate(Route::Conversations);
     }
 
-    /// Resolves the default project scope for a new conversation (`active route's project` ->
-    /// `first project` -> `None` for Instance).
+    pub fn can_converse(&self, project: Option<&str>) -> bool {
+        self.server.member_login.is_some()
+            && match project {
+                Some(id) => self
+                    .project_by_id(id)
+                    .and_then(|project| project.can.as_ref())
+                    .is_some_and(|can| can.converse.allowed),
+                None => self
+                    .session_can
+                    .as_ref()
+                    .is_some_and(|can| can.converse.allowed),
+            }
+    }
+
+    /// Keep an explicit choice even if access changes so a draft cannot silently change scope.
     pub fn default_new_conversation_scope(&self) -> Option<String> {
         if let Some(chosen) = &self.conversation_ui.selected_scope {
             return chosen.clone();
         }
-        if let Some(active_proj) = self.route.active_project() {
-            return Some(active_proj.to_owned());
+        if let Some(active) = self.route.active_project()
+            && self.can_converse(Some(active))
+        {
+            return Some(active.to_owned());
         }
         self.ordered_projects()
-            .first()
+            .into_iter()
             .map(|p| p.project_id().into_owned())
+            .find(|id| self.can_converse(Some(id)))
     }
 
     /// Use the inbox estimate until the first server count arrives.

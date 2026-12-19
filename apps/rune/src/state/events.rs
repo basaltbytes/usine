@@ -478,9 +478,7 @@ impl AppState {
                 self.session_operations = session.operations;
                 self.session_loaded = true;
                 self.signed_out = false;
-                if let Some(member) = session.member {
-                    self.server.member_login = Some(member.login);
-                }
+                self.server.member_login = session.member.map(|member| member.login);
             }
             BackendEvent::StatisticsLoaded { window, result } => {
                 let matches_overview = window == self.statistics.window;
