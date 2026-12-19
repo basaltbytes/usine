@@ -18,12 +18,8 @@ pub(crate) struct PageCommands(Vec<PaletteEntry>);
 impl PageCommands {
     pub(crate) fn collect<T>(
         cx: &mut Cx<AppState>,
-        active: bool,
         build: impl FnOnce(&mut Cx<AppState>) -> T,
     ) -> (T, Self) {
-        if !active {
-            return (build(cx), Self::default());
-        }
         let commands = Provided::new(RefCell::new(Self::default()));
         let view = cx.provide(&commands, build);
         (view, commands.take())
@@ -58,8 +54,12 @@ pub(crate) fn denied(title: impl Into<String>, can: &Can) {
         .is_some_and(|r| r.code == "access.denied")
         && let Some(reason) = can.reason_plain()
     {
-        register(title.into(), reason, PaletteAction::Denied);
+        refusal(title, reason);
     }
+}
+
+pub(crate) fn refusal(title: impl Into<String>, reason: String) {
+    register(title.into(), reason, PaletteAction::Denied);
 }
 
 pub(crate) fn register_tx(

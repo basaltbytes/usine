@@ -1,7 +1,7 @@
 use crate::state::{AppState, Route, RunEditFormState, RunEditIntent, TaskState};
 use crate::theme::{ThemedPopover, UsineTheme, icons};
 use crate::ui::palette::page;
-use crate::ui::run::parts::{denied_run_actions, short_prefix};
+use crate::ui::run::parts::short_prefix;
 use crate::ui::stall::retry_description;
 use rune::{Color, Cursor, El, TextEdit, col, el, row, text};
 use rune_kit::{
@@ -36,6 +36,11 @@ pub(super) fn step_menu_trigger_and_popover(
             .as_ref()
             .is_some_and(|(id, form)| id == &run.id && form.submitting);
     if open || list_actions {
+        let scope = if list_actions {
+            MenuScope::MenuAndPalette
+        } else {
+            MenuScope::MenuOnly
+        };
         let mut menu = col()
             .key(format!("task-step-menu-{}", run.id))
             .w_full()
@@ -43,7 +48,7 @@ pub(super) fn step_menu_trigger_and_popover(
 
         let rid_drawer = run.id.clone();
         menu = menu.child(step_menu_item(
-            false,
+            MenuScope::MenuOnly,
             &format!("step-menu-open-{}", run.id),
             "Open run",
             theme.colors.text,
@@ -58,7 +63,7 @@ pub(super) fn step_menu_trigger_and_popover(
         let rid_page = run.id.clone();
         let pid = project_id.to_owned();
         menu = menu.child(step_menu_item(
-            false,
+            MenuScope::MenuOnly,
             &format!("step-menu-page-{}", run.id),
             "Open run page",
             theme.colors.text,
@@ -73,12 +78,6 @@ pub(super) fn step_menu_trigger_and_popover(
             },
         ));
 
-        if list_actions {
-            denied_run_actions(
-                &run.can,
-                run.attempts.last().and_then(|a| a.outcome.as_ref()),
-            );
-        }
         let has_actions = run.can.approve.allowed
             || run.can.retry.allowed
             || run.can.edit_and_retry.allowed
@@ -99,7 +98,7 @@ pub(super) fn step_menu_trigger_and_popover(
         if run.can.approve.allowed {
             let rid = run.id.clone();
             menu = menu.child(step_menu_item(
-                list_actions,
+                scope,
                 &format!("step-menu-approve-{}", run.id),
                 "Approve",
                 theme.colors.text,
@@ -119,7 +118,7 @@ pub(super) fn step_menu_trigger_and_popover(
             let rid = run.id.clone();
             let tip = retry_description(&run.agent_brain, state);
             menu = menu.child(step_menu_item(
-                list_actions,
+                scope,
                 &format!("step-menu-retry-{}", run.id),
                 "Retry",
                 theme.colors.text,
@@ -139,7 +138,7 @@ pub(super) fn step_menu_trigger_and_popover(
             let rid_edit = run.id.clone();
             let agent = run.agent.clone();
             menu = menu.child(step_menu_item(
-                list_actions,
+                scope,
                 &format!("step-menu-edit-retry-{}", run.id),
                 "Edit and retry",
                 theme.colors.text,
@@ -172,7 +171,7 @@ pub(super) fn step_menu_trigger_and_popover(
         if run.can.run_again.allowed {
             let rid = run.id.clone();
             menu = menu.child(step_menu_item(
-                list_actions,
+                scope,
                 &format!("step-menu-run-again-{}", run.id),
                 "Run again",
                 theme.colors.text,
@@ -187,7 +186,7 @@ pub(super) fn step_menu_trigger_and_popover(
             let rid_edit = run.id.clone();
             let agent = run.agent.clone();
             menu = menu.child(step_menu_item(
-                list_actions,
+                scope,
                 &format!("step-menu-edit-run-again-{}", run.id),
                 "Edit and run again",
                 theme.colors.text,
@@ -228,7 +227,7 @@ pub(super) fn step_menu_trigger_and_popover(
             let rid = run.id.clone();
             let aid = latest.id.clone();
             menu = menu.child(step_menu_item(
-                list_actions,
+                scope,
                 &format!("step-menu-resolve-{}", run.id),
                 if is_question {
                     "Mark answered"
@@ -253,7 +252,7 @@ pub(super) fn step_menu_trigger_and_popover(
         if run.can.cancel.allowed {
             let rid = run.id.clone();
             menu = menu.child(step_menu_item(
-                list_actions,
+                scope,
                 &format!("step-menu-cancel-{}", run.id),
                 "Cancel run",
                 theme.colors.run_failed,
@@ -305,8 +304,14 @@ fn close_step_menu(state: &mut AppState) {
     }
 }
 
+#[derive(Clone, Copy)]
+enum MenuScope {
+    MenuOnly,
+    MenuAndPalette,
+}
+
 fn step_menu_item(
-    list_action: bool,
+    scope: MenuScope,
     key: &str,
     label: &str,
     ink: Color,
@@ -328,10 +333,9 @@ fn step_menu_item(
                 .font(theme.kit.ty.small_medium)
                 .color(ink),
         );
-    item = if list_action {
-        item.on_press(page::action(label.to_owned(), on_press))
-    } else {
-        item.on_press(on_press)
+    item = match scope {
+        MenuScope::MenuOnly => item.on_press(on_press),
+        MenuScope::MenuAndPalette => item.on_press(page::action(label.to_owned(), on_press)),
     };
     if let Some(help) = tip {
         item = item.help(help);

@@ -210,30 +210,6 @@ fn access_refusal(can: &RunCan) -> Option<String> {
     .find_map(|entry| entry.reason_plain())
 }
 
-pub(crate) fn denied_run_actions(can: &RunCan, latest: Option<&AttemptOutcomeView>) {
-    let question = latest
-        .and_then(AttemptOutcomeView::failure)
-        .is_some_and(FailureView::is_question);
-    for (title, permission) in [
-        (PlannedAction::Approve.label(), &can.approve),
-        (PlannedAction::Retry.label(), &can.retry),
-        (PlannedAction::EditRetry.label(), &can.edit_and_retry),
-        (PlannedAction::RunAgain.label(), &can.run_again),
-        (PlannedAction::EditRunAgain.label(), &can.run_again),
-        (
-            if question {
-                "Mark answered"
-            } else {
-                "Mark resolved"
-            },
-            &can.resolve_failure,
-        ),
-        (PlannedAction::Cancel.label(), &can.cancel),
-    ] {
-        page::denied(title, permission);
-    }
-}
-
 pub struct RunActions {
     pub bar: El,
     pub details: Vec<El>,
@@ -293,16 +269,9 @@ pub fn contextual_actions_el(
     let busy = target.pending_action(state).is_some();
     let confirm_cancel = target.confirm_cancel(state);
     if !busy && !confirm_cancel && page::collecting() {
-        denied_run_actions(
-            &run.can,
-            run.attempts.last().and_then(|a| a.outcome.as_ref()),
-        );
-        page::denied(
-            PlannedAction::RetryCurrentAgent.label(),
-            &run.can.retry_with_current_agent,
-        );
-        page::denied("Apply CI labels", &run.can.apply_ci_labels);
-        page::denied("Pick outcome", &run.can.pick_outcome);
+        if let Some(reason) = &refusal {
+            page::refusal("Run actions", reason.clone());
+        }
         for action in plan.primary.iter().chain(&plan.secondary).chain(&plan.more) {
             page::register_action(action.label(), planned_handler(action, run, target));
         }

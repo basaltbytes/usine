@@ -15,6 +15,7 @@ use usine_rune_core::commands::{AppCommand, ServerPhase};
 
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
+use crate::ui::palette::page::PageCommands;
 use crate::ui::{
     board, boot,
     components::{
@@ -73,32 +74,32 @@ fn shell_body(state: &AppState, cx: &mut Cx<AppState>, overlays: &mut Vec<El>) -
         );
     }
 
-    let (main_body, page_commands) = palette::page::PageCommands::collect(
-        cx,
-        state.palette_open && state.run_drawer.is_none(),
-        |cx| main_content(state, theme, cx, overlays),
-    );
+    let (main_body, mut commands) = if state.palette_open && state.run_drawer.is_none() {
+        PageCommands::collect(cx, |cx| main_content(state, theme, cx, overlays))
+    } else {
+        (
+            main_content(state, theme, cx, overlays),
+            PageCommands::default(),
+        )
+    };
     let toolbar = build_toolbar(state, theme);
 
     // Mount floating overlays in strict priority order:
     // page overlays -> ConversationPanel -> RunDrawer -> Board overlays (card menu, cancel dialog,
     // DraggedCard) -> NotificationTray -> CommandPalette -> modal dialogs -> ToastRegion.
     conversations::mount_overlay(state, theme, overlays);
-    let (_, drawer_commands) = palette::page::PageCommands::collect(
-        cx,
-        state.palette_open && state.run_drawer.is_some(),
-        |_| run::drawer::mount_overlay(state, theme, overlays),
-    );
+    if state.palette_open && state.run_drawer.is_some() {
+        let (_, drawer_commands) =
+            PageCommands::collect(cx, |_| run::drawer::mount_overlay(state, theme, overlays));
+        commands = drawer_commands;
+    } else {
+        run::drawer::mount_overlay(state, theme, overlays);
+    }
     if let Route::Board { project } = &state.route {
         board::mount_overlays(state, project, theme, overlays);
     }
     notification_tray::mount_overlay(state, theme, overlays);
     if state.palette_open {
-        let commands = if state.run_drawer.is_some() {
-            drawer_commands
-        } else {
-            page_commands
-        };
         overlays.push(palette::overlay(state, theme, commands));
     }
     mount_shell_dialogs(state, overlays);
