@@ -167,14 +167,27 @@ mod tests {
             Ok(AppCommand::CallOperation { .. })
         ));
 
-        for phase in [ServerPhase::Starting, ServerPhase::Ready] {
-            server.phase = phase;
-            state.apply_backend_event(BackendEvent::ServerStatusChanged(server.clone()), &mut tx);
-        }
+        let retry = call("a", "retry");
+        server.phase = ServerPhase::Starting;
+        state.apply_backend_event(BackendEvent::ServerStatusChanged(server.clone()), &mut tx);
+        assert!(matches!(
+            state.operations.status(&retry),
+            OperationStatus::Idle
+        ));
+
+        server.phase = ServerPhase::Ready;
+        state.apply_backend_event(BackendEvent::ServerStatusChanged(server.clone()), &mut tx);
         state.trigger_operation_action(action("a", "retry"), &mut tx);
         assert!(matches!(
             rx.try_recv(),
             Ok(AppCommand::CallOperation { .. })
+        ));
+
+        server.phase = ServerPhase::Error;
+        state.apply_backend_event(BackendEvent::ServerStatusChanged(server), &mut tx);
+        assert!(matches!(
+            state.operations.status(&retry),
+            OperationStatus::Idle
         ));
     }
 
