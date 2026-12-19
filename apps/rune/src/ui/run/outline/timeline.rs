@@ -8,6 +8,16 @@ use usine_rune_core::transcript::{
     Chapter, Checkpoint, NavigableRow, NoticeTone, OutlineEntry, ReaderDocument, error_tally,
 };
 
+fn current_location() -> El {
+    rune::el()
+        .key("outline-current")
+        .pin(Some(0.), Some(0.), Some(0.), Some(0.))
+        .inert()
+        .on_mount(|_: &mut AppState, tx| {
+            tx.scroll_into_view_in("run-outline-scroll", "outline-current");
+        })
+}
+
 pub(super) fn timeline_el(
     chapter: &Chapter,
     run_state: &RunState,
@@ -60,6 +70,7 @@ pub(super) fn timeline_el(
                     .center_y()
                     .justify_between()
                     .radius(theme.kit.radius.xs)
+                    .children((!open && contains_active).then(current_location))
                     .fill(if !open && contains_active {
                         theme.colors.surface0.alpha(0.65)
                     } else {
@@ -163,6 +174,7 @@ fn checkpoint_button_el(
         .gap(4.0)
         .center_y()
         .radius(theme.kit.radius.xs)
+        .children(is_active.then(current_location))
         .fill(if is_active {
             theme.colors.surface0.alpha(0.75)
         } else {
@@ -171,8 +183,13 @@ fn checkpoint_button_el(
         .hover(theme.colors.surface0.alpha(0.55))
         .cursor(Cursor::Pointer)
         .help(cp.text.clone())
-        .on_press(move |s: &mut AppState| {
+        .on_press_tx(move |s: &mut AppState, tx| {
             if let Some(rs) = s.active_run.as_mut() {
+                tx.scroll_key_to(
+                    crate::ui::transcript::conversation::virtual_key(&cp_key),
+                    0.,
+                );
+                rs.reader.cancel_restore();
                 rs.following_latest_attempt = is_latest;
                 rs.selected_attempt = Some(aid.clone());
                 rs.selection = Some(OutlineSelection::Attempt {

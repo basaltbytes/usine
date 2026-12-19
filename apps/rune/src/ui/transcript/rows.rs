@@ -451,23 +451,26 @@ pub fn update_navigation_el(
         .wheel_passes_below()
         .cursor(Cursor::Pointer)
         .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
-            if is_drawer {
-                if let Some(drawer) = s.run_drawer.as_mut() {
-                    drawer.at_bottom = true;
-                    drawer.unread_count = 0;
-                }
-            } else if let Some(rs) = s.active_run.as_mut() {
-                rs.at_bottom = true;
-                rs.unread_count = 0;
-                rs.unread_through = None;
-                rs.selected_error = None;
-                if let Some(max_seq) = rs
-                    .detail
-                    .as_ref()
-                    .and_then(|d| d.transcript.iter().map(|ev| ev.sequence).max())
+            if is_drawer && let Some(drawer) = s.run_drawer.as_mut() {
+                drawer.at_bottom = true;
+                drawer.unread_count = 0;
+            }
+            if let Some(rs) = s.active_run.as_mut() {
+                rs.reader.cancel_restore();
+                if !is_drawer
+                    && rs.unread_count > 0
+                    && !rs.following_latest_attempt
+                    && let Some(latest) = rs.detail.as_ref().and_then(|d| d.run.attempts.last())
                 {
-                    rs.read_through = Some(max_seq);
+                    rs.selected_attempt = Some(latest.id.clone());
+                    rs.selection = Some(OutlineSelection::Attempt {
+                        attempt_id: latest.id.clone(),
+                        anchor: None,
+                    });
+                    rs.following_latest_attempt = true;
                 }
+                rs.mark_read();
+                rs.selected_error = None;
             }
             tx.scroll_to_bottom(scroll_key);
         })

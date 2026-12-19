@@ -134,6 +134,7 @@ pub fn apply_navigable_error(
     let Some(rs) = state.active_run.as_mut() else {
         return;
     };
+    rs.reader.cancel_restore();
     rs.selected_error = Some(target.key.clone());
     if let Some((attempt_id, enclosing_burst)) = location {
         let is_latest = rs

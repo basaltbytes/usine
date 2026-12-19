@@ -356,6 +356,12 @@ fn drawer_tabs_bar(active: RunDrawerTab, theme: &UsineTheme) -> El {
     .width(None)
     .on_pick(move |s: &mut AppState, index, _| {
         if let Some(drawer) = s.run_drawer.as_mut() {
+            if drawer.tab == RunDrawerTab::Transcript
+                && tabs[index] != drawer.tab
+                && let Some(run) = &mut s.active_run
+            {
+                run.reader.pending = run.reader.anchor();
+            }
             drawer.tab = tabs[index];
         }
     })
@@ -497,23 +503,16 @@ fn transcript_tab_body(
                     stick_bottom: is_live,
                 })
                 .scroll_anchor()
-                .on_at_bottom_if(|s: &mut AppState, at_bottom| {
-                    let Some(d) = s.run_drawer.as_mut() else {
-                        return false;
-                    };
-                    let prev_at = d.at_bottom;
-                    let prev_unread = d.unread_count;
-                    d.at_bottom = at_bottom;
-                    if at_bottom {
-                        d.unread_count = 0;
-                    }
-                    prev_at != d.at_bottom || prev_unread != d.unread_count
-                })
+                .drawn_rect_into(&run_state.reader.viewport)
+                .on_at_bottom_if(|s: &mut AppState, at_bottom| s.transcript_bottom(at_bottom))
                 .child(stream_col)
                 .children(composer.map(|input| input.px(16.0).py(12.0)))
                 .scroll_bar_styled(theme.scroll_bar()),
         );
 
+    wrapper = wrapper.children(crate::ui::transcript::conversation::restore_position(
+        run_state, &document,
+    ));
     if let Some(pill) = update_navigation_el(
         "run-drawer-transcript-scroll",
         drawer.at_bottom,
