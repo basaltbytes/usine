@@ -77,7 +77,9 @@ impl RuntimeActor {
         ) {
             self.dispatch_refresh_slot(RefreshSlot::Capabilities, SlotOptions::default());
         }
-        if self.refreshes.request(slot.clone(), options) {
+        let start = self.refreshes.request(slot.clone(), options);
+        debug!(?slot, start, "Requested refresh slot");
+        if start {
             self.spawn_refresh_slot(ctx, slot, options);
         }
     }

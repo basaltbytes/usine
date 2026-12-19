@@ -519,6 +519,7 @@ pub(crate) fn seed_ready_base(state: &mut AppState) {
             NeedView::from_raw(json!({
                 "_tag": "ApprovalNeed",
                 "id": "need-approval-1",
+                "can": { "approve": { "allowed": true } },
                 "runId": "run-142",
                 "repository": "acme/core",
                 "loop": "core/implement",
@@ -537,6 +538,7 @@ pub(crate) fn seed_ready_base(state: &mut AppState) {
             NeedView::from_raw(json!({
                 "_tag": "CycleBudgetNeed",
                 "id": "need-budget-1",
+                "can": { "resetCycleBudget": { "allowed": true } },
                 "repository": "acme/core",
                 "loop": "core/review",
                 "itemLabel": "acme/core#139",

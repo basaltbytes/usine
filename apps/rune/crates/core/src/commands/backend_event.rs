@@ -183,6 +183,12 @@ pub enum BackendEvent {
         project: String,
         entity: ConfigurationEntityView,
     },
+    LoopTextSaved {
+        project: String,
+        name: String,
+        revision: u64,
+        text: String,
+    },
     LoopCheckLoaded {
         request_id: u64,
         name: String,

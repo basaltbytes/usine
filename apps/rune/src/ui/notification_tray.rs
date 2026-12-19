@@ -7,7 +7,7 @@ use usine_rune_core::api::types::NeedView;
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::overview_needs::{
-    need_kind_label, render_dismissed_card, render_need_row, toggle_dismissed,
+    DismissedList, need_kind_label, render_dismissed_card, render_need_row,
 };
 
 /// Renders the topbar Attention Bell button with a peach count badge when needs are present.
@@ -156,8 +156,9 @@ pub fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El
         && !overview.dismissed_needs().is_empty()
     {
         let dismissed = overview.dismissed_needs();
-        body_content = body_content.child(toggle_dismissed(dismissed.len(), state, true, theme));
-        if state.tray_dismissed_expanded {
+        body_content =
+            body_content.child(DismissedList::Tray.toggle_button(dismissed.len(), state, theme));
+        if DismissedList::Tray.expanded(state) {
             for need in dismissed {
                 body_content =
                     body_content.child(render_dismissed_card(need, state, "tray-need", theme));
@@ -388,18 +389,24 @@ mod tests {
             matches!(rx.try_recv(),Ok(AppCommand::UndoDismissNeed { id, revision }) if id=="a" && revision=="v")
         );
         assert!(collect_text(&rt).iter().any(|label| label == "Undoing…"));
-        rt.update(|s, tx| {
-            s.apply_backend_event(
-                BackendEvent::AttentionActionFinished {
-                    target: AttentionTarget::Entry(AttentionRef {
-                        id: "a".into(),
-                        revision: "v".into(),
-                    }),
-                    success: true,
-                },
-                tx,
-            )
-        });
+        let finished = |revision: &str, success| BackendEvent::AttentionActionFinished {
+            target: AttentionTarget::Entry(AttentionRef {
+                id: "a".into(),
+                revision: revision.into(),
+            }),
+            success,
+        };
+        rt.update(|s, tx| s.apply_backend_event(finished("older", true), tx));
+        rt.frame(1.0 / 60.0);
+        assert!(collect_text(&rt).iter().any(|label| label == "Undoing…"));
+        rt.update(|s, tx| s.apply_backend_event(finished("v", false), tx));
+        rt.frame(1.0 / 60.0);
+        rt.click("tray-need-undo-approval");
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(AppCommand::UndoDismissNeed { .. })
+        ));
+        rt.update(|s, tx| s.apply_backend_event(finished("v", true), tx));
         rt.frame(1.0 / 60.0);
         assert!(rt.find("tray-need-undo-approval").is_none());
     }

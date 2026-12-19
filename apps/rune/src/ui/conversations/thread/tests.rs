@@ -213,6 +213,16 @@ fn conversation_thread_virtualizes_80_turns_and_preserves_scroll_anchor_with_zer
 
 #[test]
 fn optimistic_pending_turn_with_interleaved_server_turn_bumps_version_and_renders_cleanly() {
+    check_pending_turn(DeliveryOrder::PostFirst);
+    check_pending_turn(DeliveryOrder::StreamFirst);
+}
+
+enum DeliveryOrder {
+    PostFirst,
+    StreamFirst,
+}
+
+fn check_pending_turn(order: DeliveryOrder) {
     use usine_rune_core::conversations::{PendingMessage, build_conversation_timeline};
 
     use super::conversation_feed_version;
@@ -375,19 +385,6 @@ fn optimistic_pending_turn_with_interleaved_server_turn_bumps_version_and_render
     assert!(rt.find("conv-turn-pending_7").is_some());
     assert_eq!(rt.paint_keep_mismatches(), 0);
 
-    rt.update(|s, tx| {
-        s.conversation_ui.selected_conversation_id = Some("conv-pending".into());
-        s.apply_backend_event(
-            BackendEvent::ConversationMessagePosted {
-                conversation_id: "conv-pending".into(),
-                sequence: 7,
-            },
-            tx,
-        );
-    });
-    rt.frame(1.0 / 60.0);
-    assert!(rt.find("conv-turn-pending_7").is_some());
-
     let mut loaded = rt.state.active_conversation.clone().unwrap();
     loaded.messages.push(ConversationMessageView {
         sequence: 7,
@@ -401,7 +398,24 @@ fn optimistic_pending_turn_with_interleaved_server_turn_bumps_version_and_render
         state: json!({"_tag":"Queued"}),
         ..loaded.turns[0].clone()
     });
-    rt.update(|s, tx| s.apply_backend_event(BackendEvent::ConversationLoaded(loaded), tx));
+    let posted = BackendEvent::ConversationMessagePosted {
+        conversation_id: "conv-pending".into(),
+        sequence: 7,
+    };
+    let loaded = BackendEvent::ConversationLoaded(loaded);
+    rt.state.conversation_ui.selected_conversation_id = Some("conv-pending".into());
+    match order {
+        DeliveryOrder::PostFirst => {
+            rt.update(|s, tx| s.apply_backend_event(posted, tx));
+            rt.frame(1.0 / 60.0);
+            assert!(rt.find("conv-turn-pending_7").is_some());
+            rt.update(|s, tx| s.apply_backend_event(loaded, tx));
+        }
+        DeliveryOrder::StreamFirst => {
+            rt.update(|s, tx| s.apply_backend_event(loaded, tx));
+            rt.update(|s, tx| s.apply_backend_event(posted, tx));
+        }
+    }
     let v_settled = {
         let conv = rt.state.active_conversation.as_ref().unwrap();
         let tl = build_conversation_timeline(conv, &[], Some("operator"), None);
@@ -412,6 +426,7 @@ fn optimistic_pending_turn_with_interleaved_server_turn_bumps_version_and_render
     rt.settle_all();
     rt.frame(1.0 / 60.0);
     assert!(rt.find("conv-turn-pending_7").is_none());
+    assert!(rt.find("conv-turn-pending_8").is_none());
     assert!(rt.find("conv-turn-turn-4").is_some());
     assert_eq!(rt.paint_keep_mismatches(), 0);
 }

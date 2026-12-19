@@ -2,6 +2,56 @@ use super::*;
 use crate::api::types::AttentionRef;
 use crate::commands::AttentionTarget;
 
+fn mutation_family(command: &AppCommand) -> &'static str {
+    match command {
+        AppCommand::DismissNeed { .. }
+        | AppCommand::UndoDismissNeed { .. }
+        | AppCommand::ResetCycleBudget { .. } => "attention",
+        AppCommand::CreateIssue { .. } | AppCommand::MoveItemLane { .. } => "board",
+        AppCommand::CheckMerge { .. } | AppCommand::MergePull { .. } => "merge",
+        AppCommand::RunAction { .. }
+        | AppCommand::RunAgainUnchanged { .. }
+        | AppCommand::Intervene { .. } => "run",
+        AppCommand::ToggleLoopPause { .. }
+        | AppCommand::SaveFlowBatch { .. }
+        | AppCommand::CreateLoop { .. }
+        | AppCommand::SaveLoopText { .. }
+        | AppCommand::DeleteLoop { .. } => "flow",
+        AppCommand::SaveConfigurationEntity { .. }
+        | AppCommand::RegisterConfigurationRepository { .. }
+        | AppCommand::DeleteConfigurationEntity { .. }
+        | AppCommand::RevertConfigurationRevision { .. } => "configuration",
+        AppCommand::CreateConversation { .. }
+        | AppCommand::SendConversationMessage { .. }
+        | AppCommand::CancelConversationTurn { .. }
+        | AppCommand::AnswerPermissionRequest { .. }
+        | AppCommand::MarkConversationRead { .. } => "conversation",
+        AppCommand::SaveSetupIdentity { .. }
+        | AppCommand::RestoreSetup { .. }
+        | AppCommand::ReplaceSetupApp
+        | AppCommand::ActivateSetup => "setup",
+        AppCommand::SaveProviderKey { .. }
+        | AppCommand::StartProviderLogin { .. }
+        | AppCommand::SubmitProviderCode { .. }
+        | AppCommand::CancelProviderLogin { .. }
+        | AppCommand::DisconnectProvider { .. } => "provider",
+        AppCommand::RunWorkerPreflight { .. } | AppCommand::DiscardWorkerLeftovers { .. } => {
+            "worker"
+        }
+        AppCommand::AddMember { .. } | AppCommand::RemoveMember { .. } => "member",
+        AppCommand::CheckUpgrade | AppCommand::StartUpgrade { .. } | AppCommand::CancelUpgrade => {
+            "upgrade"
+        }
+        AppCommand::CreateToken(_)
+        | AppCommand::UpdateTokenScopes { .. }
+        | AppCommand::RevokeToken { .. } => "token",
+        AppCommand::CallOperation { .. } | AppCommand::RunPluginPreflight { .. } => "operation",
+        AppCommand::RevokeStandingGrant { .. } => "supervisor",
+        AppCommand::DownloadAttachment { .. } => "attachment",
+        _ => "other",
+    }
+}
+
 impl RuntimeActor {
     fn attention_offline(&self, target: AttentionTarget) {
         self.sink.emit(BackendEvent::AttentionActionFinished {
@@ -32,6 +82,7 @@ impl RuntimeActor {
             if tracks_config_write {
                 self.config_save_in_flight = self.config_save_in_flight.saturating_add(1);
             }
+            let family = mutation_family(&mutation);
             let view = self.active_view.clone();
             tokio::spawn(async move {
                 let plan = ctx.execute_mutation(mutation, view).await;
@@ -40,11 +91,25 @@ impl RuntimeActor {
                         generation: ctx.my_gen,
                     });
                 }
-                if !plan.is_empty() {
-                    ctx.send_internal(InternalEvent::RefreshAfterWrite {
-                        generation: ctx.my_gen,
-                        plan,
-                    });
+                let generation = ctx.my_gen;
+                if plan.is_empty() {
+                    info!(family, generation, "Write requested no refresh");
+                } else {
+                    info!(family, generation, ?plan, "Queueing post-write refresh");
+                    if ctx
+                        .internal_tx
+                        .send(InternalEvent::RefreshAfterWrite {
+                            family,
+                            generation,
+                            plan,
+                        })
+                        .is_err()
+                    {
+                        info!(
+                            family,
+                            generation, "Dropped post-write refresh because the actor stopped"
+                        );
+                    }
                 }
             });
         } else {

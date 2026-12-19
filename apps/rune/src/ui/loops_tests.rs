@@ -266,6 +266,107 @@ fn clicking_loop_header_opens_drawer_and_close_or_escape_dismisses_it() {
 }
 
 #[test]
+fn saving_yaml_clears_old_diagnostics_and_refreshes_the_form() {
+    use crate::ui::loops::DrawerEditorMode;
+    use usine_rune_core::api::types::{
+        ConfigProblem, ConfigurationEntityKey, ConfigurationEntityView,
+    };
+    use usine_rune_core::commands::BackendEvent;
+    use usine_rune_core::flow::EntitySaveStatus;
+
+    let (mut rt, _) = build_loops_runtime("loops-drawer");
+    let id = "core/implement";
+    let ui = &mut rt.state.loops_ui;
+    ui.drawer_mode = DrawerEditorMode::Yaml;
+    ui.yaml_edit.text.push_str("Add tests.");
+    let text = ui.yaml_edit.text.clone();
+    let mut value = ui.stored_loops[id].0.value.clone();
+    value["body"] = format!("{}\nAdd tests.", ui.prompt_edit.text).into();
+    ui.loop_problems.insert(
+        id.into(),
+        vec![ConfigProblem {
+            path: vec![],
+            message: "Invalid agent".into(),
+            expression: None,
+            position: None,
+        }],
+    );
+    ui.save_errors.insert(
+        format!("loop:{id}"),
+        EntitySaveStatus::Failed {
+            message: "Previous save failed".into(),
+        },
+    );
+    assert!(ui.is_yaml_dirty());
+    rt.update(|s, tx| {
+        s.apply_backend_event(
+            BackendEvent::LoopTextSaved {
+                project: "core".into(),
+                name: id.into(),
+                revision: 13,
+                text: text.clone(),
+            },
+            tx,
+        )
+    });
+    let ui = &rt.state.loops_ui;
+    assert!(!ui.is_yaml_dirty());
+    assert!(ui.problems_for_loop(id).is_empty());
+    assert!(ui.save_errors.is_empty());
+
+    rt.update(|s, tx| {
+        s.apply_backend_event(
+            BackendEvent::FlowProjectLoaded {
+                project: "core".into(),
+                head_number: 13,
+                project_entity: None,
+                loop_entities: vec![ConfigurationEntityView {
+                    key: ConfigurationEntityKey::new("loop", id),
+                    value,
+                    text,
+                    number: 13,
+                    quarantine: None,
+                    can: None,
+                }],
+            },
+            tx,
+        )
+    });
+    assert!(rt.state.loops_ui.prompt_edit.text.ends_with("Add tests."));
+    assert!(!rt.state.loops_ui.has_unsaved_changes());
+}
+
+#[test]
+fn second_yaml_save_uses_the_acknowledged_revision_before_the_refresh() {
+    use crate::ui::loops::{DrawerEditorMode, actions::save_flow_changes};
+    use usine_rune_core::commands::BackendEvent;
+
+    let (mut rt, mut rx) = build_loops_runtime("loops-drawer");
+    rt.state.loops_ui.drawer_mode = DrawerEditorMode::Yaml;
+    let saved = format!("{}Add tests.", rt.state.loops_ui.yaml_edit.text);
+    let next = format!("{saved} Check formatting.");
+    rt.state.loops_ui.yaml_edit.text = next.clone();
+    rt.update(|s, tx| {
+        s.apply_backend_event(
+            BackendEvent::LoopTextSaved {
+                project: "core".into(),
+                name: "core/implement".into(),
+                revision: 13,
+                text: saved.clone(),
+            },
+            tx,
+        );
+        save_flow_changes(s);
+    });
+    assert!(
+        std::iter::from_fn(|| rx.try_recv().ok()).any(|command| matches!(command,
+            AppCommand::SaveLoopText { expected: 13, original_text, text, .. }
+            if original_text == saved && text == next
+        ))
+    );
+}
+
+#[test]
 fn editing_drawer_field_marks_dirty_dispatches_check_and_discard_reverts() {
     let (mut rt, mut rx) = build_loops_runtime("loops-drawer");
     while rx.try_recv().is_ok() {}

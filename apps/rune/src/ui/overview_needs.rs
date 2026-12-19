@@ -58,8 +58,8 @@ pub fn attention_section(
     dismissed: &[NeedView],
     theme: &UsineTheme,
 ) -> El {
-    let dismissed_toggle =
-        (!dismissed.is_empty()).then(|| toggle_dismissed(dismissed.len(), state, false, theme));
+    let dismissed_toggle = (!dismissed.is_empty())
+        .then(|| DismissedList::Overview.toggle_button(dismissed.len(), state, theme));
 
     let mut section = col()
         .key("section-attention")
@@ -86,7 +86,7 @@ pub fn attention_section(
         }
     }
 
-    if state.dismissed_expanded && !dismissed.is_empty() {
+    if DismissedList::Overview.expanded(state) && !dismissed.is_empty() {
         let mut dismissed_col = col().key("dismissed-needs-list").w_full().gap(8.0).pt(4.0);
         for need in dismissed {
             dismissed_col = dismissed_col.child(render_dismissed_card(need, state, "need", theme));
@@ -178,38 +178,42 @@ pub fn render_need_row(need: &NeedView, state: &AppState, compact: bool, theme: 
     }
 }
 
-pub(super) fn toggle_dismissed(
-    count: usize,
-    state: &AppState,
-    tray: bool,
-    theme: &UsineTheme,
-) -> El {
-    let expanded = if tray {
-        state.tray_dismissed_expanded
-    } else {
-        state.dismissed_expanded
-    };
-    let label = if expanded {
-        "Hide dismissed"
-    } else {
-        "Dismissed"
-    };
-    Button::new(format!("{label} ({count})"))
-        .variant(ButtonVariant::GhostMuted)
-        .control_size(ControlSize::Small)
-        .on_press(move |s: &mut AppState| {
-            if tray {
-                s.tray_dismissed_expanded = !s.tray_dismissed_expanded;
-            } else {
-                s.dismissed_expanded = !s.dismissed_expanded;
-            }
-        })
-        .build(&theme.kit)
-        .key(if tray {
-            "tray-toggle-dismissed"
+#[derive(Clone, Copy)]
+pub(super) enum DismissedList {
+    Overview,
+    Tray,
+}
+
+impl DismissedList {
+    pub(super) fn expanded(self, state: &AppState) -> bool {
+        match self {
+            Self::Overview => state.dismissed_expanded,
+            Self::Tray => state.tray_dismissed_expanded,
+        }
+    }
+
+    pub(super) fn toggle_button(self, count: usize, state: &AppState, theme: &UsineTheme) -> El {
+        let label = if self.expanded(state) {
+            "Hide dismissed"
         } else {
-            "overview-toggle-dismissed"
-        })
+            "Dismissed"
+        };
+        Button::new(format!("{label} ({count})"))
+            .variant(ButtonVariant::GhostMuted)
+            .control_size(ControlSize::Small)
+            .on_press(move |s: &mut AppState| {
+                let expanded = match self {
+                    Self::Overview => &mut s.dismissed_expanded,
+                    Self::Tray => &mut s.tray_dismissed_expanded,
+                };
+                *expanded = !*expanded;
+            })
+            .build(&theme.kit)
+            .key(match self {
+                Self::Overview => "overview-toggle-dismissed",
+                Self::Tray => "tray-toggle-dismissed",
+            })
+    }
 }
 
 pub(super) fn render_dismissed_card(
@@ -588,6 +592,121 @@ mod tests {
                 rt.frame(1.0 / 60.0);
                 assert_eq!(rt.find(&approve).is_some(), failed);
                 assert!(rt.find(&format!("{prefix}-retry-need-failure-1")).is_some());
+            }
+        }
+    }
+
+    #[test]
+    fn refused_approval_and_budget_reset_show_the_reason_and_send_no_write() {
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let state = AppState::new(PathBuf::from("/tmp/usine-refused"), Some(tx));
+        let mut rt = Runtime::new(
+            state,
+            |s, _| {
+                let refused =
+                    json!({"allowed":false,"reason":{"message":"Requires approval rights"}});
+                let approval = NeedView::from_raw(json!({
+                    "_tag":"ApprovalNeed", "id":"a", "runId":"r", "can":{"approve":refused},
+                    "notice":{"actions":[
+                        {"_tag":"Operation","label":"Approve","operation":"usine.approve","can":refused},
+                        {"_tag":"Operation","label":"Deploy","operation":"acme.deploy"}
+                    ]}
+                }));
+                let route_denied = NeedView::from_raw(json!({
+                    "_tag":"ApprovalNeed", "id":"route", "runId":"r2", "can":{"approve":{"allowed":true}},
+                    "notice":{"actions":[
+                        {"_tag":"Operation","label":"Approve","operation":"usine.approve",
+                         "can":{"allowed":false,"reason":{"message":"Route unavailable"}}}
+                    ]}
+                }));
+                let budget = NeedView::from_raw(json!({
+                    "_tag":"CycleBudgetNeed", "id":"b", "ask":{"id":"ask"},
+                    "can":{"resetCycleBudget":{"allowed":false,"reason":{"message":"Reset refused"}}}
+                }));
+                col()
+                    .w(800.0)
+                    .child(super::render_need_row(&approval, s, false, &s.theme))
+                    .child(super::render_need_row(&budget, s, true, &s.theme))
+                    .child(super::render_need_row(&route_denied, s, true, &s.theme))
+            },
+            (840.0, 620.0),
+            Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        let tree = rt.accessibility_json().to_string();
+        assert!(tree.contains("Requires approval rights"));
+        assert!(tree.contains("Reset refused"));
+        assert!(tree.contains("Route unavailable"));
+        assert_eq!(
+            rt.accessibility_tree()
+                .nodes
+                .iter()
+                .filter(|(_, node)| node.role() == rune::accesskit::Role::Button
+                    && node.label() == Some("Approve"))
+                .count(),
+            2
+        );
+        assert!(collect_text(&rt).iter().any(|label| label == "Deploy"));
+        rt.click("need-approve-a");
+        rt.click("tray-need-reset-budget-b");
+        rt.click("tray-need-approve-route");
+        assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn budget_reset_keeps_the_stall_on_failure_and_removes_it_on_success() {
+        use usine_rune_core::commands::{AttentionTarget, BackendEvent};
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let mut state = AppState::new(PathBuf::from("/tmp/usine-reset"), Some(tx));
+        let (_, setup) = crate::state::scenes()
+            .iter()
+            .find(|(name, _)| *name == "overview")
+            .unwrap();
+        setup(&mut state);
+        let mut rt = Runtime::new(
+            state,
+            |s, _| attention_section(s, s.overview.as_ref().unwrap().needs_you(), &[], &s.theme),
+            (1024.0, 860.0),
+            Env::new(true, 1.0),
+        );
+        rt.frame(0.0);
+        let reset = "need-reset-budget-need-budget-1";
+        for success in [false, true] {
+            rt.click(reset);
+            let AppCommand::ResetCycleBudget { ask_id } = rx.try_recv().unwrap() else {
+                panic!("expected a budget reset");
+            };
+            assert!(collect_text(&rt).iter().any(|label| label == "Resetting…"));
+            rt.update(|s, tx| {
+                s.apply_backend_event(
+                    BackendEvent::AttentionActionFinished {
+                        target: AttentionTarget::CycleBudget(ask_id),
+                        success,
+                    },
+                    tx,
+                );
+                if !success {
+                    s.apply_backend_event(
+                        BackendEvent::ActionFinished {
+                            label: "Reset cycle budget".into(),
+                            error: Some("Refused".into()),
+                        },
+                        tx,
+                    );
+                }
+            });
+            rt.frame(1.0 / 60.0);
+            assert_eq!(rt.find(reset).is_none(), success);
+            assert_eq!(rt.state.desk.not_moving.is_empty(), success);
+            if !success {
+                assert!(
+                    rt.state
+                        .toast_stack
+                        .entries()
+                        .iter()
+                        .any(|toast| toast.options.is_error
+                            && toast.options.title.contains("Refused"))
+                );
             }
         }
     }

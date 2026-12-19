@@ -161,6 +161,51 @@ async fn probing_an_available_name_returns_its_server_template_and_current_revis
     assert_eq!(template.text, "kind: local\n");
 }
 
+#[tokio::test]
+async fn refused_and_offline_dismissals_release_the_entry_and_report_the_error() {
+    use crate::api::types::AttentionRef;
+    use crate::commands::AttentionTarget;
+
+    let (url, _) = spawn_mock_http(|request| {
+        assert_eq!(request.target, "/api/attention/dismiss");
+        MockResponse::json(403, &json!({"message":"Dismiss refused"}))
+    })
+    .await;
+    let dismiss = AppCommand::DismissNeed {
+        id: "n".into(),
+        revision: "v".into(),
+    };
+    let refused = Arc::new(RecordingSink::new());
+    let plan = mutation_context(&url, refused.clone())
+        .execute_mutation(dismiss.clone(), ActiveView::default())
+        .await;
+    assert!(plan.is_empty());
+
+    let offline = Arc::new(RecordingSink::new());
+    let (mut actor, _) = test_actor(offline.clone());
+    actor.dispatch_mutation(dismiss);
+    for (sink, reason) in [
+        (refused, "Dismiss refused"),
+        (offline, "server is not running"),
+    ] {
+        let events = sink.snapshot();
+        assert!(
+            events.iter().any(|event| matches!(event,
+                BackendEvent::AttentionActionFinished {
+                    target: AttentionTarget::Entry(AttentionRef { id, revision }), success: false
+                } if id == "n" && revision == "v"
+            )),
+            "{events:?}"
+        );
+        assert!(
+            events.iter().any(|event| matches!(event,
+                BackendEvent::ActionFinished { error: Some(error), .. } if error.contains(reason)
+            )),
+            "{events:?}"
+        );
+    }
+}
+
 /// Keeps each GET connection open until the test drops the server.
 async fn hold_reads() -> (String, mpsc::UnboundedReceiver<String>) {
     use crate::api::client::tests::read_http_request;
@@ -188,7 +233,7 @@ async fn hold_reads() -> (String, mpsc::UnboundedReceiver<String>) {
             let body = match request.target.as_str() {
                 "/api/projects/main/issues" => json!({"repository":"acme/web","number":42,"url":"https://github.com/acme/web/issues/42"}),
                 "/api/projects/acme/web/pulls/42/merge" => json!({"pullRequest":42,"method":"merge","head":"a","commit":"b","branchDeleted":false}),
-                "/api/configuration/entities/worker/test" => json!({"number":18}),
+                "/api/configuration/entities/worker/test" | "/api/configuration/entities/loop/main%2Ftriage" => json!({"number":18}),
                 "/api/runs/r/run-again" => {
                     assert_eq!(serde_json::from_str::<serde_json::Value>(&request.body).unwrap(), json!({"task":"Review","agent":"reviewer"}));
                     json!({"_tag":"Claimed","eventId":"e","runId":"next"})
@@ -255,6 +300,14 @@ async fn writes_finish_with_reads_held_and_only_refresh_visible_resources() {
                 position: None,
             },
         },
+        AppCommand::SaveLoopText {
+            project: "main".into(),
+            name: "main/triage".into(),
+            expected: 17,
+            original_text: "agent: old".into(),
+            text: "agent: reviewer".into(),
+            message: None,
+        },
         AppCommand::RunAgainUnchanged {
             item_key: None,
             run_id: "r".into(),
@@ -273,10 +326,16 @@ async fn writes_finish_with_reads_held_and_only_refresh_visible_resources() {
         actor.client = Some(Arc::new(UsineClient::new_remote(url, "device").unwrap()));
         actor.active_view.enter_project("main".into(), false);
         if matches!(command, AppCommand::RunAction { .. }) {
+            actor.active_view.run_id = Some("r".into());
+            actor.active_view.run_last_seq = 7;
             actor
                 .active_view
                 .unfolded_lanes
                 .insert(("main".into(), "done".into()));
+        }
+        let yaml = matches!(command, AppCommand::SaveLoopText { .. });
+        if yaml {
+            actor.active_view.enter_loops(Some("main".into()));
         }
         let config = matches!(command, AppCommand::SaveConfigurationEntity { .. });
         if config {
@@ -290,7 +349,9 @@ async fn writes_finish_with_reads_held_and_only_refresh_visible_resources() {
             let mut expected = HashSet::from(["/api/views/navigation", "/api/views/attention"]);
             if !matches!(
                 command,
-                AppCommand::MoveItemLane { .. } | AppCommand::CreateIssue { .. }
+                AppCommand::MoveItemLane { .. }
+                    | AppCommand::CreateIssue { .. }
+                    | AppCommand::SaveLoopText { .. }
             ) {
                 expected.insert("/api/views/desk");
             }
@@ -303,11 +364,20 @@ async fn writes_finish_with_reads_held_and_only_refresh_visible_resources() {
                     "/api/workers",
                     "/api/configuration/plugins",
                 ]);
+            } else if yaml {
+                expected.extend([
+                    "/api/views/configuration",
+                    "/api/configuration/capabilities",
+                ]);
             } else {
                 expected.insert("/api/views/projects/main/board");
             }
             if matches!(command, AppCommand::RunAction { .. }) {
-                expected.insert("/api/projects/main/lanes/done/items?offset=0");
+                expected.extend([
+                    "/api/projects/main/lanes/done/items?offset=0",
+                    "/api/views/runs/r?after=7",
+                    "/api/runs/r/github-changes",
+                ]);
             }
             while !expected.is_empty() {
                 let path = tokio::select! {
@@ -324,6 +394,15 @@ async fn writes_finish_with_reads_held_and_only_refresh_visible_resources() {
             }
 
             let events = sink.snapshot();
+            if yaml {
+                assert!(
+                    events.iter().any(|event| matches!(event,
+                        BackendEvent::LoopTextSaved { project, name, revision: 18, text }
+                        if project == "main" && name == "main/triage" && text == "agent: reviewer"
+                    )),
+                    "{events:?}"
+                );
+            }
             assert!(
                 events.iter().any(|event| matches!(
                     (&command, event),
@@ -337,7 +416,8 @@ async fn writes_finish_with_reads_held_and_only_refresh_visible_resources() {
                         AppCommand::DismissNeed { .. }
                             | AppCommand::UndoDismissNeed { .. }
                             | AppCommand::ResetCycleBudget { .. }
-                            | AppCommand::ToggleLoopPause { .. },
+                            | AppCommand::ToggleLoopPause { .. }
+                            | AppCommand::SaveLoopText { .. },
                         BackendEvent::ActionFinished { error: None, .. }
                     ) | (
                         AppCommand::MergePull { .. },

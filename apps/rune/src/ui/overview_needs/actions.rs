@@ -1,6 +1,36 @@
 use super::*;
 use crate::state::ConversationPanelView;
+use usine_rune_core::api::types::{Action, Can};
 use usine_rune_core::commands::InterveneKind;
+
+/// A dedicated button replaces the matching notice operation and honors both permission checks.
+fn operation_button(
+    button: Button,
+    permission: Option<Can>,
+    operations: &mut Vec<Action>,
+    name: &str,
+) -> Button {
+    let mut permission = permission.unwrap_or_else(Can::denied);
+    operations.retain(|action| {
+        if let Action::Operation { operation, can, .. } = action
+            && operation == name
+        {
+            if !can.allowed && (permission.allowed || permission.reason.is_none()) {
+                permission = can.clone();
+            }
+            return false;
+        }
+        true
+    });
+    if permission.allowed {
+        return button;
+    }
+    let mut disabled = button.disabled(true);
+    if let Some(reason) = permission.reason_plain() {
+        disabled = disabled.help(reason);
+    }
+    disabled
+}
 
 pub(super) fn build_active_need_actions(
     need: &NeedView,
@@ -19,6 +49,7 @@ pub(super) fn build_active_need_actions(
     let revision = need.attention_revision();
     let can_dismiss = need.can_dismiss();
     let tag = need.tag();
+    let mut notice_actions = need.actions();
     let pending = state.pending_need(need);
     let busy = pending.is_some();
     let button = |label: &str| Button::new(label.to_owned()).disabled(busy);
@@ -112,10 +143,15 @@ pub(super) fn build_active_need_actions(
                 let nid_cancel = need_id.clone();
                 actions = actions
                     .child(
-                        button(
-                            pending
-                                .filter(|action| matches!(action, NeedAction::Approve(_)))
-                                .map_or("Approve", NeedAction::label),
+                        operation_button(
+                            button(
+                                pending
+                                    .filter(|action| matches!(action, NeedAction::Approve(_)))
+                                    .map_or("Approve", NeedAction::label),
+                            ),
+                            need.can_entry("approve"),
+                            &mut notice_actions,
+                            "usine.approve",
                         )
                         .icon(&icons::CHECK)
                         .variant(ButtonVariant::Contrast)
@@ -158,10 +194,15 @@ pub(super) fn build_active_need_actions(
             if let Some(ask_id) = need.ask_id() {
                 let ask = ask_id.to_owned();
                 actions = actions.child(
-                    button(
-                        pending
-                            .filter(|action| matches!(action, NeedAction::Reset(_)))
-                            .map_or("Reset cycle budget", NeedAction::label),
+                    operation_button(
+                        button(
+                            pending
+                                .filter(|action| matches!(action, NeedAction::Reset(_)))
+                                .map_or("Reset cycle budget", NeedAction::label),
+                        ),
+                        need.can_entry("resetCycleBudget"),
+                        &mut notice_actions,
+                        "usine.reset_cycle_budget",
                     )
                     .icon(&icons::REFRESH)
                     .variant(ButtonVariant::Contrast)
@@ -414,15 +455,7 @@ pub(super) fn build_active_need_actions(
         }
     }
 
-    for (a_idx, action) in need.actions().into_iter().enumerate() {
-        if let usine_rune_core::api::types::Action::Operation { operation, .. } = &action
-            && matches!(
-                (tag, operation.as_str()),
-                ("ApprovalNeed", "usine.approve") | ("CycleBudgetNeed", "usine.reset_cycle_budget")
-            )
-        {
-            continue;
-        }
+    for (a_idx, action) in notice_actions.into_iter().enumerate() {
         if let Some(btn) = render_notice_action_button(
             action,
             format!("{prefix}-notice-action-{need_id}-{a_idx}"),

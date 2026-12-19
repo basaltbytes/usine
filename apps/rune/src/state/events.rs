@@ -340,6 +340,15 @@ impl AppState {
                 self.loops_ui
                     .handle_entity_reloaded(&project, entity, self.configuration.as_ref());
             }
+            BackendEvent::LoopTextSaved {
+                project,
+                name,
+                revision,
+                text,
+            } => {
+                self.loops_ui
+                    .handle_loop_text_saved(&project, name, revision, text);
+            }
             BackendEvent::LoopCheckLoaded {
                 request_id,
                 name,

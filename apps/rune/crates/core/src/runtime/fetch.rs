@@ -50,6 +50,7 @@ pub(crate) enum InternalEvent {
         events: Option<(Vec<ConversationEventEntry>, u64)>,
     },
     RefreshAfterWrite {
+        family: &'static str,
         plan: crate::runtime::invalidation::RefreshPlan,
         generation: u64,
     },

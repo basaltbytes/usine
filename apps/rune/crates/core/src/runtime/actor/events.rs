@@ -65,8 +65,35 @@ impl RuntimeActor {
                     );
                 }
             }
-            InternalEvent::RefreshAfterWrite { generation, plan } if generation == current => {
-                self.dispatch_refresh_plan(plan, false, true);
+            InternalEvent::RefreshAfterWrite {
+                family,
+                generation,
+                plan,
+            } => {
+                if generation != current {
+                    info!(
+                        family,
+                        generation,
+                        current,
+                        ?plan,
+                        "Dropped stale post-write refresh"
+                    );
+                } else if self.client.is_none() {
+                    info!(
+                        family,
+                        generation,
+                        ?plan,
+                        "Skipped post-write refresh while offline"
+                    );
+                } else {
+                    let view = &self.active_view;
+                    info!(family, generation, ?plan, board = view.board_or_tasks_open,
+                        project = ?view.project, task = view.task.is_some(), run = ?view.run_id,
+                        loops = view.loops_open, setup = view.setup_open,
+                        configuration = ?view.config_section, conversation = view.conversation_id.is_some(),
+                        "Dispatching post-write refresh for active views");
+                    self.dispatch_refresh_plan(plan, false, true);
+                }
             }
             InternalEvent::ConversationSelected {
                 generation,
@@ -180,6 +207,11 @@ impl RuntimeActor {
             }
             InternalEvent::ConfigWriteDone { generation } if generation == current => {
                 self.config_save_in_flight = self.config_save_in_flight.saturating_sub(1);
+                info!(
+                    generation,
+                    remaining = self.config_save_in_flight,
+                    "Released configuration write"
+                );
             }
             InternalEvent::RemoteUnauthorized {
                 generation,

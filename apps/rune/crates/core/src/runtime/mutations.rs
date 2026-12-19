@@ -289,6 +289,8 @@ impl FetchCtx {
                 {
                     plan = RefreshPlan::flow();
                     plan.project = true;
+                } else {
+                    info!(%project, "Skipped flow refresh because no entity was saved");
                 }
                 self.emit(BackendEvent::FlowSaveFinished {
                     project: project.clone(),
@@ -381,7 +383,7 @@ impl FetchCtx {
                 }
             }
             AppCommand::SaveLoopText {
-                project: _,
+                project,
                 name,
                 expected,
                 original_text,
@@ -417,7 +419,7 @@ impl FetchCtx {
                             &ConfigurationReplacement {
                                 expected: current.number,
                                 value: None,
-                                text: Some(text),
+                                text: Some(text.clone()),
                                 message,
                                 save: Some(save_id),
                                 position: None,
@@ -425,11 +427,16 @@ impl FetchCtx {
                         )
                         .await;
                 }
-                let ok = res.is_ok();
-                self.finish_action("Save loop", res.map(|_| ()));
-                if ok {
+                if let Ok(revision) = &res {
+                    self.emit(BackendEvent::LoopTextSaved {
+                        project,
+                        name,
+                        revision: revision.number,
+                        text,
+                    });
                     plan = RefreshPlan::flow();
                 }
+                self.finish_action("Save loop", res.map(|_| ()));
             }
             AppCommand::DeleteLoop {
                 project,
