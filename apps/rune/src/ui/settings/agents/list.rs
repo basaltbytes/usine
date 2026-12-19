@@ -2,7 +2,7 @@ use super::form::agent_form_body;
 use super::{build_agent_json, effort_tone, harness_badge_el};
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons, tone_border};
-use crate::ui::components::{empty_state, inset_header_corners};
+use crate::ui::components::{Column, data_table, empty_state};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
     EditorLayout, PageKind, create_entity_panel, dispatch_entity_save, settings_page,
@@ -107,54 +107,18 @@ fn invalid_agents_alert_card(invalid: &[InvalidAgentView], theme: &UsineTheme) -
 }
 
 fn agents_table_card(state: &AppState, agents: &[AgentConfigSummary], theme: &UsineTheme) -> El {
-    let header = row()
-        .w_full()
-        .px(16.0)
-        .py(9.0)
-        .gap(12.0)
-        .center_y()
-        .corners(inset_header_corners(theme.kit.radius.md))
-        .fill(theme.colors.surface0.alpha(0.32))
-        .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
-        .child(
-            row().w(160.0).shrink_by(0.0).child(
-                text("Agent")
-                    .font(theme.kit.ty.small_medium)
-                    .color(theme.colors.subtext0),
-            ),
-        )
-        .child(
-            row().w(150.0).shrink_by(0.0).child(
-                text("Harness")
-                    .font(theme.kit.ty.small_medium)
-                    .color(theme.colors.subtext0),
-            ),
-        )
-        .child(
-            row().grow(1.2).min_w(160.0).child(
-                text("Model")
-                    .font(theme.kit.ty.small_medium)
-                    .color(theme.colors.subtext0),
-            ),
-        )
-        .child(
-            row().w(92.0).shrink_by(0.0).child(
-                text("Effort")
-                    .font(theme.kit.ty.small_medium)
-                    .color(theme.colors.subtext0),
-            ),
-        )
-        .child(
-            row().grow(1.0).min_w(120.0).child(
-                text("Loops")
-                    .font(theme.kit.ty.small_medium)
-                    .color(theme.colors.subtext0),
-            ),
-        );
-
-    let mut table_inner = col().w_full().min_w(760.0).child(header);
-
-    for (idx, agent) in agents.iter().enumerate() {
+    let table = data_table(
+        "agents-list",
+        [
+            Column::Flex("Agent", 160.0),
+            Column::Left("Harness", 150.0),
+            Column::Left("Model", 208.0),
+            Column::Left("Effort", 92.0),
+            Column::Left("Loops", 200.0),
+        ],
+    );
+    let mut rows = Vec::new();
+    for agent in agents {
         let safe_name = sanitize_key_segment(&agent.name);
         let target = agent.name.clone();
         let loops_text = if agent.loops.is_empty() {
@@ -168,42 +132,34 @@ fn agents_table_card(state: &AppState, agents: &[AgentConfigSummary], theme: &Us
             theme.colors.subtext0
         };
 
-        let mut row_el = row()
-            .key(format!("agent-row-{safe_name}"))
-            .role("button")
-            .label(format!("Open agent {}", agent.name))
-            .w_full()
-            .px(16.0)
-            .py(11.0)
-            .gap(12.0)
-            .center_y()
-            .cursor(Cursor::Pointer)
-            .focusable(true)
-            .hover_fill(Color::WHITE.alpha(0.04))
-            .on_press(move |s: &mut AppState| {
-                s.request_navigate(Route::AgentDetail {
-                    agent: target.clone(),
-                });
-            })
-            .child(
-                row().w(160.0).shrink_by(0.0).child(
+        let row_el = table.row(
+            row()
+                .key(format!("agent-row-{safe_name}"))
+                .role("button")
+                .label(format!("Open agent {}", agent.name))
+                .py(11.0)
+                .center_y()
+                .cursor(Cursor::Pointer)
+                .focusable(true)
+                .hover_fill(Color::WHITE.alpha(0.04))
+                .on_press(move |s: &mut AppState| {
+                    s.request_navigate(Route::AgentDetail {
+                        agent: target.clone(),
+                    });
+                }),
+            [
+                row().child(
                     text(agent.name.clone())
-                        .font(theme.kit.ty.ui_medium)
+                        .font(theme.body_sm())
                         .color(theme.colors.text)
                         .truncate()
                         .shrink()
                         .min_w(0.0),
                 ),
-            )
-            .child(
                 row()
-                    .w(150.0)
-                    .shrink_by(0.0)
                     .center_y()
                     .child(harness_badge_el(state, &agent.harness, theme)),
-            )
-            .child(
-                row().grow(1.2).shrink().min_w(160.0).child(
+                row().child(
                     text(agent.model.clone())
                         .font(theme.mono_sm())
                         .color(theme.colors.subtext1)
@@ -211,38 +167,24 @@ fn agents_table_card(state: &AppState, agents: &[AgentConfigSummary], theme: &Us
                         .shrink()
                         .min_w(0.0),
                 ),
-            )
-            .child(row().w(92.0).shrink_by(0.0).center_y().child(status_pill(
-                &agent.effort,
-                effort_tone(&agent.effort, theme),
-                theme,
-            )))
-            .child(
-                row().grow(1.0).shrink().min_w(120.0).child(
+                row().center_y().child(status_pill(
+                    &agent.effort,
+                    effort_tone(&agent.effort, theme),
+                    theme,
+                )),
+                row().child(
                     text(loops_text)
-                        .font(theme.kit.ty.small)
+                        .font(theme.body_sm())
                         .color(loops_color)
                         .truncate()
                         .shrink()
                         .min_w(0.0),
                 ),
-            );
-
-        if idx + 1 < agents.len() {
-            row_el = row_el.border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle);
-        }
-        table_inner = table_inner.child(row_el);
+            ],
+        );
+        rows.push(row_el);
     }
-
-    col()
-        .key("agents-list-table")
-        .w_full()
-        .radius(theme.kit.radius.md)
-        .fill(theme.colors.mantle)
-        .border_layout()
-        .border(1.0, theme.colors.border_subtle)
-        .clip_soft(0.0)
-        .child(col().w_full().scroll_x().child(table_inner))
+    table.build(rows, theme)
 }
 
 // ---------------------------------------------------------------------------

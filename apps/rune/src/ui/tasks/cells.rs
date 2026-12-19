@@ -1,80 +1,14 @@
 use super::{
-    Align, AppState, BoardItemLink, BoardTaskView, COL_COST, COL_ELAPSED, COL_PR, COL_RUNS,
-    COL_STATUS, COL_TOKENS, Cursor, DefaultHasher, El, Hash, Hasher, LiveText, Route, Span,
-    TaskRow, TaskStatus, TextStyle, UNPRICED_NOTE, UNTIMED_NOTE, UsineTheme, col,
-    duration_label_web, duration_placeholder, el, format_commas, format_cost, format_tokens,
+    Align, AppState, BoardItemLink, BoardTaskView, Cursor, DefaultHasher, El, Hash, Hasher,
+    LiveText, Route, Span, TASKS, TaskRow, TaskStatus, UNPRICED_NOTE, UNTIMED_NOTE, UsineTheme,
+    col, duration_label_web, duration_placeholder, el, format_commas, format_cost, format_tokens,
     full_time_label, icon, is_pr_kind, item_mark_el, item_state_icon, relative_time,
     repository_mark_with_pixels, row, short_loop_name, short_prefix, state_dot, status_display,
     task_duration_ms, text, usine_mark_running_el,
 };
 use crate::ui::components::read::DetailPrefetch;
 
-pub(super) fn table_header(theme: &UsineTheme) -> El {
-    let head_style = theme.kit.ty.small_medium;
-    let muted = theme.colors.subtext0;
-    row()
-        .key("tasks-table-header")
-        .w_full()
-        .h(36.0)
-        .px(8.0)
-        .gap(12.0)
-        .center_y()
-        .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
-        .child(
-            text("Task")
-                .grow(1.0)
-                .shrink()
-                .min_w(200.0)
-                .font(head_style)
-                .color(muted),
-        )
-        .child(
-            text("Status")
-                .w(COL_STATUS)
-                .shrink_by(0.0)
-                .font(head_style)
-                .color(muted),
-        )
-        .child(
-            text("Runs")
-                .w(COL_RUNS)
-                .shrink_by(0.0)
-                .font(head_style)
-                .color(muted),
-        )
-        .child(
-            row()
-                .w(COL_PR)
-                .shrink_by(0.0)
-                .justify_end()
-                .child(text("Pull request").font(head_style).color(muted)),
-        )
-        .child(
-            row()
-                .w(COL_ELAPSED)
-                .shrink_by(0.0)
-                .justify_end()
-                .child(text("Elapsed time").font(head_style).color(muted)),
-        )
-        .child(
-            row()
-                .w(COL_TOKENS)
-                .shrink_by(0.0)
-                .justify_end()
-                .child(text("Tokens").font(head_style).color(muted)),
-        )
-        .child(
-            row()
-                .w(COL_COST)
-                .shrink_by(0.0)
-                .justify_end()
-                .child(text("Estimated cost").font(head_style).color(muted)),
-        )
-}
-
-#[allow(clippy::too_many_arguments)]
 pub(super) fn task_row_memo_version(
-    has_top_border: bool,
     task_row: &TaskRow<'_>,
     project_id: &str,
     show_repository: bool,
@@ -85,7 +19,6 @@ pub(super) fn task_row_memo_version(
     let t = task_row.task;
     let disp = status_display(task_row, state);
     let mut hasher = DefaultHasher::new();
-    has_top_border.hash(&mut hasher);
     project_id.hash(&mut hasher);
     show_repository.hash(&mut hasher);
     has_live_elapsed.hash(&mut hasher);
@@ -180,9 +113,7 @@ pub(super) fn task_row_memo_version(
     hasher.finish()
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(super) fn render_task_row(
-    has_top_border: bool,
     task_row: &TaskRow<'_>,
     project_id: &str,
     show_repository: bool,
@@ -212,7 +143,7 @@ pub(super) fn render_task_row(
         ))
         .child(
             text(t.title.clone())
-                .font(theme.kit.ty.ui_medium)
+                .font(theme.body_sm())
                 .color(theme.colors.text)
                 .truncate()
                 .grow(1.0)
@@ -221,12 +152,7 @@ pub(super) fn render_task_row(
                 .help(t.title.clone()),
         );
 
-    let mut task_col = col()
-        .grow(1.0)
-        .shrink()
-        .min_w(200.0)
-        .gap(4.0)
-        .child(title_line);
+    let mut task_col = col().gap(4.0).child(title_line);
 
     if show_repository {
         task_col = task_col.child(
@@ -243,7 +169,7 @@ pub(super) fn render_task_row(
                 .child(
                     text(t.repository.clone())
                         .help(t.repository.clone())
-                        .font(theme.kit.ty.small)
+                        .font(theme.body_sm())
                         .color(theme.colors.subtext0)
                         .truncate()
                         .shrink()
@@ -273,34 +199,30 @@ pub(super) fn render_task_row(
     let proj = project_id.to_owned();
     let repo = t.repository.clone();
 
-    let mut tr = row()
-        .prefetch_task(&repo, origin_number)
-        .w_full()
-        .px(8.0)
-        .py(12.0)
-        .gap(12.0)
-        .items_start()
-        .hover(theme.colors.surface0.alpha(0.45))
-        .cursor(Cursor::Pointer)
-        .on_press(move |s: &mut AppState| {
-            s.navigate(Route::TaskDetail {
-                project: proj.clone(),
-                repository: repo.clone(),
-                number: origin_number,
-            });
-        })
-        .child(task_col)
-        .child(status_col)
-        .child(runs_col)
-        .child(pr_col)
-        .child(elapsed_col)
-        .child(tokens_col)
-        .child(cost_col);
-
-    if has_top_border {
-        tr = tr.border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle);
-    }
-    tr
+    TASKS.row(
+        row()
+            .prefetch_task(&repo, origin_number)
+            .py(12.0)
+            .items_start()
+            .hover(theme.colors.surface0.alpha(0.45))
+            .cursor(Cursor::Pointer)
+            .on_press(move |s: &mut AppState| {
+                s.navigate(Route::TaskDetail {
+                    project: proj.clone(),
+                    repository: repo.clone(),
+                    number: origin_number,
+                });
+            }),
+        [
+            task_col,
+            status_col,
+            runs_col,
+            pr_col,
+            elapsed_col,
+            tokens_col,
+            cost_col,
+        ],
+    )
 }
 
 fn status_cell(task_row: &TaskRow<'_>, state: &AppState, theme: &UsineTheme) -> El {
@@ -321,7 +243,7 @@ fn status_cell(task_row: &TaskRow<'_>, state: &AppState, theme: &UsineTheme) -> 
         (state_dot(disp.state_key, theme), 4.0)
     };
 
-    let status_font = TextStyle::new(12.0, 500.0).lh(20.0).features("'tnum' 1");
+    let status_font = theme.body_sm();
     let status_text = if let Some(at) = disp.at {
         let ago = relative_time(at);
         let sep = " · ";
@@ -362,7 +284,7 @@ fn status_cell(task_row: &TaskRow<'_>, state: &AppState, theme: &UsineTheme) -> 
             .min_w(0.0)
     };
 
-    let mut stack = col().w(COL_STATUS).shrink_by(0.0).gap(2.0).child(
+    let mut stack = col().gap(2.0).child(
         row()
             .w_full()
             .gap(6.0)
@@ -407,7 +329,7 @@ fn status_cell(task_row: &TaskRow<'_>, state: &AppState, theme: &UsineTheme) -> 
                     .on_press(move |s: &mut AppState| s.open_run_drawer(fix_id.clone()))
                     .child(
                         text(label)
-                            .font(theme.kit.ty.small)
+                            .font(theme.body_sm())
                             .color(theme.colors.mauve)
                             .truncate(),
                     ),
@@ -456,7 +378,7 @@ pub(crate) fn effective_loop_states(task: &BoardTaskView) -> Vec<(&str, &str)> {
 
 fn runs_cell(task: &BoardTaskView, theme: &UsineTheme) -> El {
     let run_count = task.run_count.max(task.board_task_runs().len() as u64);
-    let loop_font = TextStyle::new(12.0, 400.0).lh(20.0);
+    let loop_font = theme.body_sm();
     let entries = effective_loop_states(task);
 
     let loops_el = if !entries.is_empty() {
@@ -542,7 +464,7 @@ fn runs_cell(task: &BoardTaskView, theme: &UsineTheme) -> El {
             if entries.len() > 2 {
                 loops_row = loops_row.child(
                     text(format!("+{}", entries.len() - 2))
-                        .font(theme.mono_table())
+                        .font(theme.body_sm())
                         .color(theme.colors.overlay0)
                         .shrink_by(0.0),
                 );
@@ -554,7 +476,6 @@ fn runs_cell(task: &BoardTaskView, theme: &UsineTheme) -> El {
     };
 
     row()
-        .w(COL_RUNS)
         .h(20.0)
         .pr(8.0)
         .gap(8.0)
@@ -564,7 +485,7 @@ fn runs_cell(task: &BoardTaskView, theme: &UsineTheme) -> El {
         .child(
             text(run_count.to_string())
                 .align(Align::End)
-                .font(theme.mono_table())
+                .font(theme.body_sm())
                 .color(theme.colors.subtext0)
                 .shrink_by(0.0),
         )
@@ -579,7 +500,6 @@ fn pull_request_marks_cell(task: &BoardTaskView, origin_number: u64, theme: &Usi
     prs.sort_by_key(|m| m.number);
 
     let mut cell = row()
-        .w(COL_PR)
         .min_h(20.0)
         .shrink_by(0.0)
         .justify_end()
@@ -622,7 +542,7 @@ fn elapsed_cell(
 ) -> El {
     let total_ms = task_duration_ms(&task.usage, now_ms);
     if task.attempt_count == 0 && total_ms == 0 {
-        return row().w(COL_ELAPSED).h(20.0).shrink_by(0.0);
+        return row().h(20.0).shrink_by(0.0);
     }
     let untimed = task.usage.unmeasured > 0;
     let tip = if untimed {
@@ -632,10 +552,10 @@ fn elapsed_cell(
     };
     if let Some(handle) = live_elapsed {
         let suffix = if untimed { "*" } else { "" };
-        return row().w(COL_ELAPSED).shrink_by(0.0).justify_end().child(
+        return row().justify_end().child(
             text(duration_placeholder("", suffix))
                 .align(Align::End)
-                .font(theme.mono_table())
+                .font(theme.body_sm())
                 .color(theme.colors.text)
                 .help(tip)
                 .live_text(handle),
@@ -647,10 +567,10 @@ fn elapsed_cell(
     } else {
         formatted
     };
-    row().w(COL_ELAPSED).shrink_by(0.0).justify_end().child(
+    row().justify_end().child(
         text(label)
             .align(Align::End)
-            .font(theme.mono_table())
+            .font(theme.body_sm())
             .color(theme.colors.text)
             .help(tip),
     )
@@ -688,7 +608,7 @@ fn breakdown_trigger_text(
         .child(
             text(display)
                 .align(Align::End)
-                .font(theme.mono_table())
+                .font(theme.body_sm())
                 .color(if open {
                     theme.colors.mauve
                 } else {
@@ -701,14 +621,14 @@ fn breakdown_trigger_text(
 
 fn tokens_cell(task: &BoardTaskView, state: &AppState, theme: &UsineTheme) -> El {
     if task.usage.tokens == 0 && task.usage.pools.is_empty() {
-        return row().w(COL_TOKENS).h(20.0).shrink_by(0.0);
+        return row().h(20.0).shrink_by(0.0);
     }
     let formatted = format_tokens(task.usage.tokens);
     if task.usage.pools.is_empty() {
-        return row().w(COL_TOKENS).shrink_by(0.0).justify_end().child(
+        return row().justify_end().child(
             text(formatted)
                 .align(Align::End)
-                .font(theme.mono_table())
+                .font(theme.body_sm())
                 .color(theme.colors.text),
         );
     }
@@ -722,7 +642,6 @@ fn tokens_cell(task: &BoardTaskView, state: &AppState, theme: &UsineTheme) -> El
     );
 
     row()
-        .w(COL_TOKENS)
         .shrink_by(0.0)
         .justify_end()
         .child(breakdown_trigger_text(
@@ -737,7 +656,7 @@ fn tokens_cell(task: &BoardTaskView, state: &AppState, theme: &UsineTheme) -> El
 
 fn cost_cell(task: &BoardTaskView, state: &AppState, theme: &UsineTheme) -> El {
     let Some(cost) = &task.usage.cost else {
-        return row().w(COL_COST).h(20.0).shrink_by(0.0);
+        return row().h(20.0).shrink_by(0.0);
     };
 
     let unpriced = task.usage.cost_unpriced();
@@ -751,12 +670,12 @@ fn cost_cell(task: &BoardTaskView, state: &AppState, theme: &UsineTheme) -> El {
     if task.usage.pools.is_empty() {
         let mut t = text(display)
             .align(Align::End)
-            .font(theme.mono_table())
+            .font(theme.body_sm())
             .color(theme.colors.text);
         if unpriced {
             t = t.help(UNPRICED_NOTE);
         }
-        return row().w(COL_COST).shrink_by(0.0).justify_end().child(t);
+        return row().justify_end().child(t);
     }
 
     let pop_id = format!("cost:{}", task.item_key);
@@ -769,7 +688,6 @@ fn cost_cell(task: &BoardTaskView, state: &AppState, theme: &UsineTheme) -> El {
     };
 
     row()
-        .w(COL_COST)
         .shrink_by(0.0)
         .justify_end()
         .child(breakdown_trigger_text(

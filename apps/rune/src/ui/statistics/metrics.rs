@@ -4,7 +4,7 @@ use super::{
 };
 use crate::state::{format_cost, format_tokens};
 use crate::theme::{UsineTheme, icons, tone_border};
-use crate::ui::components::inset_header_corners;
+use crate::ui::components::{Column, data_table};
 use crate::ui::statistics::charts::{
     ChartHoverState, ShareBarHoverState, SparkReadoutKind, SparklineSpec, compute_spark_buckets,
     loop_share_parts, share_bar, sparkline_canvas, waiting_share_part,
@@ -478,80 +478,43 @@ pub(super) fn time_per_task_card(
         card = card.child(share_bar("stats-time-share", &parts, hover, theme));
 
         if !t.runs.is_empty() {
-            let mut table = col()
-                .key("stats-time-loops-table")
-                .w_full()
-                .radius(theme.kit.radius.sm)
-                .fill(theme.colors.crust.alpha(0.42))
-                .border_layout()
-                .border(1.0, theme.colors.border_subtle)
-                .clip_soft(0.0)
-                .child(
-                    row()
-                        .w_full()
-                        .px(12.0)
-                        .py(7.0)
-                        .gap(10.0)
-                        .corners(inset_header_corners(theme.kit.radius.sm))
-                        .fill(theme.colors.surface0.alpha(0.32))
-                        .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
-                        .child(
-                            row().grow(1.0).min_w(140.0).child(
-                                text("Loop")
-                                    .font(theme.kit.ty.small_medium)
-                                    .color(theme.colors.subtext0),
-                            ),
-                        )
-                        .child(
-                            row().w(96.0).justify_end().child(
-                                text("Closed runs")
-                                    .font(theme.kit.ty.small_medium)
-                                    .color(theme.colors.subtext0),
-                            ),
-                        )
-                        .child(
-                            row().w(112.0).justify_end().child(
-                                text("Median duration")
-                                    .font(theme.kit.ty.small_medium)
-                                    .color(theme.colors.subtext0),
-                            ),
-                        ),
-                );
-
-            for (idx, run_time) in t.runs.iter().enumerate() {
-                let mut r = row()
-                    .w_full()
-                    .px(12.0)
-                    .py(7.0)
-                    .gap(10.0)
-                    .center_y()
-                    .child(
-                        row().grow(1.0).shrink().min_w(140.0).child(
+            let table = data_table(
+                "stats-time-loops",
+                [
+                    Column::Flex("Loop", 140.0),
+                    Column::Right("Closed runs", 96.0),
+                    Column::Right("Median duration", 112.0),
+                ],
+            )
+            .nested();
+            let mut rows = Vec::new();
+            for run_time in &t.runs {
+                let r = table.row(
+                    row().py(7.0).center_y(),
+                    [
+                        row().child(
                             text(run_time.loop_name.clone())
                                 .font(theme.mono_sm())
                                 .color(theme.colors.text)
                                 .truncate(),
                         ),
-                    )
-                    .child(
-                        row().w(96.0).justify_end().child(
+                        row().justify_end().child(
                             text(format_int(run_time.runs))
-                                .font(theme.tabular_sm())
+                                .font(theme.body_sm())
                                 .color(theme.colors.subtext1),
                         ),
-                    )
-                    .child(
-                        row().w(112.0).justify_end().child(
+                        row().justify_end().child(
                             text(span_label(run_time.median_millis))
-                                .font(theme.tabular_sm())
+                                .font(theme.body_sm())
                                 .color(theme.colors.text),
                         ),
-                    );
-                if idx + 1 < t.runs.len() {
-                    r = r.border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle);
-                }
-                table = table.child(r);
+                    ],
+                );
+                rows.push(r);
             }
+            let table = table
+                .build(rows, theme)
+                .fill(theme.colors.crust.alpha(0.42));
             card = card.child(table);
         }
 

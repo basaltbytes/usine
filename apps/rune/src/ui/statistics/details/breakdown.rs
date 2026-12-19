@@ -1,12 +1,13 @@
-use super::{detail_card, median_label, outcome_total, right_cell, right_head};
+use super::{detail_card, median_label, outcome_total};
 use crate::state::{AppState, StatisticsBreakdownTab, format_cost, format_tokens};
 use crate::theme::UsineTheme;
-use crate::ui::components::{brand_mark_el, inset_header_corners};
+use crate::ui::components::{Column, brand_mark_el, data_table};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::choice_pills;
 use crate::ui::statistics::models::harness_display_label;
+use crate::ui::statistics::right_cell;
 use crate::ui::statistics::{format_int, percent_label, window_phrase};
-use rune::{El, col, row, text};
+use rune::{El, row, text};
 use usine_rune_core::api::types::{
     DurationSummaryView, OutcomeCountsView, RunStatisticsView, UsageSummaryView,
 };
@@ -108,40 +109,20 @@ pub(super) fn render_breakdown_card(
             .font(theme.kit.ty.small)
             .color(theme.colors.subtext0)
     } else {
-        let header = row()
-            .w_full()
-            .px(12.0)
-            .py(8.0)
-            .gap(10.0)
-            .center_y()
-            .corners(inset_header_corners(theme.kit.radius.sm))
-            .fill(theme.colors.surface0.alpha(0.32))
-            .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
-            .child(
-                row().grow(1.0).min_w(180.0).child(
-                    text("Name")
-                        .font(theme.kit.ty.small_medium)
-                        .color(theme.colors.subtext0),
-                ),
-            )
-            .child(right_head(count_col_label, 72.0, theme))
-            .child(right_head("Succeeded", 82.0, theme))
-            .child(right_head("Failed", 68.0, theme))
-            .child(right_head("Median time", 92.0, theme))
-            .child(right_head("Tokens", 86.0, theme))
-            .child(right_head("Est. cost", 84.0, theme));
-
-        let mut table = col()
-            .key(format!("stats-breakdown-table-{selected}"))
-            .w_full()
-            .min_w(720.0)
-            .radius(theme.kit.radius.sm)
-            .fill(theme.colors.crust.alpha(0.42))
-            .border_layout()
-            .border(1.0, theme.colors.border_subtle)
-            .clip_soft(0.0)
-            .child(header);
-
+        let table = data_table(
+            "stats-breakdown",
+            [
+                Column::Flex("Name", 180.0),
+                Column::Right(count_col_label, 72.0),
+                Column::Right("Succeeded", 82.0),
+                Column::Right("Failed", 68.0),
+                Column::Right("Median time", 92.0),
+                Column::Right("Tokens", 86.0),
+                Column::Right("Est. cost", 84.0),
+            ],
+        )
+        .nested();
+        let mut rows = Vec::new();
         for (idx, entry) in entries.iter().enumerate() {
             let total = outcome_total(entry.outcomes);
             let brand_mark = entry
@@ -150,7 +131,7 @@ pub(super) fn render_breakdown_card(
                 .and_then(|h| h.mark.as_ref())
                 .map(brand_mark_el);
 
-            let mut name_cell = row().grow(1.0).shrink().min_w(180.0).gap(6.0).center_y();
+            let mut name_cell = row().gap(6.0).center_y();
             if let Some(mark) = brand_mark {
                 name_cell = name_cell.child(mark);
             }
@@ -159,7 +140,7 @@ pub(super) fn render_breakdown_card(
                     .font(if tab == StatisticsBreakdownTab::Model {
                         theme.mono_sm()
                     } else {
-                        theme.kit.ty.ui
+                        theme.body_sm()
                     })
                     .color(theme.colors.text)
                     .truncate(),
@@ -179,60 +160,46 @@ pub(super) fn render_breakdown_card(
                 .unwrap_or_else(|| "—".to_owned());
 
             let safe_name = sanitize_key_segment(&entry.name);
-            let mut row_el = row()
-                .key(format!("stats-breakdown-row-{selected}-{idx}-{safe_name}"))
-                .w_full()
-                .px(12.0)
-                .py(8.0)
-                .gap(10.0)
-                .center_y()
-                .child(name_cell)
-                .child(right_cell(
-                    format_int(total),
-                    72.0,
-                    theme.colors.text,
-                    theme,
-                ))
-                .child(right_cell(
-                    percent_label(entry.outcomes.succeeded, total),
-                    82.0,
-                    theme.colors.run_succeeded,
-                    theme,
-                ))
-                .child(right_cell(
-                    format_int(entry.outcomes.failed),
-                    68.0,
-                    if entry.outcomes.failed > 0 {
-                        theme.colors.run_failed
-                    } else {
-                        theme.colors.overlay0
-                    },
-                    theme,
-                ))
-                .child(right_cell(
-                    median_label(entry.time),
-                    92.0,
-                    theme.colors.subtext1,
-                    theme,
-                ))
-                .child(right_cell(tokens_str, 86.0, theme.colors.subtext1, theme))
-                .child(right_cell(
-                    cost_str,
-                    84.0,
-                    if entry.usage.cost.is_some() {
-                        theme.colors.text
-                    } else {
-                        theme.colors.overlay0
-                    },
-                    theme,
-                ));
-
-            if idx + 1 < entries.len() {
-                row_el = row_el.border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle);
-            }
-            table = table.child(row_el);
+            let r = table.row(
+                row()
+                    .key(format!("stats-breakdown-row-{selected}-{idx}-{safe_name}"))
+                    .py(8.0)
+                    .center_y(),
+                [
+                    name_cell,
+                    right_cell(format_int(total), theme.colors.text, theme),
+                    right_cell(
+                        percent_label(entry.outcomes.succeeded, total),
+                        theme.colors.run_succeeded,
+                        theme,
+                    ),
+                    right_cell(
+                        format_int(entry.outcomes.failed),
+                        if entry.outcomes.failed > 0 {
+                            theme.colors.run_failed
+                        } else {
+                            theme.colors.overlay0
+                        },
+                        theme,
+                    ),
+                    right_cell(median_label(entry.time), theme.colors.subtext1, theme),
+                    right_cell(tokens_str, theme.colors.subtext1, theme),
+                    right_cell(
+                        cost_str,
+                        if entry.usage.cost.is_some() {
+                            theme.colors.text
+                        } else {
+                            theme.colors.overlay0
+                        },
+                        theme,
+                    ),
+                ],
+            );
+            rows.push(r);
         }
-        col().w_full().scroll_x().child(table)
+        table
+            .build(rows, theme)
+            .fill(theme.colors.crust.alpha(0.42))
     };
 
     detail_card(title, Some(tabs_el), body, theme)

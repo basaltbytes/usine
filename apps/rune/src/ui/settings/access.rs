@@ -7,7 +7,7 @@ mod grants;
 
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{empty_state, inset_header_corners};
+use crate::ui::components::{Column, data_table, empty_state};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
     PageKind, set_optional, settings_card, settings_page, settings_page_header, status_pill,
@@ -437,46 +437,17 @@ fn bindings_card(state: &AppState, project: Option<&str>, theme: &UsineTheme) ->
             theme,
         )
     } else {
-        let mut table = col()
-            .key("access-bindings-table")
-            .w_full()
-            .radius(theme.kit.radius.sm)
-            .border_layout()
-            .border(1.0, theme.colors.border_subtle)
-            .clip_soft(0.0)
-            .child(
-                row()
-                    .w_full()
-                    .px(12.0)
-                    .py(8.0)
-                    .gap(12.0)
-                    .corners(inset_header_corners(theme.kit.radius.sm))
-                    .fill(theme.colors.surface0.alpha(0.32))
-                    .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
-                    .child(
-                        col().grow(2.0).shrink().min_w(0.0).child(
-                            text("Binding")
-                                .font(theme.kit.ty.small_medium)
-                                .color(theme.colors.subtext0),
-                        ),
-                    )
-                    .child(
-                        col().grow(1.5).shrink().min_w(0.0).child(
-                            text("Member")
-                                .font(theme.kit.ty.small_medium)
-                                .color(theme.colors.subtext0),
-                        ),
-                    )
-                    .child(
-                        row().w(120.0).shrink_by(0.0).justify_end().child(
-                            text("Role")
-                                .font(theme.kit.ty.small_medium)
-                                .color(theme.colors.subtext0),
-                        ),
-                    ),
-            );
-
-        for (idx, binding) in bindings.iter().enumerate() {
+        let table = data_table(
+            "access-bindings",
+            [
+                Column::Flex("Binding", 168.0),
+                Column::Left("Member", 220.0),
+                Column::Right("Role", 120.0),
+            ],
+        )
+        .nested();
+        let mut rows = Vec::new();
+        for binding in &bindings {
             let (member_text, enrolled) = resolve_member_login(state, binding.member);
             let target_route = match project {
                 Some(p) => Route::ProjectBinding {
@@ -488,28 +459,24 @@ fn bindings_card(state: &AppState, project: Option<&str>, theme: &UsineTheme) ->
                 },
             };
             let safe_name = sanitize_key_segment(&binding.name);
-            let mut tr = row()
-                .key(format!("access-binding-row-{safe_name}"))
-                .role("button")
-                .w_full()
-                .px(12.0)
-                .py(10.0)
-                .gap(12.0)
-                .center_y()
-                .cursor(Cursor::Pointer)
-                .focusable(true)
-                .hover_fill(theme.colors.surface0.alpha(0.45))
-                .on_press(move |s: &mut AppState| s.request_navigate(target_route.clone()))
-                .child(
-                    col().grow(2.0).shrink().min_w(0.0).child(
+            let tr = table.row(
+                row()
+                    .key(format!("access-binding-row-{safe_name}"))
+                    .role("button")
+                    .py(10.0)
+                    .center_y()
+                    .cursor(Cursor::Pointer)
+                    .focusable(true)
+                    .hover_fill(theme.colors.surface0.alpha(0.45))
+                    .on_press(move |s: &mut AppState| s.request_navigate(target_route.clone())),
+                [
+                    col().child(
                         text(binding.name.clone())
-                            .font(theme.kit.ty.ui_medium)
+                            .font(theme.body_sm())
                             .color(theme.colors.text)
                             .truncate(),
                     ),
-                )
-                .child(
-                    col().grow(1.5).shrink().min_w(0.0).child(
+                    col().child(
                         text(if enrolled {
                             format!("@{member_text}")
                         } else {
@@ -523,11 +490,7 @@ fn bindings_card(state: &AppState, project: Option<&str>, theme: &UsineTheme) ->
                         })
                         .truncate(),
                     ),
-                )
-                .child(
                     row()
-                        .w(120.0)
-                        .shrink_by(0.0)
                         .gap(6.0)
                         .center_y()
                         .justify_end()
@@ -537,13 +500,11 @@ fn bindings_card(state: &AppState, project: Option<&str>, theme: &UsineTheme) ->
                             theme,
                         ))
                         .child(icon(&icons::CHEVRON_RIGHT, 13.0).color(theme.colors.overlay0)),
-                );
-            if idx > 0 {
-                tr = tr.border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle);
-            }
-            table = table.child(tr);
+                ],
+            );
+            rows.push(tr);
         }
-        table
+        table.build(rows, theme)
     };
 
     settings_card(
