@@ -10,6 +10,7 @@ use usine_rune_core::commands::{AppCommand, RunActionKind};
 
 use crate::state::{AppState, NeedAction};
 use crate::theme::{UsineTheme, icons};
+use crate::ui::palette::page;
 
 /// Controls sizing and key namespace for a rendered [`stall_action_button`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -295,11 +296,17 @@ pub fn stall_action_button(
                 action,
                 format!("{prefix}-action-{item_key}-{}", stalled.loop_name),
                 size,
-                false,
+                NoticeContext::Standalone,
                 theme,
             )
         }),
     }
+}
+
+pub(crate) enum NoticeContext<'a> {
+    Standalone,
+    Need(&'a str),
+    Pending,
 }
 
 /// Renders a server-declared [`Action`] (`Action::Open` or `Action::Operation`) as a button wired
@@ -308,9 +315,10 @@ pub(crate) fn render_notice_action_button(
     action: Action,
     key: String,
     size: ControlSize,
-    disabled: bool,
+    context: NoticeContext<'_>,
     theme: &UsineTheme,
 ) -> Option<El> {
+    let disabled = matches!(context, NoticeContext::Pending);
     match &action {
         Action::Open { label, .. } => {
             let label = label.clone();
@@ -329,21 +337,30 @@ pub(crate) fn render_notice_action_button(
             )
         }
         Action::Operation { label, can, .. } => {
-            let label = label.clone();
+            let command = match context {
+                NoticeContext::Need(title) if page::collecting() => {
+                    Some(format!("{label} · {title}"))
+                }
+                _ => None,
+            };
             let allowed = can.allowed && !disabled;
-            let refusal = can.reason_plain();
-            let action_c = action.clone();
-            let mut btn = Button::new(label)
+            let mut btn = Button::new(label.clone())
                 .variant(ButtonVariant::Outline)
                 .control_size(size)
                 .disabled(!allowed);
-            if let Some(reason) = refusal {
+            if let Some(reason) = can.reason_plain() {
                 btn = btn.help(reason);
             }
             if allowed {
-                btn = btn.on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
-                    s.trigger_operation_action(action_c.clone(), tx);
+                let handler = move |s: &mut AppState, tx: &mut Tx| {
+                    s.trigger_operation_action(action.clone(), tx);
+                };
+                btn = btn.on_press_tx(match command {
+                    Some(title) => page::action_tx(title, handler),
+                    None => handler,
                 });
+            } else if let Some(title) = command {
+                page::denied(title, can);
             }
             Some(btn.build(&theme.kit).key(key))
         }

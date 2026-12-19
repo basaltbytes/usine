@@ -11,9 +11,7 @@ use crate::state::AppState;
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{described_label_chip, empty_state, panel_card, status_badge};
 use crate::ui::loops::nodes::{stream_icon, stream_short_label};
-use crate::ui::loops::state::{
-    LoopsViewMode, open_loop_drawer, open_new_loop_modal, open_preview_modal,
-};
+use crate::ui::loops::state::{LoopsViewMode, open_loop_drawer, open_new_loop_modal};
 
 pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme) -> El {
     let config = state.configuration.as_ref();
@@ -99,7 +97,6 @@ fn loop_list_row(state: &AppState, project_id: &str, lp: &LoopFileView, theme: &
         .as_ref()
         .and_then(|cfg| cfg.agents.iter().find(|a| a.name == lp.agent));
 
-    let name_for_pause = lp.name.clone();
     let name_for_flow = lp.name.clone();
     let name_for_edit = lp.name.clone();
     let is_item_stream = stream.is_item_stream();
@@ -186,25 +183,7 @@ fn loop_list_row(state: &AppState, project_id: &str, lp: &LoopFileView, theme: &
 
     let mut actions = row().gap(6.0).center_y().shrink_by(0.0).flex_wrap();
     actions = actions.child(
-        Button::new(if paused { "Resume" } else { "Pause" })
-            .icon(if paused { &icons::PLAY } else { &icons::PAUSE })
-            .variant(if paused {
-                ButtonVariant::Contrast
-            } else {
-                ButtonVariant::Neutral
-            })
-            .control_size(ControlSize::Small)
-            .on_press(move |s: &mut AppState| {
-                if paused {
-                    open_preview_modal(s, &name_for_pause, true);
-                } else {
-                    s.send(AppCommand::ToggleLoopPause {
-                        loop_name: name_for_pause.clone(),
-                        pause: true,
-                    });
-                }
-            })
-            .build(&theme.kit)
+        super::pause_resume_button(&lp.name, paused, lp.can.as_ref(), theme)
             .key(format!("list-loop-toggle-{}", lp.name)),
     );
 

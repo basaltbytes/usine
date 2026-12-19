@@ -158,25 +158,6 @@ impl FetchCtx {
                     });
                 }
             },
-            AppCommand::CheckMerge {
-                repository,
-                pull_number,
-                head,
-            } => match self
-                .client
-                .check_merge(&repository, pull_number, head.as_deref())
-                .await
-            {
-                Ok(merge) => {
-                    self.emit(BackendEvent::MergeCheckLoaded {
-                        repository,
-                        pull_number,
-                        merge,
-                    });
-                    self.finish_action("Check merge", Ok(()));
-                }
-                Err(err) => self.finish_action("Check merge", Err(err)),
-            },
             AppCommand::MergePull {
                 repository,
                 pull_number,
@@ -698,7 +679,7 @@ impl FetchCtx {
         }
     }
 
-    fn finish_action(&self, label: &str, result: Result<(), ApiError>) {
+    pub(super) fn finish_action(&self, label: &str, result: Result<(), ApiError>) {
         match result {
             Ok(()) => {
                 info!(action = label, "Operator action completed");

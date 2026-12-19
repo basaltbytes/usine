@@ -53,7 +53,7 @@ impl RuntimeActor {
                     let gen_id = self.current_gen();
                     self.start_sse_stream(gen_id, client);
                 }
-                self.refresh_all_active(true);
+                self.refresh_all_active();
             }
             AppCommand::SelectProject(project) => {
                 self.active_view.enter_project(project.clone(), false);
@@ -148,6 +148,11 @@ impl RuntimeActor {
                     });
                 }
             }
+            AppCommand::CheckMerge {
+                repository,
+                pull_number,
+                head,
+            } => self.check_merge(repository, pull_number, head),
             AppCommand::CloseTask => {
                 self.active_view.task = None;
             }
@@ -391,6 +396,7 @@ impl RuntimeActor {
                     });
                 }
             }
+            AppCommand::CloseRunStatistics => self.active_view.run_statistics_active = false,
             AppCommand::LoadRunStatistics { window } => {
                 self.active_view.run_statistics_window = window;
                 self.active_view.run_statistics_active = true;

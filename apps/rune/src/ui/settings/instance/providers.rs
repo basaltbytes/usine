@@ -11,6 +11,7 @@ use crate::state::{AppState, full_time_label};
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{brand_mark_el, empty_state, open_external_url, usine_mark_running_el};
 use crate::ui::markdown::sanitize_key_segment;
+use crate::ui::palette::page::PageButton;
 use crate::ui::settings::editor::{settings_card, status_pill};
 
 pub(super) fn provider_connections_card(state: &AppState, theme: &UsineTheme) -> El {
@@ -218,13 +219,16 @@ fn provider_entry_row(
                     ButtonVariant::Contrast
                 })
                 .control_size(ControlSize::Small)
-                .disabled(waiting)
-                .on_press(move |s: &mut AppState| {
-                    s.send(AppCommand::StartProviderLogin {
-                        target: tgt.clone(),
-                        provider: prov.clone(),
-                    });
-                })
+                .page_action(
+                    format!("{label} · {} ({target_id})", entry.label),
+                    !waiting,
+                    move |s: &mut AppState| {
+                        s.send(AppCommand::StartProviderLogin {
+                            target: tgt.clone(),
+                            provider: prov.clone(),
+                        });
+                    },
+                )
                 .build(&theme.kit)
                 .key(format!("instance-prov-login-{safe_key}")),
         );
@@ -237,13 +241,16 @@ fn provider_entry_row(
             Button::new("Disconnect")
                 .variant(ButtonVariant::GhostMuted)
                 .control_size(ControlSize::Small)
-                .disabled(waiting)
-                .on_press(move |s: &mut AppState| {
-                    s.send(AppCommand::DisconnectProvider {
-                        target: tgt.clone(),
-                        provider: prov.clone(),
-                    });
-                })
+                .page_action(
+                    format!("Disconnect · {} ({target_id})", entry.label),
+                    !waiting,
+                    move |s: &mut AppState| {
+                        s.send(AppCommand::DisconnectProvider {
+                            target: tgt.clone(),
+                            provider: prov.clone(),
+                        });
+                    },
+                )
                 .build(&theme.kit)
                 .key(format!("instance-prov-disconnect-{safe_key}")),
         );

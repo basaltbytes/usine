@@ -82,12 +82,10 @@ pub(crate) fn run_details_disclosure(state: &AppState, theme: &UsineTheme) -> El
             if !next_open {
                 s.statistics.throughput_hover.clear();
                 s.statistics.attention_hover.clear();
-            }
-            if next_open
-                && s.statistics.runs_data_for(s.statistics.window).is_none()
-                && !s.statistics.runs_loading
-            {
-                s.statistics.runs_loading = true;
+                s.send(AppCommand::CloseRunStatistics);
+            } else {
+                s.statistics.runs_loading =
+                    s.statistics.runs_data_for(s.statistics.window).is_none();
                 s.statistics.runs_error = None;
                 s.send(AppCommand::LoadRunStatistics {
                     window: s.statistics.window,

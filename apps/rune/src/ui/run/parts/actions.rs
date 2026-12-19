@@ -12,6 +12,7 @@ use usine_rune_core::commands::{AppCommand, RunActionKind};
 
 use crate::state::{AppState, RunEditFormState, RunEditIntent};
 use crate::theme::{ThemedPopover, UsineTheme, icons};
+use crate::ui::palette::page::{self, PageButton};
 
 use super::{RUN_AGAIN_BLOCKED_NOTE, RunTarget, harness_label_for, inline_error_el};
 
@@ -267,6 +268,14 @@ pub fn contextual_actions_el(
     let has_overlays = overlays.is_some();
     let busy = target.pending_action(state).is_some();
     let confirm_cancel = target.confirm_cancel(state);
+    if !busy && !confirm_cancel && page::collecting() {
+        if let Some(reason) = &refusal {
+            page::refusal("Run actions", reason.clone());
+        }
+        for action in plan.primary.iter().chain(&plan.secondary).chain(&plan.more) {
+            page::register_action(action.label(), planned_handler(action, run, target));
+        }
+    }
     let more_open = target.actions_more_open(state);
     let mut details = Vec::new();
 
@@ -342,9 +351,8 @@ pub fn contextual_actions_el(
                 Button::new("Apply CI labels")
                     .variant(ButtonVariant::Neutral)
                     .control_size(target.action_size())
-                    .disabled(busy)
                     .help("After CI on the same head passes, apply the labels that the CI wait records and mark the failure resolved")
-                    .on_press(move |s: &mut AppState| {
+                    .page_action("Apply CI labels", !busy, move |s: &mut AppState| {
                         target.begin_action(s, "Applying CI labels…");
                         s.send(AppCommand::RunAction {
                             run_id: rid.clone(),
@@ -441,11 +449,10 @@ pub fn contextual_actions_el(
                 Button::new(outcome.clone())
                     .variant(ButtonVariant::Neutral)
                     .control_size(target.action_size())
-                    .disabled(busy)
                     .help(format!(
                         "Apply the label changes of outcome {outcome}, record it, and close the run as succeeded"
                     ))
-                    .on_press(move |s: &mut AppState| {
+                    .page_action(format!("Pick {outcome}"), !busy, move |s: &mut AppState| {
                         target.begin_action(s, "Applying the outcome…");
                         s.send(AppCommand::RunAction {
                             run_id: rid.clone(),
@@ -521,18 +528,12 @@ fn build_planned_button(
 ) -> El {
     let prefix = target.key_prefix();
     let key = format!("{prefix}-action-{}", action.key_slug());
-    let action_c = action.clone();
-    let run_id = run.id.clone();
-    let task = run.task.clone();
-    let agent = run.agent.clone();
 
     let mut btn = Button::new(action.label())
         .variant(variant)
         .control_size(target.action_size())
         .disabled(busy)
-        .on_press(move |s: &mut AppState| {
-            dispatch_planned_action(s, &action_c, &run_id, &task, &agent, target);
-        });
+        .on_press(planned_handler(action, run, target));
     if matches!(action, PlannedAction::Approve) {
         btn = btn.icon(&icons::CHECK);
     }
@@ -559,10 +560,6 @@ fn build_overflow_menu_item(
     } else {
         theme.colors.surface0
     };
-    let action_c = action.clone();
-    let run_id = run.id.clone();
-    let task = run.task.clone();
-    let agent = run.agent.clone();
 
     let mut item = row()
         .key(key)
@@ -584,12 +581,24 @@ fn build_overflow_menu_item(
         );
 
     if !busy {
-        item = item.on_press(move |s: &mut AppState| {
-            target.set_actions_more_open(s, false);
-            dispatch_planned_action(s, &action_c, &run_id, &task, &agent, target);
-        });
+        item = item.on_press(planned_handler(action, run, target));
     }
     item
+}
+
+fn planned_handler(
+    action: &PlannedAction,
+    run: &RunView,
+    target: RunTarget,
+) -> impl Fn(&mut AppState) + use<> {
+    let action = action.clone();
+    let id = run.id.clone();
+    let task = run.task.clone();
+    let agent = run.agent.clone();
+    move |state| {
+        target.set_actions_more_open(state, false);
+        dispatch_planned_action(state, &action, &id, &task, &agent, target);
+    }
 }
 
 fn dispatch_planned_action(

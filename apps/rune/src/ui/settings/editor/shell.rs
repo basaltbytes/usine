@@ -16,6 +16,7 @@ use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{loading_skeleton_panel, usine_mark_running_el};
 use crate::ui::markdown::sanitize_key_segment;
+use crate::ui::palette::page::{self, PageButton};
 
 /// Configuration metadata describing an entity edited through [`entity_editor_shell`].
 #[derive(Clone, Debug)]
@@ -240,6 +241,9 @@ pub fn entity_editor_shell(
         }
     }
 
+    let capabilities = ed.entity.as_ref().and_then(|entity| entity.can.as_ref());
+    let replace = capabilities.map(|can| &can.replace_configuration_entity);
+    let delete = capabilities.map(|can| &can.delete_configuration_entity);
     let show_editor = config.can_edit && (config.direct_edit || ed.editing || ed.creating);
 
     // 2. Top editor bar with file path badge + action buttons.
@@ -306,13 +310,13 @@ pub fn entity_editor_shell(
                     .key(format!("entity-cancel-edit-{safe_id}")),
             );
         } else {
+            let enabled = !ed.confirm_delete && page::permitted("Edit", replace);
             actions = actions.child(
                 Button::new("Edit")
                     .icon(&icons::EDIT)
                     .variant(ButtonVariant::Outline)
                     .control_size(ControlSize::Regular)
-                    .disabled(ed.confirm_delete)
-                    .on_press(|s: &mut AppState| {
+                    .page_action("Edit", enabled, |s: &mut AppState| {
                         s.entity_editor.editing = true;
                         s.entity_editor.confirm_delete = false;
                         s.entity_editor.write_error = None;
@@ -324,13 +328,13 @@ pub fn entity_editor_shell(
     }
 
     if config.can_delete && !ed.creating && ed.entity.is_some() && !ed.confirm_delete {
+        let enabled = !ed.saving && !ed.deleting && page::permitted("Delete", delete);
         actions = actions.child(
             Button::new("Delete")
                 .icon(&icons::TRASH)
                 .variant(ButtonVariant::Danger)
                 .control_size(ControlSize::Regular)
-                .disabled(ed.saving || ed.deleting)
-                .on_press(|s: &mut AppState| {
+                .page_action("Delete", enabled, |s: &mut AppState| {
                     s.entity_editor.confirm_delete = true;
                     s.entity_editor.write_error = None;
                 })
@@ -558,6 +562,14 @@ pub fn entity_editor_shell(
     // 7. Bottom Save bar when editing.
     if show_editor && !ed.confirm_delete {
         let direct = config.direct_edit;
+        let save_title = if ed.creating {
+            "Create"
+        } else if config.kind == "plugin" {
+            "Save plugin settings"
+        } else {
+            "Save changes"
+        };
+        let enabled = !ed.saving && (ed.creating || page::permitted(save_title, replace));
         let save_kind = config.kind.clone();
         let save_id = config.identifier.clone();
         let text_mode = ed.text_mode;
@@ -632,8 +644,7 @@ pub fn entity_editor_shell(
                         })
                         .variant(ButtonVariant::Contrast)
                         .control_size(ControlSize::Regular)
-                        .disabled(ed.saving)
-                        .on_press(move |s: &mut AppState| {
+                        .page_action(save_title, enabled, move |s: &mut AppState| {
                             if text_mode {
                                 let raw = s.entity_editor.source_input.text.clone();
                                 dispatch_entity_save(s, &save_kind, &save_id, None, Some(raw));

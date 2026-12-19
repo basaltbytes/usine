@@ -16,6 +16,7 @@ use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::board::card::{BoardCardParams, board_card, task_stall};
 use crate::ui::board::flow::{LaneFlow, flow_arrow};
 use crate::ui::components::project_label_chip;
+use crate::ui::palette::page;
 
 /// Fixed logical width of an expanded Kanban column (`w-68` = 272px).
 pub const COLUMN_WIDTH: f32 = 272.0;
@@ -109,8 +110,8 @@ pub fn board_column(params: BoardColumnParams<'_>) -> El {
                 .variant(IconButtonVariant::GhostMuted)
                 .control_size(ControlSize::Small)
                 .label(fold_tip.clone())
-                .help(fold_tip)
-                .on_press(move |s: &mut AppState| {
+                .help(fold_tip.clone())
+                .on_press(page::action(fold_tip, move |s: &mut AppState| {
                     let key = lane_fold_key(&proj, &lid);
                     s.board_ui.fold_overrides.insert(key, true);
                     s.send(AppCommand::SetLaneFolded {
@@ -118,7 +119,7 @@ pub fn board_column(params: BoardColumnParams<'_>) -> El {
                         lane_id: lid.clone(),
                         folded: true,
                     });
-                })
+                }))
                 .build(&theme.kit)
                 .key(format!("lane-fold-btn-{}", lane.id())),
         );
@@ -352,34 +353,37 @@ fn lane_rail(project_id: &str, lane: &BoardLaneView, theme: &UsineTheme) -> El {
         .border(1.0, theme.colors.border_subtle)
         .hover(theme.colors.surface0.alpha(0.50))
         .cursor(Cursor::Pointer)
-        .help(open_tip)
-        .on_press_tx(move |s: &mut AppState, tx: &mut rune::Tx| {
-            let fold_key = lane_fold_key(&pid, &lid);
-            s.board_ui.fold_overrides.insert(fold_key, false);
-            tx.scroll_into_view(format!("lane-col-{lid}"));
-            s.send(AppCommand::SetLaneFolded {
-                project: pid.clone(),
-                lane_id: lid.clone(),
-                folded: false,
-            });
-            if needs_paginated_load {
-                let cache_key = (pid.clone(), lid.clone());
-                let should_load = s
-                    .folded_lanes
-                    .get(&cache_key)
-                    .is_none_or(|f| !f.loading && f.items.is_empty());
-                if should_load {
-                    let entry = s.folded_lanes.entry(cache_key).or_default();
-                    entry.loading = true;
-                    entry.error = None;
-                    s.send(AppCommand::LoadFoldedLane {
-                        project: pid.clone(),
-                        lane: lid.clone(),
-                        offset: 0,
-                    });
+        .help(open_tip.clone())
+        .on_press_tx(page::action_tx(
+            open_tip,
+            move |s: &mut AppState, tx: &mut rune::Tx| {
+                let fold_key = lane_fold_key(&pid, &lid);
+                s.board_ui.fold_overrides.insert(fold_key, false);
+                tx.scroll_into_view(format!("lane-col-{lid}"));
+                s.send(AppCommand::SetLaneFolded {
+                    project: pid.clone(),
+                    lane_id: lid.clone(),
+                    folded: false,
+                });
+                if needs_paginated_load {
+                    let cache_key = (pid.clone(), lid.clone());
+                    let should_load = s
+                        .folded_lanes
+                        .get(&cache_key)
+                        .is_none_or(|f| !f.loading && f.items.is_empty());
+                    if should_load {
+                        let entry = s.folded_lanes.entry(cache_key).or_default();
+                        entry.loading = true;
+                        entry.error = None;
+                        s.send(AppCommand::LoadFoldedLane {
+                            project: pid.clone(),
+                            lane: lid.clone(),
+                            offset: 0,
+                        });
+                    }
                 }
-            }
-        })
+            },
+        ))
         .child(
             text(lane.total_count().to_string())
                 .font(theme.tabular_sm())
