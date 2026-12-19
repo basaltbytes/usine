@@ -16,6 +16,10 @@ Configuration forms preserve keys that the server supplies even when the desktop
 
 The board supports GitHub issue creation in a project repository, with optional labels from a writable lane. **Needs attention** on Overview and in the notification tray links to pending supervisor conversations and lets operators return an answer while background work is running. The Flow editor preserves cycle refunds on loop outcomes. In instance settings, **Check** requests fresh server upgrade status when the session permits it.
 
+## Needs attention
+
+[Review items that need attention](../docs/src/content/docs/guides/use-the-desktop-app.md#review-items-that-need-attention) on Overview or in the notification tray. Both group entries by kind, show relative times, and link to the full Markdown notice and the source item. Operation buttons share pending state across views and show errors inline. Overview also shows approval reasons for running and recent runs.
+
 ## Architecture
 
 The Cargo workspace contains two crates with `#![forbid(unsafe_code)]`:

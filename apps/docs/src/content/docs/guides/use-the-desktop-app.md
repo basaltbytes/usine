@@ -153,6 +153,16 @@ Each page starts with a heading. Look to its right for actions such as **New loo
 
 In project and instance settings, use the tabs below the heading to switch between **General**, **Access**, and **History**. Your permissions determine which tabs appear. Lists use the available width. Editors stay in a narrower column on wide windows.
 
+## Review items that need attention
+
+Open **Overview** or select the bell in the toolbar. **Needs attention** groups entries by kind and shows the count for each group. Hover over a relative time to see the exact timestamp. If the server supplies no time for the entry or its run, **First seen** shows when the desktop app first received the entry during this session.
+
+Select **Details** to read the full notice with Markdown formatting. Select a linked heading to open the issue or pull request in your browser. For an exhausted cycle budget, you can also select **Open item**.
+
+While an operation runs, its button shows a spinner and other operations on the same target are disabled. If the operation fails or you lack permission, the reason appears beside the button.
+
+On **Overview**, **Running** and **Recent runs** show the approval reason when the run has one. Hover over the reason to read the full text.
+
 ## Configure the supervisor and loop access
 
 As an instance admin, open **Instance > Settings**. Enter Markdown in **Supervisor persona** to give the supervisor [standing instructions](/reference/configuration/settings/#standing-instructions). Turning off the supervisor preserves the instructions. Clear the field and save to remove them.
