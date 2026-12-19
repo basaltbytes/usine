@@ -72,11 +72,18 @@ impl RefreshSlot {
     }
 }
 
-/// Per-slot refresh flags merged across coalesced requests while a slot is in flight.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum RefreshSource {
+    #[default]
+    Direct,
+    Live,
+}
+
+/// Per-slot refresh flags merged across coalesced requests while a slot is in flight.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct SlotOptions {
     /// Only event-stream reads wait for the interval and a visible window.
-    pub live: bool,
+    pub source: RefreshSource,
     /// Upgrades a [`RefreshSlot::Overview`] fetch from `shell` view to `full` view.
     pub overview_full: bool,
     /// Upgrades a [`RefreshSlot::Project`] fetch from `board` view to `full` view.
@@ -89,7 +96,9 @@ pub(crate) struct SlotOptions {
 
 impl SlotOptions {
     pub(crate) fn merge(&mut self, other: Self) {
-        self.live &= other.live;
+        if other.source == RefreshSource::Direct {
+            self.source = RefreshSource::Direct;
+        }
         self.overview_full |= other.overview_full;
         self.project_full |= other.project_full;
         self.full_reload |= other.full_reload;
@@ -110,7 +119,7 @@ impl SlotState {
         if self.in_flight {
             return None;
         }
-        if !options.live {
+        if options.source == RefreshSource::Direct {
             return Some(now);
         }
         if !visible && !slot.runs_while_hidden() {
@@ -210,7 +219,7 @@ mod tests {
 
     fn live() -> SlotOptions {
         SlotOptions {
-            live: true,
+            source: RefreshSource::Live,
             ..SlotOptions::default()
         }
     }

@@ -57,10 +57,15 @@ async fn hidden_window_keeps_badges_live_and_replays_each_other_read_once() {
         "/api/views/attention" | "/api/conversations/unread"
     )));
 
+    actor.handle_change_notice(notice(&["activity"]));
+    tokio::time::advance(Duration::from_millis(100)).await;
+    actor.handle_change_notice(notice(&["activity"]));
     let wake = actor
         .next_refresh_deadline()
         .expect("wake even without another notice");
     sink.hidden.store(false, Ordering::Relaxed);
+    actor.flush_due_refreshes();
+    finish_reads(&mut actor, &mut rx).await;
     tokio::time::sleep_until(wake).await;
     actor.flush_due_refreshes();
     finish_reads(&mut actor, &mut rx).await;

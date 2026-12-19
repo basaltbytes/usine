@@ -53,7 +53,7 @@ impl RuntimeActor {
                     let gen_id = self.current_gen();
                     self.start_sse_stream(gen_id, client);
                 }
-                self.refresh_all_active(true);
+                self.refresh_all_active();
             }
             AppCommand::SelectProject(project) => {
                 self.active_view.enter_project(project.clone(), false);

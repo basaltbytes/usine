@@ -28,7 +28,7 @@ use crate::runtime::fetch::{
 };
 use crate::runtime::invalidation::{RefreshPlan, plan_invalidation};
 use crate::runtime::mutations::run_action_label;
-use crate::runtime::refresh::{RefreshCoordinator, RefreshSlot, SlotOptions};
+use crate::runtime::refresh::{RefreshCoordinator, RefreshSlot, RefreshSource, SlotOptions};
 use crate::runtime::setup_flow::PendingSetupManifest;
 use crate::runtime::updates::UpdaterHandle;
 #[cfg(test)]

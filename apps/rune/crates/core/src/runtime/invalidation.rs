@@ -28,6 +28,7 @@ pub(crate) struct RefreshPlan {
     pub config_revisions: bool,
     pub conversation_status: bool,
     pub conversations: bool,
+    pub unread: bool,
     pub active_conversation: bool,
     pub supervisor_grants: bool,
     pub supervisor_actions: bool,
@@ -37,6 +38,14 @@ pub(crate) struct RefreshPlan {
 }
 
 impl RefreshPlan {
+    pub(crate) fn take_badges(&mut self) -> Self {
+        Self {
+            attention: std::mem::take(&mut self.attention),
+            unread: std::mem::take(&mut self.unread),
+            ..Self::default()
+        }
+    }
+
     /// Merges another [`RefreshPlan`] into `self` by OR-ing every requested read flag.
     pub(crate) fn merge(&mut self, other: Self) {
         self.session |= other.session;
@@ -60,6 +69,7 @@ impl RefreshPlan {
         self.config_revisions |= other.config_revisions;
         self.conversation_status |= other.conversation_status;
         self.conversations |= other.conversations;
+        self.unread |= other.unread;
         self.active_conversation |= other.active_conversation;
         self.supervisor_grants |= other.supervisor_grants;
         self.supervisor_actions |= other.supervisor_actions;
@@ -91,6 +101,7 @@ impl RefreshPlan {
             || self.config_revisions
             || self.conversation_status
             || self.conversations
+            || self.unread
             || self.active_conversation
             || self.supervisor_grants
             || self.supervisor_actions
@@ -156,6 +167,7 @@ pub(crate) fn plan_invalidation(notice: &ChangeNotice, view: &ActiveView) -> Ref
             config_revisions: view.is_history_active(),
             conversation_status: true,
             conversations: true,
+            unread: true,
             active_conversation: view.conversation_id.is_some(),
             supervisor_grants: view.is_supervisor_permissions_active(),
             supervisor_actions: view.is_supervisor_permissions_active(),
@@ -252,6 +264,7 @@ pub(crate) fn plan_invalidation(notice: &ChangeNotice, view: &ActiveView) -> Ref
             "conversation" => {
                 // Always refresh the conversations list across every route so unread badges stay live.
                 plan.conversations = true;
+                plan.unread = true;
                 if let Some(active_conv) = &view.conversation_id
                     && (id.is_empty() || id == active_conv)
                 {
@@ -260,6 +273,7 @@ pub(crate) fn plan_invalidation(notice: &ChangeNotice, view: &ActiveView) -> Ref
             }
             "permission" => {
                 plan.conversations = true;
+                plan.unread = true;
                 plan.active_conversation |= view.conversation_id.is_some();
                 plan.supervisor_grants |= view.is_supervisor_permissions_active();
                 plan.supervisor_actions |= view.is_supervisor_permissions_active();
