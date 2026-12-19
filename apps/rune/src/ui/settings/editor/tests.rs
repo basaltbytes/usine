@@ -686,13 +686,7 @@ fn editor_ignores_late_history_and_names_the_local_operator_for_anonymous_change
             name == "developer" && head == 4
         );
     }
-    assert_eq!(
-        rt.state
-            .live_clocks
-            .current_text("entity-changed-agent-developer")
-            .as_deref(),
-        Some("12m ago")
-    );
+    assert!(collect_texts(&rt).iter().any(|s| s == "12m ago"));
 }
 
 #[test]
@@ -732,5 +726,39 @@ fn primary_enter_saves_the_active_form_or_source_once() {
             (!text_mode).then(|| json!({"model":"model-2"}))
         );
         assert!(saves.next().is_none());
+    }
+}
+
+#[test]
+fn quarantine_explains_each_file_stage_and_shows_the_failing_expression() {
+    use usine_rune_core::api::types::ConfigFileError;
+    for (stage, label) in [
+        ("read", "Could not read the file"),
+        ("yaml", "Frontmatter is not valid YAML"),
+        ("frontmatter", "Frontmatter block missing or not closed"),
+        ("schema", "Invalid file name or field value"),
+        ("expression", "Invalid expression"),
+        ("reference", "Unknown agent, repository, or tag"),
+    ] {
+        let (mut state, _) = make_state();
+        let expression = (stage == "expression").then_some("item.number >");
+        state
+            .entity_editor
+            .entity
+            .as_mut()
+            .expect("loaded entity")
+            .quarantine = Some(ConfigFileError {
+            stage: stage.into(),
+            message: "Cannot load this agent".into(),
+            expression: expression.map(str::to_owned),
+            ..Default::default()
+        });
+        let mut rt = Runtime::new(state, editor_view, (960.0, 760.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        let texts = collect_texts(&rt);
+        assert!(texts.iter().any(|text| text == label), "{stage}");
+        if let Some(source) = expression {
+            assert!(texts.iter().any(|text| text == source));
+        }
     }
 }

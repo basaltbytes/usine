@@ -561,22 +561,3 @@ pub fn render_write_error_banner(
             .key(format!("entity-other-err-{safe_id}")),
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::stage_label;
-
-    #[test]
-    fn file_errors_explain_every_server_stage() {
-        for (stage, label) in [
-            ("read", "Could not read the file"),
-            ("yaml", "Frontmatter is not valid YAML"),
-            ("frontmatter", "Frontmatter block missing or not closed"),
-            ("schema", "Invalid file name or field value"),
-            ("expression", "Invalid expression"),
-            ("reference", "Unknown agent, repository, or tag"),
-        ] {
-            assert_eq!(stage_label(stage), label);
-        }
-    }
-}
