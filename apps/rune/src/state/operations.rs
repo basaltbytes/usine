@@ -73,43 +73,45 @@ impl Operations {
         }
     }
 
+    pub(crate) fn begin(&mut self, call: OperationCall) -> Option<u64> {
+        if self.status(&call).busy() {
+            return None;
+        }
+        self.errors.retain(|(failed, _)| !failed.same_target(&call));
+        self.next_id += 1;
+        self.pending.insert(self.next_id, call);
+        Some(self.next_id)
+    }
+
     pub(super) fn clear(&mut self) {
         self.pending.clear();
         self.errors.clear();
     }
 
-    pub(super) fn finish(&mut self, request_id: u64, error: Option<&String>) {
+    pub(super) fn finish(&mut self, request_id: u64, error: Option<&str>) {
         if let Some(call) = self.pending.remove(&request_id)
             && let Some(message) = error
         {
-            self.errors.push((call, message.clone()));
+            self.errors.push((call, message.to_owned()));
         }
     }
 }
 
 impl AppState {
     pub(crate) fn call_operation(&mut self, call: OperationCall) {
-        if self.operations.status(&call).busy() {
+        let Some(request_id) = self.operations.begin(call.clone()) else {
             return;
-        }
-        self.operations
-            .errors
-            .retain(|(failed, _)| !failed.same_target(&call));
-        self.operations.next_id += 1;
-        let request_id = self.operations.next_id;
+        };
         let cmd = AppCommand::CallOperation {
             request_id,
-            operation: call.operation.clone(),
-            parameters: call.parameters.clone(),
-            repository: call.repository.clone(),
-            label: call.label.clone(),
+            operation: call.operation,
+            parameters: call.parameters,
+            repository: call.repository,
+            label: call.label,
         };
-        if self.cmd_tx.as_ref().is_some_and(|tx| tx.send(cmd).is_ok()) {
-            self.operations.pending.insert(request_id, call);
-        } else {
+        if !self.cmd_tx.as_ref().is_some_and(|tx| tx.send(cmd).is_ok()) {
             self.operations
-                .errors
-                .push((call, "The desktop app is disconnected.".to_owned()));
+                .finish(request_id, Some("The desktop app is disconnected."));
         }
     }
 }

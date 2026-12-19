@@ -715,7 +715,8 @@ impl AppState {
                 label,
                 result,
             } => {
-                self.operations.finish(request_id, result.as_ref().err());
+                self.operations
+                    .finish(request_id, result.as_ref().err().map(String::as_str));
                 self.on_operation_result(label, result);
             }
             BackendEvent::PluginsLoaded(result) => self.on_plugins_loaded(result),

@@ -1,5 +1,6 @@
 //! Deterministic headless UI scenes (part 1): registry, shared fixtures, boot, overview, board, tasks.
 
+mod attention;
 mod desktop;
 pub(crate) mod detail;
 mod full;
@@ -41,6 +42,9 @@ static SCENES: &[SceneEntry] = &[
     ("boot", scene_boot),
     ("boot-error", scene_boot_error),
     ("overview", scene_overview),
+    ("needs-attention", attention::needs_attention),
+    ("need-details", attention::need_details),
+    ("overview-approvals", attention::overview_approvals),
     ("board", scene_board),
     ("run-drawer", scene_run_drawer),
     ("notification-tray", scene_notification_tray),
@@ -84,7 +88,7 @@ static SCENES: &[SceneEntry] = &[
     ("first-launch", scene_first_launch),
 ];
 
-/// Returns all 38 deterministic headless scenes for `--scene` / `--snap` and tests.
+/// Returns all deterministic headless scenes for `--scene` / `--snap` and tests.
 pub fn scenes() -> &'static [SceneEntry] {
     SCENES
 }
@@ -538,6 +542,7 @@ pub(crate) fn seed_ready_base(state: &mut AppState) {
         dismissed_needs: Vec::new(),
         web_pages: "essential".to_owned(),
     });
+    state.sync_attention();
     state.desk = DeskView {
         running: vec![RunningAttemptView {
             run: sample_run_summary("run-142", "core/implement", "Running"),
