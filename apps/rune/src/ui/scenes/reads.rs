@@ -62,7 +62,13 @@ pub(super) fn multi_repository_task(state: &mut AppState) {
 
 pub(super) fn truncated_description(state: &mut AppState) {
     scene_task(state);
-    if let Some(item) = state.active_task.as_mut().and_then(|t| t.pr_item.as_mut()) {
+    let Some(task) = state.active_task.as_mut() else {
+        return;
+    };
+    if let Some(item) = task.item.as_mut() {
+        item.entries[0].length = 2048;
+    }
+    if let Some(item) = task.pr_item.as_mut() {
         item.entries[0].text = "Streams transcript updates directly into the active run.".into();
         item.entries[0].length = 2048;
     }
