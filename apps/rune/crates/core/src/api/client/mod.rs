@@ -1,4 +1,6 @@
 //! Async HTTP client for local loopback and remote HTTPS `@usine/server` instances.
+mod conditional;
+pub use conditional::{Conditional, Tagged};
 
 mod endpoints;
 mod response;

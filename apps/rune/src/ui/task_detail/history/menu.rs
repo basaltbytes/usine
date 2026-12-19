@@ -1,5 +1,6 @@
 use crate::state::{AppState, Route, RunEditFormState, RunEditIntent, TaskState};
 use crate::theme::{ThemedPopover, UsineTheme, icons};
+use crate::ui::components::read::DetailPrefetch;
 use crate::ui::palette::page;
 use crate::ui::run::parts::short_prefix;
 use crate::ui::stall::retry_description;
@@ -47,36 +48,42 @@ pub(super) fn step_menu_trigger_and_popover(
             .gap(2.0);
 
         let rid_drawer = run.id.clone();
-        menu = menu.child(step_menu_item(
-            MenuScope::MenuOnly,
-            &format!("step-menu-open-{}", run.id),
-            "Open run",
-            theme.colors.text,
-            None,
-            theme,
-            move |s: &mut AppState| {
-                close_step_menu(s);
-                s.open_run_drawer(rid_drawer.clone());
-            },
-        ));
+        menu = menu.child(
+            step_menu_item(
+                MenuScope::MenuOnly,
+                &format!("step-menu-open-{}", run.id),
+                "Open run",
+                theme.colors.text,
+                None,
+                theme,
+                move |s: &mut AppState| {
+                    close_step_menu(s);
+                    s.open_run_drawer(rid_drawer.clone());
+                },
+            )
+            .prefetch_run(&run.id),
+        );
 
         let rid_page = run.id.clone();
         let pid = project_id.to_owned();
-        menu = menu.child(step_menu_item(
-            MenuScope::MenuOnly,
-            &format!("step-menu-page-{}", run.id),
-            "Open run page",
-            theme.colors.text,
-            None,
-            theme,
-            move |s: &mut AppState| {
-                close_step_menu(s);
-                s.navigate(Route::RunDetail {
-                    project: Some(pid.clone()),
-                    run_id: rid_page.clone(),
-                });
-            },
-        ));
+        menu = menu.child(
+            step_menu_item(
+                MenuScope::MenuOnly,
+                &format!("step-menu-page-{}", run.id),
+                "Open run page",
+                theme.colors.text,
+                None,
+                theme,
+                move |s: &mut AppState| {
+                    close_step_menu(s);
+                    s.navigate(Route::RunDetail {
+                        project: Some(pid.clone()),
+                        run_id: rid_page.clone(),
+                    });
+                },
+            )
+            .prefetch_run(&run.id),
+        );
 
         let has_actions = run.can.approve.allowed
             || run.can.retry.allowed

@@ -187,6 +187,9 @@ impl WalkthroughUiState {
 
 #[derive(Debug)]
 pub struct TaskState {
+    pub etag: Option<String>,
+    pub updated: Option<String>,
+    pub preview: Option<super::TaskPreview>,
     pub key: TaskKey,
     pub task: Option<TaskView>,
     pub item: Option<ItemView>,
@@ -225,6 +228,9 @@ pub struct TaskState {
 impl TaskState {
     pub fn loading(key: TaskKey) -> Self {
         Self {
+            etag: None,
+            updated: None,
+            preview: None,
             key,
             task: None,
             item: None,
@@ -272,6 +278,9 @@ impl TaskState {
             merges.insert(m.pull_request, m.clone());
         }
         Self {
+            etag: None,
+            updated: None,
+            preview: None,
             key,
             task: Some(task),
             item,

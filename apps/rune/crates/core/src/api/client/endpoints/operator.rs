@@ -24,8 +24,10 @@ impl UsineClient {
     }
 
     pub async fn conversations(&self) -> Result<Vec<ConversationListEntry>, ApiError> {
-        let resp: ConversationListResponse = self.get_json(&["api", "conversations"], &[]).await?;
-        Ok(resp.conversations)
+        self.conversations_conditional(None)
+            .await?
+            .into_value()
+            .map(|resp| resp.conversations)
     }
 
     pub async fn conversation(&self, id: &str) -> Result<ConversationView, ApiError> {
@@ -229,8 +231,9 @@ impl UsineClient {
 
     /// Reads task completion statistics for `window`.
     pub async fn statistics(&self, window: StatisticsWindow) -> Result<StatisticsView, ApiError> {
-        self.get_json(&["api", "statistics"], &[("window", window.as_query_str())])
-            .await
+        self.statistics_conditional(window, None)
+            .await?
+            .into_value()
     }
 
     /// Reads run, attempt, worker utilization, and needs-attention statistics for `window`.
@@ -238,11 +241,9 @@ impl UsineClient {
         &self,
         window: StatisticsWindow,
     ) -> Result<RunStatisticsView, ApiError> {
-        self.get_json(
-            &["api", "statistics", "runs"],
-            &[("window", window.as_query_str())],
-        )
-        .await
+        self.run_statistics_conditional(window, None)
+            .await?
+            .into_value()
     }
 
     // -----------------------------------------------------------------------

@@ -7,6 +7,8 @@ mod board;
 mod conversations;
 mod events;
 mod formatting;
+mod preview;
+mod recent;
 mod refresh;
 mod route;
 mod run;
@@ -55,6 +57,7 @@ pub use formatting::{
     format_cost, format_duration_ms, format_tokens, full_time_label, machine_provider_label,
     relative_time,
 };
+pub use preview::TaskPreview;
 pub use route::Route;
 pub use run::{
     AttemptCacheFingerprint, DisclosureState, OutlineSelection, ReaderDocumentCacheKey,
@@ -140,6 +143,7 @@ pub struct AppState {
     pub expanded_history_lanes: HashSet<String>,
     pub lane_move_open: Option<String>,
     pub board_ui: BoardUiState,
+    recent: recent::Recent,
     pub active_task: Option<TaskState>,
     pub active_run: Option<RunState>,
     pub run_drawer: Option<RunDrawerState>,

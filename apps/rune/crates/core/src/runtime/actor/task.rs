@@ -1,6 +1,6 @@
 use super::*;
-use crate::api::types::TaskView;
-use crate::runtime::fetch::PullRevision;
+use crate::commands::TaskLinks;
+use crate::runtime::fetch::TaskRead;
 use crate::runtime::refresh::{MergeOrigin, PullKey};
 
 impl RuntimeActor {
@@ -25,43 +25,59 @@ impl RuntimeActor {
     pub(super) fn on_task_fetched(
         &mut self,
         requested: TaskKey,
-        task: TaskView,
+        task: TaskRead,
         source: RefreshSource,
     ) {
-        if self.active_view.task.as_ref() != Some(&requested) {
+        let active = self.active_view.task.as_ref() == Some(&requested);
+        if !active && source != RefreshSource::Prefetch {
+            info!(?requested, "Dropped task response after navigation");
             return;
         }
-        let canonical = TaskKey {
-            repository: task.repository.clone(),
-            number: task.number,
+        let (canonical, links, etag) = match task {
+            TaskRead::Modified(body) => {
+                let task = body.value;
+                let canonical = TaskKey {
+                    repository: task.repository.clone(),
+                    number: task.number,
+                };
+                if canonical != requested {
+                    self.refreshes
+                        .freshness
+                        .forget(&RefreshSlot::Task(requested.clone()));
+                }
+                let links = TaskLinks::from(&task);
+                self.sink.emit(BackendEvent::TaskLoaded {
+                    key: requested,
+                    task,
+                    etag: body.etag.clone(),
+                    item: None,
+                    merge: None,
+                });
+                (canonical, links, body.etag)
+            }
+            TaskRead::Unchanged(validator) => (requested, validator.links, Some(validator.etag)),
         };
-        if canonical != requested {
+        if !active {
+            return;
+        }
+        if self.active_view.task.as_ref() != Some(&canonical) {
             self.active_view.clear_task_pulls();
             self.active_view.task = Some(canonical.clone());
         }
-
-        let pulls = task.items.iter().filter(|item| item.is_pull_request());
-        let newest = pulls.clone().map(|item| item.number).max();
-        self.active_view.newest_pull = newest;
-        let previous = std::mem::take(&mut self.active_view.open_pulls);
-        let mut changed = Vec::new();
-        for item in pulls.filter(|item| item.is_open()) {
-            let revision = PullRevision {
-                state: item.state.clone(),
-                head: item.pull_request.as_ref().map(|pr| pr.head.clone()),
-            };
-            if previous.get(&item.number) != Some(&revision) {
-                changed.push((item.number, revision.head.clone()));
-            }
-            self.active_view.open_pulls.insert(item.number, revision);
-        }
-
-        self.sink.emit(BackendEvent::TaskLoaded {
-            key: requested,
-            task,
-            item: None,
-            merge: None,
+        self.active_view.task_validator = etag.map(|etag| TaskValidator {
+            etag,
+            links: links.clone(),
         });
+        let previous = std::mem::replace(&mut self.active_view.task_links, links);
+        let newest = self.active_view.task_links.newest_pr_number;
+        let changed: Vec<_> = self
+            .active_view
+            .task_links
+            .open_prs
+            .iter()
+            .filter(|(number, revision)| previous.open_prs.get(number) != Some(*revision))
+            .map(|(number, revision)| (*number, revision.head.clone()))
+            .collect();
 
         self.dispatch_refresh_slot(
             RefreshSlot::TaskItem(canonical.clone()),

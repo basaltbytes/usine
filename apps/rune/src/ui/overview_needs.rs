@@ -4,7 +4,7 @@
 
 mod actions;
 
-use actions::build_active_need_actions;
+use actions::{build_active_need_actions, open_run_button};
 use rune::{El, col, el, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 use usine_rune_core::api::types::{FailureView, NeedView, OperatorView};
@@ -242,14 +242,8 @@ pub(super) fn render_dismissed_card(
 
     let mut actions = row().gap(6.0).center_y().flex_wrap();
     if let Some(run_id) = need.run_id() {
-        let rid = run_id.to_owned();
         actions = actions.child(
-            Button::new("Open run")
-                .disabled(pending.is_some())
-                .variant(ButtonVariant::Neutral)
-                .control_size(ControlSize::Small)
-                .on_press(move |s: &mut AppState| s.open_run_drawer(rid.clone()))
-                .build(&theme.kit)
+            open_run_button(Button::new("Open run"), run_id, pending.is_some(), theme)
                 .key(format!("{prefix}-dismissed-open-run-{key_id}")),
         );
     }

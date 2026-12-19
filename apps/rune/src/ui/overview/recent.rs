@@ -1,6 +1,7 @@
 use super::{OriginLookup, clickable_task_cell};
 use crate::state::{AppState, duration_label_web, full_time_label};
 use crate::theme::UsineTheme;
+use crate::ui::components::read::DetailPrefetch;
 use crate::ui::components::{Column, data_table, item_mark_el, section_heading};
 use crate::ui::live_clock::LiveClockKind;
 use crate::ui::run::parts::{run_verdict_el, short_loop_name};
@@ -106,6 +107,7 @@ pub(super) fn recent_runs_section(
                 .center_y()
                 .hover(theme.colors.surface0.alpha(0.65))
                 .cursor(Cursor::Pointer)
+                .prefetch_run(&rid)
                 .on_press(move |s: &mut AppState| s.open_run_drawer(rid.clone())),
             [
                 row()
@@ -116,7 +118,7 @@ pub(super) fn recent_runs_section(
                         lookup,
                         &run.repository,
                         entry.item.as_ref(),
-                        &run.id,
+                        Some(run),
                         theme,
                     ))
                     .children(pr_badge),

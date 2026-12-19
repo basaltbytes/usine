@@ -1072,12 +1072,21 @@ mod tests {
         rt.frame(1.0 / 60.0);
         rt.click(&format!("connection-remove-{local_id}"));
         rt.frame(1.0 / 60.0);
-        assert!(matches!(rx.try_recv(), Ok(AppCommand::RemoveConnection { id }) if id == local_id));
+        // Closing the modal can expose a detail link under the pointer.
+        let mut next_action = || {
+            std::iter::from_fn(|| rx.try_recv().ok())
+                .find(|cmd| !matches!(cmd, AppCommand::HoverDetail { .. }))
+        };
+        assert!(
+            matches!(next_action(), Some(AppCommand::RemoveConnection { id }) if id == local_id)
+        );
 
         rt.click(&format!("connection-select-{local_id}"));
         rt.frame(1.0 / 60.0);
         assert!(!rt.state.connections_modal_open);
-        assert!(matches!(rx.try_recv(), Ok(AppCommand::SelectConnection { id }) if id == local_id));
+        assert!(
+            matches!(next_action(), Some(AppCommand::SelectConnection { id }) if id == local_id)
+        );
     }
 
     #[test]

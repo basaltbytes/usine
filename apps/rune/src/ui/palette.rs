@@ -2,6 +2,7 @@
 
 pub(crate) mod page;
 
+use crate::ui::components::read::DetailPrefetch;
 use page::PageCommands;
 use std::collections::HashSet;
 use std::rc::Rc;
@@ -167,6 +168,13 @@ pub(crate) fn overlay(state: &AppState, theme: &UsineTheme, page: PageCommands) 
                         })),
                 );
             if !disabled {
+                row_el = match &item.action {
+                    PaletteAction::OpenRun(id) => row_el.prefetch_run(id),
+                    PaletteAction::Navigate(Route::TaskDetail {
+                        repository, number, ..
+                    }) => row_el.prefetch_task(repository, *number),
+                    _ => row_el,
+                };
                 row_el = row_el.hover(theme.colors.surface0).on_press_tx(
                     move |s: &mut AppState, tx: &mut Tx| {
                         execute_palette_action(s, action.clone(), tx);

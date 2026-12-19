@@ -111,9 +111,13 @@ fn loading_view(state: &AppState, theme: &UsineTheme) -> El {
     crate::ui::components::read::loading_page(
         state,
         "run-loading",
-        "Run",
+        state
+            .active_run
+            .as_ref()
+            .and_then(|r| r.preview.as_deref())
+            .unwrap_or("Run"),
         loading_skeleton_panel(
-            "Loading run…",
+            "Loading transcript…",
             "Fetching run details and transcript events.",
             5,
             theme,

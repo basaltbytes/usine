@@ -13,7 +13,7 @@ use crate::api::client::{ApiError, UsineClient};
 use crate::api::types::ChangeNotice;
 use crate::commands::{
     AppCommand, BackendEvent, ConfigSection, ConfigurationWriteError, EventSink, ServerPhase,
-    ServerSnapshot, TaskKey,
+    ServerSnapshot, TaskKey, TaskValidator,
 };
 use crate::config::{
     DesktopPaths, LaunchOptions, PersistedConfig, lane_fold_key, resolve_instance_dir,
@@ -344,6 +344,11 @@ pub(crate) async fn run_actor(
                 return;
             }
         }
+        let hover_deadline = actor
+            .refreshes
+            .hover
+            .as_ref()
+            .map(|(_, deadline)| *deadline);
         let deadline = actor.next_refresh_deadline();
         let refresh_timer = async {
             match deadline {
@@ -368,6 +373,7 @@ pub(crate) async fn run_actor(
                     break;
                 }
             }
+            () = wait_for_hover(hover_deadline) => actor.prefetch_hovered(),
             () = refresh_timer => {
                 actor.flush_due_refreshes();
             }
@@ -392,6 +398,13 @@ pub(crate) async fn run_actor(
     }
 
     actor.shutdown().await;
+}
+
+async fn wait_for_hover(deadline: Option<tokio::time::Instant>) {
+    match deadline {
+        Some(at) => tokio::time::sleep_until(at).await,
+        None => std::future::pending().await,
+    }
 }
 
 async fn wait_for_termination_signal() {
@@ -448,6 +461,8 @@ impl RuntimeActor {
 
     pub(super) fn clear_refresh_state(&mut self) {
         self.refreshes.clear();
+        self.active_view.task_validator = None;
+        self.active_view.run_last_seq = None;
         self.active_view.clear_task_pulls();
         self.pending_sse_plan = Default::default();
         self.sse_flush_deadline = None;
@@ -543,6 +558,7 @@ impl RuntimeActor {
     pub(super) fn fetch_ctx(&self) -> Option<FetchCtx> {
         let client = self.client.as_ref()?;
         Some(FetchCtx {
+            reads: self.refreshes.reads.clone(),
             client: Arc::clone(client),
             sink: Arc::clone(&self.sink),
             generation: Arc::clone(&self.generation),
@@ -554,6 +570,7 @@ impl RuntimeActor {
 
     pub(super) fn record_view_intent(&mut self, cmd: &AppCommand) {
         match cmd {
+            AppCommand::WindowVisible(visible) => self.refreshes.hidden = !visible,
             AppCommand::EnterOverview => {
                 self.active_view.enter_overview();
             }
@@ -578,7 +595,9 @@ impl RuntimeActor {
             } => {
                 self.persist_lane_folded(project, lane_id, *folded);
             }
-            AppCommand::OpenTask { repository, number } => {
+            AppCommand::OpenTask {
+                repository, number, ..
+            } => {
                 self.active_view.enter_task(TaskKey {
                     repository: repository.clone(),
                     number: *number,
@@ -587,13 +606,13 @@ impl RuntimeActor {
             AppCommand::CloseTask => {
                 self.active_view.task = None;
             }
-            AppCommand::OpenRun { run_id } => {
+            AppCommand::OpenRun { run_id, .. } => {
                 self.active_view.run_id = Some(run_id.clone());
-                self.active_view.run_last_seq = 0;
+                self.active_view.run_last_seq = None;
             }
             AppCommand::CloseRun => {
                 self.active_view.run_id = None;
-                self.active_view.run_last_seq = 0;
+                self.active_view.run_last_seq = None;
             }
             AppCommand::OpenLoops => self.active_view.enter_loops(None),
             AppCommand::FetchFlowProject { project } => {

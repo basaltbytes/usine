@@ -1,6 +1,7 @@
 use super::{OriginLookup, clickable_task_cell, inline_pill};
 use crate::state::{AppState, clock_label, full_time_label};
 use crate::theme::UsineTheme;
+use crate::ui::components::read::DetailPrefetch;
 use crate::ui::components::{
     Column, DataTable, data_table, section_heading, usine_mark_running_el,
 };
@@ -195,7 +196,7 @@ fn render_running_row(
             lookup,
             &run.repository,
             entry.item.as_ref(),
-            &run.id,
+            Some(run),
             theme,
         ))
         .child(
@@ -267,6 +268,7 @@ fn render_running_row(
             .items_start()
             .hover(theme.colors.surface0.alpha(0.65))
             .cursor(Cursor::Pointer)
+            .prefetch_run(&rid)
             .on_press(move |s: &mut AppState| s.open_run_drawer(rid.clone())),
         [item_col, loop_col, elapsed_col, activity_col],
     )

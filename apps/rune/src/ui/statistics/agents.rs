@@ -26,7 +26,7 @@ pub fn agent_models_section(state: &AppState, agent: &str, theme: &UsineTheme) -
                 return;
             }
             s.statistics.agent_window = next;
-            s.statistics.agent_loading = true;
+            s.statistics.agent_loading = s.statistics.data_for(next).is_none();
             s.statistics.agent_error = None;
             s.send(AppCommand::LoadStatistics { window: next });
         },
