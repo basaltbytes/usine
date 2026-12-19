@@ -34,16 +34,17 @@ fn panel_footer_el(
     composer_child: El,
     theme: &UsineTheme,
 ) -> Option<El> {
-    let status = state.conversation_status.as_ref()?;
-    let inner = if status.state == "setup-required" {
-        setup_required_card(status.reason.as_deref().unwrap_or(""), theme)
-    } else if let Some(refused) = read_only_reason.or(status.refusal.as_deref()) {
+    let status = state.conversation_status.as_ref();
+    let inner = if let Some(setup) = status.filter(|s| s.state == "setup-required") {
+        setup_required_card(setup.reason.as_deref().unwrap_or(""), theme)
+    } else if let Some(refused) = read_only_reason.or_else(|| status?.refusal.as_deref()) {
         text(refused.to_owned())
             .font(theme.kit.ty.ui)
             .color(theme.colors.subtext0)
             .wrap()
             .w_full()
     } else {
+        status?;
         composer_child
     };
 
@@ -88,7 +89,7 @@ pub fn new_conversation_view(
     theme: &UsineTheme,
 ) -> El {
     let selected_scope = state.default_new_conversation_scope();
-    let projects = state.ordered_projects();
+    let mut projects = state.conversation_projects().peekable();
     let creating = state.conversation_ui.creating_pending.is_some();
 
     let back = in_panel.then(|| {
@@ -114,8 +115,9 @@ pub fn new_conversation_view(
 
     let mut scope_pills = row().w_full().gap(6.0).flex_wrap().center_y();
 
-    let mut has_choices = state.can_converse(None);
-    if has_choices {
+    let instance = state.can_converse(None);
+    let has_choices = instance || projects.peek().is_some();
+    if instance {
         scope_pills = scope_pills.child(scope_pill_el(
             state,
             None,
@@ -126,12 +128,8 @@ pub fn new_conversation_view(
     }
     for proj in projects {
         let pid = proj.project_id().into_owned();
-        if state.can_converse(Some(&pid)) {
-            has_choices = true;
-            let active = selected_scope.as_deref() == Some(pid.as_str());
-            scope_pills =
-                scope_pills.child(scope_pill_el(state, Some(pid), active, creating, theme));
-        }
+        let active = selected_scope.as_deref() == Some(pid.as_str());
+        scope_pills = scope_pills.child(scope_pill_el(state, Some(pid), active, creating, theme));
     }
 
     let scope_section = has_choices.then(|| {

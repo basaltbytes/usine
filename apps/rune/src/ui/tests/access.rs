@@ -1,8 +1,8 @@
 use rune::Runtime;
 use usine_rune_core::api::types::{
-    Can, InstanceCan, Message, PermissionGrant, PermissionScope, RunCan,
+    Can, FactoryOverview, InstanceCan, Message, PermissionGrant, PermissionScope, RunCan,
 };
-use usine_rune_core::commands::AppCommand;
+use usine_rune_core::commands::{AppCommand, BackendEvent};
 
 use super::{build_scene_runtime, collect_visible_text};
 use crate::state::{AppState, Route, RunDrawerTab};
@@ -58,7 +58,12 @@ fn new_conversation_selects_only_writable_scopes_and_rechecks_an_open_picker() {
     click(&mut rt, "attach-files");
     while rx.try_recv().is_ok() {}
 
-    project_posting(&mut rt.state, Can::denied());
+    let mut overview = rt.state.overview.clone().unwrap();
+    let FactoryOverview::Ready { projects, .. } = &mut overview else {
+        panic!("expected a configured instance");
+    };
+    projects[0].can.as_mut().unwrap().converse = Can::denied();
+    rt.update(|state, tx| state.apply_backend_event(BackendEvent::OverviewLoaded(overview), tx));
     rt.resolve_file_dialog_files(Some(vec!["private.txt".into()]))
         .unwrap();
     refresh(&mut rt);
@@ -111,6 +116,31 @@ fn project_threads_and_steer_require_project_access_even_with_instance_posting()
         assert!(rt.find(input).is_some(), "{scene}");
         assert!(rt.find("attach-files").is_some());
     }
+}
+
+#[test]
+fn an_instance_thread_stays_read_only_with_only_project_posting_access() {
+    let (mut rt, _rx) = build_scene_runtime("conversations");
+    reader(&mut rt.state);
+    rt.state
+        .active_conversation
+        .as_mut()
+        .unwrap()
+        .conversation
+        .scope = serde_json::json!({"_tag": "Instance"});
+    refresh(&mut rt);
+    assert!(
+        collect_visible_text(&rt)
+            .iter()
+            .any(|t| t == "Read only. Posting needs operate access on Instance")
+    );
+    assert!(rt.find("conv-composer-input").is_none());
+    assert!(rt.find("attach-files").is_none());
+
+    rt.state.session_can.as_mut().unwrap().converse = Can::allowed();
+    refresh(&mut rt);
+    assert!(rt.find("conv-composer-input").is_some());
+    assert!(rt.find("attach-files").is_some());
 }
 
 #[test]

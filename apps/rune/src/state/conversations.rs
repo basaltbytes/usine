@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use rune::TextEdit;
 use usine_rune_core::api::types::{
     ConversationEventEntry, ConversationListEntry, ConversationStatusView, ConversationView,
-    TurnEventPayload,
+    ProjectView, TurnEventPayload,
 };
 use usine_rune_core::commands::{AppCommand, ConversationCreateOrigin};
 use usine_rune_core::conversations::PendingMessage;
@@ -378,18 +378,25 @@ impl AppState {
         self.request_navigate(Route::Conversations);
     }
 
+    pub fn conversation_projects(&self) -> impl Iterator<Item = &ProjectView> {
+        let member = self.server.member_login.is_some() && self.can_read_overview();
+        self.ordered_projects().into_iter().filter(move |project| {
+            member && project.can.as_ref().is_some_and(|can| can.converse.allowed)
+        })
+    }
+
     pub fn can_converse(&self, project: Option<&str>) -> bool {
-        self.server.member_login.is_some()
-            && match project {
-                Some(id) => self
-                    .project_by_id(id)
-                    .and_then(|project| project.can.as_ref())
-                    .is_some_and(|can| can.converse.allowed),
-                None => self
-                    .session_can
-                    .as_ref()
-                    .is_some_and(|can| can.converse.allowed),
+        match project {
+            Some(id) => self.conversation_projects().any(|p| p.project_id() == id),
+            None => {
+                self.server.member_login.is_some()
+                    && self.can_read_overview()
+                    && self
+                        .session_can
+                        .as_ref()
+                        .is_some_and(|can| can.converse.allowed)
             }
+        }
     }
 
     /// Keep an explicit choice even if access changes so a draft cannot silently change scope.
@@ -402,10 +409,9 @@ impl AppState {
         {
             return Some(active.to_owned());
         }
-        self.ordered_projects()
-            .into_iter()
+        self.conversation_projects()
+            .next()
             .map(|p| p.project_id().into_owned())
-            .find(|id| self.can_converse(Some(id)))
     }
 
     /// Use the inbox estimate until the first server count arrives.

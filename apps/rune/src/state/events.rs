@@ -57,6 +57,7 @@ impl AppState {
                 for project in overview.projects() {
                     self.projects
                         .entry(project.project_id().into_owned())
+                        .and_modify(|cached| cached.can.clone_from(&project.can))
                         .or_insert_with(|| project.clone());
                 }
                 self.overview = Some(overview);
