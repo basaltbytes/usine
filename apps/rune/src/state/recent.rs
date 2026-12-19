@@ -41,6 +41,37 @@ impl AppState {
             .find(|entry| entry.key == *key)
     }
 
+    pub(super) fn task_for_output(&mut self, run_id: &str, name: &str) -> Option<&mut TaskState> {
+        self.active_task
+            .iter_mut()
+            .chain(&mut self.recent.tasks)
+            .find(|entry| {
+                entry.task.as_ref().is_some_and(|t| {
+                    t.outputs
+                        .iter()
+                        .any(|o| o.run_id == run_id && o.name == name)
+                })
+            })
+    }
+
+    pub(super) fn task_for_pull(
+        &mut self,
+        repository: &str,
+        number: u64,
+    ) -> Option<&mut TaskState> {
+        self.active_task
+            .iter_mut()
+            .chain(&mut self.recent.tasks)
+            .find(|entry| {
+                entry.key.repository == repository
+                    && (entry.key.number == number
+                        || entry
+                            .task
+                            .as_ref()
+                            .is_some_and(|t| t.items.iter().any(|i| i.number == number)))
+            })
+    }
+
     pub(super) fn keep_task(&mut self, entry: TaskState) {
         if let Some(old) = self.recent.tasks.iter_mut().find(|t| t.key == entry.key) {
             *old = entry;
@@ -67,11 +98,14 @@ impl AppState {
                 .position(|t| t.key == *key)
                 .and_then(|i| self.recent.tasks.remove(i));
             self.leave_task();
+            self.refresh.last_updated = kept.as_ref().and_then(|t| t.updated.clone());
             self.active_task = Some(kept.unwrap_or_else(|| TaskState::loading(key.clone())));
             self.trim_recent();
         }
         if let Some(active) = self.active_task.as_mut() {
-            active.load_error = None;
+            if active.load_error.take().is_some() {
+                active.etag = None;
+            }
             active.loading = active.task.is_none();
         }
     }
@@ -130,11 +164,15 @@ impl AppState {
     }
 
     fn trim_recent(&mut self) {
-        if self.recent.tasks.len() + usize::from(self.active_task.is_some()) > TASKS {
-            self.recent.tasks.pop_front();
+        if self.recent.tasks.len() + usize::from(self.active_task.is_some()) > TASKS
+            && let Some(task) = self.recent.tasks.pop_front()
+        {
+            self.send(AppCommand::ForgetDetail(DetailKey::Task(task.key)));
         }
-        if self.recent.runs.len() + usize::from(self.active_run.is_some()) > RUNS {
-            self.recent.runs.pop_front();
+        if self.recent.runs.len() + usize::from(self.active_run.is_some()) > RUNS
+            && let Some(run) = self.recent.runs.pop_front().and_then(|r| r.detail)
+        {
+            self.send(AppCommand::ForgetDetail(DetailKey::Run(run.run.id)));
         }
     }
 
@@ -178,11 +216,27 @@ mod tests {
     }
 
     fn deliver(state: &mut AppState, number: u64) {
-        state.apply_backend_event(BackendEvent::TaskLoaded {
-            key:TaskKey{repository:"acme/core".into(),number},
-            task: serde_json::from_value(json!({"number":number,"repository":"acme/core","title":format!("Task {number}"),"current":format!("acme/core#{number}"),"lane":{"id":"ready","name":"Ready"}})).unwrap(),
-            item:None, merge:None, etag:Some(format!("tag-{number}")),
-        },&mut Tx::at(1.0));
+        let task = serde_json::from_value(json!({
+            "number": number,
+            "repository": "acme/core",
+            "title": format!("Task {number}"),
+            "current": format!("acme/core#{number}"),
+            "lane": {"id": "ready", "name": "Ready"}
+        }))
+        .unwrap();
+        state.apply_backend_event(
+            BackendEvent::TaskLoaded {
+                key: TaskKey {
+                    repository: "acme/core".into(),
+                    number,
+                },
+                task,
+                item: None,
+                merge: None,
+                etag: Some(format!("tag-{number}")),
+            },
+            &mut Tx::at(1.0),
+        );
     }
 
     fn state() -> (AppState, mpsc::UnboundedReceiver<AppCommand>) {
@@ -243,6 +297,36 @@ mod tests {
         assert!(!state.active_task.as_ref().unwrap().loading);
         open(&mut state, 2);
         assert!(!state.active_task.as_ref().unwrap().loading);
+    }
+
+    #[test]
+    fn prefetch_evicts_the_oldest_of_four_runs_and_keeps_the_open_run() {
+        let (mut state, _rx) = state();
+        let (_, seed) = super::super::scenes()
+            .iter()
+            .find(|(name, _)| *name == "run")
+            .unwrap();
+        seed(&mut state);
+        let mut detail = state.active_run.as_ref().unwrap().detail.clone().unwrap();
+        let original = detail.run.id.clone();
+        for n in 1..=4 {
+            detail.run.id = format!("other-{n}");
+            state.apply_backend_event(
+                BackendEvent::RunLoaded {
+                    detail: detail.clone(),
+                    append_tail: false,
+                    prepend_earlier: false,
+                    earlier_attempt_id: None,
+                },
+                &mut Tx::at(n as f64),
+            );
+        }
+        state.open_run_drawer("other-2".into());
+        assert!(!state.active_run.as_ref().unwrap().loading);
+        state.open_run_drawer(original);
+        assert!(!state.active_run.as_ref().unwrap().loading);
+        state.open_run_drawer("other-1".into());
+        assert!(state.active_run.as_ref().unwrap().loading);
     }
 
     #[test]

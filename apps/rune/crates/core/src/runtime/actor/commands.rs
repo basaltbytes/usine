@@ -34,7 +34,7 @@ impl RuntimeActor {
                 self.navigate_slot(RefreshSlot::Desk, SlotOptions::default());
                 self.navigate_slot(RefreshSlot::Attention, SlotOptions::default());
                 if !self.overview_loaded {
-                    self.dispatch_refresh_slot(
+                    self.navigate_slot(
                         RefreshSlot::Overview,
                         SlotOptions {
                             overview_full: true,
@@ -140,6 +140,7 @@ impl RuntimeActor {
                     self.refreshes.hover = None;
                 }
             }
+            AppCommand::ForgetDetail(key) => self.refreshes.freshness.forget(&key.into()),
             AppCommand::HoverDetail { key, hovered } => self.hover_detail(key, hovered),
             AppCommand::OpenTask {
                 repository,
@@ -150,6 +151,7 @@ impl RuntimeActor {
             }
             AppCommand::CloseTask => {
                 self.active_view.task = None;
+                self.active_view.task_etag = None;
             }
             AppCommand::LoadMoreTaskRuns {
                 repository,
@@ -304,7 +306,7 @@ impl RuntimeActor {
             }
             AppCommand::OpenLoops => {
                 self.active_view.enter_loops(None);
-                self.dispatch_refresh_slot(RefreshSlot::Configuration, SlotOptions::default());
+                self.navigate_slot(RefreshSlot::Configuration, SlotOptions::default());
             }
             AppCommand::FetchFlowProject { project } => {
                 self.active_view.enter_loops(Some(project.clone()));
@@ -369,7 +371,7 @@ impl RuntimeActor {
             }
             AppCommand::OpenSetup => {
                 self.active_view.enter_setup();
-                self.dispatch_refresh_slot(RefreshSlot::Setup, SlotOptions::default());
+                self.navigate_slot(RefreshSlot::Setup, SlotOptions::default());
             }
             AppCommand::LoadSession => {
                 self.dispatch_refresh_slot(RefreshSlot::Session, SlotOptions::default());

@@ -6,7 +6,16 @@
 
 use std::collections::HashMap;
 
-use crate::commands::TaskKey;
+use crate::commands::{DetailKey, TaskKey};
+
+impl From<DetailKey> for RefreshSlot {
+    fn from(key: DetailKey) -> Self {
+        match key {
+            DetailKey::Task(key) => Self::Task(key),
+            DetailKey::Run(id) => Self::Run(id),
+        }
+    }
+}
 
 /// Logical read slot governed by single-flight deduplication.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]

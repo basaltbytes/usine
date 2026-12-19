@@ -43,6 +43,7 @@ pub enum AppCommand {
         lane: String,
         offset: u64,
     },
+    ForgetDetail(super::DetailKey),
     HoverDetail {
         key: super::DetailKey,
         hovered: bool,

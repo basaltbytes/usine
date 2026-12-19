@@ -15,11 +15,7 @@ impl RuntimeActor {
     }
 
     pub(super) fn hover_detail(&mut self, key: crate::commands::DetailKey, hovered: bool) {
-        use crate::commands::DetailKey;
-        let slot = match key {
-            DetailKey::Task(key) => RefreshSlot::Task(key),
-            DetailKey::Run(id) => RefreshSlot::Run(id),
-        };
+        let slot = RefreshSlot::from(key);
         if hovered && !self.refreshes.hidden {
             self.refreshes.hover = Some((
                 slot,
@@ -54,7 +50,9 @@ impl RuntimeActor {
 
     pub(super) fn read_detail(&mut self, slot: RefreshSlot) {
         self.refreshes.hover = None;
-        if !self.refreshes.running(&slot) {
+        if !self.refreshes.running(&slot)
+            || self.refreshes.freshness.stale(&slot, &self.active_view)
+        {
             self.dispatch_refresh_slot(slot, SlotOptions::default());
         }
     }
@@ -131,12 +129,15 @@ impl RuntimeActor {
     }
 
     pub(super) fn navigate_slot(&mut self, slot: RefreshSlot, options: SlotOptions) {
+        if matches!(slot, RefreshSlot::Configuration) {
+            self.navigate_slot(RefreshSlot::Capabilities, SlotOptions::default());
+        }
         if !self
             .refreshes
             .freshness
             .fresh(&slot, options, &self.active_view)
         {
-            self.dispatch_refresh_slot(slot, options);
+            self.request_slot(slot, options);
         }
     }
 
@@ -145,15 +146,19 @@ impl RuntimeActor {
         slot: RefreshSlot,
         options: SlotOptions,
     ) {
-        let Some(ctx) = self.fetch_ctx() else {
-            return;
-        };
         if matches!(
             slot,
             RefreshSlot::Configuration | RefreshSlot::FlowProject(_)
         ) {
-            self.dispatch_refresh_slot(RefreshSlot::Capabilities, SlotOptions::default());
+            self.request_slot(RefreshSlot::Capabilities, SlotOptions::default());
         }
+        self.request_slot(slot, options);
+    }
+
+    fn request_slot(&mut self, slot: RefreshSlot, options: SlotOptions) {
+        let Some(ctx) = self.fetch_ctx() else {
+            return;
+        };
         let start = self.refreshes.request(slot.clone(), options);
         debug!(?slot, start, "Requested refresh slot");
         if start {
@@ -249,6 +254,7 @@ impl RuntimeActor {
                         ctx.fetch_overview_shell(options.upgrade_member_if_ready)
                             .await
                     };
+                    success = !overview_full || fetched.is_some();
                     if let Some(overview) = fetched {
                         ctx.send_internal(InternalEvent::OverviewFetched {
                             generation: ctx.my_gen,
@@ -270,10 +276,10 @@ impl RuntimeActor {
                     success = ctx.fetch_folded_lane(project, lane, 0).await;
                 }
                 RefreshSlot::Task(key) => {
-                    ctx.fetch_task(key.clone(), task_tag).await;
+                    success = ctx.fetch_task(key.clone(), task_tag).await;
                 }
                 RefreshSlot::Run(run_id) => {
-                    ctx.fetch_run(run_id, run_tail_after).await;
+                    success = ctx.fetch_run(run_id, run_tail_after).await;
                 }
                 RefreshSlot::RunGitHubChanges(run_id) => {
                     ctx.fetch_run_github_changes(run_id).await;
@@ -303,7 +309,7 @@ impl RuntimeActor {
                     }
                 }
                 RefreshSlot::Setup => {
-                    ctx.fetch_setup().await;
+                    success = ctx.fetch_setup().await;
                 }
                 RefreshSlot::Providers => {
                     ctx.fetch_providers().await;

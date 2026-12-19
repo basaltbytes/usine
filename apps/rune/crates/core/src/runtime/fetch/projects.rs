@@ -132,7 +132,7 @@ impl FetchCtx {
         }
     }
 
-    pub async fn fetch_task(&self, key: TaskKey, etag: Option<String>) {
+    pub async fn fetch_task(&self, key: TaskKey, etag: Option<String>) -> bool {
         fetch_task_with(
             Arc::clone(&self.client),
             Arc::clone(&self.sink),
@@ -142,7 +142,7 @@ impl FetchCtx {
             key,
             etag,
         )
-        .await;
+        .await
     }
 
     pub async fn fetch_task_runs_page(&self, key: TaskKey, offset: u64) {
@@ -216,7 +216,7 @@ impl FetchCtx {
         });
     }
 
-    pub async fn fetch_run(&self, run_id: &str, tail_after: Option<u64>) {
+    pub async fn fetch_run(&self, run_id: &str, tail_after: Option<u64>) -> bool {
         fetch_run_with(
             Arc::clone(&self.client),
             Arc::clone(&self.sink),
@@ -226,7 +226,7 @@ impl FetchCtx {
             run_id,
             tail_after,
         )
-        .await;
+        .await
     }
 
     pub async fn fetch_run_github_changes(&self, run_id: &str) {

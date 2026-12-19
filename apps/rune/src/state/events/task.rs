@@ -104,7 +104,9 @@ impl AppState {
             for entry in next.pr_files.values_mut() {
                 entry.stale_head = false;
             }
+            next.preview = None;
             next.etag = etag;
+            next.updated.clone_from(&self.refresh.last_updated);
             self.active_task = Some(next);
             self.ensure_active_task_tab_loaded();
         } else {
@@ -114,6 +116,7 @@ impl AppState {
             };
             let mut entry = TaskState::loaded(canonical, task, item, merge);
             entry.etag = etag;
+            entry.updated = Some(super::super::refresh::local_time());
             self.keep_task(entry);
         }
     }
@@ -146,11 +149,7 @@ impl AppState {
         key: TaskKey,
         result: Result<TaskRunsPageView, String>,
     ) {
-        if let Some(active) = self.active_task.as_mut()
-            && active.key.repository == key.repository
-            && (active.key.number == key.number
-                || active.task.as_ref().is_some_and(|t| t.number == key.number))
-        {
+        if let Some(active) = self.task_for_update(&key) {
             active.loading_more_runs = false;
             match result {
                 Ok(page) => {
@@ -182,9 +181,7 @@ impl AppState {
     ) {
         let (scope, base, head) = range;
         let mut refetch_key: Option<TaskKey> = None;
-        if let Some(active) = self.active_task.as_mut()
-            && active.key.repository == repository
-        {
+        if let Some(active) = self.task_for_pull(&repository, pull_number) {
             let matches_active_compare = active
                 .task
                 .as_ref()
@@ -220,10 +217,16 @@ impl AppState {
                 }
             }
             if stale_head {
+                active.etag = None;
                 refetch_key = Some(active.key.clone());
             }
         }
-        if let Some(key) = refetch_key {
+        if let Some(key) = refetch_key
+            && self
+                .active_task
+                .as_ref()
+                .is_some_and(|task| task.key == key)
+        {
             self.send(AppCommand::OpenTask {
                 etag: None,
                 repository: key.repository,
@@ -271,7 +274,7 @@ impl AppState {
         pruned: bool,
     ) {
         let mut save_cmd: Option<AppCommand> = None;
-        if let Some(active) = self.active_task.as_mut()
+        if let Some(active) = self.task_for_output(&run_id, &name)
             && let Some(output) = active.task.as_ref().and_then(|t| {
                 t.outputs
                     .iter()
@@ -384,13 +387,7 @@ impl AppState {
         result: Result<Option<WalkthroughReviewState>, String>,
     ) {
         let mut save_cmd: Option<AppCommand> = None;
-        if let Some(active) = self.active_task.as_mut()
-            && active.task.as_ref().is_some_and(|t| {
-                t.outputs
-                    .iter()
-                    .any(|o| o.run_id == run_id && o.name == name)
-            })
-        {
+        if let Some(active) = self.task_for_output(&run_id, &name) {
             let key = (run_id.clone(), name.clone());
             let payload_opt = active
                 .outputs_cache
@@ -454,13 +451,7 @@ impl AppState {
         seq: u64,
         error: Option<String>,
     ) {
-        if let Some(active) = self.active_task.as_mut()
-            && active.task.as_ref().is_some_and(|t| {
-                t.outputs
-                    .iter()
-                    .any(|o| o.run_id == run_id && o.name == name)
-            })
-        {
+        if let Some(active) = self.task_for_output(&run_id, &name) {
             let key = (run_id, name);
             let latest_seq = active
                 .walkthrough
@@ -505,38 +496,30 @@ impl AppState {
         pull_number: u64,
         merge: PullRequestMergeCheckView,
     ) {
-        if let Some(active) = self.active_task.as_mut()
-            && active.key.repository == repository
-        {
-            let matches_task = active.key.number == pull_number
-                || active
-                    .task
-                    .as_ref()
-                    .is_some_and(|t| t.items.iter().any(|item| item.number == pull_number));
-            if matches_task {
-                if let Some((pr, expected_head)) = &active.confirm_merge_pr
-                    && *pr == pull_number
-                {
-                    if !merge.can.merge.allowed {
-                        active.confirm_merge_pr = None;
-                        active.merge_error = Some(merge.refusal_message().unwrap_or_else(|| {
+        if let Some(active) = self.task_for_pull(&repository, pull_number) {
+            if let Some((pr, expected_head)) = &active.confirm_merge_pr
+                && *pr == pull_number
+            {
+                if !merge.can.merge.allowed {
+                    active.confirm_merge_pr = None;
+                    active.merge_error =
+                        Some(merge.refusal_message().unwrap_or_else(|| {
                             "Pull request cannot be merged right now.".to_owned()
                         }));
-                    } else if merge.head.as_deref() != Some(expected_head.as_str()) {
-                        active.confirm_merge_pr = None;
-                        active.merge_error = Some(
-                            "The pull request head moved. Review the new commits before you merge."
-                                .to_owned(),
-                        );
-                    } else if merge.method.is_none() {
-                        active.confirm_merge_pr = None;
-                        active.merge_error =
-                            Some("Pull request cannot be merged right now.".to_owned());
-                    }
+                } else if merge.head.as_deref() != Some(expected_head.as_str()) {
+                    active.confirm_merge_pr = None;
+                    active.merge_error = Some(
+                        "The pull request head moved. Review the new commits before you merge."
+                            .to_owned(),
+                    );
+                } else if merge.method.is_none() {
+                    active.confirm_merge_pr = None;
+                    active.merge_error =
+                        Some("Pull request cannot be merged right now.".to_owned());
                 }
-                active.merges.insert(pull_number, merge.clone());
-                active.merge = Some(merge);
             }
+            active.merges.insert(pull_number, merge.clone());
+            active.merge = Some(merge);
         }
     }
 
@@ -546,8 +529,7 @@ impl AppState {
         pull_number: u64,
         error: Option<String>,
     ) {
-        if let Some(active) = self.active_task.as_mut()
-            && active.key.repository == repository
+        if let Some(active) = self.task_for_pull(&repository, pull_number)
             && active.merging_pr == Some(pull_number)
         {
             active.merging_pr = None;

@@ -1,7 +1,7 @@
 use super::*;
 
 impl FetchCtx {
-    pub async fn fetch_setup(&self) {
+    pub async fn fetch_setup(&self) -> bool {
         match self.client.setup_state().await {
             Ok(setup) => {
                 let tag = setup.tag().to_owned();
@@ -27,11 +27,14 @@ impl FetchCtx {
                     generation: self.my_gen,
                     tag,
                 });
+                let complete = providers.is_some();
                 self.emit(BackendEvent::SetupLoaded { setup, providers });
+                complete
             }
             Err(err) => {
                 self.observe_api_error(&err);
                 warn!(error = %err, "Failed to fetch /api/setup");
+                false
             }
         }
     }

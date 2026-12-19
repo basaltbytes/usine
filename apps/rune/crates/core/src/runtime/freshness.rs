@@ -30,6 +30,8 @@ impl Resource {
 
     fn affected(&self, plan: &RefreshPlan) -> bool {
         match self.slot {
+            RefreshSlot::Task(_) => plan.task,
+            RefreshSlot::Run(_) => plan.run_tail,
             RefreshSlot::Desk => plan.desk,
             RefreshSlot::Attention => plan.attention || plan.overview,
             RefreshSlot::Overview => plan.overview || plan.overview_shell,
@@ -53,6 +55,8 @@ impl Resource {
             ..Default::default()
         };
         match &self.slot {
+            RefreshSlot::Task(task) => view.enter_task(task.clone()),
+            RefreshSlot::Run(id) => view.run_id = Some(id.clone()),
             RefreshSlot::Project(project) => view.enter_project(project.clone(), self.full),
             RefreshSlot::UnfoldedLane(project, lane) => {
                 view.enter_project(project.clone(), false);
@@ -82,8 +86,9 @@ impl Freshness {
         if self.revision.is_some() {
             self.revision = Some(notice.revision);
         }
-        self.loaded
-            .retain(|key, _| !notice.reset && !key.invalidated(notice));
+        self.loaded.retain(|key, loaded_at| {
+            !notice.reset && (*loaded_at >= notice.revision || !key.invalidated(notice))
+        });
     }
 
     pub fn after_write(&mut self, plan: &RefreshPlan) {
@@ -98,27 +103,18 @@ impl Freshness {
     pub fn start(&mut self, slot: &RefreshSlot, options: SlotOptions, view: &ActiveView) {
         if let Some(revision) = self.revision {
             let resource = Resource::new(slot, options, view);
-            if matches!(
-                slot,
-                RefreshSlot::Desk
-                    | RefreshSlot::Attention
-                    | RefreshSlot::Project(_)
-                    | RefreshSlot::UnfoldedLane(..)
-                    | RefreshSlot::Statistics
-                    | RefreshSlot::RunStatistics
-                    | RefreshSlot::Configuration
-                    | RefreshSlot::Capabilities
-                    | RefreshSlot::Conversations
-                    | RefreshSlot::ConversationStatus
-                    | RefreshSlot::UnreadConversations
-                    | RefreshSlot::Overview
-            ) {
-                self.loaded.insert(resource, revision);
-            }
+            self.loaded.insert(resource, revision);
         }
     }
 
-    pub fn failed(&mut self, slot: &RefreshSlot) {
-        self.loaded.retain(|key, _| key.slot != *slot);
+    pub fn stale(&self, slot: &RefreshSlot, view: &ActiveView) -> bool {
+        self.revision.is_some() && !self.fresh(slot, SlotOptions::default(), view)
+    }
+
+    pub fn forget(&mut self, slot: &RefreshSlot) {
+        self.loaded.retain(|key, _| match (&key.slot, slot) {
+            (RefreshSlot::RunGitHubChanges(id), RefreshSlot::Run(run)) => id != run,
+            _ => key.slot != *slot,
+        });
     }
 }

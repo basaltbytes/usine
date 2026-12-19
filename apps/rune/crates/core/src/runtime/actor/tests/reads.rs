@@ -357,7 +357,16 @@ async fn retained_transcript_reads_only_after_its_cursor_and_reset_forces_a_full
 #[tokio::test(start_paused = true)]
 async fn short_or_hidden_hover_skips_the_read_and_open_joins_a_pending_prefetch() {
     use crate::commands::DetailKey;
-    let (url, requests) = spawn_mock_http(|_|MockResponse::json(200,&json!({"repository":"acme/core","number":1,"title":"Read","current":"acme/core#1","lane":{"id":"ready","name":"Ready"}}))).await;
+    let (url, requests) = spawn_mock_http(|_| {
+        MockResponse::json(
+            200,
+            &json!({
+                "repository":"acme/core","number":1,"title":"Read",
+                "current":"acme/core#1","lane":{"id":"ready","name":"Ready"}
+            }),
+        )
+    })
+    .await;
     let (mut actor, mut internal) = test_actor(Arc::new(RecordingSink::new()));
     actor.client = Some(Arc::new(UsineClient::new(url, "token").unwrap()));
     let mut commands = mpsc::unbounded_channel().1;
@@ -379,7 +388,10 @@ async fn short_or_hidden_hover_skips_the_read_and_open_joins_a_pending_prefetch(
     actor.handle_command(hover(true), &mut commands).await;
     tokio::time::advance(Duration::from_millis(200)).await;
     actor.prefetch_hovered();
-    assert_eq!(actor.refreshes.in_flight_count(), 0);
+    tokio::time::resume();
+    finish_reads(&mut actor, &mut internal).await;
+    assert!(requests.lock().unwrap().is_empty());
+    tokio::time::pause();
     actor
         .handle_command(AppCommand::WindowVisible(true), &mut commands)
         .await;
@@ -420,4 +432,71 @@ async fn short_or_hidden_hover_skips_the_read_and_open_joins_a_pending_prefetch(
     actor.open_task(key, None);
     finish_reads(&mut actor, &mut internal).await;
     assert_eq!(count(), 2);
+}
+
+#[tokio::test]
+async fn board_and_tasks_reuse_their_own_projection_until_an_inactive_project_changes() {
+    let (url, requests) = spawn_mock_http(|_| {
+        MockResponse::json(
+            200,
+            &json!({
+                "id": "core", "repository": "acme/core", "status": "active", "board": {"lanes": []}
+            }),
+        )
+    })
+    .await;
+    let (mut actor, mut internal) = test_actor(Arc::new(RecordingSink::new()));
+    actor.client = Some(Arc::new(UsineClient::new(url, "token").unwrap()));
+    let mut commands = mpsc::unbounded_channel().1;
+    actor
+        .handle_internal(
+            InternalEvent::SseConnected {
+                generation: actor.current_gen(),
+                connected: true,
+            },
+            &mut commands,
+        )
+        .await;
+    let project_reads = || {
+        requests
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|r| r.target.starts_with("/api/views/projects/core"))
+            .map(|r| r.target.clone())
+            .collect::<Vec<_>>()
+    };
+    let board = "/api/views/projects/core/board";
+    let tasks = "/api/views/projects/core";
+    for _ in 0..2 {
+        for cmd in [
+            AppCommand::SelectProject("core".into()),
+            AppCommand::SelectProjectFull("core".into()),
+            AppCommand::EnterOverview,
+        ] {
+            actor.handle_command(cmd, &mut commands).await;
+            finish_reads(&mut actor, &mut internal).await;
+        }
+    }
+    assert_eq!(project_reads(), [board, tasks]);
+    for (revision, id) in [(1, "other"), (2, "core")] {
+        actor.handle_change_notice(
+            serde_json::from_value(json!({
+                "revision": revision, "reset": false, "changes": [{"kind": "project", "id": id}]
+            }))
+            .unwrap(),
+        );
+        actor.flush_pending_sse_plan();
+        finish_reads(&mut actor, &mut internal).await;
+        assert_eq!(project_reads(), [board, tasks]);
+        actor
+            .handle_command(AppCommand::SelectProject("core".into()), &mut commands)
+            .await;
+        finish_reads(&mut actor, &mut internal).await;
+        actor
+            .handle_command(AppCommand::EnterOverview, &mut commands)
+            .await;
+        finish_reads(&mut actor, &mut internal).await;
+    }
+    assert_eq!(project_reads(), [board, tasks, board]);
 }

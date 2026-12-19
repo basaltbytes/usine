@@ -41,6 +41,7 @@ impl std::fmt::Debug for AppCommand {
                 .field("lane", lane)
                 .field("offset", offset)
                 .finish(),
+            Self::ForgetDetail(key) => f.debug_tuple("ForgetDetail").field(key).finish(),
             Self::HoverDetail { key, hovered } => f
                 .debug_tuple("HoverDetail")
                 .field(key)

@@ -350,7 +350,7 @@ impl AppState {
     }
 }
 
-fn local_time() -> String {
+pub(super) fn local_time() -> String {
     DateTime::<Local>::from(rune::time::system_now())
         .format("%H:%M:%S")
         .to_string()

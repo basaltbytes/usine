@@ -52,7 +52,7 @@ pub(super) async fn fetch_run_with<F: RunFetcher>(
     internal_tx: mpsc::UnboundedSender<InternalEvent>,
     run_id: &str,
     tail_after: Option<u64>,
-) {
+) -> bool {
     let tail_cursor = tail_after;
     let append_tail = tail_cursor.is_some();
     let result = match tail_cursor {
@@ -70,7 +70,7 @@ pub(super) async fn fetch_run_with<F: RunFetcher>(
                     error: err.to_string(),
                 });
             }
-            return;
+            return false;
         }
     };
 
@@ -136,6 +136,7 @@ pub(super) async fn fetch_run_with<F: RunFetcher>(
             earlier_attempt_id: None,
         });
     }
+    true
 }
 
 pub(super) trait TaskFetcher: Send + Sync + 'static {
@@ -201,7 +202,7 @@ pub(super) async fn fetch_task_with<F: TaskFetcher>(
     internal_tx: mpsc::UnboundedSender<InternalEvent>,
     key: TaskKey,
     etag: Option<String>,
-) {
+) -> bool {
     let emit = |event: BackendEvent| {
         if generation.load(Ordering::Acquire) == my_gen {
             sink.emit(event);
@@ -212,7 +213,7 @@ pub(super) async fn fetch_task_with<F: TaskFetcher>(
         .fetch_task_view(key.repository.clone(), key.number, etag.as_deref())
         .await
     {
-        Ok(Conditional::NotModified) => return,
+        Ok(Conditional::NotModified) => return true,
         Ok(Conditional::Modified(body)) => (body.value, body.etag),
         Err(err) => {
             notify_terminal_api_error(&err, fetcher.is_remote(), &generation, my_gen, &internal_tx);
@@ -226,7 +227,7 @@ pub(super) async fn fetch_task_with<F: TaskFetcher>(
                 key,
                 error: ReadError::from_api(&err, "usine.item_not_found"),
             });
-            return;
+            return false;
         }
     };
 
@@ -371,4 +372,5 @@ pub(super) async fn fetch_task_with<F: TaskFetcher>(
 
         tokio::join!(item_fut, pr_item_fut, merges_fut);
     });
+    true
 }

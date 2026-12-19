@@ -689,6 +689,9 @@ impl AppState {
             }
         }
         self.route = route;
+        if matches!(self.route, Route::TaskDetail { .. }) {
+            self.ensure_active_task_tab_loaded();
+        }
     }
 
     pub(super) fn sync_route_after_overview(&mut self, was_needs_setup: bool, needs_setup: bool) {

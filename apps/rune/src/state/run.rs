@@ -68,7 +68,9 @@ impl RunState {
         if let Some(previous) = self.detail.take() {
             detail.earlier_transcript = previous.earlier_transcript;
             detail.transcript.extend(previous.transcript);
-            detail.transcript.sort_by_key(|e| e.sequence);
+            detail
+                .transcript
+                .sort_by(|a, b| (a.sequence, &a.attempt_id).cmp(&(b.sequence, &b.attempt_id)));
             detail
                 .transcript
                 .dedup_by(|a, b| a.sequence == b.sequence && a.attempt_id == b.attempt_id);
