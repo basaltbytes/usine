@@ -258,6 +258,7 @@ impl AppState {
                 project,
                 lane,
                 error,
+                ..
             } if route.shows_project_read(project, false) => {
                 (Source::Lane(lane.clone()), Some(error.as_str()))
             }

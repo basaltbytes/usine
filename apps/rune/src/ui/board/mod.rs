@@ -454,9 +454,7 @@ pub(crate) fn merge_loaded_lanes(state: &AppState, project: &ProjectView) -> Vec
             else {
                 return lane.clone();
             };
-            if loaded.items.is_empty()
-                && (loaded.loading || loaded.error.is_some() || !lane.items().is_empty())
-            {
+            if loaded.items.is_empty() {
                 return lane.clone();
             }
             with_lane_items(lane, loaded.items.clone(), lane.total_items())

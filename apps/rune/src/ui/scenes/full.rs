@@ -20,8 +20,9 @@ pub(crate) use statistics::scene_overview_stats;
 use usine_rune_core::api::types::{
     ConfigFileError, ConfigurationEntityKey, ConfigurationEntityView, ConfigurationRevisionChange,
     ConfigurationRevisionSummary, ConfigurationRevisionView, FactoryOverview, GitHubIdentityView,
-    PermissionGrant, PermissionScope, ProviderAccepts, ProviderEntryView, ProviderLoginView,
-    ProviderStatusView, ProviderTargetView, RepositoryLabelView, StatisticsWindow,
+    LabelStateView, PermissionGrant, PermissionScope, ProviderAccepts, ProviderEntryView,
+    ProviderLoginView, ProviderStatusView, ProviderTargetView, RepositoryConfigView,
+    RepositoryLabelView, RepositoryLaneConfigView, RepositoryLaneSourceView, StatisticsWindow,
     UpgradeOutcomeView, UpgradeView,
 };
 
@@ -161,10 +162,53 @@ pub(crate) fn scene_project_settings(state: &mut AppState) {
     state.route = Route::ProjectSettings {
         project: "core".to_owned(),
     };
+    let Some(config) = &mut state.configuration else {
+        return;
+    };
+    let repositories = &mut config.projects[0].repositories;
+    for (name, present, failed) in [
+        ("acme/docs", None, false),
+        ("acme/web", Some(false), false),
+        ("acme/api", Some(true), true),
+        ("acme/mobile", Some(false), true),
+    ] {
+        let label = LabelStateView {
+            name: "ready".to_owned(),
+            on_github: present,
+            failure: failed.then(|| json!({"message": "Permission denied"})),
+            ..Default::default()
+        };
+        repositories.push(name.to_owned());
+        config.repositories.push(RepositoryConfigView {
+            name: name.to_owned(),
+            lanes: if present == Some(true) {
+                Vec::new()
+            } else {
+                vec![RepositoryLaneConfigView {
+                    name: "Ready".to_owned(),
+                    sources: vec![RepositoryLaneSourceView::Label {
+                        label: label.clone(),
+                    }],
+                }]
+            },
+            declared_labels: if failed {
+                vec![LabelStateView {
+                    name: "Ready".to_owned(),
+                    ..label
+                }]
+            } else {
+                Vec::new()
+            },
+            ..Default::default()
+        });
+    }
+    if let Some(project) = state.projects.get_mut("core") {
+        project.repositories.clone_from(repositories);
+    }
     let project_val = json!({
         "id": "core",
         "name": "Core",
-        "repositories": ["acme/core", "acme/cli"],
+        "repositories": repositories,
         "lanes": [
             { "name": "Ready", "sources": [{ "label": "ready" }] },
             { "name": "Working", "sources": [{ "label": "working" }] },
@@ -179,6 +223,10 @@ name: Core
 repositories:
   - acme/core
   - acme/cli
+  - acme/docs
+  - acme/web
+  - acme/api
+  - acme/mobile
 lanes:
   - name: Ready
     sources:

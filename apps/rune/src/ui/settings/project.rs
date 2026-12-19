@@ -1,9 +1,10 @@
 //! New Project wizard (`Route::NewProject`) and Project Settings (`Route::ProjectSettings`).
 
 mod lanes;
+mod reorder;
 mod repositories;
 
-use rune::{El, col, row, text};
+use rune::{DragAutoScroll, El, col, row, text};
 use serde_json::{Map, Value, json};
 use std::collections::HashSet;
 use usine_rune_core::api::types::ConfigProjectView;
@@ -308,6 +309,7 @@ pub fn new_project_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Ve
     );
 
     settings_page("new-project-scroll", PageKind::Form, content, theme)
+        .scroll_drag_auto_scroll(DragAutoScroll::default().on_pointer_drag(true))
 }
 
 /// Renders `Route::ProjectSettings`.
@@ -385,12 +387,15 @@ pub fn settings_view(
         .grow(1.0)
         .shrink()
         .min_h(0.0)
-        .child(settings_page(
-            &format!("project-settings-scroll-{project}"),
-            PageKind::Form,
-            page_content,
-            theme,
-        ))
+        .child(
+            settings_page(
+                &format!("project-settings-scroll-{project}"),
+                PageKind::Form,
+                page_content,
+                theme,
+            )
+            .scroll_drag_auto_scroll(DragAutoScroll::default().on_pointer_drag(true)),
+        )
 }
 
 #[cfg(test)]
@@ -398,7 +403,7 @@ mod tests {
     use std::path::PathBuf;
 
     use rune::{Cx, El, Env, Runtime, col};
-    use serde_json::json;
+    use serde_json::{Value, json};
     use tokio::sync::mpsc;
     use usine_rune_core::api::types::{
         ConfigLaneSourceView, ConfigLaneView, ConfigProjectView, ConfigurationEntityKey,
@@ -421,6 +426,42 @@ mod tests {
             }
         }
         out
+    }
+
+    #[test]
+    fn project_settings_show_repository_counts_loops_and_distinct_label_problems() {
+        let (rt, _) =
+            crate::ui::tests_layout::mount_scene("project-settings", (1360.0, 860.0), |_| {});
+        let elements = rt.elements();
+        let project = crate::ui::tests_design::keyed(&elements, "nav-project-core");
+        assert_eq!(project.help.as_deref(), Some("6 repositories"));
+        for (repo, expected) in [
+            (
+                "core",
+                &["1", "All on GitHub", "core/implement, core/review"][..],
+            ),
+            ("cli", &["Proposed", "No labels", "core/implement"]),
+            ("docs", &["Not polled yet", "No loop"]),
+            ("web", &["1 missing on GitHub"]),
+            ("api", &["1 failed"]),
+            ("mobile", &["1 failed, 1 missing on GitHub"]),
+        ] {
+            let row = crate::ui::tests_design::keyed(
+                &elements,
+                &format!("project-repo-summary-core-acme_{repo}"),
+            );
+            for value in expected {
+                assert!(elements.iter().any(|e| e.path.starts_with(&row.path) && e.text.as_deref() == Some(*value)), "{repo} should show {value}");
+            }
+        }
+    }
+
+    #[test]
+    fn sidebar_omits_the_repository_count_for_a_single_repository() {
+        let (rt, _) = crate::ui::tests_layout::mount_scene("board", (1360.0, 860.0), |_| {});
+        let elements = rt.elements();
+        let project = crate::ui::tests_design::keyed(&elements, "nav-project-core");
+        assert_eq!(project.help, None);
     }
 
     #[test]
@@ -608,6 +649,87 @@ mod tests {
             }
             _ => panic!("expected SaveConfigurationEntity"),
         }
+    }
+
+    fn lane_editor() -> (Runtime<AppState>, mpsc::UnboundedReceiver<AppCommand>) {
+        crate::ui::tests_layout::mount_scene("project-settings", (1360.0, 2000.0), |state| {
+            state.entity_editor.form_value["lanes"] = json!([
+                {"name": "First", "sources": [{"label": "ready"}]},
+                {"name": "Second", "sources": [{"label": "working"}]},
+                {"name": "Third", "sources": [{"state": "pr-merged"}], "color": "blue"}
+            ]);
+        })
+    }
+
+    fn drag_above(rt: &mut Runtime<AppState>, from: usize, target: usize) -> (f32, f32) {
+        let (x, y) = rt
+            .find(&format!("project-lane-drag-core-{from}"))
+            .expect("drag handle");
+        let (target_x, target_y) = rt
+            .find(&format!("project-lane-drag-core-{target}"))
+            .expect("target handle");
+        rt.pointer_move(x, y);
+        rt.pointer_down(x, y);
+        rt.frame(1.0 / 60.0);
+        rt.pointer_move(target_x, target_y);
+        rt.frame(1.0 / 60.0);
+        (target_x, target_y)
+    }
+
+    fn saved_lanes(
+        rt: &mut Runtime<AppState>,
+        rx: &mut mpsc::UnboundedReceiver<AppCommand>,
+    ) -> Value {
+        rt.click("entity-save-project-core");
+        let AppCommand::SaveConfigurationEntity { replacement, .. } =
+            rx.try_recv().expect("project save")
+        else {
+            panic!("expected project save");
+        };
+        replacement.value.expect("saved project")["lanes"].take()
+    }
+
+    #[test]
+    fn dragging_in_either_direction_saves_the_lane_just_above_the_target() {
+        for (from, target, order) in [(2, 0, [2, 0, 1]), (0, 2, [1, 0, 2])] {
+            let (mut rt, mut rx) = lane_editor();
+            let lanes = rt.state.entity_editor.form_value["lanes"].clone();
+            let (x, y) = drag_above(&mut rt, from, target);
+            rt.pointer_up(x, y);
+            rt.frame(1.0 / 60.0);
+            rt.settle_all();
+            assert_eq!(
+                saved_lanes(&mut rt, &mut rx),
+                json!(order.map(|i: usize| &lanes[i]))
+            );
+        }
+    }
+
+    #[test]
+    fn move_buttons_save_the_reordered_lanes_with_their_sources() {
+        let (mut rt, mut rx) = lane_editor();
+        let lanes = rt.state.entity_editor.form_value["lanes"].clone();
+        rt.click("project-lane-down-core-0");
+        rt.click("project-lane-up-core-2");
+        assert_eq!(
+            saved_lanes(&mut rt, &mut rx),
+            json!([lanes[1], lanes[2], lanes[0]])
+        );
+    }
+
+    #[test]
+    fn saving_disables_drag_handles_and_ignores_a_drop_already_in_progress() {
+        let (mut rt, _rx) = lane_editor();
+        let form = rt.state.entity_editor.form_value.clone();
+        let (x, y) = drag_above(&mut rt, 2, 0);
+        super::dispatch_entity_save(&mut rt.state, "project", "core", Some(form.clone()), None);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        rt.settle_all();
+        assert_eq!(rt.state.entity_editor.form_value, form);
+        let elements = rt.elements();
+        let handle = crate::ui::tests_design::keyed(&elements, "project-lane-drag-core-2");
+        assert_eq!(handle.help, None);
     }
 
     #[test]

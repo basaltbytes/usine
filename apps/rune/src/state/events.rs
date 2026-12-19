@@ -15,7 +15,7 @@ use usine_rune_core::config::SavedConnection;
 
 use crate::ui::live_clock::arm_wake_if_needed;
 
-use super::{AppState, BoardMovePhase, OwnerAvatarEntry, Route, SetupRead};
+use super::{AppState, BoardMovePhase, LanePage, OwnerAvatarEntry, Route, SetupRead};
 
 const MAX_LOG_LINES: usize = 400;
 
@@ -41,6 +41,11 @@ impl AppState {
                     // The actor drops results from the previous server generation.
                     self.clear_pending_actions();
                     self.setup_read = SetupRead::Idle;
+                    for lane in self.folded_lanes.values_mut() {
+                        if matches!(lane.page, LanePage::Loading(_) | LanePage::Retry(_)) {
+                            lane.page = LanePage::Next(0);
+                        }
+                    }
                 }
                 if ready {
                     self.signed_out = false;
@@ -136,40 +141,18 @@ impl AppState {
                 offset,
                 items,
                 next_offset,
-            } => {
-                let entry = self
-                    .folded_lanes
-                    .entry((project.clone(), lane))
-                    .or_default();
-                entry.loading = false;
-                entry.error = None;
-                if offset == 0 {
-                    entry.items = items;
-                } else {
-                    for item in items {
-                        if let Some(slot) =
-                            entry.items.iter_mut().find(|e| e.item_key == item.item_key)
-                        {
-                            *slot = item;
-                        } else {
-                            entry.items.push(item);
-                        }
-                    }
-                }
-                entry.next_offset = next_offset;
-                if let Some(proj) = self.projects.get(&project).cloned() {
-                    self.board_ui.reconcile_moves(&proj, &self.folded_lanes);
-                }
-            }
+            } => self.on_lane_page_loaded(project, lane, offset, items, next_offset),
             BackendEvent::FoldedLaneLoadFailed {
                 project,
                 lane,
+                offset,
                 error,
             } => {
                 let entry = self.folded_lanes.entry((project, lane)).or_default();
-                entry.loading = false;
-                entry.error = Some(error.clone());
-                self.push_toast(format!("Load lane items: {error}"), true);
+                if entry.page.accepts(offset) {
+                    entry.page = LanePage::Retry(offset);
+                    self.push_toast(format!("Load lane items: {error}"), true);
+                }
             }
             BackendEvent::IssueCreated { project, result } => {
                 self.on_issue_created(project, result)
