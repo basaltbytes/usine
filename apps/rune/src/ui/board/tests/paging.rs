@@ -3,14 +3,18 @@ use crate::state::LanePage;
 use usine_rune_core::commands::ServerPhase;
 
 fn first_page(start: u64) -> BackendEvent {
+    full_page(0, start)
+}
+
+fn full_page(offset: u64, start: u64) -> BackendEvent {
     BackendEvent::FoldedLaneLoaded {
         project: "core".into(),
         lane: "closed".into(),
-        offset: 0,
+        offset,
         items: (start..start + 20)
             .map(|n| make_task(n, "Archived task", &["ui"]))
             .collect(),
-        next_offset: Some(20),
+        next_offset: Some(offset + 20),
     }
 }
 
@@ -163,26 +167,52 @@ fn two_loads_before_the_next_frame_send_one_request_even_if_the_refresh_fails() 
 }
 
 #[test]
-fn a_refresh_that_completes_the_lane_retires_the_pending_page() {
-    let (mut rt, _rx) = build_board_runtime();
+fn a_refresh_back_to_page_one_discards_a_late_third_page_and_requests_page_two_again() {
+    let (mut rt, mut rx) = build_board_runtime();
     click_key(&mut rt, "lane-rail-closed");
     apply_event(&mut rt, first_page(101));
-    rt.state
-        .load_lane_page("core", "closed", LanePage::Next(20));
-    apply_event(
-        &mut rt,
-        BackendEvent::FoldedLaneLoaded {
-            project: "core".into(),
-            lane: "closed".into(),
-            offset: 0,
-            items: vec![make_task(501, "Only remaining task", &[])],
-            next_offset: None,
-        },
-    );
-    assert!(rt.find("board-card-acme/core#501").is_some());
-    assert!(rt.find("lane-loading-closed").is_none());
-    apply_event(&mut rt, failed_page(20));
-    assert!(rt.find("lane-retry-closed").is_none());
+    scroll(&mut rt, 10000.0);
+    assert_eq!(requested_offsets(&mut rx), [0, 20]);
+    apply_event(&mut rt, full_page(20, 121));
+    scroll(&mut rt, 10000.0);
+    assert_eq!(requested_offsets(&mut rx), [40]);
+
+    scroll(&mut rt, 0.0);
+    apply_event(&mut rt, first_page(101));
+    apply_event(&mut rt, full_page(40, 141));
+    assert!(rt.find("board-card-acme/core#120").is_some());
+    assert!(rt.find("board-card-acme/core#121").is_none());
+    assert!(rt.find("board-card-acme/core#141").is_none());
+    scroll(&mut rt, 10000.0);
+    assert_eq!(requested_offsets(&mut rx), [20]);
+}
+
+#[test]
+fn a_refresh_that_completes_the_lane_retires_the_pending_page() {
+    for late_result in [failed_page(20), full_page(20, 121)] {
+        let (mut rt, mut rx) = build_board_runtime();
+        click_key(&mut rt, "lane-rail-closed");
+        apply_event(&mut rt, first_page(101));
+        rt.state
+            .load_lane_page("core", "closed", LanePage::Next(20));
+        assert_eq!(requested_offsets(&mut rx), [0, 20]);
+        apply_event(
+            &mut rt,
+            BackendEvent::FoldedLaneLoaded {
+                project: "core".into(),
+                lane: "closed".into(),
+                offset: 0,
+                items: vec![make_task(501, "Only remaining task", &[])],
+                next_offset: None,
+            },
+        );
+        assert!(rt.find("lane-loading-closed").is_none());
+        apply_event(&mut rt, late_result);
+        assert!(rt.find("board-card-acme/core#501").is_some());
+        assert!(rt.find("board-card-acme/core#121").is_none());
+        assert!(rt.find("lane-retry-closed").is_none());
+        assert!(requested_offsets(&mut rx).is_empty());
+    }
 }
 
 #[test]
