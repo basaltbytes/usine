@@ -328,9 +328,11 @@ impl FetchCtx {
                     error = %err,
                     "Failed to load earlier transcript page"
                 );
-                self.emit(BackendEvent::ActionFinished {
-                    label: "Load earlier transcript".to_owned(),
-                    error: Some(err.to_string()),
+                self.emit(BackendEvent::EarlierTranscriptFailed {
+                    run_id: run_id.to_owned(),
+                    attempt_id: attempt_id.to_owned(),
+                    before,
+                    error: err.to_string(),
                 });
             }
         }

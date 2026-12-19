@@ -54,6 +54,11 @@ fn cap_transcript(
 }
 
 impl RunState {
+    fn follows_latest(&self, latest: Option<&str>) -> bool {
+        self.following_latest_attempt
+            && (!self.reader.restoring() || self.selected_attempt.as_deref() == latest)
+    }
+
     pub(super) fn cap_transcript(&mut self) {
         if let Some(d) = self.detail.as_mut()
             && d.transcript.len() > MAX_TRANSCRIPT_EVENTS
@@ -98,13 +103,7 @@ pub enum OutlineSelection {
     },
 }
 
-/// Disclosure state for expandable transcript rows (bursts, tools, delegations, raw output).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DisclosureState {
-    Closed,
-    Open,
-    Raw,
-}
+pub use usine_rune_core::config::DisclosureState;
 
 /// Which edit form intent is open on a Run (`Edit and retry` vs `Edit and run again`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -285,6 +284,7 @@ pub struct RunState {
     pub composer_sending: bool,
     pub composer_error: Option<String>,
     pub resume_popover_session: Option<String>,
+    pub reader: super::reader::Reader,
     pub unread_through: Option<u64>,
     pub read_through: Option<u64>,
     pub at_bottom: bool,
@@ -322,6 +322,7 @@ impl RunState {
             composer_sending: false,
             composer_error: None,
             resume_popover_session: None,
+            reader: Default::default(),
             unread_through: None,
             read_through: None,
             at_bottom: true,
@@ -492,7 +493,11 @@ impl AppState {
                     cursors
                 };
 
-                if !prepend_earlier {
+                // Keep explicitly loaded history in place through a concurrent tail refresh.
+                if !prepend_earlier
+                    && !run_state.reader.restoring()
+                    && (run_state.at_bottom || existing.transcript.len() <= MAX_TRANSCRIPT_EVENTS)
+                {
                     cap_transcript(&mut merged, &mut merged_earlier);
                 }
                 if prepend_earlier {
@@ -525,6 +530,8 @@ impl AppState {
                         earlier_transcript: merged_earlier,
                         ..detail
                     };
+                    run_state.following_latest_attempt =
+                        run_state.follows_latest(latest_attempt.as_deref());
                 }
 
                 // Auto-follow a newly started Attempt when the operator has not pinned an older one.
@@ -571,6 +578,15 @@ impl AppState {
                     drawer.unread_count = drawer.unread_count.saturating_add(appended_delta);
                 }
             }
+            if prepend_earlier
+                && let Some(attempt) = earlier_attempt_id.as_deref()
+                && self
+                    .active_run
+                    .as_ref()
+                    .is_some_and(|run| run.reader.waiting_for(attempt))
+            {
+                self.resume_restore();
+            }
             self.rebuild_active_run_document_cache();
             return;
         }
@@ -596,7 +612,8 @@ impl AppState {
         let prev_error = prev.and_then(|r| r.action_error.clone());
         let prev_blocked = prev.is_some_and(|r| r.cycle_blocked);
         let prev_return_to = prev.and_then(|r| r.return_to_attempt.clone());
-        let prev_following = prev.is_none_or(|r| r.following_latest_attempt);
+        let restoring = prev.is_some_and(|r| r.reader.restoring());
+        let prev_following = prev.is_none_or(|r| r.follows_latest(latest_attempt.as_deref()));
         let prev_at_bottom = prev.is_none_or(|r| r.at_bottom);
         let prev_unread_count = prev.map_or(0, |r| r.unread_count);
         let reload_delta = prev
@@ -688,6 +705,7 @@ impl AppState {
             composer_sending: prev_composer_sending,
             composer_error: prev_composer_error,
             resume_popover_session: prev_resume_popover,
+            reader: prev.map(|r| r.reader.clone()).unwrap_or_default(),
             unread_through: prev_unread_through,
             read_through: prev_read_through,
             at_bottom: if switched_to_new_attempt {
@@ -709,8 +727,11 @@ impl AppState {
             action_error: prev_error,
             cycle_blocked: prev_blocked,
         });
-        if same_run
-            && reload_delta > 0
+        if !same_run {
+            self.restore_reader();
+        } else if restoring {
+            self.resume_restore();
+        } else if reload_delta > 0
             && let Some(drawer) = self.run_drawer.as_mut()
             && drawer.run_id == run_id
         {
@@ -726,7 +747,7 @@ impl AppState {
 
 /// Returns `true` when a raw transcript event produces visible transcript activity (excluding
 /// background telemetry such as token updates, rate-limit polls, and read receipts).
-fn is_visible_transcript_event(ev: &TranscriptEventView) -> bool {
+pub(super) fn is_visible_transcript_event(ev: &TranscriptEventView) -> bool {
     match ev.payload_tag() {
         "SessionEvent" => matches!(
             ev.session_event_tag(),

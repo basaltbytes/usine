@@ -2,6 +2,8 @@
 
 This crate runs the [desktop client's](../../README.md) HTTP client, event stream, and background actor without a GUI dependency.
 
+The actor loads run reading positions from `reader.json` in the desktop data directory at startup and writes updates atomically. The file contains run and attempt IDs, transcript positions, and disclosure settings. Transcript text and tool output stay out of the file.
+
 Public requests, authenticated requests, and the change stream share one connection pool for the active remote origin. The client negotiates HTTP/2 over TLS and decodes Brotli and gzip responses. When a saved token is available, the actor requests the API versions, sign-in options, and session in parallel. It checks compatibility before acting on the session result.
 
 The actor reports the result of a write as soon as the server responds. It refreshes the visible data through the same coordinator that handles change notices. Independent reads run in parallel. Navigation and attention refresh separately.

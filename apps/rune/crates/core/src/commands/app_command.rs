@@ -110,6 +110,7 @@ pub enum AppCommand {
         repository: String,
         number: u64,
     },
+    SaveReaderMemory(crate::config::ReaderMemory),
     SetLaneFolded {
         project: String,
         lane_id: String,

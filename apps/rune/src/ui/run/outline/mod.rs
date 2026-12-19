@@ -284,6 +284,7 @@ fn chapter_entry_el(
         .cursor(Cursor::Pointer)
         .on_press(move |s: &mut AppState| {
             if let Some(rs) = s.active_run.as_mut() {
+                rs.reader.cancel_restore();
                 rs.following_latest_attempt = is_latest;
                 rs.selected_attempt = Some(aid.clone());
                 rs.selection = Some(OutlineSelection::Attempt {

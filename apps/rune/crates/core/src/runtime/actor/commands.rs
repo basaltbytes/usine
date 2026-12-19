@@ -127,6 +127,7 @@ impl RuntimeActor {
                     });
                 }
             }
+            cmd @ AppCommand::SaveReaderMemory(_) => self.record_view_intent(&cmd),
             AppCommand::SetLaneFolded {
                 project,
                 lane_id,
@@ -243,6 +244,8 @@ impl RuntimeActor {
                     tokio::spawn(async move {
                         ctx.fetch_run_earlier(&run_id, &attempt_id, before).await;
                     });
+                } else {
+                    self.earlier_transcript_unavailable(run_id, attempt_id, before);
                 }
             }
             AppCommand::LoadRunText { run_id, part } => {
