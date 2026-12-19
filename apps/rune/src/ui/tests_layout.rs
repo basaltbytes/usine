@@ -1,4 +1,4 @@
-//! Comprehensive layout-bounds regression suite across all debug scenes at standard
+//! Comprehensive layout-bounds regression suite across all registered debug scenes at standard
 //! (`1360x860`) and narrow (`960x620`, `900x620`) viewports, plus long-text stress scenarios
 //! (`-next.*` versions, long repo/branch/loop names, long file paths, armed confirmations, and
 //! minimum sidebar widths) (`#1769`).

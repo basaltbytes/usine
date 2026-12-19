@@ -514,8 +514,17 @@ fn test_actor(sink: Arc<dyn EventSink>) -> (RuntimeActor, mpsc::UnboundedReceive
     (actor, internal_rx)
 }
 
+struct EventChannel(mpsc::UnboundedSender<BackendEvent>);
+
+impl EventSink for EventChannel {
+    fn emit(&self, event: BackendEvent) {
+        self.0.send(event).unwrap();
+    }
+}
+
 mod conversations;
 mod mutations;
+mod reads;
 
 #[tokio::test]
 async fn full_mode_sections_offline_errors_and_sse_reconnect_session_refresh_work() {

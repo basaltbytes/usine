@@ -68,6 +68,7 @@ pub fn view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) -> El
         .w_full()
         .gap(20.0)
         .child(settings_page_header(
+            state,
             "Members",
             Some("Role bindings control access to the instance and projects."),
             Some(refresh_btn),

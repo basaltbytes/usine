@@ -6,7 +6,7 @@ use rune_kit::diff::{DiffMode, DiffState};
 use usine_rune_core::api::types::{
     FileChangesScope, FileChangesView, ItemView, PullRequestMergeCheckView, TaskItemView, TaskView,
 };
-use usine_rune_core::commands::TaskKey;
+use usine_rune_core::commands::{ReadError, TaskKey};
 use usine_rune_core::walkthrough::{
     Block, CodeView, FileContentResolution, GapExpansion, SplitDiffRow, UnifiedDiffRow,
     WalkthroughDecodeError, WalkthroughFile, WalkthroughFileDiff, WalkthroughPayload,
@@ -194,7 +194,8 @@ pub struct TaskState {
     pub merge: Option<PullRequestMergeCheckView>,
     pub merges: HashMap<u64, PullRequestMergeCheckView>,
     pub loading: bool,
-    pub load_error: Option<String>,
+    pub load_error: Option<ReadError>,
+    pub description_errors: HashMap<u64, String>,
     pub active_tab: Option<TaskTab>,
     pub selected_walkthrough: Option<String>,
     pub walkthrough: WalkthroughUiState,
@@ -232,6 +233,7 @@ impl TaskState {
             merges: HashMap::new(),
             loading: true,
             load_error: None,
+            description_errors: HashMap::new(),
             active_tab: None,
             selected_walkthrough: None,
             walkthrough: WalkthroughUiState::default(),

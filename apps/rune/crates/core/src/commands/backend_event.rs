@@ -24,7 +24,7 @@ use crate::walkthrough::WalkthroughReviewState;
 
 use super::{
     BrowserAuthState, ConfigurationEntityProbe, ConfigurationWriteError, ConversationCreateOrigin,
-    LogLine, ServerSnapshot, SetupManifestState, TaskKey, TokenView,
+    LogLine, ReadError, ServerSnapshot, SetupManifestState, TaskKey, TokenView,
 };
 
 /// Asynchronous updates pushed from the Tokio actor into Rune UI state via `AppHandle::update`.
@@ -39,11 +39,18 @@ pub enum BackendEvent {
         needs_you: Vec<NeedView>,
         dismissed_needs: Vec<NeedView>,
     },
+    AttentionLoadFailed(String),
     DeskLoaded(DeskView),
+    DeskLoadFailed(String),
     /// Lightweight `/api/views/projects/:project/board` view (omits folded history lane items).
     ProjectLoaded(ProjectView),
     /// Complete `/api/views/projects/:project` view (includes folded lanes, full runs, and labels).
     ProjectFullLoaded(ProjectView),
+    ProjectLoadFailed {
+        project: String,
+        full: bool,
+        error: ReadError,
+    },
     FoldedLaneLoaded {
         project: String,
         lane: String,
@@ -77,6 +84,11 @@ pub enum BackendEvent {
     },
     TaskLoadFailed {
         key: TaskKey,
+        error: ReadError,
+    },
+    TaskDescriptionFailed {
+        key: TaskKey,
+        number: u64,
         error: String,
     },
     TaskPrItemLoaded {
@@ -118,6 +130,10 @@ pub enum BackendEvent {
         append_tail: bool,
         prepend_earlier: bool,
         earlier_attempt_id: Option<String>,
+    },
+    RunLoadFailed {
+        run_id: String,
+        error: String,
     },
     RunGitHubChangesLoaded {
         run_id: String,
@@ -171,10 +187,14 @@ pub enum BackendEvent {
         open_on_claim: bool,
     },
     ConfigurationLoaded(ConfigurationView),
+    ConfigurationLoadFailed(String),
+    CapabilitiesLoadFailed(String),
+    AgentsLoadFailed(String),
     CapabilitiesLoaded(ConfigurationCapabilitiesView),
     AgentsLoaded(Vec<String>),
     FlowProjectLoaded {
         project: String,
+        error: Option<String>,
         head_number: u64,
         project_entity: Option<ConfigurationEntityView>,
         loop_entities: Vec<ConfigurationEntityView>,

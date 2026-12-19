@@ -5,6 +5,7 @@ mod desktop;
 pub(crate) mod detail;
 mod full;
 mod permissions;
+mod reads;
 
 use std::path::PathBuf;
 
@@ -51,6 +52,12 @@ static SCENES: &[SceneEntry] = &[
     ("overview-resetting", attention::resetting),
     ("no-project-access", permissions::no_project_access),
     ("board", scene_board),
+    ("board-not-found", reads::board_missing),
+    ("board-error", reads::board_failed),
+    ("task-not-found", reads::task_missing),
+    ("task-refresh-failed", reads::task_refresh_failed),
+    ("description-failed", reads::description_failed),
+    ("setup-banner", reads::setup_banner),
     ("run-drawer", scene_run_drawer),
     ("notification-tray", scene_notification_tray),
     ("tasks", scene_tasks),
@@ -101,7 +108,7 @@ static SCENES: &[SceneEntry] = &[
     ("first-launch", scene_first_launch),
 ];
 
-/// Returns all deterministic headless scenes for `--scene` / `--snap` and tests.
+/// Returns the deterministic headless scenes for `--scene` / `--snap` and tests.
 pub fn scenes() -> &'static [SceneEntry] {
     SCENES
 }
@@ -494,6 +501,15 @@ pub(crate) fn seed_ready_base(state: &mut AppState) {
     let project = sample_project();
     state.server = ready_server("/Users/operator/usine-factory");
     state.sse_live = true;
+    state.refresh.last_updated = Some("21:22:57".to_owned());
+    state
+        .refresh
+        .board_updated
+        .insert("core".into(), "21:22:57".into());
+    state
+        .refresh
+        .tasks_updated
+        .insert("core".into(), "21:22:57".into());
     state.projects.insert("core".to_owned(), project.clone());
     let mut full_project = project.clone();
     for lane in &mut full_project.board.lanes {

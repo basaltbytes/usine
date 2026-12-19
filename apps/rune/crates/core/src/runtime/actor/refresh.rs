@@ -384,12 +384,6 @@ impl RuntimeActor {
         if plan.plugin_operations {
             self.dispatch_refresh_slot(RefreshSlot::PluginOperations, SlotOptions::default());
         }
-        if plan.members && self.active_view.is_slot_relevant(&RefreshSlot::Members) {
-            self.dispatch_refresh_slot(RefreshSlot::Members, SlotOptions::default());
-        }
-        if plan.tokens && self.active_view.is_tokens_active() {
-            self.dispatch_refresh_slot(RefreshSlot::Tokens, SlotOptions::default());
-        }
         if plan.agents {
             self.dispatch_refresh_slot(RefreshSlot::Agents, SlotOptions::default());
         }
@@ -427,60 +421,23 @@ impl RuntimeActor {
         if plan.providers && (!respect_route_focus || self.active_view.is_providers_active()) {
             self.dispatch_refresh_slot(RefreshSlot::Providers, SlotOptions::default());
         }
+        if plan.members && self.active_view.is_slot_relevant(&RefreshSlot::Members) {
+            self.dispatch_refresh_slot(RefreshSlot::Members, SlotOptions::default());
+        }
+        if plan.github_identity && self.active_view.is_members_active() {
+            self.dispatch_refresh_slot(RefreshSlot::GitHubIdentity, SlotOptions::default());
+        }
+        if plan.tokens && self.active_view.is_tokens_active() {
+            self.dispatch_refresh_slot(RefreshSlot::Tokens, SlotOptions::default());
+        }
     }
 
     pub(super) fn refresh_all_active(&mut self, full_run_reload: bool) {
-        let has_unfolded = self.active_view.board_or_tasks_open
-            && !self.active_view.project_full
-            && self
-                .active_view
-                .project
-                .as_deref()
-                .is_some_and(|project| self.active_view.has_unfolded_lanes_for(project));
-        let plan = RefreshPlan {
-            session: true,
-            overview: true,
-            overview_shell: false,
-            attention: false,
-            desk: true,
-            statistics: (self.active_view.overview_open
-                || self.active_view.is_configuration_active())
-                && self.active_view.statistics_active,
-            run_statistics: self.active_view.overview_open
-                && self.active_view.run_statistics_active,
-            project: (self.active_view.board_or_tasks_open || self.active_view.task.is_some())
-                && self.active_view.project.is_some(),
-            unfolded_lanes: has_unfolded,
-            task: self.active_view.task.is_some(),
-            run_tail: self.active_view.run_id.is_some(),
-            run_github_changes: self.active_view.run_id.is_some(),
-            configuration: self.active_view.loops_open
-                || self.active_view.is_configuration_active(),
-            plugins: self.active_view.is_configuration_active(),
-            capabilities: true,
-            agents: true,
-            flow_project: self.active_view.loops_open && self.active_view.project.is_some(),
-            workers: self.active_view.is_workers_active(),
-            upgrade: self.active_view.is_upgrades_active(),
-            config_revisions: self.active_view.is_history_active(),
-            conversation_status: true,
-            conversations: true,
-            active_conversation: self.active_view.conversation_id.is_some(),
-            supervisor_grants: self.active_view.is_supervisor_permissions_active(),
-            supervisor_actions: self.active_view.is_supervisor_permissions_active(),
-            setup: self.active_view.setup_open,
-            providers: self.active_view.is_providers_active(),
-            ..Default::default()
-        };
-        self.dispatch_refresh_plan(plan, full_run_reload, false);
-        if self.active_view.is_members_active() {
-            self.dispatch_refresh_slot(RefreshSlot::Members, SlotOptions::default());
-            self.dispatch_refresh_slot(RefreshSlot::GitHubIdentity, SlotOptions::default());
-        }
-        if self.active_view.is_tokens_active() {
-            self.dispatch_refresh_slot(RefreshSlot::Tokens, SlotOptions::default());
-            self.dispatch_refresh_slot(RefreshSlot::PluginOperations, SlotOptions::default());
-        }
+        self.dispatch_refresh_plan(
+            RefreshPlan::all_active(&self.active_view),
+            full_run_reload,
+            false,
+        );
     }
 
     pub(super) fn spawn_owner_avatar_fetch(&mut self, owner: String) {

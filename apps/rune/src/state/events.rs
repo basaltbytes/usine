@@ -23,7 +23,14 @@ impl AppState {
     /// Applies an asynchronous `BackendEvent` emitted by the Tokio actor.
     pub fn apply_backend_event(&mut self, event: BackendEvent, tx: &mut Tx) {
         self.last_clock = tx.clock();
+        self.observe_refresh(&event, tx);
         match event {
+            BackendEvent::DeskLoadFailed(_)
+            | BackendEvent::AttentionLoadFailed(_)
+            | BackendEvent::ConfigurationLoadFailed(_)
+            | BackendEvent::CapabilitiesLoadFailed(_)
+            | BackendEvent::AgentsLoadFailed(_)
+            | BackendEvent::RunLoadFailed { .. } => {}
             BackendEvent::ServerStatusChanged(snapshot) => {
                 if server_target_changed(&self.server, &snapshot) {
                     self.reset_instance_state();
@@ -111,24 +118,13 @@ impl AppState {
                     tx.instant();
                 }
             }
-            BackendEvent::ProjectLoaded(project) => {
-                let initial_project = self.projects.is_empty() || self.overview.is_none();
-                self.request_project_avatars(&project);
-                self.board_ui.reconcile_moves(&project, &self.folded_lanes);
-                self.projects
-                    .insert(project.project_id().into_owned(), project);
-                if initial_project {
-                    tx.instant();
-                }
-            }
-            BackendEvent::ProjectFullLoaded(project) => {
-                self.request_project_avatars(&project);
-                let id = project.project_id().into_owned();
-                self.projects_full.insert(id.clone(), project.clone());
-                // Only seed `projects` if no board projection is cached yet, so `Board`'s
-                // paginated `total_items: Some(_)` lane metadata is never overwritten.
-                self.projects.entry(id).or_insert(project);
-            }
+            BackendEvent::ProjectLoaded(project) => self.on_project_loaded(project, false, tx),
+            BackendEvent::ProjectFullLoaded(project) => self.on_project_loaded(project, true, tx),
+            BackendEvent::ProjectLoadFailed {
+                project,
+                full,
+                error,
+            } => self.on_project_failed(&project, full, error),
             BackendEvent::FoldedLaneLoaded {
                 project,
                 lane,
@@ -209,6 +205,11 @@ impl AppState {
                 merge,
             } => self.on_task_loaded(key, task, item, merge),
             BackendEvent::TaskItemLoaded { key, item } => self.on_task_item_loaded(key, item),
+            BackendEvent::TaskDescriptionFailed { key, number, error } => {
+                if let Some(active) = self.active_task.as_mut().filter(|task| task.key == key) {
+                    active.description_errors.insert(number, error);
+                }
+            }
             BackendEvent::TaskLoadFailed { key, error } => self.on_task_load_failed(key, error),
             BackendEvent::TaskPrItemLoaded {
                 key,
@@ -306,7 +307,6 @@ impl AppState {
             } => self.on_run_again_finished(item_key, run_id, result, open_on_claim),
             BackendEvent::ConfigurationLoaded(config) => {
                 self.configuration = Some(config);
-                self.last_updated = Some(chrono::Local::now().format("%H:%M:%S").to_string());
                 self.loops_ui
                     .sync_from_configuration(self.configuration.as_ref());
             }
@@ -322,6 +322,7 @@ impl AppState {
                 head_number,
                 project_entity,
                 loop_entities,
+                ..
             } => {
                 let matches_route = matches!(
                     &self.route,
@@ -743,6 +744,7 @@ impl AppState {
             self.anchor_unclocked_toasts(tx.clock());
             crate::ui::live_clock::sync_toast_wake(self, tx);
         }
+        self.sync_refresh_wake(tx);
         arm_wake_if_needed(self, tx);
     }
 

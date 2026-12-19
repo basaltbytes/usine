@@ -178,6 +178,7 @@ pub fn view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) -> El
         .w_full()
         .gap(20.0)
         .child(settings_page_header(
+            state,
             "API tokens",
             Some("Personal device tokens and active browser sessions."),
             Some(refresh_btn),

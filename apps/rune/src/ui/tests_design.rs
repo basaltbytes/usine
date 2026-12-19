@@ -66,6 +66,17 @@ fn page_titles_actions_and_content_align_at_both_widths() {
             let context = format!("{scene} {size:?}");
             let main = keyed(&elements, "main-pane");
             let toolbar = keyed(&elements, "toolbar");
+            let mut title_top = bottom(toolbar) + 21.0;
+            if scene == "setup-banner" {
+                let banner = keyed(&elements, "setup-banner");
+                assert_eq!(banner.rect[1], bottom(toolbar) + 1.0, "{context}");
+                title_top += banner.rect[3];
+            }
+            if scene == "task-refresh-failed" {
+                let error = keyed(&elements, "task-refresh-error");
+                assert_eq!(error.rect[1], title_top, "{context}");
+                title_top = bottom(error) + 20.0;
+            }
             let titles: Vec<_> = elements
                 .iter()
                 .filter(|e| e.key.as_deref() == Some("page-title"))
@@ -80,7 +91,7 @@ fn page_titles_actions_and_content_align_at_both_widths() {
                     list.rect[0] + list.rect[2] + 24.0
                 };
                 assert_eq!(title.rect[0], x, "{context}");
-                assert_eq!(title.rect[1], bottom(toolbar) + 21.0, "{context}");
+                assert_eq!(title.rect[1], title_top, "{context}");
                 assert_eq!(title.role, "heading", "{context}");
                 let style = title.text_style.as_ref().expect("title typography");
                 assert_eq!(
@@ -189,8 +200,33 @@ fn check_page_content(scene: &str, elements: &[ElementInfo], header: &ElementInf
     let title = keyed(elements, "page-title");
     let subtitle = keyed(elements, "page-subtitle");
     assert_eq!(subtitle.rect[1], bottom(title) + 4.0, "{context}");
+    let statuses: Vec<_> = elements
+        .iter()
+        .filter(|e| e.key.as_deref() == Some("refresh-status"))
+        .collect();
+    if matches!(scene, "setup" | "conversations" | "conversations-read-only") {
+        assert!(statuses.is_empty(), "{context}");
+    } else {
+        assert_eq!(statuses.len(), 1, "{context}");
+        let status = statuses[0];
+        assert_eq!(status.rect[1], bottom(subtitle) + 4.0, "{context}");
+        assert!(
+            status.rect[1] >= bottom(title)
+                && status.rect[0] >= header.rect[0]
+                && edges(status.rect)[2] <= edges(header.rect)[2]
+                && bottom(status) == bottom(header),
+            "{context} status {:?} outside header {:?}",
+            status.rect,
+            header.rect
+        );
+    }
     match scene {
         "loops-list" => {
+            assert!(
+                elements.iter().any(|e| e.path.starts_with(&subtitle.path)
+                    && e.text.as_deref() == Some("4 loops, 1 paused")),
+                "{context}"
+            );
             assert_eq!(title.text.as_deref(), Some("Loops"));
             let first = elements
                 .iter()

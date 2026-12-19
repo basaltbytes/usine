@@ -14,7 +14,7 @@ use usine_rune_core::commands::{AppCommand, BrowserAuthState, SetupManifestState
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{
-    empty_state, open_external_url, page_header, page_scroll, panel_card, status_badge,
+    empty_state, open_external_url, page_heading, page_scroll, panel_card, status_badge,
 };
 use crate::ui::stall::render_notice_action_button;
 
@@ -41,7 +41,7 @@ pub fn view(state: &AppState, theme: &UsineTheme) -> El {
         .build(&theme.kit)
         .shrink_by(0.0)
         .key("setup-activate-btn");
-    let header = page_header(
+    let header = page_heading(
         text("Factory setup"),
         None,
         Some(subtitle),

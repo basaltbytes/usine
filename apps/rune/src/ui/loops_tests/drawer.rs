@@ -150,6 +150,7 @@ fn saving_yaml_clears_old_diagnostics_and_refreshes_the_form() {
         s.apply_backend_event(
             BackendEvent::FlowProjectLoaded {
                 project: "core".into(),
+                error: None,
                 head_number: 14,
                 project_entity: None,
                 loop_entities: vec![ConfigurationEntityView {
