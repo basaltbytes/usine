@@ -177,30 +177,6 @@ impl UsineColors {
         }
     }
 
-    /// Derives a complete semantic color palette from three seed colors (`canvas`, `text`, `accent`).
-    pub fn from_seed(dark: bool, canvas: Color, text: Color, accent: Color) -> Self {
-        let base = if dark { Self::mocha() } else { Self::latte() };
-        let ink_on_accent = if accent.luminance() > 0.34 {
-            if dark { base.sunken } else { text }
-        } else {
-            canvas
-        };
-        let border_ink = if dark { Color::WHITE } else { text };
-        Self {
-            canvas,
-            text,
-            accent,
-            ink_on_accent,
-            border_subtle: border_ink.alpha(if dark { 0.07 } else { 0.10 }),
-            border_input: border_ink.alpha(if dark { 0.10 } else { 0.16 }),
-            border_strong: border_ink.alpha(if dark { 0.16 } else { 0.24 }),
-            border_overlay: border_ink.alpha(if dark { 0.12 } else { 0.18 }),
-            hover_subtle: border_ink.alpha(0.05),
-            hover_strong: border_ink.alpha(0.10),
-            ..base
-        }
-    }
-
     /// Maps a Run, Attempt, Project, Loop, or GitHub item state key to its semantic tone.
     pub fn state_tone(&self, state: &str) -> Color {
         match state {
@@ -225,11 +201,6 @@ impl UsineColors {
             _ => self.text_muted,
         }
     }
-
-    /// Picks a categorical chart series color by index, wrapping smoothly across the palette.
-    pub fn series_tone(&self, index: usize) -> Color {
-        self.chart_series[index % self.chart_series.len()]
-    }
 }
 
 /// Shared layout geometry tokens used across pages, cards, readers, and dialogs.
@@ -238,14 +209,11 @@ pub struct ThemeLayout {
     pub page_pad_x: f32,
     pub page_pad_y: f32,
     pub page_gap: f32,
-    pub section_gap: f32,
     pub card_pad: f32,
     pub card_gap: f32,
     pub reader_max_w: f32,
     pub gate_card_w: f32,
-    pub modal_sm_w: f32,
     pub modal_md_w: f32,
-    pub modal_lg_w: f32,
 }
 
 impl Default for ThemeLayout {
@@ -254,14 +222,11 @@ impl Default for ThemeLayout {
             page_pad_x: 24.0,
             page_pad_y: 20.0,
             page_gap: 20.0,
-            section_gap: 10.0,
             card_pad: 16.0,
             card_gap: 12.0,
             reader_max_w: 860.0,
             gate_card_w: 520.0,
-            modal_sm_w: 420.0,
             modal_md_w: 520.0,
-            modal_lg_w: 720.0,
         }
     }
 }
@@ -269,7 +234,6 @@ impl Default for ThemeLayout {
 /// Complete Usine theme bundling `rune_kit::Kit`, semantic [`UsineColors`], and [`ThemeLayout`].
 #[derive(Clone, Debug)]
 pub struct UsineTheme {
-    pub name: &'static str,
     pub kit: Kit,
     pub colors: UsineColors,
     pub layout: ThemeLayout,
@@ -277,7 +241,7 @@ pub struct UsineTheme {
 
 impl UsineTheme {
     /// Builds a complete desktop theme from a semantic [`UsineColors`] palette.
-    pub fn from_colors(name: &'static str, dark: bool, colors: UsineColors) -> Self {
+    fn from_colors(dark: bool, colors: UsineColors) -> Self {
         let mut kit = Kit::from_palette_focus(
             PaletteSeed {
                 bg: colors.canvas,
@@ -400,7 +364,6 @@ impl UsineTheme {
         });
 
         Self {
-            name,
             kit,
             colors,
             layout: ThemeLayout::default(),
@@ -409,36 +372,12 @@ impl UsineTheme {
 
     /// Builds the default dark desktop theme (Catppuccin Mocha).
     pub fn mocha() -> Self {
-        Self::from_colors("mocha", true, UsineColors::mocha())
+        Self::from_colors(true, UsineColors::mocha())
     }
 
     /// Builds the light desktop theme (Catppuccin Latte).
     pub fn latte() -> Self {
-        Self::from_colors("latte", false, UsineColors::latte())
-    }
-
-    /// Builds a custom theme from three seed colors (`canvas`, `text`, `accent`).
-    pub fn from_seed(
-        name: &'static str,
-        dark: bool,
-        canvas: Color,
-        text: Color,
-        accent: Color,
-    ) -> Self {
-        Self::from_colors(
-            name,
-            dark,
-            UsineColors::from_seed(dark, canvas, text, accent),
-        )
-    }
-
-    /// Resolves a built-in theme preset by name (`"mocha"` or `"latte"`).
-    pub fn by_name(name: &str) -> Option<Self> {
-        match name.trim().to_ascii_lowercase().as_str() {
-            "mocha" | "dark" => Some(Self::mocha()),
-            "latte" | "light" => Some(Self::latte()),
-            _ => None,
-        }
+        Self::from_colors(false, UsineColors::latte())
     }
 
     pub fn scroll_bar(&self) -> ScrollBarStyle {
@@ -458,21 +397,6 @@ impl UsineTheme {
         kit.segments_fit_labels = true;
         kit
     }
-
-    /// Picks readable dark or light ink for a badge background color.
-    pub fn badge_ink_for(&self, bg: Color) -> Color {
-        if bg.luminance() > 0.34 {
-            if self.kit.dark {
-                self.colors.sunken
-            } else {
-                self.colors.text
-            }
-        } else if self.kit.dark {
-            self.colors.text
-        } else {
-            self.colors.canvas
-        }
-    }
 }
 
 /// Converts 8-bit sRGB channels into a linear `rune::Color`.
@@ -490,26 +414,4 @@ pub fn parse_github_hex(hex: &str) -> Option<Color> {
     let trimmed = hex.trim().trim_start_matches('#');
     let normalized = format!("#{trimmed}");
     rune::color::hex(&normalized)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{UsineTheme, rgb};
-
-    #[test]
-    fn presets_and_seed_themes_build_with_distinct_dark_and_light_modes() {
-        let mocha = UsineTheme::by_name("mocha").expect("mocha preset");
-        let latte = UsineTheme::by_name("latte").expect("latte preset");
-        let custom = UsineTheme::from_seed(
-            "custom",
-            true,
-            rgb(0x14, 0x16, 0x1d),
-            rgb(0xe5, 0xe9, 0xf0),
-            rgb(0x88, 0xc0, 0xd0),
-        );
-        assert!(mocha.kit.dark);
-        assert!(!latte.kit.dark);
-        assert_eq!(custom.name, "custom");
-        assert!(mocha.colors.canvas.luminance() < latte.colors.canvas.luminance());
-    }
 }

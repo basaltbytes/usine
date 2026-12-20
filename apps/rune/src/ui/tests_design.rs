@@ -1,5 +1,6 @@
 //! Page geometry, borders, and semantics across the registered desktop scenes.
 
+mod settings_tabs;
 mod surfaces;
 
 use std::collections::BTreeMap;
@@ -958,60 +959,5 @@ fn unread_dot_follows_the_collapsed_sidebar_toggle() {
             dot.rect
         );
         assert!((dot.rect[1] - toggle.rect[1]).abs() <= dot.rect[3]);
-    }
-}
-
-#[test]
-fn settings_tabs_stay_in_place_when_switching_tabs() {
-    for size in SIZES {
-        let tab_origin = |scene: &str| {
-            let (rt, _rx) = mount_scene(scene, size, |_| {});
-            let elements = rt.elements();
-            let tab = elements
-                .iter()
-                .find(|e| {
-                    e.key.as_deref().is_some_and(|key| {
-                        key == "instance-settings-tabs" || key.starts_with("project-settings-tabs-")
-                    })
-                })
-                .unwrap_or_else(|| panic!("missing settings tabs in {scene}"));
-            (tab.rect[0], tab.rect[1])
-        };
-
-        assert_eq!(
-            tab_origin("project-settings"),
-            tab_origin("project-access"),
-            "project settings tabs shifted at {size:?}"
-        );
-        assert_eq!(
-            tab_origin("instance-settings"),
-            tab_origin("access"),
-            "instance settings tabs shifted at {size:?}"
-        );
-        assert_eq!(
-            tab_origin("instance-settings"),
-            tab_origin("history"),
-            "instance history tabs shifted at {size:?}"
-        );
-    }
-}
-
-#[test]
-fn all_scenes_render_cleanly_in_light_theme() {
-    for &(scene, _) in scenes() {
-        let (rt, _rx) = mount_scene(scene, (1360.0, 860.0), |s| {
-            s.theme = UsineTheme::latte();
-        });
-        assert_eq!(
-            rt.paint_keep_mismatches(),
-            0,
-            "latte theme PaintKeep mismatch in {scene}"
-        );
-        let elements = rt.elements();
-        assert!(
-            !elements.is_empty(),
-            "latte theme rendered empty tree for {scene}"
-        );
-        surfaces::check_surfaces(&rt, &elements, scene, (1360.0, 860.0), &rt.state.theme);
     }
 }

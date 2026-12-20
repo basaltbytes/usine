@@ -624,7 +624,7 @@ fn card_face(params: CardFaceParams<'_>) -> El {
     // 10. Cycle-blocked notice.
     if !is_drag_overlay && state.board_ui.cycle_blocked_items.contains(&item.item_key) {
         body = body.child(
-            text("Cycle budget used up · reset in Attention")
+            text("Cycle budget used up. Reset it in Needs attention.")
                 .key(format!("card-cycle-blocked-{}", item.item_key))
                 .font(theme.kit.ty.small)
                 .color(theme.colors.needs_you)

@@ -1,7 +1,7 @@
 use rune::{ElementInfo, Runtime};
 
 use super::{SIZES, ancestors, keyed, mount_scene};
-use crate::state::{AppState, ConversationPanelView, Route};
+use crate::state::{AppState, ConversationPanelView, Route, scenes};
 use crate::theme::{UsineTheme, raised_shadow};
 
 pub(super) fn check_surfaces(
@@ -119,5 +119,25 @@ fn conversation_panel_uses_the_floating_surface() {
             size,
             &UsineTheme::mocha(),
         );
+    }
+}
+
+#[test]
+fn all_scenes_render_cleanly_in_light_theme() {
+    for &(scene, _) in scenes() {
+        let (rt, _rx) = mount_scene(scene, SIZES[0], |s| {
+            s.theme = UsineTheme::latte();
+        });
+        assert_eq!(
+            rt.paint_keep_mismatches(),
+            0,
+            "latte theme PaintKeep mismatch in {scene}"
+        );
+        let elements = rt.elements();
+        assert!(
+            !elements.is_empty(),
+            "latte theme rendered empty tree for {scene}"
+        );
+        check_surfaces(&rt, &elements, scene, SIZES[0], &rt.state.theme);
     }
 }
