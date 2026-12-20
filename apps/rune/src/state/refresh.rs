@@ -1,0 +1,378 @@
+//! Active page reads and the two deadlines that can change refresh status while idle.
+
+use std::collections::HashMap;
+
+use chrono::{DateTime, Local};
+use rune::{Tx, WakeKey};
+use usine_rune_core::api::types::OperatorView;
+use usine_rune_core::commands::{AppCommand, BackendEvent, ReadError, ServerPhase, TaskKey};
+
+use super::{AppState, Route};
+
+const REFRESH_WAKE: WakeKey = WakeKey::new(0x5553_494E_455F_5246);
+const MINUTE: f64 = 60.0;
+
+#[derive(PartialEq)]
+enum Source {
+    Overview,
+    Desk,
+    Attention,
+    Project,
+    Lane(String),
+    Task,
+    Description(u64),
+    Run,
+    Changes,
+    Statistics,
+    RunStatistics,
+    Flow,
+    Configuration,
+    Entity,
+    Capabilities,
+    Agents,
+    Plugins,
+    Providers,
+    Revisions,
+    Workers,
+    Members,
+    Identity,
+    Upgrade,
+    Grants,
+    Actions,
+    Tokens,
+}
+
+struct Failure {
+    source: Source,
+    message: String,
+    warn_at: f64,
+    visible: bool,
+}
+
+#[derive(Default)]
+pub struct RefreshStatus {
+    pub last_updated: Option<String>,
+    // Overview seeds projects before the first board read. Only a successful read of
+    // the corresponding projection gives its cached data a timestamp.
+    pub board_updated: HashMap<String, String>,
+    pub tasks_updated: HashMap<String, String>,
+    overview_updated: Option<String>,
+    configuration_updated: Option<String>,
+    // Most recent last. A successful sibling read doesn't end another read's outage.
+    failures: Vec<Failure>,
+    next_poll: Option<f64>,
+}
+
+fn shows_configuration(route: &Route) -> bool {
+    matches!(
+        route.operator_view(),
+        Some(
+            OperatorView::Configuration | OperatorView::ProjectConfiguration | OperatorView::Loops
+        )
+    )
+}
+
+impl RefreshStatus {
+    pub(super) fn stop_polling(&mut self, reason: &'static str) {
+        if self.next_poll.take().is_some() {
+            tracing::info!(reason, "Stopped fallback polling");
+        }
+    }
+
+    pub(super) fn change_page(&mut self, route: &Route) {
+        self.last_updated = match route {
+            Route::Board { project } => self.board_updated.get(project).cloned(),
+            Route::Tasks { project } => self.tasks_updated.get(project).cloned(),
+            Route::Overview => self.overview_updated.clone(),
+            _ if shows_configuration(route) => self.configuration_updated.clone(),
+            _ => None,
+        };
+        self.failures.clear();
+    }
+
+    pub fn warning(&self) -> Option<&str> {
+        self.failures
+            .iter()
+            .rev()
+            .find(|f| f.visible)
+            .map(|f| f.message.as_str())
+    }
+
+    fn record(&mut self, source: Source, error: Option<&str>, now: f64) {
+        let previous = self
+            .failures
+            .iter()
+            .position(|f| f.source == source)
+            .map(|i| self.failures.remove(i));
+        if let Some(message) = error {
+            let warn_at = previous.map_or(now + MINUTE, |f| f.warn_at);
+            self.failures.push(Failure {
+                source,
+                message: message.to_owned(),
+                warn_at,
+                visible: now >= warn_at,
+            });
+        }
+    }
+
+    fn schedule(&self, tx: &mut Tx) {
+        let deadline = self
+            .failures
+            .iter()
+            .filter(|f| !f.visible)
+            .map(|f| f.warn_at)
+            .chain(self.next_poll)
+            .min_by(f64::total_cmp);
+        match deadline {
+            Some(at) => tx.wake_at_key(REFRESH_WAKE, at),
+            None => tx.cancel_wake(REFRESH_WAKE),
+        }
+    }
+}
+
+impl AppState {
+    pub(super) fn sync_refresh_wake(&mut self, tx: &mut Tx) {
+        if self.sse_live {
+            self.refresh.stop_polling("live updates connected");
+        } else if self.server.phase != ServerPhase::Ready {
+            self.refresh.stop_polling("server unavailable");
+        } else if self.signed_out {
+            self.refresh.stop_polling("signed out");
+        } else if self.cmd_tx.is_none() {
+            self.refresh.stop_polling("backend unavailable");
+        } else if self.refresh.next_poll.is_none() {
+            self.refresh.next_poll = Some(tx.clock() + MINUTE);
+            tracing::info!(
+                interval_seconds = MINUTE,
+                "Live updates disconnected, starting fallback polling"
+            );
+        }
+        self.refresh.schedule(tx);
+    }
+
+    pub fn poll_refresh(&mut self, now: f64, tx: &mut Tx) -> bool {
+        let mut changed = false;
+        for failure in &mut self.refresh.failures {
+            if !failure.visible && now >= failure.warn_at {
+                failure.visible = true;
+                changed = true;
+            }
+        }
+        let poll_due = self.refresh.next_poll.is_some_and(|at| now >= at);
+        if poll_due {
+            self.refresh.next_poll = Some(now + MINUTE);
+            tracing::info!(route = ?self.route, "Fallback poll requested a refresh");
+            self.send(AppCommand::RefreshAll);
+        }
+        if changed || poll_due {
+            self.refresh.schedule(tx);
+        }
+        changed
+    }
+
+    pub(super) fn observe_refresh(&mut self, event: &BackendEvent, tx: &Tx) {
+        let time = std::cell::LazyCell::new(local_time);
+        match event {
+            BackendEvent::ProjectLoaded(project) => {
+                self.refresh
+                    .board_updated
+                    .insert(project.project_id().into_owned(), time.clone());
+            }
+            BackendEvent::ProjectFullLoaded(project) => {
+                self.refresh
+                    .tasks_updated
+                    .insert(project.project_id().into_owned(), time.clone());
+            }
+            BackendEvent::ConfigurationLoaded(_)
+            | BackendEvent::CapabilitiesLoaded(_)
+            | BackendEvent::AgentsLoaded(_) => {
+                self.refresh.configuration_updated = Some(time.clone());
+            }
+            BackendEvent::OverviewLoaded(_) => {
+                self.refresh.overview_updated = Some(time.clone());
+                // A full overview includes the attention list. A navigation shell doesn't.
+                self.refresh
+                    .failures
+                    .retain(|f| f.source != Source::Attention);
+            }
+            _ => {}
+        }
+        if let Some((source, error)) = self.page_read(event) {
+            self.refresh.record(source, error, tx.clock());
+            if error.is_none() {
+                self.refresh.last_updated = Some(time.clone());
+            }
+        }
+    }
+
+    fn page_read<'a>(&self, event: &'a BackendEvent) -> Option<(Source, Option<&'a str>)> {
+        use BackendEvent as Event;
+        let route = &self.route;
+        let config = shows_configuration(route);
+        let task = |key: &TaskKey| {
+            matches!(route, Route::TaskDetail { repository, number, .. }
+                if repository == &key.repository && *number == key.number)
+        };
+        let run = |id: &str| matches!(route, Route::RunDetail { run_id, .. } if run_id == id);
+        let overview = *route == Route::Overview;
+        let desk = overview || matches!(route, Route::Board { .. } | Route::Tasks { .. });
+        let project_read = |project: &str, full: bool| {
+            route.shows_project_read(project, full)
+                || (!full
+                    && matches!(route, Route::TaskDetail { project: id, .. } if id == project))
+        };
+        let access = matches!(route, Route::ProjectAccess { .. } | Route::InstanceAccess);
+        let result = match event {
+            Event::OverviewLoaded(_) | Event::OverviewShellLoaded(_) if overview => {
+                (Source::Overview, None)
+            }
+            Event::ErrorBanner(Some(error)) if overview => (Source::Overview, Some(error.as_str())),
+            Event::AttentionLoaded { .. } if overview => (Source::Attention, None),
+            Event::AttentionLoadFailed(error) if overview => {
+                (Source::Attention, Some(error.as_str()))
+            }
+            Event::DeskLoaded(_) if desk => (Source::Desk, None),
+            Event::DeskLoadFailed(error) if desk => (Source::Desk, Some(error.as_str())),
+            Event::ProjectLoaded(project) if project_read(&project.project_id(), false) => {
+                (Source::Project, None)
+            }
+            Event::ProjectFullLoaded(project)
+                if route.shows_project_read(&project.project_id(), true) =>
+            {
+                (Source::Project, None)
+            }
+            Event::ProjectLoadFailed {
+                project,
+                full,
+                error,
+            } if project_read(project, *full) => (
+                Source::Project,
+                Some(read_message(error, "Project not found")),
+            ),
+            Event::FoldedLaneLoaded { project, lane, .. }
+                if route.shows_project_read(project, false) =>
+            {
+                (Source::Lane(lane.clone()), None)
+            }
+            Event::FoldedLaneLoadFailed {
+                project,
+                lane,
+                error,
+                ..
+            } if route.shows_project_read(project, false) => {
+                (Source::Lane(lane.clone()), Some(error.as_str()))
+            }
+            Event::TaskLoaded { key, .. } if task(key) => (Source::Task, None),
+            Event::TaskLoadFailed { key, error } if task(key) => {
+                (Source::Task, Some(read_message(error, "Task not found")))
+            }
+            Event::TaskDescriptionFailed { key, number, error } if task(key) => {
+                (Source::Description(*number), Some(error.as_str()))
+            }
+            Event::TaskItemLoaded { key, item } | Event::TaskPrItemLoaded { key, item, .. }
+                if task(key) =>
+            {
+                (Source::Description(item.number), None)
+            }
+            Event::RunLoaded {
+                detail,
+                prepend_earlier: false,
+                ..
+            } if run(&detail.run.id) => (Source::Run, None),
+            Event::RunLoadFailed { run_id, error } if run(run_id) => {
+                (Source::Run, Some(error.as_str()))
+            }
+            Event::RunGitHubChangesLoaded { run_id, result } if run(run_id) => {
+                (Source::Changes, failure(result))
+            }
+            Event::StatisticsLoaded { window, result }
+                if (overview && *window == self.statistics.window)
+                    || (matches!(route, Route::AgentDetail { .. })
+                        && *window == self.statistics.agent_window) =>
+            {
+                (Source::Statistics, failure(result))
+            }
+            Event::RunStatisticsLoaded { window, result }
+                if overview && *window == self.statistics.window =>
+            {
+                (Source::RunStatistics, failure(result))
+            }
+            Event::FlowProjectLoaded { project, error, .. } if matches!(route, Route::Loops { project: id } if id == project) => {
+                (Source::Flow, error.as_deref())
+            }
+            Event::ConfigurationLoaded(_) if config => (Source::Configuration, None),
+            Event::ConfigurationLoadFailed(error) if config => {
+                (Source::Configuration, Some(error.as_str()))
+            }
+            Event::CapabilitiesLoaded(_) if config => (Source::Capabilities, None),
+            Event::CapabilitiesLoadFailed(error) if config => {
+                (Source::Capabilities, Some(error.as_str()))
+            }
+            Event::AgentsLoaded(_) if config => (Source::Agents, None),
+            Event::AgentsLoadFailed(error) if config => (Source::Agents, Some(error.as_str())),
+            Event::ConfigurationEntityLoaded {
+                kind,
+                identifier,
+                result,
+            } if config
+                && *kind == self.entity_editor.kind
+                && *identifier == self.entity_editor.identifier =>
+            {
+                (Source::Entity, failure(result))
+            }
+            Event::PluginsLoaded(result)
+                if matches!(route, Route::Plugins | Route::PluginDetail { .. }) =>
+            {
+                (Source::Plugins, failure(result))
+            }
+            Event::ProvidersLoaded(result) if *route == Route::InstanceSettings => {
+                (Source::Providers, failure(result))
+            }
+            Event::ConfigurationRevisionsLoaded {
+                project, result, ..
+            } if matches!(route, Route::InstanceHistory | Route::ProjectHistory { .. })
+                && route.active_project() == project.as_deref() =>
+            {
+                (Source::Revisions, failure(result))
+            }
+            Event::WorkersLoaded(result)
+                if matches!(route, Route::Workers | Route::WorkerDetail { .. }) =>
+            {
+                (Source::Workers, failure(result))
+            }
+            Event::MembersLoaded(result) if *route == Route::Members || access => {
+                (Source::Members, failure(result))
+            }
+            Event::GitHubIdentityLoaded(result) if *route == Route::Members => {
+                (Source::Identity, failure(result))
+            }
+            Event::UpgradeLoaded(result) if *route == Route::InstanceSettings => {
+                (Source::Upgrade, failure(result))
+            }
+            Event::SupervisorGrantsLoaded(result) if access => (Source::Grants, failure(result)),
+            Event::SupervisorActionsLoaded(result) if access => (Source::Actions, failure(result)),
+            Event::TokensLoaded(result) if *route == Route::Tokens => {
+                (Source::Tokens, failure(result))
+            }
+            _ => return None,
+        };
+        Some(result)
+    }
+}
+
+pub(super) fn local_time() -> String {
+    DateTime::<Local>::from(rune::time::system_now())
+        .format("%H:%M:%S")
+        .to_string()
+}
+
+fn failure<T>(result: &Result<T, String>) -> Option<&str> {
+    result.as_ref().err().map(String::as_str)
+}
+
+fn read_message<'a>(error: &'a ReadError, missing: &'static str) -> &'a str {
+    match error {
+        ReadError::NotFound => missing,
+        ReadError::Failed(message) => message,
+    }
+}

@@ -9,13 +9,12 @@ mod task;
 use rune::Tx;
 use usine_rune_core::api::types::{FactoryOverview, ProjectView, SetupIdentityOutcome};
 use usine_rune_core::commands::{
-    AppCommand, BackendEvent, BrowserAuthState, ServerPhase, ServerSnapshot, SetupManifestState,
+    AppCommand, BackendEvent, BrowserAuthState, ServerPhase, ServerSnapshot,
 };
-use usine_rune_core::config::SavedConnection;
 
 use crate::ui::live_clock::arm_wake_if_needed;
 
-use super::{AppState, BoardMovePhase, OwnerAvatarEntry, Route};
+use super::{AppState, BoardMovePhase, LanePage, OwnerAvatarEntry, Route, SetupRead};
 
 const MAX_LOG_LINES: usize = 400;
 
@@ -23,18 +22,35 @@ impl AppState {
     /// Applies an asynchronous `BackendEvent` emitted by the Tokio actor.
     pub fn apply_backend_event(&mut self, event: BackendEvent, tx: &mut Tx) {
         self.last_clock = tx.clock();
+        self.observe_refresh(&event, tx);
         match event {
+            BackendEvent::DetailsReset => self.clear_details(),
+            BackendEvent::DeskLoadFailed(_)
+            | BackendEvent::AttentionLoadFailed(_)
+            | BackendEvent::ConfigurationLoadFailed(_)
+            | BackendEvent::CapabilitiesLoadFailed(_)
+            | BackendEvent::AgentsLoadFailed(_)
+            | BackendEvent::RunLoadFailed { .. } => {}
             BackendEvent::ServerStatusChanged(snapshot) => {
+                let was_ready = self.server.phase == ServerPhase::Ready;
+                let ready = snapshot.phase == ServerPhase::Ready;
                 if server_target_changed(&self.server, &snapshot) {
                     self.reset_instance_state();
+                } else if was_ready && !ready {
+                    // The actor drops results from the previous server generation.
+                    self.clear_pending_actions();
+                    self.setup_read = SetupRead::Idle;
+                    for lane in self.folded_lanes.values_mut() {
+                        if matches!(lane.page, LanePage::Loading(_) | LanePage::Retry(_)) {
+                            lane.page = LanePage::Next(0);
+                        }
+                    }
                 }
-                let became_ready =
-                    self.server.phase != ServerPhase::Ready && snapshot.phase == ServerPhase::Ready;
-                if snapshot.phase == ServerPhase::Ready {
+                if ready {
                     self.signed_out = false;
                 }
                 self.server = snapshot;
-                if became_ready {
+                if ready && !was_ready {
                     tx.instant();
                 }
             }
@@ -57,6 +73,7 @@ impl AppState {
                 for project in overview.projects() {
                     self.projects
                         .entry(project.project_id().into_owned())
+                        .and_modify(|cached| cached.can.clone_from(&project.can))
                         .or_insert_with(|| project.clone());
                 }
                 self.overview = Some(overview);
@@ -110,64 +127,31 @@ impl AppState {
                     tx.instant();
                 }
             }
-            BackendEvent::ProjectLoaded(project) => {
-                let initial_project = self.projects.is_empty() || self.overview.is_none();
-                self.request_project_avatars(&project);
-                self.board_ui.reconcile_moves(&project, &self.folded_lanes);
-                self.projects
-                    .insert(project.project_id().into_owned(), project);
-                if initial_project {
-                    tx.instant();
-                }
-            }
-            BackendEvent::ProjectFullLoaded(project) => {
-                self.request_project_avatars(&project);
-                let id = project.project_id().into_owned();
-                self.projects_full.insert(id.clone(), project.clone());
-                // Only seed `projects` if no board projection is cached yet, so `Board`'s
-                // paginated `total_items: Some(_)` lane metadata is never overwritten.
-                self.projects.entry(id).or_insert(project);
-            }
+            BackendEvent::ProjectLoaded(project) => self.on_project_loaded(project, false, tx),
+            BackendEvent::ProjectFullLoaded(project) => self.on_project_loaded(project, true, tx),
+            BackendEvent::ProjectLoadFailed {
+                project,
+                full,
+                error,
+            } => self.on_project_failed(&project, full, error),
             BackendEvent::FoldedLaneLoaded {
                 project,
                 lane,
                 offset,
                 items,
                 next_offset,
-            } => {
-                let entry = self
-                    .folded_lanes
-                    .entry((project.clone(), lane))
-                    .or_default();
-                entry.loading = false;
-                entry.error = None;
-                if offset == 0 {
-                    entry.items = items;
-                } else {
-                    for item in items {
-                        if let Some(slot) =
-                            entry.items.iter_mut().find(|e| e.item_key == item.item_key)
-                        {
-                            *slot = item;
-                        } else {
-                            entry.items.push(item);
-                        }
-                    }
-                }
-                entry.next_offset = next_offset;
-                if let Some(proj) = self.projects.get(&project).cloned() {
-                    self.board_ui.reconcile_moves(&proj, &self.folded_lanes);
-                }
-            }
+            } => self.on_lane_page_loaded(project, lane, offset, items, next_offset),
             BackendEvent::FoldedLaneLoadFailed {
                 project,
                 lane,
+                offset,
                 error,
             } => {
                 let entry = self.folded_lanes.entry((project, lane)).or_default();
-                entry.loading = false;
-                entry.error = Some(error.clone());
-                self.push_toast(format!("Load lane items: {error}"), true);
+                if entry.page.accepts(offset) {
+                    entry.page = LanePage::Retry(offset);
+                    self.push_toast(format!("Load lane items: {error}"), true);
+                }
             }
             BackendEvent::IssueCreated { project, result } => {
                 self.on_issue_created(project, result)
@@ -206,8 +190,14 @@ impl AppState {
                 task,
                 item,
                 merge,
-            } => self.on_task_loaded(key, task, item, merge),
+                etag,
+            } => self.on_task_loaded(key, task, item, merge, etag),
             BackendEvent::TaskItemLoaded { key, item } => self.on_task_item_loaded(key, item),
+            BackendEvent::TaskDescriptionFailed { key, number, error } => {
+                if let Some(active) = self.task_for_update(&key) {
+                    active.description_errors.insert(number, error);
+                }
+            }
             BackendEvent::TaskLoadFailed { key, error } => self.on_task_load_failed(key, error),
             BackendEvent::TaskPrItemLoaded {
                 key,
@@ -283,12 +273,21 @@ impl AppState {
                 pull_number,
                 error,
             } => self.on_merge_pull_finished(repository, pull_number, error),
+            BackendEvent::EarlierTranscriptFailed {
+                run_id,
+                attempt_id,
+                before,
+                error,
+            } => self.on_earlier_transcript_failed(&run_id, &attempt_id, before, &error),
             BackendEvent::RunLoaded {
                 detail,
                 append_tail,
                 prepend_earlier,
                 earlier_attempt_id,
             } => self.on_run_loaded(detail, append_tail, prepend_earlier, earlier_attempt_id),
+            BackendEvent::AttentionActionFinished { target, success } => {
+                self.finish_need_action(target, success)
+            }
             BackendEvent::RunActionFinished {
                 run_id,
                 label,
@@ -302,7 +301,6 @@ impl AppState {
             } => self.on_run_again_finished(item_key, run_id, result, open_on_claim),
             BackendEvent::ConfigurationLoaded(config) => {
                 self.configuration = Some(config);
-                self.last_updated = Some(chrono::Local::now().format("%H:%M:%S").to_string());
                 self.loops_ui
                     .sync_from_configuration(self.configuration.as_ref());
             }
@@ -318,6 +316,7 @@ impl AppState {
                 head_number,
                 project_entity,
                 loop_entities,
+                ..
             } => {
                 let matches_route = matches!(
                     &self.route,
@@ -336,6 +335,15 @@ impl AppState {
             BackendEvent::FlowEntityReloaded { project, entity } => {
                 self.loops_ui
                     .handle_entity_reloaded(&project, entity, self.configuration.as_ref());
+            }
+            BackendEvent::LoopTextSaved {
+                project,
+                name,
+                revision,
+                text,
+            } => {
+                self.loops_ui
+                    .handle_loop_text_saved(&project, name, revision, text);
             }
             BackendEvent::LoopCheckLoaded {
                 request_id,
@@ -377,10 +385,6 @@ impl AppState {
                 self.loops_ui.handle_loop_create_failed(&project, &message);
                 self.push_toast(format!("Create loop: {message}"), true);
             }
-            BackendEvent::LoopTextSaved { project, entity } => {
-                self.loops_ui
-                    .handle_entity_reloaded(&project, entity, self.configuration.as_ref());
-            }
             BackendEvent::LoopDeleted { project, name } => {
                 let short = usine_rune_core::flow::short_name(&name).to_owned();
                 self.loops_ui.handle_loop_deleted(&project, &name);
@@ -414,8 +418,11 @@ impl AppState {
             BackendEvent::ConversationStartFailed { message, not_ready } => {
                 self.on_conversation_start_failed(message, not_ready);
             }
-            BackendEvent::ConversationMessagePosted { conversation_id } => {
-                self.on_conversation_message_posted(conversation_id);
+            BackendEvent::ConversationMessagePosted {
+                conversation_id,
+                sequence,
+            } => {
+                self.on_conversation_message_posted(conversation_id, sequence);
             }
             BackendEvent::ConversationPostFailed {
                 conversation_id,
@@ -445,7 +452,11 @@ impl AppState {
                         .insert(key, OwnerAvatarEntry::Buffered(bytes));
                 }
             }
-            BackendEvent::PreferencesLoaded { folded_lanes } => {
+            BackendEvent::PreferencesLoaded {
+                folded_lanes,
+                reader,
+            } => {
+                self.reader_memory = reader;
                 for (key, folded) in folded_lanes {
                     self.board_ui.fold_overrides.entry(key).or_insert(folded);
                 }
@@ -455,8 +466,14 @@ impl AppState {
                 events,
                 ..
             } => self.on_conversation_events_loaded(conversation_id, events),
-            BackendEvent::SetupLoaded { setup, providers } => {
-                self.on_setup_loaded(setup, providers);
+            BackendEvent::SetupReading => self.setup_read = SetupRead::Checking,
+            BackendEvent::SetupLoadFailed(message) => self.setup_read = SetupRead::Failed(message),
+            BackendEvent::SetupLoaded {
+                setup,
+                providers,
+                runtime_running,
+            } => {
+                self.on_setup_loaded(setup, providers, runtime_running);
             }
             BackendEvent::ProvidersLoaded(result) => match result {
                 Ok(providers) => {
@@ -478,9 +495,7 @@ impl AppState {
                 self.session_operations = session.operations;
                 self.session_loaded = true;
                 self.signed_out = false;
-                if let Some(member) = session.member {
-                    self.server.member_login = Some(member.login);
-                }
+                self.server.member_login = session.member.map(|member| member.login);
             }
             BackendEvent::StatisticsLoaded { window, result } => {
                 let matches_overview = window == self.statistics.window;
@@ -532,6 +547,7 @@ impl AppState {
                 identifier,
                 result,
             } => self.on_configuration_entity_loaded(kind, identifier, result),
+            BackendEvent::EntityRevisionLoaded(change) => self.on_entity_revision(change),
             BackendEvent::ConfigurationDraftChecked { request, result } => {
                 crate::ui::settings::editor::apply_draft(self, request, result);
             }
@@ -680,23 +696,7 @@ impl AppState {
                 self.current_device_token = token;
             }
             BackendEvent::SetupManifestStateChanged(state) => {
-                match &state {
-                    SetupManifestState::Waiting { start_url, .. }
-                        if self.last_opened_setup_url.as_deref() != Some(start_url.as_str()) =>
-                    {
-                        let url = start_url.clone();
-                        self.last_opened_setup_url = Some(url.clone());
-                        self.open_browser_flow_url(&url, "GitHub App setup page", tx);
-                    }
-                    SetupManifestState::Waiting { .. } => {}
-                    SetupManifestState::Idle
-                    | SetupManifestState::Submitting
-                    | SetupManifestState::Expired { .. }
-                    | SetupManifestState::Failed { .. } => {
-                        self.last_opened_setup_url = None;
-                    }
-                }
-                self.setup_manifest = state;
+                self.on_setup_manifest_changed(state, tx);
             }
             BackendEvent::SetupIdentityOutcomeLoaded(outcome) => match outcome {
                 SetupIdentityOutcome::Saved => {
@@ -710,10 +710,11 @@ impl AppState {
                 self.server_versions = Some(versions);
             }
             BackendEvent::OperationResult {
+                request_id,
                 operation: _,
                 label,
                 result,
-            } => self.on_operation_result(label, result),
+            } => self.on_operation_result(request_id, label, result),
             BackendEvent::PluginsLoaded(result) => self.on_plugins_loaded(result),
             BackendEvent::PluginPreflightLoaded { name, result } => {
                 self.on_plugin_preflight_loaded(name, result);
@@ -733,18 +734,8 @@ impl AppState {
             self.anchor_unclocked_toasts(tx.clock());
             crate::ui::live_clock::sync_toast_wake(self, tx);
         }
+        self.sync_refresh_wake(tx);
         arm_wake_if_needed(self, tx);
-    }
-
-    /// Returns the currently active saved connection entry, if any.
-    pub fn active_connection(&self) -> Option<&SavedConnection> {
-        let id = self.effective_connection_id()?;
-        self.connections.iter().find(|conn| conn.id == id)
-    }
-
-    /// Returns the connected instance's public web UI origin from `GET /api/auth/info`, if any.
-    pub fn ui_url(&self) -> Option<&str> {
-        self.auth_info.as_ref().and_then(|i| i.ui_url.as_deref())
     }
 
     fn open_browser_flow_url(&mut self, url: &str, label: &str, tx: &mut Tx) {

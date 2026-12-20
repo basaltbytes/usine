@@ -1,26 +1,31 @@
-//! Deterministic headless UI scenes (part 1): registry, shared fixtures, boot, overview, board, tasks.
+//! Deterministic headless UI scenes (part 1): registry, shared fixtures, boot, overview.
 
+mod attention;
 mod desktop;
 pub(crate) mod detail;
 mod full;
+mod permissions;
+mod reads;
+mod run;
+mod setup;
 
 use std::path::PathBuf;
 
 use serde_json::json;
 use usine_rune_core::api::types::{
-    AgentBrain, AttemptOutcomeView, AttemptSummaryView, BoardItemLink, BoardLaneSource,
-    BoardLaneView, BoardTaskView, BoardView, Can, CostView, CycleBudgetAskView, DeskView,
-    FactoryOverview, FailureView, LabelView, LastOutcomeView, LoopStateEntry, LoopView, NeedView,
-    PollStatusView, PreflightCheckView, ProjectView, PullRequestRef, ResumeCommandView, RunCan,
-    RunStateView, RunSummaryView, RunningAttemptView, StallReasonView, StalledItemView,
-    TaskPoolUsageView, UsageSummary, WorkerDeskView, WorkerSlots,
+    AgentBrain, AttemptSummaryView, BoardItemLink, BoardLaneSource, BoardLaneView, BoardTaskView,
+    BoardView, Can, CostView, CycleBudgetAskView, DeskView, FactoryOverview, LabelView,
+    LastOutcomeView, LoopStateEntry, LoopView, NeedView, PollStatusView, PreflightCheckView,
+    ProjectCan, ProjectView, PullRequestRef, ResumeCommandView, RunCan, RunStateView,
+    RunSummaryView, RunningAttemptView, StallReasonView, StalledItemView, TaskPoolUsageView,
+    UsageSummary, WorkerDeskView, WorkerSlots,
 };
 use usine_rune_core::commands::{LogLine, LogStream, ServerPhase, ServerSnapshot};
 
 use self::detail::{
     scene_conversations, scene_loops, scene_loops_drawer, scene_loops_label_edit, scene_loops_list,
-    scene_notification_tray, scene_run, scene_run_drawer, scene_setup, scene_task,
-    scene_task_files, scene_task_walkthrough,
+    scene_notification_tray, scene_run, scene_run_drawer, scene_run_tools, scene_setup, scene_task,
+    scene_task_files, scene_task_palette, scene_task_walkthrough, scene_walkthrough_tables,
 };
 use self::full::{
     scene_access, scene_agent_detail, scene_agents, scene_history, scene_instance_settings,
@@ -29,36 +34,109 @@ use self::full::{
 };
 use crate::state::{AppState, Route};
 
-use self::desktop::{
-    scene_browser_sign_in, scene_connections, scene_desktop_updates, scene_first_launch,
-    scene_version_mismatch, scene_version_mismatch_channel, scene_version_mismatch_next_on_stable,
-    scene_version_mismatch_server_older,
-};
-
 type SceneEntry = (&'static str, fn(&mut AppState));
 
 static SCENES: &[SceneEntry] = &[
     ("boot", scene_boot),
     ("boot-error", scene_boot_error),
     ("overview", scene_overview),
-    ("board", scene_board),
+    ("needs-attention", attention::needs_attention),
+    ("need-details", attention::need_details),
+    ("overview-approvals", attention::overview_approvals),
+    ("overview-approving", attention::approving),
+    ("overview-cancelling", attention::cancelling),
+    ("overview-retrying", attention::retrying),
+    ("overview-dismissing", attention::dismissing),
+    ("overview-undoing", attention::undoing),
+    ("overview-resetting", attention::resetting),
+    ("no-project-access", permissions::no_project_access),
+    ("board", reads::board),
+    ("board-empty", reads::board_empty),
+    ("board-not-found", reads::board_missing),
+    ("board-error", reads::board_failed),
+    ("task-not-found", reads::task_missing),
+    ("task-refresh-failed", reads::task_refresh_failed),
+    ("description-failed", reads::description_failed),
+    ("setup-banner", reads::setup_banner),
     ("run-drawer", scene_run_drawer),
+    ("run-drawer-loading", reads::run_drawer_loading),
     ("notification-tray", scene_notification_tray),
-    ("tasks", scene_tasks),
+    ("tasks", reads::tasks),
+    ("tasks-empty", reads::tasks_empty),
     ("task", scene_task),
+    ("task-from-card", reads::task_from_card),
+    ("task-failed", reads::task_failed),
+    ("task-loading", reads::task_loading),
+    ("task-palette", scene_task_palette),
+    ("task-multi-repo", reads::multi_repository_task),
+    ("task-truncated", reads::truncated_description),
     ("task-files", scene_task_files),
+    ("task-files-no-attempts", reads::files_without_attempts),
+    ("task-files-no-commits", reads::files_without_commits),
     ("task-walkthrough", scene_task_walkthrough),
+    ("walkthrough-tables", scene_walkthrough_tables),
     ("run", scene_run),
+    ("run-pending", |s| run::waiting(s, "Pending", |_| {})),
+    ("run-approval", |s| {
+        run::waiting(s, "Waiting", |d| d.run.can.approve = Can::allowed())
+    }),
+    ("run-queued", |s| run::waiting(s, "Queued", |_| {})),
+    ("run-awaiting-ci", |s| run::ended(s, "AwaitingCi")),
+    ("run-handed-off", |s| run::ended(s, "HandedOff")),
+    ("run-succeeded", |s| run::ended(s, "Succeeded")),
+    ("run-failed", |s| run::ended(s, "Failed")),
+    ("run-canceled", |s| run::ended(s, "Canceled")),
+    ("run-stopping", |s| run::stopping(s, false)),
+    ("run-earlier-stop", |s| run::stopping(s, true)),
+    ("run-paused", |s| {
+        run::waiting(s, "Queued", |d| d.run.loop_paused = true)
+    }),
+    ("run-creating", |s| run::machine(s, "creating")),
+    ("run-preparing", |s| run::machine(s, "preparing")),
+    ("run-quota", run::quota),
+    ("run-upgrade", run::upgrade),
+    ("run-capacity", |s| run::capacity(s, false)),
+    ("run-capacity-probe", |s| run::capacity(s, true)),
+    ("run-without-intervene", permissions::run_without_intervene),
+    ("run-access-denied", permissions::run_access_denied),
+    ("run-token-read", |s| run::token(s, "read")),
+    ("run-token-write", |s| run::token(s, "write")),
+    ("run-trigger", run::trigger),
+    ("run-tools", scene_run_tools),
+    ("run-long-output", |s| run::long_output(s, false)),
+    ("run-long-output-expanded", |s| run::long_output(s, true)),
     ("loops", scene_loops),
     ("loops-drawer", scene_loops_drawer),
+    ("loops-menu", detail::scene_loops_menu),
+    ("loops-source", detail::scene_loops_source),
     ("loops-label-edit", scene_loops_label_edit),
     ("loops-list", scene_loops_list),
     ("conversations", scene_conversations),
+    ("conversations-empty", reads::conversations_empty),
+    (
+        "conversations-read-only",
+        permissions::read_only_conversation,
+    ),
     ("setup", scene_setup),
+    ("setup-supervisor-ready", setup::supervisor_ready),
+    ("setup-supervisor-not-ready", setup::supervisor_not_ready),
+    ("setup-workflows-withheld", setup::workflows_withheld),
+    ("setup-access-problems", setup::access_problems),
+    ("setup-no-owner", setup::no_owner),
+    ("setup-organization", setup::organization),
+    ("setup-user", setup::user),
+    ("setup-unknown-owner", setup::unknown_owner),
+    ("setup-missing-owner", setup::missing_owner),
+    ("setup-several-owners", setup::several_owners),
     ("overview-stats", scene_overview_stats),
     ("project-settings", scene_project_settings),
     ("agents", scene_agents),
     ("agent-detail", scene_agent_detail),
+    ("editor-9", |s| full::scene_source(s, 9)),
+    ("editor-99", |s| full::scene_source(s, 99)),
+    ("editor-1000", |s| full::scene_source(s, 1000)),
+    ("editor-file-error", full::scene_file_error),
+    ("editor-changed-by", full::scene_changed_by),
     ("workers", scene_workers),
     ("worker-detail", scene_worker_detail),
     ("plugins", scene_plugins),
@@ -68,23 +146,26 @@ static SCENES: &[SceneEntry] = &[
     ("history", scene_history),
     ("members", scene_members),
     ("tokens", scene_tokens),
-    ("connections", scene_connections),
-    ("browser-sign-in", scene_browser_sign_in),
-    ("version-mismatch", scene_version_mismatch),
-    ("desktop-updates", scene_desktop_updates),
-    ("version-mismatch-channel", scene_version_mismatch_channel),
+    ("connections", desktop::scene_connections),
+    ("browser-sign-in", desktop::scene_browser_sign_in),
+    ("version-mismatch", desktop::scene_version_mismatch),
+    ("desktop-updates", desktop::scene_desktop_updates),
+    (
+        "version-mismatch-channel",
+        desktop::scene_version_mismatch_channel,
+    ),
     (
         "version-mismatch-server-older",
-        scene_version_mismatch_server_older,
+        desktop::scene_version_mismatch_server_older,
     ),
     (
         "version-mismatch-next-on-stable",
-        scene_version_mismatch_next_on_stable,
+        desktop::scene_version_mismatch_next_on_stable,
     ),
-    ("first-launch", scene_first_launch),
+    ("first-launch", desktop::scene_first_launch),
 ];
 
-/// Returns all 38 deterministic headless scenes for `--scene` / `--snap` and tests.
+/// Returns the deterministic headless scenes for `--scene` / `--snap` and tests.
 pub fn scenes() -> &'static [SceneEntry] {
     SCENES
 }
@@ -114,19 +195,12 @@ pub(crate) fn ready_server(dir: &str) -> ServerSnapshot {
 }
 
 pub(crate) fn sample_run_summary(id: &str, loop_name: &str, state: &str) -> RunSummaryView {
-    let outcome = match state {
-        "Succeeded" => Some(AttemptOutcomeView::Succeeded { outcome: None }),
-        "Failed" => Some(AttemptOutcomeView::Failed {
-            failure: FailureView::AgentFailure {
-                message: "Attempt failed".to_owned(),
-            },
-            report: None,
-            outcome: None,
-        }),
-        "Canceled" => Some(AttemptOutcomeView::Canceled),
-        "AwaitingCi" => Some(AttemptOutcomeView::AwaitingCi),
-        "HandedOff" => Some(AttemptOutcomeView::HandedOff),
-        _ => None,
+    let allowed_for = |status: &str| {
+        if state == status {
+            Can::allowed()
+        } else {
+            Can::denied()
+        }
     };
     RunSummaryView {
         id: id.to_owned(),
@@ -153,7 +227,7 @@ pub(crate) fn sample_run_summary(id: &str, loop_name: &str, state: &str) -> RunS
             agent: "coding-agent".to_owned(),
             operator_intervened: false,
             started_at: "2026-12-08T21:10:02Z".to_owned(),
-            outcome,
+            outcome: run::outcome(state),
             ended_at: (state != "Running").then(|| "2026-12-08T21:24:00Z".to_owned()),
             salvage: None,
             start: None,
@@ -166,48 +240,16 @@ pub(crate) fn sample_run_summary(id: &str, loop_name: &str, state: &str) -> RunS
         pull_request_url: Some("https://github.com/acme/core/pull/188".to_owned()),
         failure_unresolved: state == "Failed",
         can: RunCan {
-            approve: if state == "Waiting" {
-                Can::allowed()
-            } else {
-                Can::denied()
-            },
-            retry: if state == "Failed" {
-                Can::allowed()
-            } else {
-                Can::denied()
-            },
-            retry_with_current_agent: if state == "Failed" {
-                Can::allowed()
-            } else {
-                Can::denied()
-            },
-            edit_and_retry: if state == "Failed" {
-                Can::allowed()
-            } else {
-                Can::denied()
-            },
-            resolve_failure: if state == "Failed" {
-                Can::allowed()
-            } else {
-                Can::denied()
-            },
+            approve: allowed_for("Waiting"),
+            retry: allowed_for("Failed"),
+            retry_with_current_agent: allowed_for("Failed"),
+            edit_and_retry: allowed_for("Failed"),
+            resolve_failure: allowed_for("Failed"),
             apply_ci_labels: Can::denied(),
             pick_outcome: Can::denied(),
-            cancel: if state == "Running" {
-                Can::allowed()
-            } else {
-                Can::denied()
-            },
-            run_again: if state == "Succeeded" {
-                Can::allowed()
-            } else {
-                Can::denied()
-            },
-            intervene: if state == "Running" {
-                Can::allowed()
-            } else {
-                Can::denied()
-            },
+            cancel: allowed_for("Running"),
+            run_again: allowed_for("Succeeded"),
+            intervene: allowed_for("Running"),
         },
         pickable_outcomes: None,
         incomplete_workflow_run_ids: None,
@@ -465,7 +507,10 @@ fn sample_project() -> ProjectView {
             label("reliability", "f38ba8"),
         ]),
         preflight_findings: Vec::new(),
-        can: None,
+        can: Some(ProjectCan {
+            converse: Can::allowed(),
+            ..ProjectCan::default()
+        }),
     }
 }
 
@@ -474,6 +519,15 @@ pub(crate) fn seed_ready_base(state: &mut AppState) {
     let project = sample_project();
     state.server = ready_server("/Users/operator/usine-factory");
     state.sse_live = true;
+    state.refresh.last_updated = Some("21:22:57".to_owned());
+    state
+        .refresh
+        .board_updated
+        .insert("core".into(), "21:22:57".into());
+    state
+        .refresh
+        .tasks_updated
+        .insert("core".into(), "21:22:57".into());
     state.projects.insert("core".to_owned(), project.clone());
     let mut full_project = project.clone();
     for lane in &mut full_project.board.lanes {
@@ -512,6 +566,7 @@ pub(crate) fn seed_ready_base(state: &mut AppState) {
             NeedView::from_raw(json!({
                 "_tag": "ApprovalNeed",
                 "id": "need-approval-1",
+                "can": { "approve": { "allowed": true } },
                 "runId": "run-142",
                 "repository": "acme/core",
                 "loop": "core/implement",
@@ -522,6 +577,7 @@ pub(crate) fn seed_ready_base(state: &mut AppState) {
                 "_tag": "RunFailureNeed",
                 "id": "need-failure-1",
                 "runId": "run-135",
+                "can": { "retry": { "allowed": true } },
                 "repository": "acme/core",
                 "loop": "core/implement",
                 "failure": { "_tag": "CommandFailed", "message": "Integration check exited with status 1 on port bind test." }
@@ -529,6 +585,7 @@ pub(crate) fn seed_ready_base(state: &mut AppState) {
             NeedView::from_raw(json!({
                 "_tag": "CycleBudgetNeed",
                 "id": "need-budget-1",
+                "can": { "resetCycleBudget": { "allowed": true } },
                 "repository": "acme/core",
                 "loop": "core/review",
                 "itemLabel": "acme/core#139",
@@ -538,6 +595,7 @@ pub(crate) fn seed_ready_base(state: &mut AppState) {
         dismissed_needs: Vec::new(),
         web_pages: "essential".to_owned(),
     });
+    state.sync_attention();
     state.desk = DeskView {
         running: vec![RunningAttemptView {
             run: sample_run_summary("run-142", "core/implement", "Running"),
@@ -738,18 +796,4 @@ fn scene_boot_error(state: &mut AppState) {
 fn scene_overview(state: &mut AppState) {
     seed_ready_base(state);
     state.route = Route::Overview;
-}
-
-fn scene_board(state: &mut AppState) {
-    seed_ready_base(state);
-    state.route = Route::Board {
-        project: "core".to_owned(),
-    };
-}
-
-fn scene_tasks(state: &mut AppState) {
-    seed_ready_base(state);
-    state.route = Route::Tasks {
-        project: "core".to_owned(),
-    };
 }

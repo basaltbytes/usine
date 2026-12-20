@@ -2,6 +2,7 @@
 //! submenu, and Cancel-run confirmation dialog matching
 //! `apps/web/src/features/projects/components/card/menu.tsx`.
 
+use crate::ui::components::read::DetailPrefetch;
 use rune::{Color, Cursor, El, Tx, col, el, icon, row, text};
 use rune_kit::{
     Button, ButtonVariant, ControlSize, Dialog, IconButton, IconButtonVariant, Placement, Popover,
@@ -12,10 +13,12 @@ use usine_rune_core::api::types::{
 use usine_rune_core::commands::{AppCommand, RunActionKind};
 
 use crate::state::{AppState, BoardCancelConfirm, BoardMenuSub, elapsed_label, full_time_label};
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{ThemedOverlay, UsineTheme, icons};
 use crate::ui::board::card::{current_run, origin_number, retry_description};
 use crate::ui::board::commit_board_move;
-use crate::ui::components::{item_state_icon, open_external_url, state_dot};
+use crate::ui::components::{
+    compact_empty_state, item_state_icon, open_external_url, surface_card, usine_mark_running_el,
+};
 
 /// Formats an item kind + number for sentences, e.g. `issue #142` or `pull request #188`.
 pub(crate) fn item_subject(kind: &str, number: u64) -> String {
@@ -69,7 +72,7 @@ pub fn mount_card_menu(
     let mut groups: Vec<El> = Vec::new();
 
     // Group 1: GitHub links for every linked member (fallback to top-level item if empty).
-    let mut links_col = col().w_full().gap(1.0);
+    let mut links_col = col().w_full().gap(2.0);
     if item.items.is_empty() {
         links_col = links_col.child(github_link_row(
             &item.item_key,
@@ -95,20 +98,23 @@ pub fn mount_card_menu(
 
     // Group 2: Open current run + lazy Run history submenu.
     if run.is_some() || past_count > 0 {
-        let mut runs_col = col().w_full().gap(1.0);
+        let mut runs_col = col().w_full().gap(2.0);
         if let Some(current) = run {
             let rid = current.id.clone();
-            runs_col = runs_col.child(menu_row(
-                "card-menu-open-run",
-                "Open run",
-                None,
-                theme.colors.text,
-                None,
-                theme,
-                move |s: &mut AppState, _tx: &mut Tx| {
-                    s.open_run_drawer(rid.clone());
-                },
-            ));
+            runs_col = runs_col.child(
+                menu_row(
+                    "card-menu-open-run",
+                    "Open run",
+                    None,
+                    theme.colors.text,
+                    None,
+                    theme,
+                    move |s: &mut AppState, _tx: &mut Tx| {
+                        s.open_run_drawer(rid.clone());
+                    },
+                )
+                .prefetch_run(&current.id),
+            );
         }
         if past_count > 0 {
             runs_col = runs_col.child(run_history_section(state, item, run, theme));
@@ -131,7 +137,7 @@ pub fn mount_card_menu(
             .is_some_and(|r| r.can.approve.allowed || r.can.retry.allowed || r.can.cancel.allowed);
 
     if !read_only && !sending && offered {
-        let mut actions_col = col().w_full().gap(1.0);
+        let mut actions_col = col().w_full().gap(2.0);
         if let Some(current) = run {
             if current.can.approve.allowed {
                 let rid = current.id.clone();
@@ -196,11 +202,7 @@ pub fn mount_card_menu(
                     s.board_ui
                         .pending_run_actions
                         .insert(item_key.clone(), "Opening a run…".to_owned());
-                    s.send(AppCommand::RunAgainUnchanged {
-                        item_key: Some(item_key.clone()),
-                        run_id: rid.clone(),
-                        open_on_claim: true,
-                    });
+                    s.run_again_unchanged(&rid, Some(item_key.clone()));
                 },
             ));
         }
@@ -265,7 +267,7 @@ pub fn mount_card_menu(
         .open(true)
         .on_close(|s: &mut AppState| close_menu(s))
         .child(body)
-        .build_overlay(&theme.kit, overlays);
+        .mount(theme, overlays);
 }
 
 fn close_menu(state: &mut AppState) {
@@ -292,8 +294,8 @@ fn github_link_row(
         .px(8.0)
         .gap(6.0)
         .center_y()
-        .radius(5.0)
-        .hover(theme.colors.hover_strong)
+        .radius(theme.kit.radius.sm)
+        .hover(theme.colors.surface_hover.alpha(0.70))
         .cursor(Cursor::Pointer)
         .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
             close_menu(s);
@@ -301,7 +303,7 @@ fn github_link_row(
         })
         .child(
             row()
-                .gap(5.0)
+                .gap(4.0)
                 .center_y()
                 .grow(1.0)
                 .shrink()
@@ -336,8 +338,8 @@ fn run_history_section(
         .gap(6.0)
         .center_y()
         .justify_between()
-        .radius(5.0)
-        .hover(theme.colors.hover_strong)
+        .radius(theme.kit.radius.sm)
+        .hover(theme.colors.surface_hover.alpha(0.70))
         .cursor(Cursor::Pointer)
         .on_press(move |s: &mut AppState| {
             if s.board_ui.open_menu_sub == Some(BoardMenuSub::RunHistory) {
@@ -386,15 +388,12 @@ fn run_history_section(
         .board_ui
         .run_history
         .get(&(item.repository.clone(), orig_num));
-    let mut sub_list = col()
+    let mut sub_list = surface_card(col(), theme)
         .key("card-menu-run-history-list")
         .w_full()
         .mt(2.0)
         .padding(4.0)
-        .gap(1.0)
-        .radius(6.0)
-        .fill(theme.colors.canvas)
-        .border(1.0, theme.colors.border_subtle);
+        .gap(2.0);
 
     if cache.is_none_or(|c| c.loading) {
         sub_list = sub_list.child(
@@ -415,8 +414,8 @@ fn run_history_section(
                 .h(26.0)
                 .px(8.0)
                 .center_y()
-                .radius(4.0)
-                .hover(theme.colors.hover_subtle)
+                .radius(theme.kit.radius.xs)
+                .hover(theme.colors.surface)
                 .cursor(Cursor::Pointer)
                 .on_press(move |s: &mut AppState| {
                     let entry = s
@@ -444,17 +443,18 @@ fn run_history_section(
             .filter(|r| Some(r.id.as_str()) != displayed_id)
             .collect();
         if past_runs.is_empty() {
-            sub_list = sub_list.child(
-                row().w_full().h(26.0).px(8.0).center_y().child(
-                    text("No earlier runs")
-                        .font(theme.kit.ty.small)
-                        .color(theme.colors.text_muted),
-                ),
-            );
+            sub_list = sub_list.child(compact_empty_state("No earlier runs", theme));
         } else {
             for r in past_runs {
                 let rid = r.id.clone();
-                let indicator = state_dot(r.state.as_str(), theme);
+                let indicator = if r.state == "Running" {
+                    usine_mark_running_el(12.0, theme)
+                } else {
+                    el().size(6.0, 6.0)
+                        .radius(999.0)
+                        .fill(theme.colors.state_tone(r.state.as_str()))
+                        .a11y_hidden()
+                };
                 sub_list = sub_list.child(
                     row()
                         .key(format!("card-menu-history-run-{}", r.id))
@@ -464,9 +464,10 @@ fn run_history_section(
                         .gap(8.0)
                         .center_y()
                         .justify_between()
-                        .radius(4.0)
-                        .hover(theme.colors.hover_subtle)
+                        .radius(theme.kit.radius.xs)
+                        .hover(theme.colors.surface)
                         .cursor(Cursor::Pointer)
+                        .prefetch_run(&rid)
                         .on_press(move |s: &mut AppState| {
                             s.open_run_drawer(rid.clone());
                         })
@@ -520,8 +521,8 @@ fn move_to_section(
         .gap(6.0)
         .center_y()
         .justify_between()
-        .radius(5.0)
-        .hover(theme.colors.hover_strong)
+        .radius(theme.kit.radius.sm)
+        .hover(theme.colors.surface_hover.alpha(0.70))
         .cursor(Cursor::Pointer)
         .on_press(|s: &mut AppState| {
             if s.board_ui.open_menu_sub == Some(BoardMenuSub::MoveTo) {
@@ -551,15 +552,12 @@ fn move_to_section(
         return trigger;
     }
 
-    let mut sub_list = col()
+    let mut sub_list = surface_card(col(), theme)
         .key("card-menu-move-to-list")
         .w_full()
         .mt(2.0)
         .padding(4.0)
-        .gap(1.0)
-        .radius(6.0)
-        .fill(theme.colors.canvas)
-        .border(1.0, theme.colors.border_subtle);
+        .gap(2.0);
 
     for target in writable_targets {
         let pid = project_id.to_owned();
@@ -572,8 +570,8 @@ fn move_to_section(
                 .h(26.0)
                 .px(8.0)
                 .center_y()
-                .radius(4.0)
-                .hover(theme.colors.hover_subtle)
+                .radius(theme.kit.radius.xs)
+                .hover(theme.colors.surface)
                 .cursor(Cursor::Pointer)
                 .on_press(move |s: &mut AppState| {
                     close_menu(s);
@@ -608,8 +606,8 @@ fn menu_row(
         .gap(8.0)
         .center_y()
         .justify_between()
-        .radius(5.0)
-        .hover(theme.colors.hover_strong)
+        .radius(theme.kit.radius.sm)
+        .hover(theme.colors.surface_hover.alpha(0.70))
         .cursor(Cursor::Pointer)
         .on_press_tx(on_press)
         .child(text(label.to_owned()).font(theme.kit.ty.ui).color(ink));
@@ -664,7 +662,6 @@ pub fn mount_cancel_dialog(
 
     Dialog::new("board-cancel-run-dialog", title)
         .open(true)
-        .width(420.0)
         .fit()
         .body_padded(true)
         .on_close(|s: &mut AppState| s.board_ui.confirm_cancel = None)
@@ -675,5 +672,5 @@ pub fn mount_cancel_dialog(
                 .wrap(),
         )
         .footer(footer)
-        .build(&theme.kit, overlays);
+        .mount(theme, overlays);
 }

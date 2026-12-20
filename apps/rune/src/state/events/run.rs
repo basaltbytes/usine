@@ -2,6 +2,7 @@
 
 use rune::TextEdit;
 use usine_rune_core::api::types::{RunAgainResult, RunDetailView, RunGitHubChangesView};
+use usine_rune_core::commands::AttentionTarget;
 
 use crate::state::{AppState, Route};
 
@@ -58,6 +59,21 @@ impl AppState {
         }
     }
 
+    pub(super) fn on_earlier_transcript_failed(
+        &mut self,
+        run_id: &str,
+        attempt_id: &str,
+        before: u64,
+        error: &str,
+    ) {
+        if let Some(run) = &mut self.active_run
+            && run.detail.as_ref().is_some_and(|d| d.run.id == run_id)
+        {
+            run.reader.page_failed(attempt_id, before);
+        }
+        self.push_toast(format!("Load earlier transcript: {error}"), true);
+    }
+
     pub(super) fn on_run_loaded(
         &mut self,
         detail: RunDetailView,
@@ -75,6 +91,12 @@ impl AppState {
             .is_some_and(|d| d.run_id == detail.run.id);
         if matches_route || matches_drawer {
             self.apply_run_loaded(detail, append_tail, prepend_earlier, earlier_attempt_id);
+        } else if append_tail {
+            if let Some(run) = self.kept_run_mut(&detail.run.id) {
+                run.merge_inactive_tail(detail);
+            }
+        } else if !prepend_earlier {
+            self.keep_run(crate::state::RunState::from_detail(detail));
         }
     }
 
@@ -84,6 +106,7 @@ impl AppState {
         label: String,
         error: Option<String>,
     ) {
+        self.finish_need_action(AttentionTarget::Run(run_id.clone()), error.is_none());
         self.board_ui.pending_run_actions.remove(&run_id);
         if let Some(drawer) = self.run_drawer.as_mut()
             && drawer.run_id == run_id

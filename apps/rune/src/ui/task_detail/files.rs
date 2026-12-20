@@ -9,7 +9,7 @@ use usine_rune_core::api::types::{
 use usine_rune_core::commands::AppCommand;
 
 use crate::state::{AppState, PrCompareChoice, TaskState};
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{empty_state, item_mark_el};
 use crate::ui::run::parts::{short_loop_name, short_prefix};
 use crate::ui::task_detail::diff;
@@ -149,8 +149,8 @@ pub fn view(
         .w_full()
         .px(24.0)
         .py(12.0)
-        .gap(10.0)
-        .fill(theme.colors.panel.alpha(0.55))
+        .gap(12.0)
+        .fill(theme.colors.panel)
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle);
 
     if prs.len() > 1 {
@@ -160,11 +160,13 @@ pub fn view(
     top_bar = top_bar.child(pr_metadata_header(active_pr, theme));
 
     let body = if let Some(pr_meta) = &active_pr.pull_request {
-        let attempts: Vec<&TaskAttemptChangesView> = task
+        let mut attempts = task
             .attempt_changes
             .iter()
-            .filter(|a| a.pull_request == pr_num && a.base != a.head)
-            .collect();
+            .filter(|a| a.pull_request == pr_num)
+            .peekable();
+        let recorded = attempts.peek().is_some();
+        let ranges: Vec<_> = attempts.filter(|a| a.base != a.head).collect();
 
         let choice = task_state
             .pr_compare
@@ -190,11 +192,24 @@ pub fn view(
             pr_num,
             pr_meta.base.as_str(),
             pr_meta.head.as_str(),
-            &attempts,
+            &ranges,
             &choice,
             project_id,
             theme,
         ));
+        if ranges.is_empty() {
+            let hint = if recorded {
+                "Attempts on this pull request pushed no new commits"
+            } else {
+                "No attempt commits recorded for this pull request"
+            };
+            top_bar = top_bar.child(
+                text(hint)
+                    .font(theme.kit.ty.small)
+                    .color(theme.colors.text_muted)
+                    .wrap(),
+            );
+        }
 
         let cache_key = (
             pr_num,
@@ -427,7 +442,7 @@ fn pr_metadata_header(pr: &TaskItemView, theme: &UsineTheme) -> El {
                 .shrink(),
         );
 
-    let mut meta = row().gap(10.0).center_y().flex_wrap();
+    let mut meta = row().gap(12.0).center_y().flex_wrap();
     if let Some(pr_meta) = &pr.pull_request {
         meta = meta
             .child(
@@ -460,7 +475,7 @@ fn pr_metadata_header(pr: &TaskItemView, theme: &UsineTheme) -> El {
         meta = meta.child(
             row()
                 .h(20.0)
-                .px(7.0)
+                .px(6.0)
                 .center_y()
                 .radius(999.0)
                 .fill(theme.colors.run_failed.alpha(0.14))
@@ -475,7 +490,7 @@ fn pr_metadata_header(pr: &TaskItemView, theme: &UsineTheme) -> El {
     col()
         .key(format!("pr-files-header-{pr_num}"))
         .w_full()
-        .gap(5.0)
+        .gap(4.0)
         .child(title_row)
         .child(meta)
 }
@@ -592,7 +607,7 @@ fn compare_pill(
     row()
         .key(key)
         .h(24.0)
-        .px(9.0)
+        .px(8.0)
         .center_y()
         .radius(999.0)
         .fill(if active {
@@ -603,7 +618,7 @@ fn compare_pill(
         .border(
             1.0,
             if active {
-                theme.colors.accent.alpha(0.45)
+                tone_border(theme.colors.accent)
             } else {
                 theme.colors.border_subtle
             },

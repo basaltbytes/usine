@@ -19,7 +19,7 @@ async fn conversation_attachment_round_trip_uses_inline_uploads_only_on_creation
             "conversation":{"id":"c","title":"Test","scope":{"_tag":"Instance"},"createdBy":"a","createdAt":"2026-01-01T00:00:00Z"}
         })),
         ("POST", "/api/conversations/c/attachments") => MockResponse::json(200,&reply),
-        ("POST", "/api/conversations/c/messages") => MockResponse::json(200,&json!({})),
+        ("POST", "/api/conversations/c/messages") => MockResponse::json(200,&json!({"message":{"sequence":2}})),
         ("GET", "/api/conversations/c/attachments/8807af82-35e4-4cce-b9f2-7b2909314e91") => MockResponse::json(200,&json!({"reference":reply,"data":"YWJj"})),
         _ => MockResponse::json(404, &json!({})),
     }).await;

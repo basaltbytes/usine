@@ -15,7 +15,7 @@ use usine_rune_core::api::types::{
 use usine_rune_core::commands::AppCommand;
 
 use crate::state::{AppState, TaskState, day_time_label, full_time_label};
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{empty_state, item_mark_el, open_external_url, section_heading};
 use crate::ui::run::parts::{short_loop_name, short_prefix};
 use step::render_step;
@@ -109,7 +109,7 @@ pub fn view(
     let mut section = col()
         .key("task-history-section")
         .w_full()
-        .gap(14.0)
+        .gap(12.0)
         .child(section_heading("History", Some(total_count), None, theme));
 
     if !task.merges.is_empty() {
@@ -117,7 +117,13 @@ pub fn view(
     }
 
     if task.runs.is_empty() {
-        return section.child(empty_state(&icons::LOOPS, "No runs yet", "", None, theme));
+        return section.child(empty_state(
+            &icons::LOOPS,
+            "No runs yet",
+            "A run opens when a loop's trigger matches one of the task's items.",
+            None,
+            theme,
+        ));
     }
 
     let items_by_key: HashMap<&str, &TaskItemView> = task
@@ -151,7 +157,7 @@ pub fn view(
         section = section.child(rail);
     } else {
         let stages = history_stages(&task.runs, &task.run_lanes, project);
-        let mut stages_col = col().key("task-history-stages").w_full().gap(18.0);
+        let mut stages_col = col().key("task-history-stages").w_full().gap(16.0);
         for (s_idx, stage) in stages.iter().enumerate() {
             let heading = stage_heading(&stage.name, stage.pass);
             let mut rail = timeline_rail(theme).key(format!("task-history-stage-rail-{s_idx}"));
@@ -201,7 +207,7 @@ pub fn view(
             format!("Load more runs ({remaining} remaining)")
         };
 
-        let mut footer = row().w_full().gap(10.0).center_y().child(
+        let mut footer = row().w_full().gap(12.0).center_y().child(
             Button::new(label)
                 .variant(ButtonVariant::Outline)
                 .control_size(ControlSize::Small)
@@ -238,8 +244,8 @@ fn timeline_rail(theme: &UsineTheme) -> El {
     col()
         .w_full()
         .ml(6.0)
-        .pl(18.0)
-        .gap(14.0)
+        .pl(16.0)
+        .gap(12.0)
         .border_sides([0.0, 0.0, 0.0, 1.5], theme.colors.border_subtle)
 }
 
@@ -265,14 +271,14 @@ fn merges_rail(task: &TaskView, theme: &UsineTheme) -> El {
                 .key(format!("task-merge-banner-{}", m.pull_request))
                 .w_full()
                 .px(12.0)
-                .py(9.0)
+                .py(8.0)
                 .gap(8.0)
                 .center_y()
                 .justify_between()
                 .flex_wrap()
                 .radius(theme.kit.radius.md)
                 .fill(theme.colors.accent.alpha(0.10))
-                .border(1.0, theme.colors.accent.alpha(0.28))
+                .border(1.0, tone_border(theme.colors.accent))
                 .child(
                     row()
                         .gap(8.0)
@@ -300,9 +306,9 @@ fn merges_rail(task: &TaskView, theme: &UsineTheme) -> El {
                             row()
                                 .gap(4.0)
                                 .center_y()
-                                .px(5.0)
-                                .py(1.0)
-                                .radius(4.0)
+                                .px(4.0)
+                                .py(2.0)
+                                .radius(theme.kit.radius.xs)
                                 .fill(theme.colors.surface)
                                 .hover(theme.colors.surface_hover)
                                 .cursor(Cursor::Pointer)

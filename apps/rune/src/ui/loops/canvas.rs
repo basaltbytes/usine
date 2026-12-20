@@ -1,4 +1,4 @@
-//! GPU-accelerated interactive Flow canvas: velvety Catppuccin Base surface, two-layer vector
+//! GPU-accelerated interactive Flow canvas: themed surface, two-layer vector
 //! `Shape` edges, live pan/zoom transforms, Space-pan shield, and top-left outline HUD controls.
 
 use rune::{Cursor, Cx, Drag, El, LineCap, Phase, Shape, Tx, canvas_with_live, el, icon, row};
@@ -410,7 +410,7 @@ fn hud_outline_btn(
         .key(key)
         .size(28.0, 28.0)
         .center()
-        .radius(6.0)
+        .radius(theme.kit.radius.sm)
         .fill(theme.colors.canvas.alpha(0.88))
         .border(1.0, theme.colors.border_input)
         .hover(theme.colors.surface)

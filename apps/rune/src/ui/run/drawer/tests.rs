@@ -5,7 +5,7 @@ use serde_json::json;
 use tokio::sync::mpsc;
 use usine_rune_core::api::types::{
     AgentBrain, AgentSessionView, AttachmentUpload, AttemptOutcomeView, AttemptView, BrandMark,
-    ConfigurationCapabilitiesView, ConversationStatusView, CostView, FailureView,
+    Can, ConfigurationCapabilitiesView, ConversationStatusView, CostView, FailureView,
     HarnessPresentationView, MarkDarkVariant, MarkDrawing, MarkFill, MarkPath, RunDetailView,
     RunDurationView, RunPoolUsageView, RunUsageView, RunView, SessionUsageView,
     TranscriptEventView, Uploads,
@@ -335,7 +335,7 @@ fn drawer_opens_switches_expands_and_closes() {
         Some("run-2")
     );
     let cmd = rx.try_recv().expect("OpenRun dispatched on switch");
-    assert!(matches!(cmd, AppCommand::OpenRun { ref run_id } if run_id == "run-2"));
+    assert!(matches!(cmd, AppCommand::OpenRun { ref run_id, .. } if run_id == "run-2"));
 
     // Close drawer via close button
     click(&mut rt, "run-drawer-close");
@@ -353,10 +353,25 @@ fn drawer_opens_switches_expands_and_closes() {
     assert_eq!(
         rt.state.route,
         Route::RunDetail {
-            project: None,
+            project: Some("core".to_owned()),
             run_id: "run-1".to_owned()
         }
     );
+}
+
+#[test]
+fn drawer_warns_that_read_access_relies_on_the_hook_for_a_personal_token() {
+    let mut detail = sample_detail("run-token", "Running");
+    detail.personal_token = Some(usine_rune_core::api::types::PersonalTokenNotice {
+        login: "alice".into(),
+        permissions: "read".into(),
+    });
+    let (rt, _rx) = setup_drawer_runtime(detail);
+    let texts = collect_text(&rt);
+    assert!(texts.iter().any(|t| t == "Running, attempt 1"));
+    assert!(texts.iter().any(|t| t == "Personal token @alice · read"));
+    assert!(texts.iter().any(|t| t == "Attempts use alice's GitHub token: access to every repository alice can access, no expiry"));
+    assert!(texts.iter().any(|t| t == "With permissions: read, only the pre-push hook stops pushes; nothing stops writes through the GitHub API"));
 }
 
 #[test]
@@ -372,7 +387,7 @@ fn drawer_switches_all_four_tabs_and_toggles_raw_trigger() {
         "Result tab should render cleaned result message"
     );
 
-    click(&mut rt, "run-drawer-tab-transcript");
+    click(&mut rt, "run-drawer-tabs/segment1");
     assert_eq!(
         rt.state.run_drawer.as_ref().map(|d| d.tab),
         Some(RunDrawerTab::Transcript)
@@ -384,7 +399,7 @@ fn drawer_switches_all_four_tabs_and_toggles_raw_trigger() {
         "Transcript tab should render transcript stream"
     );
 
-    click(&mut rt, "run-drawer-tab-prompt");
+    click(&mut rt, "run-drawer-tabs/segment2");
     assert_eq!(
         rt.state.run_drawer.as_ref().map(|d| d.tab),
         Some(RunDrawerTab::Prompt)
@@ -396,7 +411,7 @@ fn drawer_switches_all_four_tabs_and_toggles_raw_trigger() {
         "Prompt tab should render run.task"
     );
 
-    click(&mut rt, "run-drawer-tab-trigger");
+    click(&mut rt, "run-drawer-tabs/segment3");
     assert_eq!(
         rt.state.run_drawer.as_ref().map(|d| d.tab),
         Some(RunDrawerTab::Trigger)
@@ -431,7 +446,7 @@ fn drawer_opens_and_submits_edit_and_retry_and_usage_popover() {
     assert!(
         usage_texts
             .iter()
-            .any(|t| t.contains("harness or estimated USD"))
+            .any(|t| t.contains("harness or estimated API prices"))
     );
 
     // Close UsageFact before interacting with actions
@@ -528,6 +543,7 @@ fn drawer_steer_hides_without_conversations_and_sends_anchored_conversation_when
         "footer covers the bottom border"
     );
 
+    assert!(collect_text(&rt).iter().any(|t| t.contains("Shift+Enter")));
     assert!(rt.find("attach-files").is_some());
     let at = rt.find("run-drawer-steer-input").unwrap();
     rt.drop_files(vec![PathBuf::from("/tmp/trace.txt")], Some(at));
@@ -640,6 +656,40 @@ fn drawer_unavailable_agent_guard_blocks_submit_and_task_heading_navigates() {
 }
 
 #[test]
+fn retry_with_current_agent_requires_a_changed_definition_and_permission() {
+    use crate::ui::run::parts::{PlannedAction, action_plan};
+
+    let offers_retry = |detail: &RunDetailView| {
+        let plan = action_plan(detail);
+        plan.primary
+            .into_iter()
+            .chain(plan.secondary)
+            .chain(plan.more)
+            .any(|action| action == PlannedAction::RetryCurrentAgent)
+    };
+    let shows_retry_note = |detail: &RunDetailView| {
+        let (rt, _rx) = setup_drawer_runtime(detail.clone());
+        collect_text(&rt)
+            .iter()
+            .any(|text| text.contains("from the saved agent definition"))
+    };
+    let mut detail = sample_detail("r-retry", "Failed");
+    detail.run.can.retry = Can::denied();
+    detail.run.can.edit_and_retry = Can::denied();
+    detail.run.can.retry_with_current_agent = Can::allowed();
+    assert!(!offers_retry(&detail));
+    assert!(!shows_retry_note(&detail));
+
+    detail.agent_definition_changed = true;
+    assert!(offers_retry(&detail));
+    assert!(shows_retry_note(&detail));
+
+    detail.run.can.retry_with_current_agent = Can::denied();
+    assert!(!offers_retry(&detail));
+    assert!(!shows_retry_note(&detail));
+}
+
+#[test]
 fn action_plan_matches_web_prominence_and_ordering_rules() {
     use crate::ui::run::parts::{PlannedAction, action_plan};
 
@@ -679,6 +729,7 @@ fn action_plan_matches_web_prominence_and_ordering_rules() {
 
     // 3. Agent definition changed on failure: RetryCurrentAgent primary.
     let mut changed = sample_detail("r-chg", "Failed");
+    changed.run.can.retry_with_current_agent = Can::allowed();
     changed.agent_definition_changed = true;
     let p3 = action_plan(&changed);
     assert_eq!(p3.primary, Some(PlannedAction::RetryCurrentAgent));
@@ -711,7 +762,7 @@ fn drawer_burst_disclosure_persists_across_tabs_and_expand_to_workspace() {
     let tool_toggle = format!("tool-toggle-{tool_key}");
 
     // Drawer transcript must not show outline, error controls, or session composer
-    click(&mut rt, "run-drawer-tab-transcript");
+    click(&mut rt, "run-drawer-tabs/segment1");
     assert!(rt.find("run-outline").is_none());
     assert!(rt.find("outline-error-controls").is_none());
     assert!(rt.find("session-composer").is_none());
@@ -724,8 +775,8 @@ fn drawer_burst_disclosure_persists_across_tabs_and_expand_to_workspace() {
     );
 
     // Switch away to Prompt and back to Transcript -> disclosure persists
-    click(&mut rt, "run-drawer-tab-prompt");
-    click(&mut rt, "run-drawer-tab-transcript");
+    click(&mut rt, "run-drawer-tabs/segment2");
+    click(&mut rt, "run-drawer-tabs/segment1");
     assert!(
         rt.find(&tool_toggle).is_some(),
         "Burst disclosure must persist across drawer tab switches"
@@ -745,6 +796,22 @@ fn drawer_burst_disclosure_persists_across_tabs_and_expand_to_workspace() {
 }
 
 #[test]
+fn drawer_result_shows_the_pending_stop_instead_of_live_activity() {
+    let mut detail = sample_detail("run-stopping", "Running");
+    detail.unconfirmed_stop = Some(usine_rune_core::api::types::UnconfirmedStopView {
+        run_id: detail.run.id.clone(),
+        attempt_number: 1,
+        worker: "local-worker".into(),
+    });
+    let (rt, _rx) = setup_drawer_runtime(detail);
+    assert!(rt.elements().iter().any(|el| {
+        el.path.contains("run-drawer-result-body")
+            && el.text.as_deref() == Some("Waiting for attempt 1 to stop on local-worker")
+    }));
+    assert!(rt.find("run-live-summary").is_none());
+}
+
+#[test]
 fn drawer_live_result_renders_current_activity_and_transcript_unread_pill() {
     let mut detail = sample_detail("run-drawer-live", "Running");
     detail.run.attempts[0].outcome = None;
@@ -760,7 +827,7 @@ fn drawer_live_result_renders_current_activity_and_transcript_unread_pill() {
     );
 
     // Switch to Transcript tab: starts at_bottom == true with zero unread.
-    click(&mut rt, "run-drawer-tab-transcript");
+    click(&mut rt, "run-drawer-tabs/segment1");
     let drawer = rt.state.run_drawer.as_ref().expect("drawer");
     assert!(drawer.at_bottom);
     assert_eq!(drawer.unread_count, 0);

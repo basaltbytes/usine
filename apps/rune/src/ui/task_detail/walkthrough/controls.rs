@@ -1,6 +1,6 @@
 use super::WalkthroughStrings;
 use crate::state::{AppState, TaskState};
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{ThemedOverlay, UsineTheme, icons};
 use crate::ui::run::parts::short_prefix;
 use crate::ui::task_detail::outputs;
 use rune::{Color, Cursor, El, col, icon, row, text};
@@ -91,7 +91,7 @@ pub fn picker_el(
                     .key(format!("walkthrough-pick-{wkey}"))
                     .w_full()
                     .h(28.0)
-                    .px(10.0)
+                    .px(8.0)
                     .gap(8.0)
                     .center_y()
                     .justify_between()
@@ -144,7 +144,7 @@ pub fn picker_el(
                 }
             })
             .child(menu)
-            .build_overlay(&theme.kit, overlays);
+            .mount(theme, overlays);
     }
 
     Button::new(option_label(selected))
@@ -167,17 +167,11 @@ pub fn error_card_view(
     strings: WalkthroughStrings,
     theme: &UsineTheme,
 ) -> El {
-    let mut header = row()
-        .w_full()
-        .gap(8.0)
-        .center_y()
-        .flex_wrap()
-        .child(icon(&icons::ALERT, 13.5).color(theme.colors.run_failed))
-        .child(
-            text(err.code.clone())
-                .font(theme.mono_sm())
-                .color(theme.colors.run_failed),
-        );
+    let mut header = row().w_full().gap(8.0).center_y().flex_wrap().child(
+        text(err.code.clone())
+            .font(theme.mono_sm())
+            .color(theme.colors.run_failed),
+    );
     if let Some(line) = err.line {
         header = header.child(
             text(format!(":{line}"))
@@ -186,22 +180,13 @@ pub fn error_card_view(
         );
     }
 
-    let mut card = col()
-        .key(key)
-        .w_full()
-        .padding(12.0)
-        .gap(6.0)
-        .radius(theme.kit.radius.md)
-        .fill(theme.colors.run_failed.alpha(0.08))
-        .border(1.0, theme.colors.run_failed.alpha(0.32))
-        .child(header)
-        .child(
-            text(err.message.clone())
-                .font(theme.kit.ty.ui)
-                .color(theme.colors.text)
-                .wrap()
-                .w_full(),
-        );
+    let mut card = Callout::danger().child(header).child(
+        text(err.message.clone())
+            .font(theme.kit.ty.ui)
+            .color(theme.colors.text)
+            .wrap()
+            .w_full(),
+    );
 
     if let Some(reference) = &err.reference {
         card = card.child(
@@ -213,7 +198,7 @@ pub fn error_card_view(
         );
     }
 
-    card
+    card.build(&theme.kit).key(key)
 }
 
 pub(super) fn reset_banner_view(
@@ -236,7 +221,7 @@ pub(super) fn reset_banner_view(
 
     let dismiss_btn = Button::new(strings.dismiss())
         .variant(ButtonVariant::GhostMuted)
-        .control_size(ControlSize::Mini)
+        .control_size(ControlSize::Small)
         .on_press(move |s: &mut AppState| {
             if let Some(active) = s.active_task.as_mut()
                 && let Some(review) = active

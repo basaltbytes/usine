@@ -9,6 +9,7 @@ use usine_rune_core::walkthrough::{
 
 use crate::state::AppState;
 use crate::theme::icons;
+use crate::ui::components::panel_card;
 use crate::ui::task_detail::walkthrough::{
     WalkthroughCtx, file_status_tone, jump_to_section, sanitize_section_key,
     toggle_section_reviewed,
@@ -38,15 +39,21 @@ pub fn walkthrough_nav_view(ctx: &WalkthroughCtx<'_>) -> El {
         theme.colors.accent
     };
     let progress_bar = if total == 0 || done == 0 {
-        el().w_full().h(3.0).radius(2.0).fill(theme.colors.surface)
+        el().w_full()
+            .h(3.0)
+            .radius(crate::theme::RADIUS_XXS)
+            .fill(theme.colors.surface)
     } else if done >= total {
-        el().w_full().h(3.0).radius(2.0).fill(progress_fill)
+        el().w_full()
+            .h(3.0)
+            .radius(crate::theme::RADIUS_XXS)
+            .fill(progress_fill)
     } else {
         row()
             .w_full()
             .h(3.0)
-            .radius(2.0)
-            .clip_rounded(2.0)
+            .radius(crate::theme::RADIUS_XXS)
+            .clip_rounded(crate::theme::RADIUS_XXS)
             .fill(theme.colors.surface)
             .child(el().h(3.0).grow(done as f32).fill(progress_fill))
             .child(el().h(3.0).grow((total - done) as f32))
@@ -67,14 +74,11 @@ pub fn walkthrough_nav_view(ctx: &WalkthroughCtx<'_>) -> El {
             progress_header.child(icon(&icons::CHECK, 13.5).color(theme.colors.run_succeeded));
     }
 
-    let mut progress_card = col()
+    let mut progress_card = panel_card(col(), theme)
         .key("walkthrough-nav-progress")
         .w_full()
         .padding(12.0)
         .gap(8.0)
-        .radius(theme.kit.radius.md)
-        .fill(theme.colors.panel)
-        .border(1.0, theme.colors.border_subtle)
         .child(progress_header)
         .child(progress_bar);
 
@@ -82,12 +86,12 @@ pub fn walkthrough_nav_view(ctx: &WalkthroughCtx<'_>) -> El {
         progress_card = progress_card.child(
             row()
                 .key("walkthrough-nav-persist-failed")
-                .gap(5.0)
+                .gap(4.0)
                 .center_y()
                 .child(icon(&icons::ALERT, 11.5).color(theme.colors.warning))
                 .child(
                     text(ctx.strings.marks_not_saved())
-                        .font(theme.badge_xs())
+                        .font(theme.mono_sm())
                         .color(theme.colors.warning),
                 ),
         );
@@ -100,7 +104,7 @@ pub fn walkthrough_nav_view(ctx: &WalkthroughCtx<'_>) -> El {
         ctx.strings.hide_reviewed()
     })
     .variant(ButtonVariant::Outline)
-    .control_size(ControlSize::Mini)
+    .control_size(ControlSize::Small)
     .on_press(|s: &mut AppState| {
         if let Some(active) = s.active_task.as_mut() {
             active.walkthrough.hide_reviewed = !active.walkthrough.hide_reviewed;
@@ -113,7 +117,7 @@ pub fn walkthrough_nav_view(ctx: &WalkthroughCtx<'_>) -> El {
     let next_btn = {
         let mut b = Button::new(ctx.strings.next_unreviewed())
             .variant(ButtonVariant::Outline)
-            .control_size(ControlSize::Mini)
+            .control_size(ControlSize::Small)
             .disabled(next_target.is_none());
         if let Some(target) = next_target {
             b = b.on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
@@ -176,7 +180,7 @@ fn render_nav_node(
                 .gap(2.0)
                 .child(
                     text(label.to_ascii_uppercase())
-                        .font(theme.overline())
+                        .font(theme.mono_sm())
                         .color(theme.colors.text_faint)
                         .px(8.0)
                         .pb(2.0),
@@ -242,7 +246,7 @@ fn render_nav_leaf(
         .label(toggle_label)
         .size(20.0, 20.0)
         .center()
-        .radius(4.0)
+        .radius(theme.kit.radius.xs)
         .child(
             icon(
                 if reviewed {
@@ -294,9 +298,9 @@ fn render_nav_leaf(
             row()
                 .size(16.0, 16.0)
                 .center()
-                .radius(3.0)
+                .radius(theme.kit.radius.xs)
                 .fill(tone.alpha(0.14))
-                .child(text(status.as_str()).font(theme.mono_xs()).color(tone)),
+                .child(text(status.as_str()).font(theme.mono_sm()).color(tone)),
         );
     }
 
@@ -336,7 +340,7 @@ fn render_nav_leaf(
         .px(6.0)
         .gap(4.0)
         .center_y()
-        .radius(6.0)
+        .radius(theme.kit.radius.sm)
         .fill(if is_active {
             theme.colors.accent.alpha(0.14)
         } else {

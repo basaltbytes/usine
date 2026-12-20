@@ -1,6 +1,7 @@
 //! Conversation thread timeline view (facts header, interleaved turns/activity/permission cards,
 //! turn state footers, auto-scroll, and pinned Jump-to-latest overlay).
 
+use crate::ui::components::read::DetailPrefetch;
 use std::borrow::Cow;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
@@ -20,9 +21,9 @@ use usine_rune_core::references::ReferenceScope;
 use usine_rune_core::transcript::ToolState;
 
 use crate::state::{AppState, DisclosureState, day_time_label, full_time_label};
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{
-    loading_skeleton_panel, state_dot, usine_mark_running_el, with_raised_shadow,
+    compact_empty_state, loading_skeleton_panel, state_dot, with_raised_shadow,
 };
 use crate::ui::conversations::{
     composer, permission, scope_display_name, scope_mark_el, scope_repository,
@@ -39,19 +40,14 @@ pub fn loading_thread_view(
     header_controls: Option<El>,
     theme: &UsineTheme,
 ) -> El {
-    let leading = row()
-        .gap(8.0)
-        .center_y()
-        .children(in_panel.then(|| back_to_inbox_button(theme)))
-        .child(usine_mark_running_el(14.0, theme));
-    let header = super::pane_header(
-        "Loading conversation…",
-        Some(leading),
-        None,
-        header_controls,
-        in_panel,
-        theme,
-    );
+    let controls = in_panel.then(|| {
+        row()
+            .w_full()
+            .center_y()
+            .justify_between()
+            .child(back_to_inbox_button(theme))
+            .children(header_controls)
+    });
 
     col()
         .key(format!(
@@ -64,19 +60,10 @@ pub fn loading_thread_view(
         .min_w(0.0)
         .h_full()
         .min_h(0.0)
-        .child(header)
-        .child(
-            col()
-                .w_full()
-                .grow(1.0)
-                .padding(20.0)
-                .child(loading_skeleton_panel(
-                    "Loading conversation…",
-                    "",
-                    4,
-                    theme,
-                )),
-        )
+        .padding(16.0)
+        .gap(12.0)
+        .children(controls)
+        .child(loading_skeleton_panel("Loading conversation…", 4, theme))
 }
 
 /// Renders one loaded conversation thread (shared by `Route::Conversations` and `ConversationPanel`).
@@ -98,6 +85,12 @@ pub fn thread_view(
         .posting_pending
         .get(&conv.conversation.id);
 
+    let posted = state
+        .conversation_ui
+        .posted_messages
+        .get(&conv.conversation.id);
+    let has_pending = pending.is_some() || posted.is_some();
+
     let conv_events = state
         .conversation_events
         .get(&conv.conversation.id)
@@ -108,7 +101,11 @@ pub fn thread_view(
         conv,
         conv_events,
         state.server.member_login.as_deref(),
-        pending,
+        posted
+            .into_iter()
+            .flatten()
+            .map(|(_, msg)| msg)
+            .chain(pending),
     );
 
     let running_turn_id = conv
@@ -134,14 +131,10 @@ pub fn thread_view(
             .w_full()
             .max_w(760.0)
             .self_center()
-            .px(18.0)
-            .py(18.0)
+            .px(24.0)
+            .py(20.0)
             .gap(20.0)
-            .child(
-                text("No messages yet")
-                    .font(theme.kit.ty.ui)
-                    .color(theme.colors.text_muted),
-            )
+            .child(compact_empty_state("No messages yet", theme))
     } else {
         // Pre-bind active tool clocks during `view()` (before `live_clocks.end_frame()`) so lazy
         // or memoized virtualized turns never lose their `LiveText` handles across commits.
@@ -152,7 +145,7 @@ pub fn thread_view(
             conv,
             &turns,
             conv_events.len(),
-            pending.is_some(),
+            has_pending,
             in_panel,
         );
         let turns = Rc::new(turns);
@@ -169,13 +162,13 @@ pub fn thread_view(
             .w_full()
             .max_w(760.0)
             .self_center()
-            .px(18.0)
-            .py(18.0)
+            .px(24.0)
+            .py(20.0)
             .gap(20.0)
             .growth(GrowthSpec::default())
             .instant_changes()
             .virtual_rows_version(feed_version);
-        if pending.is_none() {
+        if !has_pending {
             feed_list = feed_list.virtual_rows_append_only();
         }
         feed_list.virtual_rows(
@@ -235,7 +228,7 @@ pub fn thread_view(
                 || prev_unread != s.conversation_ui.unread_updates
         })
         .child(feed)
-        .scroll_bar(&theme.kit);
+        .scroll_bar_styled(theme.scroll_bar());
 
     let mut scroll_wrap = col()
         .key(format!("{prefix}-conv-viewport-{safe_cid}"))
@@ -294,7 +287,7 @@ fn thread_header(
         .center_y()
         .child(
             row()
-                .gap(5.0)
+                .gap(4.0)
                 .center_y()
                 .child(scope_mark_el(state, project_scope, 14.0, theme))
                 .child(
@@ -337,7 +330,7 @@ fn thread_header(
         let mut badge = row()
             .key(format!("conv-anchor-{}", sanitize_key_segment(reference)))
             .h(20.0)
-            .px(7.0)
+            .px(6.0)
             .gap(4.0)
             .center_y()
             .radius(999.0)
@@ -359,6 +352,7 @@ fn thread_header(
             badge = badge
                 .hover(theme.colors.surface)
                 .cursor(Cursor::Pointer)
+                .prefetch_run(reference)
                 .on_press(move |s: &mut AppState| {
                     s.open_run_drawer(run_id.clone());
                 });
@@ -482,7 +476,7 @@ fn jump_to_latest_pill(
     let (fill, border, hover, ink): (Color, Color, Color, Color) = if has_new {
         (
             theme.colors.accent.alpha(0.22),
-            theme.colors.accent.alpha(0.50),
+            tone_border(theme.colors.accent),
             theme.colors.accent.alpha(0.32),
             theme.colors.accent,
         )
@@ -529,8 +523,8 @@ fn jump_to_latest_pill(
         .pin(Some(0.0), None, Some(0.0), Some(12.0))
         .justify_center()
         .child(with_raised_shadow(
-            row().radius(999.0).fill(theme.colors.panel).child(pill),
             theme,
+            row().radius(999.0).fill(theme.colors.panel).child(pill),
         ))
 }
 

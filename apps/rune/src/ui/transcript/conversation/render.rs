@@ -1,4 +1,6 @@
 use super::*;
+use crate::theme::tone_border;
+use crate::ui::components::compact_empty_state;
 
 pub(super) fn render_virtual_item(
     state: &AppState,
@@ -118,14 +120,14 @@ pub(super) fn render_virtual_item(
                         row()
                             .key(row_key.clone())
                             .w_full()
-                            .px(10.0)
+                            .px(8.0)
                             .py(6.0)
                             .gap(8.0)
                             .center_y()
                             .justify_between()
                             .radius(theme.kit.radius.sm)
                             .fill(theme.colors.accent.alpha(0.10))
-                            .border(1.0, theme.colors.accent.alpha(0.30))
+                            .border(1.0, tone_border(theme.colors.accent))
                             .child(
                                 text(format!("Filtered to session: {session_label}"))
                                     .font(theme.kit.ty.small_medium)
@@ -189,12 +191,9 @@ pub(super) fn render_virtual_item(
         } => {
             let memo_id = format!("tx-{scope_tag}-{run_id}-{row_key}");
             memo(memo_id, attempt_id.as_str(), || {
-                col().w_full().child(
-                    text("No activity recorded")
-                        .key(row_key.clone())
-                        .font(theme.kit.ty.small)
-                        .color(theme.colors.text_faint),
-                )
+                col()
+                    .w_full()
+                    .child(compact_empty_state("No activity recorded", theme).key(row_key.clone()))
             })
         }
         TranscriptVirtualItem::Row {
@@ -205,6 +204,7 @@ pub(super) fn render_virtual_item(
             is_last_overall,
             is_live_tail,
             chapter_live,
+            ..
         } => {
             let Some(chapter) = document.chapters.get(*chapter_idx) else {
                 return el().w_full().h(64.0);

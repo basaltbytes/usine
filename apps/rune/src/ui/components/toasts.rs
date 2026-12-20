@@ -7,7 +7,8 @@ use rune_kit::{Toast, ToastRegion};
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
 
-/// Floating dismissible toast stack with auto-dismissal and zero-rebuild hover/focus pause.
+/// Floating dismissible toast stack rendered in the overlay layer with auto-dismissal and
+/// zero-rebuild hover / focus-within timer pause.
 pub fn toast_stack_overlay(state: &AppState, theme: &UsineTheme) -> Option<El> {
     let entries = state.toast_stack.entries();
     if entries.is_empty() {

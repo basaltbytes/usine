@@ -1,4 +1,5 @@
 use crate::theme::{UsineTheme, icons};
+use crate::ui::components::panel_card;
 use crate::ui::task_detail::walkthrough::{inline, walkthrough_icon};
 use rune::{El, col, el, icon, row, text};
 use usine_rune_core::walkthrough::{CardItem, PatternItem, TestCaseItem, TestKind};
@@ -29,16 +30,13 @@ fn render_test_card(item: &TestCaseItem, key: &str, theme: &UsineTheme) -> El {
         TestKind::Http => (&icons::GREEN_CHECK, theme.colors.run_succeeded),
     };
 
-    let mut card = col()
+    let mut card = panel_card(col(), theme)
         .key(key)
         .grow(1.0)
         .shrink()
         .min_w(0.0)
-        .padding(14.0)
-        .gap(8.0)
-        .radius(theme.kit.radius.md)
-        .fill(theme.colors.panel)
-        .border(1.0, theme.colors.border_subtle)
+        .padding(16.0)
+        .gap(12.0)
         .child(
             row()
                 .w_full()
@@ -47,7 +45,7 @@ fn render_test_card(item: &TestCaseItem, key: &str, theme: &UsineTheme) -> El {
                 .justify_between()
                 .child(
                     row()
-                        .gap(7.0)
+                        .gap(6.0)
                         .center_y()
                         .grow(1.0)
                         .shrink()
@@ -68,13 +66,13 @@ fn render_test_card(item: &TestCaseItem, key: &str, theme: &UsineTheme) -> El {
                     row()
                         .shrink_by(0.0)
                         .h(19.0)
-                        .px(7.0)
+                        .px(6.0)
                         .center_y()
                         .radius(999.0)
                         .fill(kind_tone.alpha(0.14))
                         .child(
                             text(item.kind.as_str())
-                                .font(theme.badge_xs_bold())
+                                .font(theme.mono_sm())
                                 .color(kind_tone),
                         ),
                 ),
@@ -90,12 +88,12 @@ fn render_test_card(item: &TestCaseItem, key: &str, theme: &UsineTheme) -> El {
     }
 
     if !item.asserts.is_empty() {
-        let mut asserts = col().w_full().gap(5.0);
+        let mut asserts = col().w_full().gap(4.0);
         for assertion in &item.asserts {
             asserts = asserts.child(
                 row()
                     .w_full()
-                    .gap(7.0)
+                    .gap(6.0)
                     .items_start()
                     .child(
                         row()
@@ -139,16 +137,13 @@ pub(super) fn render_cards(
     for (r_idx, chunk) in items.chunks(per_row).enumerate() {
         let mut r = row().w_full().gap(12.0).items_stretch();
         for (c_idx, item) in chunk.iter().enumerate() {
-            let mut card = col()
+            let mut card = panel_card(col(), theme)
                 .key(format!("{block_key}-c-{r_idx}-{c_idx}"))
                 .grow(1.0)
                 .shrink()
                 .min_w(0.0)
-                .padding(14.0)
-                .gap(8.0)
-                .radius(theme.kit.radius.md)
-                .fill(theme.colors.panel)
-                .border(1.0, theme.colors.border_subtle);
+                .padding(16.0)
+                .gap(12.0);
 
             if item.icon.is_some() || item.title.is_some() {
                 let mut hdr = row().gap(8.0).center_y();
@@ -194,19 +189,16 @@ pub(super) fn render_patterns(items: &[PatternItem], block_key: &str, theme: &Us
     for (r_idx, chunk) in items.chunks(2).enumerate() {
         let mut r = row().w_full().gap(12.0).items_stretch();
         for (c_idx, item) in chunk.iter().enumerate() {
-            let mut card = col()
+            let mut card = panel_card(col(), theme)
                 .key(format!("{block_key}-pat-{r_idx}-{c_idx}"))
                 .grow(1.0)
                 .shrink()
                 .min_w(0.0)
-                .padding(14.0)
-                .gap(7.0)
-                .radius(theme.kit.radius.md)
-                .fill(theme.colors.panel)
-                .border(1.0, theme.colors.border_subtle)
+                .padding(16.0)
+                .gap(6.0)
                 .child(
                     row()
-                        .gap(7.0)
+                        .gap(6.0)
                         .center_y()
                         .child(
                             icon(walkthrough_icon(item.icon.as_deref()), 14.0)

@@ -6,26 +6,29 @@ mod actions;
 mod edit_form;
 mod heading;
 mod result;
+mod state_line;
 mod summary;
 mod trigger;
 mod usage;
 
-use rune::{Align, El, icon, row, text};
+use rune::{Align, El, row, text};
 use usine_rune_core::api::types::{CostView, loop_short_name};
 use usine_rune_core::references::ReferenceScope;
 
 use crate::state::{AppState, RunDrawerTab, RunEditFormState, format_cost};
-use crate::theme::{UsineTheme, icons};
+use crate::theme::UsineTheme;
 use crate::ui::markdown::{plain_markdown_el, usine_markdown_el};
+use rune_kit::Callout;
 
 pub use actions::{ActionPlan, PlannedAction, action_plan, contextual_actions_el};
 pub use edit_form::{edit_and_retry_el, edit_applies};
 pub use heading::{
     EventItemSnapshot, ResolvedTaskHeading, decode_event_item, duration_fact_el,
-    personal_token_badge_el, resolve_run_task_heading, run_issues_strip_el, run_item_ref_el,
-    run_verdict_el, run_verdict_with_font, run_who_el, verdict_for_run,
+    personal_token_badge_el, personal_token_warning_el, resolve_run_task_heading,
+    run_issues_strip_el, run_item_ref_el, run_state_line_el, run_verdict_el, run_who_el,
 };
 pub use result::{out_of_memory_el, result_message_el, salvage_line_el};
+pub use state_line::wait_line;
 pub use summary::run_summary_el;
 pub(crate) use summary::{latest_run_message_el, provider_retry_banner_el};
 pub use trigger::{
@@ -278,7 +281,7 @@ impl RunTarget {
     }
 }
 
-/// Renders Markdown prose with Catppuccin Mocha fenced code frames (language header, Copy
+/// Renders Markdown prose with themed fenced code frames (language header, Copy
 /// button, and horizontal scrolling via `scroll_wide(true)`).
 pub fn markdown_with_code_frames(
     body: &str,
@@ -338,25 +341,10 @@ pub fn harness_label_for<'a>(state: &'a AppState, harness_id: &'a str) -> &'a st
 
 /// Renders an inline danger message banner.
 pub fn inline_error_el(message: &str, theme: &UsineTheme) -> El {
-    row()
-        .w_full()
-        .px(10.0)
-        .py(8.0)
-        .gap(8.0)
-        .items_start()
-        .radius(theme.kit.radius.sm)
-        .fill(theme.colors.run_failed.alpha(0.12))
-        .border(1.0, theme.colors.run_failed.alpha(0.35))
-        .child(icon(&icons::ALERT, 13.0).color(theme.colors.run_failed))
-        .child(
-            text(message.to_owned())
-                .font(theme.kit.ty.small)
-                .color(theme.colors.run_failed)
-                .wrap()
-                .grow(1.0)
-                .shrink()
-                .min_w(0.0),
-        )
+    Callout::danger()
+        .role("alert")
+        .title(message)
+        .build(&theme.kit)
 }
 
 /// Renders a right-aligned tabular USD cost cell with optional `"at least"` and `"estimate"` labels.

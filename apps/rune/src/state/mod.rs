@@ -2,10 +2,16 @@
 
 mod app;
 mod attachments;
+mod attention;
 mod board;
 mod conversations;
 mod events;
 mod formatting;
+mod operations;
+mod preview;
+mod reader;
+mod recent;
+mod refresh;
 mod route;
 mod run;
 mod settings;
@@ -30,7 +36,7 @@ use usine_rune_core::api::types::{
     ProjectView, ProviderStatusView, SetupIdentityRefusedRepo, SetupStateView,
 };
 use usine_rune_core::commands::{
-    AppCommand, BrowserAuthState, LogLine, ServerSnapshot, SetupManifestState, TokenView,
+    AppCommand, BrowserAuthState, LogLine, ReadError, ServerSnapshot, SetupManifestState, TokenView,
 };
 use usine_rune_core::config::SavedConnection;
 use usine_rune_core::keychain::KeychainStatus;
@@ -42,15 +48,20 @@ use crate::ui::live_clock::LiveClockStore;
 
 pub use crate::ui::scenes::scenes;
 pub use attachments::{Composer, DraftFiles};
+pub use attention::{NeedAction, NeedStatus};
 pub use board::{
     BoardCancelConfirm, BoardDragState, BoardMenuSub, BoardMovePhase, BoardUiState,
-    FoldedLaneState, IssueDraft, IssueMenu, IssuePhase, TaskRunHistoryCache, TrackedBoardMove,
+    FoldedLaneState, IssueDraft, IssueMenu, IssuePhase, LanePage, TaskRunHistoryCache,
+    TrackedBoardMove,
 };
 pub use conversations::{ConversationPanelState, ConversationPanelView, ConversationUiState};
 pub use formatting::{
     clock_label, clock_seconds_label, day_time_label, duration_label_web, elapsed_label,
-    format_cost, format_duration_ms, format_tokens, full_time_label, relative_time,
+    format_cost, format_duration_ms, format_tokens, full_time_label, machine_provider_label,
+    relative_time,
 };
+pub use operations::{OperationCall, OperationStatus};
+pub use preview::TaskPreview;
 pub use route::Route;
 pub use run::{
     AttemptCacheFingerprint, DisclosureState, OutlineSelection, ReaderDocumentCacheKey,
@@ -58,9 +69,8 @@ pub use run::{
 };
 pub use settings::{
     AccessUiState, ConfigCatalogState, CreateEntityStep, EntityEditorState, HistoryUiState,
-    MembersUiState, PendingConnectionSwitch, PendingEditorLeave, PendingOperationConfirm,
-    StatisticsBreakdownTab, StatisticsUiState, TokenOperationsEditMode, TokensUiState,
-    UpgradeUiState, WorkersUiState,
+    MembersUiState, PendingConnectionSwitch, PendingEditorLeave, StatisticsBreakdownTab,
+    StatisticsUiState, TokenOperationsEditMode, TokensUiState, UpgradeUiState, WorkersUiState,
 };
 pub use task::{
     BlobLoadCache, CachedFileDiff, PrCompareChoice, PrFilesCache, RunTextCache, StepOutputCache,
@@ -68,6 +78,14 @@ pub use task::{
     compute_cached_file_diff,
 };
 pub use toasts_notify::{TOAST_ERROR_SECS, TOAST_INFO_SECS, ToastPayload};
+
+#[derive(Default)]
+pub enum SetupRead {
+    #[default]
+    Idle,
+    Checking,
+    Failed(String),
+}
 
 /// Lifecycle state of an asynchronous GitHub owner avatar image fetch/decode.
 #[derive(Clone, Debug)]
@@ -116,7 +134,9 @@ pub struct AppState {
     pub add_remote_name: TextEdit,
     pub add_remote_error: Option<String>,
     pub setup_credentials: TextEdit,
-    pub confirm_replace_app: bool,
+    pub setup_read: SetupRead,
+    pub setup_runtime_running: Option<bool>,
+    pub confirming_replacement: Option<serde_json::Value>,
     pub setup_app_name: TextEdit,
     pub setup_app_org: TextEdit,
     pub last_opened_auth_url: Option<String>,
@@ -128,6 +148,7 @@ pub struct AppState {
     pub desk: DeskView,
     /// Lightweight `X-Usine-View: board` project projections (used by Board and metadata lookups).
     pub projects: HashMap<String, ProjectView>,
+    pub project_error: Option<ReadError>,
     /// Complete `X-Usine-View: full` project projections (used by Tasks and reference chips so
     /// board-only SSE refreshes never wipe folded/settled tasks).
     pub projects_full: HashMap<String, ProjectView>,
@@ -135,10 +156,15 @@ pub struct AppState {
     pub expanded_history_lanes: HashSet<String>,
     pub lane_move_open: Option<String>,
     pub board_ui: BoardUiState,
+    reader_memory: usine_rune_core::config::ReaderMemory,
+    recent: recent::Recent,
     pub active_task: Option<TaskState>,
     pub active_run: Option<RunState>,
     pub run_drawer: Option<RunDrawerState>,
+    pub need_details_id: Option<String>,
+    attention_first_seen: HashMap<String, String>,
     pub notification_tray_open: bool,
+    pub pending_needs: Vec<NeedAction>,
     pub tray_confirm_cancel: Option<String>,
     pub overview_confirm_cancel: Option<String>,
     pub configuration: Option<ConfigurationView>,
@@ -150,9 +176,10 @@ pub struct AppState {
     pub plugins_error: Option<String>,
     pub plugin_preflight_busy: HashSet<String>,
     pub plugin_operations: Vec<PluginOperationView>,
-    pub pending_operation_confirm: Option<PendingOperationConfirm>,
+    pub pending_operation_confirm: Option<OperationCall>,
+    pub(crate) operations: operations::Operations,
     pub agents: Vec<String>,
-    pub last_updated: Option<String>,
+    pub refresh: refresh::RefreshStatus,
     pub selected_loop: Option<String>,
     pub loops_ui: crate::ui::loops::LoopsUiState,
     pub statistics: StatisticsUiState,
@@ -198,6 +225,7 @@ pub struct AppState {
     pub is_scene_fixture: bool,
     desk_loaded: bool,
     pub dismissed_expanded: bool,
+    pub tray_dismissed_expanded: bool,
     pub live_clocks: LiveClockStore,
     pub deterministic_now_ms: Option<i64>,
     pub(crate) empty_diff_state: DiffState,

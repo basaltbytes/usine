@@ -13,7 +13,7 @@ use crate::api::client::{ApiError, UsineClient};
 use crate::api::types::ChangeNotice;
 use crate::commands::{
     AppCommand, BackendEvent, ConfigSection, ConfigurationWriteError, EventSink, ServerPhase,
-    ServerSnapshot, TaskKey,
+    ServerSnapshot, TaskKey, TaskValidator,
 };
 use crate::config::{
     DesktopPaths, LaunchOptions, PersistedConfig, lane_fold_key, resolve_instance_dir,
@@ -28,7 +28,7 @@ use crate::runtime::fetch::{
 };
 use crate::runtime::invalidation::{RefreshPlan, plan_invalidation};
 use crate::runtime::mutations::run_action_label;
-use crate::runtime::refresh::{RefreshCoordinator, RefreshSlot, SlotOptions};
+use crate::runtime::refresh::{RefreshCoordinator, RefreshSlot, RefreshSource, SlotOptions};
 use crate::runtime::setup_flow::PendingSetupManifest;
 use crate::runtime::updates::UpdaterHandle;
 #[cfg(test)]
@@ -160,6 +160,12 @@ pub(super) enum BootOutcome {
     Shutdown,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum InitialReads {
+    WithOverview,
+    AfterOverview,
+}
+
 pub(super) struct RuntimeActor {
     pub(super) options: LaunchOptions,
     pub(super) paths: DesktopPaths,
@@ -188,6 +194,7 @@ pub(super) struct RuntimeActor {
     pub(super) provider_login_polling: bool,
     pub(super) url_scheme_registered: bool,
     pub(super) verified_version: Option<VerifiedVersion>,
+    pub(super) remote_pool: crate::api::client::RemotePool,
     pub(super) browser_auth_seq: u64,
     pub(super) pending_browser_auth: Option<PendingBrowserAuth>,
     pub(super) setup_manifest_seq: u64,
@@ -197,10 +204,10 @@ pub(super) struct RuntimeActor {
     pub(super) pending_loop_checks: HashMap<String, JoinHandle<()>>,
     pub(super) review_saves: ReviewSaveQueue,
     pub(super) refreshes: RefreshCoordinator,
-    pub(super) pending_sse_plan: Option<RefreshPlan>,
+    pending_sse_plan: refresh::RefreshBatch,
     pub(super) sse_flush_deadline: Option<tokio::time::Instant>,
     pub(super) overview_loaded: bool,
-    pub(super) initial_load_pending: bool,
+    pub(super) initial_reads: Option<InitialReads>,
     pub(super) avatar_client: Option<reqwest::Client>,
     pub(super) in_flight_avatars: HashSet<String>,
     pub(super) config_save_in_flight: usize,
@@ -287,6 +294,7 @@ pub(crate) async fn run_actor(
         provider_login_polling: false,
         url_scheme_registered: false,
         verified_version: None,
+        remote_pool: Default::default(),
         browser_auth_seq: 0,
         pending_browser_auth: None,
         setup_manifest_seq: 0,
@@ -296,10 +304,10 @@ pub(crate) async fn run_actor(
         pending_loop_checks: HashMap::new(),
         review_saves: ReviewSaveQueue::default(),
         refreshes: RefreshCoordinator::default(),
-        pending_sse_plan: None,
+        pending_sse_plan: Default::default(),
         sse_flush_deadline: None,
         overview_loaded: false,
-        initial_load_pending: false,
+        initial_reads: None,
         avatar_client: None,
         in_flight_avatars: HashSet::new(),
         config_save_in_flight: 0,
@@ -315,6 +323,7 @@ pub(crate) async fn run_actor(
     actor.emit_snapshot();
     actor.emit_connections_updated();
     actor.sink.emit(BackendEvent::PreferencesLoaded {
+        reader: crate::config::ReaderMemory::load(&actor.paths.data_dir),
         folded_lanes: actor.persisted.folded_lanes.clone(),
     });
     actor.start_updater();
@@ -336,8 +345,14 @@ pub(crate) async fn run_actor(
                 return;
             }
         }
-        let sse_flush_fut = async {
-            match actor.sse_flush_deadline {
+        let hover_deadline = actor
+            .refreshes
+            .hover
+            .as_ref()
+            .map(|(_, deadline)| *deadline);
+        let deadline = actor.next_refresh_deadline();
+        let refresh_timer = async {
+            match deadline {
                 Some(deadline) => tokio::time::sleep_until(deadline).await,
                 None => std::future::pending().await,
             }
@@ -359,8 +374,9 @@ pub(crate) async fn run_actor(
                     break;
                 }
             }
-            () = sse_flush_fut => {
-                actor.flush_pending_sse_plan();
+            () = wait_for_hover(hover_deadline) => actor.prefetch_hovered(),
+            () = refresh_timer => {
+                actor.flush_due_refreshes();
             }
             () = wait_for_termination_signal() => {
                 info!("Received OS termination signal; shutting down managed local server");
@@ -383,6 +399,13 @@ pub(crate) async fn run_actor(
     }
 
     actor.shutdown().await;
+}
+
+async fn wait_for_hover(deadline: Option<tokio::time::Instant>) {
+    match deadline {
+        Some(at) => tokio::time::sleep_until(at).await,
+        None => std::future::pending().await,
+    }
 }
 
 async fn wait_for_termination_signal() {
@@ -409,7 +432,10 @@ async fn wait_for_termination_signal() {
     }
     #[cfg(not(unix))]
     {
-        let _ = tokio::signal::ctrl_c().await;
+        if let Err(err) = tokio::signal::ctrl_c().await {
+            tracing::warn!(error = %err, "Failed to listen for Ctrl+C");
+            std::future::pending::<()>().await;
+        }
     }
 }
 
@@ -436,10 +462,13 @@ impl RuntimeActor {
 
     pub(super) fn clear_refresh_state(&mut self) {
         self.refreshes.clear();
-        self.pending_sse_plan = None;
+        self.active_view.task_validator = None;
+        self.active_view.run_last_seq = None;
+        self.active_view.clear_task_pulls();
+        self.pending_sse_plan = Default::default();
         self.sse_flush_deadline = None;
         self.overview_loaded = false;
-        self.initial_load_pending = false;
+        self.initial_reads = None;
         self.config_save_in_flight = 0;
     }
 
@@ -530,6 +559,7 @@ impl RuntimeActor {
     pub(super) fn fetch_ctx(&self) -> Option<FetchCtx> {
         let client = self.client.as_ref()?;
         Some(FetchCtx {
+            reads: self.refreshes.reads.clone(),
             client: Arc::clone(client),
             sink: Arc::clone(&self.sink),
             generation: Arc::clone(&self.generation),
@@ -539,8 +569,19 @@ impl RuntimeActor {
         })
     }
 
+    fn earlier_transcript_unavailable(&self, run_id: String, attempt_id: String, before: u64) {
+        warn!(%run_id, %attempt_id, before, "Cannot load earlier transcript without a server");
+        self.sink.emit(BackendEvent::EarlierTranscriptFailed {
+            run_id,
+            attempt_id,
+            before,
+            error: "Server is not running".to_owned(),
+        });
+    }
+
     pub(super) fn record_view_intent(&mut self, cmd: &AppCommand) {
         match cmd {
+            AppCommand::WindowVisible(visible) => self.refreshes.hidden = !visible,
             AppCommand::EnterOverview => {
                 self.active_view.enter_overview();
             }
@@ -558,6 +599,11 @@ impl RuntimeActor {
                     .unfolded_lanes
                     .insert((project.clone(), lane.clone()));
             }
+            AppCommand::SaveReaderMemory(memory) => {
+                if let Err(error) = memory.save(&self.paths.data_dir) {
+                    warn!(%error, "Failed to save run reading positions");
+                }
+            }
             AppCommand::SetLaneFolded {
                 project,
                 lane_id,
@@ -565,7 +611,9 @@ impl RuntimeActor {
             } => {
                 self.persist_lane_folded(project, lane_id, *folded);
             }
-            AppCommand::OpenTask { repository, number } => {
+            AppCommand::OpenTask {
+                repository, number, ..
+            } => {
                 self.active_view.enter_task(TaskKey {
                     repository: repository.clone(),
                     number: *number,
@@ -574,13 +622,20 @@ impl RuntimeActor {
             AppCommand::CloseTask => {
                 self.active_view.task = None;
             }
-            AppCommand::OpenRun { run_id } => {
+            AppCommand::LoadEarlierTranscript {
+                run_id,
+                attempt_id,
+                before,
+            } => {
+                self.earlier_transcript_unavailable(run_id.clone(), attempt_id.clone(), *before);
+            }
+            AppCommand::OpenRun { run_id, .. } => {
                 self.active_view.run_id = Some(run_id.clone());
-                self.active_view.run_last_seq = 0;
+                self.active_view.run_last_seq = None;
             }
             AppCommand::CloseRun => {
                 self.active_view.run_id = None;
-                self.active_view.run_last_seq = 0;
+                self.active_view.run_last_seq = None;
             }
             AppCommand::OpenLoops => self.active_view.enter_loops(None),
             AppCommand::FetchFlowProject { project } => {
@@ -599,6 +654,7 @@ impl RuntimeActor {
                 self.active_view.statistics_window = *window;
                 self.active_view.statistics_active = true;
             }
+            AppCommand::CloseRunStatistics => self.active_view.run_statistics_active = false,
             AppCommand::LoadRunStatistics { window } => {
                 self.active_view.run_statistics_window = *window;
                 self.active_view.run_statistics_active = true;
@@ -641,6 +697,7 @@ mod commands;
 mod dispatch;
 mod events;
 mod refresh;
+mod task;
 
 #[cfg(test)]
 mod tests;

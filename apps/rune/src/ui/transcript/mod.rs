@@ -19,7 +19,7 @@ use usine_rune_core::transcript::{
 
 use crate::state::{AppState, DisclosureState, OutlineSelection, RunState};
 
-pub use composer::{SessionComposerParams, active_composer_session, session_composer_view};
+pub use composer::{active_composer_session, session_composer_view};
 pub use conversation::{ConversationParams, conversation_view};
 pub use rows::{current_activity_el, update_navigation_el};
 
@@ -134,6 +134,7 @@ pub fn apply_navigable_error(
     let Some(rs) = state.active_run.as_mut() else {
         return;
     };
+    rs.reader.cancel_restore();
     rs.selected_error = Some(target.key.clone());
     if let Some((attempt_id, enclosing_burst)) = location {
         let is_latest = rs

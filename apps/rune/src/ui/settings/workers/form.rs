@@ -11,8 +11,8 @@ use super::form_fields::nested_text_field;
 use super::helpers::dynamic_all_provider_ids;
 use super::providers::ssh_provisioner_fields_section;
 use super::serialize::{
-    ensure_worker_object, get_path, get_path_str, parse_csv_unique, parse_optional_u64,
-    set_nested_value,
+    ensure_worker_object, get_path, get_path_str, parse_csv_unique, set_nested_value,
+    set_worker_kind,
 };
 use crate::state::AppState;
 use crate::theme::UsineTheme;
@@ -55,23 +55,11 @@ pub(super) fn worker_form_body(
         current_kind,
         busy,
         move |s: &mut AppState, next_kind: String| {
-            let cur_slots =
-                parse_optional_u64(s.entity_editor.form_value.get("max_concurrent_attempts"))
-                    .unwrap_or(1);
-            let cur_paused = s
-                .entity_editor
-                .form_value
-                .get("paused")
-                .and_then(Value::as_bool)
-                .unwrap_or(false);
-            let mut next = Map::new();
-            next.insert("name".to_owned(), Value::String(w_kind.clone()));
-            next.insert("kind".to_owned(), Value::String(next_kind));
-            next.insert("max_concurrent_attempts".to_owned(), json!(cur_slots));
-            if cur_paused {
-                next.insert("paused".to_owned(), Value::Bool(true));
+            let worker = ensure_worker_object(s, &w_kind);
+            if worker.get("kind").and_then(Value::as_str) == Some(&next_kind) {
+                return;
             }
-            s.entity_editor.form_value = Value::Object(next);
+            set_worker_kind(worker, &next_kind);
             s.entity_editor.form_inputs.clear();
             s.entity_editor.changed();
         },
@@ -81,11 +69,13 @@ pub(super) fn worker_form_body(
     let w_pause = worker_name.to_owned();
     let core_card = settings_card(
         "Core worker settings",
-        Some("Concurrent attempts and Paused apply live; other changes require restart."),
+        Some(
+            "Concurrent attempts and Paused take effect immediately. Other changes require a restart.",
+        ),
         None,
         col()
             .w_full()
-            .gap(14.0)
+            .gap(12.0)
             .child(fact_row(
                 "Worker name",
                 text(worker_name.to_owned())
@@ -117,7 +107,7 @@ pub(super) fn worker_form_body(
             .child(field_divider(theme))
             .child(field_row(
                 "Paused",
-                Some("Take no new attempts; running attempts finish."),
+                Some("Finish running attempts without starting new ones."),
                 toggle_switch(
                     &format!("worker-paused-{safe_w}"),
                     paused,
@@ -147,7 +137,7 @@ pub(super) fn worker_form_body(
     let mut form = col()
         .key(format!("worker-form-body-{safe_w}"))
         .w_full()
-        .gap(16.0)
+        .gap(20.0)
         .child(core_card);
 
     if current_kind == "ssh" {
@@ -166,6 +156,15 @@ pub(super) fn worker_form_body(
             busy,
             move |s: &mut AppState, val: String| {
                 let obj = ensure_worker_object(s, &w_mode);
+                if obj
+                    .get("provisioner")
+                    .and_then(|p| p.get("provider"))
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    == val
+                {
+                    return;
+                }
                 if val.is_empty() {
                     obj.remove("provisioner");
                     obj.entry("destination".to_owned())
@@ -173,6 +172,7 @@ pub(super) fn worker_form_body(
                 } else {
                     obj.remove("destination");
                     obj.remove("port");
+                    obj.remove("tailnet");
                     obj.insert("provisioner".to_owned(), json!({ "provider": val }));
                 }
                 s.entity_editor.form_inputs.retain(|k, _| {
@@ -189,7 +189,7 @@ pub(super) fn worker_form_body(
 
         let mut ssh_body = col()
             .w_full()
-            .gap(14.0)
+            .gap(12.0)
             .child(field_block(
                 "Machine provider",
                 Some("Run on a long-lived SSH machine or provision one machine per attempt."),
@@ -368,6 +368,7 @@ pub(super) fn worker_form_body(
                 let obj = ensure_worker_object(s, &w_gw);
                 if cur {
                     obj.remove("gateway");
+                    obj.remove("tailnet");
                 } else {
                     obj.insert("gateway".to_owned(), Value::Object(Map::new()));
                 }

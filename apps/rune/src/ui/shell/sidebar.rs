@@ -14,6 +14,20 @@ const LIVE_DOT_STOPS: &[(f32, f32)] = &[(0.0, 1.0), (0.5, 0.45), (1.0, 1.0)];
 
 pub(super) fn build_sidebar(state: &AppState, theme: &UsineTheme) -> El {
     let k = &theme.kit;
+    let sb = Sidebar::new()
+        .label("Navigation")
+        .inset(4.0)
+        .header_gap(4.0)
+        .header_padding(2.0, 10.0)
+        .row_gap(2.0);
+    if !state.can_read_overview() {
+        return sb
+            .header(tokens_row(state, theme))
+            .footer(connections_row(theme))
+            .build(k);
+    }
+
+    let brand_style = theme.kit.ty.body_medium;
     let brand_row = row()
         .key("sidebar-brand")
         .w_full()
@@ -26,15 +40,11 @@ pub(super) fn build_sidebar(state: &AppState, theme: &UsineTheme) -> El {
         .on_press_tx(|s: &mut AppState, tx: &mut Tx| s.request_navigate_tx(Route::Overview, tx))
         .child(
             row()
-                .gap(7.0)
+                .gap(6.0)
                 .center_y()
                 .shrink_by(0.0)
                 .child(usine_mark_el(18.0, theme))
-                .child(
-                    text("usine")
-                        .font(theme.heading_md())
-                        .color(theme.colors.text),
-                ),
+                .child(text("usine").font(brand_style).color(theme.colors.text)),
         )
         .children(state.server.member_login.as_ref().map(|login| {
             text(format!("@{login}"))
@@ -57,14 +67,7 @@ pub(super) fn build_sidebar(state: &AppState, theme: &UsineTheme) -> El {
     }
     let overview_row = overview_row.build(k).key("nav-overview");
 
-    let mut sb = Sidebar::new()
-        .label("Navigation")
-        .inset(4.0)
-        .header_gap(4.0)
-        .header_padding(2.0, 10.0)
-        .row_gap(2.0)
-        .header(brand_row)
-        .header(overview_row);
+    let mut sb = sb.header(brand_row).header(overview_row);
 
     // Essential mode shows Conversations ONLY while supervisor is ready.
     if state.shows_conversations() {
@@ -153,7 +156,12 @@ pub(super) fn build_sidebar(state: &AppState, theme: &UsineTheme) -> El {
                         .color(theme.colors.needs_you),
                 );
             }
-            section = section.row(proj_row.build(k).key(format!("nav-project-{pid}")));
+            let mut project_row = proj_row.build(k).key(format!("nav-project-{pid}"));
+            if project.repositories.len() > 1 {
+                project_row =
+                    project_row.help(format!("{} repositories", project.repositories.len()));
+            }
+            section = section.row(project_row);
 
             if is_current || single_project {
                 section = append_project_subrows(section, state, &pid, theme);
@@ -268,7 +276,7 @@ pub(super) fn build_sidebar(state: &AppState, theme: &UsineTheme) -> El {
     let mut sse_dot = el()
         .key("sidebar-sse-dot")
         .size(6.0, 6.0)
-        .radius(3.0)
+        .radius(999.0)
         .shrink_by(0.0)
         .fill(sse_dot_color)
         .a11y_hidden();
@@ -311,16 +319,7 @@ pub(super) fn build_sidebar(state: &AppState, theme: &UsineTheme) -> El {
         );
 
     if !state.in_setup() && state.shows_view(OperatorView::Tokens) {
-        let tokens_sel = state.route == Route::Tokens;
-        let mut tokens_row = SidebarRow::new("Tokens")
-            .icon(&icons::KEY)
-            .height(28.0)
-            .selected(tokens_sel)
-            .on_select(|s: &mut AppState, tx| s.request_navigate_tx(Route::Tokens, tx));
-        if tokens_sel {
-            tokens_row = tokens_row.title_style(k.ty.ui_medium);
-        }
-        sb = sb.footer(tokens_row.build(k).key("nav-tokens"));
+        sb = sb.footer(tokens_row(state, theme));
     }
 
     if !state.in_setup()
@@ -339,7 +338,28 @@ pub(super) fn build_sidebar(state: &AppState, theme: &UsineTheme) -> El {
 
     sb = sb.footer(status_row);
 
-    let connections_row = SidebarRow::new("Connections…")
+    sb = sb.footer(connections_row(theme));
+    sb = sb.footer(updates::sidebar_updates_row(state, theme));
+
+    sb.build(k)
+}
+
+fn tokens_row(state: &AppState, theme: &UsineTheme) -> El {
+    let k = &theme.kit;
+    let tokens_sel = state.route == Route::Tokens;
+    let mut tokens_row = SidebarRow::new("Tokens")
+        .icon(&icons::KEY)
+        .height(28.0)
+        .selected(tokens_sel)
+        .on_select(|s: &mut AppState, tx| s.request_navigate_tx(Route::Tokens, tx));
+    if tokens_sel {
+        tokens_row = tokens_row.title_style(k.ty.ui_medium);
+    }
+    tokens_row.build(k).key("nav-tokens")
+}
+
+fn connections_row(theme: &UsineTheme) -> El {
+    SidebarRow::new("Connections…")
         .icon(&icons::SERVER)
         .height(28.0)
         .on_select(|s: &mut AppState, _| {
@@ -347,12 +367,8 @@ pub(super) fn build_sidebar(state: &AppState, theme: &UsineTheme) -> El {
             s.add_remote_error = None;
             s.connections_modal_open = true;
         })
-        .build(k)
-        .key("sidebar-connections-btn");
-    sb = sb.footer(connections_row);
-    sb = sb.footer(updates::sidebar_updates_row(state, theme));
-
-    sb.build(k)
+        .build(&theme.kit)
+        .key("sidebar-connections-btn")
 }
 
 fn append_project_subrows(

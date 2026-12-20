@@ -1,6 +1,70 @@
 use super::*;
+use crate::api::types::AttentionRef;
+use crate::commands::AttentionTarget;
+
+fn mutation_family(command: &AppCommand) -> &'static str {
+    match command {
+        AppCommand::DismissNeed { .. }
+        | AppCommand::UndoDismissNeed { .. }
+        | AppCommand::ResetCycleBudget { .. } => "attention",
+        AppCommand::CreateIssue { .. } | AppCommand::MoveItemLane { .. } => "board",
+        AppCommand::MergePull { .. } => "merge",
+        AppCommand::RunAction { .. }
+        | AppCommand::RunAgainUnchanged { .. }
+        | AppCommand::Intervene { .. } => "run",
+        AppCommand::ToggleLoopPause { .. }
+        | AppCommand::SaveFlowBatch { .. }
+        | AppCommand::CreateLoop { .. }
+        | AppCommand::SaveLoopText { .. }
+        | AppCommand::DeleteLoop { .. } => "flow",
+        AppCommand::SaveConfigurationEntity { .. }
+        | AppCommand::RegisterConfigurationRepository { .. }
+        | AppCommand::DeleteConfigurationEntity { .. }
+        | AppCommand::RevertConfigurationRevision { .. } => "configuration",
+        AppCommand::CreateConversation { .. }
+        | AppCommand::SendConversationMessage { .. }
+        | AppCommand::CancelConversationTurn { .. }
+        | AppCommand::AnswerPermissionRequest { .. }
+        | AppCommand::MarkConversationRead { .. } => "conversation",
+        AppCommand::SaveSetupIdentity { .. }
+        | AppCommand::RestoreSetup { .. }
+        | AppCommand::ReplaceSetupApp
+        | AppCommand::ActivateSetup => "setup",
+        AppCommand::SaveProviderKey { .. }
+        | AppCommand::StartProviderLogin { .. }
+        | AppCommand::SubmitProviderCode { .. }
+        | AppCommand::CancelProviderLogin { .. }
+        | AppCommand::DisconnectProvider { .. } => "provider",
+        AppCommand::RunWorkerPreflight { .. } | AppCommand::DiscardWorkerLeftovers { .. } => {
+            "worker"
+        }
+        AppCommand::AddMember { .. } | AppCommand::RemoveMember { .. } => "member",
+        AppCommand::CheckUpgrade | AppCommand::StartUpgrade { .. } | AppCommand::CancelUpgrade => {
+            "upgrade"
+        }
+        AppCommand::CreateToken(_)
+        | AppCommand::UpdateTokenScopes { .. }
+        | AppCommand::RevokeToken { .. } => "token",
+        AppCommand::CallOperation { .. } | AppCommand::RunPluginPreflight { .. } => "operation",
+        AppCommand::RevokeStandingGrant { .. } => "supervisor",
+        AppCommand::DownloadAttachment { .. } => "attachment",
+        AppCommand::DownloadStepOutput { .. } => "output",
+        _ => "other",
+    }
+}
 
 impl RuntimeActor {
+    fn attention_offline(&self, target: AttentionTarget) {
+        self.sink.emit(BackendEvent::AttentionActionFinished {
+            target,
+            success: false,
+        });
+        self.sink.emit(BackendEvent::ActionFinished {
+            label: "Server action".to_owned(),
+            error: Some("Local server is not running".to_owned()),
+        });
+    }
+
     pub(super) fn dispatch_mutation(&mut self, mutation: AppCommand) {
         if matches!(
             mutation,
@@ -19,17 +83,45 @@ impl RuntimeActor {
             if tracks_config_write {
                 self.config_save_in_flight = self.config_save_in_flight.saturating_add(1);
             }
+            let family = mutation_family(&mutation);
             let view = self.active_view.clone();
             tokio::spawn(async move {
-                ctx.execute_mutation(mutation, view).await;
+                let plan = ctx.execute_mutation(mutation, view).await;
                 if tracks_config_write {
                     ctx.send_internal(InternalEvent::ConfigWriteDone {
                         generation: ctx.my_gen,
                     });
                 }
+                let generation = ctx.my_gen;
+                if plan.is_empty() {
+                    info!(family, generation, "Write requested no refresh");
+                } else {
+                    info!(family, generation, ?plan, "Queueing post-write refresh");
+                    if ctx
+                        .internal_tx
+                        .send(InternalEvent::RefreshAfterWrite {
+                            family,
+                            generation,
+                            plan,
+                        })
+                        .is_err()
+                    {
+                        info!(
+                            family,
+                            generation, "Dropped post-write refresh because the actor stopped"
+                        );
+                    }
+                }
             });
         } else {
             match mutation {
+                AppCommand::DismissNeed { id, revision }
+                | AppCommand::UndoDismissNeed { id, revision } => {
+                    self.attention_offline(AttentionTarget::Entry(AttentionRef { id, revision }));
+                }
+                AppCommand::ResetCycleBudget { ask_id } => {
+                    self.attention_offline(AttentionTarget::CycleBudget(ask_id));
+                }
                 AppCommand::CheckUpgrade => {
                     self.sink.emit(BackendEvent::UpgradeLoaded(Err(
                         "Local server is not running".to_owned(),
@@ -61,6 +153,7 @@ impl RuntimeActor {
                     item_key,
                     run_id,
                     open_on_claim,
+                    ..
                 } => {
                     self.sink.emit(BackendEvent::RunAgainFinished {
                         item_key,
@@ -273,10 +366,14 @@ impl RuntimeActor {
                     });
                 }
                 AppCommand::CallOperation {
-                    operation, label, ..
+                    request_id,
+                    operation,
+                    label,
+                    ..
                 } => {
                     let message = "Local server is not running".to_owned();
                     self.sink.emit(BackendEvent::OperationResult {
+                        request_id,
                         operation,
                         label: label.clone(),
                         result: Err(message.clone()),

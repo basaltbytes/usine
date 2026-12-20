@@ -17,7 +17,9 @@ impl RuntimeActor {
             } if generation == current => {
                 self.sink
                     .emit(BackendEvent::SseConnectionChanged(connected));
+                self.refreshes.freshness.connected(connected);
                 if !connected {
+                    self.overview_loaded = false;
                     self.had_sse_disconnect = true;
                 } else if self.had_sse_disconnect {
                     self.had_sse_disconnect = false;
@@ -33,9 +35,10 @@ impl RuntimeActor {
                 generation,
                 run_id,
                 max_seq,
-            } if generation == current => {
+            } if generation.is_current(current) => {
                 if self.active_view.run_id.as_deref() == Some(run_id.as_str()) {
-                    self.active_view.run_last_seq = self.active_view.run_last_seq.max(max_seq);
+                    self.active_view.run_last_seq =
+                        self.active_view.run_last_seq.max(Some(max_seq));
                 }
             }
             InternalEvent::ConversationFetched {
@@ -65,8 +68,36 @@ impl RuntimeActor {
                     );
                 }
             }
-            InternalEvent::ConversationsChanged { generation } if generation == current => {
-                self.refresh_conversations();
+            InternalEvent::RefreshAfterWrite {
+                family,
+                generation,
+                plan,
+            } => {
+                if generation != current {
+                    info!(
+                        family,
+                        generation,
+                        current,
+                        ?plan,
+                        "Dropped stale post-write refresh"
+                    );
+                } else if self.client.is_none() {
+                    info!(
+                        family,
+                        generation,
+                        ?plan,
+                        "Skipped post-write refresh while offline"
+                    );
+                } else {
+                    let view = &self.active_view;
+                    info!(family, generation, ?plan, board = view.board_or_tasks_open,
+                        project = ?view.project, task = view.task.is_some(), run = ?view.run_id,
+                        loops = view.loops_open, setup = view.setup_open,
+                        configuration = ?view.config_section, conversation = view.conversation_id.is_some(),
+                        "Dispatching post-write refresh for active views");
+                    self.refreshes.freshness.after_write(&plan);
+                    self.dispatch_refresh_plan(plan, RefreshSource::AfterWrite);
+                }
             }
             InternalEvent::ConversationSelected {
                 generation,
@@ -92,33 +123,33 @@ impl RuntimeActor {
             InternalEvent::ProviderLoginsActive { generation, active } if generation == current => {
                 self.provider_login_polling = active;
             }
-            InternalEvent::TaskCanonicalized {
+            InternalEvent::TaskFetched {
                 generation,
                 requested,
-                canonical,
-            } if generation == current => {
-                if self.active_view.task.as_ref() == Some(&requested) {
-                    self.active_view.task = Some(canonical);
-                }
+                task,
+                source,
+            } if generation.is_current(current) => {
+                self.on_task_fetched(requested, task, source);
             }
             InternalEvent::SetupActivated { generation } if generation == current => {
                 self.bootstrap_member_absent = false;
-                self.dispatch_refresh_slot(RefreshSlot::Session, SlotOptions::default());
-                self.dispatch_refresh_slot(
-                    RefreshSlot::Overview,
-                    SlotOptions {
-                        overview_full: true,
-                        upgrade_member_if_ready: true,
-                        ..SlotOptions::default()
+                self.dispatch_refresh_plan(
+                    RefreshPlan {
+                        session: true,
+                        overview_shell: true,
+                        attention: true,
+                        desk: true,
+                        capabilities: true,
+                        plugin_operations: true,
+                        agents: true,
+                        conversation_status: true,
+                        conversations: true,
+                        unread: true,
+                        setup: true,
+                        ..Default::default()
                     },
+                    RefreshSource::AfterWrite,
                 );
-                self.dispatch_refresh_slot(RefreshSlot::Desk, SlotOptions::default());
-                self.dispatch_refresh_slot(RefreshSlot::Capabilities, SlotOptions::default());
-                self.dispatch_refresh_slot(RefreshSlot::PluginOperations, SlotOptions::default());
-                self.dispatch_refresh_slot(RefreshSlot::Agents, SlotOptions::default());
-                self.dispatch_refresh_slot(RefreshSlot::Setup, SlotOptions::default());
-                self.dispatch_refresh_slot(RefreshSlot::ConversationStatus, SlotOptions::default());
-                self.refresh_conversations();
             }
             InternalEvent::WalkthroughReviewSaveDone {
                 generation,
@@ -127,7 +158,19 @@ impl RuntimeActor {
             } if generation == current => {
                 self.on_walkthrough_review_save_done(run_id, name);
             }
-            InternalEvent::RefreshSlotDone { generation, slot } if generation == current => {
+            InternalEvent::RefreshSlotDone {
+                generation,
+                slot,
+                success,
+            } if generation.is_current(current) => {
+                if !success {
+                    if let RefreshSlot::Task(key) = &slot
+                        && self.active_view.task.as_ref() == Some(key)
+                    {
+                        self.active_view.task_validator = None;
+                    }
+                    self.refreshes.freshness.forget(&slot);
+                }
                 self.on_refresh_slot_done(slot);
             }
             InternalEvent::OverviewFetched {
@@ -138,25 +181,11 @@ impl RuntimeActor {
                 if full {
                     self.overview_loaded = true;
                 }
-                if self.initial_load_pending {
-                    self.initial_load_pending = false;
+                if let Some(reads) = self.initial_reads.take() {
                     if needs_setup {
                         self.dispatch_refresh_slot(RefreshSlot::Setup, SlotOptions::default());
-                    } else {
-                        self.dispatch_refresh_slot(
-                            RefreshSlot::Capabilities,
-                            SlotOptions::default(),
-                        );
-                        self.dispatch_refresh_slot(
-                            RefreshSlot::PluginOperations,
-                            SlotOptions::default(),
-                        );
-                        self.dispatch_refresh_slot(RefreshSlot::Agents, SlotOptions::default());
-                        self.dispatch_refresh_slot(
-                            RefreshSlot::ConversationStatus,
-                            SlotOptions::default(),
-                        );
-                        self.refresh_conversations();
+                    } else if reads == InitialReads::AfterOverview {
+                        self.load_instance_details();
                     }
                 }
             }
@@ -193,6 +222,11 @@ impl RuntimeActor {
             }
             InternalEvent::ConfigWriteDone { generation } if generation == current => {
                 self.config_save_in_flight = self.config_save_in_flight.saturating_sub(1);
+                info!(
+                    generation,
+                    remaining = self.config_save_in_flight,
+                    "Released configuration write"
+                );
             }
             InternalEvent::RemoteUnauthorized {
                 generation,
@@ -233,7 +267,15 @@ impl RuntimeActor {
             } if generation == current => {
                 self.on_setup_manifest_prepared(seq, result);
             }
-            InternalEvent::SetupStateObserved { generation, tag } if generation == current => {
+            InternalEvent::SetupStateObserved {
+                generation,
+                tag,
+                can_activate,
+                runtime_running,
+            } if generation == current => {
+                if can_activate && runtime_running == Some(true) {
+                    self.navigate_slot(RefreshSlot::ConversationStatus, SlotOptions::default());
+                }
                 self.on_setup_state_observed(tag);
             }
             _ => {

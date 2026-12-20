@@ -43,7 +43,14 @@ pub enum AppCommand {
         lane: String,
         offset: u64,
     },
+    ForgetDetail(super::DetailKey),
+    HoverDetail {
+        key: super::DetailKey,
+        hovered: bool,
+    },
+    WindowVisible(bool),
     OpenTask {
+        validator: Option<super::TaskValidator>,
         repository: String,
         number: u64,
     },
@@ -62,6 +69,7 @@ pub enum AppCommand {
         head: String,
     },
     OpenRun {
+        after: Option<u64>,
         run_id: String,
     },
     CloseRun,
@@ -77,6 +85,11 @@ pub enum AppCommand {
     LoadStepOutput {
         run_id: String,
         name: String,
+    },
+    DownloadStepOutput {
+        run_id: String,
+        name: String,
+        destination: PathBuf,
     },
     LoadProjectBlob {
         project: String,
@@ -97,6 +110,7 @@ pub enum AppCommand {
         repository: String,
         number: u64,
     },
+    SaveReaderMemory(crate::config::ReaderMemory),
     SetLaneFolded {
         project: String,
         lane_id: String,
@@ -151,6 +165,7 @@ pub enum AppCommand {
     OpenConversations,
     SelectConversation(String),
     OpenSetup,
+    CheckSetup,
     DismissNeed {
         id: String,
         revision: String,
@@ -188,6 +203,7 @@ pub enum AppCommand {
         action: RunActionKind,
     },
     RunAgainUnchanged {
+        loaded: Option<crate::api::types::EditAndRetryRequest>,
         item_key: Option<String>,
         run_id: String,
         open_on_claim: bool,
@@ -272,6 +288,7 @@ pub enum AppCommand {
     LoadStatistics {
         window: StatisticsWindow,
     },
+    CloseRunStatistics,
     LoadRunStatistics {
         window: StatisticsWindow,
     },
@@ -362,6 +379,7 @@ pub enum AppCommand {
         id: String,
     },
     CallOperation {
+        request_id: u64,
         operation: String,
         parameters: Map<String, Value>,
         repository: Option<String>,

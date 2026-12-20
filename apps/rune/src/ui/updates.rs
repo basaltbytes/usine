@@ -11,8 +11,10 @@ use usine_rune_core::updater::{InstallSource, UpdaterStatus};
 use usine_rune_core::version_gate::{ChannelMismatchHint, UpdateChannel};
 
 use crate::state::AppState;
-use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{choice_pills, open_external_url, usine_mark_el};
+use crate::theme::{ThemedOverlay, UsineTheme, icons};
+use crate::ui::components::{
+    open_external_url, panel_card, standard_card, surface_card, usine_mark_el,
+};
 
 /// Opens the Desktop updates dialog and closes mutually-exclusive overlays.
 pub fn open_updates_modal(state: &mut AppState) {
@@ -111,25 +113,22 @@ pub(crate) fn version_gate_update_action(
 /// Renders the sidebar footer row surfacing desktop update status and opening the Updates modal.
 pub fn sidebar_updates_row(state: &AppState, theme: &UsineTheme) -> El {
     let k = &theme.kit;
+    let badge = |label: &'static str, variant| {
+        Badge::new(label)
+            .standard()
+            .variant(variant)
+            .build(k)
+            .shrink_by(0.0)
+    };
     let mut row_b = match &state.updater.status {
         UpdaterStatus::ReadyToRestart { .. } => SidebarRow::new("Restart to update")
             .icon(&icons::REFRESH)
             .title_style(k.ty.ui_medium)
-            .trailing(
-                Badge::new("Ready")
-                    .variant(BadgeVariant::Accent)
-                    .build(k)
-                    .shrink_by(0.0),
-            ),
+            .trailing(badge("Ready", BadgeVariant::Accent)),
         UpdaterStatus::UpdateAvailable { .. } | UpdaterStatus::DownloadRequired { .. } => {
             SidebarRow::new("Update available")
                 .icon(&icons::ARROW_DOWN)
-                .trailing(
-                    Badge::new("New")
-                        .variant(BadgeVariant::Accent)
-                        .build(k)
-                        .shrink_by(0.0),
-                )
+                .trailing(badge("New", BadgeVariant::Accent))
         }
         UpdaterStatus::Downloading { .. } => {
             SidebarRow::new("Downloading update…").icon(&icons::ARROW_DOWN)
@@ -143,12 +142,7 @@ pub fn sidebar_updates_row(state: &AppState, theme: &UsineTheme) -> El {
             ..
         } => SidebarRow::new("Update available")
             .icon(&icons::ARROW_DOWN)
-            .trailing(
-                Badge::new("New")
-                    .variant(BadgeVariant::Subtle)
-                    .build(k)
-                    .shrink_by(0.0),
-            ),
+            .trailing(badge("New", BadgeVariant::Subtle)),
         _ => SidebarRow::new("Updates…").icon(&icons::REFRESH).trailing(
             text(sidebar_version_tag(&state.updater.current_version))
                 .font(k.ty.small)
@@ -184,7 +178,6 @@ pub fn mount_updates_modal(state: &AppState, theme: &UsineTheme, overlays: &mut 
 
     Dialog::new("updates-modal", "Desktop updates")
         .open(true)
-        .width(520.0)
         .fit()
         .body_padded(true)
         .body_scrollable(true)
@@ -192,7 +185,7 @@ pub fn mount_updates_modal(state: &AppState, theme: &UsineTheme, overlays: &mut 
             s.updates_modal_open = false;
         })
         .child(body)
-        .build(&theme.kit, overlays);
+        .mount(theme, overlays);
 }
 
 fn version_and_source_card(state: &AppState, theme: &UsineTheme) -> El {
@@ -221,7 +214,7 @@ fn version_and_source_card(state: &AppState, theme: &UsineTheme) -> El {
         .w_full()
         .center_y()
         .justify_between()
-        .gap(10.0)
+        .gap(12.0)
         .child(
             row()
                 .gap(8.0)
@@ -245,14 +238,11 @@ fn version_and_source_card(state: &AppState, theme: &UsineTheme) -> El {
         _ => state.updater.install_source.summary(),
     };
 
-    let mut card = col()
+    let mut card = panel_card(col(), theme)
         .key("updates-summary-card")
         .w_full()
-        .padding(14.0)
+        .padding(12.0)
         .gap(8.0)
-        .radius(theme.kit.radius.md)
-        .fill(theme.colors.canvas)
-        .border(1.0, theme.colors.border_subtle)
         .child(top_row)
         .child(
             text(source_label)
@@ -320,6 +310,11 @@ fn status_section(state: &AppState, theme: &UsineTheme) -> El {
             } else {
                 format!("Update available: usine {version}")
             };
+            let description = if *required {
+                "This release is required to remain compatible with your usine instance."
+            } else {
+                "A newer desktop release is ready to download and verify."
+            };
             let download_btn = Button::new("Download update")
                 .icon(&icons::ARROW_DOWN)
                 .variant(ButtonVariant::Contrast)
@@ -330,12 +325,12 @@ fn status_section(state: &AppState, theme: &UsineTheme) -> El {
 
             let mut callout = if *required {
                 Callout::warning()
-                    .description("Required to stay compatible with your usine instance.")
             } else {
                 Callout::info()
             }
             .role("status")
             .title(title)
+            .description(description)
             .action(download_btn);
             if let Some(url) = notes_url.as_deref() {
                 callout = callout.action(release_notes_button(url, theme));
@@ -357,14 +352,11 @@ fn status_section(state: &AppState, theme: &UsineTheme) -> El {
                 .value_text(readout)
                 .build(k)
                 .key("updates-download-progress");
-            col()
+            panel_card(col(), theme)
                 .key("updates-status-downloading")
                 .w_full()
-                .padding(14.0)
+                .padding(12.0)
                 .gap(8.0)
-                .radius(k.radius.md)
-                .fill(theme.colors.canvas)
-                .border(1.0, theme.colors.border_subtle)
                 .child(bar)
         }
 
@@ -446,14 +438,10 @@ fn status_section(state: &AppState, theme: &UsineTheme) -> El {
                 let cmd_owned = cmd.to_owned();
                 let copy_value = cmd_owned.clone();
                 callout = callout.child(
-                    col()
+                    surface_card(col(), theme)
                         .key("updates-package-command")
                         .w_full()
-                        .px(10.0)
-                        .py(8.0)
-                        .radius(k.radius.sm)
-                        .fill(theme.colors.sunken)
-                        .border(1.0, theme.colors.border_subtle)
+                        .padding(8.0)
                         .child(
                             text(cmd_owned)
                                 .font(k.ty.mono)
@@ -505,14 +493,15 @@ fn status_section(state: &AppState, theme: &UsineTheme) -> El {
             theme,
         ),
 
-        UpdaterStatus::Idle => row().key("updates-status-idle").w_full().child(
-            Button::new("Check for updates")
-                .icon(&icons::REFRESH)
-                .variant(ButtonVariant::Neutral)
-                .control_size(ControlSize::Regular)
-                .on_press(|s: &mut AppState| s.send(AppCommand::CheckForUpdates))
-                .build(k)
-                .key("updates-check-btn"),
+        UpdaterStatus::Idle => status_action_card(
+            "updates-status-idle",
+            icon(&icons::INFO, 16.0)
+                .color(theme.colors.text_muted)
+                .a11y_hidden(),
+            "Ready to check for desktop updates.",
+            "Check for updates",
+            "updates-check-btn",
+            theme,
         ),
 
         UpdaterStatus::Error { message } => {
@@ -551,16 +540,13 @@ fn status_action_card(
         .shrink_by(0.0)
         .key(button_key);
 
-    row()
+    panel_card(row(), theme)
         .key(key)
         .w_full()
-        .padding(14.0)
-        .gap(10.0)
+        .padding(12.0)
+        .gap(12.0)
         .center_y()
         .justify_between()
-        .radius(theme.kit.radius.md)
-        .fill(theme.colors.canvas)
-        .border(1.0, theme.colors.border_subtle)
         .child(
             row()
                 .gap(8.0)
@@ -586,76 +572,55 @@ fn channel_section(state: &AppState, theme: &UsineTheme) -> El {
     let active = state.updater.active_channel;
     let switch_disabled = !state.updater.supports_channel_switch();
 
-    let options = [
-        (
-            "stable".to_owned(),
-            UpdateChannel::Stable.label().to_owned(),
-        ),
-        ("next".to_owned(), UpdateChannel::Next.label().to_owned()),
-    ];
-    let selected = match active {
-        UpdateChannel::Stable => "stable",
-        UpdateChannel::Next => "next",
-    };
-    let channel_toggle = choice_pills(
-        "updates-channel",
-        &options,
-        selected,
+    let stable_btn = channel_button(
+        "updates-channel-stable",
+        UpdateChannel::Stable,
+        active == UpdateChannel::Stable,
         switch_disabled,
-        |s: &mut AppState, val: String| {
-            let target = if val == "next" {
-                UpdateChannel::Next
-            } else {
-                UpdateChannel::Stable
-            };
-            if target == s.updater.active_channel {
-                if s.updater.pending_channel_switch.is_some() {
-                    s.updater.pending_channel_switch = None;
-                    s.send(AppCommand::CancelUpdateChannelSwitch);
-                }
-            } else {
-                s.updater.pending_channel_switch = Some(target);
-                s.send(AppCommand::RequestUpdateChannelSwitch(target));
-            }
-        },
+        theme,
+    );
+    let next_btn = channel_button(
+        "updates-channel-next",
+        UpdateChannel::Next,
+        active == UpdateChannel::Next,
+        switch_disabled,
         theme,
     );
 
-    let mut section = col()
-        .key("updates-channel-section")
-        .w_full()
-        .padding(14.0)
-        .gap(10.0)
-        .radius(k.radius.md)
-        .fill(theme.colors.canvas)
-        .border(1.0, theme.colors.border_subtle)
-        .child(
-            row()
-                .w_full()
-                .center_y()
-                .justify_between()
-                .gap(10.0)
-                .child(
-                    col()
-                        .gap(2.0)
-                        .grow(1.0)
-                        .shrink()
-                        .min_w(0.0)
-                        .child(
-                            text("Update channel")
-                                .font(k.ty.small_medium)
-                                .color(theme.colors.text),
-                        )
-                        .child(
-                            text("Stable for releases, Next for pre-releases.")
-                                .font(k.ty.small)
-                                .color(theme.colors.text_muted)
-                                .wrap()
-                                .w_full(),
-                        ),
-                )
-                .child(channel_toggle),
-        );
+    let mut section = standard_card(theme).key("updates-channel-section").child(
+        row()
+            .w_full()
+            .center_y()
+            .justify_between()
+            .gap(12.0)
+            .child(
+                col()
+                    .gap(2.0)
+                    .grow(1.0)
+                    .shrink()
+                    .min_w(0.0)
+                    .child(
+                        text("Update channel")
+                            .font(k.ty.small_medium)
+                            .color(theme.colors.text),
+                    )
+                    .child(
+                        text("Stable for releases, Next for pre-releases.")
+                            .font(k.ty.small)
+                            .color(theme.colors.text_muted)
+                            .wrap()
+                            .w_full(),
+                    ),
+            )
+            .child(
+                row()
+                    .gap(6.0)
+                    .center_y()
+                    .shrink_by(0.0)
+                    .child(stable_btn)
+                    .child(next_btn),
+            ),
+    );
 
     if let Some(target) = state
         .updater
@@ -693,6 +658,38 @@ fn channel_section(state: &AppState, theme: &UsineTheme) -> El {
     }
 
     section
+}
+
+fn channel_button(
+    key: &'static str,
+    channel: UpdateChannel,
+    is_active: bool,
+    disabled: bool,
+    theme: &UsineTheme,
+) -> El {
+    let variant = if is_active {
+        ButtonVariant::Contrast
+    } else {
+        ButtonVariant::Neutral
+    };
+    let mut btn = Button::new(channel.label())
+        .variant(variant)
+        .control_size(ControlSize::Small)
+        .disabled(!is_active && disabled);
+    if is_active {
+        btn = btn.on_press(|s: &mut AppState| {
+            if s.updater.pending_channel_switch.is_some() {
+                s.updater.pending_channel_switch = None;
+                s.send(AppCommand::CancelUpdateChannelSwitch);
+            }
+        });
+    } else if !disabled {
+        btn = btn.on_press(move |s: &mut AppState| {
+            s.updater.pending_channel_switch = Some(channel);
+            s.send(AppCommand::RequestUpdateChannelSwitch(channel));
+        });
+    }
+    btn.build(&theme.kit).key(key)
 }
 
 fn release_notes_button(url: &str, theme: &UsineTheme) -> El {

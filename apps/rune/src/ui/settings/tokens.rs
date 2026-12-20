@@ -6,9 +6,10 @@ mod active;
 mod scopes;
 
 use crate::state::{AppState, TokenOperationsEditMode};
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{UsineTheme, icons, tone_border};
+use crate::ui::components::surface_card;
 use crate::ui::settings::editor::{
-    PageKind, field_block, field_divider, settings_card, settings_page, settings_page_header,
+    field_block, field_divider, settings_card, settings_page, settings_page_header,
 };
 use active::active_tokens_card;
 use chrono::{DateTime, Local, NaiveDate, NaiveDateTime, TimeZone, Utc};
@@ -173,16 +174,14 @@ pub fn view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) -> El
         .build(&theme.kit)
         .key("tokens-refresh");
 
-    let subtitle =
-        (!(ui.loading && ui.tokens.is_empty())).then(|| format!("{} active", ui.tokens.len()));
-
     let mut body = col()
         .key("tokens-content")
         .w_full()
         .gap(20.0)
         .child(settings_page_header(
+            state,
             "API tokens",
-            subtitle.as_deref(),
+            Some("Personal device tokens and active browser sessions."),
             Some(refresh_btn),
             theme,
         ));
@@ -195,7 +194,7 @@ pub fn view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) -> El
         .child(create_token_card(state, theme))
         .child(active_tokens_card(state, theme));
 
-    settings_page("tokens-scroll", PageKind::List, body, theme)
+    settings_page("tokens-scroll", body, theme)
 }
 
 // ---------------------------------------------------------------------------
@@ -212,7 +211,7 @@ fn created_secret_banner(secret: &str, theme: &UsineTheme) -> El {
         .gap(12.0)
         .radius(theme.kit.radius.md)
         .fill(theme.colors.run_succeeded.alpha(0.08))
-        .border(1.0, theme.colors.run_succeeded.alpha(0.45))
+        .border(1.0, tone_border(theme.colors.run_succeeded))
         .child(
             row()
                 .w_full()
@@ -273,13 +272,11 @@ fn created_secret_banner(secret: &str, theme: &UsineTheme) -> El {
                 ),
         )
         .child(
-            col()
+            surface_card(col(), theme)
                 .w_full()
                 .px(12.0)
-                .py(10.0)
-                .radius(theme.kit.radius.sm)
-                .fill(theme.colors.sunken)
-                .border(1.0, theme.colors.run_succeeded.alpha(0.28))
+                .py(8.0)
+                .border(1.0, tone_border(theme.colors.run_succeeded))
                 .child(
                     text(secret.to_owned())
                         .font(theme.mono_table())
@@ -362,7 +359,7 @@ fn create_token_card(state: &AppState, theme: &UsineTheme) -> El {
     let mut form_body = col()
         .key("tokens-create-form")
         .w_full()
-        .gap(14.0)
+        .gap(12.0)
         .child(field_block(
             "Token name",
             Some("Max 100 chars"),
@@ -373,7 +370,7 @@ fn create_token_card(state: &AppState, theme: &UsineTheme) -> El {
         .child(field_divider(theme))
         .child(field_block(
             "Scopes",
-            None,
+            Some("Choose the maximum permissions this device token can exercise."),
             None,
             scope_matrix_el(
                 state,
@@ -389,7 +386,7 @@ fn create_token_card(state: &AppState, theme: &UsineTheme) -> El {
         .child(
             row()
                 .w_full()
-                .gap(14.0)
+                .gap(12.0)
                 .flex_wrap()
                 .child(col().grow(1.4).shrink().min_w(260.0).child(field_block(
                     "Operations ceiling (optional)",
@@ -415,13 +412,15 @@ fn create_token_card(state: &AppState, theme: &UsineTheme) -> El {
         false,
         theme,
     ) {
-        form_body = form_body.child(field_divider(theme)).child(field_block(
-            "Plugin operations",
-            None,
-            None,
-            plugin_ops_el,
-            theme,
-        ));
+        form_body = form_body
+            .child(field_divider(theme))
+            .child(field_block(
+                "Plugin operations",
+                Some("Operations of loaded plugins that this token may call. Each call also needs the operation's permission."),
+                None,
+                plugin_ops_el,
+                theme,
+            ));
     }
 
     if let Some(err) = &ui.create_error {

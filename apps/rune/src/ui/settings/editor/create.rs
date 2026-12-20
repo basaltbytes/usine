@@ -59,7 +59,7 @@ pub fn create_entity_panel(
 
             let card_body = col()
                 .w_full()
-                .gap(14.0)
+                .gap(12.0)
                 .child(field_block(
                     name_label,
                     Some(name_hint),
@@ -109,8 +109,14 @@ pub fn create_entity_panel(
                 .key(format!("create-entity-step-name-{safe_kind}"))
                 .w_full()
                 .gap(20.0)
-                .child(layout.header(title, None, None, None, theme))
-                .child(settings_card("Choose a name", None, None, card_body, theme))
+                .child(layout.header(state, title, None, None, None, theme))
+                .child(settings_card(
+                    "Choose a name",
+                    Some("The name uniquely identifies this configuration entity."),
+                    None,
+                    card_body,
+                    theme,
+                ))
         }
         CreateEntityStep::Form => {
             let cfg = EntityEditorConfig {
@@ -180,7 +186,7 @@ pub fn entity_editor_placeholder(
         .key(format!("entity-editor-{safe_id}"))
         .w_full()
         .gap(12.0)
-        .child(settings_page_header(title, None, None, theme))
+        .child(settings_page_header(state, title, None, None, theme))
         .child(settings_card(
             &format!("{kind}: {identifier}"),
             None,

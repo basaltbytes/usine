@@ -14,18 +14,18 @@ pub mod walkthrough;
 #[cfg(test)]
 mod tests;
 
-use rune::{Color, Cursor, El, Tx, col, icon, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune::{Cursor, El, Tx, col, icon, row, text};
+use rune_kit::{Button, ButtonVariant, ControlSize, Link};
 use usine_rune_core::api::types::{
     FileChangesScope, ItemEntryView, ItemView, TaskItemView, TaskView,
 };
-use usine_rune_core::commands::{AppCommand, TaskKey};
+use usine_rune_core::commands::ReadError;
 
 use crate::state::{AppState, TaskState, TaskTab, relative_time};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
-    empty_state, item_mark_el, loading_skeleton_panel, open_external_url, page_frame, page_scroll,
-    panel_card, section_heading, status_badge,
+    compact_empty_state, empty_state, item_mark_el, loading_skeleton_panel, open_external_url,
+    page_frame, page_scroll, page_tab, page_tabs, section_heading, standard_card, status_badge,
 };
 use crate::ui::run::parts::short_prefix;
 
@@ -89,62 +89,78 @@ pub fn view(
         .as_ref()
         .filter(|t| t.key.repository == repository && t.key.number == number);
 
-    let Some(task_state) = matching_state.filter(|t| t.task.is_some()) else {
-        if let Some(err) = matching_state.and_then(|t| t.load_error.as_deref()) {
-            let repo_retry = repository.to_owned();
-            let retry_btn = Button::new("Retry")
-                .variant(ButtonVariant::Contrast)
-                .control_size(ControlSize::Small)
-                .on_press(move |s: &mut AppState| {
-                    let key = TaskKey {
-                        repository: repo_retry.clone(),
-                        number,
-                    };
-                    if let Some(active) = s.active_task.as_mut()
-                        && active.key == key
-                    {
-                        active.load_error = None;
-                        active.loading = true;
-                    }
-                    s.send(AppCommand::OpenTask {
-                        repository: repo_retry.clone(),
-                        number,
-                    });
-                })
-                .build(&theme.kit)
-                .key("task-load-retry-btn");
+    if let Some(active) = matching_state
+        && let Some(error) = &active.load_error
+        && (matches!(error, ReadError::NotFound) || active.task.is_none())
+    {
+        return crate::ui::components::read::task_error(state, project_id, number, error, theme);
+    }
 
+    let Some((task_state, task)) =
+        matching_state.and_then(|t| t.task.as_ref().map(|task| (t, task)))
+    else {
+        if let Some(preview) = matching_state.and_then(|t| t.preview.as_ref()) {
+            let mut meta = row().gap(6.0).center_y().flex_wrap();
+            if let Some(lane) = &preview.lane {
+                meta = meta.child(status_badge("lane", Some(lane), theme));
+            }
+            if let Some(run) = &preview.run_state {
+                meta = meta.child(status_badge(run, None, theme));
+            }
+            let labels = state
+                .project_by_id(project_id)
+                .and_then(|p| p.labels.as_deref())
+                .unwrap_or_default();
+            for label in &preview.labels {
+                meta = meta.child(crate::ui::components::project_label_chip(
+                    label,
+                    labels.iter().find(|l| &l.name == label),
+                    theme,
+                ));
+            }
+            let mark = item_mark_el(&preview.kind, &preview.state, number, None, theme)
+                .key("task-header-mark");
+            let header = crate::ui::components::page_header(
+                state,
+                text(preview.title.clone()).wrap(),
+                Some((mark, crate::ui::components::item_mark_width(number))),
+                Some(meta),
+                None,
+                theme,
+            );
             return page_scroll(
                 "task-detail-scroll",
-                col().key("task-load-error-panel").child(empty_state(
-                    &icons::ALERT,
-                    "Could not load task",
-                    err,
-                    Some(retry_btn),
-                    theme,
-                )),
+                col()
+                    .child(header)
+                    .child(loading_skeleton_panel("Loading details…", 4, theme)),
                 theme,
             );
         }
-        return page_scroll(
+        return crate::ui::components::read::loading_page(
+            state,
             "task-detail-scroll",
-            col()
-                .w_full()
-                .gap(16.0)
-                .child(loading_skeleton_panel("Loading task…", "", 4, theme)),
+            "Task",
+            loading_skeleton_panel("Loading task…", 4, theme),
             theme,
         );
     };
-    let Some(task) = &task_state.task else {
-        return page_scroll("task-detail-scroll", col(), theme);
-    };
-
     let project = state.project_by_id(project_id);
     let walkthroughs = outputs::walkthroughs_of(task);
     let tabs = available_tabs(task);
     let active_tab = resolve_active_tab(task, task_state.active_tab);
 
-    let mut content = col().key("task-detail-content").child(header::view(
+    let mut content = col().key("task-detail-content");
+    if let Some(ReadError::Failed(error)) = &task_state.load_error {
+        content = content.child(
+            rune_kit::Callout::danger()
+                .role("alert")
+                .title("Could not refresh the task")
+                .description(error.clone())
+                .build(&theme.kit)
+                .key("task-refresh-error"),
+        );
+    }
+    content = content.child(header::view(
         state, task, task_state, project_id, project, theme, overlays,
     ));
     if !tabs.is_empty() {
@@ -160,8 +176,7 @@ pub fn view(
         ));
     }
     if matches!(active_tab, TaskTab::Walkthrough | TaskTab::Files) {
-        let header_col = page_frame(content)
-            .pb(14.0)
+        let header_col = page_frame(content, theme)
             .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle);
         let (layout_key, body) = match active_tab {
             TaskTab::Walkthrough => (
@@ -197,7 +212,10 @@ pub fn view(
         TaskTab::Walkthrough | TaskTab::Files => {
             unreachable!("handled by bounded full-height layout above")
         }
-        TaskTab::Issue => issue_tab_view(task_state.item.as_ref(), theme),
+        TaskTab::Issue => match task_state.description_errors.get(&task.number) {
+            Some(error) => description_error(error, theme),
+            None => issue_tab_view(task_state.item.as_ref(), theme),
+        },
         TaskTab::Result => result_tab_view(
             state, task, task_state, project_id, project, theme, overlays,
         ),
@@ -238,13 +256,7 @@ fn tab_strip(
         .filter(|w| w.pruned_at.is_none())
         .map(|w| (w.run_id.clone(), w.name.clone()));
 
-    let mut strip = row()
-        .role("tablist")
-        .padding(3.0)
-        .gap(3.0)
-        .radius(theme.kit.radius.md)
-        .fill(theme.colors.panel)
-        .border(1.0, theme.colors.border_subtle);
+    let mut strip = page_tabs("task-page-tabs", theme);
 
     for &tab in tabs {
         let is_active = tab == active;
@@ -273,115 +285,81 @@ fn tab_strip(
         let pr_preload = newest_pr.clone();
         let wt_preload = active_walkthrough.clone();
 
-        strip = strip.child(
-            row()
-                .key(key)
-                .role("tab")
-                .a11y_selected(is_active)
-                .h(28.0)
-                .px(12.0)
-                .center()
-                .radius(theme.kit.radius.sm)
-                .fill(if is_active {
-                    theme.colors.surface
-                } else {
-                    Color::TRANSPARENT
-                })
-                .hover(if is_active {
-                    theme.colors.surface
-                } else {
-                    theme.colors.hover_subtle
-                })
-                .cursor(Cursor::Pointer)
-                .on_press(move |s: &mut AppState| {
-                    let mut target_pr: Option<(u64, String, String)> = None;
-                    if let Some(a) = s.active_task.as_mut() {
-                        a.active_tab = Some(tab);
-                        if tab == TaskTab::Files {
-                            let valid_selected = a.selected_pr_files.filter(|&num| {
-                                a.task.as_ref().is_some_and(|t| {
+        strip = strip.child(page_tab(key, &label, is_active, theme).on_press(
+            move |s: &mut AppState| {
+                let mut target_pr: Option<(u64, String, String)> = None;
+                if let Some(a) = s.active_task.as_mut() {
+                    a.active_tab = Some(tab);
+                    if tab == TaskTab::Files {
+                        let valid_selected = a.selected_pr_files.filter(|&num| {
+                            a.task.as_ref().is_some_and(|t| {
+                                t.items
+                                    .iter()
+                                    .any(|i| i.is_pull_request() && i.number == num)
+                            })
+                        });
+                        let chosen_num = valid_selected
+                            .or_else(|| pr_preload.as_ref().map(|(pr_num, _, _)| *pr_num));
+                        if let Some(num) = chosen_num {
+                            if valid_selected.is_none() {
+                                a.selected_pr_files = Some(num);
+                            }
+                            a.expanded_pr_changes.insert(num);
+                            target_pr = a
+                                .task
+                                .as_ref()
+                                .and_then(|t| {
                                     t.items
                                         .iter()
-                                        .any(|i| i.is_pull_request() && i.number == num)
+                                        .find(|i| i.is_pull_request() && i.number == num)
+                                        .and_then(|pr| {
+                                            pr.pull_request
+                                                .as_ref()
+                                                .map(|m| (num, m.base.clone(), m.head.clone()))
+                                        })
                                 })
-                            });
-                            let chosen_num = valid_selected
-                                .or_else(|| pr_preload.as_ref().map(|(pr_num, _, _)| *pr_num));
-                            if let Some(num) = chosen_num {
-                                if valid_selected.is_none() {
-                                    a.selected_pr_files = Some(num);
-                                }
-                                a.expanded_pr_changes.insert(num);
-                                target_pr = a
-                                    .task
-                                    .as_ref()
-                                    .and_then(|t| {
-                                        t.items
-                                            .iter()
-                                            .find(|i| i.is_pull_request() && i.number == num)
-                                            .and_then(|pr| {
-                                                pr.pull_request
-                                                    .as_ref()
-                                                    .map(|m| (num, m.base.clone(), m.head.clone()))
-                                            })
-                                    })
-                                    .or_else(|| {
-                                        pr_preload.clone().filter(|(pr_num, _, _)| *pr_num == num)
-                                    });
-                            }
+                                .or_else(|| {
+                                    pr_preload.clone().filter(|(pr_num, _, _)| *pr_num == num)
+                                });
                         }
                     }
-                    if tab == TaskTab::Files
-                        && let Some((pr_num, base, head)) = target_pr
-                    {
-                        let (scope, resolved_base, resolved_head) = s
-                            .active_task
-                            .as_ref()
-                            .and_then(|active| active.pr_compare.get(&pr_num))
-                            .map(|choice| match choice {
-                                crate::state::PrCompareChoice::WholePullRequest => (
-                                    FileChangesScope::PullRequestFiles,
-                                    base.clone(),
-                                    head.clone(),
-                                ),
-                                crate::state::PrCompareChoice::Attempt {
-                                    base: ab,
-                                    head: ah,
-                                    ..
-                                } => (FileChangesScope::CommitRangeFiles, ab.clone(), ah.clone()),
-                            })
-                            .unwrap_or((FileChangesScope::PullRequestFiles, base, head));
-                        files::dispatch_pr_files(
-                            s,
-                            &proj,
-                            &repo,
-                            pr_num,
-                            scope,
-                            resolved_base,
-                            resolved_head,
-                            false,
-                        );
-                    }
-                    if tab == TaskTab::Walkthrough
-                        && let Some((rid, name)) = &wt_preload
-                    {
-                        outputs::dispatch_walkthrough_load(s, rid.clone(), name.clone(), false);
-                    }
-                })
-                .child(
-                    text(label)
-                        .font(if is_active {
-                            theme.kit.ty.small_medium
-                        } else {
-                            theme.kit.ty.small
+                }
+                if tab == TaskTab::Files
+                    && let Some((pr_num, base, head)) = target_pr
+                {
+                    let (scope, resolved_base, resolved_head) = s
+                        .active_task
+                        .as_ref()
+                        .and_then(|active| active.pr_compare.get(&pr_num))
+                        .map(|choice| match choice {
+                            crate::state::PrCompareChoice::WholePullRequest => (
+                                FileChangesScope::PullRequestFiles,
+                                base.clone(),
+                                head.clone(),
+                            ),
+                            crate::state::PrCompareChoice::Attempt {
+                                base: ab, head: ah, ..
+                            } => (FileChangesScope::CommitRangeFiles, ab.clone(), ah.clone()),
                         })
-                        .color(if is_active {
-                            theme.colors.text
-                        } else {
-                            theme.colors.text_muted
-                        }),
-                ),
-        );
+                        .unwrap_or((FileChangesScope::PullRequestFiles, base, head));
+                    files::dispatch_pr_files(
+                        s,
+                        &proj,
+                        &repo,
+                        pr_num,
+                        scope,
+                        resolved_base,
+                        resolved_head,
+                        false,
+                    );
+                }
+                if tab == TaskTab::Walkthrough
+                    && let Some((rid, name)) = &wt_preload
+                {
+                    outputs::dispatch_walkthrough_load(s, rid.clone(), name.clone(), false);
+                }
+            },
+        ));
     }
 
     let mut bar = row()
@@ -435,12 +413,9 @@ fn result_tab_view(
             .as_ref()
             .filter(|i| i.number == pr.number)
             .or_else(|| task_state.item.as_ref().filter(|i| i.number == pr.number));
-        stack = stack.child(task_result_card(
-            pr,
-            pr_item,
-            task_state.body_expanded,
-            theme,
-        ));
+        stack = stack.child(task_result_card(pr, pr_item, task_state, theme));
+    } else if let Some(error) = task_state.description_errors.get(&task.number) {
+        stack = stack.child(description_error(error, theme));
     } else if let Some(item) = &task_state.item {
         stack = stack.child(folded_item_body(
             item,
@@ -466,12 +441,12 @@ fn result_tab_view(
 fn task_result_card(
     pr: &TaskItemView,
     pr_item: Option<&ItemView>,
-    body_expanded: bool,
+    task_state: &TaskState,
     theme: &UsineTheme,
 ) -> El {
     let mut header = row()
         .w_full()
-        .gap(10.0)
+        .gap(12.0)
         .center_y()
         .justify_between()
         .flex_wrap()
@@ -499,7 +474,7 @@ fn task_result_card(
                 ),
         );
 
-    let mut meta = row().gap(10.0).center_y().flex_wrap();
+    let mut meta = row().gap(12.0).center_y().flex_wrap();
     if let Some(pr_meta) = &pr.pull_request {
         meta = meta.child(
             row()
@@ -528,8 +503,8 @@ fn task_result_card(
         meta = meta.child(
             row()
                 .px(4.0)
-                .py(1.0)
-                .radius(4.0)
+                .py(2.0)
+                .radius(theme.kit.radius.xs)
                 .hover(theme.colors.surface)
                 .cursor(Cursor::Pointer)
                 .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
@@ -553,7 +528,7 @@ fn task_result_card(
         meta = meta.child(
             row()
                 .h(20.0)
-                .px(7.0)
+                .px(6.0)
                 .center_y()
                 .radius(999.0)
                 .fill(theme.colors.run_failed.alpha(0.14))
@@ -567,20 +542,30 @@ fn task_result_card(
 
     header = header.child(meta);
 
-    let mut card = panel_card(theme)
+    let mut card = standard_card(theme)
         .key(format!("task-result-pr-{}", pr.number))
         .child(header);
 
-    if let Some(item) = pr_item {
+    if let Some(error) = task_state.description_errors.get(&pr.number) {
+        card = card.child(description_error(error, theme));
+    } else if let Some(item) = pr_item {
         card = card.child(folded_markdown_body(
             item,
-            body_expanded,
+            task_state.body_expanded,
             "task-result-body",
             theme,
         ));
     }
 
     card
+}
+
+fn description_error(error: &str, theme: &UsineTheme) -> El {
+    text(format!("Could not load the description: {error}"))
+        .role("alert")
+        .font(theme.kit.ty.ui)
+        .color(theme.colors.run_failed)
+        .wrap()
 }
 
 fn find_body_entry(item: &ItemView) -> Option<&ItemEntryView> {
@@ -591,7 +576,7 @@ fn find_body_entry(item: &ItemView) -> Option<&ItemEntryView> {
 }
 
 fn folded_item_body(item: &ItemView, expanded: bool, key: &str, theme: &UsineTheme) -> El {
-    panel_card(theme).key(key).child(folded_markdown_body(
+    standard_card(theme).key(key).child(folded_markdown_body(
         item,
         expanded,
         &format!("{key}-md"),
@@ -601,9 +586,7 @@ fn folded_item_body(item: &ItemView, expanded: bool, key: &str, theme: &UsineThe
 
 fn folded_markdown_body(item: &ItemView, expanded: bool, key: &str, theme: &UsineTheme) -> El {
     let Some(body) = find_body_entry(item).filter(|e| !e.text.trim().is_empty()) else {
-        return text("No description")
-            .font(theme.kit.ty.small)
-            .color(theme.colors.text_muted);
+        return compact_empty_state("No description", theme);
     };
 
     let char_count = body.text.chars().count();
@@ -635,12 +618,34 @@ fn folded_markdown_body(item: &ItemView, expanded: bool, key: &str, theme: &Usin
             ),
         );
     }
-    stack
+    stack.children(truncated_body_link(body, &item.url, theme))
+}
+
+fn truncated_body_link(body: &ItemEntryView, url: &str, theme: &UsineTheme) -> Option<El> {
+    // The server counts UTF-16 code units, including both halves of a surrogate pair.
+    if body.text.encode_utf16().count() as u64 >= body.length {
+        return None;
+    }
+    let url = url.to_owned();
+    Some(
+        Link::new("The rest is on GitHub")
+            .control_size(ControlSize::Small)
+            .trailing_icon(&icons::EXTERNAL)
+            .on_press_tx(move |s: &mut AppState, tx| open_external_url(s, &url, tx))
+            .build(&theme.kit)
+            .key("task-body-github"),
+    )
 }
 
 fn issue_tab_view(item: Option<&ItemView>, theme: &UsineTheme) -> El {
     let Some(item) = item else {
-        return empty_state(&icons::ISSUE, "No GitHub thread", "", None, theme);
+        return empty_state(
+            &icons::ISSUE,
+            "No GitHub thread loaded",
+            "The issue description and comments are not cached yet.",
+            None,
+            theme,
+        );
     };
 
     let mut section = col()
@@ -655,15 +660,18 @@ fn issue_tab_view(item: Option<&ItemView>, theme: &UsineTheme) -> El {
         ));
 
     if item.entries.is_empty() {
-        return section.child(
-            text("No description or comments recorded.")
-                .font(theme.kit.ty.ui)
-                .color(theme.colors.text_muted),
-        );
+        return section.child(compact_empty_state(
+            "No description or comments recorded.",
+            theme,
+        ));
     }
 
     for entry in &item.entries {
-        section = section.child(entry_card(entry, theme));
+        let mut card = entry_card(entry, theme);
+        if matches!(entry.kind.as_str(), "body" | "issue" | "pr") {
+            card = card.children(truncated_body_link(entry, &item.url, theme));
+        }
+        section = section.child(card);
     }
 
     if item.omitted > 0 {
@@ -738,7 +746,7 @@ fn entry_card(entry: &ItemEntryView, theme: &UsineTheme) -> El {
         theme,
     );
 
-    panel_card(theme)
+    standard_card(theme)
         .key(format!("task-entry-{}", entry.entry))
         .child(header)
         .child(col().w_full().child(md))

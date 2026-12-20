@@ -6,7 +6,7 @@ use rune_kit::diff::{DiffMode, DiffState};
 use usine_rune_core::api::types::{
     FileChangesScope, FileChangesView, ItemView, PullRequestMergeCheckView, TaskItemView, TaskView,
 };
-use usine_rune_core::commands::TaskKey;
+use usine_rune_core::commands::{ReadError, TaskKey};
 use usine_rune_core::walkthrough::{
     Block, CodeView, FileContentResolution, GapExpansion, SplitDiffRow, UnifiedDiffRow,
     WalkthroughDecodeError, WalkthroughFile, WalkthroughFileDiff, WalkthroughPayload,
@@ -187,6 +187,9 @@ impl WalkthroughUiState {
 
 #[derive(Debug)]
 pub struct TaskState {
+    pub etag: Option<String>,
+    pub updated: Option<String>,
+    pub preview: Option<super::TaskPreview>,
     pub key: TaskKey,
     pub task: Option<TaskView>,
     pub item: Option<ItemView>,
@@ -194,7 +197,8 @@ pub struct TaskState {
     pub merge: Option<PullRequestMergeCheckView>,
     pub merges: HashMap<u64, PullRequestMergeCheckView>,
     pub loading: bool,
-    pub load_error: Option<String>,
+    pub load_error: Option<ReadError>,
+    pub description_errors: HashMap<u64, String>,
     pub active_tab: Option<TaskTab>,
     pub selected_walkthrough: Option<String>,
     pub walkthrough: WalkthroughUiState,
@@ -224,6 +228,9 @@ pub struct TaskState {
 impl TaskState {
     pub fn loading(key: TaskKey) -> Self {
         Self {
+            etag: None,
+            updated: None,
+            preview: None,
             key,
             task: None,
             item: None,
@@ -232,6 +239,7 @@ impl TaskState {
             merges: HashMap::new(),
             loading: true,
             load_error: None,
+            description_errors: HashMap::new(),
             active_tab: None,
             selected_walkthrough: None,
             walkthrough: WalkthroughUiState::default(),
@@ -270,6 +278,9 @@ impl TaskState {
             merges.insert(m.pull_request, m.clone());
         }
         Self {
+            etag: None,
+            updated: None,
+            preview: None,
             key,
             task: Some(task),
             item,

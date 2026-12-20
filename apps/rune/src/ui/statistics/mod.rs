@@ -8,7 +8,10 @@ mod models;
 
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{choice_pills, error_retry_callout, panel_card, tone_pill};
+use crate::ui::components::{
+    compact_empty_state, loading_skeleton_panel, panel_card, standard_card,
+};
+use crate::ui::settings::editor::status_pill;
 use crate::ui::statistics::charts::tasks_done_chart;
 use crate::ui::statistics::details::run_details_disclosure;
 use crate::ui::statistics::models::overview_agent_models_card;
@@ -17,7 +20,7 @@ use metrics::{
     kpi_first_time_right_card, kpi_tasks_done_card, kpi_tokens_per_task_card, time_per_task_card,
 };
 use rune::{El, col, icon, row, text};
-use rune_kit::Skeleton;
+use rune_kit::{Button, ButtonVariant, Callout, ControlSize, SegmentedControl};
 use usine_rune_core::api::types::{StatisticsView, StatisticsWindow, UntimedTasksView};
 use usine_rune_core::commands::AppCommand;
 
@@ -26,6 +29,14 @@ pub(crate) use crate::ui::statistics::charts::{
 };
 pub use crate::ui::statistics::charts::{ChartHoverState, ShareBarHoverState};
 pub use agents::agent_models_section;
+
+fn right_cell(value: String, color: rune::Color, theme: &UsineTheme) -> El {
+    text(value)
+        .align(rune::Align::End)
+        .font(theme.body_sm())
+        .color(color)
+        .single_line()
+}
 
 /// Compact hashable fingerprint of the active [`UsineTheme`] for `rune::memo` version keys.
 pub(crate) fn theme_fingerprint(theme: &UsineTheme) -> [u32; 8] {
@@ -161,20 +172,24 @@ fn window_subtitle(data: &StatisticsView) -> Option<String> {
     }
 }
 
-fn parse_window(value: &str) -> StatisticsWindow {
-    match value {
-        "7d" => StatisticsWindow::Days7,
-        "all" => StatisticsWindow::All,
-        _ => StatisticsWindow::Days30,
-    }
-}
-
-fn window_options() -> Vec<(String, String)> {
-    vec![
-        ("7d".to_owned(), "7d".to_owned()),
-        ("30d".to_owned(), "30d".to_owned()),
-        ("all".to_owned(), "all".to_owned()),
-    ]
+fn window_switch(
+    active: StatisticsWindow,
+    on_pick: impl Fn(&mut AppState, StatisticsWindow) + Clone + 'static,
+    theme: &UsineTheme,
+) -> El {
+    let windows = [
+        StatisticsWindow::Days7,
+        StatisticsWindow::Days30,
+        StatisticsWindow::All,
+    ];
+    SegmentedControl::new(
+        &windows.map(StatisticsWindow::as_query_str),
+        windows.iter().position(|&window| window == active),
+    )
+    .label("Statistics window")
+    .fit()
+    .on_pick(move |s: &mut AppState, index, _| on_pick(s, windows[index]))
+    .build(&theme.segmented_kit())
 }
 
 fn untimed_line(u: &UntimedTasksView) -> String {
@@ -202,86 +217,14 @@ fn memory_kills_summary(kills: u64, attempts: u64, repeated: u64) -> String {
 // Overview Statistics Section
 // ---------------------------------------------------------------------------
 
-fn loading_skeleton_grid(theme: &UsineTheme) -> El {
-    let shimmer = theme.colors.surface.alpha(0.70);
-    let make_card = |key: &str| {
-        col()
-            .key(key.to_owned())
-            .grow(1.0)
-            .min_w(220.0)
-            .padding(16.0)
-            .gap(10.0)
-            .radius(theme.kit.radius.md)
-            .fill(theme.colors.panel)
-            .border(1.0, theme.colors.border_subtle)
-            .child(
-                Skeleton::new()
-                    .width(96.0)
-                    .height(11.0)
-                    .color(shimmer)
-                    .build(&theme.kit),
-            )
-            .child(
-                Skeleton::new()
-                    .width(140.0)
-                    .height(22.0)
-                    .color(shimmer)
-                    .build(&theme.kit),
-            )
-            .child(
-                Skeleton::new()
-                    .lines(2)
-                    .height(10.0)
-                    .color(shimmer)
-                    .build(&theme.kit),
-            )
-    };
-
-    col()
-        .key("stats-loading-skeleton")
-        .w_full()
-        .gap(14.0)
-        .child(
-            row()
-                .w_full()
-                .gap(12.0)
-                .flex_wrap()
-                .child(make_card("stats-skel-1"))
-                .child(make_card("stats-skel-2"))
-                .child(make_card("stats-skel-3")),
-        )
-        .child(
-            panel_card(theme)
-                .gap(10.0)
-                .child(
-                    Skeleton::new()
-                        .width(120.0)
-                        .height(12.0)
-                        .color(shimmer)
-                        .build(&theme.kit),
-                )
-                .child(
-                    Skeleton::new()
-                        .height(160.0)
-                        .color(shimmer)
-                        .build(&theme.kit),
-                ),
-        )
-}
-
 /// Renders the Overview Statistics section (mounted only when `state.shows_statistics()`).
 pub fn overview_section(state: &AppState, theme: &UsineTheme) -> El {
     let stats = &state.statistics;
     let current_data = stats.data_for(stats.window);
     let subtitle = current_data.and_then(window_subtitle);
-    let opts = window_options();
-    let toggle = choice_pills(
-        "stats-window",
-        &opts,
-        stats.window.as_query_str(),
-        false,
-        |s: &mut AppState, val: String| {
-            let next = parse_window(&val);
+    let toggle = window_switch(
+        stats.window,
+        |s, next| {
             if s.statistics.window == next
                 && s.statistics.data_for(next).is_some()
                 && !s.statistics.loading
@@ -290,17 +233,19 @@ pub fn overview_section(state: &AppState, theme: &UsineTheme) -> El {
             }
             s.statistics.window = next;
             s.statistics.clear_hovers();
-            s.statistics.loading = true;
+            s.statistics.loading = s.statistics.data_for(next).is_none();
             s.statistics.error = None;
             s.send(AppCommand::LoadStatistics { window: next });
+            s.statistics.runs_error = None;
+            s.statistics.runs_loading =
+                s.statistics.details_open && s.statistics.runs_data_for(next).is_none();
             if s.statistics.details_open {
-                s.statistics.runs_loading = true;
-                s.statistics.runs_error = None;
                 s.send(AppCommand::LoadRunStatistics { window: next });
             }
         },
         theme,
-    );
+    )
+    .key("stats-window");
 
     let mut title_block = col().gap(2.0).child(
         row()
@@ -335,11 +280,11 @@ pub fn overview_section(state: &AppState, theme: &UsineTheme) -> El {
     let mut section = col()
         .key("section-statistics")
         .w_full()
-        .gap(14.0)
+        .gap(12.0)
         .child(header);
 
     if let Some(data) = current_data {
-        let mut body = col().key("stats-body").w_full().gap(14.0);
+        let mut body = col().key("stats-body").w_full().gap(12.0);
         if let Some(err) = &stats.error {
             body = body.child(
                 text(format!("Could not refresh statistics: {err}"))
@@ -350,11 +295,14 @@ pub fn overview_section(state: &AppState, theme: &UsineTheme) -> El {
 
         if data.tasks.is_empty() {
             body = body.child(
-                panel_card(theme).key("stats-empty-note").child(
-                    text(format!("No tasks done {}.", window_phrase(data.window)))
-                        .font(theme.kit.ty.ui)
-                        .color(theme.colors.text_muted),
-                ),
+                panel_card(row(), theme)
+                    .key("stats-empty-note")
+                    .w_full()
+                    .padding(16.0)
+                    .child(compact_empty_state(
+                        format!("No tasks done {}.", window_phrase(data.window)),
+                        theme,
+                    )),
             );
         } else {
             // 1. Primary KPI cards row.
@@ -380,9 +328,8 @@ pub fn overview_section(state: &AppState, theme: &UsineTheme) -> El {
             body = body.child(kpis);
 
             // 2. Tasks Done chart card.
-            let chart_card = panel_card(theme)
+            let chart_card = standard_card(theme)
                 .key("stats-tasks-chart-card")
-                .gap(10.0)
                 .child(
                     row()
                         .w_full()
@@ -397,7 +344,7 @@ pub fn overview_section(state: &AppState, theme: &UsineTheme) -> El {
                             .font(theme.kit.ty.ui_medium)
                             .color(theme.colors.text),
                         )
-                        .child(tone_pill(
+                        .child(status_pill(
                             if data.bucket == "day" {
                                 "Log scale"
                             } else {
@@ -426,7 +373,7 @@ pub fn overview_section(state: &AppState, theme: &UsineTheme) -> El {
                 .filter(|a| !a.models.is_empty() || a.tasks > 0)
                 .collect();
             if !active_agents.is_empty() {
-                let mut models_block = col().key("stats-models-section").w_full().gap(10.0).child(
+                let mut models_block = col().key("stats-models-section").w_full().gap(12.0).child(
                     text("Models")
                         .font(theme.kit.ty.ui_medium)
                         .color(theme.colors.text_secondary),
@@ -474,34 +421,52 @@ pub fn overview_section(state: &AppState, theme: &UsineTheme) -> El {
         section = section.child(body);
     } else if let Some(err) = &stats.error {
         section = section.child(
-            error_retry_callout(
-                "stats-load-error",
-                "Could not load statistics",
-                err.clone(),
-                "stats-load-retry",
-                |s: &mut AppState| {
-                    s.statistics.loading = true;
-                    s.statistics.error = None;
-                    s.send(AppCommand::LoadStatistics {
-                        window: s.statistics.window,
-                    });
-                },
-                theme,
-            )
-            .key("stats-error-block"),
+            col()
+                .key("stats-error-block")
+                .w_full()
+                .gap(8.0)
+                .child(
+                    Callout::danger()
+                        .role("alert")
+                        .title("Could not load statistics")
+                        .description(err.clone())
+                        .build(&theme.kit)
+                        .key("stats-load-error"),
+                )
+                .child(
+                    row().child(
+                        Button::new("Retry")
+                            .icon(&icons::REFRESH)
+                            .variant(ButtonVariant::Outline)
+                            .control_size(ControlSize::Regular)
+                            .on_press(|s: &mut AppState| {
+                                s.statistics.loading = true;
+                                s.statistics.error = None;
+                                s.send(AppCommand::LoadStatistics {
+                                    window: s.statistics.window,
+                                });
+                            })
+                            .build(&theme.kit)
+                            .key("stats-load-retry"),
+                    ),
+                ),
         );
     } else if stats.loading {
-        section = section.child(loading_skeleton_grid(theme));
+        section = section.child(loading_skeleton_panel("Loading statistics…", 4, theme));
     } else {
         section = section.child(
-            panel_card(theme).key("stats-idle-note").py(12.0).child(
-                text(format!(
-                    "No statistics loaded yet ({}).",
-                    stats.window.as_query_str()
-                ))
-                .font(theme.kit.ty.ui)
-                .color(theme.colors.text_muted),
-            ),
+            panel_card(row(), theme)
+                .key("stats-idle-note")
+                .w_full()
+                .px(16.0)
+                .py(12.0)
+                .child(compact_empty_state(
+                    format!(
+                        "No statistics loaded yet ({}).",
+                        stats.window.as_query_str()
+                    ),
+                    theme,
+                )),
         );
     }
 
@@ -839,7 +804,7 @@ mod tests {
         assert!(texts.iter().any(|t| t.contains("1 missing timing")));
 
         // Switch window to 7d -> updates window & dispatches LoadStatistics { window: Days7 }.
-        rt.click("stats-window-7d");
+        rt.click("stats-window/segment0");
         rt.frame(1.0 / 60.0);
         assert_eq!(rt.state.statistics.window, StatisticsWindow::Days7);
         assert!(rt.state.statistics.loading);
@@ -872,7 +837,7 @@ mod tests {
         ));
 
         // While Details is open, switching window dispatches BOTH LoadStatistics and LoadRunStatistics.
-        rt.click("stats-window-all");
+        rt.click("stats-window/segment2");
         rt.frame(1.0 / 60.0);
         let first = rx.try_recv().expect("expected LoadStatistics");
         let second = rx.try_recv().expect("expected LoadRunStatistics");
@@ -890,14 +855,26 @@ mod tests {
         ));
 
         // Load run statistics data and test Breakdown tab switching (Loop -> Agent -> Model).
-        rt.state.statistics.window = StatisticsWindow::Days30;
-        rt.state.statistics.loading = false;
-        rt.state.statistics.runs_loading = false;
         rt.state
             .statistics
             .runs_data_by_window
             .insert(StatisticsWindow::Days30, sample_run_statistics());
-        rt.invalidate();
+        rt.click("stats-window/segment1");
+        assert_eq!(rt.state.statistics.window, StatisticsWindow::Days30);
+        assert!(!rt.state.statistics.loading);
+        assert!(!rt.state.statistics.runs_loading);
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(AppCommand::LoadStatistics {
+                window: StatisticsWindow::Days30
+            })
+        ));
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(AppCommand::LoadRunStatistics {
+                window: StatisticsWindow::Days30
+            })
+        ));
         rt.frame(1.0 / 60.0);
 
         let texts = collect_texts(&rt);
@@ -918,6 +895,16 @@ mod tests {
                 .iter()
                 .any(|t| t.contains("Harness Alpha / model-alpha (high)"))
         );
+
+        rt.click("stats-details-toggle");
+        rt.frame(1.0 / 60.0);
+        assert!(matches!(rx.try_recv(), Ok(AppCommand::CloseRunStatistics)));
+        rt.click("stats-details-toggle");
+        rt.frame(1.0 / 60.0);
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(AppCommand::LoadRunStatistics { .. })
+        ));
     }
 
     #[test]
@@ -954,7 +941,7 @@ mod tests {
                 .any(|t| t == "No model outcomes recorded in this window.")
         );
 
-        rt2.click("agent-stats-window-developer-7d");
+        rt2.click("agent-stats-window-developer/segment0");
         rt2.frame(1.0 / 60.0);
         assert_eq!(rt2.state.statistics.agent_window, StatisticsWindow::Days7);
         let cmd = rx2.try_recv().expect("expected LoadStatistics for agent");
@@ -964,6 +951,9 @@ mod tests {
                 window: StatisticsWindow::Days7
             }
         ));
+        rt2.click("agent-stats-window-developer/segment1");
+        assert_eq!(rt2.state.statistics.agent_window, StatisticsWindow::Days30);
+        assert!(!rt2.state.statistics.agent_loading);
         assert!(rx.try_recv().is_err());
     }
 
@@ -1043,8 +1033,15 @@ mod tests {
         rt.settle_all();
         rt.frame(1.0 / 60.0);
 
-        // Old 6-chip strip is removed.
+        // Old 6-chip strip is removed; legend hint is shown.
         assert!(rt.find("stats-recent-tasks-strip").is_none());
+        let texts = collect_texts(&rt);
+        assert!(
+            texts
+                .iter()
+                .any(|t| t == "Hover dots to inspect · click to open task"),
+            "scatter legend must show hover/click hint"
+        );
 
         let (plot_rect, _) = rt
             .presented("stats-scatter-plot-wrap")
@@ -1261,9 +1258,9 @@ mod tests {
             rt.state.statistics.weekly_hover.tip_line2.get().as_ref(),
             "1 task · median 30 min"
         );
-        assert!(
-            rt.state.statistics.weekly_hover.tip_line3.get().is_empty(),
-            "weekly tooltip omits redundant UTC week third line"
+        assert_eq!(
+            rt.state.statistics.weekly_hover.tip_line3.get().as_ref(),
+            "Completed in UTC week"
         );
         rt.pointer_move(2.0, 2.0);
         rt.frame(1.0 / 60.0);
@@ -1501,7 +1498,7 @@ mod tests {
         );
         rt.frame(1.0 / 60.0);
         assert_eq!(rt.state.statistics.weekly_hover.hovered.get(), Some(0));
-        rt.click("stats-window-7d");
+        rt.click("stats-window/segment0");
         rt.frame(1.0 / 60.0);
         assert_eq!(rt.state.statistics.weekly_hover.hovered.get(), None);
         assert_eq!(rt.state.statistics.weekly_hover.tip_opacity.get(), 0.0);

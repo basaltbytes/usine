@@ -4,12 +4,12 @@ mod form;
 mod list;
 
 use crate::state::{AppState, Route};
-use crate::theme::{UsineTheme, icons};
-use crate::ui::components::brand_mark_el;
+use crate::theme::{UsineTheme, icons, tone_border};
+use crate::ui::components::{brand_mark_el, compact_empty_state};
 use crate::ui::markdown::{plain_markdown_el, sanitize_key_segment};
 use crate::ui::settings::editor::{
-    EditorLayout, EntityEditorConfig, PageKind, dispatch_entity_save, entity_editor_shell,
-    fact_row, field_divider, settings_card, settings_page, status_pill,
+    EditorLayout, EntityEditorConfig, dispatch_entity_save, entity_editor_shell, fact_row,
+    field_divider, settings_card, settings_page, status_pill,
 };
 use crate::ui::statistics;
 use form::agent_form_body;
@@ -164,11 +164,6 @@ fn form_str<'a>(form: &'a Value, key: &str, fallback: &'a str) -> String {
         .to_owned()
 }
 
-/// Builds the strict `AgentFile` JSON payload for `PUT /api/configuration/entities/agent/:name`.
-///
-/// Emits only `name`, `harness`, `model`, `effort`, `persona`, and optional `decision` (preserved
-/// only when present and non-null in `form`, omitted otherwise so `onExcessProperty: "error"`
-/// succeeds cleanly).
 pub(crate) fn build_agent_json(
     form: &Value,
     name: &str,
@@ -203,15 +198,13 @@ pub(crate) fn build_agent_json(
         .unwrap_or(STARTER_PERSONA)
         .to_owned();
 
-    let mut out = Map::new();
+    let mut out = form.as_object().cloned().unwrap_or_default();
     out.insert("name".to_owned(), Value::String(name.trim().to_owned()));
     out.insert("harness".to_owned(), Value::String(harness));
     out.insert("model".to_owned(), Value::String(model));
     out.insert("effort".to_owned(), Value::String(effort));
-    if let Some(decision) = form.get("decision")
-        && decision.is_object()
-    {
-        out.insert("decision".to_owned(), decision.clone());
+    if out.get("decision").is_some_and(Value::is_null) {
+        out.remove("decision");
     }
     out.insert("persona".to_owned(), Value::String(persona));
     Value::Object(out)
@@ -340,9 +333,7 @@ fn agent_read_body(
     );
 
     let persona_body = if persona.trim().is_empty() {
-        text("No persona instructions.")
-            .font(theme.kit.ty.small)
-            .color(theme.colors.text_faint)
+        compact_empty_state("No persona instructions.", theme)
     } else {
         plain_markdown_el(
             persona,
@@ -357,7 +348,13 @@ fn agent_read_body(
         .w_full()
         .gap(16.0)
         .child(facts_card)
-        .child(settings_card("Persona", None, None, persona_body, theme))
+        .child(settings_card(
+            "Persona",
+            Some("Standing instructions sent to the agent with every task."),
+            None,
+            persona_body,
+            theme,
+        ))
 }
 
 fn loop_links_row(
@@ -368,9 +365,7 @@ fn loop_links_row(
 ) -> El {
     let safe_agent = sanitize_key_segment(agent_name);
     if references.is_empty() {
-        return text("No loop uses this agent.")
-            .font(theme.kit.ty.small)
-            .color(theme.colors.text_faint);
+        return compact_empty_state("No loop uses this agent.", theme);
     }
 
     let mut chips = row().gap(6.0).flex_wrap().center_y();
@@ -383,11 +378,11 @@ fn loop_links_row(
                     .role("link")
                     .h(22.0)
                     .px(8.0)
-                    .gap(5.0)
+                    .gap(4.0)
                     .center_y()
                     .radius(999.0)
                     .fill(theme.colors.accent.alpha(0.12))
-                    .border(1.0, theme.colors.accent.alpha(0.32))
+                    .border(1.0, tone_border(theme.colors.accent))
                     .cursor(Cursor::Pointer)
                     .focusable(true)
                     .hover_fill(theme.colors.accent.alpha(0.20))
@@ -514,12 +509,7 @@ pub fn detail_view(
         body = body.child(statistics::agent_models_section(state, agent, theme));
     }
 
-    settings_page(
-        &format!("agent-detail-scroll-{agent}"),
-        PageKind::Form,
-        body,
-        theme,
-    )
+    settings_page(&format!("agent-detail-scroll-{agent}"), body, theme)
 }
 
 #[cfg(test)]
@@ -595,7 +585,7 @@ mod tests {
     }
 
     #[test]
-    fn build_agent_json_is_strict_and_omits_null_decision() {
+    fn build_agent_json_omits_null_decision() {
         let caps = sample_capabilities();
         let no_decision = build_agent_json(
             &json!({
@@ -610,9 +600,9 @@ mod tests {
             &caps,
         );
         let obj = no_decision.as_object().expect("agent json");
-        assert_eq!(obj.len(), 5);
+        assert_eq!(obj.len(), 6);
         assert!(obj.get("decision").is_none());
-        assert!(obj.get("unexpected").is_none());
+        assert_eq!(obj["unexpected"], 123);
         assert_eq!(obj["name"], json!("builder"));
         assert_eq!(obj["harness"], json!("harness-alpha"));
         assert_eq!(obj["model"], json!("model-x"));
@@ -685,7 +675,7 @@ mod tests {
         assert!(texts.iter().any(|t| t.contains("Alpha CLI")));
         assert!(texts.iter().any(|t| t.contains("alpha-1")));
         assert!(texts.iter().any(|t| t.contains("Missing model field")));
-        assert!(rt.find("agents-invalid-card").is_some());
+        assert!(rt.find("agents-invalid-alert").is_some());
         assert!(rt.find("agent-row-builder").is_some());
     }
 
@@ -729,7 +719,9 @@ mod tests {
                 "harness": "harness-alpha",
                 "model": "alpha-1",
                 "effort": "medium",
-                "persona": "# Builder\nWrite tests."
+                "persona": "# Builder\nWrite tests.",
+                "tools": ["review"],
+                "decision": {"model": "fast", "effort": "low", "budget": 100}
             }),
             text: "---\nharness: harness-alpha\n---\n# Builder\n".to_owned(),
             number: 6,
@@ -782,7 +774,8 @@ mod tests {
                 assert_eq!(identifier, "builder");
                 let val = replacement.value.expect("agent json");
                 assert_eq!(val["model"], json!("alpha-2"));
-                assert!(val.get("decision").is_none());
+                assert_eq!(val["tools"], json!(["review"]));
+                assert_eq!(val["decision"]["budget"], 100);
             }
             _ => panic!("expected SaveConfigurationEntity"),
         }

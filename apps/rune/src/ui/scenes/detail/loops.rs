@@ -7,8 +7,9 @@ use serde_json::json;
 use usine_rune_core::api::types::{
     AgentConfigSummary, ConfigLaneSourceView, ConfigLaneView, ConfigProjectView,
     ConfigurationEntityKey, ConfigurationEntityView, ConfigurationView, DeclaredLabelView,
-    InstanceSettingsView, LoopFileView, PermissionScope, PreflightCheckView, RepositoryConfigView,
-    RoleBindingView, SupervisorSettingsView, WorkerConfigurationView, WorkerSlots,
+    FactoryOverview, InstanceSettingsView, LoopFileView, PermissionScope, PreflightCheckView,
+    RepositoryConfigView, RoleBindingView, SupervisorSettingsView, WorkerConfigurationView,
+    WorkerSlots,
 };
 use usine_rune_core::flow::same_label;
 
@@ -18,7 +19,6 @@ pub(crate) fn scene_loops(state: &mut AppState) {
         project: "core".to_owned(),
     };
     state.selected_loop = Some("core/implement".to_owned());
-    state.last_updated = Some("21:22:57".to_owned());
     state.capabilities = usine_rune_core::api::types::ConfigurationCapabilitiesView {
         harnesses: vec!["default".to_owned()],
         harness_details: vec![usine_rune_core::api::types::HarnessPresentationView {
@@ -53,6 +53,7 @@ pub(crate) fn scene_loops(state: &mut AppState) {
     };
 
     let decl_label = |name: &str, color: &str, desc: &str| DeclaredLabelView {
+        extra: Default::default(),
         name: name.to_owned(),
         color: Some(color.to_owned()),
         description: Some(desc.to_owned()),
@@ -325,9 +326,10 @@ pub(crate) fn scene_loops(state: &mut AppState) {
                 "priority": { "_tag": "None" },
                 "step": "implement",
                 "agent": "coding-agent",
+                "tools": ["tracker.get_issue"],
                 "body": implement_prompt
             }),
-            text: format!("---\ntrigger:\n  on: issue\n  label: [ready]\nagent: coding-agent\n---\n\n{implement_prompt}\n"),
+            text: format!("---\ntrigger:\n  on: issue\n  label: [ready]\nagent: coding-agent\ntools:\n  - tracker.get_issue\n---\n\n{implement_prompt}\n"),
             number: 12,
             quarantine: None,
             can: None,
@@ -457,6 +459,30 @@ pub(crate) fn scene_loops(state: &mut AppState) {
 pub(crate) fn scene_loops_drawer(state: &mut AppState) {
     scene_loops(state);
     open_loop_drawer(state, "core/implement");
+}
+
+pub(crate) fn scene_loops_menu(state: &mut AppState) {
+    scene_loops_drawer(state);
+    if let Some(FactoryOverview::Ready { web_pages, .. }) = state.overview.as_mut() {
+        *web_pages = "all".into();
+    }
+    state.loops_ui.drawer_overlay = Some(crate::ui::loops::state::DrawerOverlay::Menu);
+}
+
+pub(crate) fn scene_loops_source(state: &mut AppState) {
+    scene_loops_drawer(state);
+    let id = "core/implement";
+    let (stored, _) = &state.loops_ui.stored_loops[id];
+    crate::ui::scenes::full::load_editor_entity(
+        state,
+        "loop",
+        id,
+        stored.value.clone(),
+        stored.text.clone(),
+        stored.number,
+        true,
+    );
+    state.entity_editor.text_mode = true;
 }
 
 pub(crate) fn scene_loops_label_edit(state: &mut AppState) {

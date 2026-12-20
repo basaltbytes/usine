@@ -6,7 +6,7 @@ mod manager;
 use std::path::PathBuf;
 
 use chrono::{Local, TimeZone, Utc};
-use rune::{Color, El, FileDialogOptions, Tx, col, row, text};
+use rune::{Color, El, FileDialogOptions, Tx, col, el, row, text};
 use rune_kit::{Button, ButtonVariant, Callout, ControlSize};
 
 use usine_rune_core::commands::{AppCommand, BrowserAuthState, TokenView};
@@ -14,10 +14,10 @@ use usine_rune_core::config::{SavedConnection, normalize_origin};
 use usine_rune_core::version_gate::{CLIENT_VERSION, VersionGateState};
 
 use crate::state::AppState;
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{
-    divider, fact_row, gate_card, gate_header, gate_screen, gate_target_row, open_external_url,
-    usine_mark_running_el,
+    gate_card, gate_header, gate_screen, gate_target_row, nested_standard_card, open_external_url,
+    panel_card, surface_card, usine_mark_running_el,
 };
 
 use manager::device_token_card;
@@ -52,7 +52,7 @@ pub fn device_token_metadata_row(tok: &TokenView, state: &AppState, theme: &Usin
 /// Full-screen blocking view shown whenever [`VersionGateState::blocks_connection`] is true.
 ///
 /// Users can update an older app or switch to another connection.
-pub fn version_gate_view(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El>) -> El {
+pub fn version_gate_view(state: &AppState, theme: &UsineTheme) -> El {
     let headline = state.version_gate.headline().unwrap_or("Version mismatch");
     let summary = state.version_gate.summary();
     let (client_ver, server_ver) = version_gate_values(&state.version_gate);
@@ -70,14 +70,26 @@ pub fn version_gate_view(state: &AppState, theme: &UsineTheme, overlays: &mut Ve
         (theme.colors.text, theme.colors.text)
     };
 
-    let header = gate_header(headline, Some(summary), false, theme);
+    let header = Callout::danger()
+        .role("alert")
+        .child(
+            text(headline)
+                .font(theme.heading_xl())
+                .role("heading")
+                .color(theme.colors.text),
+        )
+        .child(
+            text(summary)
+                .font(theme.kit.ty.ui)
+                .color(theme.colors.text)
+                .wrap()
+                .w_full(),
+        )
+        .build(&theme.kit);
 
-    let details = col()
+    let details = surface_card(col(), theme)
         .key("version-gate-details")
         .w_full()
-        .radius(theme.kit.radius.md)
-        .fill(theme.colors.canvas)
-        .border(1.0, theme.colors.border_subtle)
         .child(detail_kv_row(
             "version-gate-client-pill",
             "App",
@@ -85,7 +97,7 @@ pub fn version_gate_view(state: &AppState, theme: &UsineTheme, overlays: &mut Ve
             client_color,
             theme,
         ))
-        .child(divider(theme))
+        .child(el().w_full().h(1.0).fill(theme.colors.border_subtle))
         .child(detail_kv_row(
             "version-gate-server-pill",
             "Instance",
@@ -93,7 +105,7 @@ pub fn version_gate_view(state: &AppState, theme: &UsineTheme, overlays: &mut Ve
             server_color,
             theme,
         ))
-        .child(divider(theme))
+        .child(el().w_full().h(1.0).fill(theme.colors.border_subtle))
         .child(detail_kv_row(
             "version-gate-target-row",
             target_label,
@@ -140,8 +152,6 @@ pub fn version_gate_view(state: &AppState, theme: &UsineTheme, overlays: &mut Ve
         ));
     }
     let card = card.child(actions);
-
-    mount_connections_modal(state, theme, overlays);
 
     gate_screen("version-gate-root", card, theme)
 }
@@ -228,7 +238,7 @@ pub fn remote_sign_in_panel(state: &AppState, theme: &UsineTheme) -> El {
             status_box(theme.colors.border_subtle, theme)
                 .child(
                     row()
-                        .gap(10.0)
+                        .gap(12.0)
                         .center_y()
                         .child(usine_mark_running_el(16.0, theme))
                         .child(
@@ -260,7 +270,7 @@ pub fn remote_sign_in_panel(state: &AppState, theme: &UsineTheme) -> El {
                 .on_press_tx(move |s: &mut AppState, tx: &mut Tx| open_external_url(s, &url, tx))
                 .build(&theme.kit)
                 .key("browser-auth-open-again-btn");
-            status_box(theme.colors.accent.alpha(0.32), theme)
+            status_box(tone_border(theme.colors.accent), theme)
                 .key("browser-auth-waiting")
                 .child(
                     text("Approve access in your browser to return to usine.")
@@ -382,22 +392,11 @@ fn keychain_notice_callout(key: &'static str, state: &AppState, theme: &UsineThe
 }
 
 fn base_row(theme: &UsineTheme) -> El {
-    row()
-        .w_full()
-        .center_y()
-        .radius(theme.kit.radius.md)
-        .fill(theme.colors.canvas)
-        .border(1.0, theme.colors.border_subtle)
+    panel_card(row(), theme).w_full().center_y()
 }
 
 fn status_box(border: Color, theme: &UsineTheme) -> El {
-    col()
-        .w_full()
-        .padding(14.0)
-        .gap(12.0)
-        .radius(theme.kit.radius.md)
-        .fill(theme.colors.canvas)
-        .border(1.0, border)
+    nested_standard_card(theme).border(1.0, border)
 }
 
 fn detail_kv_row(
@@ -408,20 +407,42 @@ fn detail_kv_row(
     theme: &UsineTheme,
 ) -> El {
     let tip = value.clone();
-    fact_row(
-        label,
-        text(value)
-            .font(theme.mono_sm())
-            .color(value_color)
-            .shrink()
-            .min_w(0.0)
-            .truncate()
-            .help(tip),
-        theme,
-    )
-    .key(key)
-    .px(14.0)
-    .py(9.0)
+    row()
+        .key(key)
+        .w_full()
+        .px(12.0)
+        .py(8.0)
+        .gap(12.0)
+        .center_y()
+        .child(
+            text(label)
+                .font(theme.kit.ty.small_medium)
+                .color(theme.colors.text_muted)
+                .w(68.0)
+                .shrink_by(0.0),
+        )
+        .child(
+            text(value)
+                .font(theme.mono_sm())
+                .color(value_color)
+                .grow(1.0)
+                .shrink()
+                .min_w(0.0)
+                .truncate()
+                .help(tip),
+        )
+}
+
+fn labeled_input(label: &str, input: El, theme: &UsineTheme) -> El {
+    col()
+        .w_full()
+        .gap(4.0)
+        .child(
+            text(label.to_owned())
+                .font(theme.kit.ty.small)
+                .color(theme.colors.text_muted),
+        )
+        .child(input)
 }
 
 fn active_saved_connection(state: &AppState) -> Option<&SavedConnection> {
@@ -963,12 +984,21 @@ mod tests {
         rt.frame(1.0 / 60.0);
         rt.click(&format!("connection-remove-{local_id}"));
         rt.frame(1.0 / 60.0);
-        assert!(matches!(rx.try_recv(), Ok(AppCommand::RemoveConnection { id }) if id == local_id));
+        // Closing the modal can expose a detail link under the pointer.
+        let mut next_action = || {
+            std::iter::from_fn(|| rx.try_recv().ok())
+                .find(|cmd| !matches!(cmd, AppCommand::HoverDetail { .. }))
+        };
+        assert!(
+            matches!(next_action(), Some(AppCommand::RemoveConnection { id }) if id == local_id)
+        );
 
         rt.click(&format!("connection-select-{local_id}"));
         rt.frame(1.0 / 60.0);
         assert!(!rt.state.connections_modal_open);
-        assert!(matches!(rx.try_recv(), Ok(AppCommand::SelectConnection { id }) if id == local_id));
+        assert!(
+            matches!(next_action(), Some(AppCommand::SelectConnection { id }) if id == local_id)
+        );
     }
 
     #[test]

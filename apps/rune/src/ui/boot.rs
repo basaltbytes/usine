@@ -10,7 +10,7 @@ use usine_rune_core::commands::{AppCommand, LogStream, ServerPhase};
 
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{gate_card, gate_header, gate_screen, gate_target_row};
+use crate::ui::components::{gate_card, gate_header, gate_screen, gate_target_row, surface_card};
 use crate::ui::connections;
 
 /// Dedicated screen shown after the operator signs out so no stale private data or connecting
@@ -301,17 +301,14 @@ fn log_panel(state: &AppState, theme: &UsineTheme) -> El {
         )
     };
 
-    let scroll_box = col()
+    let scroll_box = surface_card(col(), theme)
         .key("boot-log-scroll")
         .w_full()
         .h(200.0)
-        .radius(theme.kit.radius.md)
-        .fill(theme.colors.sunken)
-        .border(1.0, theme.colors.border_subtle)
         .scroll(ScrollSpec { stick_bottom: true })
         .scroll_anchor()
         .child(lines_col)
-        .scroll_bar(&theme.kit);
+        .scroll_bar_styled(theme.scroll_bar());
 
     let mut log_header_actions = row().gap(6.0).center_y().child(
         text(format!("{} lines", state.logs.len()))

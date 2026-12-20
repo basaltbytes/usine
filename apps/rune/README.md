@@ -2,17 +2,71 @@
 
 Native Rust desktop client for `usine`, built with [Rune](https://github.com/anomalyco/rune) (`wgpu` / Metal) and `rune-kit`.
 
-For packaged macOS downloads, Homebrew installation, auto-updates, and user setup, see [Use the desktop app](../docs/src/content/docs/guides/use-the-desktop-app.md). For release channels, CI signing and notarization, and manifest publishing, see [Releasing Usine Desktop](docs/releasing.md).
+For Windows, Linux, and macOS downloads, Homebrew installation, auto-updates, and user setup, see [Use the desktop app](../docs/src/content/docs/guides/use-the-desktop-app.md). For release channels, CI signing and notarization, and manifest publishing, see [Releasing Usine Desktop](docs/releasing.md).
 
 In **Instance > Settings**, edit the supervisor persona, set a daily event turn limit, and manage supervisor rules. In **Loops**, choose **Exclusive** or **Shared** item access for issue and pull request loops. See [Configure the supervisor and loop access](../docs/src/content/docs/guides/use-the-desktop-app.md#configure-the-supervisor-and-loop-access).
 
-**Factory setup** supports GitHub App recovery and optional supervisor configuration. [Edit configuration](../docs/src/content/docs/guides/use-the-desktop-app.md#edit-configuration) covers loop repairs, scheduled and plugin triggers, plugin settings, and switching between forms and YAML or Markdown.
+The [configuration editor](../docs/src/content/docs/guides/use-the-desktop-app.md#edit-configuration) shows line numbers, file errors, and the latest change. Inspect the gutter at different widths with the debug scenes `editor-9`, `editor-99`, and `editor-1000`. Use `editor-file-error` for a failing expression and `editor-changed-by` for the revision author and relative time.
+
+Configuration forms preserve keys that the server supplies even when the desktop app has no control for them. Changing a worker kind removes settings specific to the previous kind.
+
+[Factory setup](../docs/src/content/docs/guides/use-the-desktop-app.md#set-up-a-local-instance) suggests the GitHub App owner, lists fixes for each access problem, and lets you recheck GitHub access. It warns when a personal token lacks workflow access and shows supervisor readiness above the optional form.
+
+Inspect the setup flow with `--scene setup-access-problems`, `setup-workflows-withheld`, `setup-supervisor-ready`, or `setup-supervisor-not-ready`. The owner hints use `setup-no-owner`, `setup-organization`, `setup-user`, `setup-unknown-owner`, `setup-missing-owner`, and `setup-several-owners`.
+
+[Edit configuration](../docs/src/content/docs/guides/use-the-desktop-app.md#edit-configuration) covers loop repairs, scheduled and plugin triggers, plugin settings, and switching between forms and YAML or Markdown.
+
+In **Loops > Flow**, open **Loop actions** beside **Preview** to edit the loop source, view its history, or delete it after confirmation. Use `--scene loops-menu` and `--scene loops-source` to inspect the menu and the text editor.
+
+## Projects and board lanes
+
+The board loads more cards when a lane has 400 pixels or less left to scroll. Use `--scene project-settings` to inspect lane drag handles, repository label statuses, lane counts, and matching loops. Hover over **Core** in the sidebar to see the repository count. See [Manage project repositories and lanes](../docs/src/content/docs/guides/use-the-desktop-app.md#manage-project-repositories-and-lanes).
+
+## Task and run navigation
+
+[Reopen tasks and runs](../docs/src/content/docs/guides/use-the-desktop-app.md#reopen-tasks-and-runs) describes the in-memory limits and hover behavior. Use `--scene task-from-card` to inspect the header before the task response arrives. The UI keeps each task validator and run cursor with the retained detail. The actor shares in-flight reads between hover and navigation and tracks list freshness across change notices.
+
+## Task details
+
+On [the task page](../docs/src/content/docs/guides/use-the-desktop-app.md#review-a-task), select **Download JSON** to save a step output. Use the debug scenes `task-multi-repo`, `task-truncated`, `task-files-no-attempts`, and `task-files-no-commits` to inspect the repository filter, GitHub link, and comparison messages.
+
+## Run details
+
+[Inspect a run](../docs/src/content/docs/guides/use-the-desktop-app.md#inspect-a-run) on the run page or in the drawer. Both show the current attempt or wait reason, warn about personal token access, and offer retries with the current agent when its definition has changed and the server allows it.
+
+The run page and drawer share reading positions, expanded transcript details, and unread counts. The app saves positions for up to 20 runs for 30 days in `reader.json`. On the run page, the outline follows the first visible entry. Select a checkpoint to scroll to it.
+
+Use `--scene run-earlier-stop`, `run-paused`, or `run-creating` to inspect waiting runs. Compare `run-token-read` with `run-token-write` and `run-long-output` with `run-long-output-expanded`. The `run-trigger` scene opens the copyable JSON payload.
+
+## Command palette
+
+Press **Command+K** on macOS or **Ctrl+K** on Windows and Linux. [On this page](../docs/src/content/docs/guides/use-the-desktop-app.md#find-page-actions) lists commands from the active page or run drawer. Use `--scene task-palette` to inspect task moves, merge, and history actions.
+
+## Action feedback
+
+On **Overview** and in the notification tray, a pending action disables the other buttons on that entry. A successful action removes the entry immediately. After a board move succeeds, you can move another card while the board syncs. See [Find page actions](../docs/src/content/docs/guides/use-the-desktop-app.md#find-page-actions).
+
+## Member access
+
+Without [project access](../docs/src/content/docs/guides/use-the-desktop-app.md#visible-pages-and-essential-mode), the sidebar offers **Tokens** and **Connections…**. The app checks posting access for each conversation scope and intervention access for each live run. If permissions block every run action, the action bar shows the server's explanation.
+
+Use `--scene conversations-read-only`, `--scene run-without-intervene`, `--scene run-access-denied`, or `--scene no-project-access` to inspect these states.
 
 ## Supervisor conversations
 
-[Message the supervisor](../docs/src/content/docs/guides/use-the-desktop-app.md#message-the-supervisor) from a conversation or the run drawer. Attach files with the picker, paste, or drag and drop. The thread shows image previews, download links, live reasoning, operation targets, and reported token and cost totals. The composer shows context usage when available. The sidebar, toolbar, and inbox refresh their unread counts from the server when the window regains focus.
+[Message the supervisor](../docs/src/content/docs/guides/use-the-desktop-app.md#message-the-supervisor) from a conversation or the run drawer. Attach files with the picker, paste, or drag and drop. Sent messages stay visible while the thread refreshes. The thread shows image previews, download links, live reasoning, operation targets, and reported token and cost totals. The composer shows context usage when available. The sidebar, toolbar, and inbox refresh their unread counts from the server when the window regains focus.
+
+The Flow editor lists the selected stream's expression fields from the connected server. Search by path to insert a field in a condition or prompt. You can also copy paths from the repository selector and the project label form.
 
 The board supports GitHub issue creation in a project repository, with optional labels from a writable lane. **Needs attention** on Overview and in the notification tray links to pending supervisor conversations and lets operators return an answer while background work is running. The Flow editor preserves cycle refunds on loop outcomes. In instance settings, **Check** requests fresh server upgrade status when the session permits it.
+
+## Needs attention
+
+[Review items that need attention](../docs/src/content/docs/guides/use-the-desktop-app.md#review-items-that-need-attention) on Overview or in the notification tray. Both group entries by kind, show relative times, and link to the full Markdown notice and the source item. Operation buttons share pending state across views and show errors inline. Overview also shows approval reasons for running and recent runs.
+
+## Live updates
+
+The runtime combines change notices and limits how often each read starts. Run transcripts and active conversations update at most every 250 ms, board and task views every second, and statistics every 10 seconds. While the window is hidden, the runtime keeps attention and unread counts up to date and queues one refresh per affected view. See [Live updates](../docs/src/content/docs/guides/use-the-desktop-app.md#live-updates).
 
 ## Architecture
 
@@ -22,7 +76,7 @@ The Cargo workspace contains two crates with `#![forbid(unsafe_code)]`:
   - Login-shell `PATH` discovery with marker-delimited parsing and a non-secret allowlist cache (`shell_env.rs`)
   - Idempotent essential-mode workspace bootstrap (`bootstrap.rs`)
   - Managed local `@usine/server` child process lifecycle with bounded log rotation, secret redaction, rolling crash-window backoff, and two-stage `SIGTERM` shutdown (`server/`)
-  - Strict loopback-only async HTTP client with automatic member-session upgrade for Supervisor conversations (`api/client/`)
+  - Async HTTP client with local member-session upgrades and a shared connection pool for remote API requests and events (`api/client/`)
   - Chunk-safe SSE change stream (`GET /api/changes`) with `Last-Event-ID` reconnection (`api/sse.rs`)
   - Background Tokio runtime actor and headless live smoke test (`runtime/`)
 - **`usine-rune` (`src/`)** — Native GPU-rendered Rune desktop app:
@@ -30,9 +84,21 @@ The Cargo workspace contains two crates with `#![forbid(unsafe_code)]`:
   - Reusable UI primitives for pages, cards, badges, controls, forms, tables, gates, and toasts (`ui/components/`)
   - Essential-mode screens: Overview (without Statistics), Project Board, Tasks, Task detail with PR merge check and merge, Run detail with Markdown transcript and live Steer composer, Loops, conditional Supervisor Conversations (one-time approval or denial only), Setup, and `⌘K` command palette (`ui/`)
 
+[Check when a page last updated](../docs/src/content/docs/guides/use-the-desktop-app.md#check-when-a-page-last-updated) explains refresh warnings, retries, and how to finish GitHub setup.
+
 ### Page layout
 
 Use `ui::components::page_header` for the page heading, optional mark, metadata, and actions. Use `page_scroll` for scrolling pages and `page_frame` for fixed headers. Every non-split page uses the available content width and places navigation tabs directly below the heading. The headless tests in `src/ui/tests_design.rs` check the registered scenes at 1360 × 860 and 960 × 620, stationary settings tabs, and light-theme rendering.
+
+Use `page_tabs` and `page_tab` for underlined page navigation. Build `SegmentedControl` with `theme.segmented_kit()` for view switches. Use theme text styles and `ControlSize::Small` for compact buttons. Page frames use 24 points of horizontal padding and 20 points of vertical padding and section spacing. Use `standard_card` or `nested_standard_card` for full-width columns with 16 points of padding and 12 points between children.
+
+For custom layouts, use `panel_card` for cards, `surface_card` for nested surfaces, and `overlay_surface` for floating panels. Pass a row or column to the builder and set the spacing on the result. Mount kit dialogs and popovers with `ThemedOverlay::mount`. Dialogs are 520 points wide. Use `theme.kit.radius.md` for inputs, `xs` or `RADIUS_XXS` for small marks, and 999 for pills and circles.
+
+Use `empty_state` for pages and `compact_empty_state` inside cards. Use `loading_skeleton_panel` for pending reads and `loading_skeleton_row` for lists. Use `Callout::danger()` for errors. Keep the default `note` role for existing failures so screen readers can read them without interrupting on mount. Set `.role("alert")` only when the current read or action fails. Inspect these states with `--scene board-empty`, `tasks-empty`, `conversations-empty`, `task-loading`, `run-drawer-loading`, or `task-failed`.
+
+Use `ui::components::data_table` for tables. Give the name or title column a minimum width with `Column::Flex`. It takes the remaining space after the fixed columns. The header and rows scroll together horizontally inside the card. For a virtualized list, use `sticky` to keep the header above the vertical scroll area.
+
+Rune paints borders inside the element. Use `.border_layout()` when a child has a background that reaches the border. Use `inset_header_corners` for a filled header inside a one-point border. Choose `border_subtle` for dividers, `border_input` for fields, `border_strong` for emphasis, and `border_overlay` for floating panels. Use `tone_border` for state colors and accents.
 
 ## Prerequisites
 
@@ -82,6 +148,7 @@ cargo fmt --manifest-path apps/rune/Cargo.toml --all --check
 cargo clippy --locked --manifest-path apps/rune/Cargo.toml --workspace --all-targets -- -D warnings
 node scripts/ci/rune-core-dependencies.mjs
 node scripts/ci/rust-file-size.mjs
+node scripts/ci/rune-radii.mjs
 node scripts/ci/rust-module-shape.mjs
 cargo deny --manifest-path apps/rune/Cargo.toml --locked check licenses bans sources
 cargo nextest run --locked --manifest-path apps/rune/Cargo.toml --workspace
@@ -96,6 +163,8 @@ rm -rf "$SMOKE_DIR"
 ```
 
 ## Packaging and releasing
+
+On Windows, run `scripts/package-windows.ps1` and `scripts/test-windows-installer.ps1` with PowerShell 7.4 or later (`pwsh`). Pass the same `-Channel stable` or `-Channel next` to both scripts. Packaging creates an update ZIP and a per-user installer with Inno Setup 6.7.1. The `rune-windows` CI job installs a debug build, runs it against a separately staged server, verifies the Start menu shortcut and registry entries after an update, and checks that uninstall preserves user data. See [Windows signing and packaging](docs/releasing.md#windows-signing-and-packaging) for the x64 and Arm64 release jobs.
 
 Build and validate a local ad-hoc macOS `.app` bundle with `scripts/bundle-macos.sh` and `scripts/validate-macos-app.sh`:
 

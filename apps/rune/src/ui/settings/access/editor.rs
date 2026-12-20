@@ -3,7 +3,8 @@ use super::{
     resolve_member_login, role_label, role_tone, serialize_binding_value, write_binding_draft,
 };
 use crate::state::{AppState, Route};
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{UsineTheme, icons, tone_border};
+use crate::ui::components::{compact_empty_state, surface_card};
 use crate::ui::settings::editor::{
     EditorLayout, EntityEditorConfig, choice_pills, create_entity_panel, dispatch_entity_save,
     entity_editor_shell, fact_row, field_block, field_divider, field_problem, settings_card,
@@ -30,7 +31,7 @@ pub(super) fn binding_create_panel(
 
     let form = binding_form_body(state, &identifier, project, theme);
 
-    let mut wrapper = col().key("binding-create-wrapper").w_full().gap(10.0);
+    let mut wrapper = col().key("binding-create-wrapper").w_full().gap(12.0);
     if let Some(prefill) = &state.entity_editor.create_member_prefill {
         wrapper = wrapper.child(
             row()
@@ -41,7 +42,7 @@ pub(super) fn binding_create_panel(
                 .center_y()
                 .radius(theme.kit.radius.sm)
                 .fill(theme.colors.accent.alpha(0.10))
-                .border(1.0, theme.colors.accent.alpha(0.32))
+                .border(1.0, tone_border(theme.colors.accent))
                 .child(icon(&icons::USER, 14.0).color(theme.colors.accent))
                 .child(
                     text(format!("Creating a role binding for @{prefill}."))
@@ -200,21 +201,14 @@ fn binding_form_body(
     let draft = resolve_binding_draft(state, identifier, default_project);
 
     // 1. Read-only Name field
-    let name_display = row()
-        .w_full()
-        .px(10.0)
-        .py(8.0)
-        .radius(theme.kit.radius.sm)
-        .fill(theme.colors.surface.alpha(0.35))
-        .border(1.0, theme.colors.border_subtle)
-        .child(
-            text(draft.name.clone())
-                .font(theme.mono_md())
-                .color(theme.colors.text_secondary),
-        );
+    let name_display = surface_card(row(), theme).w_full().px(8.0).py(8.0).child(
+        text(draft.name.clone())
+            .font(theme.mono_md())
+            .color(theme.colors.text_secondary),
+    );
 
     // 2. Member selector: enrolled member pills + numeric ID fallback
-    let mut member_section = col().w_full().gap(10.0);
+    let mut member_section = col().w_full().gap(12.0);
     if !state.members_ui.members.is_empty() {
         let mut pills = row().w_full().gap(6.0).flex_wrap().center_y();
         for member in &state.members_ui.members {
@@ -228,7 +222,7 @@ fn binding_form_body(
                 .role("radio")
                 .label(member.login.clone())
                 .h(28.0)
-                .px(10.0)
+                .px(8.0)
                 .gap(6.0)
                 .center_y()
                 .radius(theme.kit.radius.sm)
@@ -240,7 +234,7 @@ fn binding_form_body(
                 .border(
                     1.0,
                     if selected {
-                        theme.colors.accent.alpha(0.55)
+                        tone_border(theme.colors.accent)
                     } else {
                         theme.colors.border_subtle
                     },
@@ -297,9 +291,7 @@ fn binding_form_body(
                 .center_y()
                 .flex_wrap()
                 .child(
-                    text("No enrolled members loaded. You can enter a GitHub user ID below or enroll members first.")
-                        .font(theme.kit.ty.small)
-                        .color(theme.colors.text_muted),
+                    compact_empty_state("No enrolled members loaded. You can enter a GitHub user ID below or enroll members first.", theme),
                 )
                 .child(
                     Button::new("Open Members")
@@ -407,7 +399,7 @@ fn binding_form_body(
     let body = col()
         .key("binding-form-fields")
         .w_full()
-        .gap(14.0)
+        .gap(12.0)
         .child(field_block(
             "Name",
             None,

@@ -1,6 +1,6 @@
 //! Workers list view (`Route::Workers`), active worker table rows, and removed workers card.
 
-use rune::{Cursor, El, col, icon, row, text};
+use rune::{Cursor, El, col, row, text};
 use rune_kit::{Button, ButtonVariant, Callout, ControlSize};
 use usine_rune_core::api::types::{RemovedWorkerView, WorkerConfigurationView};
 use usine_rune_core::commands::{AppCommand, ConfigurationWriteError};
@@ -10,29 +10,35 @@ use super::helpers::{
     creation_failure_title, preflight_summary_pill, run_preflight_button, slot_cells_el,
     worker_kind_label, worker_location_summary, workers_snapshot,
 };
-use super::serialize::{build_worker_json, validate_worker_numeric_fields};
+use super::serialize::{WorkerMode, build_worker_json, validate_worker_numeric_fields};
 use crate::state::{AppState, Route, day_time_label};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::empty_state;
+use crate::ui::components::{Column, DataTable, data_table, empty_state};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
-    EditorLayout, PageKind, create_entity_panel, dispatch_entity_save, field_divider,
-    settings_card, settings_page, settings_page_header, status_pill,
+    EditorLayout, create_entity_panel, dispatch_entity_save, field_divider, settings_card,
+    settings_page, settings_page_header, status_pill,
 };
 
-fn worker_list_row(
-    state: &AppState,
-    worker: &WorkerConfigurationView,
-    has_divider: bool,
-    theme: &UsineTheme,
-) -> El {
+const WORKERS: DataTable<5> = data_table(
+    "workers-list",
+    [
+        Column::Flex("Worker", 160.0),
+        Column::Left("Kind", 96.0),
+        Column::Left("Location", 200.0),
+        Column::Left("Slots", 140.0),
+        Column::Left("Preflight", 240.0),
+    ],
+);
+
+fn worker_list_row(state: &AppState, worker: &WorkerConfigurationView, theme: &UsineTheme) -> El {
     let safe_name = sanitize_key_segment(&worker.name);
     let nav_name = worker.name.clone();
 
-    let mut name_col = row().w(160.0).shrink_by(0.0).gap(6.0).center_y().child(
+    let mut name_col = row().gap(6.0).center_y().child(
         text(worker.name.clone())
             .help(worker.name.clone())
-            .font(theme.kit.ty.ui_medium)
+            .font(theme.body_sm())
             .color(theme.colors.text)
             .truncate()
             .shrink()
@@ -50,27 +56,41 @@ fn worker_list_row(
             .child(slot_cells_el(slots, theme))
             .child(
                 text(format!("{} / {}", slots.leased, slots.capacity))
-                    .font(theme.tabular_sm())
+                    .font(theme.body_sm())
                     .color(theme.colors.text_secondary),
             )
     } else {
         text(format!("{} max", worker.max_concurrent_attempts))
-            .font(theme.tabular_sm())
+            .font(theme.body_sm())
             .color(theme.colors.text_faint)
     };
+
+    let cells = [
+        name_col,
+        row().child(status_pill(
+            worker_kind_label(&worker.kind),
+            theme.colors.text_secondary,
+            theme,
+        )),
+        text(worker_location_summary(worker))
+            .help(worker_location_summary(worker))
+            .font(theme.mono_sm())
+            .color(theme.colors.text_muted)
+            .truncate(),
+        row().center_y().child(slots_el),
+        col()
+            .py(8.0)
+            .gap(6.0)
+            .child(preflight_summary_pill(worker, theme))
+            .child(run_preflight_button(state, worker, "list", theme)),
+    ];
 
     let clickable_left = row()
         .key(format!("worker-row-open-{safe_name}"))
         .role("button")
         .label(format!("Open worker {}", worker.name))
-        .grow(1.0)
-        .shrink()
-        .min_w(0.0)
-        .gap(12.0)
         .center_y()
         .py(12.0)
-        .pl(16.0)
-        .pr(8.0)
         .cursor(Cursor::Pointer)
         .focusable(true)
         .hover_fill(theme.colors.hover_subtle)
@@ -78,74 +98,29 @@ fn worker_list_row(
             s.request_navigate(Route::WorkerDetail {
                 worker: nav_name.clone(),
             });
-        })
-        .child(name_col)
-        .child(row().w(96.0).shrink_by(0.0).child(status_pill(
-            worker_kind_label(&worker.kind),
-            theme.colors.text_secondary,
-            theme,
-        )))
-        .child(
-            row().grow(1.2).shrink().min_w(140.0).child(
-                text(worker_location_summary(worker))
-                    .help(worker_location_summary(worker))
-                    .font(theme.mono_sm())
-                    .color(theme.colors.text_muted)
-                    .truncate(),
-            ),
-        )
-        .child(row().w(140.0).shrink_by(0.0).center_y().child(slots_el));
+        });
 
-    let preflight_col = col()
-        .w(240.0)
-        .shrink_by(0.0)
-        .py(10.0)
-        .pr(16.0)
-        .pl(8.0)
-        .gap(6.0)
-        .child(preflight_summary_pill(worker, theme))
-        .child(run_preflight_button(state, worker, "list", theme));
-
-    let mut wrapper = col().key(format!("worker-row-{safe_name}")).w_full().child(
-        row()
-            .w_full()
-            .items_start()
-            .child(clickable_left)
-            .child(preflight_col),
-    );
+    let mut wrapper = col()
+        .key(format!("worker-row-{safe_name}"))
+        .w_full()
+        .child(WORKERS.row_with_action(clickable_left, cells));
 
     if let Some(prov) = worker.provisioning.as_ref()
         && prov.blocked
     {
         wrapper = wrapper.child(
-            row()
-                .key(format!("worker-row-prov-blocked-{safe_name}"))
-                .role("alert")
-                .w_full()
-                .px(16.0)
-                .py(8.0)
-                .gap(8.0)
-                .center_y()
-                .fill(theme.colors.run_failed.alpha(0.09))
-                .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.run_failed.alpha(0.28))
-                .child(icon(&icons::ALERT, 13.0).color(theme.colors.run_failed))
-                .child(
-                    text(format!(
-                        "{}: {} (next try {})",
-                        creation_failure_title(prov),
-                        prov.message,
-                        day_time_label(&prov.retry_at)
-                    ))
-                    .font(theme.kit.ty.small)
-                    .color(theme.colors.run_failed)
-                    .wrap(),
-                ),
+            Callout::danger()
+                .title(format!(
+                    "{}: {} (next try {})",
+                    creation_failure_title(prov),
+                    prov.message,
+                    day_time_label(&prov.retry_at)
+                ))
+                .build(&theme.kit)
+                .key(format!("worker-row-prov-blocked-{safe_name}")),
         );
     }
 
-    if has_divider {
-        wrapper = wrapper.border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle);
-    }
     wrapper
 }
 
@@ -280,7 +255,8 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
                         });
                     return;
                 }
-                let payload = build_worker_json(&s.entity_editor.form_value, &wid);
+                let payload =
+                    build_worker_json(&s.entity_editor.form_value, &wid, WorkerMode::Create);
                 dispatch_entity_save(s, "worker", &wid, Some(payload), None);
             },
             |s: &mut AppState| {
@@ -288,7 +264,7 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
             },
             theme,
         );
-        return settings_page("workers-create-scroll", PageKind::Form, panel, theme);
+        return settings_page("workers-create-scroll", panel, theme);
     }
 
     let (workers, removed_workers) = workers_snapshot(state);
@@ -310,15 +286,18 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
             .key("workers-new-button")
     });
 
-    let mut content = col()
-        .key("workers-list-content")
-        .w_full()
-        .child(settings_page_header(
-            "Workers",
-            Some(&subtitle),
-            new_btn,
-            theme,
-        ));
+    let mut content =
+        col()
+            .key("workers-list-content")
+            .w_full()
+            .gap(16.0)
+            .child(settings_page_header(
+                state,
+                "Workers",
+                Some(&subtitle),
+                new_btn,
+                theme,
+            ));
 
     if let Some(err) = state.workers_ui.error.as_deref()
         && workers.is_empty()
@@ -364,63 +343,10 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
             theme,
         ));
     } else {
-        let header = row()
-            .w_full()
-            .px(16.0)
-            .py(9.0)
-            .gap(12.0)
-            .center_y()
-            .fill(theme.colors.surface.alpha(0.32))
-            .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
-            .child(
-                row().w(160.0).shrink_by(0.0).child(
-                    text("Worker")
-                        .font(theme.kit.ty.small_medium)
-                        .color(theme.colors.text_muted),
-                ),
-            )
-            .child(
-                row().w(96.0).shrink_by(0.0).child(
-                    text("Kind")
-                        .font(theme.kit.ty.small_medium)
-                        .color(theme.colors.text_muted),
-                ),
-            )
-            .child(
-                row().grow(1.2).min_w(140.0).child(
-                    text("Location")
-                        .font(theme.kit.ty.small_medium)
-                        .color(theme.colors.text_muted),
-                ),
-            )
-            .child(
-                row().w(140.0).shrink_by(0.0).child(
-                    text("Slots")
-                        .font(theme.kit.ty.small_medium)
-                        .color(theme.colors.text_muted),
-                ),
-            )
-            .child(
-                row().w(240.0).shrink_by(0.0).child(
-                    text("Preflight")
-                        .font(theme.kit.ty.small_medium)
-                        .color(theme.colors.text_muted),
-                ),
-            );
-
-        let mut table_inner = col().w_full().min_w(836.0).child(header);
-        for (idx, w) in workers.iter().enumerate() {
-            table_inner =
-                table_inner.child(worker_list_row(state, w, idx + 1 < workers.len(), theme));
-        }
-        let table = col()
-            .key("workers-list-table")
-            .w_full()
-            .radius(theme.kit.radius.md)
-            .fill(theme.colors.panel)
-            .border(1.0, theme.colors.border_subtle)
-            .clip_soft(0.0)
-            .child(col().w_full().scroll_x().child(table_inner));
+        let rows = workers
+            .iter()
+            .map(|worker| worker_list_row(state, worker, theme));
+        let table = WORKERS.build(rows, theme);
         content = content.child(table);
     }
 
@@ -428,5 +354,5 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
         content = content.child(removed_workers_card(state, removed_workers, theme));
     }
 
-    settings_page("workers-list-scroll", PageKind::List, content, theme)
+    settings_page("workers-list-scroll", content, theme)
 }

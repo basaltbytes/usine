@@ -9,7 +9,7 @@ Operate local instance folders and remote usine instances from a native desktop 
 
 - **macOS**: macOS 14 (Sonoma) or later for packaged builds (Apple Silicon and Intel). Packaged installers bundle Node.js and a matching `@usine/server` runtime, so local instance folders work without installing Node.js or `@usine/server` separately.
 - **Linux**: glibc 2.36 or later (Debian 12+, Ubuntu 24.04+, Fedora 38+) on `x64` or `arm64` for packaged builds. Packaged archives and `.deb`/`.rpm` packages bundle Node.js and `@usine/server` for zero-setup local mode.
-- **Windows**: Rust (`cargo` and `rustc`) to build and run from source until native Windows installers ship.
+- **Windows** requires an x64 or Arm64 PC. The installer includes Node.js and the matching `@usine/server` runtime.
 - **Remote instances**: an instance [exposed over HTTPS](/guides/expose-an-instance/) and an enrolled member account (no local Node.js or CLI required).
 - **Running from source with local instances**: Node.js 22.22 or later and `@usine/server` built from the repository with pnpm, installed on your login shell `PATH`, or passed with `--server-entry`.
 
@@ -44,7 +44,13 @@ Install a signed Linux release with the user-local installer script (recommended
 
 ### Windows
 
-Build and [run the desktop app from source](#run-from-source) with Cargo. Native Windows installers follow in an upcoming release.
+Until the first signed Windows release is available, [build and run the desktop app from source](#run-from-source) with Cargo.
+
+1. In Windows **Settings > System > About**, check **System type**.
+2. Open the `desktop-v<version>` release on [GitHub Releases](https://github.com/basaltbytes/usine/releases). Download `usine-<version>-windows-x64-setup.exe` for an x64 PC or `usine-<version>-windows-arm64-setup.exe` for an Arm64 PC.
+3. Run the installer and open **Usine** from the Start menu. Setup installs the app for your Windows account in `%LOCALAPPDATA%\usine-rune` without administrator privileges.
+
+The app checks for updates automatically. Select **Restart to update** when an update is ready. To remove the app, uninstall **Usine** from Windows **Settings > Apps**. Your settings, logs, and instance folders stay on disk.
 
 ## Run from source
 
@@ -91,6 +97,8 @@ Select **Connections…** in the sidebar footer to switch between saved local fo
 - **Local folders**: Select **Add local folder…** in **Connections…** and choose a directory. If `usine.yaml` is absent, the app writes a starter `usine.yaml`, creates `agents/` and `.gitignore`, and starts `@usine/server` on loopback. Switching connections or quitting the app stops the managed local server cleanly.
 - **Remote instances**: Enter an `https://` origin URL (or a loopback `http://` URL with an explicit port) and an optional display name, then select **Add & connect**.
 
+The app uses HTTP/2 when the remote server offers it and also supports HTTP/1.1. It requests Brotli or gzip compression for API responses. The live event stream stays uncompressed.
+
 Connection names, folder paths, and remote origins are saved in `usine-rune/config.json` under your platform's configuration directory. Bearer tokens are never written to `config.json`.
 
 ## Sign in to a remote instance
@@ -120,15 +128,27 @@ Removing a saved remote connection in **Connections…** also deletes its stored
 
 ## Set up a local instance
 
-When a local instance folder has no GitHub identity configured, the app opens **Factory setup** natively:
+When a local instance folder has no GitHub identity, the app opens **Factory setup**. Choose a GitHub App or a personal login.
 
-- **Create a GitHub App**: Under **Create GitHub App**, enter an App name (up to 34 characters) and an optional organization, then select **Create GitHub App**. Confirm creation on GitHub in your browser; the browser returns to the app via `usine-desktop://setup` (or a temporary loopback callback when unbundled). Install the App on the account that owns your repositories, then select **Sign in with GitHub** to enroll as the first instance admin.
-- **Use a personal GitHub account**: When a local `gh` login or `USINE_GITHUB_TOKEN` is detected and every configured worker is local, select **Use personal GitHub account** to run as your own GitHub account. See [Use your GitHub login](/guides/use-your-github-login/).
-- **Connect model providers**: Under **Model connections**, sign in to providers or save API keys for your worker targets.
+### Create a GitHub App
 
-If credentials are missing, paste the contents of your saved `github-app.json` into **Restore GitHub App credentials** and select **Restore credentials**. If GitHub rejects the credentials or the App belongs to another account, select **Create another GitHub App**. Confirm **Set aside credentials** to move the old file to a backup. The old App stays on GitHub.
+Enter an App name of up to 34 characters. If one organization owns all the repositories in the registry, the app fills in **GitHub organization**. For a personal account, leave the field blank and sign in to GitHub as the repository owner. One installation covers one account. If the registry lists several owners or GitHub can't find an account, [change the registry](/guides/fix-github-access/#change-the-registry) before creating the App.
 
-Once GitHub setup is ready, you can turn on **Enable supervisor** under **Supervisor setup**. Choose a harness, enter a model, select an effort level, and save. Select **Activate factory** to finish setup. You can also configure the supervisor later in instance settings.
+Select **Create GitHub App** and confirm in your browser. The browser returns to the app through `usine-desktop://setup` or a temporary loopback callback. Install the App on the account that owns your repositories. The desktop app checks the installation automatically. Each access problem has its own row with the available actions. After fixing a problem, select **Check installation** to check immediately. Select **Sign in with GitHub** to enroll as the first instance admin.
+
+If credentials are missing, paste the contents of your saved `github-app.json` into **Restore GitHub App credentials** and select **Restore credentials**. If GitHub rejects the credentials or the App belongs to another account, select **Create another App** before activation. Confirm **Set aside credentials** to move the old file to a backup. The old App stays on GitHub.
+
+### Use a personal GitHub account
+
+If every worker is local, select **Use personal GitHub account** to use your local `gh` login or `USINE_GITHUB_TOKEN`. If the login is unavailable, fix the reported problem and select **Check again**.
+
+A token without the `workflow` scope can still sign in, but GitHub rejects pushes that change files in `.github/workflows`. For a `gh` login, run `gh auth refresh --scopes workflow`. For `USINE_GITHUB_TOKEN`, update the token's permissions. See [Use your GitHub login](/guides/use-your-github-login/).
+
+### Connect model providers and activate the factory
+
+Under **Model connections**, sign in to providers or save API keys for your worker targets.
+
+Once GitHub setup is ready, you can turn on **Enable supervisor** under **Supervisor setup**. Choose a harness, enter a model, select an effort level, and save. Before activation, the status above the form says **Checked when usine opens**. Select **Activate factory** to finish setup. When the runtime is running, the status shows **Ready** or **Not ready** and any reason the server gives. You can also configure the supervisor later in instance settings.
 
 ## Visible pages and essential mode
 
@@ -139,11 +159,111 @@ The desktop app reads `settings.web_pages` from the connected instance and shows
 
 Changes to `settings.web_pages` apply live without restarting the app. See [Essential mode](/guides/open-the-web-ui/#essential-mode) and [Web pages](/reference/configuration/settings/#web-pages).
 
+If you see **No project access**, ask an instance admin to grant you a role. You can still open **Tokens** to manage your tokens and **Connections…** to switch instances, even in essential mode.
+
+## Reopen tasks and runs
+
+Rest the pointer on a board card, task row, or run entry for 150 milliseconds to start loading its details. If you open it while it loads, the app uses the same request. The heading shows information from the list while the rest of the page loads.
+
+The app keeps the eight most recent tasks and four most recent runs in memory, including the open task and run. When you return to one, you can read the saved copy while the app checks for changes. A run keeps up to 1,500 transcript events. Expand the drawer to continue reading on the run page.
+
+Switching connections, restarting the app, or receiving a reset from the server clears these copies. While live updates stay connected, returning to **Overview**, **Board**, or **Tasks** reuses list data until the server reports a relevant change.
+
+When you leave a run, the app saves your place in the transcript, the details you expanded, and how far you read. It keeps these positions on this device for up to 20 runs for 30 days. When you reopen a run, the app loads earlier transcript pages as needed to show the same entry. Updates after the last entry you read count as unread.
+
+## Live updates
+
+During a run, the app combines repeated updates. It refreshes the transcript and active conversation up to four times per second, the board and task details once per second, and statistics once every 10 seconds. Close **Details** under **Statistics** to stop updates to run statistics. Opening a page, requesting a refresh, or saving a change bypasses these intervals.
+
+When you hide the window, only **Needs attention** and the unread conversation count keep updating. Show the window to refresh each affected view once. Updates continue when you minimize the window or cover it with another window.
+
+On a task page, the app checks each open pull request when you open the task and when the pull request’s head commit or state changes. Select **Re-check merge eligibility** beside the pull request to check it again.
+
+If the head changes while you confirm a merge, the dialog closes and the task page shows the new commit’s short SHA. Review the new commits before you select **Merge** again.
+
+## Manage project repositories and lanes
+
+Hover over a project in the sidebar to see its repository count when it has more than one repository.
+
+In project **Settings**, **Project repositories** lists each repository's lane count, GitHub label status, and matching loops. **Proposed** means the repository has no configured lanes. The status includes declared labels and labels used by lanes. A label can count as both missing and failed.
+
+Admins can select **New repository** to register a repository with the instance. Add it to the project under **Identity & repositories** and save the changes.
+
+To change the column order on the board, drag the handle beside a lane under **Board lanes**, or use the up and down buttons. Select **Save changes** to apply the new order.
+
+On **Board**, scroll within a lane to load more cards. A spinner appears as you approach the end of the list. If the next page fails to load, select **Retry** in that lane.
+
+## Review a task
+
+Open a task from **Board** or **Tasks**. If the project has several repositories, select a repository in the task header to open **Tasks** for that repository. Select **All** to see tasks across the project.
+
+- On **Result**, select **Download JSON** beside a step output and choose where to save `<name>.json`. The app marks outputs removed by the retention policy as **Pruned**.
+- If the server returned only part of an issue or pull request description, select **The rest is on GitHub** to read the full text.
+- On **Files**, compare the whole pull request or select an attempt that pushed commits. If only the whole pull request is available, the page tells you whether usine recorded any attempts for that pull request and whether they pushed new commits.
+
+## Check when a page last updated
+
+Look for **Last updated** at the bottom of the page header. It shows the local time when the app last received data for the page. If the server confirms the saved data is still current, the time stays the same. On **Loops**, it appears below the loop counts. **Setup** and **Conversations** omit this line.
+
+While the app loads a task or run, placeholder lines show where the details will appear. An empty board, task list, or conversation list explains how to get started. If the app can't load a task, a red alert shows the error. Select **Retry** to request the task again.
+
+If a read keeps failing for more than a minute, the header shows the latest error. The app keeps the last available data on screen. While live updates are disconnected, the app checks the active page every minute.
+
+- If **Board** or **Tasks** can't load a project, select **Retry**. **Project not found** means the server couldn't find the requested project.
+- If you see **Task not found**, select **Back to the board** to open the project's board. If only the description fails to load, you can still inspect the task and its run history.
+- If you see **GitHub not connected**, select **Finish setup** to open **Setup**.
+
 ## Find page actions
 
-Each page starts with a heading. Look to its right for actions such as **New loop**, **Merge**, or **Activate factory**. On a run page, the heading shows the loop name. The run status and links to related work appear below it.
+Press **Command+K** on macOS or **Ctrl+K** on Windows and Linux to open the command palette. **On this page** lists actions for the current page or open run drawer above the navigation shortcuts. Type to filter the list, use the arrow keys to select an action, and press **Enter**. Press **Esc** to close the palette.
 
-In project and instance settings, use the tabs below the heading to switch between **General**, **Access**, and **History**. Your permissions determine which tabs appear. Lists use the available width. Editors stay in a narrower column on wide windows.
+For example, on a task, search for **Move to** and select a lane. While a move saves, **Move to** is unavailable for other tasks in the project. On the **Result** tab, you can also run actions from the newest run in **History**. On **Overview**, search for the title of a notice to find its actions. The palette keeps the same confirmation steps as the page. If a permission blocks an action, the disabled entry shows the reason.
+
+Look to the right of the page heading for actions such as **New loop**, **Merge**, or **Activate factory**. On a run page, the heading shows the loop name. The run status and links to related work appear below it.
+
+If your permissions prevent all actions on a run, the run page and drawer show the server's explanation in place of the action buttons. The palette shows the same explanation under **Run actions**. When you can intervene in a live session, you can message the agent from the run page or the **Transcript** tab in the drawer.
+
+On **Board** and **Loops**, a divider separates the fixed heading and actions from the content you can scroll.
+
+When you move a card on the **Board**, it appears in the destination lane immediately. You can move another card in the same project as soon as the server confirms the move, even while the board syncs. If the move fails, the card returns to its original lane.
+
+In project and instance settings, use the tabs below the heading to switch between **General**, **Access**, and **History**. Your permissions determine which tabs appear. Lists and editors use the full available width. The tabs stay in place when you switch views.
+
+On a task, select **Result**, **Files**, **Issue**, or **Walkthrough** when available. The underline marks the active tab on task and settings pages.
+
+Use the segmented controls to switch between **Flow** and **List** on **Loops**, choose a run drawer tab, or compare changes in **Unified** or **Split** view. In **History**, select a revision kind to filter the list. Scroll the control horizontally if the window is too narrow to show all kinds. In statistics, select **7d**, **30d**, or **all** to change the reporting period.
+
+## Inspect a run
+
+Check the line below the heading on the run page or in the drawer. It shows the current attempt, the result, or why the run is waiting. For example, it identifies the worker where an earlier attempt still needs to stop. Pausing a loop holds new attempts and retries. An attempt already in progress keeps running.
+
+The run page shows one attempt at a time. As you scroll, the outline highlights the checkpoint for the first visible entry. Select a checkpoint to jump to it.
+
+If the run is waiting for CI, select **Waiting for CI** in the task summary to open the pull request's checks on GitHub. The link stays available while an earlier attempt stops.
+
+If you see **Personal token**, attempts use the named account's GitHub token. The token has access to every repository that account can access and has no expiry. With `permissions: read`, only the pre-push hook stops pushes. The token still allows writes through the GitHub API.
+
+- In the transcript, tool output shows the first 16,000 characters. Select **Show all** to read the full output in the same block. **Copy** copies the full output even before you expand it.
+- To inspect the event that opened the run, select **Trigger** and expand **Raw details**. Use **Copy code** on the highlighted JSON block to copy the payload.
+- **Retry** uses the saved agent definition. **Retry with current agent** appears when the definition has changed since the run and the server allows the action.
+
+## Review items that need attention
+
+Open **Overview** or select the bell in the toolbar. **Needs attention** groups entries by kind and shows the count for each group. Hover over a relative time to see the exact timestamp. If the server supplies no time for the entry or its run, **First seen** shows when the desktop app first received the entry during this session.
+
+Select **Details** to read the full notice with Markdown formatting. Select a linked heading to open the issue or pull request in your browser. For an exhausted cycle budget, you can also select **Open item**.
+
+When you approve, cancel, or retry a run, the selected button shows progress, such as **Approving…**. The same applies when you dismiss an entry or reset a cycle budget. Until the server responds, you can’t repeat the action or select another action on that entry or run. On success, the entry disappears. If the action fails, the app shows the error and enables the buttons again. To restore a dismissed entry, expand **Dismissed** and select **Undo**.
+
+While an operation runs, its button shows a spinner. Other actions on the same target, including **Retry** and **Dismiss** for the same run, are disabled. If the operation fails or you lack permission, the reason appears beside the button. If the server restarts during an operation, the buttons become available again. Check the result before you retry.
+
+On **Overview**, **Running** and **Recent runs** show the approval reason when the run has one. Hover over the reason to read the full text.
+
+## Read tables
+
+Tables on **Overview**, **Tasks**, and settings pages use the full width of their cards. In a narrow window, scroll horizontally inside a card to see the remaining columns.
+
+On **Tasks**, hover over a shortened title to see the full title. The column headings stay visible as you scroll down the list.
 
 ## Configure the supervisor and loop access
 
@@ -157,17 +277,31 @@ For an issue or pull request loop, set [**Item access**](/reference/configuratio
 
 ## Edit configuration
 
-The server supplies the starting configuration for new entities. In an editor, select **Edit as text** to work in YAML or Markdown. The server checks your draft as you type. If the text has errors, correct them before selecting **Edit as form**. Select **View history** to see revisions for the open entity.
+The server supplies the starting configuration for new entities. In an editor, select **Edit as text** to work in YAML or Markdown. The server checks your draft as you type. Use the line numbers beside the text to find a reported error. If a file fails to load, the editor explains what went wrong and shows the failing expression when the server supplies one. Correct any errors before selecting **Edit as form**.
 
+When the entity has a revision, **Changed by** shows who made the last change and how long ago. Select **View history** to see revisions for the open entity.
+
+- To save from a configuration form or the source editor, press **Command+Enter** on macOS or **Ctrl+Enter** on Windows and Linux.
+- In the label form, the same shortcut applies the label and saves pending Flow changes. To stage the label without saving, use the form button. **Command+S** on macOS or **Ctrl+S** on Windows and Linux saves pending changes on **Loops**.
+- To insert a payload field, press **Ctrl+Space** in a loop condition, approval expression, priority, or prompt. This also works in the expanded prompt editor.
+
+When you save a form, the app keeps settings it doesn't display, including nested settings added in newer server versions. Clear an optional field to remove it. Changing a worker's kind keeps shared settings such as the concurrency limit and pause status. For example, switching from **SSH** to **Local** removes the SSH destination, port, and identity file.
+
+- In **Loops > Flow**, select a loop and open **Loop actions** (•••) beside **Preview**. Choose **Edit as text** to change the Markdown or YAML source, including [agent tools](/reference/configuration/loops/#agent-tools). If you have unsaved Flow changes, choose **Keep editing** to return and save them or **Discard** to open the saved source. **Save changes** reloads the loop in the form.
+- When project history is available, choose **View history** from the same menu to see revisions for this loop. If you have permission to delete the loop, choose **Delete loop**, check the loop name, and confirm.
 - In **Loops > List**, select **Open loop** under **Not loaded** to repair the YAML frontmatter or Markdown prompt. Save the correction, or select **Delete** and confirm to remove the loop.
 - In the loop editor, choose a stream under **Runs on**. For **Schedule**, enter a cron expression and time zone. Plugin streams show their declared settings. For item streams, use **Backfill** to include or skip existing items, or keep the stream default.
+- Select **Fields** beside a trigger condition, approval condition, or prompt to search the fields that the server provides for the selected stream, including plugin streams. Select a path to insert it at the cursor. In a prompt, the app adds `{{ }}` around a new expression. Replace `[0]` with the list index you need.
+- To copy a path, select **Copy field** beside **Repositories**, or choose a stream under **Copy a loop field** in the label form. Select a path to copy it to the clipboard.
 - In **Plugins**, open a plugin and edit its settings. For each secret, enter the name of the environment variable that holds it on the server. Keep secret values out of the configuration.
 
 Hover over a board title, repository, loop, or worker name to read the full text. Hover over a label to read its GitHub description or over a machine's elapsed time to see the timestamp.
 
 ## Message the supervisor
 
-Open **Conversations** to start a thread or reply to a message. To ask about a specific run, open the run drawer and use **Message the supervisor about this run**. Press **Enter** to send or **Shift+Enter** to start a new line.
+Open **Conversations** to start a thread or reply to a message. To ask about a specific run, open the run drawer and use **Message the supervisor about this run**. Press **Enter** to send or **Shift+Enter** to start a new line. Your message stays visible while the thread refreshes.
+
+The scope picker lists only the projects and instance where you can post. Posting requires **operate** access to the selected scope. If you lack access, the app shows a read-only notice in place of the message box and attachment controls.
 
 Select **Attach files**, paste a screenshot or copied files, or drop files onto the message box. A message can include up to eight files totaling 2 MiB. Select a filename to remove it before sending. The thread shows image previews and captions. Select an attachment's filename in the thread to save a copy. Everyone who can read the thread can download its files.
 
@@ -205,14 +339,14 @@ Packaged desktop builds check for updates automatically in the background:
 
 Select **Updates…** in the sidebar footer to view your installed version and active channel, check for updates manually, switch channels, or apply a staged update.
 
-Before staging an update, the app verifies the download's exact byte size and SHA-256 digest while streaming, then verifies its platform signature (Apple Developer ID signature, expected Team ID, bundle identifier `dev.usine.desktop`, Hardened Runtime, and notarization on macOS; Ed25519 signature verification on Linux). Verified updates stage beside the installed build. Select **Restart to update** to swap the active build atomically and relaunch into the new version.
+The app checks the download size and SHA-256 digest against the channel manifest. On macOS, it verifies the Apple Developer ID signature, Team ID, bundle identifier `dev.usine.desktop`, Hardened Runtime, and notarization. On Linux, it checks the Ed25519 signature. On Windows, it extracts the ZIP and checks the Authenticode signature and publisher of `usine-rune.exe`. Select **Restart to update** to launch the verified version.
 
 ### Switch between Stable and Next
 
 The desktop app publishes two release channels, each paired 1:1 with the matching `@usine/server` npm dist-tag:
 
 - **Stable** tracks stable `@usine/server` releases (`latest`).
-- **Next** tracks prerelease `@usine/server` snapshots (`next`). After CI passes on `main`, changes to the desktop app, runtime bundling, macOS or Linux packaging, or API contract trigger a new Next build. Maintainers can also publish a Next build manually.
+- **Next** tracks prerelease `@usine/server` snapshots (`next`). After CI passes on `main`, changes to the desktop app, runtime bundling, macOS, Linux, or Windows packaging, or API contract trigger a new Next build. Maintainers can also publish a Next build manually.
 
 To switch channels, open **Updates…** in the sidebar footer, select **Stable** or **Next**, and confirm the switch. Your channel preference is saved in `usine-rune/config.json`.
 
@@ -223,6 +357,7 @@ The updater follows the active channel's current manifest rather than SemVer ver
 How updates apply depends on how you installed the app:
 
 - **Writable macOS `.app` bundles** (including Homebrew cask installs in `/Applications`) and **Linux user-local installs** (`install-linux.sh`) download, verify, and swap in place.
+- **Windows per-user installs** stage updates in a new version folder and switch the Start menu shortcut and `usine-desktop://` links to the new executable on launch.
 - **Read-only or Gatekeeper App-Translocated bundles** (for example, launched directly from a mounted `.dmg` or `Downloads`) link to the download instead of updating in place. Move **Usine.app** to `/Applications` to enable in-place updates.
 - **Package-managed installs** (such as Linux `.deb`, `.rpm`, or Nix installs) display **Updated by your package manager** and show upgrade instructions instead of mutating managed files.
 - **Source builds** launched from a repository checkout or Cargo target directory display **Updated from your source checkout**.
@@ -240,7 +375,7 @@ Disable update checks with an environment variable or a macOS preference:
 
 ## Version compatibility
 
-One app can connect to local and remote instances on different releases, including different **Next** builds. Before sending authenticated requests, the app checks each instance’s [API versions](/reference/operator-api/#paths-and-versions).
+One app can connect to local and remote instances on different releases, including different **Next** builds. When reconnecting with a saved token, the app checks the instance’s [API versions](/reference/operator-api/#paths-and-versions) and your session in parallel. It reports any version mismatch first. Once both checks pass, the app loads the overview and other instance data together.
 
 For API 0.x, the app and instance compare fingerprints of the API and message catalog. An older instance without a fingerprint requires the exact same release of the app. Update both the app and the instance to use fingerprint matching.
 

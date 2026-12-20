@@ -5,6 +5,7 @@
 
 mod issue;
 mod overview;
+mod paging;
 
 use std::path::PathBuf;
 
@@ -209,6 +210,40 @@ fn make_task(num: u64, title: &str, labels: &[&str]) -> BoardTaskView {
 }
 
 #[test]
+fn second_card_move_waits_for_the_write_but_not_for_the_board_reload() {
+    let (mut rt, mut rx) = build_board_runtime();
+    let project = rt.state.project_by_id("core").unwrap();
+    let ready = project
+        .board
+        .lanes
+        .iter()
+        .find(|lane| lane.id() == "ready")
+        .unwrap();
+    let first = ready.items()[0].clone();
+    let second = ready.items()[1].clone();
+    drain_commands(&mut rx);
+    super::commit_board_move(&mut rt.state, "core", &first, "working");
+    super::commit_board_move(&mut rt.state, "core", &second, "working");
+    assert!(
+        matches!(rx.try_recv(),Ok(AppCommand::MoveItemLane { item_key, .. }) if item_key == first.item_key)
+    );
+    assert!(rx.try_recv().is_err());
+
+    apply_event(
+        &mut rt,
+        BackendEvent::BoardMoveFinished {
+            project: "core".into(),
+            item_key: first.item_key,
+            error: None,
+        },
+    );
+    super::commit_board_move(&mut rt.state, "core", &second, "working");
+    assert!(
+        matches!(rx.try_recv(),Ok(AppCommand::MoveItemLane { item_key, .. }) if item_key == second.item_key)
+    );
+}
+
+#[test]
 fn board_optimistic_dnd_move_and_rollback_with_zero_live_only_warnings() {
     let (mut rt, mut rx) = build_board_runtime();
 
@@ -409,93 +444,6 @@ fn clicking_draggable_card_under_threshold_navigates_to_origin_issue() {
         },
         "clicking a card below 6px must navigate to TaskDetail using origin_item().number"
     );
-}
-
-#[test]
-fn foldable_lane_rail_expands_loads_history_retries_and_refolds() {
-    let (mut rt, mut rx) = build_board_runtime();
-
-    // Closed lane folds by default into a 40px inline rail.
-    let rail_el = rt
-        .elements()
-        .into_iter()
-        .find(|e| e.key.as_deref() == Some("lane-rail-closed"))
-        .expect("closed lane should render folded inline LaneRail by default");
-    assert!(
-        (rail_el.rect[2] - 40.0).abs() < 1.0,
-        "folded LaneRail must be 40px wide, got {}",
-        rail_el.rect[2]
-    );
-    assert!(rt.find("lane-col-closed").is_none());
-    assert!(rt.find("board-history-footer").is_none());
-
-    // Click rail to unfold -> SetLaneFolded(false) + LoadFoldedLane(offset: 0) + Loading tasks…
-    click_key(&mut rt, "lane-rail-closed");
-    assert!(rt.find("lane-col-closed").is_some());
-    assert!(rt.find("lane-loading-closed").is_some());
-    let cmds = drain_commands(&mut rx);
-    assert!(cmds.iter().any(|c| matches!(
-        c,
-        AppCommand::SetLaneFolded { project, lane_id, folded: false }
-            if project == "core" && lane_id == "closed"
-    )));
-    assert!(cmds.iter().any(|c| matches!(
-        c,
-        AppCommand::LoadFoldedLane { project, lane, offset: 0 }
-            if project == "core" && lane == "closed"
-    )));
-
-    // Deliver paginated page 0 with next_offset -> renders items and Load more button.
-    apply_event(
-        &mut rt,
-        BackendEvent::FoldedLaneLoaded {
-            project: "core".to_owned(),
-            lane: "closed".to_owned(),
-            offset: 0,
-            items: vec![make_task(101, "Archived task 101", &["ui"])],
-            next_offset: Some(1),
-        },
-    );
-    assert!(rt.find("board-card-acme/core#101").is_some());
-    assert!(rt.find("lane-load-more-closed").is_some());
-
-    // Clicking Load more requests offset 1.
-    click_key(&mut rt, "lane-load-more-closed");
-    let more_cmds = drain_commands(&mut rx);
-    assert!(more_cmds.iter().any(|c| matches!(
-        c,
-        AppCommand::LoadFoldedLane { project, lane, offset: 1 }
-            if project == "core" && lane == "closed"
-    )));
-
-    // Deliver failure -> renders retry button, clicking retries.
-    apply_event(
-        &mut rt,
-        BackendEvent::FoldedLaneLoadFailed {
-            project: "core".to_owned(),
-            lane: "closed".to_owned(),
-            error: "timeout".to_owned(),
-        },
-    );
-    assert!(rt.find("lane-retry-closed").is_some());
-    click_key(&mut rt, "lane-retry-closed");
-    let retry_cmds = drain_commands(&mut rx);
-    assert!(retry_cmds.iter().any(|c| matches!(
-        c,
-        AppCommand::LoadFoldedLane { project, lane, .. }
-            if project == "core" && lane == "closed"
-    )));
-
-    // Refold via lane header fold button.
-    click_key(&mut rt, "lane-fold-btn-closed");
-    assert!(rt.find("lane-rail-closed").is_some());
-    assert!(rt.find("lane-col-closed").is_none());
-    let fold_cmds = drain_commands(&mut rx);
-    assert!(fold_cmds.iter().any(|c| matches!(
-        c,
-        AppCommand::SetLaneFolded { project, lane_id, folded: true }
-            if project == "core" && lane_id == "closed"
-    )));
 }
 
 #[test]
@@ -706,7 +654,7 @@ fn card_menu_open_run_lazy_history_cancel_dialog_run_again_and_move_to() {
     let again_cmds = drain_commands(&mut rx);
     assert!(again_cmds.iter().any(|c| matches!(
         c,
-        AppCommand::RunAgainUnchanged { item_key: Some(ik), run_id, open_on_claim: true }
+        AppCommand::RunAgainUnchanged { item_key: Some(ik), run_id, open_on_claim: true, .. }
             if ik == "acme/core#139" && run_id == "run-139"
     )));
     apply_event(

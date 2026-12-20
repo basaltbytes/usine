@@ -1,7 +1,7 @@
 //! Shared form layouts: vertical field blocks, horizontal setting rows, read-only fact rows,
 //! and right-aligned dialog footers.
 
-use rune::{El, col, row, text};
+use rune::{El, col, el, row, text};
 
 use crate::theme::UsineTheme;
 
@@ -110,4 +110,11 @@ pub fn dialog_footer(buttons: Vec<El>) -> El {
         .flex_wrap()
         .justify_end()
         .children(buttons)
+}
+/// Subtle horizontal hairline divider between grouped [`field_row`] entries inside a card.
+pub fn field_divider(theme: &UsineTheme) -> El {
+    el().w_full()
+        .h(1.0)
+        .fill(theme.colors.border_subtle)
+        .a11y_hidden()
 }

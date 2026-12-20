@@ -16,7 +16,7 @@ mod tests;
 
 use crate::state::{AppState, TaskState, full_time_label};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{loading_skeleton_panel, panel_card};
+use crate::ui::components::{compact_empty_state, loading_skeleton_panel, standard_card};
 use crate::ui::task_detail::outputs;
 use controls::{reset_banner_view, stale_banner_view};
 use rune::{Color, El, Icon, ScrollSpec, Tx, col, row, text};
@@ -74,11 +74,11 @@ pub fn walkthrough_icon(name: Option<&str>) -> &'static Icon {
     }
 }
 
-/// Maps a [`FileStatus`] to its Catppuccin Mocha semantic color.
+/// Maps a [`FileStatus`] to its themed semantic color.
 pub fn file_status_tone(status: FileStatus, theme: &UsineTheme) -> Color {
     match status {
         FileStatus::A => theme.colors.run_succeeded,
-        FileStatus::M => theme.colors.run_active,
+        FileStatus::M => theme.colors.warning,
         FileStatus::D => theme.colors.run_failed,
         FileStatus::R => theme.colors.accent,
     }
@@ -202,8 +202,8 @@ fn single_column_walkthrough(content: El, theme: &UsineTheme) -> El {
         .scroll(ScrollSpec {
             stick_bottom: false,
         })
-        .child(content.w_full().px(24.0).pt(16.0).pb(40.0).gap(16.0))
-        .scroll_bar(&theme.kit);
+        .child(content.w_full().px(24.0).pt(16.0).pb(24.0).gap(16.0))
+        .scroll_bar_styled(theme.scroll_bar());
 
     col()
         .key("task-walkthrough-tab")
@@ -226,11 +226,7 @@ pub fn view(
 ) -> El {
     let Some(selected) = outputs::selected_walkthrough(walkthroughs, task_state) else {
         return single_column_walkthrough(
-            col().child(
-                text("No walkthrough available.")
-                    .font(theme.kit.ty.ui)
-                    .color(theme.colors.text_muted),
-            ),
+            col().child(compact_empty_state("No walkthrough available.", theme)),
             theme,
         );
     };
@@ -281,7 +277,10 @@ pub fn view(
             if let Some(banner) = stale_banner_view(selected, pr_head, 0, default_strings, theme) {
                 inner = inner.child(banner);
             }
-            single_column_walkthrough(inner.child(loading_skeleton(theme)), theme)
+            single_column_walkthrough(
+                inner.child(loading_skeleton_panel("Loading walkthrough…", 4, theme)),
+                theme,
+            )
         }
         Some(c) if c.error.is_some() => {
             let err = c.error.clone().unwrap_or_default();
@@ -338,7 +337,7 @@ pub fn view(
                     theme,
                 };
 
-                let mut left_inner = col().w_full().pt(16.0).pb(40.0).gap(18.0);
+                let mut left_inner = col().w_full().pt(16.0).pb(24.0).gap(16.0);
 
                 if let Some(banner) =
                     stale_banner_view(selected, pr_head, live_distance, strings, theme)
@@ -387,10 +386,11 @@ pub fn view(
                         stick_bottom: false,
                     })
                     .child(left_inner)
-                    .scroll_bar(&theme.kit);
+                    .scroll_bar_styled(theme.scroll_bar());
 
                 let right_scroll = col()
                     .key("walkthrough-nav-scroll")
+                    .fill(theme.colors.panel)
                     .w(268.0)
                     .h_full()
                     .min_h(0.0)
@@ -405,7 +405,7 @@ pub fn view(
                             .pb(24.0)
                             .child(nav::walkthrough_nav_view(&ctx)),
                     )
-                    .scroll_bar(&theme.kit);
+                    .scroll_bar_styled(theme.scroll_bar());
 
                 col()
                     .key("task-walkthrough-tab")
@@ -421,7 +421,7 @@ pub fn view(
                             .shrink()
                             .min_h(0.0)
                             .px(24.0)
-                            .gap(28.0)
+                            .gap(24.0)
                             .items_stretch()
                             .child(left_scroll)
                             .child(right_scroll),
@@ -478,41 +478,39 @@ pub fn view(
             }
             single_column_walkthrough(
                 inner.child(
-                    panel_card(theme).key("task-walkthrough-load-card").child(
-                        row()
-                            .w_full()
-                            .center_y()
-                            .justify_between()
-                            .gap(12.0)
-                            .child(
-                                text("Walkthrough ready.")
-                                    .font(theme.kit.ty.ui)
-                                    .color(theme.colors.text_muted),
-                            )
-                            .child(
-                                Button::new("Load walkthrough")
-                                    .icon(&icons::LAYERS)
-                                    .variant(ButtonVariant::Contrast)
-                                    .control_size(ControlSize::Small)
-                                    .on_press(move |s: &mut AppState| {
-                                        outputs::dispatch_walkthrough_load(
-                                            s,
-                                            rid.clone(),
-                                            name.clone(),
-                                            false,
-                                        );
-                                    })
-                                    .build(&theme.kit)
-                                    .key("task-walkthrough-load-btn"),
-                            ),
-                    ),
+                    standard_card(theme)
+                        .key("task-walkthrough-load-card")
+                        .child(
+                            row()
+                                .w_full()
+                                .center_y()
+                                .justify_between()
+                                .gap(12.0)
+                                .child(
+                                    text("Walkthrough ready.")
+                                        .font(theme.kit.ty.ui)
+                                        .color(theme.colors.text_muted),
+                                )
+                                .child(
+                                    Button::new("Load walkthrough")
+                                        .icon(&icons::LAYERS)
+                                        .variant(ButtonVariant::Contrast)
+                                        .control_size(ControlSize::Small)
+                                        .on_press(move |s: &mut AppState| {
+                                            outputs::dispatch_walkthrough_load(
+                                                s,
+                                                rid.clone(),
+                                                name.clone(),
+                                                false,
+                                            );
+                                        })
+                                        .build(&theme.kit)
+                                        .key("task-walkthrough-load-btn"),
+                                ),
+                        ),
                 ),
                 theme,
             )
         }
     }
-}
-
-fn loading_skeleton(theme: &UsineTheme) -> El {
-    loading_skeleton_panel("Loading walkthrough…", "", 4, theme).key("task-walkthrough-loading")
 }

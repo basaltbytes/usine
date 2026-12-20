@@ -3,13 +3,14 @@
 mod header;
 
 use crate::state::{AppState, TaskState};
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{UsineTheme, icons, tone_border};
+use crate::ui::components::compact_empty_state;
 use header::render_file_header;
 use rune::{Color, Cursor, El, KeyEvent, Tx, col, icon, row, text};
 use rune_kit::diff::{
     DiffLabel, DiffLook, DiffMode, DiffState, DiffView, FileDiff, FoldRow, parse,
 };
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune_kit::{Button, ButtonVariant, ControlSize, SegmentedControl};
 use usine_rune_core::api::types::{
     ChangedFileView, FileChangesScope, FileChangesView, FilePatchView,
 };
@@ -62,7 +63,7 @@ pub fn is_file_expanded(
     file_default_expanded(file, total_files) ^ task_state.expanded_diff_files.contains(&key)
 }
 
-/// Maps a wire file status string to its single-letter badge and Catppuccin Mocha tone.
+/// Maps a wire file status string to its single-letter badge and themed tone.
 pub fn status_badge_spec(status: &str, theme: &UsineTheme) -> (&'static str, Color) {
     match WireStatus::parse(status) {
         WireStatus::Added => ("A", theme.colors.run_succeeded),
@@ -191,7 +192,7 @@ fn extract_hunks(raw: &str) -> Option<&str> {
 }
 
 /// Builds the themed [`DiffLook`] palette for [`DiffView`].
-pub fn catppuccin_diff_look(theme: &UsineTheme) -> DiffLook {
+pub fn diff_look(theme: &UsineTheme) -> DiffLook {
     let c = &theme.colors;
     DiffLook::from_kit(&theme.kit)
         .bg(c.canvas)
@@ -261,7 +262,7 @@ pub fn file_changes_view(
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
         .child(
             row()
-                .gap(10.0)
+                .gap(12.0)
                 .center_y()
                 .child(icon(&icons::FILE_DIFF, 14.0).color(theme.colors.text_muted))
                 .child(
@@ -294,7 +295,7 @@ pub fn file_changes_view(
                         .child(
                             Button::new("Expand all")
                                 .variant(ButtonVariant::GhostMuted)
-                                .control_size(ControlSize::Mini)
+                                .control_size(ControlSize::Small)
                                 .on_press(move |s: &mut AppState| {
                                     if let Some(active) = s.active_task.as_mut() {
                                         for (idx, k, def_exp) in &expand_entries {
@@ -317,7 +318,7 @@ pub fn file_changes_view(
                         .child(
                             Button::new("Collapse all")
                                 .variant(ButtonVariant::GhostMuted)
-                                .control_size(ControlSize::Mini)
+                                .control_size(ControlSize::Small)
                                 .on_press(move |s: &mut AppState| {
                                     if let Some(active) = s.active_task.as_mut() {
                                         for (idx, k, def_exp) in &collapse_entries {
@@ -354,11 +355,11 @@ pub fn file_changes_view(
                 .key(format!("diff-truncated-notice-{pull_number}"))
                 .w_full()
                 .px(24.0)
-                .py(7.0)
+                .py(6.0)
                 .gap(8.0)
                 .center_y()
                 .fill(theme.colors.warning.alpha(0.08))
-                .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.warning.alpha(0.28))
+                .border_sides([0.0, 0.0, 1.0, 0.0], tone_border(theme.colors.warning))
                 .child(icon(&icons::INFO, 13.0).color(theme.colors.warning))
                 .child(
                     text("GitHub limited this file list. Open the pull request on GitHub for the full list.")
@@ -371,13 +372,10 @@ pub fn file_changes_view(
     }
 
     if changes.files.is_empty() {
-        return stack.child(
-            row().w_full().padding(24.0).child(
-                text("No files changed in this comparison.")
-                    .font(theme.kit.ty.ui)
-                    .color(theme.colors.text_muted),
-            ),
-        );
+        return stack.child(row().w_full().padding(24.0).child(compact_empty_state(
+            "No files changed in this comparison.",
+            theme,
+        )));
     }
 
     let cache_key = (
@@ -405,10 +403,10 @@ pub fn file_changes_view(
         },
     )
     .key(format!("pr-diff-view-{pull_number}"))
-    .look(catppuccin_diff_look(theme))
+    .look(diff_look(theme))
     .code_font(theme.mono_table())
     .fold_row(FoldRow::Summary)
-    .scroll_bar(true)
+    .scroll_bar_styled(theme.scroll_bar())
     .header_height(FILE_HEADER_HEIGHT)
     .labels(|label| match label {
         DiffLabel::BinaryFile => Some("Patch omitted (binary or too large).".to_owned()),
@@ -448,66 +446,25 @@ pub fn file_changes_view(
 }
 
 fn render_mode_segmented(pull_number: u64, active: DiffMode, theme: &UsineTheme) -> El {
-    let modes = [
-        (DiffMode::Unified, "Unified", "unified"),
-        (DiffMode::Split, "Split", "split"),
-    ];
-    let mut seg = row()
-        .key(format!("diff-mode-switch-{pull_number}"))
-        .padding(2.0)
-        .gap(2.0)
-        .radius(theme.kit.radius.sm)
-        .fill(theme.colors.canvas)
-        .border(1.0, theme.colors.border_subtle);
-
-    for (mode, label, suffix) in modes {
-        let selected = active == mode;
-        seg = seg.child(
-            row()
-                .key(format!("diff-mode-{suffix}-{pull_number}"))
-                .role("button")
-                .a11y_selected(selected)
-                .h(22.0)
-                .px(8.0)
-                .center()
-                .radius(4.0)
-                .fill(if selected {
-                    theme.colors.accent.alpha(0.16)
-                } else {
-                    Color::TRANSPARENT
-                })
-                .hover(if selected {
-                    theme.colors.accent.alpha(0.22)
-                } else {
-                    theme.colors.surface.alpha(0.65)
-                })
-                .cursor(Cursor::Pointer)
-                .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
-                    if let Some(active_task) = s.active_task.as_mut() {
-                        active_task.diff_mode = mode;
-                        for ds in active_task.pr_diff_states.values_mut() {
-                            ds.set_mode(mode);
-                        }
-                        tx.animated();
-                    }
-                })
-                .child(
-                    text(label)
-                        .font(if selected {
-                            theme.badge_xs_bold()
-                        } else {
-                            theme.badge_xs()
-                        })
-                        .color(if selected {
-                            theme.colors.accent
-                        } else {
-                            theme.colors.text_muted
-                        }),
-                ),
-        );
-    }
-
-    seg
+    let modes = [DiffMode::Unified, DiffMode::Split];
+    SegmentedControl::new(
+        &["Unified", "Split"],
+        modes.iter().position(|&mode| mode == active),
+    )
+    .label("Diff mode")
+    .fit()
+    .on_pick(move |s: &mut AppState, index, tx| {
+        if let Some(task) = s.active_task.as_mut() {
+            let mode = modes[index];
+            task.diff_mode = mode;
+            for diff in task.pr_diff_states.values_mut() {
+                diff.set_mode(mode);
+            }
+            tx.animated();
+        }
+    })
+    .build(&theme.segmented_kit())
+    .key(format!("diff-mode-switch-{pull_number}"))
 }
 
 fn render_wrap_toggle(pull_number: u64, wrap: bool, theme: &UsineTheme) -> El {
@@ -515,8 +472,8 @@ fn render_wrap_toggle(pull_number: u64, wrap: bool, theme: &UsineTheme) -> El {
         .key(format!("diff-wrap-toggle-{pull_number}"))
         .role("button")
         .a11y_selected(wrap)
-        .h(26.0)
-        .px(9.0)
+        .h(28.0)
+        .px(8.0)
         .center()
         .radius(theme.kit.radius.sm)
         .fill(if wrap {
@@ -527,7 +484,7 @@ fn render_wrap_toggle(pull_number: u64, wrap: bool, theme: &UsineTheme) -> El {
         .border(
             1.0,
             if wrap {
-                theme.colors.accent.alpha(0.45)
+                tone_border(theme.colors.accent)
             } else {
                 theme.colors.border_subtle
             },
@@ -550,9 +507,9 @@ fn render_wrap_toggle(pull_number: u64, wrap: bool, theme: &UsineTheme) -> El {
         .child(
             text("Wrap")
                 .font(if wrap {
-                    theme.badge_xs_bold()
+                    theme.kit.ty.small_medium
                 } else {
-                    theme.badge_xs()
+                    theme.kit.ty.small
                 })
                 .color(if wrap {
                     theme.colors.accent
@@ -781,7 +738,7 @@ mod tests {
         }
 
         // Switch Unified -> Split mode.
-        click_key(&mut rt, "diff-mode-split-188");
+        click_key(&mut rt, "diff-mode-switch-188/segment1");
         {
             let ts = rt.state.active_task.as_ref().unwrap();
             assert_eq!(ts.diff_mode, DiffMode::Split);
@@ -839,7 +796,7 @@ mod tests {
 
         // Expand back & switch to Unified, then verify click-to-focus on the diff viewport.
         click_key(&mut rt, "diff-expand-all-188");
-        click_key(&mut rt, "diff-mode-unified-188");
+        click_key(&mut rt, "diff-mode-switch-188/segment0");
         click_key(&mut rt, "pr-diff-viewport-188");
         assert!(
             rt.elements()

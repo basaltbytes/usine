@@ -1,7 +1,7 @@
+use super::inline_pill;
 use crate::state::{full_time_label, relative_time};
 use crate::theme::UsineTheme;
-use crate::ui::components::{compact_pill, tone_dot};
-use rune::{El, row, text};
+use rune::{El, el, row, text};
 use usine_rune_core::api::types::{PreflightCheckView, ProvisioningPauseView, WorkerDeskView};
 
 fn worker_status_color(worker: &WorkerDeskView, theme: &UsineTheme) -> rune::Color {
@@ -48,7 +48,7 @@ fn preflight_badge(preflight: Option<&PreflightCheckView>, theme: &UsineTheme) -
             } else {
                 message.clone()
             };
-            compact_pill("Preflight degraded", theme.colors.warning, theme).help(tip)
+            inline_pill("Preflight degraded", theme.colors.warning, Some(tip), theme)
         }
         Some(PreflightCheckView::Deferred {
             checked_at,
@@ -59,7 +59,12 @@ fn preflight_badge(preflight: Option<&PreflightCheckView>, theme: &UsineTheme) -
             } else {
                 message.clone()
             };
-            compact_pill("Preflight deferred", theme.colors.run_waiting, theme).help(tip)
+            inline_pill(
+                "Preflight deferred",
+                theme.colors.run_waiting,
+                Some(tip),
+                theme,
+            )
         }
         Some(PreflightCheckView::Failed {
             checked_at,
@@ -72,7 +77,12 @@ fn preflight_badge(preflight: Option<&PreflightCheckView>, theme: &UsineTheme) -
                 (None, false) => message.clone(),
                 (None, true) => full_time_label(checked_at),
             };
-            compact_pill("Preflight failed", theme.colors.run_failed, theme).help(tip)
+            inline_pill(
+                "Preflight failed",
+                theme.colors.run_failed,
+                Some(tip),
+                theme,
+            )
         }
         Some(PreflightCheckView::Unknown) => text("Preflight unknown")
             .font(theme.kit.ty.small)
@@ -112,11 +122,7 @@ fn provisioning_notice(pause: &ProvisioningPauseView, theme: &UsineTheme) -> El 
     } else {
         theme.colors.warning
     };
-    let mut pill = compact_pill(&label, tone, theme);
-    if let Some(tip) = tip {
-        pill = pill.help(tip);
-    }
-    pill
+    inline_pill(&label, tone, tip, theme)
 }
 
 /// Sleek horizontal workers footer strip — read-only, strictly omitting links to `/workers` or `/settings`.
@@ -124,7 +130,7 @@ pub(super) fn workers_line(workers: &[WorkerDeskView], theme: &UsineTheme) -> El
     let mut footer = row()
         .key("overview-workers-line")
         .w_full()
-        .pt(14.0)
+        .pt(12.0)
         .gap(20.0)
         .center_y()
         .flex_wrap()
@@ -148,7 +154,12 @@ pub(super) fn workers_line(workers: &[WorkerDeskView], theme: &UsineTheme) -> El
             .gap(8.0)
             .center_y()
             .flex_wrap()
-            .child(tone_dot(dot_tone))
+            .child(
+                el().size(6.5, 6.5)
+                    .radius(999.0)
+                    .fill(dot_tone)
+                    .a11y_hidden(),
+            )
             .child(
                 text(worker.name.clone())
                     .font(theme.mono_sm())
@@ -161,12 +172,13 @@ pub(super) fn workers_line(workers: &[WorkerDeskView], theme: &UsineTheme) -> El
             );
 
         if worker.paused {
-            item = item.child(compact_pill("Paused", theme.colors.run_waiting, theme));
+            item = item.child(inline_pill("Paused", theme.colors.run_waiting, None, theme));
         }
         if let Some(uw) = &worker.upgrade_wait {
-            item = item.child(compact_pill(
+            item = item.child(inline_pill(
                 &format!("Upgrade → {}", uw.target),
                 theme.colors.run_waiting,
+                None,
                 theme,
             ));
         }

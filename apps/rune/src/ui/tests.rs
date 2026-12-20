@@ -1,5 +1,8 @@
 //! Headless layout, essential-mode invariant, keyboard shortcut, and command dispatch tests.
 
+mod access;
+mod palette;
+
 use std::path::PathBuf;
 
 use rune::{Env, ImageCache, Key, KeyEvent, Mods, Runtime, TextEdit, Tx};
@@ -60,7 +63,7 @@ fn build_scene_runtime(
 #[test]
 fn all_debug_scenes_layout_and_render_without_panicking() {
     let list = scenes();
-    assert_eq!(list.len(), 38, "expected exactly 38 headless scenes");
+    assert_eq!(list.len(), 110, "expected all 110 registered debug scenes");
 
     for (name, _) in list {
         let (rt, _rx) = build_scene_runtime(name);
@@ -70,6 +73,106 @@ fn all_debug_scenes_layout_and_render_without_panicking() {
             "scene `{name}` should produce rendered elements"
         );
     }
+}
+
+#[test]
+fn overview_refresh_keeps_first_seen_times_pending_spinners_and_refusals() {
+    let (mut rt, _) = build_scene_runtime("needs-attention");
+    rt.update(|state, tx| {
+        let overview = state.overview.clone().expect("ready overview");
+        state.deterministic_now_ms = state.deterministic_now_ms.map(|now| now + 120_000);
+        state.apply_backend_event(BackendEvent::OverviewLoaded(overview), tx);
+    });
+    rt.frame(1.0 / 60.0);
+    rt.settle_all();
+    let elements = rt.elements();
+    assert!(
+        elements.iter().any(|el| el.role == "progressbar"
+            && el
+                .path
+                .split('/')
+                .any(|key| key == "need-notice-action-delivery-0")),
+        "the pending Send again button should contain a spinner"
+    );
+    for expected in ["First seen", "You need write access to this repository."] {
+        assert!(
+            elements
+                .iter()
+                .any(|el| el.text.as_deref() == Some(expected)),
+            "missing {expected}"
+        );
+    }
+    for (relative, exact) in [
+        ("24m ago", "2026-12-08T21:24:00Z"),
+        ("38m ago", "2026-12-08T21:10:00Z"),
+        ("2m ago", "2026-12-08T21:46:00+00:00"),
+    ] {
+        assert!(
+            elements.iter().any(|el| el.text.as_deref() == Some(relative) && el.help.as_deref() == Some(exact)),
+            "missing {relative} with tooltip {exact}"
+        );
+    }
+}
+
+#[test]
+fn overview_truncates_approval_reasons_to_one_line_with_full_tooltips_in_both_lists() {
+    let (rt, _) = build_scene_runtime("overview-approvals");
+    let elements = rt.elements();
+    for (row, run) in [
+        ("running", &rt.state.desk.running[0].run),
+        ("outcome", &rt.state.desk.last_outcomes[0].run),
+    ] {
+        let key = format!("{row}-{}", run.id);
+        let reason = run
+            .approval_reason
+            .as_deref()
+            .expect("scene approval reason");
+        let line = reason.replace('\n', " ");
+        assert!(
+            elements
+                .iter()
+                .any(|el| el.path.split('/').any(|part| part == key)
+                    && el.text.as_deref() == Some(line.as_str())
+                    && el.truncate
+                    && !el.wrap
+                    && el.help.as_deref() == Some(reason)),
+            "missing single-line approval reason with full tooltip in {key}"
+        );
+    }
+}
+
+#[test]
+fn pending_scenes_show_the_action_in_progress() {
+    for (scene, label) in [
+        ("overview-approving", "Approving…"),
+        ("overview-cancelling", "Cancelling…"),
+        ("overview-retrying", "Retrying…"),
+        ("overview-dismissing", "Dismissing…"),
+        ("overview-undoing", "Undoing…"),
+        ("overview-resetting", "Resetting…"),
+    ] {
+        let (rt, _) = build_scene_runtime(scene);
+        assert!(
+            collect_visible_text(&rt).iter().any(|text| text == label),
+            "{scene}"
+        );
+    }
+}
+
+#[test]
+fn run_again_unchanged_reuses_only_the_matching_loaded_run() {
+    let (rt, mut rx) = build_scene_runtime("run");
+    while rx.try_recv().is_ok() {}
+    rt.state.run_again_unchanged("run-142", None);
+    assert!(
+        matches!(rx.try_recv(), Ok(AppCommand::RunAgainUnchanged {loaded:Some(request), ..})
+        if request.agent=="coding-agent" && request.task=="Implement SSE delta tailing for run transcripts.")
+    );
+    rt.state.run_again_unchanged("other", None);
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(AppCommand::RunAgainUnchanged { loaded: None, .. })
+    ));
 }
 
 #[test]
@@ -243,7 +346,7 @@ fn loops_view_shows_agent_name_as_plain_text_without_agent_page_links() {
 
 #[test]
 fn keyboard_shortcuts_toggle_palette_sidebar_and_dispatch_commands() {
-    let (mut rt, mut rx) = build_scene_runtime("overview");
+    let (mut rt, mut rx) = build_scene_runtime("tasks");
 
     // ⌘K opens command palette
     assert!(!rt.state.palette_open);
@@ -1074,7 +1177,7 @@ fn panel_create_does_not_hijack_route_and_post_failures_stay_scoped_per_thread()
         "conv-1 post failure must stay recorded under conv-1"
     );
 
-    // Explicit ConversationMessagePosted clears posting_pending for conv-2.
+    // Acknowledging a post releases the composer while the thread catches up.
     rt.state.conversation_ui.posting_pending.insert(
         "conv-2".to_owned(),
         PendingMessage {
@@ -1086,6 +1189,7 @@ fn panel_create_does_not_hijack_route_and_post_failures_stay_scoped_per_thread()
     fn deliver_conv2_posted(state: &mut AppState, _dt: f64, tx: &mut Tx) -> bool {
         state.apply_backend_event(
             BackendEvent::ConversationMessagePosted {
+                sequence: 2,
                 conversation_id: "conv-2".to_owned(),
             },
             tx,
@@ -1099,6 +1203,20 @@ fn panel_create_does_not_hijack_route_and_post_failures_stay_scoped_per_thread()
         !rt.state
             .conversation_ui
             .posting_pending
+            .contains_key("conv-2")
+    );
+    let mut conv = sample_conversation_view("conv-2", "Second", "Queued msg");
+    rt.update(|s, tx| s.apply_backend_event(BackendEvent::ConversationLoaded(conv.clone()), tx));
+    assert_eq!(
+        rt.state.conversation_ui.posted_messages["conv-2"][0].1.body,
+        "Queued msg"
+    );
+    conv.messages[0].sequence = 2;
+    rt.update(|s, tx| s.apply_backend_event(BackendEvent::ConversationLoaded(conv), tx));
+    assert!(
+        !rt.state
+            .conversation_ui
+            .posted_messages
             .contains_key("conv-2")
     );
 }
@@ -2328,7 +2446,7 @@ fn c5_non_admin_route_guards_palette_visibility_and_hidden_admin_links() {
     // Non-admin catalog excludes configuration references.
     assert!(!rt.state.reference_catalog().shows_configuration);
 
-    // Admin-only routes & ProjectHistory (without maintain) are blocked with zero backend requests.
+    // Leaving Overview stops run statistics, even when the destination is restricted.
     for blocked in [
         Route::InstanceSettings,
         Route::Agents,
@@ -2347,10 +2465,14 @@ fn c5_non_admin_route_guards_palette_visibility_and_hidden_admin_links() {
         },
     ] {
         assert!(!rt.state.can_access_route(&blocked));
+        let leaving_overview = rt.state.route == Route::Overview;
         rt.state.navigate(blocked.clone());
+        if leaving_overview {
+            assert!(matches!(rx.try_recv(), Ok(AppCommand::CloseRunStatistics)));
+        }
         assert!(
             rx.try_recv().is_err(),
-            "non-admin navigating to {blocked:?} must fire ZERO backend commands"
+            "blocked route {blocked:?} must not request data"
         );
     }
 
@@ -2390,12 +2512,12 @@ fn c5_non_admin_route_guards_palette_visibility_and_hidden_admin_links() {
         "read-only viewer must not see ProjectHistory in command palette"
     );
 
-    rt.state.session_permissions = vec![PermissionGrant {
+    rt.state.session_permissions.push(PermissionGrant {
         permission: "maintain".to_owned(),
         scope: PermissionScope::Project {
             project: "core".to_owned(),
         },
-    }];
+    });
     assert!(rt.state.can_access_route(&Route::ProjectHistory {
         project: "core".to_owned()
     }));

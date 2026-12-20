@@ -101,6 +101,14 @@ fn resolve_task_crumb_label(state: &AppState, repository: &str, number: u64) -> 
         return format_item_crumb_label(&item.kind, number);
     }
 
+    if let Some(preview) = state
+        .active_task
+        .as_ref()
+        .filter(|t| t.key.repository == repository && t.key.number == number)
+        .and_then(|t| t.preview.as_ref())
+    {
+        return format_item_crumb_label(&preview.kind, number);
+    }
     if let Some(overview) = &state.overview {
         let identities = match overview {
             FactoryOverview::Ready { identities, .. }

@@ -3,18 +3,22 @@
 
 use rune::{El, TextEdit, col, row, text};
 use rune_kit::{
-    Button, ButtonVariant, Checkbox, ControlSize, NumberField, NumberFieldState, SegmentedControl,
-    Select, SelectAppearance, SelectOption, Switch, TextInput,
+    Checkbox, NumberField, NumberFieldState, SegmentedControl, Select, SelectAppearance,
+    SelectOption, Switch, TextInput,
 };
-use serde_json::{Value, json};
+use serde_json::Value;
 use usine_rune_core::api::types::ConfigProblem;
+use usine_rune_core::flow::model::encode_option;
 use usine_rune_core::flow::{
     FlowCi, FlowLabels, FlowLoop, FlowSelector, FlowStream, LabelChange, short_name,
 };
 
 use crate::state::AppState;
-use crate::theme::{UsineTheme, icons};
-use crate::ui::loops::drawer::triggers::{field_problems, payload_field_picker, problems_list_el};
+use crate::theme::UsineTheme;
+use crate::ui::loops::drawer::triggers::{field_problems, problems_list_el};
+use crate::ui::loops::fields::{
+    field_button, payload_field_picker, picker_shortcut, priority_value,
+};
 use crate::ui::loops::state::{
     FlowSceneData, PayloadPickerTarget, edit_loop_field_and_check, edit_loop_full_and_check,
 };
@@ -27,7 +31,7 @@ pub(in crate::ui::loops) fn item_access(
     let selected = usize::from(current == Some("shared"));
     col()
         .w_full()
-        .gap(5.0)
+        .gap(4.0)
         .child(
             text("Item access")
                 .font(theme.kit.ty.small_medium)
@@ -40,11 +44,11 @@ pub(in crate::ui::loops) fn item_access(
                 .on_pick(move |s: &mut AppState, idx, _| {
                     on_change(s, if idx == 1 { "shared" } else { "exclusive" });
                 })
-                .build(&theme.kit)
+                .build(&theme.segmented_kit())
                 .key("loop-item-access"),
         )
         .child(
-            text("Exclusive runs alone; shared runs concurrently without changing the branch.")
+            text("Exclusive loops run alone. Shared loops can run together and leave the branch unchanged.")
                 .font(theme.kit.ty.small)
                 .color(theme.colors.text_muted)
                 .wrap(),
@@ -62,7 +66,7 @@ pub fn settings_section(
     theme: &UsineTheme,
     overlays: &mut Vec<El>,
 ) -> El {
-    let mut sec = col().w_full().gap(14.0);
+    let mut sec = col().w_full().gap(12.0);
 
     if flow.stream.is_item_stream()
         || state
@@ -123,12 +127,12 @@ pub fn settings_section(
         s.loops_ui.approval_mode = mode;
         edit_loop_field_and_check(s, &loop_id_app, "approval", Some(Value::String(next)));
     })
-    .build(&theme.kit)
+    .build(&theme.segmented_kit())
     .key("drawer-approval-seg");
 
     let mut approval_block = col()
         .w_full()
-        .gap(5.0)
+        .gap(4.0)
         .child(
             text("Approval")
                 .font(theme.kit.ty.small_medium)
@@ -148,6 +152,7 @@ pub fn settings_section(
                 edit_loop_field_and_check(s, &loop_id_cel, "approval", Some(Value::String(raw)));
             })
             .build(&theme.kit)
+            .on_key_preview(picker_shortcut(PayloadPickerTarget::Approval))
             .key("drawer-approval-cel");
         approval_block = approval_block.child(
             row()
@@ -156,25 +161,7 @@ pub fn settings_section(
                 .center_y()
                 .child(col().grow(1.0).child(cel_input))
                 .child(
-                    Button::new("Fields")
-                        .icon(&icons::CODE)
-                        .variant(if picker_open {
-                            ButtonVariant::Neutral
-                        } else {
-                            ButtonVariant::GhostMuted
-                        })
-                        .control_size(ControlSize::Small)
-                        .on_press(|s: &mut AppState| {
-                            if s.loops_ui.payload_picker_open == Some(PayloadPickerTarget::Approval)
-                            {
-                                s.loops_ui.payload_picker_open = None;
-                            } else {
-                                s.loops_ui.payload_picker_open =
-                                    Some(PayloadPickerTarget::Approval);
-                                s.loops_ui.payload_filter_edit = TextEdit::default();
-                            }
-                        })
-                        .build(&theme.kit)
+                    field_button(state, PayloadPickerTarget::Approval, "Fields", theme)
                         .key("drawer-approval-fields-btn"),
                 ),
         );
@@ -360,13 +347,13 @@ pub fn settings_section(
                 Some(Value::String(next.to_owned())),
             );
         })
-        .build(&theme.kit)
+        .build(&theme.segmented_kit())
         .key("drawer-permissions-seg");
 
     sec = sec.child(
         row()
             .w_full()
-            .gap(10.0)
+            .gap(12.0)
             .child(
                 col()
                     .w(140.0)
@@ -402,17 +389,17 @@ pub fn settings_section(
     // 4. Check run (PR loops only)
     if flow.stream == FlowStream::Pr {
         let loop_id_chk = flow.id.clone();
+        let check = flow.raw["check"].clone();
         let check_input = TextInput::new(&state.loops_ui.check_edit)
             .placeholder("e.g. usine/review (blank for none)")
             .width(None)
             .on_edit(|s: &mut AppState| &mut s.loops_ui.check_edit)
             .on_change(move |s: &mut AppState, _| {
                 let trimmed = s.loops_ui.check_edit.text.trim().to_owned();
-                let val = if trimmed.is_empty() {
-                    json!({ "_tag": "None" })
-                } else {
-                    json!({ "_tag": "Some", "value": trimmed })
-                };
+                let val = encode_option(
+                    &check,
+                    (!trimmed.is_empty()).then_some(Value::String(trimmed)),
+                );
                 edit_loop_field_and_check(s, &loop_id_chk, "check", Some(val));
             })
             .build(&theme.kit)
@@ -435,22 +422,18 @@ pub fn settings_section(
 
     // 5. Priority & Step
     let loop_id_pri = flow.id.clone();
+    let priority = flow.raw["priority"].clone();
+    let priority_open = state.loops_ui.payload_picker_open == Some(PayloadPickerTarget::Priority);
     let priority_input = TextInput::new(&state.loops_ui.priority_edit)
         .placeholder("0 (int or CEL)")
         .width(None)
         .on_edit(|s: &mut AppState| &mut s.loops_ui.priority_edit)
         .on_change(move |s: &mut AppState, _| {
-            let trimmed = s.loops_ui.priority_edit.text.trim().to_owned();
-            let val = if trimmed.is_empty() {
-                json!({ "_tag": "None" })
-            } else if let Ok(n) = trimmed.parse::<i64>() {
-                json!({ "_tag": "Some", "value": n })
-            } else {
-                json!({ "_tag": "Some", "value": trimmed })
-            };
+            let val = priority_value(&priority, &s.loops_ui.priority_edit.text);
             edit_loop_field_and_check(s, &loop_id_pri, "priority", Some(val));
         })
         .build(&theme.kit)
+        .on_key_preview(picker_shortcut(PayloadPickerTarget::Priority))
         .key("drawer-priority-input");
 
     let loop_id_step = flow.id.clone();
@@ -468,7 +451,7 @@ pub fn settings_section(
     sec = sec.child(
         row()
             .w_full()
-            .gap(10.0)
+            .gap(12.0)
             .child(
                 col()
                     .grow(1.0)
@@ -480,7 +463,17 @@ pub fn settings_section(
                             .font(theme.kit.ty.small_medium)
                             .color(theme.colors.text_secondary),
                     )
-                    .child(priority_input),
+                    .child(
+                        row()
+                            .w_full()
+                            .center_y()
+                            .gap(6.0)
+                            .child(col().grow(1.0).min_w(0.0).child(priority_input))
+                            .child(
+                                field_button(state, PayloadPickerTarget::Priority, "Fields", theme)
+                                    .key("drawer-priority-fields-btn"),
+                            ),
+                    ),
             )
             .child(
                 col()
@@ -494,6 +487,14 @@ pub fn settings_section(
                     .child(step_input),
             ),
     );
+    if priority_open {
+        sec = sec.child(payload_field_picker(
+            state,
+            flow,
+            PayloadPickerTarget::Priority,
+            theme,
+        ));
+    }
     if let Some(err) = problems_list_el(&field_problems(problems, "priority"), theme) {
         sec = sec.child(err);
     }
@@ -531,9 +532,19 @@ pub fn settings_section(
             .w_full()
             .gap(6.0)
             .child(
-                text("Repositories")
-                    .font(theme.kit.ty.small_medium)
-                    .color(theme.colors.text_secondary),
+                row()
+                    .w_full()
+                    .center_y()
+                    .justify_between()
+                    .child(
+                        text("Repositories")
+                            .font(theme.kit.ty.small_medium)
+                            .color(theme.colors.text_secondary),
+                    )
+                    .child(
+                        field_button(state, PayloadPickerTarget::Selector, "Copy field", theme)
+                            .key("drawer-selector-fields-btn"),
+                    ),
             )
             .child(
                 text("Unchecked = all project repositories.")
@@ -541,6 +552,14 @@ pub fn settings_section(
                     .color(theme.colors.text_faint)
                     .wrap(),
             );
+        if state.loops_ui.payload_picker_open == Some(PayloadPickerTarget::Selector) {
+            sel_col = sel_col.child(payload_field_picker(
+                state,
+                flow,
+                PayloadPickerTarget::Selector,
+                theme,
+            ));
+        }
         for repo in project_repos {
             let checked = selected_repos.iter().any(|r| r.eq_ignore_ascii_case(&repo));
             let loop_id_repo = flow.id.clone();
@@ -548,6 +567,7 @@ pub fn settings_section(
             sel_col = sel_col.child(
                 Checkbox::new(checked)
                     .label(repo.clone())
+                    .hide_label()
                     .on_toggle(move |s: &mut AppState| {
                         if let Some((mut lp, _, _)) = s.loops_ui.effective_loop_pair(&loop_id_repo)
                         {
@@ -570,7 +590,16 @@ pub fn settings_section(
                         }
                     })
                     .build(&theme.kit)
-                    .key(format!("drawer-repo-{repo}")),
+                    .key(format!("drawer-repo-{repo}"))
+                    .gap(6.0)
+                    .child(
+                        text(repo.clone())
+                            .font(theme.kit.ty.ui)
+                            .color(theme.colors.text)
+                            .truncate()
+                            .shrink()
+                            .a11y_hidden(),
+                    ),
             );
         }
         if let Some(tags) = flow
@@ -609,6 +638,7 @@ mod tests {
             flow.id.clone(),
             (
                 StoredEntity {
+                    can: None,
                     value,
                     text: String::new(),
                     number: 1,

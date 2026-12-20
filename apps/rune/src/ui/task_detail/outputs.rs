@@ -1,14 +1,15 @@
 //! `TaskOutputs` list and lazy dispatch helpers for step outputs, walkthrough review marks,
 //! and project git blobs.
 
-use rune::{El, Tx, col, icon, row, text};
+use crate::ui::components::read::DetailPrefetch;
+use rune::{El, FileDialogOptions, Tx, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Markdown};
 use usine_rune_core::api::types::{TaskOutputView, TaskView};
 use usine_rune_core::commands::AppCommand;
 
 use crate::state::{AppState, TaskState, full_time_label};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{open_external_url, panel_card, section_heading};
+use crate::ui::components::{open_external_url, panel_card, section_heading, surface_card};
 use crate::ui::run::parts::{short_loop_name, short_prefix};
 
 /// Returns whether `output` is a compiled Balade walkthrough (`type == "balade.walkthrough"`).
@@ -192,10 +193,7 @@ pub fn other_outputs_section(
         return None;
     }
 
-    let mut list = panel_card(theme)
-        .key("task-outputs-list")
-        .padding(0.0)
-        .gap(0.0);
+    let mut list = panel_card(col(), theme).w_full().key("task-outputs-list");
 
     for (idx, output) in outputs.iter().enumerate() {
         let cache = task_state
@@ -273,10 +271,11 @@ pub fn other_outputs_section(
         let mut right = row().gap(8.0).center_y().child(
             Button::new(format!("Run ({loop_name})"))
                 .variant(ButtonVariant::GhostMuted)
-                .control_size(ControlSize::Mini)
+                .control_size(ControlSize::Small)
                 .on_press(move |s: &mut AppState| s.open_run_drawer(rid.clone()))
                 .build(&theme.kit)
-                .key(format!("task-output-run-{idx}")),
+                .key(format!("task-output-run-{idx}"))
+                .prefetch_run(&output.run_id),
         );
 
         if is_pruned {
@@ -292,13 +291,43 @@ pub fn other_outputs_section(
                     .help(pruned_tip),
             );
         } else {
+            let run_id = output.run_id.clone();
+            let name = output.name.clone();
+            right = right.child(
+                Button::new("Download JSON")
+                    .variant(ButtonVariant::Outline)
+                    .control_size(ControlSize::Small)
+                    .on_press_tx(move |_: &mut AppState, tx: &mut Tx| {
+                        let run_id = run_id.clone();
+                        let name = name.clone();
+                        let options = FileDialogOptions {
+                            file_name: Some(format!(
+                                "{}.json",
+                                name.replace(['/', '\\', ':'], "_")
+                            )),
+                            ..Default::default()
+                        };
+                        tx.save_file(options, move |s: &mut AppState, result, tx| match result {
+                            Ok(Some(destination)) => s.send(AppCommand::DownloadStepOutput {
+                                run_id,
+                                name,
+                                destination,
+                            }),
+                            Ok(None) => {}
+                            Err(err) => s.push_toast_tx(err.0, true, tx),
+                        });
+                    })
+                    .build(&theme.kit)
+                    .key(format!("task-output-download-{idx}"))
+                    .label(format!("Download {} as JSON", output.name)),
+            );
             let run_id_load = output.run_id.clone();
             let name_load = output.name.clone();
             let pkey = preview_key.clone();
             right = right.child(
                 Button::new(if expanded { "Hide" } else { "Preview" })
                     .variant(ButtonVariant::Outline)
-                    .control_size(ControlSize::Mini)
+                    .control_size(ControlSize::Small)
                     .on_press(move |s: &mut AppState| {
                         let mut opening = false;
                         if let Some(active) = s.active_task.as_mut()
@@ -319,8 +348,8 @@ pub fn other_outputs_section(
         let mut item_col = col()
             .key(format!("task-output-{idx}-{}", output.name))
             .w_full()
-            .px(14.0)
-            .py(10.0)
+            .px(12.0)
+            .py(8.0)
             .gap(8.0)
             .child(
                 row()
@@ -347,7 +376,7 @@ pub fn other_outputs_section(
         col()
             .key("task-outputs-section")
             .w_full()
-            .gap(10.0)
+            .gap(12.0)
             .child(section_heading("Outputs", Some(outputs.len()), None, theme))
             .child(list),
     )
@@ -387,7 +416,7 @@ fn output_preview_body(
             .child(
                 Button::new("Retry")
                     .variant(ButtonVariant::Outline)
-                    .control_size(ControlSize::Mini)
+                    .control_size(ControlSize::Small)
                     .on_press(move |s: &mut AppState| {
                         dispatch_step_output(s, rid.clone(), name.clone(), true);
                     })
@@ -405,29 +434,21 @@ fn output_preview_body(
     };
 
     if let Some(md_str) = val.as_str() {
-        return col()
-            .w_full()
-            .padding(12.0)
-            .radius(theme.kit.radius.sm)
-            .fill(theme.colors.canvas)
-            .border(1.0, theme.colors.border_subtle)
-            .child(
-                Markdown::new(md_str)
-                    .scroll_wide(true)
-                    .selectable(true)
-                    .on_link_tx(|s: &mut AppState, url, tx: &mut Tx| open_external_url(s, url, tx))
-                    .build(&theme.kit)
-                    .key(format!("task-output-md-{}-{}", output.run_id, output.name)),
-            );
+        return surface_card(col(), theme).w_full().padding(12.0).child(
+            Markdown::new(md_str)
+                .style(crate::ui::markdown::markdown_style(theme, false))
+                .scroll_wide(true)
+                .selectable(true)
+                .on_link_tx(|s: &mut AppState, url, tx: &mut Tx| open_external_url(s, url, tx))
+                .build(&theme.kit)
+                .key(format!("task-output-md-{}-{}", output.run_id, output.name)),
+        );
     }
 
     let pretty = serde_json::to_string_pretty(val).unwrap_or_else(|_| val.to_string());
-    col()
+    surface_card(col(), theme)
         .w_full()
         .padding(12.0)
-        .radius(theme.kit.radius.sm)
-        .fill(theme.colors.canvas)
-        .border(1.0, theme.colors.border_subtle)
         .scroll_x()
         .child(
             text(pretty)

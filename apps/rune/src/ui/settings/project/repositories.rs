@@ -1,7 +1,7 @@
 use super::{ensure_project_object, form_project_name, form_project_repositories};
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{mono_chip, repository_mark_with_pixels};
+use crate::ui::components::{compact_empty_state, repository_mark_with_pixels, surface_card};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
     fact_row, field_block, field_divider, field_problem, settings_card, status_pill,
@@ -10,7 +10,7 @@ use rune::{Cursor, El, TextEdit, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, TextInput};
 use serde_json::Value;
 use std::collections::HashSet;
-use usine_rune_core::api::types::RepositoryConfigView;
+use usine_rune_core::api::types::{RepositoryConfigView, RepositoryLaneSourceView};
 use usine_rune_core::commands::AppCommand;
 
 // ---------------------------------------------------------------------------
@@ -133,20 +133,17 @@ pub(super) fn identity_and_repos_card(
         .build(&theme.kit)
         .key(format!("project-name-input-{safe_id}"));
 
-    let mut body = col().w_full().gap(14.0);
+    let mut body = col().w_full().gap(12.0);
 
     if !can_edit_identity {
         body = body.child(
-            row()
+            surface_card(row(), theme)
                 .key(format!("project-admin-only-note-{safe_id}"))
                 .w_full()
                 .px(12.0)
-                .py(9.0)
+                .py(8.0)
                 .gap(8.0)
                 .center_y()
-                .radius(theme.kit.radius.sm)
-                .fill(theme.colors.surface.alpha(0.35))
-                .border(1.0, theme.colors.border_subtle)
                 .child(
                     icon(&icons::INFO, 14.0)
                         .color(theme.colors.text_muted)
@@ -164,7 +161,22 @@ pub(super) fn identity_and_repos_card(
     }
 
     body = body
-        .child(fact_row("Project ID", mono_chip(project_id, theme), theme))
+        .child(fact_row(
+            "Project ID",
+            row()
+                .h(22.0)
+                .px(8.0)
+                .center_y()
+                .radius(theme.kit.radius.xs)
+                .fill(theme.colors.surface)
+                .border(1.0, theme.colors.border_subtle)
+                .child(
+                    text(project_id.to_owned())
+                        .font(theme.mono_sm())
+                        .color(theme.colors.text),
+                ),
+            theme,
+        ))
         .child(field_divider(theme))
         .child(field_block(
             "Display name",
@@ -180,21 +192,12 @@ pub(super) fn identity_and_repos_card(
     let mut repos_col = col().w_full().gap(8.0);
 
     if selected_repos.is_empty() {
-        repos_col = repos_col.child(
-            row()
-                .w_full()
-                .px(12.0)
-                .py(10.0)
-                .radius(theme.kit.radius.sm)
-                .fill(theme.colors.sunken.alpha(0.45))
-                .border(1.0, theme.colors.border_subtle)
-                .child(
-                    text("No repositories selected yet. Add at least one registered repository below.")
-                        .font(theme.kit.ty.small)
-                        .color(theme.colors.text_muted)
-                        .wrap(),
-                ),
-        );
+        repos_col = repos_col.child(surface_card(row(), theme).w_full().px(12.0).py(8.0).child(
+            compact_empty_state(
+                "No repositories selected yet. Add at least one registered repository below.",
+                theme,
+            ),
+        ));
     } else {
         let count = selected_repos.len();
         for (idx, repo) in selected_repos.iter().enumerate() {
@@ -203,16 +206,13 @@ pub(super) fn identity_and_repos_card(
             let id_down = project_id.to_owned();
             let id_rm = project_id.to_owned();
 
-            let mut item_row = row()
+            let mut item_row = surface_card(row(), theme)
                 .key(format!("project-repo-row-{safe_id}-{safe_repo}"))
                 .w_full()
-                .px(10.0)
-                .py(7.0)
+                .px(8.0)
+                .py(6.0)
                 .gap(8.0)
                 .center_y()
-                .radius(theme.kit.radius.sm)
-                .fill(theme.colors.surface.alpha(0.32))
-                .border(1.0, theme.colors.border_subtle)
                 .child(
                     text(format!("{}", idx + 1))
                         .font(theme.tabular_xs())
@@ -324,11 +324,10 @@ pub(super) fn identity_and_repos_card(
                     .gap(8.0)
                     .center_y()
                     .flex_wrap()
-                    .child(
-                        text("No unassigned registered repositories.")
-                            .font(theme.kit.ty.small)
-                            .color(theme.colors.text_muted),
-                    )
+                    .child(compact_empty_state(
+                        "No unassigned registered repositories.",
+                        theme,
+                    ))
                     .child(
                         Button::new("Register repositories in Instance Settings")
                             .icon(&icons::GEAR)
@@ -412,6 +411,61 @@ pub(super) fn identity_and_repos_card(
     settings_card("Identity & repositories", None, None, body, theme)
 }
 
+fn label_standing(repo: &RepositoryConfigView) -> (String, bool) {
+    let lane_labels = repo
+        .lanes
+        .iter()
+        .flat_map(|lane| &lane.sources)
+        .filter_map(|source| match source {
+            RepositoryLaneSourceView::Label { label } => Some(label),
+            RepositoryLaneSourceView::State { .. } => None,
+        });
+    let mut labels = repo.declared_labels.iter().chain(lane_labels).peekable();
+    if labels.peek().is_none() {
+        return ("No labels".to_owned(), false);
+    }
+
+    let mut failed = HashSet::new();
+    let mut missing = HashSet::new();
+    for label in labels {
+        let Some(present) = label.on_github else {
+            return ("Not polled yet".to_owned(), false);
+        };
+        if label.failure.is_some() {
+            failed.insert(label.name.to_lowercase());
+        }
+        if !present {
+            missing.insert(label.name.to_lowercase());
+        }
+    }
+
+    let mut problems = Vec::new();
+    if !failed.is_empty() {
+        problems.push(format!("{} failed", failed.len()));
+    }
+    if !missing.is_empty() {
+        problems.push(format!("{} missing on GitHub", missing.len()));
+    }
+    if problems.is_empty() {
+        ("All on GitHub".to_owned(), false)
+    } else {
+        (problems.join(", "), true)
+    }
+}
+
+fn repository_row(identity: El, lanes: El, labels: El, loops: El, action: El) -> El {
+    row()
+        .w_full()
+        .px(8.0)
+        .gap(12.0)
+        .center_y()
+        .child(identity.grow(1.3).min_w(0.0))
+        .child(lanes.w(68.0))
+        .child(labels.grow(1.0).min_w(0.0))
+        .child(loops.grow(1.0).min_w(0.0))
+        .child(row().w(104.0).justify_end().child(action))
+}
+
 pub(super) fn project_repositories_card(state: &AppState, project: &str, theme: &UsineTheme) -> El {
     let repos = project_repositories_from_config(state, project);
     let safe_project = sanitize_key_segment(project);
@@ -425,20 +479,34 @@ pub(super) fn project_repositories_card(state: &AppState, project: &str, theme: 
         theme,
     );
 
-    let mut body = col().w_full().gap(6.0);
+    let (new_repository, picker) = crate::ui::settings::instance::repository_picker(state, theme);
+    let mut body = col().w_full().gap(6.0).children(picker);
     if repos.is_empty() {
-        body = body.child(
-            text("No repositories belong to this project yet.")
-                .font(theme.kit.ty.small)
-                .color(theme.colors.text_muted),
-        );
+        body = body.child(compact_empty_state(
+            "No repositories belong to this project yet.",
+            theme,
+        ));
     } else {
+        let heading = |name| {
+            text(name)
+                .font(theme.kit.ty.small_medium)
+                .color(theme.colors.text_muted)
+        };
+        body = body
+            .child(repository_row(
+                heading("Repository"),
+                heading("Lanes"),
+                heading("Labels"),
+                heading("Loops"),
+                row(),
+            ))
+            .child(field_divider(theme));
         for (idx, repo) in repos.iter().enumerate() {
             let safe_repo = sanitize_key_segment(&repo.name);
             let target_project = project.to_owned();
             let target_repo = repo.name.clone();
 
-            let mut tags_row = row().gap(5.0).flex_wrap().center_y();
+            let mut tags_row = row().gap(4.0).flex_wrap().center_y();
             if repo.tags.is_empty() {
                 tags_row = tags_row.child(
                     text("No tags")
@@ -451,15 +519,9 @@ pub(super) fn project_repositories_card(state: &AppState, project: &str, theme: 
                 }
             }
 
-            let row_el = row()
-                .key(format!("project-repo-summary-{safe_project}-{safe_repo}"))
-                .w_full()
-                .py(8.0)
-                .px(8.0)
-                .gap(12.0)
+            let identity = row()
+                .gap(8.0)
                 .center_y()
-                .radius(theme.kit.radius.sm)
-                .hover_fill(theme.colors.hover_subtle)
                 .child(repository_mark_with_pixels(
                     &repo.name,
                     20.0,
@@ -471,33 +533,63 @@ pub(super) fn project_repositories_card(state: &AppState, project: &str, theme: 
                         .grow(1.0)
                         .shrink()
                         .min_w(0.0)
-                        .gap(3.0)
+                        .gap(2.0)
                         .child(
                             text(repo.name.clone())
                                 .font(theme.kit.ty.ui_medium)
                                 .color(theme.colors.text)
+                                .help_when_truncated(repo.name.clone())
                                 .truncate(),
                         )
                         .child(tags_row),
-                )
-                .child(
-                    Button::new(if state.is_admin() {
-                        "Configure"
-                    } else {
-                        "View"
-                    })
-                    .icon(&icons::CHEVRON_RIGHT)
-                    .variant(ButtonVariant::Ghost)
-                    .control_size(ControlSize::Small)
-                    .on_press(move |s: &mut AppState| {
-                        s.request_navigate(Route::ProjectRepository {
-                            project: target_project.clone(),
-                            repository: target_repo.clone(),
-                        });
-                    })
-                    .build(&theme.kit)
-                    .key(format!("project-repo-configure-{safe_project}-{safe_repo}")),
                 );
+            let lanes = if repo.lanes.is_empty() {
+                text("Proposed")
+                    .font(theme.kit.ty.small)
+                    .color(theme.colors.text_muted)
+            } else {
+                text(repo.lanes.len().to_string())
+                    .font(theme.tabular_sm())
+                    .color(theme.colors.text)
+            };
+            let (standing, problem) = label_standing(repo);
+            let labels = text(standing)
+                .font(theme.kit.ty.small)
+                .color(if problem {
+                    theme.colors.run_failed
+                } else {
+                    theme.colors.text_muted
+                })
+                .wrap();
+            let loops = text(if repo.loops.is_empty() {
+                "No loop".to_owned()
+            } else {
+                repo.loops.join(", ")
+            })
+            .font(theme.kit.ty.small)
+            .color(theme.colors.text_muted)
+            .wrap();
+            let action = Button::new(if state.is_admin() {
+                "Configure"
+            } else {
+                "View"
+            })
+            .icon(&icons::CHEVRON_RIGHT)
+            .variant(ButtonVariant::Ghost)
+            .control_size(ControlSize::Small)
+            .on_press(move |s: &mut AppState| {
+                s.request_navigate(Route::ProjectRepository {
+                    project: target_project.clone(),
+                    repository: target_repo.clone(),
+                });
+            })
+            .build(&theme.kit)
+            .key(format!("project-repo-configure-{safe_project}-{safe_repo}"));
+            let row_el = repository_row(identity, lanes, labels, loops, action)
+                .key(format!("project-repo-summary-{safe_project}-{safe_repo}"))
+                .py(8.0)
+                .radius(theme.kit.radius.sm)
+                .hover_fill(theme.colors.hover_subtle);
             body = body.child(row_el);
             if idx + 1 < repos.len() {
                 body = body.child(field_divider(theme));
@@ -505,5 +597,17 @@ pub(super) fn project_repositories_card(state: &AppState, project: &str, theme: 
         }
     }
 
-    settings_card("Project repositories", None, Some(count_badge), body, theme)
+    settings_card(
+        "Project repositories",
+        Some("Configure selector tags, merge methods, and managed GitHub labels per repository."),
+        Some(
+            row()
+                .gap(8.0)
+                .center_y()
+                .child(count_badge)
+                .children(new_repository),
+        ),
+        body,
+        theme,
+    )
 }

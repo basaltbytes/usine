@@ -1,5 +1,5 @@
 //! Native GPU Mermaid diagram renderer supporting all 17 `rune-mermaid` diagram families with
-//! Catppuccin Mocha styling and a safe, copyable source fallback for unsupported or over-limit
+//! themed styling and a safe, copyable source fallback for unsupported or over-limit
 //! diagrams.
 
 use rune::{El, Tx, col, icon, row, text};
@@ -8,7 +8,8 @@ use rune_kit::{ControlSize, IconButton, IconButtonVariant};
 
 use crate::state::AppState;
 use crate::theme::icons;
-use crate::ui::markdown::catppuccin_diagram_style;
+use crate::ui::components::panel_card;
+use crate::ui::markdown::diagram_style;
 use crate::ui::task_detail::walkthrough::WalkthroughCtx;
 
 /// Renders a `Block::Mermaid` diagram natively on the GPU via `rune-mermaid`, falling back
@@ -16,7 +17,7 @@ use crate::ui::task_detail::walkthrough::WalkthroughCtx;
 /// or exceeds layout/item bounds.
 pub fn render_mermaid_block(ctx: &WalkthroughCtx<'_>, source: &str, block_key: &str) -> El {
     let theme = ctx.theme;
-    let style = catppuccin_diagram_style(theme);
+    let style = diagram_style(theme);
 
     match try_render_with_hover(source, &style, Hover::Edges, theme.colors.accent) {
         Ok(card) => col().key(block_key).w_full().min_w(0.0).child(
@@ -110,20 +111,17 @@ fn render_fallback(
         .build(&theme.kit)
         .key(format!("{block_key}-fallback-copy"));
 
-    col()
+    panel_card(col(), theme)
         .key(block_key)
         .w_full()
         .min_w(0.0)
-        .radius(theme.kit.radius.md)
         .clip_rounded(theme.kit.radius.md)
-        .fill(theme.colors.sunken)
-        .border(1.0, theme.colors.border_subtle)
         .child(
             row()
                 .key(format!("{block_key}-unsupported-header"))
                 .w_full()
                 .px(12.0)
-                .py(7.0)
+                .py(6.0)
                 .gap(8.0)
                 .center_y()
                 .justify_between()

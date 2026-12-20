@@ -19,7 +19,7 @@ const WEEKLY_PAD_X: f32 = 8.0;
 const WEEKLY_PAD_TOP: f32 = 10.0;
 const WEEKLY_PAD_BOTTOM: f32 = 6.0;
 const WEEKLY_TIP_W: f32 = 212.0;
-const WEEKLY_TIP_H: f32 = 54.0;
+const WEEKLY_TIP_H: f32 = 72.0;
 
 #[derive(Clone, Debug)]
 struct WeeklySlot {
@@ -182,8 +182,7 @@ pub(super) fn weekly_tasks_chart(
         .inert()
         .a11y_hidden();
 
-        let tooltip =
-            floating_chart_tooltip("stats-weekly-tooltip", WEEKLY_TIP_W, false, hover, theme);
+        let tooltip = floating_chart_tooltip("stats-weekly-tooltip", WEEKLY_TIP_W, hover, theme);
 
         let hover_move = hover.clone();
         let hover_leave = hover.clone();
@@ -225,6 +224,7 @@ pub(super) fn weekly_tasks_chart(
                         };
                         hover_move.tip_line1.set(line1);
                         hover_move.tip_line2.set(line2);
+                        hover_move.tip_line3.set("Completed in UTC week");
                         hover_move.rev.bump();
                     }
                 } else {
@@ -292,8 +292,8 @@ pub(super) fn weekly_tasks_chart(
         let x_indices = sampled_x_indices(periods.len(), 6);
         let mut x_axis = row()
             .w_full()
-            .pl(44.0)
-            .pr(52.0)
+            .pl(24.0)
+            .pr(24.0)
             .justify_between()
             .center_y();
         for idx in x_indices {
@@ -310,15 +310,15 @@ pub(super) fn weekly_tasks_chart(
         let legend = row()
             .w_full()
             .justify_end()
-            .gap(14.0)
+            .gap(12.0)
             .center_y()
             .child(
                 row()
-                    .gap(5.0)
+                    .gap(4.0)
                     .center_y()
                     .child(
                         el().size(8.0, 8.0)
-                            .radius(2.0)
+                            .radius(crate::theme::RADIUS_XXS)
                             .fill(theme.colors.run_active)
                             .a11y_hidden(),
                     )
@@ -330,11 +330,11 @@ pub(super) fn weekly_tasks_chart(
             )
             .child(
                 row()
-                    .gap(5.0)
+                    .gap(4.0)
                     .center_y()
                     .child(
                         el().size(8.0, 8.0)
-                            .radius(4.0)
+                            .radius(theme.kit.radius.xs)
                             .fill(theme.colors.accent)
                             .a11y_hidden(),
                     )

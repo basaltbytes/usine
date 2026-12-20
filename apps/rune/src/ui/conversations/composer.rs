@@ -9,7 +9,7 @@ use usine_rune_core::conversations::PendingMessage;
 
 use super::attachments::with_files;
 use crate::state::{AppState, Composer};
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::conversations::{handle_key as handle_conv_key, scope_display_name, scope_mark_el};
 use crate::ui::markdown::sanitize_key_segment;
 
@@ -34,16 +34,17 @@ fn panel_footer_el(
     composer_child: El,
     theme: &UsineTheme,
 ) -> Option<El> {
-    let status = state.conversation_status.as_ref()?;
-    let inner = if status.state == "setup-required" {
-        setup_required_card(status.reason.as_deref().unwrap_or(""), theme)
-    } else if let Some(refused) = read_only_reason.or(status.refusal.as_deref()) {
+    let status = state.conversation_status.as_ref();
+    let inner = if let Some(setup) = status.filter(|s| s.state == "setup-required") {
+        setup_required_card(setup.reason.as_deref().unwrap_or(""), theme)
+    } else if let Some(refused) = read_only_reason.or_else(|| status?.refusal.as_deref()) {
         text(refused.to_owned())
             .font(theme.kit.ty.ui)
             .color(theme.colors.text_muted)
             .wrap()
             .w_full()
     } else {
+        status?;
         composer_child
     };
 
@@ -51,8 +52,8 @@ fn panel_footer_el(
         col()
             .w_full()
             .shrink_by(0.0)
-            .px(18.0)
-            .py(14.0)
+            .px(16.0)
+            .py(12.0)
             .fill(theme.colors.panel)
             .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
             .child(col().w_full().max_w(760.0).self_center().child(inner)),
@@ -88,7 +89,7 @@ pub fn new_conversation_view(
     theme: &UsineTheme,
 ) -> El {
     let selected_scope = state.default_new_conversation_scope();
-    let projects = state.ordered_projects();
+    let mut projects = state.conversation_projects().peekable();
     let creating = state.conversation_ui.creating_pending.is_some();
 
     let back = in_panel.then(|| {
@@ -114,43 +115,46 @@ pub fn new_conversation_view(
 
     let mut scope_pills = row().w_full().gap(6.0).flex_wrap().center_y();
 
-    // Instance scope option.
-    scope_pills = scope_pills.child(scope_pill_el(
-        state,
-        None,
-        selected_scope.is_none(),
-        creating,
-        theme,
-    ));
-
-    // Every project from overview.
-    for proj in &projects {
+    let instance = state.can_converse(None);
+    let has_choices = instance || projects.peek().is_some();
+    if instance {
+        scope_pills = scope_pills.child(scope_pill_el(
+            state,
+            None,
+            selected_scope.is_none(),
+            creating,
+            theme,
+        ));
+    }
+    for proj in projects {
         let pid = proj.project_id().into_owned();
         let active = selected_scope.as_deref() == Some(pid.as_str());
         scope_pills = scope_pills.child(scope_pill_el(state, Some(pid), active, creating, theme));
     }
 
-    let scope_section = col()
-        .w_full()
-        .gap(6.0)
-        .child(
-            text("Scope")
-                .font(theme.kit.ty.small_medium)
-                .color(theme.colors.text_muted),
-        )
-        .child(scope_pills);
+    let scope_section = has_choices.then(|| {
+        col()
+            .w_full()
+            .gap(6.0)
+            .child(
+                text("Scope")
+                    .font(theme.kit.ty.small_medium)
+                    .color(theme.colors.text_muted),
+            )
+            .child(scope_pills)
+    });
 
     let notice = row()
         .w_full()
         .px(12.0)
-        .py(10.0)
+        .py(8.0)
         .gap(8.0)
         .items_start()
         .radius(theme.kit.radius.sm)
         .fill(theme.colors.surface.alpha(0.32))
         .border(1.0, theme.colors.border_subtle)
         .child(
-            row().pt(1.0).shrink_by(0.0).child(
+            row().pt(2.0).shrink_by(0.0).child(
                 icon(&icons::INFO, 14.0)
                     .color(theme.colors.text_muted)
                     .a11y_hidden(),
@@ -170,10 +174,10 @@ pub fn new_conversation_view(
         .w_full()
         .max_w(760.0)
         .self_center()
-        .px(18.0)
-        .py(18.0)
+        .px(16.0)
+        .py(16.0)
         .gap(16.0)
-        .child(scope_section)
+        .children(scope_section)
         .child(notice);
 
     if let Some(pending) = &state.conversation_ui.creating_pending {
@@ -192,7 +196,7 @@ pub fn new_conversation_view(
         .min_h(0.0)
         .scroll(ScrollSpec { stick_bottom: true })
         .child(body_inner)
-        .scroll_bar(&theme.kit);
+        .scroll_bar_styled(theme.scroll_bar());
 
     let files = &state.conversation_ui.new_files;
     let draft_empty = !files.can_send(&state.new_conversation_input.text);
@@ -242,7 +246,9 @@ pub fn new_conversation_view(
                 .key("conv-new-error"),
         );
     }
-    composer_col = composer_col.child(with_files(textarea, Composer::New, files, creating, theme));
+    composer_col = composer_col
+        .child(with_files(textarea, Composer::New, files, creating, theme))
+        .child(crate::ui::transcript::composer::shortcut_hint(theme));
 
     let mut root = col()
         .key(if in_panel {
@@ -258,7 +264,14 @@ pub fn new_conversation_view(
         .child(header)
         .child(body_scroll);
 
-    if let Some(footer) = panel_footer_el(state, None, composer_col, theme) {
+    let reason = if state.server.member_login.is_none() {
+        Some("Read only. Posting needs a member sign-in".to_owned())
+    } else if !has_choices {
+        Some("Read only. Posting needs operate access on a project".to_owned())
+    } else {
+        read_only_reason(state, selected_scope.as_deref())
+    };
+    if let Some(footer) = panel_footer_el(state, reason.as_deref(), composer_col, theme) {
         root = root.child(footer);
     }
 
@@ -283,14 +296,14 @@ fn scope_pill_el(
         theme.colors.surface.alpha(0.35)
     };
     let border = if active {
-        theme.colors.accent.alpha(0.55)
+        tone_border(theme.colors.accent)
     } else {
         theme.colors.border_input
     };
     let mut pill = row()
         .key(key)
         .h(28.0)
-        .px(10.0)
+        .px(8.0)
         .gap(6.0)
         .center_y()
         .radius(999.0)
@@ -451,22 +464,34 @@ pub fn thread_composer_footer(
         }
     }
 
-    composer_col = composer_col.child(with_files(
-        textarea,
-        Composer::Reply(cid),
-        files,
-        posting_in_flight,
-        theme,
-    ));
+    composer_col = composer_col
+        .child(with_files(
+            textarea,
+            Composer::Reply(cid),
+            files,
+            posting_in_flight,
+            theme,
+        ))
+        .child(crate::ui::transcript::composer::shortcut_hint(theme));
 
     if let Some(meter) = usage.and_then(|usage| super::usage::context_meter(usage, theme)) {
         composer_col = composer_col.child(meter);
     }
-    panel_footer_el(state, None, composer_col, theme)
+    let reason = read_only_reason(state, conv.conversation.project_scope());
+    panel_footer_el(state, reason.as_deref(), composer_col, theme)
+}
+
+pub(crate) fn read_only_reason(state: &AppState, project: Option<&str>) -> Option<String> {
+    (!state.can_converse(project)).then(|| {
+        format!(
+            "Read only. Posting needs operate access on {}",
+            scope_display_name(state, project)
+        )
+    })
 }
 
 fn submit_new_conversation(state: &mut AppState, in_panel: bool) {
-    if state.conversation_ui.creating_pending.is_some() {
+    if !Composer::New.can_post(state) || state.conversation_ui.creating_pending.is_some() {
         return;
     }
     let body = state.new_conversation_input.text.trim().to_owned();
@@ -505,10 +530,11 @@ fn submit_new_conversation(state: &mut AppState, in_panel: bool) {
 }
 
 fn submit_thread_message(state: &mut AppState, conversation_id: &str) {
-    if state
-        .conversation_ui
-        .posting_pending
-        .contains_key(conversation_id)
+    if !Composer::Reply(conversation_id.to_owned()).can_post(state)
+        || state
+            .conversation_ui
+            .posting_pending
+            .contains_key(conversation_id)
     {
         return;
     }
@@ -572,7 +598,7 @@ fn circular_action_button(
             (
                 theme.colors.accent,
                 theme.colors.accent.alpha(0.88),
-                theme.colors.sunken,
+                theme.colors.ink_on_accent,
             )
         }
     } else if disabled {
@@ -601,7 +627,7 @@ fn circular_action_button(
         .child(icon(glyph, 14.0).color(fg));
 
     if !primary && !disabled {
-        btn = btn.border(1.0, theme.colors.run_failed.alpha(0.45));
+        btn = btn.border(1.0, tone_border(theme.colors.run_failed));
     }
 
     if !disabled {
@@ -621,15 +647,15 @@ fn optimistic_unsent_bubble(pending: &PendingMessage, theme: &UsineTheme) -> El 
         .justify_end()
         .child(
             col()
-                .max_w(560.0)
+                .max_w(520.0)
                 .gap(4.0)
                 .items_end()
                 .opacity(0.60)
                 .child(
                     col()
-                        .px(14.0)
-                        .py(10.0)
-                        .radius(12.0)
+                        .px(12.0)
+                        .py(8.0)
+                        .radius(theme.kit.radius.md)
                         .fill(theme.colors.surface.alpha(0.70))
                         .border(1.0, theme.colors.border_subtle)
                         .child(

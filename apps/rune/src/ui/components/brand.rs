@@ -1,11 +1,11 @@
-//! Brand marks, repository monograms, and theme-aware elevation shadows.
+//! Theme-aware brand marks and repository monograms.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use rune::{
-    Area, Color, Cycle, El, FillRule, MotionIntent, Path, Shadow, Shape, ShapeGradient, canvas, el,
-    row, text,
+    Area, Color, Cycle, El, FillRule, MotionIntent, Path, Shape, ShapeGradient, canvas, el, row,
+    text,
 };
 use usine_rune_core::api::types::{BrandMark, MarkDrawing, MarkFill};
 use usine_rune_core::flow::parse_hex_rgb;
@@ -30,7 +30,7 @@ const USINE_MARK_RUNNING_STOPS: &[(f32, f32)] = &[(0.0, 1.0), (0.1, 1.0), (0.3, 
 pub fn usine_mark_el(size: f32, theme: &UsineTheme) -> El {
     let scale = size / 64.0;
     let tile_size = 16.0 * scale;
-    let tile_rx = 4.0 * scale;
+    let tile_rx = crate::theme::RADIUS_XXS;
     let dot_size = 12.0 * scale;
     let dot_offset = 26.0 * scale;
 
@@ -50,7 +50,7 @@ pub fn usine_mark_el(size: f32, theme: &UsineTheme) -> El {
         el().key("usine-static-dot")
             .absolute(dot_offset, dot_offset)
             .size(dot_size, dot_size)
-            .radius(dot_size * 0.5)
+            .radius(999.0)
             .fill(theme.colors.accent)
             .a11y_hidden(),
     )
@@ -59,7 +59,7 @@ pub fn usine_mark_el(size: f32, theme: &UsineTheme) -> El {
 /// Renders the framed Usine mark squircle (`mark_size = size * 0.72`).
 pub fn usine_mark_badge(size: f32, running: bool, theme: &UsineTheme) -> El {
     let mark_size = (size * 0.72).round();
-    let radius = (size * 0.25).round();
+    let radius = theme.kit.radius.lg;
     row()
         .size(size, size)
         .radius(radius)
@@ -78,7 +78,7 @@ pub fn usine_mark_badge(size: f32, running: bool, theme: &UsineTheme) -> El {
 pub fn usine_mark_running_el(size: f32, theme: &UsineTheme) -> El {
     let scale = size / 64.0;
     let tile_size = 16.0 * scale;
-    let tile_rx = 4.0 * scale;
+    let tile_rx = crate::theme::RADIUS_XXS;
     let dot_size = 12.0 * scale;
     let dot_offset = 26.0 * scale;
 
@@ -106,7 +106,7 @@ pub fn usine_mark_running_el(size: f32, theme: &UsineTheme) -> El {
         el().key("usine-center-dot")
             .absolute(dot_offset, dot_offset)
             .size(dot_size, dot_size)
-            .radius(dot_size * 0.5)
+            .radius(999.0)
             .fill(theme.colors.accent)
             .a11y_hidden(),
     )
@@ -273,7 +273,7 @@ pub fn brand_mark_el(mark: &BrandMark, theme: &UsineTheme) -> El {
         row()
             .size(16.0, 16.0)
             .center()
-            .radius(3.0)
+            .radius(theme.kit.radius.xs)
             .fill(theme.colors.brand_tile_bg)
             .child(glyph)
             .cache()
@@ -288,34 +288,8 @@ pub fn brand_mark_el(mark: &BrandMark, theme: &UsineTheme) -> El {
     }
 }
 
-/// Applies the theme-aware dual-layer raised elevation shadow.
-pub fn with_raised_shadow(el: El, theme: &UsineTheme) -> El {
-    let base = theme.colors.shadow;
-    let (alpha_far, alpha_near) = if theme.kit.dark {
-        (0.50, 0.35)
-    } else {
-        (0.18, 0.12)
-    };
-    el.box_shadow(Shadow {
-        x: 0.0,
-        y: 8.0,
-        blur: 24.0,
-        spread: -6.0,
-        color: base.alpha(alpha_far),
-        inset: false,
-    })
-    .box_shadow(Shadow {
-        x: 0.0,
-        y: 2.0,
-        blur: 6.0,
-        spread: -2.0,
-        color: base.alpha(alpha_near),
-        inset: false,
-    })
-}
-
 /// Renders a GitHub repository mark (`owner/repo`): a rounded `4px` avatar image when `pixels` is
-/// supplied, or a rounded monogram tile.
+/// supplied, or a crisp rounded monogram tile matching `apps/web/src/components/repository-mark.tsx`.
 pub fn repository_mark_with_pixels(
     repository: &str,
     size: f32,
@@ -326,7 +300,7 @@ pub fn repository_mark_with_pixels(
         return el()
             .size(size, size)
             .shrink_by(0.0)
-            .radius(4.0)
+            .radius(theme.kit.radius.xs)
             .pixels_fit(px, rune::SurfaceFit::Fill)
             .border(1.0, theme.colors.border_subtle)
             .a11y_hidden();
@@ -341,23 +315,22 @@ pub fn repository_mark_with_pixels(
         .find(|c| c.is_ascii_alphanumeric())
         .map(|c| c.to_ascii_uppercase().to_string())
         .unwrap_or_else(|| "R".to_owned());
-    let font_size = (size * 0.56).clamp(9.0, 13.0);
     row()
         .size(size, size)
         .shrink_by(0.0)
         .center()
-        .radius(4.0)
+        .radius(theme.kit.radius.xs)
         .fill(theme.colors.surface_hover)
         .border(1.0, theme.colors.border_subtle)
         .a11y_hidden()
         .child(
             text(initial)
-                .font(rune::TextStyle::new(font_size, 600.0).lh(size))
+                .font(theme.kit.ty.small_medium)
                 .color(theme.colors.text),
         )
 }
 
-/// Renders a rounded monogram tile representing a GitHub repository (`owner/repo`).
+/// Renders a crisp rounded monogram tile representing a GitHub repository (`owner/repo`).
 pub fn repository_mark_el(repository: &str, size: f32, theme: &UsineTheme) -> El {
     repository_mark_with_pixels(repository, size, None, theme)
 }

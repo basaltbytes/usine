@@ -3,6 +3,7 @@
 //! `New project` prompt when empty (full mode admin), `Needs attention`, `Running`, `Stalled`
 //! (shared `StallAction`), `Recent runs`, and sleek horizontal `WorkersLine` footer.
 
+use crate::ui::components::read::DetailPrefetch;
 mod recent;
 mod running;
 mod workers;
@@ -19,7 +20,7 @@ use usine_rune_core::api::types::{
 use crate::state::{AppState, Route, full_time_label};
 use crate::theme::{UsineTheme, icons};
 use crate::ui::components::{
-    empty_state, item_mark_el, page_header, page_scroll, panel_card, section_heading,
+    Column, data_table, empty_state, item_mark_el, page_header, page_scroll, section_heading,
 };
 use crate::ui::live_clock::LiveClockKind;
 use crate::ui::overview_needs::attention_section;
@@ -174,7 +175,14 @@ pub fn view(state: &AppState, theme: &UsineTheme) -> El {
         .key("overview-desk-counts")
         .font(theme.kit.ty.ui)
         .color(theme.colors.text_muted);
-    let header = page_header(text("Overview"), None, Some(counts), checked_el, theme);
+    let header = page_header(
+        state,
+        text("Overview"),
+        None,
+        Some(counts),
+        checked_el,
+        theme,
+    );
 
     let ordered_projects = state.ordered_projects();
     let origin_lookup = OriginLookup::build(state, &ordered_projects);
@@ -339,13 +347,27 @@ impl<'a> OriginLookup<'a> {
     }
 }
 
+fn approval_reason(reason: Option<&str>, theme: &UsineTheme) -> Option<El> {
+    let reason = reason.filter(|text| !text.trim().is_empty())?;
+    Some(
+        text(reason.lines().collect::<Vec<_>>().join(" "))
+            .w_full()
+            .min_w(0.0)
+            .font(theme.kit.ty.small)
+            .color(theme.colors.text_muted)
+            .truncate()
+            .help(reason.to_owned()),
+    )
+}
+
 fn clickable_task_cell(
     lookup: &OriginLookup<'_>,
     repository: &str,
     item: Option<&BoardItemLink>,
-    run_id: &str,
+    run: Option<&usine_rune_core::api::types::RunSummaryView>,
     theme: &UsineTheme,
 ) -> El {
+    let run_id = run.map_or("", |r| r.id.as_str());
     let Some(link) = item else {
         return row().h(20.0).center_y().child(
             text(format!("Run {}", short_prefix(run_id, 8)))
@@ -360,6 +382,8 @@ fn clickable_task_cell(
         .unwrap_or_else(|| repository.to_owned());
     let repo = repository.to_owned();
     let number = origin.number;
+    let mut preview = crate::state::TaskPreview::from_item(origin);
+    preview.run_state = run.map(|r| r.state.label_text());
 
     row()
         .h(20.0)
@@ -370,12 +394,14 @@ fn clickable_task_cell(
         .grow(1.0)
         .shrink()
         .min_w(0.0)
+        .prefetch_task(&repo, number)
         .on_press(move |s: &mut AppState| {
             s.navigate(Route::TaskDetail {
                 project: project.clone(),
                 repository: repo.clone(),
                 number,
             });
+            s.supply_task_preview(&repo, number, preview.clone());
         })
         .child(item_mark_el(
             &origin.kind,
@@ -386,7 +412,7 @@ fn clickable_task_cell(
         ))
         .child(
             text(origin.title.clone())
-                .font(theme.kit.ty.ui_medium)
+                .font(theme.body_sm())
                 .color(theme.colors.text)
                 .group_color(theme.colors.accent)
                 .truncate()
@@ -395,21 +421,6 @@ fn clickable_task_cell(
                 .min_w(0.0)
                 .help(origin.title.clone()),
         )
-}
-
-const STALLED_COL_ITEM: f32 = 232.0;
-const STALLED_COL_LOOP: f32 = 124.0;
-const STALLED_COL_ACTION: f32 = 156.0;
-
-fn overview_table_header(key: &str, theme: &UsineTheme) -> El {
-    row()
-        .key(key)
-        .w_full()
-        .h(32.0)
-        .px(14.0)
-        .gap(12.0)
-        .center_y()
-        .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
 }
 
 fn stalled_section(
@@ -422,7 +433,7 @@ fn stalled_section(
     let section = col()
         .key("section-stalled")
         .w_full()
-        .gap(10.0)
+        .gap(12.0)
         .child(section_heading("Stalled", Some(stalled.len()), None, theme));
 
     if stalled.is_empty() {
@@ -438,43 +449,16 @@ fn stalled_section(
         );
     }
 
-    let head_style = theme.kit.ty.small_medium;
-    let muted = theme.colors.text_muted;
-    let table_head = overview_table_header("overview-stalled-header", theme)
-        .child(
-            text("Item")
-                .w(STALLED_COL_ITEM)
-                .shrink_by(0.0)
-                .font(head_style)
-                .color(muted),
-        )
-        .child(
-            text("Loop")
-                .w(STALLED_COL_LOOP)
-                .shrink_by(0.0)
-                .font(head_style)
-                .color(muted),
-        )
-        .child(
-            text("Reason")
-                .grow(1.0)
-                .shrink()
-                .min_w(160.0)
-                .font(head_style)
-                .color(muted),
-        )
-        .child(
-            row()
-                .w(STALLED_COL_ACTION)
-                .shrink_by(0.0)
-                .justify_end()
-                .child(text("Action").font(head_style).color(muted)),
-        );
-
-    let reason_style = theme.table_cell();
-    let loop_style = theme.table_cell_medium();
-
-    let mut table_inner = col().w_full().min_w(740.0).child(table_head);
+    let table = data_table(
+        "overview-stalled",
+        [
+            Column::Flex("Item", 232.0),
+            Column::Left("Loop", 124.0),
+            Column::Left("Reason", 216.0),
+            Column::Right("Action", 156.0),
+        ],
+    );
+    let mut rows = Vec::new();
     for (idx, item) in stalled.iter().enumerate() {
         let harness = item
             .stall_run()
@@ -495,83 +479,73 @@ fn stalled_section(
             .unwrap_or_else(|| item.repository.clone());
         let repo = item.repository.clone();
         let origin_num = origin.number;
+        let preview = crate::state::TaskPreview::from_item(origin);
         let run_id = item.run_id().map(ToOwned::to_owned);
 
-        let mut r = row()
-            .key(format!("stalled-{idx}-{}", item.item.item_key))
-            .w_full()
-            .px(14.0)
-            .py(11.0)
-            .gap(12.0)
-            .items_start()
-            .hover(theme.colors.hover_subtle)
-            .cursor(Cursor::Pointer)
-            .on_press({
-                let project = project.clone();
-                let repo = repo.clone();
-                move |s: &mut AppState| {
-                    if let Some(rid) = &run_id {
-                        s.open_run_drawer(rid.clone());
-                    } else {
-                        s.navigate(Route::TaskDetail {
-                            project: project.clone(),
-                            repository: repo.clone(),
-                            number: origin_num,
-                        });
+        let hover_key = run_id
+            .as_ref()
+            .map(|id| usine_rune_core::commands::DetailKey::Run(id.clone()))
+            .unwrap_or_else(|| {
+                usine_rune_core::commands::DetailKey::Task(usine_rune_core::commands::TaskKey {
+                    repository: repo.clone(),
+                    number: origin_num,
+                })
+            });
+        let r = table.row(
+            row()
+                .prefetch_detail(hover_key)
+                .key(format!("stalled-{idx}-{}", item.item.item_key))
+                .py(12.0)
+                .items_start()
+                .hover(theme.colors.surface.alpha(0.65))
+                .cursor(Cursor::Pointer)
+                .on_press({
+                    let project = project.clone();
+                    let repo = repo.clone();
+                    move |s: &mut AppState| {
+                        if let Some(rid) = &run_id {
+                            s.open_run_drawer(rid.clone());
+                        } else {
+                            s.navigate(Route::TaskDetail {
+                                project: project.clone(),
+                                repository: repo.clone(),
+                                number: origin_num,
+                            });
+                            s.supply_task_preview(&repo, origin_num, preview.clone());
+                        }
                     }
-                }
-            })
-            .child(
-                row()
-                    .w(STALLED_COL_ITEM)
-                    .shrink_by(0.0)
-                    .child(clickable_task_cell(
-                        lookup,
-                        &item.repository,
-                        Some(&item.item),
-                        "",
-                        theme,
-                    )),
-            )
-            .child(
+                }),
+            [
+                row().child(clickable_task_cell(
+                    lookup,
+                    &item.repository,
+                    Some(&item.item),
+                    item.stall_run(),
+                    theme,
+                )),
                 text(short_loop_name(&item.loop_name).to_owned())
-                    .w(STALLED_COL_LOOP)
-                    .shrink_by(0.0)
-                    .font(loop_style)
+                    .font(theme.body_sm())
                     .color(theme.colors.accent)
                     .truncate()
                     .help(item.loop_name.clone()),
-            )
-            .child(
                 text(sentence)
-                    .font(reason_style)
+                    .font(theme.body_sm())
                     .color(theme.colors.text_secondary)
-                    .wrap()
-                    .grow(1.0)
-                    .shrink()
-                    .min_w(160.0),
-            )
-            .child(
-                row()
-                    .w(STALLED_COL_ACTION)
-                    .shrink_by(0.0)
-                    .justify_end()
-                    .children(action),
-            );
-
-        if idx > 0 {
-            r = r.border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle);
-        }
-        table_inner = table_inner.child(r);
+                    .wrap(),
+                row().justify_end().children(action),
+            ],
+        );
+        rows.push(r);
     }
+    section.child(table.build(rows, theme))
+}
 
-    let table = panel_card(theme)
-        .padding(0.0)
-        .gap(0.0)
-        .clip_soft(0.0)
-        .child(col().w_full().scroll_x().child(table_inner));
-
-    section.child(table)
+fn inline_pill(label: &str, tone: rune::Color, tooltip: Option<String>, theme: &UsineTheme) -> El {
+    let mut p = crate::ui::components::compact_pill(label, tone, theme);
+    if let Some(tip) = tooltip {
+        p = p.help(tip);
+    }
+    p
 }
 
 #[cfg(test)]
@@ -606,6 +580,11 @@ mod tests {
         rt.settle_all();
         rt.frame(1.0 / 60.0);
         (rt, rx)
+    }
+
+    fn reveal(rt: &mut Runtime<AppState>, key: &str) {
+        rt.update(|_, tx| tx.scroll_center_in_instant("overview-scroll", key));
+        rt.frame(1.0 / 60.0);
     }
 
     fn collect_text(rt: &Runtime<AppState>) -> Vec<String> {
@@ -714,16 +693,10 @@ mod tests {
         }
 
         // Click shared StallAction (`Reset cycle budget`) in Stalled section -> dispatches command.
-        let (x, y) = rt
-            .find("row-stall-reset-budget-acme/core#139-core/review-ask-budget-9")
-            .expect("Stalled row must mount shared StallAction button");
-        rt.pointer_move(x, y);
-        rt.pointer_down(x, y);
-        rt.pointer_up(x, y);
-        rt.frame(1.0 / 60.0);
-
-        let cmd = rx
-            .try_recv()
+        reveal(&mut rt, "section-stalled");
+        rt.click("row-stall-reset-budget-acme/core#139-core/review-ask-budget-9");
+        let cmd = std::iter::from_fn(|| rx.try_recv().ok())
+            .find(|cmd| !matches!(cmd, AppCommand::HoverDetail { .. }))
             .expect("clicking Stalled Reset cycle budget must dispatch command");
         assert!(matches!(
             cmd,
@@ -734,9 +707,9 @@ mod tests {
     #[test]
     fn overview_tables_render_column_headers_for_running_stalled_and_recent_runs() {
         let (rt, _rx) = build_overview_runtime();
-        assert!(rt.find("overview-running-header").is_some());
-        assert!(rt.find("overview-stalled-header").is_some());
-        assert!(rt.find("overview-recent-runs-header").is_some());
+        assert!(rt.find("overview-running-table-header").is_some());
+        assert!(rt.find("overview-stalled-table-header").is_some());
+        assert!(rt.find("overview-recent-runs-table-header").is_some());
 
         let texts = collect_text(&rt);
         for heading in [
@@ -869,18 +842,15 @@ mod tests {
         );
 
         // Clicking Discard leftovers dispatches AppCommand::DiscardWorkerLeftovers.
-        let (dx, dy) = rt
-            .find("need-discard-leftovers-n-unconf")
-            .expect("Discard leftovers button visible");
-        rt.pointer_down(dx, dy);
-        rt.pointer_up(dx, dy);
-        rt.frame(1.0 / 60.0);
+        reveal(&mut rt, "need-discard-leftovers-n-unconf");
+        rt.click("need-discard-leftovers-n-unconf");
         assert!(matches!(
             rx.try_recv(),
             Ok(AppCommand::DiscardWorkerLeftovers { ref worker }) if worker == "old-worker"
         ));
 
         // Clicking Open worker navigates to WorkerDetail.
+        reveal(&mut rt, "need-open-worker-n-quota");
         rt.click("need-open-worker-n-quota");
         assert_eq!(
             rt.state.route,
@@ -894,13 +864,8 @@ mod tests {
         rt.invalidate();
         rt.settle_all();
         rt.frame(1.0 / 60.0);
-        let (sx, sy) = rt
-            .find("need-open-settings-n-upgrade")
-            .expect("Settings button visible on UpgradeDrainNeed");
-        rt.pointer_move(sx, sy);
-        rt.pointer_down(sx, sy);
-        rt.pointer_up(sx, sy);
-        rt.frame(1.0 / 60.0);
+        reveal(&mut rt, "need-open-settings-n-upgrade");
+        rt.click("need-open-settings-n-upgrade");
         assert_eq!(rt.state.route, Route::InstanceSettings);
 
         // Empty projects list in full mode (admin) shows "New project" button routing to Route::NewProject.
@@ -913,13 +878,8 @@ mod tests {
         rt.invalidate();
         rt.settle_all();
         rt.frame(1.0 / 60.0);
-        let (nx, ny) = rt
-            .find("overview-new-project-btn")
-            .expect("empty full-mode admin Overview must render New project button");
-        rt.pointer_move(nx, ny);
-        rt.pointer_down(nx, ny);
-        rt.pointer_up(nx, ny);
-        rt.frame(1.0 / 60.0);
+        reveal(&mut rt, "overview-new-project-btn");
+        rt.click("overview-new-project-btn");
         assert_eq!(rt.state.route, Route::NewProject);
     }
 

@@ -10,7 +10,8 @@ use usine_rune_core::flow::{
 };
 
 use crate::state::AppState;
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{ThemedOverlay, UsineTheme, icons};
+use crate::ui::components::surface_card;
 use crate::ui::loops::label_form::mount_label_form;
 use crate::ui::loops::nodes::{lifted_accent_color, moment_title_and_phrase};
 use crate::ui::loops::state::{FlowSceneData, OutcomeFormState, edit_loop_labels_and_check};
@@ -64,7 +65,7 @@ fn mount_change_editor(
         .map(|p| p.message)
         .collect();
 
-    let mut body = col().key("change-editor-body").w_full().gap(10.0).child(
+    let mut body = col().key("change-editor-body").w_full().gap(12.0).child(
         row()
             .w_full()
             .gap(6.0)
@@ -198,7 +199,7 @@ fn mount_change_editor(
             s.loops_ui.open_moment_anchor = None;
         })
         .child(body)
-        .build_overlay(&theme.kit, overlays);
+        .mount(theme, overlays);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -249,13 +250,13 @@ fn moment_label_section(
                 row()
                     .key(format!("change-{key_slug}-chip-{name}"))
                     .h(22.0)
-                    .pl(7.0)
+                    .pl(6.0)
                     .pr(4.0)
                     .gap(4.0)
                     .center_y()
                     .radius(999.0)
                     .fill(tone.alpha(0.12))
-                    .border(1.0, tone.alpha(0.38))
+                    .border(1.0, theme.colors.border_strong)
                     .child(
                         text(format!("{sign} {name}"))
                             .font(theme.kit.ty.small_medium)
@@ -266,7 +267,7 @@ fn moment_label_section(
                             .key(format!("change-{key_slug}-rm-{name}"))
                             .size(16.0, 16.0)
                             .center()
-                            .radius(8.0)
+                            .radius(theme.kit.radius.md)
                             .hover(theme.colors.surface_hover)
                             .cursor(Cursor::Pointer)
                             .on_press(move |s: &mut AppState| {
@@ -295,7 +296,7 @@ fn moment_label_section(
         .child(chips);
 
     if !choices.is_empty() {
-        let mut picker = row().w_full().gap(5.0).flex_wrap();
+        let mut picker = row().w_full().gap(4.0).flex_wrap();
         for choice in choices {
             let loop_id = flow.id.clone();
             let slot_c = slot.clone();
@@ -309,10 +310,10 @@ fn moment_label_section(
                 row()
                     .key(format!("change-{key_slug}-pick-{choice}"))
                     .h(22.0)
-                    .px(7.0)
+                    .px(6.0)
                     .gap(4.0)
                     .center_y()
-                    .radius(6.0)
+                    .radius(theme.kit.radius.sm)
                     .fill(theme.colors.surface)
                     .border(1.0, theme.colors.border_subtle)
                     .hover(theme.colors.surface_hover)
@@ -324,7 +325,7 @@ fn moment_label_section(
                             label_edit(slot_c.clone(), choice_c.clone(), true),
                         );
                     })
-                    .child(el().size(6.0, 6.0).radius(3.0).fill(accent))
+                    .child(el().size(6.0, 6.0).radius(999.0).fill(accent))
                     .child(
                         text(choice)
                             .font(theme.kit.ty.small)
@@ -364,14 +365,11 @@ pub fn outcome_form_el(
     let loop_id = flow.id.clone();
     let current_cloned = current.cloned();
 
-    let mut box_col = col()
+    let mut box_col = surface_card(col(), theme)
         .key("outcome-form")
         .w_full()
-        .padding(10.0)
+        .padding(8.0)
         .gap(8.0)
-        .radius(6.0)
-        .fill(theme.colors.canvas)
-        .border(1.0, theme.colors.border_strong)
         .child(
             text("Name")
                 .font(theme.kit.ty.small_medium)

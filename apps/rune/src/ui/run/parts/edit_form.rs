@@ -9,6 +9,7 @@ use usine_rune_core::commands::{AppCommand, RunActionKind};
 
 use crate::state::{AppState, RunEditFormState, RunEditIntent};
 use crate::theme::UsineTheme;
+use crate::ui::components::{panel_card, surface_card};
 
 use super::{RUN_AGAIN_BLOCKED_NOTE, RunTarget, inline_error_el};
 
@@ -130,14 +131,11 @@ pub fn edit_and_retry_el(
     } else {
         agent_block = agent_block.child(select_builder.trigger(&theme.kit));
         if form.agent_select.is_open() && !select_disabled {
-            let mut inline_list = col()
+            let mut inline_list = surface_card(col(), theme)
                 .key(format!("{prefix}-edit-agent-inline-list"))
                 .w_full()
                 .padding(4.0)
-                .gap(2.0)
-                .radius(theme.kit.radius.sm)
-                .fill(theme.colors.canvas)
-                .border(1.0, theme.colors.border_input);
+                .gap(2.0);
             for opt in options {
                 let is_sel = opt.id() == form.agent;
                 let opt_disabled = opt.is_disabled();
@@ -147,7 +145,7 @@ pub fn edit_and_retry_el(
                     .w_full()
                     .px(8.0)
                     .py(6.0)
-                    .radius(4.0)
+                    .radius(theme.kit.radius.xs)
                     .fill(if is_sel {
                         theme.colors.accent.alpha(0.14)
                     } else {
@@ -188,11 +186,14 @@ pub fn edit_and_retry_el(
         );
     } else if !selected_in_roster && !form.agent.is_empty() {
         agent_block = agent_block.child(
-            text(format!("{} is not in the agent roster.", form.agent))
-                .font(theme.kit.ty.small)
-                .color(theme.colors.warning)
-                .wrap()
-                .w_full(),
+            text(format!(
+                "{} is not in the agent roster. Select an available agent to continue.",
+                form.agent
+            ))
+            .font(theme.kit.ty.small)
+            .color(theme.colors.warning)
+            .wrap()
+            .w_full(),
         );
     }
 
@@ -250,18 +251,15 @@ pub fn edit_and_retry_el(
         .build(&theme.kit)
         .key(format!("{prefix}-edit-close"));
 
-    let mut card = col()
+    let mut card = panel_card(col(), theme)
         .key(format!("{prefix}-edit-form"))
         .w_full()
         .padding(12.0)
-        .gap(10.0)
-        .radius(theme.kit.radius.md)
-        .fill(theme.colors.panel)
-        .border(1.0, theme.colors.border_input)
+        .gap(12.0)
         .child(
             col()
                 .w_full()
-                .gap(3.0)
+                .gap(2.0)
                 .child(
                     text(title)
                         .font(theme.kit.ty.body_medium)

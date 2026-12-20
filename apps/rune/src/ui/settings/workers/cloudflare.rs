@@ -9,6 +9,7 @@ use super::helpers::{CLOUDFLARE_INSTANCE_TYPES, dynamic_api_key_providers};
 use super::serialize::{ensure_worker_object, get_path_str};
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
+use crate::ui::components::{compact_empty_state, surface_card};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
     choice_pills, field_block, field_problem, settings_card, status_pill,
@@ -36,25 +37,21 @@ fn cloudflare_llm_providers_editor(state: &AppState, worker_name: &str, theme: &
 
     let mut rows = col().w_full().gap(8.0);
     if existing.is_empty() {
-        rows = rows.child(
-            text("No LLM provider environment variables configured yet.")
-                .font(theme.kit.ty.small)
-                .color(theme.colors.text_faint),
-        );
+        rows = rows.child(compact_empty_state(
+            "No LLM provider environment variables configured yet.",
+            theme,
+        ));
     } else {
         for (idx, (prov_id, env_var)) in existing.iter().enumerate() {
             let w_rm = worker_name.to_owned();
             rows = rows.child(
-                row()
+                surface_card(row(), theme)
                     .key(format!("worker-cf-prov-{safe_w}-{idx}"))
                     .w_full()
-                    .px(10.0)
-                    .py(7.0)
-                    .gap(10.0)
+                    .px(8.0)
+                    .py(6.0)
+                    .gap(12.0)
                     .center_y()
-                    .radius(theme.kit.radius.sm)
-                    .fill(theme.colors.surface.alpha(0.32))
-                    .border(1.0, theme.colors.border_subtle)
                     .child(status_pill(prov_id, theme.colors.accent, theme))
                     .child(
                         text(env_var.clone())
@@ -198,10 +195,12 @@ fn cloudflare_llm_providers_editor(state: &AppState, worker_name: &str, theme: &
                             .entry("llm_providers".to_owned())
                             .or_insert_with(|| Value::Array(Vec::new()));
                         if let Some(arr) = list.as_array_mut() {
-                            arr.retain(|item| {
-                                item.get("provider").and_then(Value::as_str) != Some(pid.as_str())
-                            });
-                            arr.push(json!({ "provider": pid, "api_key_env": env }));
+                            if let Some(item) = arr.iter_mut().find(|item| item["provider"] == pid)
+                            {
+                                item["api_key_env"] = Value::String(env);
+                            } else {
+                                arr.push(json!({ "provider": pid, "api_key_env": env }));
+                            }
                         }
                         s.entity_editor
                             .form_inputs

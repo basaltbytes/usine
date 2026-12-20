@@ -5,8 +5,10 @@ use super::{
     build_set_token_scopes_request, format_epoch_date, format_epoch_datetime, is_forbidden_error,
 };
 use crate::state::{AppState, TokenOperationsEditMode};
-use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{empty_state, error_retry_callout, loading_skeleton_panel};
+use crate::theme::{UsineTheme, icons, tone_border};
+use crate::ui::components::{
+    compact_empty_state, empty_state, loading_skeleton_panel, nested_standard_card,
+};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
     choice_pills, field_block, field_divider, settings_card, status_pill, two_step_danger_button,
@@ -64,14 +66,9 @@ fn token_inline_editor(state: &AppState, token: &InstanceTokenView, theme: &Usin
         theme,
     );
 
-    let mut editor = col()
+    let mut editor = nested_standard_card(theme)
         .key(format!("token-inline-editor-{safe_id}"))
-        .w_full()
-        .padding(14.0)
-        .gap(12.0)
-        .radius(theme.kit.radius.sm)
-        .fill(theme.colors.canvas)
-        .border(1.0, theme.colors.accent.alpha(0.35))
+        .border(1.0, tone_border(theme.colors.accent))
         .child(
             text(format!("Edit scopes for {}", token.name))
                 .font(theme.kit.ty.ui_medium)
@@ -122,13 +119,15 @@ fn token_inline_editor(state: &AppState, token: &InstanceTokenView, theme: &Usin
         true,
         theme,
     ) {
-        editor = editor.child(field_divider(theme)).child(field_block(
-            "Plugin operations",
-            None,
-            None,
-            plugin_ops_el,
-            theme,
-        ));
+        editor = editor
+            .child(field_divider(theme))
+            .child(field_block(
+                "Plugin operations",
+                Some("Operations of loaded plugins that this token may call. Unchanged selections are preserved."),
+                None,
+                plugin_ops_el,
+                theme,
+            ));
     }
 
     if let Some(err) = &ui.update_error {
@@ -302,9 +301,7 @@ fn token_row(state: &AppState, token: &InstanceTokenView, idx: usize, theme: &Us
             .font(theme.kit.ty.small)
             .color(theme.colors.text_secondary)
     } else if token.scopes.is_empty() {
-        text("No permissions")
-            .font(theme.kit.ty.small)
-            .color(theme.colors.text_muted)
+        compact_empty_state("No permissions", theme)
     } else {
         let mut pills = row().w_full().gap(6.0).flex_wrap().center_y();
         for grant in &token.scopes {
@@ -321,7 +318,7 @@ fn token_row(state: &AppState, token: &InstanceTokenView, idx: usize, theme: &Us
     let mut card = col()
         .key(format!("token-row-{safe_id}"))
         .w_full()
-        .px(14.0)
+        .px(12.0)
         .py(12.0)
         .gap(8.0)
         .child(
@@ -330,13 +327,13 @@ fn token_row(state: &AppState, token: &InstanceTokenView, idx: usize, theme: &Us
                 .justify_between()
                 .center_y()
                 .flex_wrap()
-                .gap(10.0)
+                .gap(12.0)
                 .child(
                     col()
                         .grow(1.0)
                         .shrink()
                         .min_w(0.0)
-                        .gap(3.0)
+                        .gap(2.0)
                         .child(
                             row()
                                 .gap(8.0)
@@ -448,53 +445,46 @@ pub(super) fn active_tokens_card(state: &AppState, theme: &UsineTheme) -> El {
     );
 
     let body = if ui.loading && ui.tokens.is_empty() {
-        loading_skeleton_panel("Loading tokens…", "", 3, theme)
+        loading_skeleton_panel("Loading tokens…", 3, theme)
     } else if let Some(err) = &ui.error {
+        let mut box_col = col().w_full().gap(12.0);
         if is_forbidden_error(err) {
-            col()
-                .w_full()
-                .gap(10.0)
-                .child(
-                    Callout::warning()
-                        .role("alert")
-                        .title("Token management unavailable for this credential")
-                        .description(format!(
-                            "Your current device token does not hold administrator access to manage instance tokens ({err}). Sign in via browser or use an admin token."
-                        ))
-                        .build(&theme.kit)
-                        .key("tokens-forbidden-error"),
-                )
-                .child(
-                    row().child(
-                        Button::new("Retry")
-                            .icon(&icons::REFRESH)
-                            .variant(ButtonVariant::Outline)
-                            .control_size(ControlSize::Regular)
-                            .on_press(|s: &mut AppState| {
-                                s.tokens_ui.loading = true;
-                                s.tokens_ui.error = None;
-                                s.send(AppCommand::LoadTokens);
-                                s.send(AppCommand::LoadPluginOperations);
-                            })
-                            .build(&theme.kit)
-                            .key("tokens-load-retry"),
-                    ),
-                )
+            box_col = box_col.child(
+                Callout::warning()
+                    .role("alert")
+                    .title("Token management unavailable for this credential")
+                    .description(format!(
+                        "Your current device token does not hold administrator access to manage instance tokens ({err}). Sign in via browser or use an admin token."
+                    ))
+                    .build(&theme.kit)
+                    .key("tokens-forbidden-error"),
+            );
         } else {
-            error_retry_callout(
-                "tokens-load-error",
-                "Could not load tokens",
-                err.clone(),
-                "tokens-load-retry",
-                |s: &mut AppState| {
-                    s.tokens_ui.loading = true;
-                    s.tokens_ui.error = None;
-                    s.send(AppCommand::LoadTokens);
-                    s.send(AppCommand::LoadPluginOperations);
-                },
-                theme,
-            )
+            box_col = box_col.child(
+                Callout::danger()
+                    .role("alert")
+                    .title("Could not load tokens")
+                    .description(err.clone())
+                    .build(&theme.kit)
+                    .key("tokens-load-error"),
+            );
         }
+        box_col.child(
+            row().child(
+                Button::new("Retry")
+                    .icon(&icons::REFRESH)
+                    .variant(ButtonVariant::Outline)
+                    .control_size(ControlSize::Regular)
+                    .on_press(|s: &mut AppState| {
+                        s.tokens_ui.loading = true;
+                        s.tokens_ui.error = None;
+                        s.send(AppCommand::LoadTokens);
+                        s.send(AppCommand::LoadPluginOperations);
+                    })
+                    .build(&theme.kit)
+                    .key("tokens-load-retry"),
+            ),
+        )
     } else if ui.tokens.is_empty() {
         empty_state(&icons::KEY, "No active tokens", "", None, theme)
     } else {

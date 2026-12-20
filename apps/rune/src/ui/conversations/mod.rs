@@ -16,7 +16,7 @@ use rune_kit::{Button, ButtonVariant, ControlSize};
 
 use crate::state::{AppState, ConversationPanelView, Route};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{empty_state, page_frame, page_header, repository_mark_with_pixels};
+use crate::ui::components::{empty_state, page_frame, page_heading, repository_mark_with_pixels};
 
 mod usage;
 
@@ -41,7 +41,7 @@ fn pane_header(
     let title = text(title.to_owned()).truncate();
     if in_panel {
         return band
-            .px(18.0)
+            .px(16.0)
             .py(12.0)
             .gap(6.0)
             .child(
@@ -67,7 +67,7 @@ fn pane_header(
         .items_start()
         .scroll_x()
         .children(meta);
-    page_frame(band).pb(20.0).child(page_header(
+    page_frame(band, theme).child(page_heading(
         title,
         leading.map(|mark| (mark, 14.0)),
         Some(subtitle),

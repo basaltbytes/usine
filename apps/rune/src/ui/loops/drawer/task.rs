@@ -13,8 +13,10 @@ use usine_rune_core::flow::{
 };
 
 use crate::state::{AppState, Route};
-use crate::theme::{UsineTheme, icons};
-use crate::ui::loops::drawer::triggers::{field_problems, payload_field_picker, problems_list_el};
+use crate::theme::{UsineTheme, icons, tone_border};
+use crate::ui::components::surface_card;
+use crate::ui::loops::drawer::triggers::{field_problems, problems_list_el};
+use crate::ui::loops::fields::{field_button, payload_field_picker, picker_shortcut};
 use crate::ui::loops::nodes::{
     label_token_el, moment_icon, moment_icon_tone, moment_title_and_phrase, stream_icon,
     stream_short_label,
@@ -100,7 +102,7 @@ pub fn task_section(
 
     let mut agent_block = col()
         .w_full()
-        .gap(5.0)
+        .gap(4.0)
         .child(
             row()
                 .w_full()
@@ -120,7 +122,7 @@ pub fn task_section(
         agent_block = agent_block.child(
             row()
                 .w_full()
-                .gap(5.0)
+                .gap(4.0)
                 .child(icon(&icons::ALERT, 12.0).color(theme.colors.warning))
                 .child(
                     text(format!(
@@ -180,24 +182,7 @@ pub fn task_section(
                 .gap(4.0)
                 .center_y()
                 .child(
-                    Button::new("Fields")
-                        .icon(&icons::CODE)
-                        .variant(if picker_open {
-                            ButtonVariant::Neutral
-                        } else {
-                            ButtonVariant::GhostMuted
-                        })
-                        .control_size(ControlSize::Small)
-                        .on_press(|s: &mut AppState| {
-                            if s.loops_ui.payload_picker_open == Some(PayloadPickerTarget::Prompt) {
-                                s.loops_ui.payload_picker_open = None;
-                            } else {
-                                s.loops_ui.prompt_editing = true;
-                                s.loops_ui.payload_picker_open = Some(PayloadPickerTarget::Prompt);
-                                s.loops_ui.payload_filter_edit = TextEdit::default();
-                            }
-                        })
-                        .build(&theme.kit)
+                    field_button(state, PayloadPickerTarget::Prompt, "Fields", theme)
                         .key("drawer-prompt-fields-btn"),
                 )
                 .child(
@@ -224,7 +209,7 @@ pub fn task_section(
                     .line_numbers(true)
                     .wrap(true)
                     .height(200.0)
-                    .scroll_bar(true)
+                    .scroll_bar_styled(theme.scroll_bar())
                     .invalid(!prompt_probs.is_empty())
                     .on_edit(|s: &mut AppState| &mut s.loops_ui.prompt_edit)
                     .on_change(move |s: &mut AppState, _| {
@@ -237,6 +222,7 @@ pub fn task_section(
                         );
                     })
                     .build(&theme.kit)
+                    .on_key_preview(picker_shortcut(PayloadPickerTarget::Prompt))
                     .key("drawer-prompt-editor"),
             )
             .child(
@@ -256,19 +242,17 @@ pub fn task_section(
                 .color(theme.colors.text_faint)
         } else {
             Markdown::new(prompt_text)
+                .style(crate::ui::markdown::markdown_style(theme, false))
                 .scroll_wide(false)
                 .build(&theme.kit)
                 .key("drawer-prompt-markdown")
         };
-        col()
+        surface_card(col(), theme)
             .key("drawer-prompt-preview")
             .label("Edit loop prompt")
             .w_full()
             .max_h(220.0)
-            .padding(10.0)
-            .radius(6.0)
-            .fill(theme.colors.canvas)
-            .border(1.0, theme.colors.border_subtle)
+            .padding(8.0)
             .hover(theme.colors.surface.alpha(0.6))
             .cursor(Cursor::Pointer)
             .scroll(ScrollSpec {
@@ -276,7 +260,7 @@ pub fn task_section(
             })
             .on_press(|s: &mut AppState| s.loops_ui.prompt_editing = true)
             .child(preview_inner)
-            .scroll_bar(&theme.kit)
+            .scroll_bar_styled(theme.scroll_bar())
     };
 
     let mut prompt_block = col()
@@ -284,7 +268,7 @@ pub fn task_section(
         .gap(6.0)
         .child(prompt_header)
         .child(prompt_body);
-    if picker_open {
+    if picker_open && !state.loops_ui.writing_sheet_open {
         prompt_block = prompt_block.child(payload_field_picker(
             state,
             flow,
@@ -298,7 +282,7 @@ pub fn task_section(
 
     col()
         .w_full()
-        .gap(14.0)
+        .gap(12.0)
         .child(agent_block)
         .child(prompt_block)
 }
@@ -321,12 +305,14 @@ pub fn labels_section(
         );
         if flow.has_top_level_outcomes {
             empty = empty.child(
-                text("Edit outcomes in YAML mode.")
-                    .key("drawer-top-level-outcomes-note")
-                    .font(theme.kit.ty.small)
-                    .color(theme.colors.text_faint)
-                    .wrap()
-                    .w_full(),
+                text(
+                    "Outcomes are declared at top level in YAML. Switch to YAML mode to edit them.",
+                )
+                .key("drawer-top-level-outcomes-note")
+                .font(theme.kit.ty.small)
+                .color(theme.colors.text_faint)
+                .wrap()
+                .w_full(),
             );
         }
         return empty.child(
@@ -524,7 +510,7 @@ fn drawer_moment_row(
 
     let mut lead = row()
         .w(128.0)
-        .gap(5.0)
+        .gap(4.0)
         .center_y()
         .child(icon(moment_icon(&moment.kind), 12.0).color(moment_icon_tone(&moment.kind, theme)))
         .child(
@@ -545,7 +531,7 @@ fn drawer_moment_row(
                 .px(4.0)
                 .gap(2.0)
                 .center_y()
-                .radius(3.0)
+                .radius(theme.kit.radius.xs)
                 .fill(theme.colors.surface)
                 .child(icon(stream_icon(&item_stream), 10.0).color(theme.colors.text_muted))
                 .child(
@@ -587,10 +573,10 @@ fn drawer_moment_row(
         .w_full()
         .min_h(30.0)
         .px(8.0)
-        .py(5.0)
+        .py(4.0)
         .gap(8.0)
         .center_y()
-        .radius(6.0)
+        .radius(theme.kit.radius.sm)
         .fill(if is_open {
             theme.colors.surface
         } else {
@@ -612,7 +598,7 @@ fn drawer_moment_row(
 
     if has_prob {
         row_el = row_el
-            .border(1.0, theme.colors.run_failed.alpha(0.65))
+            .border(1.0, tone_border(theme.colors.run_failed))
             .child(icon(&icons::ALERT, 12.0).color(theme.colors.run_failed));
     }
     row_el

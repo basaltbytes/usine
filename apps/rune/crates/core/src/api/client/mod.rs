@@ -1,4 +1,6 @@
 //! Async HTTP client for local loopback and remote HTTPS `@usine/server` instances.
+mod conditional;
+pub use conditional::{Conditional, Tagged};
 
 mod endpoints;
 mod response;
@@ -107,6 +109,32 @@ struct MemberSession {
     login: String,
 }
 
+/// Retains the active origin's connection pool across sign-in and reconnects.
+#[derive(Default)]
+pub(crate) struct RemotePool {
+    active: Option<(Url, reqwest::Client)>,
+}
+
+impl RemotePool {
+    pub(crate) fn public_client(&mut self, origin: &str) -> Result<UsineClient, ApiError> {
+        let url = validate_origin_url(origin, true)?;
+        let http = match &self.active {
+            Some((active, http)) if *active == url => http.clone(),
+            _ => {
+                let http = build_remote_http_client(&url)?;
+                self.active = Some((url.clone(), http.clone()));
+                http
+            }
+        };
+        Ok(UsineClient::from_parts(
+            http,
+            url,
+            String::new(),
+            AuthMode::Public,
+        ))
+    }
+}
+
 /// Async HTTP client talking to a managed local loopback `@usine/server` or an external
 /// HTTPS/loopback server.
 ///
@@ -165,20 +193,27 @@ impl UsineClient {
         base_url: impl AsRef<str>,
         bearer_token: impl Into<String>,
     ) -> Result<Self, ApiError> {
-        let validated = validate_origin_url(base_url.as_ref(), true)?;
+        Self::new_public(base_url)?.with_device_token(bearer_token)
+    }
+
+    pub(crate) fn with_device_token(
+        &self,
+        bearer_token: impl Into<String>,
+    ) -> Result<Self, ApiError> {
         let token = bearer_token.into().trim().to_owned();
         if token.is_empty() {
             return Err(ApiError::InvalidParameter(
                 "bearer token must be non-empty".to_owned(),
             ));
         }
-        let http = build_remote_http_client(&validated)?;
-        Ok(Self::from_parts(
-            http,
-            validated,
+        let mut client = Self::from_parts(
+            self.http.clone(),
+            self.base_url.clone(),
             token,
             AuthMode::DeviceToken,
-        ))
+        );
+        client.client_version.clone_from(&self.client_version);
+        Ok(client)
     }
 
     /// Creates an unauthenticated client targeting an `https://...` or loopback `http://...`
@@ -186,14 +221,7 @@ impl UsineClient {
     ///
     /// A client constructed with `new_public` never attaches an `Authorization` header.
     pub fn new_public(base_url: impl AsRef<str>) -> Result<Self, ApiError> {
-        let validated = validate_origin_url(base_url.as_ref(), true)?;
-        let http = build_remote_http_client(&validated)?;
-        Ok(Self::from_parts(
-            http,
-            validated,
-            String::new(),
-            AuthMode::Public,
-        ))
+        RemotePool::default().public_client(base_url.as_ref())
     }
 
     fn from_parts(
@@ -604,7 +632,11 @@ impl UsineClient {
 fn build_remote_http_client(validated: &Url) -> Result<reqwest::Client, ApiError> {
     let mut builder = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
-        .connect_timeout(REMOTE_CONNECT_TIMEOUT);
+        .connect_timeout(REMOTE_CONNECT_TIMEOUT)
+        .http2_keep_alive_interval(Duration::from_secs(30))
+        .http2_keep_alive_timeout(Duration::from_secs(10))
+        .http2_keep_alive_while_idle(true)
+        .pool_idle_timeout(Duration::from_secs(300));
     if is_loopback_host(validated.host_str()) {
         builder = builder.no_proxy();
     }

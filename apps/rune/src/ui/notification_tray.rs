@@ -2,12 +2,11 @@
 
 use rune::{Color, Cursor, El, ScrollSpec, col, icon, row, text};
 use rune_kit::{Placement, Popover, ScrollBar};
-use usine_rune_core::api::types::NeedView;
 
 use crate::state::{AppState, Route};
-use crate::theme::{UsineTheme, icons};
-use crate::ui::components::count_pill;
-use crate::ui::overview_needs::{need_kind_label, render_need_row};
+use crate::theme::{ThemedOverlay, UsineTheme, icons};
+use crate::ui::components::compact_empty_state;
+use crate::ui::overview_needs::{DismissedList, need_groups, render_dismissed_card};
 
 /// Renders the topbar Attention Bell button with a peach count badge when needs are present.
 pub fn bell_button(state: &AppState, theme: &UsineTheme) -> El {
@@ -30,7 +29,7 @@ pub fn bell_button(state: &AppState, theme: &UsineTheme) -> El {
         } else {
             Color::TRANSPARENT
         })
-        .hover(theme.colors.hover_subtle)
+        .hover(theme.colors.surface.alpha(0.75))
         .cursor(Cursor::Pointer)
         .on_press(|s: &mut AppState| {
             s.notification_tray_open = !s.notification_tray_open;
@@ -41,22 +40,21 @@ pub fn bell_button(state: &AppState, theme: &UsineTheme) -> El {
             }
         })
         .child(
-            icon(&icons::BELL, 15.0)
+            icon(&icons::BELL, 16.0)
                 .color(if count > 0 || open {
                     theme.colors.text
                 } else {
-                    theme.colors.text_secondary
+                    theme.colors.text_muted
                 })
                 .a11y_hidden(),
         );
 
     if count > 0 {
         btn = btn.child(
-            count_pill(count, theme.colors.needs_you, false, theme)
+            crate::ui::components::count_pill(count, theme.colors.needs_you, false, theme)
                 .key("toolbar-notifications-badge"),
         );
     }
-
     btn
 }
 
@@ -92,54 +90,30 @@ pub fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El
                 .color(theme.colors.needs_you),
         );
 
-    let body_content = if needs.is_empty() {
+    let mut body_content = if needs.is_empty() {
         col()
             .key("notification-tray-empty")
             .w_full()
             .px(16.0)
             .py(24.0)
-            .child(
-                text("Nothing needs attention")
-                    .font(theme.kit.ty.ui)
-                    .color(theme.colors.text_muted),
-            )
+            .child(compact_empty_state("Nothing needs attention", theme))
     } else {
-        let grouped = group_needs_by_tag(needs);
-        let mut groups_col = col().key("notification-tray-groups").w_full().pb(8.0);
-        for (tag, entries) in grouped {
-            let mut group = col()
-                .key(format!("notification-tray-group-{tag}"))
-                .w_full()
-                .child(
-                    row()
-                        .w_full()
-                        .px(16.0)
-                        .pt(10.0)
-                        .pb(4.0)
-                        .gap(6.0)
-                        .center_y()
-                        .child(
-                            text(need_kind_label(tag))
-                                .font(theme.kit.ty.small_medium)
-                                .color(theme.colors.needs_you),
-                        )
-                        .child(
-                            text(entries.len().to_string())
-                                .font(theme.tabular_sm())
-                                .color(theme.colors.needs_you),
-                        ),
-                );
-            for (idx, need) in entries.iter().enumerate() {
-                let mut row_el = render_need_row(need, state, true, theme);
-                if idx > 0 {
-                    row_el = row_el.border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle);
-                }
-                group = group.child(row_el);
-            }
-            groups_col = groups_col.child(group);
-        }
-        groups_col
+        need_groups(state, needs, true, theme)
     };
+
+    if let Some(overview) = &state.overview
+        && !overview.dismissed_needs().is_empty()
+    {
+        let dismissed = overview.dismissed_needs();
+        body_content =
+            body_content.child(DismissedList::Tray.toggle_button(dismissed.len(), state, theme));
+        if DismissedList::Tray.expanded(state) {
+            for need in dismissed {
+                body_content =
+                    body_content.child(render_dismissed_card(need, state, "tray-need", theme));
+            }
+        }
+    }
 
     let scrollable_body = col()
         .key("notification-tray-scroll")
@@ -150,13 +124,15 @@ pub fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El
             stick_bottom: false,
         })
         .child(body_content)
-        .scroll_bar(&theme.kit);
+        .scroll_bar_styled(theme.scroll_bar());
 
     let footer = row()
         .key("notification-tray-footer")
+        .corners([0.0, 0.0, theme.kit.radius.lg, theme.kit.radius.lg])
+        .fill(theme.colors.panel)
         .w_full()
         .px(16.0)
-        .py(10.0)
+        .py(8.0)
         .center_y()
         .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
         .child(
@@ -164,7 +140,7 @@ pub fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El
                 .key("notification-tray-view-all")
                 .px(4.0)
                 .py(2.0)
-                .radius(4.0)
+                .radius(theme.kit.radius.xs)
                 .hover(theme.colors.surface.alpha(0.65))
                 .cursor(Cursor::Pointer)
                 .on_press(|s: &mut AppState| {
@@ -192,27 +168,14 @@ pub fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El
         .placement(Placement::BottomEnd)
         .gutter(8.0)
         .width(400.0)
-        .padding(0.0)
+        .padding(1.0)
         .open(true)
         .on_close(|s: &mut AppState| {
             s.notification_tray_open = false;
             s.tray_confirm_cancel = None;
         })
         .child(tray_content)
-        .build_overlay(&theme.kit, overlays);
-}
-
-fn group_needs_by_tag(needs: &[NeedView]) -> Vec<(&str, Vec<&NeedView>)> {
-    let mut groups: Vec<(&str, Vec<&NeedView>)> = Vec::new();
-    for need in needs {
-        let tag = need.tag();
-        if let Some((_, list)) = groups.iter_mut().find(|(existing, _)| *existing == tag) {
-            list.push(need);
-        } else {
-            groups.push((tag, vec![need]));
-        }
-    }
-    groups
+        .mount(theme, overlays);
 }
 
 #[cfg(test)]
@@ -316,8 +279,16 @@ mod tests {
             Some("run-142"),
             "Open run must open RunDrawer for the need's run_id"
         );
-        let cmd = rx.try_recv().expect("OpenRun command dispatched");
-        assert!(matches!(cmd, AppCommand::OpenRun { ref run_id } if run_id == "run-142"));
+        let preview = "core/implement · Running · acme/core#142 · Stream SSE delta updates directly into active transcript";
+        assert!(collect_text(&rt).iter().any(|text| text == preview));
+        click(&mut rt, "run-drawer-expand");
+        assert!(collect_text(&rt).iter().any(|text| text == preview));
+        let cmd = std::iter::from_fn(|| rx.try_recv().ok())
+            .find(|cmd| !matches!(cmd, AppCommand::HoverDetail { .. }))
+            .expect("OpenRun command dispatched");
+        assert!(
+            matches!(cmd, AppCommand::OpenRun { after: None, ref run_id } if run_id == "run-142")
+        );
     }
 
     #[test]
@@ -336,6 +307,54 @@ mod tests {
         click(&mut rt, "notification-tray-view-all");
         assert!(!rt.state.notification_tray_open);
         assert_eq!(rt.state.route, Route::Overview);
+    }
+
+    #[test]
+    fn tray_undo_stays_pending_until_the_matching_dismissal_is_restored() {
+        use usine_rune_core::api::types::AttentionRef;
+        use usine_rune_core::commands::{AttentionTarget, BackendEvent};
+        let (mut rt, mut rx) = setup_tray_runtime();
+        rt.update(|s, tx| {
+            s.apply_backend_event(
+                BackendEvent::AttentionLoaded {
+                    needs_you: Vec::new(),
+                    dismissed_needs: vec![NeedView::from_raw(json!({
+                        "_tag":"ApprovalNeed", "id":"approval", "runId":"r",
+                        "attention":{"id":"a","revision":"v"}
+                    }))],
+                },
+                tx,
+            )
+        });
+        rt.frame(1.0 / 60.0);
+        rt.click("toolbar-notifications");
+        rt.click("tray-toggle-dismissed");
+        assert!(!rt.state.dismissed_expanded);
+        rt.click("tray-need-undo-approval");
+        assert!(
+            matches!(rx.try_recv(),Ok(AppCommand::UndoDismissNeed { id, revision }) if id=="a" && revision=="v")
+        );
+        assert!(collect_text(&rt).iter().any(|label| label == "Undoing…"));
+        let finished = |revision: &str, success| BackendEvent::AttentionActionFinished {
+            target: AttentionTarget::Entry(AttentionRef {
+                id: "a".into(),
+                revision: revision.into(),
+            }),
+            success,
+        };
+        rt.update(|s, tx| s.apply_backend_event(finished("older", true), tx));
+        rt.frame(1.0 / 60.0);
+        assert!(collect_text(&rt).iter().any(|label| label == "Undoing…"));
+        rt.update(|s, tx| s.apply_backend_event(finished("v", false), tx));
+        rt.frame(1.0 / 60.0);
+        rt.click("tray-need-undo-approval");
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(AppCommand::UndoDismissNeed { .. })
+        ));
+        rt.update(|s, tx| s.apply_backend_event(finished("v", true), tx));
+        rt.frame(1.0 / 60.0);
+        assert!(rt.find("tray-need-undo-approval").is_none());
     }
 
     #[test]

@@ -9,10 +9,11 @@ use usine_rune_core::api::types::ConfigurationCapabilitiesView;
 use super::serialize::{string_field_from_value, value_at};
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
+use crate::ui::components::compact_empty_state;
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
-    choice_pills, field_block, field_divider, field_problem, field_row, settings_card,
-    toggle_switch,
+    choice_pills, ensure_nested_object, field_block, field_divider, field_problem, field_row,
+    settings_card, toggle_switch,
 };
 
 fn ensure_root_object(state: &mut AppState) -> &mut Map<String, Value> {
@@ -22,22 +23,6 @@ fn ensure_root_object(state: &mut AppState) -> &mut Map<String, Value> {
     match state.entity_editor.form_value.as_object_mut() {
         Some(obj) => obj,
         None => unreachable!("form_value was just initialized as an object"),
-    }
-}
-
-fn ensure_nested_object<'a>(
-    parent: &'a mut Map<String, Value>,
-    key: &str,
-) -> &'a mut Map<String, Value> {
-    let entry = parent
-        .entry(key.to_owned())
-        .or_insert_with(|| Value::Object(Map::new()));
-    if !entry.is_object() {
-        *entry = Value::Object(Map::new());
-    }
-    match entry.as_object_mut() {
-        Some(obj) => obj,
-        None => unreachable!("nested entry was just initialized as an object"),
     }
 }
 
@@ -157,11 +142,11 @@ pub(super) fn settings_form_body(state: &AppState, theme: &UsineTheme) -> El {
 
     let limits_body = col()
         .w_full()
-        .gap(14.0)
+        .gap(12.0)
         .child(
             row()
                 .w_full()
-                .gap(14.0)
+                .gap(12.0)
                 .flex_wrap()
                 .child(col().grow(1.0).shrink().min_w(240.0).child(
                     settings_text_field(
@@ -191,7 +176,7 @@ pub(super) fn settings_form_body(state: &AppState, theme: &UsineTheme) -> El {
         .child(
             row()
                 .w_full()
-                .gap(14.0)
+                .gap(12.0)
                 .flex_wrap()
                 .child(col().grow(1.0).shrink().min_w(240.0).child(
                     settings_text_field(
@@ -221,7 +206,7 @@ pub(super) fn settings_form_body(state: &AppState, theme: &UsineTheme) -> El {
         .child(
             row()
                 .w_full()
-                .gap(14.0)
+                .gap(12.0)
                 .flex_wrap()
                 .child(col().grow(1.0).shrink().min_w(240.0).child(
                     settings_text_field(
@@ -385,7 +370,7 @@ pub(super) fn settings_form_body(state: &AppState, theme: &UsineTheme) -> El {
                 .width(None)
                 .rows(4)
                 .return_inserts_newline(true)
-                .scroll_bar(true)
+                .scroll_bar_styled(theme.scroll_bar())
                 .invalid(problem.is_some())
                 .read_only(disabled)
                 .on_edit(move |s: &mut AppState| {
@@ -485,7 +470,7 @@ pub(super) fn settings_form_body(state: &AppState, theme: &UsineTheme) -> El {
         telemetry_body = telemetry_body.child(
             row()
                 .w_full()
-                .gap(14.0)
+                .gap(12.0)
                 .flex_wrap()
                 .child(
                     col()
@@ -540,7 +525,7 @@ pub(super) fn settings_form_body(state: &AppState, theme: &UsineTheme) -> El {
     col()
         .key("instance-settings-form")
         .w_full()
-        .gap(16.0)
+        .gap(20.0)
         .child(limits_card)
         .child(interface_card)
         .child(supervisor_card)
@@ -632,9 +617,10 @@ pub(crate) fn supervisor_fields(state: &AppState, disabled: bool, theme: &UsineT
         };
 
         let harness_control = if harness_opts.is_empty() {
-            text("No supervisor-capable harnesses reported by server capabilities.")
-                .font(theme.kit.ty.small)
-                .color(theme.colors.text_muted)
+            compact_empty_state(
+                "No supervisor-capable harnesses reported by server capabilities.",
+                theme,
+            )
         } else {
             choice_pills(
                 "instance-supervisor-harness",
@@ -664,7 +650,7 @@ pub(crate) fn supervisor_fields(state: &AppState, disabled: bool, theme: &UsineT
             .child(
                 row()
                     .w_full()
-                    .gap(14.0)
+                    .gap(12.0)
                     .flex_wrap()
                     .child(
                         col()

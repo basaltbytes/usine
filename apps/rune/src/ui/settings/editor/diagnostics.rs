@@ -2,53 +2,38 @@
 
 use rune::{El, Tx, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, Callout, ControlSize, ScrollBar};
-use serde_json::Value;
-use usine_rune_core::api::types::ReloadPreflightCause;
+use usine_rune_core::api::types::{ConfigFileError, ReloadPreflightCause};
 use usine_rune_core::commands::{AppCommand, ConfigurationWriteError};
 
 use super::shell::reload_entity_from_latest;
 use super::{format_agent_markdown, status_pill, unified_diff_view};
 use crate::state::AppState;
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{UsineTheme, icons, tone_border};
+use crate::ui::components::surface_card;
 use crate::ui::markdown::sanitize_key_segment;
 
-pub(super) fn render_quarantine_banner(quarantine: &Value, theme: &UsineTheme) -> El {
-    let file = quarantine
-        .get("file")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
-    let stage = quarantine
-        .get("stage")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
-    let message = quarantine
-        .get("message")
-        .and_then(Value::as_str)
-        .map(ToOwned::to_owned)
-        .unwrap_or_else(|| {
-            quarantine
-                .as_str()
-                .map(ToOwned::to_owned)
-                .unwrap_or_else(|| quarantine.to_string())
-        });
-
-    let mut meta_parts = Vec::new();
-    if !file.is_empty() {
-        meta_parts.push(file.to_owned());
+fn stage_label(stage: &str) -> &str {
+    match stage {
+        "read" => "Could not read the file",
+        "yaml" => "Frontmatter is not valid YAML",
+        "frontmatter" => "Frontmatter block missing or not closed",
+        "schema" => "Invalid file name or field value",
+        "expression" => "Invalid expression",
+        "reference" => "Unknown agent, repository, or tag",
+        _ => "Configuration error",
     }
-    if !stage.is_empty() {
-        meta_parts.push(format!("stage: {stage}"));
-    }
+}
 
+pub(super) fn render_quarantine_banner(error: &ConfigFileError, theme: &UsineTheme) -> El {
     let mut inner = col()
         .key("entity-quarantine-banner")
         .role("alert")
         .w_full()
-        .padding(14.0)
+        .padding(16.0)
         .gap(6.0)
         .radius(theme.kit.radius.md)
         .fill(theme.colors.warning.alpha(0.10))
-        .border(1.0, theme.colors.warning.alpha(0.38))
+        .border(1.0, tone_border(theme.colors.warning))
         .child(
             row()
                 .gap(8.0)
@@ -61,20 +46,37 @@ pub(super) fn render_quarantine_banner(quarantine: &Value, theme: &UsineTheme) -
                 ),
         );
 
-    if !meta_parts.is_empty() {
+    if !error.file.is_empty() {
         inner = inner.child(
-            text(meta_parts.join(" · "))
+            text(error.file.clone())
                 .font(theme.mono_sm())
-                .color(theme.colors.text_secondary),
+                .color(theme.colors.text_secondary)
+                .wrap(),
         );
     }
 
-    inner.child(
-        text(message)
-            .font(theme.kit.ty.small)
-            .color(theme.colors.text)
-            .wrap(),
-    )
+    inner = inner
+        .child(
+            text(stage_label(&error.stage))
+                .font(theme.kit.ty.small_medium)
+                .color(theme.colors.warning)
+                .wrap(),
+        )
+        .child(
+            text(error.display_message().to_owned())
+                .font(theme.kit.ty.small)
+                .color(theme.colors.text)
+                .wrap(),
+        );
+    if let Some(expression) = &error.expression {
+        inner = inner.child(
+            text(expression.clone())
+                .font(theme.mono_sm())
+                .color(theme.colors.text_muted)
+                .wrap_anywhere(),
+        );
+    }
+    inner
 }
 
 /// Renders structured error / conflict diagnostics for a [`ConfigurationWriteError`].
@@ -97,11 +99,11 @@ pub fn render_write_error_banner(
                     .key(format!("entity-conflict-card-{safe_id}"))
                     .role("alert")
                     .w_full()
-                    .padding(14.0)
-                    .gap(10.0)
+                    .padding(16.0)
+                    .gap(12.0)
                     .radius(theme.kit.radius.md)
                     .fill(theme.colors.warning.alpha(0.08))
-                    .border(1.0, theme.colors.warning.alpha(0.42))
+                    .border(1.0, tone_border(theme.colors.warning))
                     .child(
                         row()
                             .w_full()
@@ -159,11 +161,11 @@ pub fn render_write_error_banner(
                 .key(format!("entity-conflict-card-{safe_id}"))
                 .role("alert")
                 .w_full()
-                .padding(14.0)
+                .padding(16.0)
                 .gap(12.0)
                 .radius(theme.kit.radius.md)
                 .fill(theme.colors.warning.alpha(0.08))
-                .border(1.0, theme.colors.warning.alpha(0.42))
+                .border(1.0, tone_border(theme.colors.warning))
                 .child(
                     row()
                         .key(format!("entity-conflict-header-{safe_id}"))
@@ -280,20 +282,17 @@ pub fn render_write_error_banner(
                                 ),
                         )
                         .child(
-                            col()
+                            surface_card(col(), theme)
                                 .w_full()
                                 .max_h(160.0)
-                                .padding(10.0)
-                                .radius(theme.kit.radius.sm)
-                                .fill(theme.colors.sunken.alpha(0.75))
-                                .border(1.0, theme.colors.border_subtle)
+                                .padding(8.0)
                                 .scroll_xy()
                                 .child(
                                     text(unsaved)
                                         .font(theme.mono_table())
                                         .color(theme.colors.text_secondary),
                                 )
-                                .scroll_bar(&theme.kit),
+                                .scroll_bar_styled(theme.scroll_bar()),
                         ),
                 );
             }
@@ -306,28 +305,7 @@ pub fn render_write_error_banner(
             } else {
                 message.as_str()
             };
-            let mut card = col()
-                .key(format!("entity-invalid-card-{safe_id}"))
-                .role("alert")
-                .w_full()
-                .padding(14.0)
-                .gap(8.0)
-                .radius(theme.kit.radius.md)
-                .fill(theme.colors.run_failed.alpha(0.09))
-                .border(1.0, theme.colors.run_failed.alpha(0.42))
-                .child(
-                    row()
-                        .gap(8.0)
-                        .center_y()
-                        .child(icon(&icons::ALERT, 15.0).color(theme.colors.run_failed))
-                        .child(
-                            text(heading.to_owned())
-                                .font(theme.kit.ty.ui_medium)
-                                .color(theme.colors.run_failed)
-                                .wrap(),
-                        ),
-                );
-
+            let mut card = Callout::danger().role("alert").title(heading);
             for (idx, problem) in problems.iter().enumerate() {
                 let path_parts = problem.path_strings();
                 let full_path = if path_parts.is_empty() {
@@ -350,7 +328,7 @@ pub fn render_write_error_banner(
                             row()
                                 .px(6.0)
                                 .py(2.0)
-                                .radius(4.0)
+                                .radius(theme.kit.radius.xs)
                                 .fill(theme.colors.sunken.alpha(0.70))
                                 .child(
                                     text(full_path)
@@ -367,7 +345,8 @@ pub fn render_write_error_banner(
                 );
             }
 
-            card
+            card.build(&theme.kit)
+                .key(format!("entity-invalid-card-{safe_id}"))
         }
         ConfigurationWriteError::RestartRequired {
             message,
@@ -393,11 +372,11 @@ pub fn render_write_error_banner(
                 .key(format!("entity-restart-card-{safe_id}"))
                 .role("alert")
                 .w_full()
-                .padding(14.0)
+                .padding(16.0)
                 .gap(6.0)
                 .radius(theme.kit.radius.md)
                 .fill(theme.colors.warning.alpha(0.09))
-                .border(1.0, theme.colors.warning.alpha(0.42))
+                .border(1.0, tone_border(theme.colors.warning))
                 .child(
                     row()
                         .gap(8.0)
@@ -422,33 +401,10 @@ pub fn render_write_error_banner(
             workers,
             cause,
         } => {
-            let mut card = col()
-                .key(format!("entity-preflight-card-{safe_id}"))
+            let mut card = Callout::danger()
                 .role("alert")
-                .w_full()
-                .padding(14.0)
-                .gap(8.0)
-                .radius(theme.kit.radius.md)
-                .fill(theme.colors.run_failed.alpha(0.09))
-                .border(1.0, theme.colors.run_failed.alpha(0.42))
-                .child(
-                    row()
-                        .gap(8.0)
-                        .center_y()
-                        .child(icon(&icons::ALERT, 15.0).color(theme.colors.run_failed))
-                        .child(
-                            text("Preflight check refused this change")
-                                .font(theme.kit.ty.ui_medium)
-                                .color(theme.colors.run_failed),
-                        ),
-                )
-                .child(
-                    text(message.clone())
-                        .font(theme.kit.ty.small)
-                        .color(theme.colors.text)
-                        .wrap(),
-                );
-
+                .title("Preflight check refused this change")
+                .description(message.clone());
             if !agents.is_empty() || !workers.is_empty() {
                 let mut pills = row().w_full().gap(6.0).flex_wrap().center_y();
                 for agent in agents {
@@ -492,53 +448,32 @@ pub fn render_write_error_banner(
                         .wrap(),
                 );
             }
-            card
+            card.build(&theme.kit)
+                .key(format!("entity-preflight-card-{safe_id}"))
         }
         ConfigurationWriteError::FactoryConfig {
             message,
             file,
             stage,
-        } => col()
-            .key(format!("entity-factory-err-{safe_id}"))
+        } => Callout::danger()
             .role("alert")
-            .w_full()
-            .padding(14.0)
-            .gap(6.0)
-            .radius(theme.kit.radius.md)
-            .fill(theme.colors.run_failed.alpha(0.09))
-            .border(1.0, theme.colors.run_failed.alpha(0.42))
-            .child(
-                text(format!("Configuration error ({stage})"))
-                    .font(theme.kit.ty.ui_medium)
-                    .color(theme.colors.run_failed),
-            )
+            .title(stage_label(stage))
             .child(
                 text(file.clone())
                     .font(theme.mono_sm())
-                    .color(theme.colors.text_secondary),
+                    .color(theme.colors.text_secondary)
+                    .wrap(),
             )
             .child(
                 text(message.clone())
                     .font(theme.kit.ty.small)
                     .color(theme.colors.text)
                     .wrap(),
-            ),
+            )
+            .build(&theme.kit)
+            .key(format!("entity-factory-err-{safe_id}")),
         ConfigurationWriteError::ConfigurationRevertBlocked { message, entities } => {
-            let mut card = col()
-                .key(format!("entity-revert-blocked-{safe_id}"))
-                .role("alert")
-                .w_full()
-                .padding(14.0)
-                .gap(8.0)
-                .radius(theme.kit.radius.md)
-                .fill(theme.colors.run_failed.alpha(0.09))
-                .border(1.0, theme.colors.run_failed.alpha(0.42))
-                .child(
-                    text(message.clone())
-                        .font(theme.kit.ty.ui_medium)
-                        .color(theme.colors.run_failed)
-                        .wrap(),
-                );
+            let mut card = Callout::danger().role("alert").title(message.clone());
             if !entities.is_empty() {
                 let mut pills = row().w_full().gap(6.0).flex_wrap();
                 for entity in entities {
@@ -550,7 +485,8 @@ pub fn render_write_error_banner(
                 }
                 card = card.child(pills);
             }
-            card
+            card.build(&theme.kit)
+                .key(format!("entity-revert-blocked-{safe_id}"))
         }
         ConfigurationWriteError::Other { message, .. } => Callout::danger()
             .role("alert")

@@ -1,6 +1,6 @@
 use crate::state::{AppState, OutlineSelection, RunState, day_time_label, full_time_label};
-use crate::theme::{UsineTheme, icons};
-use crate::ui::components::state_dot;
+use crate::theme::{ThemedOverlay, UsineTheme, icons};
+use crate::ui::components::{state_dot, surface_card};
 use crate::ui::live_clock::LiveClockKind;
 use crate::ui::run::parts::harness_label_for;
 use crate::ui::transcript::{format_handoff_command, session_display_name, session_resume_info};
@@ -66,7 +66,7 @@ pub(super) fn worker_step_info_el(attempt: &AttemptView, theme: &UsineTheme) -> 
     row()
         .w_full()
         .px(6.0)
-        .py(3.0)
+        .py(2.0)
         .gap(6.0)
         .center_y()
         .child(icon(&icons::GIT_COMMIT, 11.0).color(theme.colors.text_faint))
@@ -123,7 +123,7 @@ pub(super) fn queued_machine_step_el(
         )
         .child(
             text(subtitle)
-                .pl(18.0)
+                .pl(16.0)
                 .font(theme.kit.ty.small)
                 .color(theme.colors.text_muted)
                 .truncate()
@@ -132,7 +132,7 @@ pub(super) fn queued_machine_step_el(
         .child(
             row()
                 .w_full()
-                .pl(18.0)
+                .pl(16.0)
                 .justify_between()
                 .child(
                     text(day_time_label(&machine.since))
@@ -223,6 +223,7 @@ pub(super) fn session_row_el(
         .cursor(Cursor::Pointer)
         .on_press(move |s: &mut AppState| {
             if let Some(rs) = s.active_run.as_mut() {
+                rs.reader.cancel_restore();
                 rs.following_latest_attempt = is_latest;
                 rs.selected_attempt = Some(aid.clone());
                 rs.selection = Some(OutlineSelection::Session {
@@ -310,7 +311,7 @@ pub(super) fn session_row_el(
                     }
                 })
                 .child(pop_content)
-                .build_overlay(&theme.kit, overlays);
+                .mount(theme, overlays);
         }
     }
 
@@ -414,16 +415,13 @@ fn resume_popover_body(
     );
     let copy_cmd = command.clone();
 
-    let cmd_box = col()
+    let cmd_box = surface_card(col(), theme)
         .w_full()
-        .radius(theme.kit.radius.sm)
-        .fill(theme.colors.sunken)
-        .border(1.0, theme.colors.border_subtle)
         .child(
             row()
                 .w_full()
-                .px(10.0)
-                .py(5.0)
+                .px(8.0)
+                .py(4.0)
                 .center_y()
                 .justify_between()
                 .fill(theme.colors.panel)
@@ -447,7 +445,7 @@ fn resume_popover_body(
                 ),
         )
         .child(
-            col().w_full().padding(10.0).child(
+            col().w_full().padding(8.0).child(
                 text(command)
                     .font(theme.kit.ty.mono)
                     .color(theme.colors.text)

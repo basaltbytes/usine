@@ -10,6 +10,7 @@ use usine_rune_core::api::types::{
     Action, ConfigurationCapabilitiesView, DeskView, NeedView, OperatorView, ProjectView,
 };
 use usine_rune_core::commands::{AppCommand, BrowserAuthState, ServerSnapshot, SetupManifestState};
+use usine_rune_core::config::SavedConnection;
 use usine_rune_core::keychain::KeychainStatus;
 use usine_rune_core::references::ReferenceCatalog;
 use usine_rune_core::updater::{InstallSource, UpdaterSnapshot, UpdaterStatus};
@@ -19,9 +20,8 @@ use usine_rune_core::version_gate::{
 
 use super::{
     AccessUiState, AppState, BoardUiState, ConfigCatalogState, ConversationPanelState,
-    ConversationUiState, EntityEditorState, HistoryUiState, MembersUiState, OwnerAvatarEntry,
-    PendingOperationConfirm, Route, StatisticsUiState, TokensUiState, UpgradeUiState,
-    WorkersUiState,
+    ConversationUiState, EntityEditorState, HistoryUiState, MembersUiState, OperationCall,
+    OwnerAvatarEntry, Route, StatisticsUiState, TokensUiState, UpgradeUiState, WorkersUiState,
 };
 use crate::theme::UsineTheme;
 use crate::ui::live_clock::LiveClockStore;
@@ -74,7 +74,9 @@ impl AppState {
             add_remote_name: TextEdit::default(),
             add_remote_error: None,
             setup_credentials: TextEdit::default(),
-            confirm_replace_app: false,
+            setup_read: Default::default(),
+            setup_runtime_running: None,
+            confirming_replacement: None,
             setup_app_name: TextEdit::default(),
             setup_app_org: TextEdit::default(),
             last_opened_auth_url: None,
@@ -85,15 +87,21 @@ impl AppState {
             overview: None,
             desk: DeskView::default(),
             projects: HashMap::new(),
+            project_error: None,
             projects_full: HashMap::new(),
             folded_lanes: HashMap::new(),
             expanded_history_lanes: HashSet::new(),
             lane_move_open: None,
             board_ui: BoardUiState::default(),
+            recent: Default::default(),
             active_task: None,
+            reader_memory: Default::default(),
             active_run: None,
             run_drawer: None,
+            need_details_id: None,
+            attention_first_seen: HashMap::new(),
             notification_tray_open: false,
+            pending_needs: Vec::new(),
             tray_confirm_cancel: None,
             overview_confirm_cancel: None,
             configuration: None,
@@ -106,8 +114,9 @@ impl AppState {
             plugin_preflight_busy: HashSet::new(),
             plugin_operations: Vec::new(),
             pending_operation_confirm: None,
+            operations: Default::default(),
             agents: Vec::new(),
-            last_updated: None,
+            refresh: Default::default(),
             selected_loop: None,
             loops_ui: crate::ui::loops::LoopsUiState::default(),
             statistics: StatisticsUiState::default(),
@@ -153,6 +162,7 @@ impl AppState {
             is_scene_fixture: false,
             desk_loaded: false,
             dismissed_expanded: false,
+            tray_dismissed_expanded: false,
             live_clocks: LiveClockStore::new(),
             deterministic_now_ms: None,
             empty_diff_state: DiffState::default(),
@@ -183,7 +193,9 @@ impl AppState {
         self.version_gate = VersionGateState::Compatible;
         self.current_device_token = None;
         self.setup_credentials = TextEdit::default();
-        self.confirm_replace_app = false;
+        self.setup_read = Default::default();
+        self.setup_runtime_running = None;
+        self.confirming_replacement = None;
         self.setup_manifest = SetupManifestState::Idle;
         self.setup_identity_refusal = None;
         self.last_opened_setup_url = None;
@@ -191,15 +203,19 @@ impl AppState {
         self.overview = None;
         self.desk = DeskView::default();
         self.projects.clear();
+        self.project_error = None;
         self.projects_full.clear();
         self.folded_lanes.clear();
         self.expanded_history_lanes.clear();
         self.lane_move_open = None;
         self.board_ui = BoardUiState::default();
+        self.recent = Default::default();
         self.active_task = None;
+        self.remember_run();
         self.active_run = None;
         self.run_drawer = None;
         self.notification_tray_open = false;
+        self.pending_needs.clear();
         self.tray_confirm_cancel = None;
         self.overview_confirm_cancel = None;
         self.configuration = None;
@@ -212,8 +228,10 @@ impl AppState {
         self.plugin_preflight_busy.clear();
         self.plugin_operations.clear();
         self.pending_operation_confirm = None;
+        self.operations.clear();
         self.agents.clear();
-        self.last_updated = None;
+        self.refresh.stop_polling("instance reset");
+        self.refresh = Default::default();
         self.selected_loop = None;
         self.loops_ui = crate::ui::loops::LoopsUiState::default();
         self.statistics.clear_hovers();
@@ -238,6 +256,7 @@ impl AppState {
         self.preloaded_reference_projects.clear();
         self.preloaded_configuration = false;
         self.setup = None;
+        self.setup_app_org = TextEdit::default();
         self.providers = None;
         self.providers_error = None;
         self.api_key_inputs.clear();
@@ -247,11 +266,25 @@ impl AppState {
         self.tasks_pool_popover = None;
         self.palette_open = false;
         self.error_banner = None;
+        self.need_details_id = None;
+        self.attention_first_seen.clear();
         self.notified_attention_ids.clear();
         self.attention_seeded = false;
         self.desk_loaded = false;
         self.dismissed_expanded = false;
+        self.tray_dismissed_expanded = false;
         self.live_clocks.clear();
+    }
+
+    /// Returns the currently active saved connection entry, if any.
+    pub fn active_connection(&self) -> Option<&SavedConnection> {
+        let id = self.effective_connection_id()?;
+        self.connections.iter().find(|conn| conn.id == id)
+    }
+
+    /// Returns the connected instance's public web UI origin from `GET /api/auth/info`, if any.
+    pub fn ui_url(&self) -> Option<&str> {
+        self.auth_info.as_ref().and_then(|i| i.ui_url.as_deref())
     }
 
     /// Returns the ID of the saved connection currently running, falling back to the persisted
@@ -303,20 +336,18 @@ impl AppState {
                     self.push_toast_tx(reason, true, tx);
                     return;
                 }
+                let call = OperationCall {
+                    label,
+                    operation,
+                    parameters,
+                    repository,
+                };
                 if confirm {
-                    self.pending_operation_confirm = Some(PendingOperationConfirm {
-                        label,
-                        operation,
-                        parameters,
-                        repository,
-                    });
+                    if !self.operation_status(&call).busy() {
+                        self.pending_operation_confirm = Some(call);
+                    }
                 } else {
-                    self.send(AppCommand::CallOperation {
-                        operation,
-                        parameters,
-                        repository,
-                        label,
-                    });
+                    self.call_operation(call);
                 }
             }
             Action::Unknown => {}
@@ -360,6 +391,12 @@ impl AppState {
             .is_some_and(|c| c.turns.iter().any(|t| t.parsed_state().is_running()));
         if conv_visible && conv_running {
             consider(Duration::from_secs(1));
+        }
+
+        if (self.route == Route::Overview || self.notification_tray_open)
+            && !self.attention_first_seen.is_empty()
+        {
+            consider(Duration::from_secs(15));
         }
 
         match &self.route {

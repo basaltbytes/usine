@@ -31,10 +31,10 @@ impl RuntimeActor {
             }
             AppCommand::EnterOverview => {
                 self.active_view.enter_overview();
-                self.dispatch_refresh_slot(RefreshSlot::Desk, SlotOptions::default());
-                self.dispatch_refresh_slot(RefreshSlot::Attention, SlotOptions::default());
+                self.navigate_slot(RefreshSlot::Desk, SlotOptions::default());
+                self.navigate_slot(RefreshSlot::Attention, SlotOptions::default());
                 if !self.overview_loaded {
-                    self.dispatch_refresh_slot(
+                    self.navigate_slot(
                         RefreshSlot::Overview,
                         SlotOptions {
                             overview_full: true,
@@ -53,18 +53,18 @@ impl RuntimeActor {
                     let gen_id = self.current_gen();
                     self.start_sse_stream(gen_id, client);
                 }
-                self.refresh_all_active(true);
+                self.refresh_all_active();
             }
             AppCommand::SelectProject(project) => {
                 self.active_view.enter_project(project.clone(), false);
                 let unfolded = self.active_view.unfolded_lanes_for(&project);
-                self.dispatch_refresh_slot(
+                self.navigate_slot(
                     RefreshSlot::Project(project.clone()),
                     SlotOptions::default(),
                 );
-                self.dispatch_refresh_slot(RefreshSlot::Desk, SlotOptions::default());
+                self.navigate_slot(RefreshSlot::Desk, SlotOptions::default());
                 for lane in unfolded {
-                    self.dispatch_refresh_slot(
+                    self.navigate_slot(
                         RefreshSlot::UnfoldedLane(project.clone(), lane),
                         SlotOptions::default(),
                     );
@@ -72,17 +72,17 @@ impl RuntimeActor {
             }
             AppCommand::SelectProjectFull(project) => {
                 self.active_view.enter_project(project.clone(), true);
-                self.dispatch_refresh_slot(
+                self.navigate_slot(
                     RefreshSlot::Project(project),
                     SlotOptions {
                         project_full: true,
                         ..SlotOptions::default()
                     },
                 );
-                self.dispatch_refresh_slot(RefreshSlot::Desk, SlotOptions::default());
+                self.navigate_slot(RefreshSlot::Desk, SlotOptions::default());
             }
             AppCommand::LoadProject { project } => {
-                self.dispatch_refresh_slot(
+                self.navigate_slot(
                     RefreshSlot::Project(project),
                     SlotOptions {
                         project_full: true,
@@ -91,7 +91,7 @@ impl RuntimeActor {
                 );
             }
             AppCommand::LoadConfiguration => {
-                self.dispatch_refresh_slot(RefreshSlot::Configuration, SlotOptions::default());
+                self.navigate_slot(RefreshSlot::Configuration, SlotOptions::default());
             }
             AppCommand::ReadAttachments { request, paths } => {
                 self.spawn_attachment_read(request, paths);
@@ -123,10 +123,12 @@ impl RuntimeActor {
                     self.sink.emit(BackendEvent::FoldedLaneLoadFailed {
                         project,
                         lane,
+                        offset,
                         error: "Local server is not running".to_owned(),
                     });
                 }
             }
+            cmd @ AppCommand::SaveReaderMemory(_) => self.record_view_intent(&cmd),
             AppCommand::SetLaneFolded {
                 project,
                 lane_id,
@@ -134,20 +136,29 @@ impl RuntimeActor {
             } => {
                 self.persist_lane_folded(&project, &lane_id, folded);
             }
-            AppCommand::OpenTask { repository, number } => {
-                let key = TaskKey { repository, number };
-                self.active_view.enter_task(key.clone());
-                if self.client.is_some() {
-                    self.dispatch_refresh_slot(RefreshSlot::Task(key), SlotOptions::default());
-                } else {
-                    self.sink.emit(BackendEvent::TaskLoadFailed {
-                        key,
-                        error: "Local server is not running".to_owned(),
-                    });
+            AppCommand::WindowVisible(visible) => {
+                self.refreshes.hidden = !visible;
+                if !visible && let Some((slot, _)) = self.refreshes.hover.take() {
+                    info!(?slot, "Cancelled prefetch because window became hidden");
                 }
             }
+            AppCommand::ForgetDetail(key) => self.refreshes.freshness.forget(&key.into()),
+            AppCommand::HoverDetail { key, hovered } => self.hover_detail(key, hovered),
+            AppCommand::OpenTask {
+                repository,
+                number,
+                validator,
+            } => {
+                self.open_task(TaskKey { repository, number }, validator);
+            }
+            AppCommand::CheckMerge {
+                repository,
+                pull_number,
+                head,
+            } => self.check_merge(repository, pull_number, head),
             AppCommand::CloseTask => {
                 self.active_view.task = None;
+                self.active_view.task_validator = None;
             }
             AppCommand::LoadMoreTaskRuns {
                 repository,
@@ -212,16 +223,10 @@ impl RuntimeActor {
                     });
                 }
             }
-            AppCommand::OpenRun { run_id } => {
+            AppCommand::OpenRun { run_id, after } => {
                 self.active_view.run_id = Some(run_id.clone());
-                self.active_view.run_last_seq = 0;
-                self.dispatch_refresh_slot(
-                    RefreshSlot::Run(run_id.clone()),
-                    SlotOptions {
-                        full_reload: true,
-                        ..SlotOptions::default()
-                    },
-                );
+                self.active_view.run_last_seq = after;
+                self.read_detail(RefreshSlot::Run(run_id.clone()));
                 self.dispatch_refresh_slot(
                     RefreshSlot::RunGitHubChanges(run_id),
                     SlotOptions::default(),
@@ -229,7 +234,7 @@ impl RuntimeActor {
             }
             AppCommand::CloseRun => {
                 self.active_view.run_id = None;
-                self.active_view.run_last_seq = 0;
+                self.active_view.run_last_seq = None;
             }
             AppCommand::LoadEarlierTranscript {
                 run_id,
@@ -240,6 +245,8 @@ impl RuntimeActor {
                     tokio::spawn(async move {
                         ctx.fetch_run_earlier(&run_id, &attempt_id, before).await;
                     });
+                } else {
+                    self.earlier_transcript_unavailable(run_id, attempt_id, before);
                 }
             }
             AppCommand::LoadRunText { run_id, part } => {
@@ -308,7 +315,7 @@ impl RuntimeActor {
             }
             AppCommand::OpenLoops => {
                 self.active_view.enter_loops(None);
-                self.dispatch_refresh_slot(RefreshSlot::Configuration, SlotOptions::default());
+                self.navigate_slot(RefreshSlot::Configuration, SlotOptions::default());
             }
             AppCommand::FetchFlowProject { project } => {
                 self.active_view.enter_loops(Some(project.clone()));
@@ -359,8 +366,9 @@ impl RuntimeActor {
             }
             AppCommand::OpenConversations => {
                 self.active_view.enter_conversations();
-                self.dispatch_refresh_slot(RefreshSlot::ConversationStatus, SlotOptions::default());
-                self.refresh_conversations();
+                self.navigate_slot(RefreshSlot::ConversationStatus, SlotOptions::default());
+                self.navigate_slot(RefreshSlot::Conversations, SlotOptions::default());
+                self.navigate_slot(RefreshSlot::UnreadConversations, SlotOptions::default());
             }
             AppCommand::SelectConversation(id) => {
                 self.active_view.conversation_id = Some(id);
@@ -372,7 +380,18 @@ impl RuntimeActor {
             }
             AppCommand::OpenSetup => {
                 self.active_view.enter_setup();
-                self.dispatch_refresh_slot(RefreshSlot::Setup, SlotOptions::default());
+                self.navigate_slot(RefreshSlot::Setup, SlotOptions::default());
+            }
+            AppCommand::CheckSetup => {
+                if self.client.is_some() {
+                    info!("Requested a manual GitHub access check");
+                    self.dispatch_refresh_slot(RefreshSlot::Setup, SlotOptions::default());
+                } else {
+                    info!("Skipped manual GitHub access check while disconnected");
+                    self.sink.emit(BackendEvent::SetupLoadFailed(
+                        "The desktop app is disconnected.".into(),
+                    ));
+                }
             }
             AppCommand::LoadSession => {
                 self.dispatch_refresh_slot(RefreshSlot::Session, SlotOptions::default());
@@ -381,7 +400,7 @@ impl RuntimeActor {
                 self.active_view.statistics_window = window;
                 self.active_view.statistics_active = true;
                 if self.client.is_some() {
-                    self.dispatch_refresh_slot(RefreshSlot::Statistics, SlotOptions::default());
+                    self.navigate_slot(RefreshSlot::Statistics, SlotOptions::default());
                 } else {
                     self.sink.emit(BackendEvent::StatisticsLoaded {
                         window,
@@ -389,11 +408,12 @@ impl RuntimeActor {
                     });
                 }
             }
+            AppCommand::CloseRunStatistics => self.active_view.run_statistics_active = false,
             AppCommand::LoadRunStatistics { window } => {
                 self.active_view.run_statistics_window = window;
                 self.active_view.run_statistics_active = true;
                 if self.client.is_some() {
-                    self.dispatch_refresh_slot(RefreshSlot::RunStatistics, SlotOptions::default());
+                    self.navigate_slot(RefreshSlot::RunStatistics, SlotOptions::default());
                 } else {
                     self.sink.emit(BackendEvent::RunStatisticsLoaded {
                         window,
@@ -407,17 +427,11 @@ impl RuntimeActor {
                     ConfigSection::Configuration
                     | ConfigSection::InstanceSettings
                     | ConfigSection::ProjectConfiguration { .. } => {
-                        self.dispatch_refresh_slot(
-                            RefreshSlot::Configuration,
-                            SlotOptions::default(),
-                        );
+                        self.navigate_slot(RefreshSlot::Configuration, SlotOptions::default());
                     }
                     ConfigSection::Workers => {
                         self.dispatch_refresh_slot(RefreshSlot::Workers, SlotOptions::default());
-                        self.dispatch_refresh_slot(
-                            RefreshSlot::Configuration,
-                            SlotOptions::default(),
-                        );
+                        self.navigate_slot(RefreshSlot::Configuration, SlotOptions::default());
                     }
                     ConfigSection::Upgrades => {
                         self.dispatch_refresh_slot(RefreshSlot::Upgrade, SlotOptions::default());

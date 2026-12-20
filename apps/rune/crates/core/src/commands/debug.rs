@@ -5,6 +5,7 @@ use super::AppCommand;
 impl std::fmt::Debug for AppCommand {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::SaveReaderMemory(_) => f.write_str("SaveReaderMemory"),
             Self::SaveProviderKey {
                 target, provider, ..
             } => f
@@ -41,7 +42,16 @@ impl std::fmt::Debug for AppCommand {
                 .field("lane", lane)
                 .field("offset", offset)
                 .finish(),
-            Self::OpenTask { repository, number } => f
+            Self::ForgetDetail(key) => f.debug_tuple("ForgetDetail").field(key).finish(),
+            Self::HoverDetail { key, hovered } => f
+                .debug_tuple("HoverDetail")
+                .field(key)
+                .field(hovered)
+                .finish(),
+            Self::WindowVisible(visible) => f.debug_tuple("WindowVisible").field(visible).finish(),
+            Self::OpenTask {
+                repository, number, ..
+            } => f
                 .debug_struct("OpenTask")
                 .field("repository", repository)
                 .field("number", number)
@@ -73,7 +83,9 @@ impl std::fmt::Debug for AppCommand {
                 .field("base", base)
                 .field("head", head)
                 .finish(),
-            Self::OpenRun { run_id } => f.debug_struct("OpenRun").field("run_id", run_id).finish(),
+            Self::OpenRun { run_id, .. } => {
+                f.debug_struct("OpenRun").field("run_id", run_id).finish()
+            }
             Self::CloseRun => f.write_str("CloseRun"),
             Self::LoadEarlierTranscript {
                 run_id,
@@ -203,6 +215,7 @@ impl std::fmt::Debug for AppCommand {
             Self::OpenConversations => f.write_str("OpenConversations"),
             Self::SelectConversation(id) => f.debug_tuple("SelectConversation").field(id).finish(),
             Self::OpenSetup => f.write_str("OpenSetup"),
+            Self::CheckSetup => f.write_str("CheckSetup"),
             Self::DismissNeed { id, .. } => f.debug_struct("DismissNeed").field("id", id).finish(),
             Self::UndoDismissNeed { id, .. } => {
                 f.debug_struct("UndoDismissNeed").field("id", id).finish()
@@ -260,6 +273,7 @@ impl std::fmt::Debug for AppCommand {
                 item_key,
                 run_id,
                 open_on_claim,
+                ..
             } => f
                 .debug_struct("RunAgainUnchanged")
                 .field("item_key", item_key)
@@ -284,6 +298,7 @@ impl std::fmt::Debug for AppCommand {
                 .field("pause", pause)
                 .finish(),
             Self::ReadAttachments { .. } => f.write_str("ReadAttachments"),
+            Self::DownloadStepOutput { .. } => f.write_str("DownloadStepOutput"),
             Self::DownloadAttachment { .. } => f.write_str("DownloadAttachment"),
             Self::CreateConversation {
                 project,
@@ -367,6 +382,7 @@ impl std::fmt::Debug for AppCommand {
                 .debug_struct("LoadStatistics")
                 .field("window", window)
                 .finish(),
+            Self::CloseRunStatistics => f.write_str("CloseRunStatistics"),
             Self::LoadRunStatistics { window } => f
                 .debug_struct("LoadRunStatistics")
                 .field("window", window)

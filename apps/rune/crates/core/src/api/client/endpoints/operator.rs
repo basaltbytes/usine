@@ -24,8 +24,10 @@ impl UsineClient {
     }
 
     pub async fn conversations(&self) -> Result<Vec<ConversationListEntry>, ApiError> {
-        let resp: ConversationListResponse = self.get_json(&["api", "conversations"], &[]).await?;
-        Ok(resp.conversations)
+        self.conversations_conditional(None)
+            .await?
+            .into_value()
+            .map(|resp| resp.conversations)
     }
 
     pub async fn conversation(&self, id: &str) -> Result<ConversationView, ApiError> {
@@ -110,7 +112,7 @@ impl UsineClient {
         id: &str,
         body: &str,
         uploads: &Uploads,
-    ) -> Result<Value, ApiError> {
+    ) -> Result<u64, ApiError> {
         let body = if uploads.is_empty() {
             MessageBody::Text(body.to_owned())
         } else {
@@ -130,16 +132,26 @@ impl UsineClient {
                 attachments,
             }
         };
-        self.send_json(
-            Method::POST,
-            &["api", "conversations", id, "messages"],
-            &SendMessageRequest {
-                body,
-                format: Some("markdown".to_owned()),
-                reply: None,
-            },
-        )
-        .await
+        #[derive(serde::Deserialize)]
+        struct Posted {
+            message: Message,
+        }
+        #[derive(serde::Deserialize)]
+        struct Message {
+            sequence: u64,
+        }
+        let posted: Posted = self
+            .send_json(
+                Method::POST,
+                &["api", "conversations", id, "messages"],
+                &SendMessageRequest {
+                    body,
+                    format: Some("markdown".to_owned()),
+                    reply: None,
+                },
+            )
+            .await?;
+        Ok(posted.message.sequence)
     }
 
     pub async fn mark_conversation_read(&self, id: &str, through: u64) -> Result<Value, ApiError> {
@@ -219,8 +231,9 @@ impl UsineClient {
 
     /// Reads task completion statistics for `window`.
     pub async fn statistics(&self, window: StatisticsWindow) -> Result<StatisticsView, ApiError> {
-        self.get_json(&["api", "statistics"], &[("window", window.as_query_str())])
-            .await
+        self.statistics_conditional(window, None)
+            .await?
+            .into_value()
     }
 
     /// Reads run, attempt, worker utilization, and needs-attention statistics for `window`.
@@ -228,11 +241,9 @@ impl UsineClient {
         &self,
         window: StatisticsWindow,
     ) -> Result<RunStatisticsView, ApiError> {
-        self.get_json(
-            &["api", "statistics", "runs"],
-            &[("window", window.as_query_str())],
-        )
-        .await
+        self.run_statistics_conditional(window, None)
+            .await?
+            .into_value()
     }
 
     // -----------------------------------------------------------------------

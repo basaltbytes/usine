@@ -1,103 +1,171 @@
-//! Shared data table primitives: framed scroll-x tables, uniform header rows, data rows, and
-//! aligned column header/value cells.
+use rune::{Align, El, col, row, text};
 
-use rune::{Color, El, col, row, text};
-use rune_kit::ScrollBar;
-
+use super::inset_header_corners;
 use crate::theme::UsineTheme;
 
-/// Wraps a table column inside a standard framed panel card with horizontal scrolling.
-pub fn table_card(
-    scroll_key: impl Into<String>,
-    min_w: f32,
-    header: El,
-    rows: Vec<El>,
-    theme: &UsineTheme,
-) -> El {
-    let table = col().w_full().min_w(min_w).child(header).children(rows);
+const INSET: f32 = 12.0;
+const GAP: f32 = 12.0;
 
-    col()
-        .w_full()
-        .radius(theme.kit.radius.md)
-        .fill(theme.colors.panel)
-        .border(1.0, theme.colors.border_subtle)
-        .clip_soft(0.0)
-        .child(
-            col()
-                .key(scroll_key.into())
-                .w_full()
-                .scroll_x()
-                .child(table)
-                .scroll_bar(&theme.kit),
-        )
+enum BodyLayout {
+    Rows,
+    Scrolling,
 }
 
-/// Uniform `32px` table header band with subtle surface tint and bottom hairline divider.
-pub fn table_header_row(cells: Vec<El>, theme: &UsineTheme) -> El {
-    row()
-        .w_full()
-        .h(32.0)
-        .px(14.0)
-        .gap(12.0)
-        .center_y()
-        .fill(theme.colors.surface.alpha(0.28))
-        .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
-        .children(cells)
+#[derive(Clone, Copy)]
+pub(crate) enum Column {
+    Flex(&'static str, f32),
+    Left(&'static str, f32),
+    Right(&'static str, f32),
 }
 
-/// Uniform table body row with consistent padding, subtle hover fill, and optional top divider.
-pub fn table_data_row(idx: usize, interactive: bool, cells: Vec<El>, theme: &UsineTheme) -> El {
-    let mut r = row()
-        .w_full()
-        .px(14.0)
-        .py(10.0)
-        .gap(12.0)
-        .center_y()
-        .children(cells);
-    if idx > 0 {
-        r = r.border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle);
+impl Column {
+    fn width(self) -> f32 {
+        match self {
+            Self::Flex(_, w) | Self::Left(_, w) | Self::Right(_, w) => w,
+        }
     }
-    if interactive {
-        r = r.hover(theme.colors.hover_subtle);
+
+    fn size(self, cell: El) -> El {
+        match self {
+            Self::Flex(_, min) => cell.grow(1.0).shrink().min_w(min),
+            Self::Left(_, w) | Self::Right(_, w) => cell.w(w).shrink_by(0.0),
+        }
     }
-    r
 }
 
-/// Standard left-aligned column header label.
-pub fn table_head_cell(label: &str, width: Option<f32>, theme: &UsineTheme) -> El {
-    let mut t = text(label.to_owned())
-        .font(theme.kit.ty.small_medium)
-        .color(theme.colors.text_muted)
-        .single_line();
-    if let Some(w) = width {
-        t = t.w(w).shrink_by(0.0);
-    } else {
-        t = t.grow(1.0).shrink().min_w(0.0);
+pub(crate) struct DataTable<'a, const N: usize> {
+    prefix: &'a str,
+    columns: [Column; N],
+    nested: bool,
+}
+
+pub(crate) const fn data_table<const N: usize>(
+    prefix: &str,
+    columns: [Column; N],
+) -> DataTable<'_, N> {
+    DataTable {
+        prefix,
+        columns,
+        nested: false,
     }
-    t
 }
 
-/// Right-aligned numeric column header cell with fixed width.
-pub fn table_right_head_cell(label: &str, width: f32, theme: &UsineTheme) -> El {
-    row().w(width).shrink_by(0.0).justify_end().child(
-        text(label.to_owned())
-            .font(theme.kit.ty.small_medium)
-            .color(theme.colors.text_muted)
-            .single_line(),
-    )
-}
+impl<const N: usize> DataTable<'_, N> {
+    pub const fn nested(mut self) -> Self {
+        self.nested = true;
+        self
+    }
 
-/// Right-aligned tabular numeric cell with fixed width.
-pub fn table_right_value_cell(
-    value: impl Into<String>,
-    width: f32,
-    color: Color,
-    theme: &UsineTheme,
-) -> El {
-    row().w(width).shrink_by(0.0).justify_end().child(
-        text(value.into())
-            .font(theme.table_cell_tabular())
-            .color(color)
-            .single_line(),
-    )
+    fn cells(&self, cells: [El; N]) -> [El; N] {
+        let mut index = 0;
+        cells.map(|cell| {
+            let column = self.columns[index];
+            index += 1;
+            column.size(cell)
+        })
+    }
+
+    fn frame(&self, base: El) -> El {
+        base.w_full().px(INSET).gap(GAP)
+    }
+
+    pub fn row(&self, base: El, cells: [El; N]) -> El {
+        self.frame(base).children(self.cells(cells))
+    }
+
+    /// Keep the last cell's controls outside the row's navigation target.
+    pub fn row_with_action(&self, navigation: El, cells: [El; N]) -> El {
+        let mut cells = self.cells(cells).into_iter();
+        let action = cells.next_back();
+        self.frame(row().items_start())
+            .child(
+                navigation
+                    .grow(1.0)
+                    .shrink()
+                    .min_w(0.0)
+                    .gap(GAP)
+                    .children(cells),
+            )
+            .children(action)
+    }
+
+    pub fn indexed_row(&self, index: usize, content: El, theme: &UsineTheme) -> El {
+        let mut line = col()
+            .w_full()
+            .key(format!("{}-table-row-{index}", self.prefix));
+        if index > 0 {
+            line = line.border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle);
+        }
+        line.child(content)
+    }
+
+    pub fn build(&self, rows: impl IntoIterator<Item = El>, theme: &UsineTheme) -> El {
+        let body = col().w_full().children(
+            rows.into_iter()
+                .enumerate()
+                .map(|(i, r)| self.indexed_row(i, r, theme)),
+        );
+        self.card(body, BodyLayout::Rows, theme)
+    }
+
+    /// The body owns vertical scrolling, so the header stays visible above virtual rows.
+    pub fn sticky(&self, body: El, theme: &UsineTheme) -> El {
+        self.card(body, BodyLayout::Scrolling, theme)
+    }
+
+    fn card(&self, body: El, layout: BodyLayout, theme: &UsineTheme) -> El {
+        let radius = if self.nested {
+            theme.kit.radius.sm
+        } else {
+            theme.kit.radius.md
+        };
+        let labels = self.columns.map(|c| {
+            let (label, align) = match c {
+                Column::Left(label, _) | Column::Flex(label, _) => (label, Align::Start),
+                Column::Right(label, _) => (label, Align::End),
+            };
+            text(label)
+                .font(theme.kit.ty.small_medium)
+                .color(theme.colors.text_muted)
+                .align(align)
+        });
+        let header = self
+            .row(row().center_y(), labels)
+            .key(format!("{}-table-header", self.prefix))
+            .h(32.0)
+            .shrink_by(0.0)
+            .corners(inset_header_corners(radius))
+            .fill(theme.colors.surface.alpha(0.32))
+            .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle);
+
+        let minimum = 2.0 * INSET
+            + GAP * (N - 1) as f32
+            + self.columns.into_iter().map(Column::width).sum::<f32>();
+        // An automatic width in scroll_x expands to the longest unwrapped value.
+        let mut content = col()
+            .grow(1.0)
+            .w(0.0)
+            .min_w(minimum)
+            .child(header)
+            .child(body);
+        let mut viewport = row()
+            .key(format!("{}-table-x-scroll", self.prefix))
+            .w_full()
+            .scroll_x();
+        let mut card = if self.nested {
+            super::surface_card(col(), theme)
+        } else {
+            super::panel_card(col(), theme)
+        }
+        .key(format!("{}-table", self.prefix))
+        .w_full()
+        .border_layout()
+        .clip_soft(0.0);
+        if let BodyLayout::Scrolling = layout {
+            content = content.h_full().min_h(0.0);
+            viewport = viewport.grow(1.0).min_h(0.0);
+            card = card.grow(1.0).min_h(0.0);
+        }
+        card.child(viewport.child(content))
+    }
 }

@@ -1,11 +1,12 @@
 use super::{RunFailure, retry_description, run_line_since, run_line_time_title};
 use crate::state::{AppState, BoardMovePhase, elapsed_label};
 use crate::theme::UsineTheme;
-use crate::ui::components::{open_external_url, state_dot};
+use crate::ui::components::read::DetailPrefetch;
+use crate::ui::components::{open_external_url, usine_mark_running_el};
 use crate::ui::live_clock::LiveClockKind;
 use crate::ui::stall::{self, StallActionAppearance};
 use rune::{Cursor, El, Tx, col, el, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune_kit::{Button, ButtonVariant, Callout, ControlSize};
 use usine_rune_core::api::types::{BoardTaskView, RunSummaryView, StalledItemView};
 use usine_rune_core::commands::{AppCommand, RunActionKind};
 
@@ -63,7 +64,15 @@ pub(super) fn run_line(
     is_drag_overlay: bool,
     theme: &UsineTheme,
 ) -> El {
-    let indicator = state_dot(run.state.as_str(), theme);
+    let indicator = if run.state == "Running" {
+        usine_mark_running_el(12.0, theme)
+    } else {
+        el().size(6.0, 6.0)
+            .radius(999.0)
+            .shrink_by(0.0)
+            .fill(theme.colors.state_tone(run.state.as_str()))
+            .a11y_hidden()
+    };
 
     let mut main = row().w_full().gap(6.0).center_y().child(indicator).child(
         text(run.loop_name.clone())
@@ -132,8 +141,8 @@ pub(super) fn run_line(
         );
         if !is_drag_overlay {
             wait_el = wait_el
-                .radius(4.0)
-                .hover(theme.colors.hover_subtle)
+                .radius(theme.kit.radius.xs)
+                .hover(theme.colors.surface.alpha(0.60))
                 .cursor(Cursor::Pointer)
                 .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
                     open_external_url(s, &checks_url, tx);
@@ -174,9 +183,10 @@ pub(super) fn ci_handoff_line(
         );
     if !is_drag_overlay {
         link = link
-            .radius(3.0)
-            .hover(theme.colors.hover_subtle)
+            .radius(theme.kit.radius.xs)
+            .hover(theme.colors.surface.alpha(0.60))
             .cursor(Cursor::Pointer)
+            .prefetch_run(&fix_run_id)
             .on_press(move |s: &mut AppState| {
                 s.open_run_drawer(fix_run_id.clone());
             });
@@ -208,27 +218,19 @@ pub(super) fn failure_note(
     action: Option<El>,
     theme: &UsineTheme,
 ) -> El {
-    let mut note = col()
-        .key(format!("card-failure-note-{}", item.item_key))
-        .w_full()
-        .items_start()
-        .gap(6.0)
-        .radius(6.0)
-        .fill(theme.colors.run_failed.alpha(0.08))
-        .px(8.0)
-        .py(6.0)
-        .child(
-            text(failure.message.clone())
-                .font(theme.kit.ty.small)
-                .color(theme.colors.run_failed)
-                .max_lines(2)
-                .w_full()
-                .help(failure.message.clone()),
-        );
+    let mut note = Callout::danger().child(
+        text(failure.message.clone())
+            .font(theme.kit.ty.small)
+            .color(theme.colors.run_failed)
+            .max_lines(2)
+            .w_full()
+            .help(failure.message.clone()),
+    );
     if let Some(btn) = action {
-        note = note.child(btn);
+        note = note.action(btn);
     }
-    note
+    note.build(&theme.kit)
+        .key(format!("card-failure-note-{}", item.item_key))
 }
 
 pub(super) fn retry_button(
@@ -251,7 +253,7 @@ pub(super) fn retry_button(
     Some(
         Button::new("Retry")
             .variant(ButtonVariant::Outline)
-            .control_size(ControlSize::Mini)
+            .control_size(ControlSize::Small)
             .help(tip)
             .on_press(move |s: &mut AppState| {
                 s.board_ui

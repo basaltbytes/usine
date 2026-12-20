@@ -5,25 +5,28 @@ pub mod actions;
 pub mod canvas;
 pub mod create;
 pub mod drawer;
+mod fields;
 pub mod label_form;
 pub mod list;
 pub mod nodes;
 pub mod popovers;
 pub mod preview;
+mod source;
 pub mod state;
 
 use rune::{Cx, El, col, el, icon, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, Dialog, SegmentedControl};
-use usine_rune_core::api::types::{LoopFileView, QuarantinedLoopView};
+use rune_kit::{Button, ButtonVariant, Callout, ControlSize, Dialog, SegmentedControl};
+use usine_rune_core::api::types::{LoopCan, LoopFileView, QuarantinedLoopView};
 use usine_rune_core::commands::AppCommand;
 use usine_rune_core::flow::{EntitySaveStatus, project_loops, project_quarantined, short_name};
 
 use crate::state::AppState;
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{ThemedOverlay, UsineTheme, icons};
 use crate::ui::components::{empty_state, page_frame, page_header};
 use crate::ui::loops::state::{
     FlowSceneData, discard_flow_changes, open_new_loop_modal, request_view_mode, save_flow_changes,
 };
+use crate::ui::palette::page::{self, PageButton};
 
 pub use actions::{handle_key, handle_key_up};
 pub use state::{
@@ -40,7 +43,7 @@ pub fn view(
     overlays: &mut Vec<El>,
 ) -> El {
     if state.entity_editor.kind == "loop" {
-        return list::repair(state, project_id, theme);
+        return source::view(state, project_id, theme);
     }
     let scene = state
         .loops_ui
@@ -78,32 +81,58 @@ pub fn view(
     page.child(workspace)
 }
 
-fn header_bar(state: &AppState, project_id: &str, theme: &UsineTheme) -> El {
+fn pause_resume_button(name: &str, paused: bool, can: Option<&LoopCan>, theme: &UsineTheme) -> El {
+    let label = if paused { "Resume" } else { "Pause" };
+    let title = format!("{label} {}", short_name(name));
+    let enabled = page::permitted(
+        &title,
+        can.map(|c| if paused { &c.unpause } else { &c.pause }),
+    );
+    let name = name.to_owned();
+    Button::new(label)
+        .icon(if paused { &icons::PLAY } else { &icons::PAUSE })
+        .variant(if paused {
+            ButtonVariant::Contrast
+        } else {
+            ButtonVariant::Neutral
+        })
+        .control_size(ControlSize::Small)
+        .page_action(title, enabled, move |s| {
+            if paused {
+                state::open_preview_modal(s, &name, true);
+            } else {
+                s.send(AppCommand::ToggleLoopPause {
+                    loop_name: name.clone(),
+                    pause: true,
+                });
+            }
+        })
+        .build(&theme.kit)
+}
+
+fn loop_summary(state: &AppState, project_id: &str) -> String {
     let config = state.configuration.as_ref();
-    let loops_count = config
+    let loops = config
         .map(|c| project_loops(c, project_id))
         .unwrap_or_default();
-    let paused_count = loops_count.iter().filter(|l| l.paused).count();
-    let quarantined_count = config
-        .map(|c| project_quarantined(c, project_id).len())
-        .unwrap_or(0);
-
-    let mut summary_parts = vec![format!(
-        "{} {}",
-        loops_count.len(),
-        if loops_count.len() == 1 {
-            "loop"
-        } else {
-            "loops"
-        }
-    )];
-    if paused_count > 0 {
-        summary_parts.push(format!("{paused_count} paused"));
+    let count = loops.len();
+    let paused = loops.iter().filter(|lp| lp.paused).count();
+    let quarantined = config.map_or(0, |c| project_quarantined(c, project_id).len());
+    let mut summary = if count == 1 {
+        "1 loop".to_owned()
+    } else {
+        format!("{count} loops")
+    };
+    if paused > 0 {
+        summary.push_str(&format!(", {paused} paused"));
     }
-    if quarantined_count > 0 {
-        summary_parts.push(format!("{quarantined_count} not loaded"));
+    if quarantined > 0 {
+        summary.push_str(&format!(", {quarantined} not loaded"));
     }
+    summary
+}
 
+fn header_bar(state: &AppState, project_id: &str, theme: &UsineTheme) -> El {
     let mode_idx = match state.loops_ui.view_mode {
         LoopsViewMode::Flow => 0,
         LoopsViewMode::List => 1,
@@ -119,17 +148,8 @@ fn header_bar(state: &AppState, project_id: &str, theme: &UsineTheme) -> El {
             };
             request_view_mode(s, target);
         })
-        .build(&theme.kit)
+        .build(&theme.segmented_kit())
         .key("loops-view-switch");
-
-    let left_text = match &state.last_updated {
-        Some(ts) => format!("Last updated {ts}"),
-        None => summary_parts.join(", "),
-    };
-    let left = text(left_text)
-        .font(theme.kit.ty.ui)
-        .color(theme.colors.text_muted)
-        .truncate();
 
     let dirty = state.loops_ui.has_unsaved_changes();
     let dirty_total =
@@ -159,8 +179,7 @@ fn header_bar(state: &AppState, project_id: &str, theme: &UsineTheme) -> El {
                     .icon(&icons::CHECK)
                     .variant(ButtonVariant::Contrast)
                     .control_size(ControlSize::Regular)
-                    .disabled(saving)
-                    .on_press(|s: &mut AppState| save_flow_changes(s))
+                    .page_action("Save the Flow", !saving, save_flow_changes)
                     .build(&theme.kit)
                     .key("loops-save-btn")
                     .motion(rune::Spring::NONE),
@@ -193,13 +212,21 @@ fn header_bar(state: &AppState, project_id: &str, theme: &UsineTheme) -> El {
             .motion(rune::Spring::NONE),
     );
 
-    page_frame(col()).pb(20.0).child(page_header(
-        text("Loops"),
-        None,
-        Some(left),
-        Some(right),
-        theme,
-    ))
+    page_frame(col(), theme)
+        .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
+        .child(page_header(
+            state,
+            text("Loops"),
+            None,
+            Some(
+                text(loop_summary(state, project_id))
+                    .font(theme.kit.ty.ui)
+                    .color(theme.colors.text_muted)
+                    .truncate(),
+            ),
+            Some(right),
+            theme,
+        ))
 }
 
 fn draft_failures_banner(state: &AppState, project_id: &str, theme: &UsineTheme) -> Option<El> {
@@ -226,7 +253,7 @@ fn draft_failures_banner(state: &AppState, project_id: &str, theme: &UsineTheme)
                 .w_full()
                 .center_y()
                 .justify_between()
-                .gap(10.0)
+                .gap(12.0)
                 .child(
                     row()
                         .gap(6.0)
@@ -286,7 +313,7 @@ fn draft_failures_banner(state: &AppState, project_id: &str, theme: &UsineTheme)
                 .w_full()
                 .center_y()
                 .justify_between()
-                .gap(10.0)
+                .gap(12.0)
                 .child(
                     row()
                         .gap(6.0)
@@ -327,18 +354,14 @@ fn draft_failures_banner(state: &AppState, project_id: &str, theme: &UsineTheme)
         return None;
     }
 
-    let mut banner = col()
-        .key("flow-draft-failures")
-        .w_full()
-        .px(24.0)
-        .py(10.0)
-        .gap(8.0)
-        .fill(theme.colors.run_failed.alpha(0.12))
-        .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.run_failed.alpha(0.35));
-    for r in rows {
-        banner = banner.child(r);
-    }
-    Some(banner)
+    Some(
+        Callout::danger()
+            .role("alert")
+            .hide_icon()
+            .children(rows)
+            .build(&theme.kit)
+            .key("flow-draft-failures"),
+    )
 }
 
 fn format_save_failure(status: &EntitySaveStatus) -> String {
@@ -444,9 +467,9 @@ fn flow_workspace(
             .key("flow-bottom-strips")
             .w_full()
             .px(24.0)
-            .py(10.0)
-            .gap(10.0)
-            .fill(theme.colors.canvas)
+            .py(8.0)
+            .gap(12.0)
+            .fill(theme.colors.panel)
             .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle);
         if !schedule_loops.is_empty() {
             strips = strips.child(schedule_strip(&schedule_loops, theme));
@@ -477,7 +500,7 @@ fn flow_workspace(
 }
 
 fn schedule_strip(loops: &[&LoopFileView], theme: &UsineTheme) -> El {
-    let mut chips = row().gap(10.0).center_y().flex_wrap();
+    let mut chips = row().gap(12.0).center_y().flex_wrap();
     for lp in loops {
         let cron = lp.effective_cron().unwrap_or("schedule");
         let name_click = lp.name.clone();
@@ -488,7 +511,7 @@ fn schedule_strip(loops: &[&LoopFileView], theme: &UsineTheme) -> El {
                 .px(8.0)
                 .gap(6.0)
                 .center_y()
-                .radius(6.0)
+                .radius(theme.kit.radius.sm)
                 .hover(theme.colors.surface)
                 .cursor(rune::Cursor::Pointer)
                 .on_press(move |s: &mut AppState| {
@@ -520,9 +543,19 @@ fn schedule_strip(loops: &[&LoopFileView], theme: &UsineTheme) -> El {
         .center_y()
         .flex_wrap()
         .child(
-            text("Schedule loops")
-                .font(theme.kit.ty.small_medium)
-                .color(theme.colors.text),
+            row()
+                .gap(6.0)
+                .center_y()
+                .child(
+                    text("Schedule loops")
+                        .font(theme.kit.ty.small_medium)
+                        .color(theme.colors.text),
+                )
+                .child(
+                    text("They start on a clock and change no labels.")
+                        .font(theme.kit.ty.small)
+                        .color(theme.colors.text_faint),
+                ),
         )
         .child(chips)
 }
@@ -531,14 +564,7 @@ fn quarantined_strip(loops: &[&QuarantinedLoopView], theme: &UsineTheme) -> El {
     let mut cards = row().gap(8.0).flex_wrap();
     for q in loops {
         cards = cards.child(
-            col()
-                .key(format!("quarantined-strip-{}", q.name))
-                .w(280.0)
-                .padding(8.0)
-                .gap(3.0)
-                .radius(6.0)
-                .fill(theme.colors.canvas)
-                .border(1.0, theme.colors.run_failed.alpha(0.45))
+            Callout::danger()
                 .child(
                     row()
                         .w_full()
@@ -565,7 +591,10 @@ fn quarantined_strip(loops: &[&QuarantinedLoopView], theme: &UsineTheme) -> El {
                         .font(theme.kit.ty.small)
                         .color(theme.colors.run_failed)
                         .truncate(),
-                ),
+                )
+                .build(&theme.kit)
+                .key(format!("quarantined-strip-{}", q.name))
+                .w(280.0),
         );
     }
 
@@ -574,9 +603,19 @@ fn quarantined_strip(loops: &[&QuarantinedLoopView], theme: &UsineTheme) -> El {
         .w_full()
         .gap(6.0)
         .child(
-            text("Not loaded")
-                .font(theme.kit.ty.small_medium)
-                .color(theme.colors.run_failed),
+            row()
+                .gap(8.0)
+                .center_y()
+                .child(
+                    text("Not loaded")
+                        .font(theme.kit.ty.small_medium)
+                        .color(theme.colors.run_failed),
+                )
+                .child(
+                    text("No runs until the file loads.")
+                        .font(theme.kit.ty.small)
+                        .color(theme.colors.text_faint),
+                ),
         )
         .child(cards)
 }
@@ -607,6 +646,7 @@ pub fn mount_leave_guard_dialog(state: &AppState, theme: &UsineTheme, overlays: 
                     s.loops_ui.leave_guard = None;
                     match pending.clone() {
                         PendingLeave::Route(route) => s.navigate(route),
+                        PendingLeave::LoopSource(id) => source::open(s, &id),
                         PendingLeave::ViewMode(mode) => {
                             s.loops_ui.view_mode = mode;
                             s.loops_ui.live_hover.clear();
@@ -622,7 +662,6 @@ pub fn mount_leave_guard_dialog(state: &AppState, theme: &UsineTheme, overlays: 
 
     Dialog::new("leave-guard-dialog", "Discard unsaved changes?")
         .open(true)
-        .width(420.0)
         .fit()
         .body_padded(true)
         .on_close(|s: &mut AppState| s.loops_ui.leave_guard = None)
@@ -633,5 +672,5 @@ pub fn mount_leave_guard_dialog(state: &AppState, theme: &UsineTheme, overlays: 
                 .wrap(),
         )
         .footer(footer)
-        .build(&theme.kit, overlays);
+        .mount(theme, overlays);
 }

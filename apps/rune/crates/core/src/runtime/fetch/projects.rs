@@ -1,45 +1,64 @@
 use super::*;
 
 impl FetchCtx {
-    pub async fn fetch_desk(&self) {
-        match self.client.desk().await {
-            Ok(desk) => self.emit(BackendEvent::DeskLoaded(desk)),
+    pub async fn fetch_desk(&self) -> bool {
+        match self
+            .reads
+            .desk
+            .refresh(async |tag| self.client.desk_conditional(tag).await)
+            .await
+        {
+            Ok(None) => info!(slot = "Desk", status = 304, "Read unchanged"),
+            Ok(Some(desk)) => self.emit(BackendEvent::DeskLoaded(desk)),
             Err(err) => {
                 self.observe_api_error(&err);
                 warn!(error = %err, "Failed to fetch /api/desk");
+                self.emit(BackendEvent::DeskLoadFailed(err.to_string()));
+                return false;
             }
         }
+        true
     }
 
-    pub async fn fetch_project(&self, project: &str) {
-        match self.client.project(project).await {
-            Ok(view) => self.emit(BackendEvent::ProjectLoaded(view)),
+    pub async fn fetch_project_for_view(&self, project: &str, full: bool) -> bool {
+        let result = self
+            .reads
+            .projects
+            .get((project.to_owned(), full))
+            .await
+            .refresh(async |tag| {
+                if full {
+                    self.client.project_full_conditional(project, tag).await
+                } else {
+                    self.client.project_conditional(project, tag).await
+                }
+            })
+            .await;
+        match result {
+            Ok(None) => info!(
+                slot = "Project",
+                project,
+                full,
+                status = 304,
+                "Read unchanged"
+            ),
+            Ok(Some(view)) if full => self.emit(BackendEvent::ProjectFullLoaded(view)),
+            Ok(Some(view)) => self.emit(BackendEvent::ProjectLoaded(view)),
             Err(err) => {
                 self.observe_api_error(&err);
-                warn!(project = %project, error = %err, "Failed to fetch project board");
+                warn!(project, full, error = %err, "Failed to fetch project");
+                self.emit(BackendEvent::ProjectLoadFailed {
+                    project: project.to_owned(),
+                    full,
+                    error: ReadError::from_api(&err, "usine.project_not_found"),
+                });
+                return false;
             }
         }
+        true
     }
 
-    pub async fn fetch_project_full(&self, project: &str) {
-        match self.client.project_full(project).await {
-            Ok(view) => self.emit(BackendEvent::ProjectFullLoaded(view)),
-            Err(err) => {
-                self.observe_api_error(&err);
-                warn!(project = %project, error = %err, "Failed to fetch full project view");
-            }
-        }
-    }
-
-    pub async fn fetch_project_for_view(&self, project: &str, full: bool) {
-        if full {
-            self.fetch_project_full(project).await;
-        } else {
-            self.fetch_project(project).await;
-        }
-    }
-
-    pub async fn fetch_folded_lane(&self, project: &str, lane: &str, offset: u64) {
+    pub async fn fetch_folded_lane(&self, project: &str, lane: &str, offset: u64) -> bool {
         match self.client.lane_items(project, lane, offset).await {
             Ok(page) => self.emit(BackendEvent::FoldedLaneLoaded {
                 project: project.to_owned(),
@@ -59,10 +78,13 @@ impl FetchCtx {
                 self.emit(BackendEvent::FoldedLaneLoadFailed {
                     project: project.to_owned(),
                     lane: lane.to_owned(),
+                    offset,
                     error: err.to_string(),
                 });
+                return false;
             }
         }
+        true
     }
 
     pub async fn fetch_task_run_history(&self, repository: String, number: u64) {
@@ -85,30 +107,36 @@ impl FetchCtx {
         });
     }
 
-    pub async fn fetch_capabilities(&self) {
-        match self.client.configuration_capabilities().await {
-            Ok(caps) => self.emit(BackendEvent::CapabilitiesLoaded(caps)),
-            Err(err) => debug!(error = %err, "Failed to fetch /api/configuration/capabilities"),
+    pub async fn fetch_capabilities(&self) -> bool {
+        match self
+            .reads
+            .capabilities
+            .refresh(async |tag| {
+                self.client
+                    .configuration_capabilities_conditional(tag)
+                    .await
+            })
+            .await
+        {
+            Ok(None) => info!(slot = "Capabilities", status = 304, "Read unchanged"),
+            Ok(Some(caps)) => self.emit(BackendEvent::CapabilitiesLoaded(caps)),
+            Err(err) => {
+                debug!(error = %err, "Failed to fetch /api/configuration/capabilities");
+                self.emit(BackendEvent::CapabilitiesLoadFailed(err.to_string()));
+                return false;
+            }
         }
+        true
     }
 
     pub async fn fetch_agents(&self) {
         match self.client.agents().await {
             Ok(agents) => self.emit(BackendEvent::AgentsLoaded(agents)),
-            Err(err) => debug!(error = %err, "Failed to fetch /api/agents"),
+            Err(err) => {
+                debug!(error = %err, "Failed to fetch /api/agents");
+                self.emit(BackendEvent::AgentsLoadFailed(err.to_string()));
+            }
         }
-    }
-
-    pub async fn fetch_task(&self, key: TaskKey) {
-        fetch_task_with(
-            Arc::clone(&self.client),
-            Arc::clone(&self.sink),
-            Arc::clone(&self.generation),
-            self.my_gen,
-            self.internal_tx.clone(),
-            key,
-        )
-        .await;
     }
 
     pub async fn fetch_task_runs_page(&self, key: TaskKey, offset: u64) {
@@ -182,7 +210,7 @@ impl FetchCtx {
         });
     }
 
-    pub async fn fetch_run(&self, run_id: &str, tail_after: Option<u64>) {
+    pub async fn fetch_run(&self, run_id: &str, tail_after: Option<u64>) -> bool {
         fetch_run_with(
             Arc::clone(&self.client),
             Arc::clone(&self.sink),
@@ -192,7 +220,7 @@ impl FetchCtx {
             run_id,
             tail_after,
         )
-        .await;
+        .await
     }
 
     pub async fn fetch_run_github_changes(&self, run_id: &str) {
@@ -301,45 +329,73 @@ impl FetchCtx {
                     error = %err,
                     "Failed to load earlier transcript page"
                 );
-                self.emit(BackendEvent::ActionFinished {
-                    label: "Load earlier transcript".to_owned(),
-                    error: Some(err.to_string()),
+                self.emit(BackendEvent::EarlierTranscriptFailed {
+                    run_id: run_id.to_owned(),
+                    attempt_id: attempt_id.to_owned(),
+                    before,
+                    error: err.to_string(),
                 });
             }
         }
     }
 
-    pub async fn fetch_configuration(&self) {
-        match self.client.configuration().await {
-            Ok(config) => self.emit(BackendEvent::ConfigurationLoaded(config)),
+    pub async fn fetch_configuration(&self) -> bool {
+        match self
+            .reads
+            .configuration
+            .refresh(async |tag| self.client.configuration_conditional(tag).await)
+            .await
+        {
+            Ok(None) => info!(slot = "Configuration", status = 304, "Read unchanged"),
+            Ok(Some(config)) => self.emit(BackendEvent::ConfigurationLoaded(config)),
             Err(err) => {
                 self.observe_api_error(&err);
                 warn!(error = %err, "Failed to fetch /api/configuration");
+                self.emit(BackendEvent::ConfigurationLoadFailed(err.to_string()));
+                return false;
             }
         }
-        self.fetch_capabilities().await;
+        true
     }
 
     /// Loads configuration, head revision, project entity, and every non-schedule loop entity
     /// belonging to `project`.
     pub async fn fetch_flow_project(&self, project: &str) {
-        let config = match self.client.configuration().await {
-            Ok(config) => {
+        let config = match self
+            .reads
+            .configuration
+            .refresh(async |tag| self.client.configuration_conditional(tag).await)
+            .await
+        {
+            Ok(None) => {
+                info!(
+                    slot = "FlowProject",
+                    project,
+                    status = 304,
+                    "Configuration unchanged"
+                );
+                let Some(config) = self.reads.configuration.value().await else {
+                    return;
+                };
+                config
+            }
+            Ok(Some(config)) => {
                 self.emit(BackendEvent::ConfigurationLoaded(config.clone()));
                 config
             }
             Err(err) => {
                 warn!(project = %project, error = %err, "Failed to fetch /api/configuration for flow view");
+                self.emit(BackendEvent::ConfigurationLoadFailed(err.to_string()));
                 return;
             }
         };
 
-        self.fetch_capabilities().await;
-
+        let mut error = None;
         let mut head_number = match self.client.configuration_head().await {
             Ok(head) => head.number,
             Err(err) => {
                 warn!(project = %project, error = %err, "Failed to fetch /api/configuration/head");
+                error = Some(err.to_string());
                 0
             }
         };
@@ -351,6 +407,7 @@ impl FetchCtx {
             }
             Err(err) => {
                 debug!(project = %project, error = %err, "Project configuration entity unavailable");
+                error = Some(err.to_string());
                 None
             }
         };
@@ -380,11 +437,13 @@ impl FetchCtx {
                 }
                 Err(err) => {
                     warn!(project = %project, loop_name = %name, error = %err, "Failed to fetch loop entity for flow view");
+                    error = Some(err.to_string());
                 }
             }
         }
 
         self.emit(BackendEvent::FlowProjectLoaded {
+            error,
             project: project.to_owned(),
             head_number,
             project_entity,

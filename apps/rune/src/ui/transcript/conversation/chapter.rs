@@ -1,4 +1,6 @@
 use super::*;
+use crate::theme::tone_border;
+use crate::ui::components::surface_card;
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn render_chapter_row(
@@ -181,7 +183,7 @@ pub(super) fn chapter_header_el(
         .flex_wrap()
         .child(
             row()
-                .gap(7.0)
+                .gap(6.0)
                 .center_y()
                 .child(state_dot(state_key, theme))
                 .child(
@@ -241,14 +243,14 @@ pub(super) fn chapter_header_el(
     }
     title_row = title_row.child(times);
 
-    let mut meta = row().w_full().gap(10.0).center_y().flex_wrap();
+    let mut meta = row().w_full().gap(12.0).center_y().flex_wrap();
     if let Some(attempt) = &chapter.attempt {
         // Worker badge
         meta = meta.child(
             row()
                 .h(20.0)
-                .px(7.0)
-                .gap(5.0)
+                .px(6.0)
+                .gap(4.0)
                 .center_y()
                 .radius(theme.kit.radius.xs)
                 .fill(theme.colors.surface)
@@ -293,7 +295,7 @@ pub(super) fn chapter_header_el(
                     .center_y()
                     .radius(999.0)
                     .fill(theme.colors.warning.alpha(0.14))
-                    .border(1.0, theme.colors.warning.alpha(0.32))
+                    .border(1.0, tone_border(theme.colors.warning))
                     .help(format!("Reattached {}", full_time_label(reattached)))
                     .child(
                         text("Reattached")
@@ -337,7 +339,7 @@ pub(super) fn chapter_header_el(
         .child(meta);
     if has_top_divider {
         header = header
-            .pt(14.0)
+            .pt(12.0)
             .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle);
     }
 
@@ -399,7 +401,7 @@ pub(super) fn collapsible_meta_text(
         .key(format!("meta-toggle-{disclosure_key}"))
         .px(6.0)
         .py(4.0)
-        .gap(5.0)
+        .gap(4.0)
         .center_y()
         .radius(theme.kit.radius.xs)
         .hover(theme.colors.surface.alpha(0.60))
@@ -443,6 +445,7 @@ pub(super) fn collapsible_meta_text(
         let content = if as_markdown {
             col().w_full().child(
                 Markdown::new(body)
+                    .style(crate::ui::markdown::markdown_style(theme, false))
                     .scroll_wide(true)
                     .selectable(true)
                     .on_link_tx(|s: &mut AppState, url, tx: &mut Tx| open_external_url(s, url, tx))
@@ -457,12 +460,9 @@ pub(super) fn collapsible_meta_text(
                 .w_full()
         };
         block = block.child(
-            col()
+            surface_card(col(), theme)
                 .w_full()
-                .padding(10.0)
-                .radius(theme.kit.radius.sm)
-                .fill(theme.colors.panel)
-                .border(1.0, theme.colors.border_subtle)
+                .padding(8.0)
                 .child(content),
         );
     }

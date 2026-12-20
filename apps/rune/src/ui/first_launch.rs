@@ -5,13 +5,15 @@
 
 use std::path::{Path, PathBuf};
 
-use rune::{El, Tx, col, icon, row, text};
+use rune::{El, Tx, icon, row, text};
 use rune_kit::{Button, ButtonVariant, Callout, ControlSize, TextInput};
 use usine_rune_core::commands::{AppCommand, ServerPhase};
 
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{field_block, gate_card, gate_header, gate_screen};
+use crate::ui::components::{
+    field_block, gate_card, gate_header, gate_screen, nested_standard_card,
+};
 use crate::ui::connections::{pick_instance_folder, submit_add_remote};
 
 /// Returns `true` when the app has loaded an empty connection list with no explicit CLI target
@@ -70,14 +72,8 @@ fn remote_section(state: &AppState, theme: &UsineTheme) -> El {
         .build(&theme.kit)
         .key("first-launch-connect-btn");
 
-    let mut box_col = col()
+    let mut box_col = nested_standard_card(theme)
         .key("first-launch-remote-card")
-        .w_full()
-        .padding(16.0)
-        .gap(10.0)
-        .radius(theme.kit.radius.md)
-        .fill(theme.colors.canvas)
-        .border(1.0, theme.colors.border_subtle)
         .child(
             row()
                 .w_full()
@@ -138,14 +134,8 @@ fn local_section(state: &AppState, theme: &UsineTheme) -> El {
         .build(&theme.kit)
         .key("first-launch-choose-folder-btn");
 
-    col()
+    nested_standard_card(theme)
         .key("first-launch-local-card")
-        .w_full()
-        .padding(16.0)
-        .gap(10.0)
-        .radius(theme.kit.radius.md)
-        .fill(theme.colors.canvas)
-        .border(1.0, theme.colors.border_subtle)
         .child(
             row()
                 .w_full()

@@ -1,6 +1,7 @@
-//! Mantle table card for project runs whose item has no card on the board, matching
+//! Table card for project runs whose item has no card on the board, matching
 //! `apps/web/src/features/projects/components/uncarded-runs.tsx`.
 
+use crate::ui::components::read::DetailPrefetch;
 use std::collections::HashSet;
 
 use rune::{Cursor, El, col, el, row, text};
@@ -9,7 +10,7 @@ use usine_rune_core::api::types::{ProjectView, RunSummaryView};
 
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{panel_card, section_heading, status_badge};
+use crate::ui::components::{section_heading, standard_card, status_badge};
 
 /// Returns the project's runs whose `item_key` is not represented by any card on the board.
 pub fn runs_without_card(project: &ProjectView) -> Vec<&RunSummaryView> {
@@ -38,13 +39,13 @@ pub fn runs_without_card(project: &ProjectView) -> Vec<&RunSummaryView> {
         .collect()
 }
 
-/// Renders the `Runs without a card` Mantle panel below the board lanes strip.
+/// Renders the `Runs without a card` panel below the board lanes strip.
 pub fn view(runs: &[&RunSummaryView], theme: &UsineTheme) -> El {
     let header = section_heading("Runs without a card", Some(runs.len()), None, theme);
 
     let table_head = row()
         .w_full()
-        .px(10.0)
+        .px(8.0)
         .py(8.0)
         .gap(12.0)
         .center_y()
@@ -88,13 +89,14 @@ pub fn view(runs: &[&RunSummaryView], theme: &UsineTheme) -> El {
         let mut r = row()
             .key(format!("uncarded-run-row-{}", run.id))
             .w_full()
-            .px(10.0)
+            .px(8.0)
             .py(8.0)
             .gap(12.0)
             .center_y()
-            .radius(6.0)
-            .hover(theme.colors.hover_subtle)
+            .radius(theme.kit.radius.sm)
+            .hover(theme.colors.surface.alpha(0.55))
             .cursor(Cursor::Pointer)
+            .prefetch_run(&run_id_row)
             .on_press(move |s: &mut AppState| {
                 s.open_run_drawer(run_id_row.clone());
             })
@@ -148,8 +150,9 @@ pub fn view(runs: &[&RunSummaryView], theme: &UsineTheme) -> El {
         rows_col = rows_col.child(r);
     }
 
-    panel_card(theme)
+    standard_card(theme)
         .key("board-uncarded-runs")
+        .max_w(1024.0)
         .clip_soft(0.0)
         .child(header)
         .child(col().w_full().scroll_x().child(rows_col))

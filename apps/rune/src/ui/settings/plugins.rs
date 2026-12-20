@@ -13,11 +13,15 @@ use usine_rune_core::commands::AppCommand;
 
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{empty_state, error_retry_callout, loading_skeleton_panel};
+use crate::ui::components::{
+    compact_empty_state, empty_state, inset_header_corners, loading_skeleton_panel, panel_card,
+    surface_card,
+};
 use crate::ui::markdown::sanitize_key_segment;
+use crate::ui::palette::page::{self, PageButton};
 use crate::ui::settings::editor::{
-    EditorLayout, EntityEditorConfig, PageKind, create_entity_panel, entity_editor_shell,
-    field_divider, settings_card, settings_page, settings_page_header, status_pill,
+    EditorLayout, EntityEditorConfig, create_entity_panel, entity_editor_shell, field_divider,
+    settings_card, settings_page, settings_page_header, status_pill,
 };
 
 use detail::{
@@ -166,7 +170,7 @@ fn preflight_block(
             .w_full()
             .gap(8.0)
             .child(head)
-            .child(muted_small("No findings.", theme));
+            .child(compact_empty_state("No findings.", theme));
     }
     let mut findings = col().w_full().gap(6.0);
     for f in &pf.findings {
@@ -181,14 +185,11 @@ fn preflight_block(
         if !f.code.trim().is_empty() {
             trow = trow.child(mono_sm(&f.code, theme.colors.text_muted, theme));
         }
-        let mut item = col()
+        let mut item = surface_card(col(), theme)
             .w_full()
-            .px(10.0)
+            .px(8.0)
             .py(8.0)
-            .gap(3.0)
-            .radius(theme.kit.radius.sm)
-            .fill(theme.colors.sunken.alpha(0.55))
-            .border(1.0, theme.colors.border_subtle)
+            .gap(2.0)
             .child(trow);
         let msg = f.message_plain();
         if !msg.trim().is_empty() {
@@ -256,7 +257,9 @@ fn run_preflight_button(
     key: String,
     theme: &UsineTheme,
 ) -> El {
+    let title = format!("Run preflight · {}", plugin.name);
     let busy = state.plugin_preflight_busy.contains(&plugin.name);
+    let enabled = !busy && page::permitted(&title, Some(&plugin.can.run_preflight));
     let name = plugin.name.clone();
     let mut btn = Button::new(if busy {
         "Running preflight…"
@@ -266,8 +269,7 @@ fn run_preflight_button(
     .icon(&icons::REFRESH)
     .variant(ButtonVariant::Outline)
     .control_size(ControlSize::Regular)
-    .disabled(busy || !plugin.can.run_preflight.allowed)
-    .on_press(move |s: &mut AppState| {
+    .page_action(title, enabled, move |s: &mut AppState| {
         if s.plugin_preflight_busy.insert(name.clone()) {
             s.send(AppCommand::RunPluginPreflight { name: name.clone() });
         }
@@ -345,6 +347,7 @@ fn plugin_list_card(state: &AppState, plugin: &PluginView, theme: &UsineTheme) -
         .justify_between()
         .center_y()
         .flex_wrap()
+        .corners(inset_header_corners(theme.kit.radius.md))
         .fill(theme.colors.surface.alpha(0.28))
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
         .child(title_col)
@@ -403,12 +406,10 @@ fn plugin_list_card(state: &AppState, plugin: &PluginView, theme: &UsineTheme) -
         );
     }
 
-    col()
+    panel_card(col(), theme)
         .key(format!("plugin-card-{safe}"))
         .w_full()
-        .radius(theme.kit.radius.md)
-        .fill(theme.colors.panel)
-        .border(1.0, theme.colors.border_subtle)
+        .border_layout()
         .clip_soft(0.0)
         .child(header)
         .child(body)
@@ -438,7 +439,7 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
             |s: &mut AppState| s.entity_editor.reset(),
             theme,
         );
-        return settings_page("plugins-create-scroll", PageKind::Form, panel, theme);
+        return settings_page("plugins-create-scroll", panel, theme);
     }
 
     let subtitle = state.plugins.as_ref().map(|v| match v.plugins.len() {
@@ -464,15 +465,18 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
         actions = actions.child(add_plugin_button("plugins-add-button", theme));
     }
 
-    let mut content = col()
-        .key("plugins-list-content")
-        .w_full()
-        .child(settings_page_header(
-            "Plugins",
-            subtitle.as_deref(),
-            Some(actions),
-            theme,
-        ));
+    let mut content =
+        col()
+            .key("plugins-list-content")
+            .w_full()
+            .gap(16.0)
+            .child(settings_page_header(
+                state,
+                "Plugins",
+                subtitle.as_deref(),
+                Some(actions),
+                theme,
+            ));
     if let Some(view) = &state.plugins {
         let trust = view.trust.plain();
         if !trust.trim().is_empty() {
@@ -498,21 +502,37 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
         }
     }
     if let Some(err) = &state.plugins_error {
-        content = content.child(error_retry_callout(
-            "plugins-load-error",
-            "Could not load plugins",
-            err.clone(),
-            "plugins-load-retry",
-            |s: &mut AppState| {
-                s.plugins_loading = true;
-                s.plugins_error = None;
-                s.send(AppCommand::LoadPlugins);
-            },
-            theme,
-        ));
+        content = content.child(
+            col()
+                .w_full()
+                .gap(12.0)
+                .child(
+                    Callout::danger()
+                        .role("alert")
+                        .title("Could not load plugins")
+                        .description(err.clone())
+                        .build(&theme.kit)
+                        .key("plugins-load-error"),
+                )
+                .child(
+                    row().child(
+                        Button::new("Retry")
+                            .icon(&icons::REFRESH)
+                            .variant(ButtonVariant::Outline)
+                            .control_size(ControlSize::Regular)
+                            .on_press(|s: &mut AppState| {
+                                s.plugins_loading = true;
+                                s.plugins_error = None;
+                                s.send(AppCommand::LoadPlugins);
+                            })
+                            .build(&theme.kit)
+                            .key("plugins-load-retry"),
+                    ),
+                ),
+        );
     }
     if state.plugins_loading && state.plugins.is_none() {
-        content = content.child(loading_skeleton_panel("Loading plugins…", "", 3, theme));
+        content = content.child(loading_skeleton_panel("Loading plugins…", 3, theme));
     } else if let Some(view) = &state.plugins {
         if view.plugins.is_empty() {
             let empty_action = state
@@ -526,14 +546,14 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
                 theme,
             ));
         } else {
-            let mut list = col().key("plugins-card-list").w_full().gap(14.0);
+            let mut list = col().key("plugins-card-list").w_full().gap(12.0);
             for plugin in &view.plugins {
                 list = list.child(plugin_list_card(state, plugin, theme));
             }
             content = content.child(list);
         }
     }
-    settings_page("plugins-list-scroll", PageKind::List, content, theme)
+    settings_page("plugins-list-scroll", content, theme)
 }
 
 /// Renders `Route::PluginDetail`.
@@ -594,6 +614,7 @@ pub fn detail_view(
             .w_full()
             .gap(16.0)
             .child(settings_page_header(
+                state,
                 name,
                 subtitle.as_deref(),
                 Some(actions),
@@ -609,12 +630,7 @@ pub fn detail_view(
             .child(plugin_summary_section(
                 state, name, plugin, &agent_ops, theme,
             ));
-        return settings_page(
-            &format!("plugin-detail-scroll-{name}"),
-            PageKind::Form,
-            body,
-            theme,
-        );
+        return settings_page(&format!("plugin-detail-scroll-{name}"), body, theme);
     }
 
     let entity_can = ed.entity.as_ref().and_then(|e| e.can.as_ref());
@@ -637,10 +653,12 @@ pub fn detail_view(
     let mut read_body = col()
         .key(format!("plugin-read-body-{safe}"))
         .w_full()
-        .gap(16.0)
-        .child(plugin_summary_section(
+        .gap(16.0);
+    if !ed.creating && !ed.editing {
+        read_body = read_body.child(plugin_summary_section(
             state, name, plugin, &agent_ops, theme,
         ));
+    }
     if let Some(entity) = &ed.entity
         && !entity.text.trim().is_empty()
     {
@@ -648,19 +666,12 @@ pub fn detail_view(
             "Stored configuration",
             None,
             None,
-            col()
-                .w_full()
-                .px(12.0)
-                .py(10.0)
-                .radius(theme.kit.radius.sm)
-                .fill(theme.colors.sunken)
-                .border(1.0, theme.colors.border_subtle)
-                .child(
-                    text(entity.text.clone())
-                        .font(theme.mono_table())
-                        .color(theme.colors.text)
-                        .wrap(),
-                ),
+            surface_card(col(), theme).w_full().px(12.0).py(8.0).child(
+                text(entity.text.clone())
+                    .font(theme.mono_table())
+                    .color(theme.colors.text)
+                    .wrap(),
+            ),
             theme,
         ));
     }
@@ -695,6 +706,7 @@ pub fn detail_view(
     if ed.creating && ed.create_head.is_none() {
         page_body = page_body
             .child(settings_page_header(
+                state,
                 name,
                 cfg.subtitle.as_deref(),
                 None,
@@ -724,12 +736,7 @@ pub fn detail_view(
             state, name, plugin, &agent_ops, theme,
         ));
     }
-    settings_page(
-        &format!("plugin-detail-scroll-{name}"),
-        PageKind::Form,
-        page_body,
-        theme,
-    )
+    settings_page(&format!("plugin-detail-scroll-{name}"), page_body, theme)
 }
 
 #[cfg(test)]

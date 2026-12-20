@@ -5,11 +5,14 @@ use rune_kit::{
     Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Placement, Popover,
     SelectState,
 };
-use usine_rune_core::api::types::{AttemptOutcomeView, FailureView, RunDetailView, RunView};
+use usine_rune_core::api::types::{
+    AttemptOutcomeView, FailureView, RunCan, RunDetailView, RunView,
+};
 use usine_rune_core::commands::{AppCommand, RunActionKind};
 
 use crate::state::{AppState, RunEditFormState, RunEditIntent};
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{ThemedOverlay, UsineTheme, icons};
+use crate::ui::palette::page::{self, PageButton};
 
 use super::{RUN_AGAIN_BLOCKED_NOTE, RunTarget, harness_label_for, inline_error_el};
 
@@ -95,11 +98,7 @@ pub fn action_plan(detail: &RunDetailView) -> ActionPlan {
     if run.can.approve.allowed {
         allowed.push(PlannedAction::Approve);
     }
-    let retry_current_allowed = run.can.retry_with_current_agent.allowed
-        || (run.can.retry.allowed
-            && detail.agent_definition_changed
-            && run.can.retry_with_current_agent.reason.is_none());
-    if retry_current_allowed {
+    if run.can.retry_with_current_agent.allowed && detail.agent_definition_changed {
         allowed.push(PlannedAction::RetryCurrentAgent);
     }
     if run.can.retry.allowed {
@@ -184,6 +183,29 @@ pub fn action_plan(detail: &RunDetailView) -> ActionPlan {
     }
 }
 
+fn access_refusal(can: &RunCan) -> Option<String> {
+    [
+        &can.approve,
+        &can.retry,
+        &can.retry_with_current_agent,
+        &can.edit_and_retry,
+        &can.resolve_failure,
+        &can.apply_ci_labels,
+        &can.pick_outcome,
+        &can.cancel,
+        &can.run_again,
+        &can.intervene,
+    ]
+    .into_iter()
+    .filter(|entry| {
+        entry
+            .reason
+            .as_ref()
+            .is_some_and(|reason| reason.code == "access.denied")
+    })
+    .find_map(|entry| entry.reason_plain())
+}
+
 pub struct RunActions {
     pub bar: El,
     pub details: Vec<El>,
@@ -229,7 +251,12 @@ pub fn contextual_actions_el(
 
     let cycle_blocked = target.cycle_blocked(state);
     let action_error = target.action_error(state);
-    if !has_any_action && !cycle_blocked && action_error.is_none() {
+    let refusal = if has_any_action {
+        None
+    } else {
+        access_refusal(&run.can)
+    };
+    if !has_any_action && refusal.is_none() && !cycle_blocked && action_error.is_none() {
         return None;
     }
 
@@ -237,11 +264,27 @@ pub fn contextual_actions_el(
     let has_overlays = overlays.is_some();
     let busy = target.pending_action(state).is_some();
     let confirm_cancel = target.confirm_cancel(state);
+    if !busy && !confirm_cancel && page::collecting() {
+        if let Some(reason) = &refusal {
+            page::refusal("Run actions", reason.clone());
+        }
+        for action in plan.primary.iter().chain(&plan.secondary).chain(&plan.more) {
+            page::register_action(action.label(), planned_handler(action, run, target));
+        }
+    }
     let more_open = target.actions_more_open(state);
     let mut details = Vec::new();
 
     let mut bar = row().gap(6.0).center_y().flex_wrap();
-    if confirm_cancel {
+    if let Some(reason) = refusal {
+        bar = text(reason)
+            .font(theme.kit.ty.small)
+            .color(theme.colors.text_muted)
+            .wrap()
+            .shrink()
+            .min_w(0.0)
+            .max_w(380.0);
+    } else if confirm_cancel && run.can.cancel.allowed {
         let rid = run.id.clone();
         bar = bar
             .child(
@@ -251,6 +294,14 @@ pub fn contextual_actions_el(
                     .control_size(target.action_size())
                     .disabled(busy)
                     .on_press(move |s: &mut AppState| {
+                        let Some(detail) =
+                            s.active_run.as_ref().and_then(|run| run.detail.as_ref())
+                        else {
+                            return;
+                        };
+                        if detail.run.id != rid || !detail.run.can.cancel.allowed {
+                            return;
+                        }
                         target.begin_action(s, "Canceling…");
                         s.send(AppCommand::RunAction {
                             run_id: rid.clone(),
@@ -296,9 +347,8 @@ pub fn contextual_actions_el(
                 Button::new("Apply CI labels")
                     .variant(ButtonVariant::Neutral)
                     .control_size(target.action_size())
-                    .disabled(busy)
                     .help("After CI on the same head passes, apply the labels that the CI wait records and mark the failure resolved")
-                    .on_press(move |s: &mut AppState| {
+                    .page_action("Apply CI labels", !busy, move |s: &mut AppState| {
                         target.begin_action(s, "Applying CI labels…");
                         s.send(AppCommand::RunAction {
                             run_id: rid.clone(),
@@ -341,7 +391,7 @@ pub fn contextual_actions_el(
                     .open(true)
                     .on_close(move |s: &mut AppState| target.set_actions_more_open(s, false))
                     .child(menu)
-                    .build_overlay(&theme.kit, layer);
+                    .mount(theme, layer);
             }
         }
     }
@@ -395,11 +445,10 @@ pub fn contextual_actions_el(
                 Button::new(outcome.clone())
                     .variant(ButtonVariant::Neutral)
                     .control_size(target.action_size())
-                    .disabled(busy)
                     .help(format!(
                         "Apply the label changes of outcome {outcome}, record it, and close the run as succeeded"
                     ))
-                    .on_press(move |s: &mut AppState| {
+                    .page_action(format!("Pick {outcome}"), !busy, move |s: &mut AppState| {
                         target.begin_action(s, "Applying the outcome…");
                         s.send(AppCommand::RunAction {
                             run_id: rid.clone(),
@@ -418,7 +467,7 @@ pub fn contextual_actions_el(
 
     // Retry definition helper notes.
     if run.can.retry.allowed
-        || run.can.retry_with_current_agent.allowed
+        || (run.can.retry_with_current_agent.allowed && detail.agent_definition_changed)
         || run.can.edit_and_retry.allowed
     {
         let harness_label = harness_label_for(state, &run.agent_brain.harness);
@@ -426,7 +475,7 @@ pub fn contextual_actions_el(
             "Retry uses {harness_label} · {} from the saved agent definition.",
             run.agent_brain.model
         );
-        let mut notes = col().w_full().gap(3.0).child(
+        let mut notes = col().w_full().gap(2.0).child(
             text(retry_desc)
                 .font(theme.kit.ty.small)
                 .color(theme.colors.text_muted)
@@ -475,18 +524,12 @@ fn build_planned_button(
 ) -> El {
     let prefix = target.key_prefix();
     let key = format!("{prefix}-action-{}", action.key_slug());
-    let action_c = action.clone();
-    let run_id = run.id.clone();
-    let task = run.task.clone();
-    let agent = run.agent.clone();
 
     let mut btn = Button::new(action.label())
         .variant(variant)
         .control_size(target.action_size())
         .disabled(busy)
-        .on_press(move |s: &mut AppState| {
-            dispatch_planned_action(s, &action_c, &run_id, &task, &agent, target);
-        });
+        .on_press(planned_handler(action, run, target));
     if matches!(action, PlannedAction::Approve) {
         btn = btn.icon(&icons::CHECK);
     }
@@ -513,16 +556,12 @@ fn build_overflow_menu_item(
     } else {
         theme.colors.surface
     };
-    let action_c = action.clone();
-    let run_id = run.id.clone();
-    let task = run.task.clone();
-    let agent = run.agent.clone();
 
     let mut item = row()
         .key(key)
         .w_full()
-        .px(10.0)
-        .py(7.0)
+        .px(8.0)
+        .py(6.0)
         .center_y()
         .radius(theme.kit.radius.sm)
         .hover(hover_bg)
@@ -538,12 +577,24 @@ fn build_overflow_menu_item(
         );
 
     if !busy {
-        item = item.on_press(move |s: &mut AppState| {
-            target.set_actions_more_open(s, false);
-            dispatch_planned_action(s, &action_c, &run_id, &task, &agent, target);
-        });
+        item = item.on_press(planned_handler(action, run, target));
     }
     item
+}
+
+fn planned_handler(
+    action: &PlannedAction,
+    run: &RunView,
+    target: RunTarget,
+) -> impl Fn(&mut AppState) + use<> {
+    let action = action.clone();
+    let id = run.id.clone();
+    let task = run.task.clone();
+    let agent = run.agent.clone();
+    move |state| {
+        target.set_actions_more_open(state, false);
+        dispatch_planned_action(state, &action, &id, &task, &agent, target);
+    }
 }
 
 fn dispatch_planned_action(

@@ -1,18 +1,17 @@
-//! Shared theme-driven UI primitives for `usine-rune`.
-//!
-//! All screens, drawers, modals, scripts, and plugin UIs compose from these primitives so layout,
-//! typography, spacing, and theme tokens remain uniform across the desktop client.
-
+//! Shared theme-driven desktop components.
 mod badges;
 mod brand;
 mod cards;
 mod controls;
 mod forms;
 mod gate;
+mod header;
 mod labels;
 mod link_routing;
 mod page;
+pub(crate) mod read;
 mod table;
+mod tabs;
 mod toasts;
 
 pub use badges::{
@@ -23,32 +22,27 @@ pub use badges::{
 pub(crate) use brand::cached_brand_mark_shape;
 pub use brand::{
     brand_mark_el, repository_mark_el, repository_mark_with_pixels, usine_mark_badge,
-    usine_mark_el, usine_mark_running_el, with_raised_shadow,
+    usine_mark_el, usine_mark_running_el,
 };
 pub use cards::{
-    empty_state, error_retry_callout, inset_box, loading_skeleton_panel, panel_card, surface_card,
-    titled_card,
+    compact_empty_state, empty_state, inset_header_corners, loading_skeleton_panel,
+    loading_skeleton_row, nested_standard_card, overlay_surface, panel_card, standard_card,
+    surface_card, titled_card, with_raised_shadow,
 };
-pub use controls::{
-    TabItem, choice_pills, disclosure_header, menu_item_row, tab_strip, toggle_switch,
-    two_step_danger_button,
-};
-pub use forms::{dialog_footer, fact_row, field_block, field_row};
+pub use controls::{choice_pills, toggle_switch, two_step_danger_button};
+pub use forms::{dialog_footer, fact_row, field_block, field_divider, field_row};
 pub use gate::{gate_card, gate_header, gate_screen, gate_target_row};
+pub use header::page_heading;
 pub use labels::{
     described_label_chip, github_label_chip, github_label_chip_with_max_w, project_label_chip,
 };
+pub use page::{page_frame, page_header, page_scroll, section_heading};
+pub(crate) use table::{Column, DataTable, data_table};
+pub(crate) use tabs::{page_tab, page_tabs};
+pub use toasts::toast_stack_overlay;
+
 pub(crate) use link_routing::{is_http_or_https_url, is_root_relative_link};
 pub use link_routing::{open_external_url, open_markdown_link, resolve_in_app_route};
-pub use page::{
-    divider, floating_drawer, page_frame, page_header, page_header_text, page_scroll,
-    section_heading,
-};
-pub use table::{
-    table_card, table_data_row, table_head_cell, table_header_row, table_right_head_cell,
-    table_right_value_cell,
-};
-pub use toasts::toast_stack_overlay;
 
 #[cfg(test)]
 mod tests {
@@ -115,7 +109,7 @@ mod tests {
                     .key("running-badge-wrap")
                     .child(status_badge("Running", None, &theme)),
             )
-            .child(loading_skeleton_panel("Loading run…", "", 4, &theme))
+            .child(loading_skeleton_panel("Loading run…", 4, &theme))
     }
 
     #[test]

@@ -13,6 +13,7 @@ use super::serialize::{
 };
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
+use crate::ui::components::surface_card;
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
     choice_pills, field_block, field_divider, field_problem, field_row, toggle_switch,
@@ -412,16 +413,13 @@ fn hetzner_labels_editor(state: &AppState, worker_name: &str, theme: &UsineTheme
         let rm_key = k.clone();
         let w_rm = worker_name.to_owned();
         rows = rows.child(
-            row()
+            surface_card(row(), theme)
                 .key(format!("worker-hetzner-lbl-{safe_w}-{idx}"))
                 .w_full()
-                .px(10.0)
+                .px(8.0)
                 .py(6.0)
                 .gap(8.0)
                 .center_y()
-                .radius(theme.kit.radius.sm)
-                .fill(theme.colors.surface.alpha(0.32))
-                .border(1.0, theme.colors.border_subtle)
                 .child(
                     text(format!("{k}={v}"))
                         .font(theme.mono_sm())

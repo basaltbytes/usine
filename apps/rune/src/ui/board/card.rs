@@ -2,6 +2,7 @@
 //! `CiHandoffLine`, `FailureNote`, `StallNote`, `StallAction`, and `RetryButton` matching
 //! `apps/web/src/features/projects/components/card/`.
 
+use crate::ui::components::read::DetailPrefetch;
 mod status;
 
 use rune::{Cursor, Drag, El, Live, Phase, Tx, col, el, row, text};
@@ -13,10 +14,10 @@ use usine_rune_core::api::types::{
 };
 
 use crate::state::{AppState, BoardDragState, BoardMovePhase, Route, full_time_label};
-use crate::theme::UsineTheme;
+use crate::theme::{UsineTheme, tone_border};
 use crate::ui::board::{commit_board_move, menu::card_menu_trigger};
 use crate::ui::components::{
-    item_mark_el, project_label_chip, repository_mark_with_pixels, with_raised_shadow,
+    item_mark_el, panel_card, project_label_chip, repository_mark_with_pixels, with_raised_shadow,
 };
 use crate::ui::stall;
 use status::{
@@ -212,6 +213,7 @@ pub fn board_card(params: BoardCardParams<'_>) -> El {
     }
 
     let orig_num = origin_number(item);
+    frame = frame.prefetch_task(&item.repository, orig_num);
     if draggable {
         let project_id = pid;
         let source_lane_id = lane.id().to_owned();
@@ -273,7 +275,7 @@ pub fn dragged_card_overlay(
         theme,
     });
 
-    let elevated = with_raised_shadow(card_frame(item.needs_you, true, theme).child(face), theme);
+    let elevated = with_raised_shadow(theme, card_frame(item.needs_you, true, theme).child(face));
 
     el().key("board-drag-overlay")
         .absolute(0.0, 0.0)
@@ -286,25 +288,17 @@ pub fn dragged_card_overlay(
 
 fn card_frame(needs_you: bool, elevated: bool, theme: &UsineTheme) -> El {
     let border_color = if needs_you {
-        theme.colors.needs_you.alpha(0.45)
+        tone_border(theme.colors.needs_you)
     } else {
         theme.colors.border_subtle
     };
-    let hover_border = if needs_you {
-        theme.colors.needs_you.alpha(0.65)
-    } else {
-        theme.colors.border_strong
-    };
-
-    let mut frame = col()
+    let mut frame = panel_card(col(), theme)
         .w_full()
-        .py(10.0)
-        .radius(8.0)
-        .fill(theme.colors.panel)
+        .py(8.0)
         .border(1.0, border_color);
 
-    if !elevated {
-        frame = frame.hover_border(hover_border);
+    if !elevated && !needs_you {
+        frame = frame.hover_border(theme.colors.border_strong);
     }
     frame
 }
@@ -520,7 +514,7 @@ fn card_face(params: CardFaceParams<'_>) -> El {
         && stall.is_none();
 
     // 1. Item Marks row (`pr(24.0)` clears top-right `⋯` button).
-    let mut marks_row = row().w_full().pr(24.0).gap(10.0).center_y().flex_wrap();
+    let mut marks_row = row().w_full().pr(24.0).gap(12.0).center_y().flex_wrap();
     if item.items.is_empty() {
         marks_row = marks_row.child(item_mark_el(
             &item.kind,

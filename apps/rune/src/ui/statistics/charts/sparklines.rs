@@ -41,7 +41,8 @@ pub(crate) fn loop_share_parts(
     shares: &[LoopShareView],
     theme: &UsineTheme,
 ) -> Vec<SharePart> {
-    let max_slots = theme.colors.chart_series.len();
+    let palette = theme.colors.chart_series;
+    let max_slots = palette.len();
     let folds = order.len() > max_slots;
     let mut parts = Vec::new();
     let mut other = 0.0_f64;
@@ -60,7 +61,7 @@ pub(crate) fn loop_share_parts(
             parts.push(SharePart {
                 name: entry.loop_name.clone(),
                 share: entry.share,
-                color: theme.colors.series_tone(pos),
+                color: palette[pos % max_slots],
                 detail: None,
             });
         }
@@ -69,14 +70,14 @@ pub(crate) fn loop_share_parts(
         parts.push(SharePart {
             name: "other loops".to_owned(),
             share: other,
-            color: theme.colors.series_tone(max_slots - 1),
+            color: palette[max_slots - 1],
             detail: None,
         });
     }
     parts
 }
 
-/// Waiting segment styled in Catppuccin `surface2`.
+/// Waiting segment in the active surface color.
 pub(crate) fn waiting_share_part(share: f64, theme: &UsineTheme) -> Option<SharePart> {
     (share > 0.0 && share.is_finite()).then(|| SharePart {
         name: "waiting".to_owned(),
@@ -108,7 +109,7 @@ pub(crate) fn share_bar(
         .w_full()
         .h(10.0)
         .gap(2.0)
-        .radius(4.0)
+        .radius(theme.kit.radius.xs)
         .fill(theme.colors.sunken.alpha(0.50))
         .clip_soft(0.0);
 
@@ -122,7 +123,7 @@ pub(crate) fn share_bar(
             .grow(weight)
             .min_w(3.0)
             .h_full()
-            .radius(2.0)
+            .radius(crate::theme::RADIUS_XXS)
             .fill(part.color)
             .cursor(Cursor::Pointer)
             .help(tip)
@@ -152,7 +153,7 @@ pub(crate) fn share_bar(
         let hover_leg = hover.clone();
         let mut leg = row()
             .key(format!("{safe_key}-leg-{idx}"))
-            .gap(5.0)
+            .gap(4.0)
             .center_y()
             .cursor(Cursor::Pointer)
             .help(tip)
@@ -166,7 +167,7 @@ pub(crate) fn share_bar(
             })
             .child(
                 el().size(8.0, 8.0)
-                    .radius(2.0)
+                    .radius(crate::theme::RADIUS_XXS)
                     .shrink_by(0.0)
                     .fill(part.color)
                     .a11y_hidden(),

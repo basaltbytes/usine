@@ -1,5 +1,5 @@
 //! Full 1:1 Kanban Board matching `apps/web/src/features/projects/board.page.tsx`:
-//! Catppuccin Mocha Base canvas, transparent 272px columns, Mantle cards, optimistic drag-and-drop
+//! themed canvas, transparent 272px columns, panel cards, optimistic drag-and-drop
 //! with `Live<[f32; 2]>` overlay, inline foldable `LaneRail`, vector `FlowArrow`, `CardMenu`
 //! popover + Cancel confirmation dialog, and `UncardedRuns` table.
 
@@ -15,8 +15,8 @@ mod tests;
 
 use std::collections::{HashMap, HashSet};
 
-use rune::{El, ScrollSpec, col, icon, row, text};
-use rune_kit::{ControlSize, IconButton, IconButtonVariant, ScrollBar};
+use rune::{El, ScrollSpec, col, el, row, text};
+use rune_kit::{Callout, ControlSize, IconButton, IconButtonVariant, ScrollBar};
 use usine_rune_core::api::types::{
     BoardLaneView, BoardTaskView, FactoryOverview, LabelView, LoopView, ProjectView,
     order_board_lanes,
@@ -24,30 +24,26 @@ use usine_rune_core::api::types::{
 use usine_rune_core::commands::AppCommand;
 
 use crate::state::{AppState, BoardMovePhase, TrackedBoardMove};
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::board::card::task_stall;
 use crate::ui::board::column::{BoardColumnParams, board_column};
 use crate::ui::components::{
-    empty_state, page_frame, page_header, repository_mark_with_pixels, status_badge,
+    empty_state, loading_skeleton_panel, page_frame, page_header, repository_mark_with_pixels,
 };
 
 /// Renders the project's Kanban Board and mounts any active board overlays (card menu, cancel
 /// confirmation dialog, floating `DraggedCard`).
 pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &mut Vec<El>) -> El {
+    if let Some(error) = &state.project_error {
+        return crate::ui::components::read::project_error(state, project_id, error, theme);
+    }
     let Some(project) = state.project_by_id(project_id) else {
-        return page_frame(
-            col()
-                .key("board-loading")
-                .grow(1.0)
-                .pb(20.0)
-                .fill(theme.colors.canvas)
-                .child(empty_state(
-                    &icons::BOARD,
-                    "Loading project board…",
-                    "",
-                    None,
-                    theme,
-                )),
+        return crate::ui::components::read::loading_page(
+            state,
+            "board-loading",
+            "Board",
+            loading_skeleton_panel("Loading project board…", 4, theme),
+            theme,
         );
     };
 
@@ -119,12 +115,14 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &m
     if project.board.lanes.iter().any(|l| l.origin() == "proposed") {
         page = page.child(
             col().w_full().px(24.0).child(
-                text("Proposed lanes are read-only. Configure lane labels in Project settings.")
-                    .key("board-proposed-hint")
-                    .font(theme.kit.ty.small)
-                    .color(theme.colors.text_muted)
-                    .wrap()
-                    .max_w(768.0),
+                text(
+                    "Proposed lanes are read-only. Configure lanes with labels in the project configuration to enable moves.",
+                )
+                .key("board-proposed-hint")
+                .font(theme.kit.ty.small)
+                .color(theme.colors.text_muted)
+                .wrap()
+                .max_w(768.0),
             ),
         );
     }
@@ -207,7 +205,7 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme, overlays: &m
                             .child(uncarded::view(&uncarded_runs, theme)),
                     ),
             )
-            .scroll_bar(&theme.kit);
+            .scroll_bar_styled(theme.scroll_bar());
         page = page.child(body_scroll);
     }
 
@@ -328,26 +326,49 @@ fn board_header(
         state.owner_avatar_pixels(&project.repository),
         theme,
     );
-    let mut meta = row().gap(10.0).center_y().child(
+    let mut meta = row().gap(12.0).center_y().child(
         text(counts)
             .font(theme.kit.ty.ui)
             .color(theme.colors.text_muted),
     );
 
     if project.status == "needs-you" {
-        meta =
-            meta.child(status_badge("needs-you", None, theme).key("board-needs-attention-badge"));
+        meta = meta.child(
+            row()
+                .key("board-needs-attention-badge")
+                .h(22.0)
+                .px(8.0)
+                .gap(6.0)
+                .center_y()
+                .radius(999.0)
+                .fill(theme.colors.needs_you.alpha(0.13))
+                .border(1.0, tone_border(theme.colors.needs_you))
+                .child(
+                    el().size(6.0, 6.0)
+                        .radius(999.0)
+                        .fill(theme.colors.needs_you)
+                        .a11y_hidden(),
+                )
+                .child(
+                    text("Needs attention")
+                        .font(theme.kit.ty.small_medium)
+                        .color(theme.colors.needs_you),
+                ),
+        );
     }
 
     let actions = (!state.in_setup() && issue::allowed(project))
         .then(|| issue::new_issue_button(project, theme));
-    page_frame(col()).child(page_header(
-        text(project.display_name().to_owned()).truncate(),
-        Some((mark, 20.0)),
-        Some(meta),
-        actions,
-        theme,
-    ))
+    page_frame(col(), theme)
+        .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
+        .child(page_header(
+            state,
+            text(project.display_name().to_owned()).truncate(),
+            Some((mark, 20.0)),
+            Some(meta),
+            actions,
+            theme,
+        ))
 }
 
 fn projection_failures_banner(project: &ProjectView, theme: &UsineTheme) -> El {
@@ -357,70 +378,31 @@ fn projection_failures_banner(project: &ProjectView, theme: &UsineTheme) -> El {
         if count == 1 { "item" } else { "items" }
     );
 
-    let mut content = col().grow(1.0).shrink().min_w(0.0).gap(4.0).child(
-        text(title)
-            .font(theme.kit.ty.small_medium)
-            .color(theme.colors.run_failed),
-    );
+    let mut callout = Callout::danger().title(title);
     for failure in &project.board.failures {
-        content = content.child(
+        callout = callout.child(
             text(failure.message.clone())
                 .font(theme.kit.ty.small)
-                .color(theme.colors.run_failed.alpha(0.90))
+                .color(theme.colors.text)
                 .wrap()
                 .w_full(),
         );
     }
-
     col().w_full().px(24.0).child(
-        row()
+        callout
+            .build(&theme.kit)
             .key("board-projection-failures")
-            .w_full()
-            .max_w(768.0)
-            .px(12.0)
-            .py(10.0)
-            .gap(10.0)
-            .items_start()
-            .radius(theme.kit.radius.md)
-            .fill(theme.colors.run_failed.alpha(0.08))
-            .border(1.0, theme.colors.run_failed.alpha(0.25))
-            .child(icon(&icons::ALERT, 14.0).color(theme.colors.run_failed))
-            .child(content),
+            .max_w(768.0),
     )
 }
 
 fn move_error_banner(project_id: &str, message: &str, theme: &UsineTheme) -> El {
     let pid = project_id.to_owned();
     col().w_full().px(24.0).child(
-        row()
-            .key("board-move-error")
-            .w_full()
-            .max_w(768.0)
-            .px(12.0)
-            .py(8.0)
-            .gap(10.0)
-            .center_y()
-            .justify_between()
-            .radius(theme.kit.radius.md)
-            .fill(theme.colors.run_failed.alpha(0.08))
-            .border(1.0, theme.colors.run_failed.alpha(0.25))
-            .child(
-                row()
-                    .gap(8.0)
-                    .center_y()
-                    .grow(1.0)
-                    .shrink()
-                    .min_w(0.0)
-                    .child(icon(&icons::ALERT, 14.0).color(theme.colors.run_failed))
-                    .child(
-                        text(message.to_owned())
-                            .font(theme.kit.ty.small)
-                            .color(theme.colors.run_failed)
-                            .wrap()
-                            .shrink(),
-                    ),
-            )
-            .child(
+        Callout::danger()
+            .role("alert")
+            .title(message)
+            .trailing(
                 IconButton::new(&icons::CLOSE)
                     .variant(IconButtonVariant::GhostMuted)
                     .control_size(ControlSize::Small)
@@ -430,7 +412,10 @@ fn move_error_banner(project_id: &str, message: &str, theme: &UsineTheme) -> El 
                     })
                     .build(&theme.kit)
                     .key("board-move-error-dismiss"),
-            ),
+            )
+            .build(&theme.kit)
+            .key("board-move-error")
+            .max_w(768.0),
     )
 }
 
@@ -464,9 +449,7 @@ pub(crate) fn merge_loaded_lanes(state: &AppState, project: &ProjectView) -> Vec
             else {
                 return lane.clone();
             };
-            if loaded.items.is_empty()
-                && (loaded.loading || loaded.error.is_some() || !lane.items().is_empty())
-            {
+            if loaded.items.is_empty() {
                 return lane.clone();
             }
             with_lane_items(lane, loaded.items.clone(), lane.total_items())

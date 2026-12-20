@@ -234,7 +234,7 @@ fn host_view(state: &AppState, _cx: &mut Cx<AppState>) -> El {
 }
 
 #[test]
-fn settings_serializer_is_strict_omits_unset_optionals_and_preserves_text_only_blocks() {
+fn settings_save_preserves_unknown_keys_and_omits_unset_and_retired_fields() {
     let base = json!({
         "version": 2,
         "settings": {
@@ -250,7 +250,7 @@ fn settings_serializer_is_strict_omits_unset_optionals_and_preserves_text_only_b
             "supervisor_persona": "# Reviews\nAsk the owner before merging.",
             "supervisor_limits": { "memory_mib": 2048 },
             "supervisor_image_pull_timeout_minutes": 10,
-            "unknown_excess_key": "must-drop"
+            "new_limit": 17
         },
         "webhooks": { "mode": "endpoint", "public_url": "https://stale.example/webhooks/github" },
         "github": { "identity": "app" },
@@ -272,7 +272,7 @@ fn settings_serializer_is_strict_omits_unset_optionals_and_preserves_text_only_b
 
     let out = serialize_settings_value(&base, &inputs);
     assert_eq!(out.get("version"), Some(&json!(2)));
-    assert!(out.get("extra_top_key").is_none());
+    assert_eq!(out["extra_top_key"], 123);
     assert!(out.get("operator").is_none());
     assert!(out.get("tracing").is_none());
     assert!(
@@ -301,7 +301,7 @@ fn settings_serializer_is_strict_omits_unset_optionals_and_preserves_text_only_b
     assert!(!settings.contains_key("max_attempt_tokens"));
     assert!(!settings.contains_key("allow_usage_credits"));
     assert!(!settings.contains_key("supervisor"));
-    assert!(!settings.contains_key("unknown_excess_key"));
+    assert_eq!(settings["new_limit"], 17);
     assert_eq!(
         settings.get("supervisor_persona"),
         Some(&json!("# Reviews\nAsk the owner before merging."))
@@ -339,6 +339,23 @@ fn settings_serializer_is_strict_omits_unset_optionals_and_preserves_text_only_b
         json!({ "harness": "harness-b", "model": "m1", "effort": "low" })
     );
     assert_eq!(full["settings"]["allow_usage_credits"], json!(true));
+}
+
+#[test]
+fn clearing_tracing_service_name_keeps_unedited_nested_settings() {
+    let base = json!({
+        "version": 2,
+        "settings": {
+            "web_pages": "all", "upgrade_channel": "latest", "upgrade_mode": "propose",
+            "supervisor": { "harness": "a", "model": "m", "effort": "low", "tools": ["review"] }
+        },
+        "tracing": { "otlp_url": "https://trace.example", "service_name": "old", "sample": 0.5 },
+        "extension": { "enabled": true }
+    });
+    let inputs = HashMap::from([("tracing.service_name".into(), TextEdit::new(" "))]);
+    let mut expected = base.clone();
+    expected["tracing"] = json!({ "otlp_url": "https://trace.example", "sample": 0.5 });
+    assert_eq!(serialize_settings_value(&base, &inputs), expected);
 }
 
 #[test]
@@ -773,7 +790,8 @@ fn back_keeps_unsaved_rule_edits_and_stay_allows_saving_the_draft() {
     } if kind == "rule" && identifier == "triage")
     );
     let mut value = json!({
-        "name":"triage", "scope":{"_tag":"Project","project":"core"}, "paused":true,
+        "name":"triage", "scope":{"_tag":"Project","project":"core","region":"eu"}, "paused":true,
+        "extra": 7,
         "trigger":{"on":"github.issue","if":"true"}, "instruction":"Review this issue.\nSuggest a label."
     });
     rt.state.apply_backend_event(
@@ -805,6 +823,7 @@ fn back_keeps_unsaved_rule_edits_and_stay_allows_saving_the_draft() {
         ],
     );
     rt.click("rule-paused");
+    rt.click("rule-scope-");
     rt.click("rule-back");
     assert_eq!(
         rt.state.entity_editor.leave_guard,
@@ -822,6 +841,7 @@ fn back_keeps_unsaved_rule_edits_and_stay_allows_saving_the_draft() {
         panic!("expected rule save");
     };
     value["paused"] = json!(false);
+    value["scope"] = json!({"_tag": "Instance", "region": "eu"});
     assert_eq!(replacement.expected, 23);
     assert_eq!(replacement.value.unwrap(), value);
 }

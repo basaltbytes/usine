@@ -3,7 +3,8 @@
 mod cards;
 mod tables;
 
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{UsineTheme, icons, tone_border};
+use crate::ui::components::{inset_header_corners, panel_card, standard_card};
 use crate::ui::task_detail::walkthrough::{WalkthroughCtx, code, diagram, files, inline, mermaid};
 use cards::{render_cards, render_patterns, render_tests};
 use rune::{El, col, icon, row, text};
@@ -76,14 +77,14 @@ fn render_callout(
         Some(CalloutTone::Key) => col()
             .key(block_key)
             .w_full()
-            .padding(14.0)
-            .gap(8.0)
+            .padding(16.0)
+            .gap(12.0)
             .radius(theme.kit.radius.md)
             .fill(theme.colors.accent.alpha(0.10))
-            .border(1.0, theme.colors.accent.alpha(0.35))
+            .border(1.0, tone_border(theme.colors.accent))
             .child(
                 row()
-                    .gap(7.0)
+                    .gap(6.0)
                     .center_y()
                     .child(icon(&icons::SPARKLES, 14.0).color(theme.colors.accent))
                     .child(
@@ -96,14 +97,14 @@ fn render_callout(
         Some(CalloutTone::Warn) => col()
             .key(block_key)
             .w_full()
-            .padding(14.0)
-            .gap(8.0)
+            .padding(16.0)
+            .gap(12.0)
             .radius(theme.kit.radius.md)
             .fill(theme.colors.warning.alpha(0.10))
-            .border(1.0, theme.colors.warning.alpha(0.35))
+            .border(1.0, tone_border(theme.colors.warning))
             .child(
                 row()
-                    .gap(7.0)
+                    .gap(6.0)
                     .center_y()
                     .child(icon(&icons::ALERT, 14.0).color(theme.colors.warning))
                     .child(
@@ -113,14 +114,11 @@ fn render_callout(
                     ),
             )
             .child(inline::render_inlines(body, theme)),
-        None => col()
+        None => panel_card(col(), theme)
             .key(block_key)
             .w_full()
-            .padding(14.0)
+            .padding(16.0)
             .gap(6.0)
-            .radius(theme.kit.radius.md)
-            .fill(theme.colors.panel)
-            .border(1.0, theme.colors.border_subtle)
             .child(inline::render_inlines(body, theme)),
     }
 }
@@ -134,6 +132,7 @@ fn render_fields(ctx: &WalkthroughCtx<'_>, rows: &[FieldRow], block_key: &str) -
         .px(12.0)
         .py(8.0)
         .gap(12.0)
+        .corners(inset_header_corners(theme.kit.radius.md))
         .fill(theme.colors.panel)
         .child(
             col().w(176.0).shrink_by(0.0).clip_soft(0.0).child(
@@ -157,13 +156,11 @@ fn render_fields(ctx: &WalkthroughCtx<'_>, rows: &[FieldRow], block_key: &str) -
             ),
         );
 
-    let mut table = col()
+    let mut table = panel_card(col(), theme)
         .key(block_key)
         .w_full()
-        .radius(theme.kit.radius.md)
+        .border_layout()
         .clip_rounded(theme.kit.radius.md)
-        .fill(theme.colors.canvas)
-        .border(1.0, theme.colors.border_subtle)
         .child(header);
 
     for (idx, field) in rows.iter().enumerate() {
@@ -174,7 +171,7 @@ fn render_fields(ctx: &WalkthroughCtx<'_>, rows: &[FieldRow], block_key: &str) -
                 .truncate(),
         );
         if !field.badges.is_empty() {
-            let mut badges_row = row().gap(5.0).flex_wrap();
+            let mut badges_row = row().gap(4.0).flex_wrap();
             for badge in &field.badges {
                 badges_row = badges_row.child(inline::tag_pill(badge, theme));
             }
@@ -201,7 +198,7 @@ fn render_fields(ctx: &WalkthroughCtx<'_>, rows: &[FieldRow], block_key: &str) -
                     theme,
                 ));
         if !field.tags.is_empty() {
-            let mut tag_row = row().gap(5.0).flex_wrap();
+            let mut tag_row = row().gap(4.0).flex_wrap();
             for tag in &field.tags {
                 tag_row = tag_row.child(inline::tag_pill(tag, theme));
             }
@@ -213,7 +210,7 @@ fn render_fields(ctx: &WalkthroughCtx<'_>, rows: &[FieldRow], block_key: &str) -
                 .key(format!("{block_key}-f-{idx}"))
                 .w_full()
                 .px(12.0)
-                .py(9.0)
+                .py(8.0)
                 .gap(12.0)
                 .items_start()
                 .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
@@ -234,14 +231,7 @@ fn render_method(
     block_key: &str,
     theme: &UsineTheme,
 ) -> El {
-    let mut card = col()
-        .key(block_key)
-        .w_full()
-        .padding(14.0)
-        .gap(8.0)
-        .radius(theme.kit.radius.md)
-        .fill(theme.colors.panel)
-        .border(1.0, theme.colors.border_subtle);
+    let mut card = standard_card(theme).key(block_key);
 
     if let Some(dec) = decorator {
         card = card.child(
@@ -279,7 +269,7 @@ fn render_attrs(items: &[String], block_key: &str, theme: &UsineTheme) -> El {
                 .h(22.0)
                 .px(8.0)
                 .center_y()
-                .radius(6.0)
+                .radius(theme.kit.radius.sm)
                 .fill(theme.colors.surface)
                 .border(1.0, theme.colors.border_subtle)
                 .child(
@@ -298,9 +288,9 @@ fn render_fence(lang: &str, source: &str, block_key: &str, theme: &UsineTheme) -
         rows = rows.child(
             row()
                 .w_full()
-                .py(1.0)
+                .py(2.0)
                 .pr(12.0)
-                .gap(10.0)
+                .gap(12.0)
                 .child(
                     row().w(44.0).justify_end().child(
                         text((idx + 1).to_string())
@@ -316,20 +306,19 @@ fn render_fence(lang: &str, source: &str, block_key: &str, theme: &UsineTheme) -
         );
     }
 
-    let mut card = col()
+    let mut card = panel_card(col(), theme)
         .key(block_key)
         .w_full()
-        .radius(theme.kit.radius.md)
-        .clip_rounded(theme.kit.radius.md)
-        .fill(theme.colors.sunken)
-        .border(1.0, theme.colors.border_subtle);
+        .border_layout()
+        .clip_rounded(theme.kit.radius.md);
 
     if !lang.is_empty() {
         card = card.child(
             row()
                 .w_full()
                 .px(12.0)
-                .py(5.0)
+                .py(4.0)
+                .corners(inset_header_corners(theme.kit.radius.md))
                 .fill(theme.colors.panel)
                 .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
                 .child(
@@ -348,9 +337,9 @@ fn render_preset_placeholder(ctx: &WalkthroughCtx<'_>, kind: &str, block_key: &s
     row()
         .key(block_key)
         .w_full()
-        .px(14.0)
+        .px(12.0)
         .py(12.0)
-        .gap(10.0)
+        .gap(12.0)
         .center_y()
         .flex_wrap()
         .radius(theme.kit.radius.md)
@@ -361,9 +350,9 @@ fn render_preset_placeholder(ctx: &WalkthroughCtx<'_>, kind: &str, block_key: &s
         .child(
             row()
                 .h(20.0)
-                .px(7.0)
+                .px(6.0)
                 .center_y()
-                .radius(4.0)
+                .radius(theme.kit.radius.xs)
                 .fill(theme.colors.surface)
                 .child(
                     text(kind.to_owned())

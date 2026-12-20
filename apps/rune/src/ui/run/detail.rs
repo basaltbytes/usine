@@ -17,13 +17,13 @@ use crate::ui::components::{
 use crate::ui::run::outline;
 use crate::ui::run::parts::{
     RunTarget, contextual_actions_el, duration_fact_el, edit_and_retry_el,
-    event_document_for_target, personal_token_badge_el, resolve_run_task_heading,
-    result_message_el, run_issues_strip_el, run_item_ref_el, run_markdown_el, run_summary_el,
-    run_verdict_with_font, run_who_el, short_loop_name, usage_fact_el, verdict_for_run,
+    event_document_for_target, personal_token_badge_el, personal_token_warning_el,
+    resolve_run_task_heading, result_message_el, run_issues_strip_el, run_item_ref_el,
+    run_markdown_el, run_state_line_el, run_summary_el, run_who_el, short_loop_name, usage_fact_el,
 };
 use crate::ui::transcript::{
-    ConversationParams, SessionComposerParams, active_composer_session, conversation_view,
-    reader_document_for, session_composer_view, update_navigation_el,
+    ConversationParams, conversation_view, reader_document_for, session_composer_view,
+    update_navigation_el,
 };
 
 /// Renders the full-page `RunWorkspace` for `run_id`.
@@ -35,10 +35,10 @@ pub fn view(
     overlays: &mut Vec<El>,
 ) -> El {
     let Some(run_state) = state.active_run.as_ref() else {
-        return loading_view(theme);
+        return loading_view(state, theme);
     };
     let Some(detail) = run_state.detail.as_ref().filter(|d| d.run.id == run_id) else {
-        return loading_view(theme);
+        return loading_view(state, theme);
     };
 
     let document = reader_document_for(detail, run_state, state);
@@ -83,7 +83,7 @@ pub fn view(
         .child(body)
 }
 
-fn resolve_effective_selection(
+pub(super) fn resolve_effective_selection(
     run_state: &RunState,
     document: &ReaderDocument,
 ) -> OutlineSelection {
@@ -105,15 +105,18 @@ fn resolve_effective_selection(
     OutlineSelection::Task
 }
 
-fn loading_view(theme: &UsineTheme) -> El {
-    col()
-        .key("run-loading")
-        .w_full()
-        .grow(1.0)
-        .fill(theme.colors.canvas)
-        .child(
-            page_frame(col().child(loading_skeleton_panel("Loading run…", "", 5, theme))).pb(20.0),
-        )
+fn loading_view(state: &AppState, theme: &UsineTheme) -> El {
+    crate::ui::components::read::loading_page(
+        state,
+        "run-loading",
+        state
+            .active_run
+            .as_ref()
+            .and_then(|r| r.preview.as_deref())
+            .unwrap_or("Run"),
+        loading_skeleton_panel("Loading transcript…", 5, theme).max_w(theme.layout.reader_max_w),
+        theme,
+    )
 }
 
 fn workspace_header(
@@ -124,7 +127,6 @@ fn workspace_header(
     overlays: &mut Vec<El>,
 ) -> El {
     let run = &detail.run;
-    let verdict = verdict_for_run(run);
     let latest_brain = run
         .attempts
         .last()
@@ -134,10 +136,10 @@ fn workspace_header(
 
     let mut meta = row()
         .w_full()
-        .gap(10.0)
+        .gap(12.0)
         .center_y()
         .flex_wrap()
-        .child(run_verdict_with_font(&verdict, theme.kit.ty.ui, theme));
+        .child(run_state_line_el(detail, theme));
 
     let has_task_heading = task_heading.is_some();
     if let Some(task) = task_heading {
@@ -194,7 +196,7 @@ fn workspace_header(
 
     meta = meta.child(
         text(run.id.clone())
-            .font(theme.mono_sm())
+            .font(theme.kit.ty.ui)
             .color(theme.colors.text_faint)
             .truncate()
             .shrink()
@@ -272,17 +274,23 @@ fn workspace_header(
         contextual_actions_el(detail, RunTarget::Page, state, theme, Some(overlays))
             .map(|actions| (Some(actions.bar), actions.details))
             .unwrap_or_default();
-    let mut header = page_frame(col().key("run-workspace-header"))
-        .pb(20.0)
+    let mut header = page_frame(col().key("run-workspace-header"), theme)
         .fill(theme.colors.canvas)
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
         .child(page_header(
+            state,
             text(short_loop_name(&run.loop_name).to_owned()).truncate(),
             None,
             Some(col().w_full().gap(8.0).child(meta).child(facts)),
             actions,
             theme,
         ))
+        .children(
+            detail
+                .personal_token
+                .as_ref()
+                .map(|token| personal_token_warning_el(token, theme)),
+        )
         .children(details);
 
     if let Some(issues_strip) = run_issues_strip_el(&run.issues, "run-page", theme) {
@@ -398,7 +406,7 @@ fn task_document_pane(
         .max_w(theme.layout.reader_max_w)
         .px(24.0)
         .py(20.0)
-        .gap(16.0);
+        .gap(20.0);
 
     if let Some(back_btn) = back_to_transcript_button(run_state, theme) {
         inner = inner.child(back_btn);
@@ -419,38 +427,33 @@ fn task_document_pane(
             theme,
         ));
 
-    let result_section = if run.state == "Succeeded" {
-        col()
-            .w_full()
-            .pt(14.0)
-            .gap(8.0)
-            .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
-            .child(
-                text("Result")
-                    .font(theme.heading_lg())
-                    .color(theme.colors.text),
-            )
-            .child(result_message_el(
+    let (heading, content) = if run.state == "Succeeded" {
+        (
+            "Result",
+            result_message_el(
                 run.result_message.as_deref().unwrap_or(""),
                 &run.repository,
                 state,
                 theme,
-            ))
+            ),
+        )
     } else {
+        ("Summary", run_summary_el(detail, state, theme))
+    };
+    inner = inner.child(
         col()
             .w_full()
-            .pt(14.0)
             .gap(8.0)
-            .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
             .child(
-                text("Summary")
+                text(heading)
+                    .w_full()
+                    .pt(12.0)
+                    .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
                     .font(theme.heading_lg())
                     .color(theme.colors.text),
             )
-            .child(run_summary_el(detail, state, theme))
-    };
-
-    inner = inner.child(result_section);
+            .child(content),
+    );
 
     col()
         .key("run-workspace-task-scroll")
@@ -462,7 +465,7 @@ fn task_document_pane(
             stick_bottom: false,
         })
         .child(row().w_full().justify_center().child(inner))
-        .scroll_bar(&theme.kit)
+        .scroll_bar_styled(theme.scroll_bar())
 }
 
 fn event_document_pane(
@@ -477,7 +480,7 @@ fn event_document_pane(
         .max_w(theme.layout.reader_max_w)
         .px(24.0)
         .py(20.0)
-        .gap(16.0);
+        .gap(20.0);
 
     if let Some(back_btn) = back_to_transcript_button(run_state, theme) {
         inner = inner.child(back_btn);
@@ -506,7 +509,7 @@ fn event_document_pane(
             stick_bottom: false,
         })
         .child(row().w_full().justify_center().child(inner))
-        .scroll_bar(&theme.kit)
+        .scroll_bar_styled(theme.scroll_bar())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -558,28 +561,10 @@ fn transcript_reader_pane(
             stick_bottom: is_live && run_state.selected_error.is_none(),
         })
         .scroll_anchor()
-        .on_at_bottom_if(|s: &mut AppState, at_bottom| {
-            let Some(rs) = s.active_run.as_mut() else {
-                return false;
-            };
-            let prev_at = rs.at_bottom;
-            let prev_unread = rs.unread_count;
-            rs.at_bottom = at_bottom;
-            if at_bottom {
-                rs.unread_count = 0;
-                rs.unread_through = None;
-                if let Some(max_seq) = rs
-                    .detail
-                    .as_ref()
-                    .and_then(|d| d.transcript.iter().map(|ev| ev.sequence).max())
-                {
-                    rs.read_through = Some(max_seq);
-                }
-            }
-            prev_at != rs.at_bottom || prev_unread != rs.unread_count
-        })
+        .drawn_rect_into(&run_state.reader.viewport)
+        .on_at_bottom_if(|s: &mut AppState, at_bottom| s.transcript_bottom(at_bottom))
         .child(reader_column)
-        .scroll_bar(&theme.kit);
+        .scroll_bar_styled(theme.scroll_bar());
 
     let mut scroll_layer = col()
         .key("run-detail-scroll-layer")
@@ -587,7 +572,10 @@ fn transcript_reader_pane(
         .grow(1.0)
         .shrink()
         .min_h(0.0)
-        .child(scroll);
+        .child(scroll)
+        .children(crate::ui::transcript::conversation::restore_position(
+            run_state, document,
+        ));
 
     if let Some(updates_pill) = update_navigation_el(
         "run-detail-scroll",
@@ -606,13 +594,7 @@ fn transcript_reader_pane(
         .min_h(0.0)
         .child(scroll_layer);
 
-    if let Some(composer_session) = active_composer_session(document, selection) {
-        let composer = session_composer_view(SessionComposerParams {
-            run_id: &detail.run.id,
-            session: composer_session,
-            run_state,
-            theme,
-        });
+    if let Some(composer) = session_composer_view(run_state, document, selection, theme) {
         column = column.child(
             row()
                 .key("run-workspace-composer-footer")
@@ -636,6 +618,7 @@ fn transcript_reader_pane(
 
 #[cfg(test)]
 mod tests {
+    mod reading;
     use std::path::PathBuf;
 
     use rune::{Env, Runtime};
@@ -652,6 +635,7 @@ mod tests {
 
     use crate::state::{AppState, DisclosureState, OutlineSelection, Route, RunState, scenes};
     use crate::theme::ThemeLayout;
+    use crate::ui::tests_design::keyed;
     use crate::ui::view;
 
     fn collect_text(rt: &Runtime<AppState>) -> Vec<String> {
@@ -773,6 +757,7 @@ mod tests {
                 failure_unresolved: false,
                 can: usine_rune_core::api::types::RunCan {
                     cancel: usine_rune_core::api::types::Can::allowed(),
+                    intervene: usine_rune_core::api::types::Can::allowed(),
                     ..usine_rune_core::api::types::RunCan::default()
                 },
                 pickable_outcomes: None,
@@ -962,6 +947,67 @@ mod tests {
     }
 
     #[test]
+    fn an_earlier_stop_preserves_the_ci_status_and_checks_link() {
+        use usine_rune_core::api::types::{CiHandoffView, UnconfirmedStopView};
+
+        let (mut rt, _rx) =
+            crate::ui::tests_layout::mount_scene("run-awaiting-ci", (1360.0, 860.0), |state| {
+                let detail = state.active_run.as_mut().unwrap().detail.as_mut().unwrap();
+                detail.run.ci_wait = Some(CiHandoffView {
+                    pull_request: 188,
+                    head: "abc12345".into(),
+                    fix_loop: "core/fix".into(),
+                    timeout_seconds: 600,
+                    on_green: Vec::new(),
+                    loop_labels: None,
+                    missing_labels_of: None,
+                });
+                detail.unconfirmed_stop = Some(UnconfirmedStopView {
+                    run_id: "run-141".into(),
+                    attempt_number: 1,
+                    worker: "local".into(),
+                });
+            });
+        assert!(rt.elements().iter().any(|el| {
+            el.path.contains("run-state-line") && el.text.as_deref() == Some("Waiting for CI")
+        }));
+        click(&mut rt, "run-ci-wait-link");
+        assert_eq!(
+            rt.take_url_requests(),
+            ["https://github.com/acme/core/pull/188/checks"]
+        );
+    }
+
+    #[test]
+    fn summary_explains_why_a_paused_loop_holds_a_queued_run() {
+        let (rt, _rx) = crate::ui::tests_layout::mount_scene("run-paused", (1360.0, 860.0), |_| {});
+        assert!(rt.elements().iter().any(|el| {
+            el.path.contains("run-workspace-task-doc")
+                && el.text.as_deref() == Some("Held while the loop is paused")
+        }));
+    }
+
+    #[test]
+    fn trigger_copies_the_complete_json_without_markdown_fences() {
+        let (mut rt, _rx) =
+            crate::ui::tests_layout::mount_scene("run-trigger", (1360.0, 860.0), |_| {});
+        let clipboard = rune::clipboard::memory();
+        rt.use_clipboard(&clipboard);
+        assert!(collect_text(&rt).iter().any(|text| text == "json"));
+        click(&mut rt, "md-code-copy-0");
+        let copied: serde_json::Value = serde_json::from_str(&clipboard.text().unwrap()).unwrap();
+        let detail = rt
+            .state
+            .active_run
+            .as_ref()
+            .unwrap()
+            .detail
+            .as_ref()
+            .unwrap();
+        assert_eq!(copied, detail.event_payload);
+    }
+
+    #[test]
     fn outline_switches_between_attempt_task_event_and_back_to_transcript() {
         let (mut rt, _rx) = setup_workspace_runtime();
 
@@ -1025,6 +1071,51 @@ mod tests {
                 anchor: None,
             })
         );
+    }
+
+    #[test]
+    fn long_tool_output_expands_in_place_and_stays_expanded_after_a_refresh() {
+        let (mut rt, _rx) =
+            crate::ui::tests_layout::mount_scene("run-long-output", (1360.0, 860.0), |_| {});
+        let key = json!(["att-142-2", "sess-1", "call-1"]).to_string();
+        let show_all = format!("tool-show-all-{key}-out-0");
+        let text = collect_text(&rt);
+        let preview = text.iter().find(|t| t.starts_with("✓ transcript")).unwrap();
+        assert_eq!(preview.chars().count(), 16_000);
+        assert!(text.iter().any(|t| t == "Show all (19 KB)"));
+        let clipboard = rune::clipboard::memory();
+        rt.use_clipboard(&clipboard);
+        click(&mut rt, &format!("copy-code-{key}-out-0"));
+        let full = clipboard.text().unwrap();
+        assert!(full.ends_with("All updates processed."));
+
+        click(&mut rt, &show_all);
+        assert!(collect_text(&rt).iter().any(|t| t == full.as_str()));
+        assert!(rt.find(&show_all).is_none());
+
+        let detail = rt
+            .state
+            .active_run
+            .as_ref()
+            .unwrap()
+            .detail
+            .clone()
+            .unwrap();
+        rt.state.apply_backend_event(
+            BackendEvent::RunLoaded {
+                detail,
+                append_tail: false,
+                prepend_earlier: false,
+                earlier_attempt_id: None,
+            },
+            &mut rune::Tx::default(),
+        );
+        rt.invalidate();
+        rt.frame(1.0 / 60.0);
+        let toggle = format!("tool-toggle-{key}");
+        click(&mut rt, &toggle);
+        click(&mut rt, &toggle);
+        assert!(collect_text(&rt).iter().any(|t| t == full.as_str()));
     }
 
     #[test]
@@ -1158,6 +1249,27 @@ mod tests {
         assert_eq!(
             rs.disclosures.get(&tool_key).copied(),
             Some(DisclosureState::Open)
+        );
+
+        let elements = rt.elements();
+        let failures = elements
+            .iter()
+            .find(|el| el.label.as_deref() == Some("1 failed"))
+            .expect("failed tool count");
+        assert_eq!(failures.role, "note");
+        let row_key = format!("tool-row-{tool_key}");
+        let selected = keyed(&elements, &row_key);
+        assert_eq!(selected.role, "note");
+
+        rt.state.active_run.as_mut().unwrap().selected_error = None;
+        rt.invalidate();
+        rt.frame(1.0 / 60.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        let unselected = rt.elements();
+        assert_ne!(
+            selected.border_color,
+            keyed(&unselected, &row_key).border_color
         );
     }
 
@@ -2259,5 +2371,7 @@ mod tests {
         assert!(texts.iter().any(|t| t == "#309"));
         assert!(texts.iter().any(|t| t == "Follow up on snapshot pruning"));
         assert!(texts.iter().any(|t| t == "Personal token @alice · write"));
+        assert!(texts.iter().any(|t| t == "Attempts use alice's GitHub token: access to every repository alice can access, no expiry"));
+        assert!(!texts.iter().any(|t| t.contains("pre-push hook")));
     }
 }

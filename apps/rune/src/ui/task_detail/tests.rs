@@ -13,7 +13,7 @@ use usine_rune_core::api::types::{
     Message, PullRequestMergeCheckView, TaskAttemptChangesView, TaskIssueLinkView, TaskMergeView,
     TaskOpenedByView, TaskOutputView, TaskRunLaneView, VerifiedIssueView,
 };
-use usine_rune_core::commands::{AppCommand, BackendEvent};
+use usine_rune_core::commands::{AppCommand, BackendEvent, ReadError};
 
 use crate::state::{AppState, PrCompareChoice, TaskTab, scenes};
 use crate::ui::scenes::sample_run_summary;
@@ -320,27 +320,79 @@ fn auto_checked_merge_modal_and_refusal_state() {
         rt.find("task-merge-confirm-body").is_none(),
         "disabled refused Merge button must not open confirmation modal"
     );
+}
 
-    // Missing head SHA disables Merge even if can.merge.allowed were true.
-    apply_event(
-        &mut rt,
-        BackendEvent::MergeCheckLoaded {
-            repository: "acme/core".to_owned(),
-            pull_number: 188,
-            merge: PullRequestMergeCheckView {
-                pull_request: 188,
-                head: None,
-                method: Some("squash".to_owned()),
-                can: MergeCan {
-                    merge: Can::allowed(),
+#[test]
+fn merge_check_closes_confirmation_and_reports_a_changed_or_missing_head() {
+    let (mut rt, _) = build_task_runtime();
+    for (head, message) in [
+        (
+            Some("c0ffee1234567890"),
+            "Head moved to c0ffee1 while you confirmed",
+        ),
+        (None, "Head not recorded yet"),
+    ] {
+        click_key(&mut rt, "task-merge-btn-188");
+        assert!(rt.find("task-merge-confirm-body").is_some());
+        apply_event(
+            &mut rt,
+            BackendEvent::MergeCheckLoaded {
+                repository: "acme/core".to_owned(),
+                pull_number: 188,
+                merge: PullRequestMergeCheckView {
+                    pull_request: 188,
+                    head: head.map(str::to_owned),
+                    method: Some("squash".to_owned()),
+                    can: MergeCan {
+                        merge: Can::allowed(),
+                    },
                 },
             },
-        },
-    );
+        );
+        assert!(rt.find("task-merge-confirm-body").is_none());
+        assert!(rt.find("task-merge-error-banner").is_some());
+        assert!(collect_text(&rt).iter().any(|text| text == message));
+    }
+
     click_key(&mut rt, "task-merge-btn-188");
     assert!(
         rt.find("task-merge-confirm-body").is_none(),
         "merge without a checked head SHA must stay disabled"
+    );
+}
+
+#[test]
+fn task_reload_keeps_the_confirmed_head_open_and_reports_a_new_head() {
+    let (mut rt, _) = build_task_runtime();
+    click_key(&mut rt, "task-merge-btn-188");
+    let active = rt.state.active_task.as_ref().unwrap();
+    let key = active.key.clone();
+    let mut task = active.task.clone().unwrap();
+    for head in ["a91f4c82d1b20e31", "c0ffee1234567890"] {
+        task.items
+            .iter_mut()
+            .find_map(|i| i.pull_request.as_mut())
+            .unwrap()
+            .head = head.into();
+        apply_event(
+            &mut rt,
+            BackendEvent::TaskLoaded {
+                etag: None,
+                key: key.clone(),
+                task: task.clone(),
+                item: None,
+                merge: None,
+            },
+        );
+        assert_eq!(
+            rt.find("task-merge-confirm-body").is_some(),
+            head == "a91f4c82d1b20e31"
+        );
+    }
+    assert!(
+        collect_text(&rt)
+            .iter()
+            .any(|t| t == "Head moved to c0ffee1 while you confirmed")
     );
 }
 
@@ -463,6 +515,12 @@ fn files_tab_compare_picker_and_unified_diff_viewer() {
 
     let texts = collect_text(&rt);
     assert!(texts.iter().any(|t| t == "5 files changed"));
+    for hint in [
+        "No attempt commits recorded for this pull request",
+        "Attempts on this pull request pushed no new commits",
+    ] {
+        assert!(!texts.iter().any(|t| t == hint), "unexpected hint: {hint}");
+    }
     assert!(texts.iter().any(|t| t == "A"));
     assert!(texts.iter().any(|t| t == "M"));
     assert!(texts.iter().any(|t| t == "D"));
@@ -636,6 +694,29 @@ fn history_lane_grouping_load_more_runs_details_and_push_jump() {
             head: "bbbb2222".to_owned(),
         })
     );
+}
+
+#[test]
+fn output_download_waits_for_a_destination_and_respects_cancellation() {
+    let (mut rt, mut rx) = build_task_runtime();
+    click_key(&mut rt, "task-output-download-0");
+    let (kind, options) = rt.file_dialog().unwrap();
+    assert_eq!(kind, rune::FileDialogKind::Save);
+    assert_eq!(
+        options.file_name.as_deref(),
+        Some("verification-report.json")
+    );
+    rt.resolve_file_dialog(None).unwrap();
+    rt.frame(1.0 / 60.0);
+    assert!(drain_commands(&mut rx).is_empty());
+
+    click_key(&mut rt, "task-output-download-0");
+    let path = PathBuf::from("chosen.json");
+    rt.resolve_file_dialog(Some(path.clone())).unwrap();
+    rt.frame(1.0 / 60.0);
+    assert!(matches!(rx.try_recv(), Ok(AppCommand::DownloadStepOutput {
+        run_id, name, destination
+    }) if run_id == "run-142" && name == "verification-report" && destination == path));
 }
 
 #[test]
@@ -855,7 +936,7 @@ fn task_load_failed_renders_error_panel_with_retry_and_preserves_already_loaded_
         &mut rt,
         BackendEvent::TaskLoadFailed {
             key: key.clone(),
-            error: "HTTP 503: upstream unavailable".to_owned(),
+            error: ReadError::Failed("HTTP 503: upstream unavailable".to_owned()),
         },
     );
 
@@ -882,7 +963,7 @@ fn task_load_failed_renders_error_panel_with_retry_and_preserves_already_loaded_
     assert!(
         cmds.iter().any(|c| matches!(
             c,
-            AppCommand::OpenTask { repository, number: 142 } if repository == "acme/core"
+            AppCommand::OpenTask { repository, number: 142, .. } if repository == "acme/core"
         )),
         "Retry must dispatch OpenTask, got: {cmds:?}"
     );
@@ -893,18 +974,18 @@ fn task_load_failed_renders_error_panel_with_retry_and_preserves_already_loaded_
         &mut loaded_rt,
         BackendEvent::TaskLoadFailed {
             key,
-            error: "transient refresh error".to_owned(),
+            error: ReadError::Failed("transient refresh error".to_owned()),
         },
     );
     assert!(loaded_rt.find("task-load-error-panel").is_none());
     assert!(loaded_rt.find("task-detail-content").is_some());
+    let texts = collect_text(&loaded_rt);
     assert!(
-        loaded_rt
-            .state
-            .active_task
-            .as_ref()
-            .is_some_and(|a| a.task.is_some() && a.load_error.is_none())
+        texts
+            .iter()
+            .any(|text| text == "Could not refresh the task")
     );
+    assert!(texts.iter().any(|text| text == "transient refresh error"));
 }
 
 #[test]
@@ -926,6 +1007,7 @@ fn task_item_loaded_populates_body_async_and_survives_subsequent_task_refresh() 
     apply_event(
         &mut rt,
         BackendEvent::TaskLoaded {
+            etag: None,
             key: key.clone(),
             task: task.clone(),
             item: None,
@@ -936,7 +1018,7 @@ fn task_item_loaded_populates_body_async_and_survives_subsequent_task_refresh() 
     // Switch to Issue tab -> initially shows placeholder until TaskItemLoaded arrives.
     click_key(&mut rt, "task-tab-issue");
     let before_texts = collect_text(&rt);
-    assert!(before_texts.iter().any(|t| t == "No GitHub thread"));
+    assert!(before_texts.iter().any(|t| t == "No GitHub thread loaded"));
 
     // Async TaskItemLoaded arrives and populates the Issue thread.
     apply_event(
@@ -983,6 +1065,7 @@ fn task_item_loaded_populates_body_async_and_survives_subsequent_task_refresh() 
     apply_event(
         &mut rt,
         BackendEvent::TaskLoaded {
+            etag: None,
             key,
             task,
             item: None,
@@ -1020,7 +1103,7 @@ fn navigation_avoids_select_project_full_on_task_detail_and_uses_enter_overview(
     );
     assert!(cached_cmds.iter().any(|c| matches!(
         c,
-        AppCommand::OpenTask { repository, number: 200 } if repository == "acme/core"
+        AppCommand::OpenTask { repository, number: 200, .. } if repository == "acme/core"
     )));
 
     // Uncached project -> dispatches lightweight SelectProject + OpenTask (NEVER SelectProjectFull).
@@ -1042,7 +1125,7 @@ fn navigation_avoids_select_project_full_on_task_detail_and_uses_enter_overview(
     )));
     assert!(uncached_cmds.iter().any(|c| matches!(
         c,
-        AppCommand::OpenTask { repository, number: 5 } if repository == "acme/unknown"
+        AppCommand::OpenTask { repository, number: 5, .. } if repository == "acme/unknown"
     )));
 
     // Navigating to Overview dispatches lightweight EnterOverview (NOT RefreshAll).
@@ -1154,6 +1237,7 @@ fn multi_pr_files_selection_survives_background_sse_refresh_and_tab_reclick() {
     apply_event(
         &mut rt,
         BackendEvent::TaskLoaded {
+            etag: None,
             key: key.clone(),
             task: refreshed_task,
             item: None,
@@ -1257,7 +1341,7 @@ fn task_detail_renders_opened_by_and_verified_opened_issues() {
     let cmds = drain_commands(&mut rx);
     assert!(cmds.iter().any(|c| matches!(
         c,
-        AppCommand::OpenRun { run_id } if run_id == "run-origin-9911"
+        AppCommand::OpenRun { run_id, .. } if run_id == "run-origin-9911"
     )));
 
     // Dismiss drawer and click the opened-issue run pill -> opens `run-follow-5511`.
@@ -1272,7 +1356,7 @@ fn task_detail_renders_opened_by_and_verified_opened_issues() {
     let cmds = drain_commands(&mut rx);
     assert!(cmds.iter().any(|c| matches!(
         c,
-        AppCommand::OpenRun { run_id } if run_id == "run-follow-5511"
+        AppCommand::OpenRun { run_id, .. } if run_id == "run-follow-5511"
     )));
 }
 

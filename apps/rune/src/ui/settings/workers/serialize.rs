@@ -5,8 +5,8 @@ use std::collections::HashSet;
 use serde_json::{Map, Value, json};
 use usine_rune_core::api::types::{ConfigurationEntityKey, EntityConfigProblem};
 
-use super::helpers::{BOAT_SIZES, CLOUDFLARE_INSTANCE_TYPES};
 use crate::state::AppState;
+use crate::ui::settings::editor::set_optional;
 
 pub(super) fn ensure_worker_object<'a>(
     state: &'a mut AppState,
@@ -46,12 +46,7 @@ pub(super) fn set_nested_value(root: &mut Map<String, Value>, path: &[&str], val
         return;
     }
     if path.len() == 1 {
-        let key = path[0].to_owned();
-        if let Some(v) = val {
-            root.insert(key, v);
-        } else {
-            root.remove(&key);
-        }
+        set_optional(root, path[0], val);
         return;
     }
     let head = path[0].to_owned();
@@ -67,14 +62,6 @@ pub(super) fn set_nested_value(root: &mut Map<String, Value>, path: &[&str], val
     }
     if let Some(map) = child.as_object_mut() {
         set_nested_value(map, tail, val);
-    }
-}
-
-pub(super) fn parse_optional_u64(val: Option<&Value>) -> Option<u64> {
-    match val? {
-        Value::Number(n) => n.as_u64(),
-        Value::String(s) => s.trim().parse::<u64>().ok(),
-        _ => None,
     }
 }
 
@@ -300,341 +287,229 @@ pub(super) fn parse_csv_unique(raw: &str) -> Vec<String> {
     out
 }
 
-fn insert_opt_str(map: &mut Map<String, Value>, key: &str, src: &Value) {
-    if let Some(s) = clean_opt_string(src.get(key)) {
-        map.insert(key.to_owned(), Value::String(s));
+fn required_strings(map: &mut Map<String, Value>, keys: &[&str]) {
+    for &key in keys {
+        let value = clean_opt_string(map.get(key)).unwrap_or_default();
+        map.insert(key.into(), Value::String(value));
     }
 }
 
-fn insert_opt_u64(map: &mut Map<String, Value>, key: &str, src: &Value) {
-    if let Some(v) = parse_optional_u64_value(src.get(key)) {
-        map.insert(key.to_owned(), v);
+fn optional_strings(map: &mut Map<String, Value>, keys: &[&str]) {
+    for &key in keys {
+        let value = clean_opt_string(map.get(key)).map(Value::String);
+        set_optional(map, key, value);
     }
 }
 
-fn build_provisioner_json(prov: &Value) -> Option<Value> {
-    let provider = clean_opt_string(prov.get("provider"))?;
-    if !matches!(provider.as_str(), "hetzner" | "boat" | "boxd") {
-        return None;
+fn optional_numbers(map: &mut Map<String, Value>, keys: &[&str]) {
+    for &key in keys {
+        let value = parse_optional_u64_value(map.get(key));
+        set_optional(map, key, value);
     }
+}
 
-    let mut out = Map::new();
-    out.insert("provider".to_owned(), Value::String(provider.clone()));
-    out.insert(
-        "token_env".to_owned(),
-        Value::String(clean_opt_string(prov.get("token_env")).unwrap_or_default()),
-    );
-
-    match provider.as_str() {
-        "hetzner" => {
-            out.insert(
-                "server_type".to_owned(),
-                Value::String(clean_opt_string(prov.get("server_type")).unwrap_or_default()),
-            );
-            out.insert(
-                "location".to_owned(),
-                Value::String(clean_opt_string(prov.get("location")).unwrap_or_default()),
-            );
-            out.insert(
-                "image".to_owned(),
-                Value::String(clean_opt_string(prov.get("image")).unwrap_or_default()),
-            );
-            out.insert(
-                "ssh_key".to_owned(),
-                Value::String(clean_opt_string(prov.get("ssh_key")).unwrap_or_default()),
-            );
-            insert_opt_str(&mut out, "network", prov);
-            insert_opt_str(&mut out, "firewall", prov);
-            insert_opt_str(&mut out, "ssh_user", prov);
-
-            if let Some(labels) = prov.get("labels").and_then(Value::as_object) {
-                let mut clean_labels = Map::new();
-                for (k, v) in labels {
-                    let kt = k.trim();
-                    if !kt.is_empty()
-                        && let Some(vs) = v.as_str()
-                    {
-                        clean_labels.insert(kt.to_owned(), Value::String(vs.trim().to_owned()));
-                    }
-                }
-                if !clean_labels.is_empty() {
-                    out.insert("labels".to_owned(), Value::Object(clean_labels));
-                }
-            }
-        }
-        "boat" => {
-            if let Some(sz) = clean_opt_string(prov.get("size"))
-                && BOAT_SIZES.contains(&sz.as_str())
-            {
-                out.insert("size".to_owned(), Value::String(sz));
-            }
-            insert_opt_str(&mut out, "snapshot", prov);
-            if let Some(tn) = prov.get("tailnet").and_then(Value::as_object) {
-                let mut clean_tn = Map::new();
-                clean_tn.insert(
-                    "gateway_address".to_owned(),
-                    Value::String(clean_opt_string(tn.get("gateway_address")).unwrap_or_default()),
-                );
-                clean_tn.insert(
-                    "client_id_env".to_owned(),
-                    Value::String(clean_opt_string(tn.get("client_id_env")).unwrap_or_default()),
-                );
-                clean_tn.insert(
-                    "client_secret_env".to_owned(),
-                    Value::String(
-                        clean_opt_string(tn.get("client_secret_env")).unwrap_or_default(),
-                    ),
-                );
-                out.insert("tailnet".to_owned(), Value::Object(clean_tn));
-            }
-        }
-        "boxd" => {
-            out.insert(
-                "snapshot".to_owned(),
-                Value::String(clean_opt_string(prov.get("snapshot")).unwrap_or_default()),
-            );
-            insert_opt_str(&mut out, "endpoint", prov);
-            insert_opt_str(&mut out, "region", prov);
-            insert_opt_str(&mut out, "size", prov);
-            if let Some(iso) = prov.get("isolated").and_then(Value::as_bool) {
-                out.insert("isolated".to_owned(), Value::Bool(iso));
-            }
-            if let Some(arr) = prov.get("egress").and_then(Value::as_array) {
-                let mut seen: HashSet<String> = HashSet::new();
-                let entries: Vec<Value> = arr
-                    .iter()
-                    .filter_map(Value::as_str)
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty() && seen.insert((*s).to_owned()))
-                    .map(|s| Value::String(s.to_owned()))
-                    .collect();
-                if !entries.is_empty() {
-                    out.insert("egress".to_owned(), Value::Array(entries));
-                }
-            }
-            if let Some(tn) = prov.get("tailnet").and_then(Value::as_object) {
-                let mut clean_tn = Map::new();
-                clean_tn.insert(
-                    "gateway_address".to_owned(),
-                    Value::String(clean_opt_string(tn.get("gateway_address")).unwrap_or_default()),
-                );
-                clean_tn.insert(
-                    "client_id_env".to_owned(),
-                    Value::String(clean_opt_string(tn.get("client_id_env")).unwrap_or_default()),
-                );
-                clean_tn.insert(
-                    "client_secret_env".to_owned(),
-                    Value::String(
-                        clean_opt_string(tn.get("client_secret_env")).unwrap_or_default(),
-                    ),
-                );
-                out.insert("tailnet".to_owned(), Value::Object(clean_tn));
-            }
-        }
-        _ => {}
-    }
-
-    // Common optional provisioner fields: `api_keys`, `timings`, `reuse`.
-    if let Some(keys) = prov.get("api_keys").and_then(Value::as_object) {
-        let mut clean_keys = Map::new();
-        for (k, v) in keys {
-            let kt = k.trim();
-            if !kt.is_empty()
-                && let Some(vs) = clean_opt_string(Some(v))
-            {
-                clean_keys.insert(kt.to_owned(), Value::String(vs));
-            }
-        }
-        if !clean_keys.is_empty() {
-            out.insert("api_keys".to_owned(), Value::Object(clean_keys));
+fn clean_list(map: &mut Map<String, Value>, key: &str) {
+    if let Some(list) = map.get_mut(key).and_then(Value::as_array_mut) {
+        let mut seen = HashSet::new();
+        list.retain_mut(|item| {
+            let Some(text) = clean_opt_string(Some(item)) else {
+                return false;
+            };
+            *item = Value::String(text.clone());
+            seen.insert(text)
+        });
+        if list.is_empty() {
+            map.remove(key);
         }
     }
+}
 
-    if let Some(timings) = prov.get("timings").and_then(Value::as_object) {
-        let mut clean_t = Map::new();
-        for field in [
-            "ssh_wait",
-            "creation_backoff_min",
-            "creation_backoff_max",
-            "machine_check_interval",
-        ] {
-            if let Some(v) = parse_optional_u64_value(timings.get(field)) {
-                clean_t.insert(field.to_owned(), v);
-            }
+fn clean_provisioner(prov: &mut Map<String, Value>) {
+    match prov.get("provider").and_then(Value::as_str) {
+        Some("hetzner") => {
+            required_strings(
+                prov,
+                &["token_env", "server_type", "location", "image", "ssh_key"],
+            );
+            optional_strings(prov, &["network", "firewall", "ssh_user"]);
         }
-        if !clean_t.is_empty() {
-            out.insert("timings".to_owned(), Value::Object(clean_t));
+        Some("boat") => {
+            required_strings(prov, &["token_env"]);
+            optional_strings(prov, &["size", "snapshot"]);
         }
+        Some("boxd") => {
+            required_strings(prov, &["token_env", "snapshot"]);
+            optional_strings(prov, &["endpoint", "region", "size"]);
+            clean_list(prov, "egress");
+        }
+        _ => return,
     }
 
-    if let Some(reuse) = prov.get("reuse").and_then(Value::as_object)
-        && let (Some(attempts), Some(max_age)) = (
-            parse_optional_u64(reuse.get("attempts")),
-            clean_opt_string(reuse.get("max_age")),
-        )
-    {
-        out.insert(
-            "reuse".to_owned(),
-            json!({ "attempts": attempts, "max_age": max_age }),
+    if let Some(tailnet) = prov.get_mut("tailnet").and_then(Value::as_object_mut) {
+        required_strings(
+            tailnet,
+            &["gateway_address", "client_id_env", "client_secret_env"],
         );
     }
-
-    Some(Value::Object(out))
+    for key in ["labels", "api_keys"] {
+        if let Some(entries) = prov.get_mut(key).and_then(Value::as_object_mut) {
+            entries.retain(|name, value| {
+                !name.trim().is_empty()
+                    && (key == "labels" || value.as_str().is_none_or(|s| !s.trim().is_empty()))
+            });
+            if entries.is_empty() {
+                prov.remove(key);
+            }
+        }
+    }
+    if let Some(timings) = prov.get_mut("timings").and_then(Value::as_object_mut) {
+        optional_numbers(
+            timings,
+            &[
+                "ssh_wait",
+                "creation_backoff_min",
+                "creation_backoff_max",
+                "machine_check_interval",
+            ],
+        );
+        if timings.is_empty() {
+            prov.remove("timings");
+        }
+    }
 }
 
-/// Builds the strict `WorkerFromYaml` JSON payload for `PUT /api/configuration/entities/worker/:name`.
-///
-/// Guarantees:
-/// - Only valid snake_case keys for the active `kind` (`local`, `ssh`, `cloudflare`) are emitted.
-/// - `paused` is omitted when `false` and only emitted as `true` when paused.
-/// - Unset/empty optional fields (`port`, `identity_file`, `min_free_disk_gib`, `container`,
-///   `gateway`, `provisioner.timings`, `provisioner.api_keys`, `llm_providers`, etc.) are omitted
-///   so strict `onExcessProperty: "error"` validation accepts the payload.
-pub(crate) fn build_worker_json(form: &Value, name: &str) -> Value {
-    let raw_kind = form.get("kind").and_then(Value::as_str).unwrap_or("local");
-    let kind = match raw_kind {
-        "ssh" | "cloudflare" | "local" => raw_kind,
-        _ => "local",
-    };
+fn clean_ssh(worker: &mut Map<String, Value>) {
+    required_strings(worker, &["root"]);
+    optional_strings(worker, &["identity_file"]);
+    optional_numbers(worker, &["min_free_disk_gib"]);
 
-    let max_attempts =
-        parse_optional_u64_value(form.get("max_concurrent_attempts")).unwrap_or_else(|| json!(1));
-    let paused = form.get("paused").and_then(Value::as_bool).unwrap_or(false);
+    if let Some(provisioner) = worker.get_mut("provisioner").and_then(Value::as_object_mut) {
+        clean_provisioner(provisioner);
+        worker.remove("destination");
+        worker.remove("port");
+        worker.remove("tailnet");
+    } else {
+        required_strings(worker, &["destination"]);
+        optional_numbers(worker, &["port"]);
+        if let Some(tailnet) = worker.get_mut("tailnet").and_then(Value::as_object_mut) {
+            optional_strings(tailnet, &["gateway_address"]);
+            if tailnet.is_empty() {
+                worker.remove("tailnet");
+            }
+        }
+    }
 
-    let mut out = Map::new();
-    out.insert("name".to_owned(), Value::String(name.trim().to_owned()));
-    out.insert("kind".to_owned(), Value::String(kind.to_owned()));
-    out.insert("max_concurrent_attempts".to_owned(), max_attempts);
-    if paused {
-        out.insert("paused".to_owned(), Value::Bool(true));
+    if let Some(container) = worker.get_mut("container").and_then(Value::as_object_mut) {
+        optional_strings(container, &["image"]);
+        let cpus = parse_optional_f64_value(container.get("cpus"));
+        set_optional(container, "cpus", cpus);
+        optional_numbers(
+            container,
+            &["memory_mib", "pids", "shm_size_mib", "tmpfs_size_mib"],
+        );
+        if container.is_empty() {
+            worker.remove("container");
+        }
+    }
+    if let Some(gateway) = worker.get_mut("gateway").and_then(Value::as_object_mut) {
+        required_strings(gateway, &["domain", "destination", "admin_token_env"]);
+        optional_numbers(gateway, &["admin_port"]);
+        clean_list(gateway, "llm_providers");
+    }
+}
+
+fn clean_cloudflare(worker: &mut Map<String, Value>) {
+    required_strings(
+        worker,
+        &[
+            "worker_url",
+            "access_client_id_env",
+            "access_client_secret_env",
+            "image",
+        ],
+    );
+    optional_strings(worker, &["instance_type"]);
+    if let Some(providers) = worker
+        .get_mut("llm_providers")
+        .and_then(Value::as_array_mut)
+    {
+        let mut seen = HashSet::new();
+        providers.retain_mut(|entry| {
+            let Some(item) = entry.as_object_mut() else {
+                return false;
+            };
+            optional_strings(item, &["provider", "api_key_env"]);
+            item.contains_key("api_key_env")
+                && item
+                    .get("provider")
+                    .and_then(Value::as_str)
+                    .is_some_and(|provider| seen.insert(provider.to_owned()))
+        });
+        if providers.is_empty() {
+            worker.remove("llm_providers");
+        }
+    }
+}
+
+/// Discard only the previous kind's fields when switching. A new form has no previous kind.
+fn remove_inactive_fields(worker: &mut Map<String, Value>, previous: Option<&str>, kind: &str) {
+    const SSH: &[&str] = &[
+        "destination",
+        "port",
+        "provisioner",
+        "identity_file",
+        "root",
+        "min_free_disk_gib",
+        "gateway",
+        "tailnet",
+        "container",
+    ];
+    const CLOUDFLARE: &[&str] = &[
+        "worker_url",
+        "access_client_id_env",
+        "access_client_secret_env",
+        "image",
+        "instance_type",
+        "llm_providers",
+    ];
+    for (owner, fields) in [("ssh", SSH), ("cloudflare", CLOUDFLARE)] {
+        if kind != owner && previous.is_none_or(|old| old == owner) {
+            for &key in fields {
+                worker.remove(key);
+            }
+        }
+    }
+}
+
+pub(super) fn set_worker_kind(worker: &mut Map<String, Value>, kind: &str) {
+    let previous = worker.insert("kind".into(), Value::from(kind));
+    remove_inactive_fields(worker, previous.as_ref().and_then(Value::as_str), kind);
+}
+
+pub(crate) enum WorkerMode {
+    Create,
+    Edit,
+}
+
+pub(crate) fn build_worker_json(form: &Value, name: &str, mode: WorkerMode) -> Value {
+    let mut worker = form.as_object().cloned().unwrap_or_default();
+    let kind = form.get("kind").and_then(Value::as_str).unwrap_or("local");
+    worker.insert("name".into(), Value::from(name.trim()));
+    worker.insert("kind".into(), Value::from(kind));
+    if matches!(mode, WorkerMode::Create) {
+        remove_inactive_fields(&mut worker, None, kind);
+    }
+    let attempts =
+        parse_optional_u64_value(form.get("max_concurrent_attempts")).unwrap_or(json!(1));
+    worker.insert("max_concurrent_attempts".into(), attempts);
+    if worker.get("paused") == Some(&Value::Bool(false)) {
+        worker.remove("paused");
     }
 
     match kind {
-        "local" => {}
-        "ssh" => {
-            out.insert(
-                "root".to_owned(),
-                Value::String(clean_opt_string(form.get("root")).unwrap_or_default()),
-            );
-            insert_opt_str(&mut out, "identity_file", form);
-            insert_opt_u64(&mut out, "min_free_disk_gib", form);
-
-            let provisioner = form.get("provisioner").and_then(build_provisioner_json);
-            if let Some(prov_val) = provisioner {
-                out.insert("provisioner".to_owned(), prov_val);
-            } else {
-                out.insert(
-                    "destination".to_owned(),
-                    Value::String(clean_opt_string(form.get("destination")).unwrap_or_default()),
-                );
-                insert_opt_u64(&mut out, "port", form);
-                if form.get("gateway").is_some_and(Value::is_object)
-                    && let Some(gw_addr) =
-                        clean_opt_string(get_path(form, &["tailnet", "gateway_address"]))
-                {
-                    out.insert("tailnet".to_owned(), json!({ "gateway_address": gw_addr }));
-                }
-            }
-
-            if let Some(container) = form.get("container").and_then(Value::as_object) {
-                let mut clean_c = Map::new();
-                if let Some(img) = clean_opt_string(container.get("image")) {
-                    clean_c.insert("image".to_owned(), Value::String(img));
-                }
-                if let Some(cpus) = parse_optional_f64_value(container.get("cpus")) {
-                    clean_c.insert("cpus".to_owned(), cpus);
-                }
-                for key in ["memory_mib", "pids", "shm_size_mib", "tmpfs_size_mib"] {
-                    if let Some(v) = parse_optional_u64_value(container.get(key)) {
-                        clean_c.insert(key.to_owned(), v);
-                    }
-                }
-                if !clean_c.is_empty() {
-                    out.insert("container".to_owned(), Value::Object(clean_c));
-                }
-            }
-
-            if let Some(gw) = form.get("gateway").and_then(Value::as_object) {
-                let mut clean_gw = Map::new();
-                clean_gw.insert(
-                    "domain".to_owned(),
-                    Value::String(clean_opt_string(gw.get("domain")).unwrap_or_default()),
-                );
-                clean_gw.insert(
-                    "destination".to_owned(),
-                    Value::String(clean_opt_string(gw.get("destination")).unwrap_or_default()),
-                );
-                if let Some(port) = parse_optional_u64_value(gw.get("admin_port")) {
-                    clean_gw.insert("admin_port".to_owned(), port);
-                }
-                clean_gw.insert(
-                    "admin_token_env".to_owned(),
-                    Value::String(clean_opt_string(gw.get("admin_token_env")).unwrap_or_default()),
-                );
-                if let Some(arr) = gw.get("llm_providers").and_then(Value::as_array) {
-                    let mut seen: HashSet<String> = HashSet::new();
-                    let list: Vec<Value> = arr
-                        .iter()
-                        .filter_map(Value::as_str)
-                        .map(str::trim)
-                        .filter(|s| !s.is_empty() && seen.insert((*s).to_owned()))
-                        .map(|s| Value::String(s.to_owned()))
-                        .collect();
-                    if !list.is_empty() {
-                        clean_gw.insert("llm_providers".to_owned(), Value::Array(list));
-                    }
-                }
-                out.insert("gateway".to_owned(), Value::Object(clean_gw));
-            }
-        }
-        "cloudflare" => {
-            out.insert(
-                "worker_url".to_owned(),
-                Value::String(clean_opt_string(form.get("worker_url")).unwrap_or_default()),
-            );
-            out.insert(
-                "access_client_id_env".to_owned(),
-                Value::String(
-                    clean_opt_string(form.get("access_client_id_env")).unwrap_or_default(),
-                ),
-            );
-            out.insert(
-                "access_client_secret_env".to_owned(),
-                Value::String(
-                    clean_opt_string(form.get("access_client_secret_env")).unwrap_or_default(),
-                ),
-            );
-            out.insert(
-                "image".to_owned(),
-                Value::String(clean_opt_string(form.get("image")).unwrap_or_default()),
-            );
-            if let Some(itype) = clean_opt_string(form.get("instance_type"))
-                && CLOUDFLARE_INSTANCE_TYPES.contains(&itype.as_str())
-            {
-                out.insert("instance_type".to_owned(), Value::String(itype));
-            }
-            if let Some(arr) = form.get("llm_providers").and_then(Value::as_array) {
-                let mut seen: HashSet<String> = HashSet::new();
-                let mut clean_list = Vec::new();
-                for item in arr {
-                    if let (Some(prov), Some(env_var)) = (
-                        clean_opt_string(item.get("provider")),
-                        clean_opt_string(item.get("api_key_env")),
-                    ) && seen.insert(prov.clone())
-                    {
-                        clean_list.push(json!({
-                            "provider": prov,
-                            "api_key_env": env_var
-                        }));
-                    }
-                }
-                if !clean_list.is_empty() {
-                    out.insert("llm_providers".to_owned(), Value::Array(clean_list));
-                }
-            }
-        }
+        "ssh" => clean_ssh(&mut worker),
+        "cloudflare" => clean_cloudflare(&mut worker),
         _ => {}
     }
-
-    Value::Object(out)
+    Value::Object(worker)
 }

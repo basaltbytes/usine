@@ -9,17 +9,10 @@ use usine_rune_core::commands::{AppCommand, InterveneKind};
 use usine_rune_core::transcript::{ReaderDocument, SessionStatus, TranscriptSession};
 
 use crate::state::{AppState, OutlineSelection, RunState};
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{UsineTheme, icons, tone_border};
+use crate::ui::palette::page::PageButton;
 use crate::ui::run::parts::inline_error_el;
 use crate::ui::transcript::session_display_name;
-
-/// Parameters for rendering [`session_composer_view`].
-pub struct SessionComposerParams<'a> {
-    pub run_id: &'a str,
-    pub session: &'a TranscriptSession,
-    pub run_state: &'a RunState,
-    pub theme: &'a UsineTheme,
-}
 
 /// Resolves the live [`TranscriptSession`] that `SessionComposer` should target for `selection`,
 /// or `None` when no live session can accept operator messages.
@@ -93,11 +86,20 @@ pub fn intervention_target_for(session: &TranscriptSession) -> InterventionTarge
     }
 }
 
-/// Renders the pinned `SessionComposer` footer for a live session inside `RunWorkspace`.
-pub fn session_composer_view(params: SessionComposerParams<'_>) -> El {
-    let theme = params.theme;
-    let session = params.session;
-    let run_state = params.run_state;
+/// Builds the message composer and controls for the selected live session.
+/// Returns `None` if no live session is available for the selection or the run
+/// disallows intervention.
+pub fn session_composer_view(
+    run_state: &RunState,
+    document: &ReaderDocument,
+    selection: &OutlineSelection,
+    theme: &UsineTheme,
+) -> Option<El> {
+    let run = &run_state.detail.as_ref()?.run;
+    if !run.can.intervene.allowed {
+        return None;
+    }
+    let session = active_composer_session(document, selection)?;
     let target = intervention_target_for(session);
     let is_child = matches!(target, InterventionTarget::Child { .. });
     let paused = session.paused;
@@ -118,19 +120,19 @@ pub fn session_composer_view(params: SessionComposerParams<'_>) -> El {
         "Add guidance or ask a question…"
     };
 
-    let rid_submit = params.run_id.to_owned();
+    let rid_submit = run.id.clone();
     let aid_submit = session.attempt_id.clone();
     let target_submit = target.clone();
 
-    let rid_send = params.run_id.to_owned();
+    let rid_send = run.id.clone();
     let aid_send = session.attempt_id.clone();
     let target_send = target.clone();
 
-    let rid_int = params.run_id.to_owned();
+    let rid_int = run.id.clone();
     let aid_int = session.attempt_id.clone();
     let target_int = target.clone();
 
-    let rid_rel = params.run_id.to_owned();
+    let rid_rel = run.id.clone();
     let aid_rel = session.attempt_id.clone();
     let target_rel = target;
 
@@ -156,10 +158,13 @@ pub fn session_composer_view(params: SessionComposerParams<'_>) -> El {
         .icon(&icons::SEND)
         .variant(ButtonVariant::Contrast)
         .control_size(ControlSize::Small)
-        .disabled(sending || draft_empty)
-        .on_press(move |s: &mut AppState| {
-            submit_operator_message(s, &rid_send, &aid_send, target_send.clone());
-        })
+        .page_action(
+            send_label,
+            !sending && !draft_empty,
+            move |s: &mut AppState| {
+                submit_operator_message(s, &rid_send, &aid_send, target_send.clone());
+            },
+        )
         .build(&theme.kit)
         .key("session-composer-send");
 
@@ -176,9 +181,8 @@ pub fn session_composer_view(params: SessionComposerParams<'_>) -> El {
                 .icon(&icons::PAUSE)
                 .variant(ButtonVariant::Neutral)
                 .control_size(ControlSize::Small)
-                .disabled(sending)
                 .help("Pause the running session")
-                .on_press(move |s: &mut AppState| {
+                .page_action("Pause session", !sending, move |s: &mut AppState| {
                     dispatch_control_action(
                         s,
                         &rid_int,
@@ -208,17 +212,24 @@ pub fn session_composer_view(params: SessionComposerParams<'_>) -> El {
                 .icon(&icons::PLAY)
                 .variant(release_variant)
                 .control_size(ControlSize::Small)
-                .disabled(sending)
                 .help(release_help)
-                .on_press(move |s: &mut AppState| {
-                    dispatch_control_action(
-                        s,
-                        &rid_rel,
-                        &aid_rel,
-                        target_rel.clone(),
-                        InterveneKind::Release,
-                    );
-                })
+                .page_action(
+                    if is_child {
+                        "Release child"
+                    } else {
+                        "Release parent"
+                    },
+                    !sending,
+                    move |s: &mut AppState| {
+                        dispatch_control_action(
+                            s,
+                            &rid_rel,
+                            &aid_rel,
+                            target_rel.clone(),
+                            InterveneKind::Release,
+                        );
+                    },
+                )
                 .build(&theme.kit)
                 .key("session-composer-release"),
         );
@@ -226,7 +237,7 @@ pub fn session_composer_view(params: SessionComposerParams<'_>) -> El {
 
     let hold_notice = if held || paused {
         if is_child {
-            "Child session held. Release to return to parent."
+            "This child session is held. Release it to return the result to the parent."
         } else {
             "Session paused. Release to continue."
         }
@@ -256,7 +267,7 @@ pub fn session_composer_view(params: SessionComposerParams<'_>) -> El {
                         .center_y()
                         .radius(999.0)
                         .fill(theme.colors.needs_you.alpha(0.14))
-                        .border(1.0, theme.colors.needs_you.alpha(0.35))
+                        .border(1.0, tone_border(theme.colors.needs_you))
                         .child(
                             text(if paused { "Paused" } else { "Held" })
                                 .font(theme.kit.ty.small_medium)
@@ -265,6 +276,7 @@ pub fn session_composer_view(params: SessionComposerParams<'_>) -> El {
                 })),
         )
         .child(input)
+        .child(shortcut_hint(theme))
         .child(controls)
         .child(
             text(hold_notice)
@@ -282,7 +294,7 @@ pub fn session_composer_view(params: SessionComposerParams<'_>) -> El {
         card = card.child(inline_error_el(err, theme));
     }
 
-    card
+    Some(card)
 }
 
 fn submit_operator_message(
@@ -291,28 +303,19 @@ fn submit_operator_message(
     attempt_id: &str,
     target: InterventionTarget,
 ) {
-    let body = {
-        let Some(rs) = state.active_run.as_mut() else {
-            return;
-        };
-        if rs.composer_sending {
-            return;
-        }
-        let trimmed = rs.composer_input.text.trim().to_owned();
-        if trimmed.is_empty() {
-            return;
-        }
-        rs.composer_sending = true;
-        rs.composer_error = None;
-        trimmed
+    let Some(run) = &state.active_run else {
+        return;
     };
-
-    state.send(AppCommand::Intervene {
-        run_id: run_id.to_owned(),
-        attempt_id: attempt_id.to_owned(),
-        target: Some(target),
-        action: InterveneKind::OperatorMessage(body),
-    });
+    let body = run.composer_input.text.trim();
+    if !body.is_empty() {
+        dispatch_control_action(
+            state,
+            run_id,
+            attempt_id,
+            target,
+            InterveneKind::OperatorMessage(body.to_owned()),
+        );
+    }
 }
 
 fn dispatch_control_action(
@@ -322,13 +325,19 @@ fn dispatch_control_action(
     target: InterventionTarget,
     action: InterveneKind,
 ) {
-    if let Some(rs) = state.active_run.as_mut() {
-        if rs.composer_sending {
-            return;
-        }
-        rs.composer_sending = true;
-        rs.composer_error = None;
+    let Some(rs) = state.active_run.as_mut() else {
+        return;
+    };
+    if rs.composer_sending
+        || !rs
+            .detail
+            .as_ref()
+            .is_some_and(|d| d.run.id == run_id && d.run.can.intervene.allowed)
+    {
+        return;
     }
+    rs.composer_sending = true;
+    rs.composer_error = None;
 
     state.send(AppCommand::Intervene {
         run_id: run_id.to_owned(),
@@ -336,4 +345,11 @@ fn dispatch_control_action(
         target: Some(target),
         action,
     });
+}
+
+pub(crate) fn shortcut_hint(theme: &UsineTheme) -> El {
+    text("Enter to send, Shift+Enter for a new line")
+        .font(theme.kit.ty.small)
+        .color(theme.colors.text_faint)
+        .wrap()
 }

@@ -29,6 +29,7 @@ impl AppState {
                     ));
             match result {
                 Ok(entity) => {
+                    self.entity_editor.latest_revision = None;
                     if is_conflict_reload {
                         self.entity_editor.conflict_latest = Some(entity);
                         self.entity_editor.conflict_deleted = false;
@@ -53,6 +54,16 @@ impl AppState {
                     }
                 }
             }
+        }
+    }
+
+    pub(super) fn on_entity_revision(&mut self, change: usine_rune_core::commands::EntityRevision) {
+        let ed = &mut self.entity_editor;
+        if let Some(entity) = ed.conflict_latest.as_ref().or(ed.entity.as_ref())
+            && entity.key == change.key
+            && entity.number == change.head
+        {
+            ed.latest_revision = Some(change.revision);
         }
     }
 
@@ -128,6 +139,7 @@ impl AppState {
                     self.entity_editor.kind == kind && self.entity_editor.identifier == identifier;
                 let was_creating = matches_editor && self.entity_editor.creating;
                 if matches_editor {
+                    self.entity_editor.latest_revision = None;
                     self.entity_editor.saving = false;
                     self.entity_editor.save_id = None;
                     self.entity_editor.save_progress = None;
@@ -138,6 +150,17 @@ impl AppState {
                     self.entity_editor.commit_message = TextEdit::default();
                     self.entity_editor.creating = false;
                     self.entity_editor.editing = false;
+                    if kind == "loop"
+                        && let Route::Loops { project } = &self.route
+                        && self.loops_ui.drawer_loop.as_ref() == Some(&identifier)
+                    {
+                        self.loops_ui.handle_loop_text_saved(
+                            project,
+                            identifier.clone(),
+                            rev.number,
+                            self.entity_editor.source_input.text.clone(),
+                        );
+                    }
                 }
                 if kind == "repository" && self.config_catalog.creating_repo_picker_open {
                     self.config_catalog.creating_repo_picker_open = false;

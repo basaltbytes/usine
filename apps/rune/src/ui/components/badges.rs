@@ -4,11 +4,11 @@
 use rune::{Color, Cursor, El, Icon, Tx, el, icon, row, text};
 
 use crate::state::AppState;
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::brand::usine_mark_running_el;
 use crate::ui::components::link_routing::{is_http_or_https_url, open_external_url};
 
-/// Returns the state-specific GitHub issue/PR icon.
+/// Returns the state-specific GitHub issue/PR icon matching `apps/web/src/components/item/mark.tsx`.
 pub fn item_state_icon(kind: &str, state: &str) -> &'static Icon {
     match (kind, state) {
         (_, "issue-closed") => &icons::ISSUE_CLOSED,
@@ -31,7 +31,7 @@ pub fn item_mark_width(number: u64) -> f32 {
     ITEM_MARK_ICON + ITEM_MARK_GAP + width.ceil()
 }
 
-/// Renders a GitHub item mark (`icon + #number`) colored by item state, optionally clickable
+/// Renders a GitHub item mark (`icon + #number`) colored by exact item state, optionally clickable
 /// to open its GitHub URL.
 pub fn item_mark_el(
     kind: &str,
@@ -80,7 +80,7 @@ pub fn item_mark_el(
     if let Some(href) = href {
         let href = href.to_owned();
         chip = chip
-            .radius(4.0)
+            .radius(theme.kit.radius.xs)
             .hover_group()
             .cursor(Cursor::Pointer)
             .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
@@ -90,7 +90,7 @@ pub fn item_mark_el(
     chip
 }
 
-/// Renders a semantic status indicator in a uniform `12x12` slot: animated 7-tile mark for
+/// Renders a semantic status indicator in a uniform `12×12` slot: animated 7-tile `UsineMark` for
 /// `"Running"`, or a centered 7px circular dot for settled/waiting states.
 pub fn state_dot(state: &str, theme: &UsineTheme) -> El {
     if state.eq_ignore_ascii_case("running") {
@@ -109,14 +109,15 @@ pub fn tone_dot(color: Color) -> El {
         .a11y_hidden()
         .child(
             el().size(7.0, 7.0)
-                .radius(3.5)
+                .radius(999.0)
                 .shrink_by(0.0)
                 .fill(color)
                 .a11y_hidden(),
         )
 }
 
-/// Renders a compact status pill with a semantic dot (or animated running mark) and label.
+/// Renders a compact status pill with a semantic dot (or animated running mark) and readable
+/// sentence-case label.
 pub fn status_badge(state: &str, label: Option<&str>, theme: &UsineTheme) -> El {
     let tone = theme.colors.state_tone(state);
     let text_label = match label.unwrap_or(state) {
@@ -131,7 +132,7 @@ pub fn status_badge(state: &str, label: Option<&str>, theme: &UsineTheme) -> El 
         usine_mark_running_el(12.0, theme)
     } else {
         el().size(6.0, 6.0)
-            .radius(3.0)
+            .radius(999.0)
             .shrink_by(0.0)
             .fill(tone)
             .a11y_hidden()
@@ -141,20 +142,18 @@ pub fn status_badge(state: &str, label: Option<&str>, theme: &UsineTheme) -> El 
         .px(8.0)
         .gap(6.0)
         .center_y()
-        .shrink_by(0.0)
         .radius(999.0)
         .fill(tone.alpha(0.13))
-        .border(1.0, tone.alpha(0.30))
+        .border(1.0, tone_border(tone))
         .child(indicator)
         .child(
             text(text_label.to_owned())
                 .font(theme.kit.ty.small_medium)
-                .color(tone)
-                .single_line(),
+                .color(tone),
         )
 }
 
-/// Renders a semantic tinted pill (`tone.alpha(0.14)` fill, `tone.alpha(0.32)` border).
+/// Renders a status pill tinted with the state color.
 pub fn tone_pill(label: &str, tone: Color, theme: &UsineTheme) -> El {
     row()
         .h(22.0)
@@ -163,7 +162,7 @@ pub fn tone_pill(label: &str, tone: Color, theme: &UsineTheme) -> El {
         .shrink_by(0.0)
         .radius(999.0)
         .fill(tone.alpha(0.14))
-        .border(1.0, tone.alpha(0.32))
+        .border(1.0, tone_border(tone))
         .child(
             text(label.to_owned())
                 .font(theme.kit.ty.small_medium)
@@ -172,30 +171,16 @@ pub fn tone_pill(label: &str, tone: Color, theme: &UsineTheme) -> El {
         )
 }
 
-/// Renders a compact `20px` semantic tinted pill for inline table/card metadata.
 pub fn compact_pill(label: &str, tone: Color, theme: &UsineTheme) -> El {
-    row()
-        .h(20.0)
-        .px(7.0)
-        .center_y()
-        .shrink_by(0.0)
-        .radius(999.0)
-        .fill(tone.alpha(0.14))
-        .border(1.0, tone.alpha(0.32))
-        .child(
-            text(label.to_owned())
-                .font(theme.kit.ty.small_medium)
-                .color(tone)
-                .single_line(),
-        )
+    tone_pill(label, tone, theme).h(20.0).px(6.0)
 }
 
 /// Renders a compact numeric count badge for toolbar icons and headers.
 pub fn count_pill(count: usize, tone: Color, solid: bool, theme: &UsineTheme) -> El {
-    let (fill, border, fg) = if solid {
-        (tone, tone, theme.colors.ink_on_accent)
+    let (fill, fg) = if solid {
+        (tone, theme.colors.ink_on_accent)
     } else {
-        (tone.alpha(0.15), tone.alpha(0.32), tone)
+        (tone.alpha(0.15), tone)
     };
     row()
         .h(18.0)
@@ -204,7 +189,6 @@ pub fn count_pill(count: usize, tone: Color, solid: bool, theme: &UsineTheme) ->
         .shrink_by(0.0)
         .radius(999.0)
         .fill(fill)
-        .border(1.0, border)
         .child(text(count.to_string()).font(theme.tabular_sm()).color(fg))
 }
 
@@ -212,9 +196,10 @@ pub fn count_pill(count: usize, tone: Color, solid: bool, theme: &UsineTheme) ->
 pub fn mono_chip(label: impl Into<String>, theme: &UsineTheme) -> El {
     row()
         .h(22.0)
-        .px(7.0)
+        .px(6.0)
         .center_y()
-        .shrink_by(0.0)
+        .shrink()
+        .min_w(0.0)
         .radius(theme.kit.radius.xs)
         .fill(theme.colors.surface)
         .border(1.0, theme.colors.border_subtle)
@@ -222,7 +207,9 @@ pub fn mono_chip(label: impl Into<String>, theme: &UsineTheme) -> El {
             text(label.into())
                 .font(theme.mono_sm())
                 .color(theme.colors.text_secondary)
-                .single_line(),
+                .truncate()
+                .shrink()
+                .min_w(0.0),
         )
 }
 
@@ -236,11 +223,10 @@ pub fn metric_pill(
     let value_color = tone.unwrap_or(theme.colors.text);
     row()
         .h(26.0)
-        .px(10.0)
+        .px(8.0)
         .gap(6.0)
         .center_y()
-        .shrink_by(0.0)
-        .radius(theme.kit.radius.sm)
+        .radius(999.0)
         .fill(theme.colors.panel)
         .border(1.0, theme.colors.border_subtle)
         .child(
@@ -257,7 +243,6 @@ pub fn keycap(label: &str, theme: &UsineTheme) -> El {
         .h(20.0)
         .px(6.0)
         .center()
-        .shrink_by(0.0)
         .radius(theme.kit.radius.xs)
         .fill(theme.colors.surface)
         .border(1.0, theme.colors.border_subtle)

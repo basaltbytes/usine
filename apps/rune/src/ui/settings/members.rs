@@ -10,11 +10,15 @@ use usine_rune_core::api::types::{
 use usine_rune_core::commands::AppCommand;
 
 use crate::state::{AppState, Route};
-use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{empty_state, error_retry_callout, loading_skeleton_panel};
+use crate::theme::{UsineTheme, icons, tone_border};
+use crate::ui::components::{
+    Column, DataTable, compact_empty_state, data_table, empty_state, loading_skeleton_panel,
+    standard_card,
+};
 use crate::ui::markdown::sanitize_key_segment;
+use crate::ui::palette::page::{self, PageButton};
 use crate::ui::settings::editor::{
-    PageKind, field_block, settings_card, settings_page, settings_page_header, status_pill,
+    field_block, settings_card, settings_page, settings_page_header, status_pill,
     two_step_danger_button,
 };
 
@@ -63,37 +67,29 @@ pub fn view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) -> El
         .build(&theme.kit)
         .key("members-refresh");
 
-    let subtitle =
-        (!(ui.loading && ui.members.is_empty())).then(|| format!("{} enrolled", ui.members.len()));
-
     let body = col()
         .key("members-content")
         .w_full()
         .gap(20.0)
         .child(settings_page_header(
+            state,
             "Members",
-            subtitle.as_deref(),
+            Some("Role bindings control access to the instance and projects."),
             Some(refresh_btn),
             theme,
         ))
         .child(add_member_card(state, theme))
         .child(members_table_card(state, theme));
 
-    settings_page("members-scroll", PageKind::List, body, theme)
+    settings_page("members-scroll", body, theme)
 }
 
 fn add_member_card(state: &AppState, theme: &UsineTheme) -> El {
     let ui = &state.members_ui;
 
     if let Some(GitHubIdentityView::Personal { ref login, .. }) = ui.github_identity {
-        return col()
+        return standard_card(theme)
             .key("members-personal-identity-card")
-            .w_full()
-            .padding(16.0)
-            .gap(8.0)
-            .radius(theme.kit.radius.md)
-            .fill(theme.colors.panel)
-            .border(1.0, theme.colors.warning.alpha(0.38))
             .child(
                 row()
                     .gap(8.0)
@@ -117,7 +113,12 @@ fn add_member_card(state: &AppState, theme: &UsineTheme) -> El {
     }
 
     let trimmed = ui.add_login.text.trim();
-    let can_submit = !ui.adding && !trimmed.is_empty() && trimmed.chars().count() <= 39;
+    let permitted = page::permitted(
+        "Add member",
+        state.session_can.as_ref().map(|can| &can.add_member),
+    );
+    let can_submit =
+        permitted && !ui.adding && !trimmed.is_empty() && trimmed.chars().count() <= 39;
 
     let input = TextInput::new(&ui.add_login)
         .placeholder("GitHub login (e.g. octocat)")
@@ -128,7 +129,11 @@ fn add_member_card(state: &AppState, theme: &UsineTheme) -> El {
         .on_change(|s: &mut AppState, _| {
             s.members_ui.add_error = None;
         })
-        .on_submit(|s: &mut AppState, _| dispatch_add_member(s))
+        .on_submit(move |s: &mut AppState, _| {
+            if permitted {
+                dispatch_add_member(s);
+            }
+        })
         .build(&theme.kit)
         .key("members-add-login-input");
 
@@ -136,15 +141,14 @@ fn add_member_card(state: &AppState, theme: &UsineTheme) -> El {
         .icon(&icons::PLUS)
         .variant(ButtonVariant::Contrast)
         .control_size(ControlSize::Regular)
-        .disabled(!can_submit)
-        .on_press(dispatch_add_member)
+        .page_action("Add member", can_submit, dispatch_add_member)
         .build(&theme.kit)
         .key("members-add-submit");
 
     let mut form_body = col().key("members-add-form").w_full().gap(12.0).child(
         row()
             .w_full()
-            .gap(10.0)
+            .gap(12.0)
             .items_end()
             .flex_wrap()
             .child(col().grow(1.0).shrink().min_w(220.0).child(field_block(
@@ -200,14 +204,14 @@ fn binding_chip(binding: &RoleBindingView, theme: &UsineTheme) -> El {
         .role("button")
         .h(24.0)
         .px(8.0)
-        .gap(5.0)
+        .gap(4.0)
         .shrink()
         .min_w(0.0)
         .max_w(220.0)
         .center_y()
         .radius(999.0)
         .fill(tone.alpha(0.13))
-        .border(1.0, tone.alpha(0.32))
+        .border(1.0, tone_border(tone))
         .hover_fill(tone.alpha(0.22))
         .cursor(Cursor::Pointer)
         .focusable(true)
@@ -223,12 +227,21 @@ fn binding_chip(binding: &RoleBindingView, theme: &UsineTheme) -> El {
         )
 }
 
+const MEMBERS: DataTable<3> = data_table(
+    "members",
+    [
+        Column::Flex("Member", 160.0),
+        Column::Left("Bindings", 220.0),
+        Column::Right("Actions", 248.0),
+    ],
+)
+.nested();
+
 fn member_row(
     state: &AppState,
     member: &MemberView,
     member_bindings: &[&RoleBindingView],
     is_last_member: bool,
-    idx: usize,
     theme: &UsineTheme,
 ) -> El {
     let ui = &state.members_ui;
@@ -240,43 +253,27 @@ fn member_row(
 
     let mut name_row = row().gap(6.0).center_y().flex_wrap().child(
         text(member.login.clone())
-            .font(theme.kit.ty.ui_medium)
+            .font(theme.body_sm())
             .color(theme.colors.text),
     );
     if member.personal_identity == Some(true) {
         name_row = name_row.child(status_pill("Personal", theme.colors.warning, theme));
     }
 
-    let member_col = col()
-        .grow(1.7)
-        .shrink()
-        .min_w(0.0)
-        .gap(3.0)
-        .child(name_row)
-        .child(
-            text(format!(
-                "GitHub ID {} · Added by {} · {date_str}",
-                member.id, member.added_by
-            ))
-            .font(theme.tabular_xs())
-            .color(theme.colors.text_muted)
-            .wrap(),
-        );
+    let member_col = col().gap(2.0).child(name_row).child(
+        text(format!(
+            "GitHub ID {} · Added by {} · {date_str}",
+            member.id, member.added_by
+        ))
+        .font(theme.body_sm())
+        .color(theme.colors.text_muted)
+        .wrap(),
+    );
 
     let bindings_col = if member_bindings.is_empty() {
-        col().grow(1.5).shrink().min_w(0.0).child(
-            text("No bindings")
-                .font(theme.kit.ty.small)
-                .color(theme.colors.text_muted),
-        )
+        col().child(compact_empty_state("No bindings", theme))
     } else {
-        let mut chips = row()
-            .grow(1.5)
-            .shrink()
-            .min_w(0.0)
-            .gap(6.0)
-            .flex_wrap()
-            .center_y();
+        let mut chips = row().gap(6.0).flex_wrap().center_y();
         for binding in member_bindings {
             chips = chips.child(binding_chip(binding, theme));
         }
@@ -317,33 +314,19 @@ fn member_row(
         theme,
     );
 
-    let mut actions_col = row()
-        .w(248.0)
-        .shrink_by(0.0)
-        .gap(6.0)
-        .center_y()
-        .justify_end()
-        .flex_wrap();
+    let mut actions_col = row().gap(6.0).center_y().justify_end().flex_wrap();
     if !confirming {
         actions_col = actions_col.child(add_binding_btn);
     }
     actions_col = actions_col.child(remove_ctrl);
 
-    let mut tr = row()
-        .key(format!("member-row-{member_id}"))
-        .w_full()
-        .px(12.0)
-        .py(11.0)
-        .gap(14.0)
-        .center_y()
-        .child(member_col)
-        .child(bindings_col)
-        .child(actions_col);
-
-    if idx > 0 {
-        tr = tr.border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle);
-    }
-    tr
+    MEMBERS.row(
+        row()
+            .key(format!("member-row-{member_id}"))
+            .py(12.0)
+            .center_y(),
+        [member_col, bindings_col, actions_col],
+    )
 }
 
 fn members_table_card(state: &AppState, theme: &UsineTheme) -> El {
@@ -372,20 +355,32 @@ fn members_table_card(state: &AppState, theme: &UsineTheme) -> El {
     }
 
     if ui.loading && ui.members.is_empty() {
-        body = body.child(loading_skeleton_panel("Loading members…", "", 3, theme));
+        body = body.child(loading_skeleton_panel("Loading members…", 3, theme));
     } else if let Some(err) = &ui.error {
-        body = body.child(error_retry_callout(
-            "members-load-error",
-            "Could not load members",
-            err.clone(),
-            "members-load-retry",
-            |s: &mut AppState| {
-                s.members_ui.loading = true;
-                s.members_ui.error = None;
-                s.send(AppCommand::LoadMembers);
-            },
-            theme,
-        ));
+        body = body
+            .child(
+                Callout::danger()
+                    .role("alert")
+                    .title("Could not load members")
+                    .description(err.clone())
+                    .build(&theme.kit)
+                    .key("members-load-error"),
+            )
+            .child(
+                row().child(
+                    Button::new("Retry")
+                        .icon(&icons::REFRESH)
+                        .variant(ButtonVariant::Outline)
+                        .control_size(ControlSize::Regular)
+                        .on_press(|s: &mut AppState| {
+                            s.members_ui.loading = true;
+                            s.members_ui.error = None;
+                            s.send(AppCommand::LoadMembers);
+                        })
+                        .build(&theme.kit)
+                        .key("members-load-retry"),
+                ),
+            );
     } else if ui.members.is_empty() {
         body = body.child(empty_state(
             &icons::USERS,
@@ -401,61 +396,14 @@ fn members_table_card(state: &AppState, theme: &UsineTheme) -> El {
             .map_or(&[], |cfg| cfg.bindings.as_slice());
         let is_last_member = ui.members.len() <= 1;
 
-        let mut table_inner = col().w_full().min_w(640.0).child(
-            row()
-                .w_full()
-                .px(12.0)
-                .py(8.0)
-                .gap(14.0)
-                .fill(theme.colors.surface.alpha(0.32))
-                .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
-                .child(
-                    col().grow(1.7).shrink().min_w(160.0).child(
-                        text("Member")
-                            .font(theme.kit.ty.small_medium)
-                            .color(theme.colors.text_muted),
-                    ),
-                )
-                .child(
-                    col().grow(1.5).shrink().min_w(140.0).child(
-                        text("Bindings")
-                            .font(theme.kit.ty.small_medium)
-                            .color(theme.colors.text_muted),
-                    ),
-                )
-                .child(
-                    row().w(248.0).shrink_by(0.0).justify_end().child(
-                        text("Actions")
-                            .font(theme.kit.ty.small_medium)
-                            .color(theme.colors.text_muted),
-                    ),
-                ),
-        );
-
-        for (idx, member) in ui.members.iter().enumerate() {
+        let rows = ui.members.iter().map(|member| {
             let member_bindings: Vec<&RoleBindingView> = all_bindings
                 .iter()
                 .filter(|b| b.member == member.id)
                 .collect();
-            table_inner = table_inner.child(member_row(
-                state,
-                member,
-                &member_bindings,
-                is_last_member,
-                idx,
-                theme,
-            ));
-        }
-
-        let table = col()
-            .key("members-table")
-            .w_full()
-            .radius(theme.kit.radius.sm)
-            .border(1.0, theme.colors.border_subtle)
-            .clip_soft(0.0)
-            .child(col().w_full().scroll_x().child(table_inner));
-
-        body = body.child(table);
+            member_row(state, member, &member_bindings, is_last_member, theme)
+        });
+        body = body.child(MEMBERS.build(rows, theme));
     }
 
     settings_card("Enrolled members", None, Some(count_pill), body, theme)

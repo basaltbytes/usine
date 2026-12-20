@@ -113,7 +113,7 @@ pub(super) fn render_inline_el(
                     out_strikes.push((oa, ob));
                 }
                 Style::Code => {
-                    let mut sp = Span::new(oa, ob).mono().size(font.size * 0.9);
+                    let mut sp = Span::new(oa, ob).mono().size(theme.kit.ty.mono.size);
                     if !inside_link {
                         sp = sp
                             .color(theme.colors.text_secondary)
@@ -187,7 +187,7 @@ pub(super) fn render_inline_el(
                 out_spans.push(
                     Span::new(start, end)
                         .mono()
-                        .size(font.size * 0.9)
+                        .size(theme.kit.ty.mono.size)
                         .color(theme.colors.accent)
                         .underline(theme.colors.accent.alpha(0.45)),
                 );
@@ -242,7 +242,7 @@ pub(super) fn render_inline_el(
                 out_spans.push(
                     Span::new(start, end)
                         .mono()
-                        .size(font.size * 0.9)
+                        .size(theme.kit.ty.mono.size)
                         .color(theme.colors.accent)
                         .underline(theme.colors.accent.alpha(0.45)),
                 );
@@ -265,7 +265,7 @@ pub(super) fn render_inline_el(
                 out_spans.push(
                     Span::new(start, end)
                         .mono()
-                        .size(font.size * 0.9)
+                        .size(theme.kit.ty.mono.size)
                         .color(theme.colors.accent)
                         .underline(theme.colors.accent.alpha(0.45)),
                 );
@@ -288,7 +288,7 @@ pub(super) fn render_inline_el(
                 out_spans.push(
                     Span::new(start, end)
                         .mono()
-                        .size(font.size * 0.9)
+                        .size(theme.kit.ty.mono.size)
                         .color(theme.colors.accent)
                         .underline(theme.colors.accent.alpha(0.45)),
                 );

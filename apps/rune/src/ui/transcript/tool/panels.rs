@@ -1,8 +1,12 @@
-use crate::state::AppState;
-use crate::theme::{UsineTheme, icons, rgb};
+use super::DisclosureScope;
+use crate::state::{AppState, DisclosureState};
+use crate::theme::{UsineTheme, icons, rgb, tone_border};
+use crate::ui::components::{inset_header_corners, surface_card};
 use rune::{Color, El, Span, Tx, col, icon, rich, row, text};
 use rune_kit::syntax::{Syntax, SyntaxTheme, lang_for_path};
-use rune_kit::{CodeView, ControlSize, IconButton, IconButtonVariant, ScrollBar};
+use rune_kit::{
+    Button, ButtonVariant, CodeView, ControlSize, IconButton, IconButtonVariant, ScrollBar,
+};
 use usine_rune_core::transcript::{
     AnsiColor, AnsiStyle, DiffLine, parse_ansi_lines, parse_unified_diff, strip_ansi,
 };
@@ -18,11 +22,12 @@ pub(super) fn diff_panel_el(title: &str, patch: &str, key_suffix: &str, theme: &
 
     let header = row()
         .w_full()
-        .px(10.0)
-        .py(5.0)
+        .px(8.0)
+        .py(4.0)
         .gap(8.0)
         .center_y()
         .justify_between()
+        .corners(inset_header_corners(theme.kit.radius.sm))
         .fill(theme.colors.panel)
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
         .child(
@@ -105,7 +110,7 @@ pub(super) fn diff_panel_el(title: &str, patch: &str, key_suffix: &str, theme: &
         let mut line_row = row()
             .w_full()
             .px(8.0)
-            .py(1.0)
+            .py(2.0)
             .gap(8.0)
             .items_start()
             .fill(bg);
@@ -131,7 +136,7 @@ pub(super) fn diff_panel_el(title: &str, patch: &str, key_suffix: &str, theme: &
 
     if total > MAX_DIFF_LINES {
         body = body.child(
-            row().w_full().px(10.0).py(4.0).child(
+            row().w_full().px(8.0).py(4.0).child(
                 text(format!("… {} more diff lines", total - MAX_DIFF_LINES))
                     .font(theme.kit.ty.small)
                     .color(theme.colors.text_faint),
@@ -139,18 +144,16 @@ pub(super) fn diff_panel_el(title: &str, patch: &str, key_suffix: &str, theme: &
         );
     }
 
-    col()
+    surface_card(col(), theme)
         .key(format!("tool-diff-{key_suffix}"))
         .w_full()
-        .radius(theme.kit.radius.sm)
-        .fill(theme.colors.sunken)
-        .border(1.0, theme.colors.border_subtle)
+        .border_layout()
         .child(header)
         .child(body)
 }
 
 /// Builds a themed [`SyntaxTheme`] without `Color::mix`.
-pub fn mocha_syntax_theme(theme: &UsineTheme) -> SyntaxTheme {
+pub fn syntax_theme(theme: &UsineTheme) -> SyntaxTheme {
     let c = &theme.colors;
     SyntaxTheme::from_kit(&theme.kit)
         .with(Syntax::Keyword, c.accent)
@@ -172,8 +175,8 @@ pub fn mocha_syntax_theme(theme: &UsineTheme) -> SyntaxTheme {
         .with(Syntax::Variable, c.text)
 }
 
-/// Maps an [`AnsiColor`] onto the active theme's terminal palette.
-fn mocha_ansi_color(fg: AnsiColor, default_ink: Color, theme: &UsineTheme) -> Color {
+/// Maps an [`AnsiColor`] onto the themed terminal palette.
+fn ansi_color(fg: AnsiColor, default_ink: Color, theme: &UsineTheme) -> Color {
     let c = &theme.colors;
     match fg {
         AnsiColor::Default => default_ink,
@@ -191,7 +194,7 @@ fn mocha_ansi_color(fg: AnsiColor, default_ink: Color, theme: &UsineTheme) -> Co
     }
 }
 
-/// Converts ANSI terminal output into `(plain_text, spans)` using Catppuccin Mocha colors.
+/// Converts ANSI terminal output into `(plain_text, spans)` using themed colors.
 pub fn build_ansi_rich_content(
     body: &str,
     default_ink: Color,
@@ -222,7 +225,7 @@ pub fn build_ansi_rich_content(
             if fg == AnsiColor::Default && !bold && !dim && !italic && !underline {
                 continue;
             }
-            let mut color = mocha_ansi_color(fg, default_ink, theme);
+            let mut color = ansi_color(fg, default_ink, theme);
             if dim {
                 color = color.alpha(0.62);
             }
@@ -276,12 +279,12 @@ pub fn render_ansi_terminal_el(
         .w_full()
         .max_h(MAX_CODE_PANEL_HEIGHT)
         .scroll_xy()
-        .child(col().padding(10.0).child(content_el))
-        .scroll_bar(&theme.kit)
+        .child(col().padding(8.0).child(content_el))
+        .scroll_bar_styled(theme.scroll_bar())
 }
 
 /// Renders a code, command, terminal output, or JSON panel with a copy action, bounded 384px
-/// viewport, Catppuccin Mocha ANSI styling for terminal output, and syntax-highlighted `CodeView`
+/// viewport, themed ANSI styling for terminal output, and syntax-highlighted `CodeView`
 /// for structured code panels.
 pub fn code_panel_el(
     title: &str,
@@ -289,20 +292,33 @@ pub fn code_panel_el(
     language: &str,
     is_error: bool,
     key_suffix: &str,
-    theme: &UsineTheme,
+    scope: DisclosureScope,
+    state: &AppState,
 ) -> El {
+    let theme = &state.theme;
     let is_terminal = language == "terminal";
     let copy_text = if is_terminal {
         strip_ansi(body)
     } else {
         body.to_owned()
     };
-    let display_body = if body.chars().count() > MAX_CODE_CHARS {
-        let prefix: String = body.chars().take(MAX_CODE_CHARS).collect();
-        format!("{prefix}\n… (truncated)")
-    } else {
-        body.to_owned()
-    };
+    let mut display_body = body;
+    let mut show_all = None;
+    if let Some((end, _)) = body.char_indices().nth(MAX_CODE_CHARS) {
+        let key = format!("full:{key_suffix}");
+        if scope.get(state, &key) == DisclosureState::Closed {
+            display_body = &body[..end];
+            let kb = body.len().div_ceil(1024);
+            show_all = Some(
+                Button::new(format!("Show all ({kb} KB)"))
+                    .variant(ButtonVariant::GhostMuted)
+                    .control_size(ControlSize::Small)
+                    .on_press(move |s: &mut AppState| scope.toggle_open(s, &key))
+                    .build(&theme.kit)
+                    .key(format!("tool-show-all-{key_suffix}")),
+            );
+        }
+    }
 
     let glyph = if language == "bash" || is_terminal {
         &icons::TERMINAL
@@ -312,11 +328,12 @@ pub fn code_panel_el(
 
     let header = row()
         .w_full()
-        .px(10.0)
-        .py(5.0)
+        .px(8.0)
+        .py(4.0)
         .gap(8.0)
         .center_y()
         .justify_between()
+        .corners(inset_header_corners(theme.kit.radius.sm))
         .fill(theme.colors.panel)
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
         .child(
@@ -337,6 +354,7 @@ pub fn code_panel_el(
                         .min_w(0.0),
                 ),
         )
+        .children(show_all)
         .child(
             IconButton::new(&icons::COPY)
                 .variant(IconButtonVariant::GhostMuted)
@@ -352,22 +370,22 @@ pub fn code_panel_el(
         );
 
     let panel_body = if is_terminal {
-        render_ansi_terminal_el(&display_body, is_error, key_suffix, theme)
+        render_ansi_terminal_el(display_body, is_error, key_suffix, theme)
     } else {
         let resolved_lang = if !language.is_empty() && language != "text" {
             Some(language.to_owned())
         } else {
             lang_for_path(title).map(ToOwned::to_owned)
         };
-        let mut code_view = CodeView::new(&display_body)
+        let mut code_view = CodeView::new(display_body)
             .language_opt(resolved_lang.clone())
-            .syntax_theme(mocha_syntax_theme(theme))
+            .syntax_theme(syntax_theme(theme))
             .style(theme.kit.ty.mono)
             .line_numbers(true)
             .selectable(true)
             .plain()
             .max_height(MAX_CODE_PANEL_HEIGHT)
-            .scroll_bar(true);
+            .scroll_bar_styled(theme.scroll_bar());
         if is_error && resolved_lang.is_none() && !display_body.is_empty() {
             code_view = code_view.spans(vec![
                 Span::new(0, display_body.len()).color(theme.colors.run_failed),
@@ -378,16 +396,15 @@ pub fn code_panel_el(
             .key(format!("tool-code-view-{key_suffix}"))
     };
 
-    col()
+    surface_card(col(), theme)
         .key(format!("tool-code-{key_suffix}"))
         .w_full()
-        .radius(theme.kit.radius.sm)
         .clip_rounded(theme.kit.radius.sm)
-        .fill(theme.colors.sunken)
+        .border_layout()
         .border(
             1.0,
             if is_error {
-                theme.colors.run_failed.alpha(0.30)
+                tone_border(theme.colors.run_failed)
             } else {
                 theme.colors.border_subtle
             },

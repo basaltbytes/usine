@@ -8,9 +8,13 @@ use usine_rune_core::api::types::{
 use usine_rune_core::commands::AppCommand;
 
 use crate::state::{AppState, full_time_label};
-use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{brand_mark_el, empty_state, open_external_url, usine_mark_running_el};
+use crate::theme::{UsineTheme, icons, tone_border};
+use crate::ui::components::{
+    brand_mark_el, empty_state, nested_standard_card, open_external_url, surface_card,
+    usine_mark_running_el,
+};
 use crate::ui::markdown::sanitize_key_segment;
+use crate::ui::palette::page::PageButton;
 use crate::ui::settings::editor::{settings_card, status_pill};
 
 pub(super) fn provider_connections_card(state: &AppState, theme: &UsineTheme) -> El {
@@ -105,7 +109,7 @@ fn provider_target_group(
     let mut group = col()
         .key(format!("instance-provider-target-{safe_target}"))
         .w_full()
-        .gap(10.0)
+        .gap(12.0)
         .child(
             row()
                 .w_full()
@@ -178,7 +182,7 @@ fn provider_entry_row(
         .center_y()
         .shrink()
         .min_w(0.0)
-        .children(entry.mark.as_ref().map(|m| brand_mark_el(m, theme)))
+        .children(entry.mark.as_ref().map(|mark| brand_mark_el(mark, theme)))
         .child(
             text(entry.label.clone())
                 .font(theme.kit.ty.ui_medium)
@@ -212,13 +216,16 @@ fn provider_entry_row(
                     ButtonVariant::Contrast
                 })
                 .control_size(ControlSize::Small)
-                .disabled(waiting)
-                .on_press(move |s: &mut AppState| {
-                    s.send(AppCommand::StartProviderLogin {
-                        target: tgt.clone(),
-                        provider: prov.clone(),
-                    });
-                })
+                .page_action(
+                    format!("{label} · {} ({target_id})", entry.label),
+                    !waiting,
+                    move |s: &mut AppState| {
+                        s.send(AppCommand::StartProviderLogin {
+                            target: tgt.clone(),
+                            provider: prov.clone(),
+                        });
+                    },
+                )
                 .build(&theme.kit)
                 .key(format!("instance-prov-login-{safe_key}")),
         );
@@ -231,26 +238,23 @@ fn provider_entry_row(
             Button::new("Disconnect")
                 .variant(ButtonVariant::GhostMuted)
                 .control_size(ControlSize::Small)
-                .disabled(waiting)
-                .on_press(move |s: &mut AppState| {
-                    s.send(AppCommand::DisconnectProvider {
-                        target: tgt.clone(),
-                        provider: prov.clone(),
-                    });
-                })
+                .page_action(
+                    format!("Disconnect · {} ({target_id})", entry.label),
+                    !waiting,
+                    move |s: &mut AppState| {
+                        s.send(AppCommand::DisconnectProvider {
+                            target: tgt.clone(),
+                            provider: prov.clone(),
+                        });
+                    },
+                )
                 .build(&theme.kit)
                 .key(format!("instance-prov-disconnect-{safe_key}")),
         );
     }
 
-    let mut card = col()
+    let mut card = nested_standard_card(theme)
         .key(format!("instance-prov-entry-{safe_key}"))
-        .w_full()
-        .padding(14.0)
-        .gap(10.0)
-        .radius(theme.kit.radius.md)
-        .fill(theme.colors.surface.alpha(0.32))
-        .border(1.0, theme.colors.border_subtle)
         .child(
             row()
                 .w_full()
@@ -385,14 +389,12 @@ fn provider_entry_row(
 fn provider_login_panel(state: &AppState, login: &ProviderLoginView, theme: &UsineTheme) -> El {
     let status = login.status();
     let safe_id = sanitize_key_segment(&login.id);
-    let mut panel = col()
+    let mut panel = surface_card(col(), theme)
         .key(format!("instance-prov-login-panel-{safe_id}"))
         .w_full()
         .padding(12.0)
-        .gap(10.0)
-        .radius(theme.kit.radius.sm)
-        .fill(theme.colors.panel)
-        .border(1.0, theme.colors.accent.alpha(0.38));
+        .gap(12.0)
+        .border(1.0, tone_border(theme.colors.accent));
 
     match status {
         "starting" => {
@@ -447,16 +449,13 @@ fn provider_login_panel(state: &AppState, login: &ProviderLoginView, theme: &Usi
                 let copy_code = device_code.clone();
                 panel = panel
                     .child(
-                        row()
+                        surface_card(row(), theme)
                             .w_full()
-                            .px(10.0)
+                            .px(8.0)
                             .py(8.0)
-                            .gap(10.0)
+                            .gap(12.0)
                             .justify_between()
                             .center_y()
-                            .radius(theme.kit.radius.xs)
-                            .fill(theme.colors.sunken)
-                            .border(1.0, theme.colors.border_subtle)
                             .child(
                                 row()
                                     .gap(8.0)

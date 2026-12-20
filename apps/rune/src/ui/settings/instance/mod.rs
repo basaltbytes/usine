@@ -16,14 +16,14 @@ use rune::{El, col};
 
 use self::general::settings_form_body;
 use self::providers::provider_connections_card;
+pub(crate) use self::repos::repository_picker;
 use self::repos::unassigned_repositories_card;
 use self::status::{readonly_settings_body, runtime_status_card};
 use self::upgrades::server_upgrades_card;
 use crate::state::{AppState, Route};
 use crate::theme::UsineTheme;
 use crate::ui::settings::editor::{
-    EditorLayout, EntityEditorConfig, PageKind, dispatch_entity_save, entity_editor_shell,
-    settings_page,
+    EditorLayout, EntityEditorConfig, dispatch_entity_save, entity_editor_shell, settings_page,
 };
 use crate::ui::settings::tabs::instance_settings_tabs;
 
@@ -89,5 +89,11 @@ pub fn settings_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<E
             .child(server_upgrades_card(state, theme));
     }
 
-    settings_page("instance-settings-scroll", PageKind::Form, page_body, theme)
+    col()
+        .key("instance-settings-page")
+        .w_full()
+        .grow(1.0)
+        .shrink()
+        .min_h(0.0)
+        .child(settings_page("instance-settings-scroll", page_body, theme))
 }

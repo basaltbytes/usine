@@ -5,7 +5,8 @@ use serde_json::Value;
 use usine_rune_core::api::types::{OutOfMemoryKillsView, result_parts};
 
 use crate::state::AppState;
-use crate::theme::UsineTheme;
+use crate::theme::{UsineTheme, tone_border};
+use crate::ui::components::compact_empty_state;
 
 use super::{run_markdown_el, short_prefix};
 
@@ -93,9 +94,7 @@ pub fn result_message_el(raw: &str, repository: &str, state: &AppState, theme: &
     let ci_wait = parse_result_ci_wait(raw);
 
     if parts.text.is_empty() && ci_wait.is_none() {
-        return text("No result message")
-            .font(theme.kit.ty.ui)
-            .color(theme.colors.text_muted);
+        return compact_empty_state("No result message", theme);
     }
 
     let mut stack = col().w_full().gap(12.0);
@@ -195,11 +194,11 @@ pub fn out_of_memory_el(oom: &OutOfMemoryKillsView, theme: &UsineTheme) -> El {
     let mut box_el = col()
         .key("run-oom-warning")
         .w_full()
-        .padding(10.0)
+        .padding(8.0)
         .gap(6.0)
         .radius(theme.kit.radius.sm)
         .fill(theme.colors.warning.alpha(0.10))
-        .border(1.0, theme.colors.warning.alpha(0.32))
+        .border(1.0, tone_border(theme.colors.warning))
         .child(
             text(headline)
                 .font(theme.kit.ty.small)

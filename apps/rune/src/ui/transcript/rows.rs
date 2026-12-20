@@ -18,9 +18,9 @@ use usine_rune_core::transcript::{
 use crate::state::{
     AppState, OutlineSelection, clock_label, clock_seconds_label, day_time_label, full_time_label,
 };
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::{
-    compact_pill, github_label_chip, item_mark_el, open_external_url, state_dot, tone_dot,
+    compact_pill, github_label_chip, item_mark_el, open_external_url, state_dot,
     usine_mark_running_el, with_raised_shadow,
 };
 use crate::ui::live_clock::LiveClockKind;
@@ -55,7 +55,7 @@ pub struct MessageRowParams<'a> {
 
 /// Renders an agent or operator message as an editorial 2-column `ReaderLine`:
 /// 72px left gutter (`HH:MM:SS` mono timestamp + speaker on change) and unboxed `max_w(720)` prose
-/// column (or mauve left-accented callout for operator messages).
+/// column (or left-accented callout for operator messages).
 pub fn message_row_el(p: MessageRowParams<'_>) -> El {
     let theme = p.theme;
     let is_selected = p.selected_error == Some(p.key);
@@ -145,7 +145,7 @@ pub fn message_row_el(p: MessageRowParams<'_>) -> El {
     if is_selected {
         content_col = content_col
             .pl(12.0)
-            .pr(10.0)
+            .pr(8.0)
             .py(8.0)
             .radius(theme.kit.radius.xs)
             .fill(theme.colors.run_failed.alpha(0.08))
@@ -153,7 +153,7 @@ pub fn message_row_el(p: MessageRowParams<'_>) -> El {
     } else if is_operator {
         content_col = content_col
             .pl(12.0)
-            .pr(10.0)
+            .pr(8.0)
             .py(8.0)
             .radius(theme.kit.radius.xs)
             .fill(theme.colors.accent.alpha(0.06))
@@ -161,7 +161,7 @@ pub fn message_row_el(p: MessageRowParams<'_>) -> El {
     } else if p.blocked {
         content_col = content_col
             .pl(12.0)
-            .pr(10.0)
+            .pr(8.0)
             .py(8.0)
             .radius(theme.kit.radius.xs)
             .fill(theme.colors.run_failed.alpha(0.06))
@@ -169,7 +169,7 @@ pub fn message_row_el(p: MessageRowParams<'_>) -> El {
     } else if p.question {
         content_col = content_col
             .pl(12.0)
-            .pr(10.0)
+            .pr(8.0)
             .py(8.0)
             .radius(theme.kit.radius.xs)
             .fill(theme.colors.needs_you.alpha(0.06))
@@ -225,10 +225,7 @@ pub fn note_row_el(
                 .colors
                 .run_failed
                 .alpha(if is_selected { 0.14 } else { 0.08 }),
-            theme
-                .colors
-                .run_failed
-                .alpha(if is_selected { 0.55 } else { 0.28 }),
+            tone_border(theme.colors.run_failed),
         ),
         NoticeTone::Warning => (
             theme.colors.warning,
@@ -236,10 +233,7 @@ pub fn note_row_el(
                 .colors
                 .warning
                 .alpha(if is_selected { 0.14 } else { 0.07 }),
-            theme
-                .colors
-                .warning
-                .alpha(if is_selected { 0.50 } else { 0.25 }),
+            tone_border(theme.colors.warning),
         ),
         NoticeTone::Plain => (
             theme.colors.text_muted,
@@ -249,7 +243,7 @@ pub fn note_row_el(
                 theme.colors.panel.alpha(0.65)
             },
             if is_selected {
-                theme.colors.accent.alpha(0.45)
+                tone_border(theme.colors.accent)
             } else {
                 theme.colors.border_subtle
             },
@@ -265,7 +259,7 @@ pub fn note_row_el(
     row()
         .key(format!("row-note-{key}"))
         .w_full()
-        .px(10.0)
+        .px(8.0)
         .py(6.0)
         .gap(8.0)
         .items_start()
@@ -275,12 +269,12 @@ pub fn note_row_el(
         .border(1.0, border)
         .child(
             row()
-                .gap(7.0)
+                .gap(6.0)
                 .items_start()
                 .grow(1.0)
                 .shrink()
                 .min_w(0.0)
-                .child(row().pt(2.5).child(state_dot(dot_state, theme)))
+                .child(row().pt(2.0).child(state_dot(dot_state, theme)))
                 .children(speaker.map(|spk| {
                     text(format!("{spk}:"))
                         .font(theme.kit.ty.small_medium)
@@ -424,7 +418,7 @@ pub fn update_navigation_el(
     let (fill, border, hover, ink) = if has_unread {
         (
             theme.colors.accent.alpha(0.16),
-            theme.colors.accent.alpha(0.45),
+            tone_border(theme.colors.accent),
             theme.colors.accent.alpha(0.24),
             theme.colors.accent,
         )
@@ -461,23 +455,26 @@ pub fn update_navigation_el(
         .wheel_passes_below()
         .cursor(Cursor::Pointer)
         .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
-            if is_drawer {
-                if let Some(drawer) = s.run_drawer.as_mut() {
-                    drawer.at_bottom = true;
-                    drawer.unread_count = 0;
-                }
-            } else if let Some(rs) = s.active_run.as_mut() {
-                rs.at_bottom = true;
-                rs.unread_count = 0;
-                rs.unread_through = None;
-                rs.selected_error = None;
-                if let Some(max_seq) = rs
-                    .detail
-                    .as_ref()
-                    .and_then(|d| d.transcript.iter().map(|ev| ev.sequence).max())
+            if is_drawer && let Some(drawer) = s.run_drawer.as_mut() {
+                drawer.at_bottom = true;
+                drawer.unread_count = 0;
+            }
+            if let Some(rs) = s.active_run.as_mut() {
+                rs.reader.cancel_restore();
+                if !is_drawer
+                    && rs.unread_count > 0
+                    && !rs.following_latest_attempt
+                    && let Some(latest) = rs.detail.as_ref().and_then(|d| d.run.attempts.last())
                 {
-                    rs.read_through = Some(max_seq);
+                    rs.selected_attempt = Some(latest.id.clone());
+                    rs.selection = Some(OutlineSelection::Attempt {
+                        attempt_id: latest.id.clone(),
+                        anchor: None,
+                    });
+                    rs.following_latest_attempt = true;
                 }
+                rs.mark_read();
+                rs.selected_error = None;
             }
             tx.scroll_to_bottom(scroll_key);
         })
@@ -490,8 +487,8 @@ pub fn update_navigation_el(
             .pin(Some(0.0), None, Some(0.0), Some(12.0))
             .justify_center()
             .child(with_raised_shadow(
-                row().radius(999.0).fill(theme.colors.panel).child(pill),
                 theme,
+                row().radius(999.0).fill(theme.colors.panel).child(pill),
             )),
     )
 }

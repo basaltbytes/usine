@@ -5,11 +5,12 @@ use rune_kit::{Placement, Popover};
 use usine_rune_core::api::types::{AgentSessionView, AttemptView, RunUsageView, SessionUsageView};
 
 use crate::state::{AppState, format_tokens};
-use crate::theme::UsineTheme;
+use crate::theme::{ThemedOverlay, UsineTheme};
+use crate::ui::components::compact_empty_state;
 
 use super::{RunTarget, cost_cell_el, format_commas};
 
-const USAGE_FOOTNOTE: &str = "Uncached input + output tokens; harness or estimated USD.";
+const USAGE_FOOTNOTE: &str = "Tokens include uncached input and output. Costs in USD come from the harness or estimated API prices.";
 
 /// Renders the clickable token total (`42.8k tokens`) and mounts a breakdown `Popover` into
 /// `overlays` when open (or toggles inline state when `overlays` is `None`).
@@ -35,7 +36,7 @@ pub fn usage_fact_el(
         .py(2.0)
         .gap(4.0)
         .center_y()
-        .radius(4.0)
+        .radius(theme.kit.radius.xs)
         .fill(if open {
             theme.colors.surface.alpha(0.75)
         } else {
@@ -69,7 +70,7 @@ pub fn usage_fact_el(
             .open(true)
             .on_close(move |s: &mut AppState| target.set_usage_open(s, false))
             .child(breakdown)
-            .build_overlay(&theme.kit, layer);
+            .mount(theme, layer);
     }
 
     trigger
@@ -82,7 +83,7 @@ pub fn usage_breakdown_el(
     attempts: &[AttemptView],
     theme: &UsineTheme,
 ) -> El {
-    let mut root = col().key("usage-breakdown").w_full().gap(10.0);
+    let mut root = col().key("usage-breakdown").w_full().gap(12.0);
 
     // Tokens per pool
     let mut pools_sec = col().w_full().gap(4.0).child(
@@ -91,17 +92,13 @@ pub fn usage_breakdown_el(
             .color(theme.colors.text),
     );
     if usage.pools.is_empty() {
-        pools_sec = pools_sec.child(
-            text("No pool breakdown recorded.")
-                .font(theme.kit.ty.small)
-                .color(theme.colors.text_faint),
-        );
+        pools_sec = pools_sec.child(compact_empty_state("No pool breakdown recorded.", theme));
     } else {
         for pool in &usage.pools {
             pools_sec = pools_sec.child(
                 row()
                     .w_full()
-                    .gap(10.0)
+                    .gap(12.0)
                     .center_y()
                     .child(
                         text(pool.label.clone())
@@ -149,7 +146,7 @@ pub fn usage_breakdown_el(
             continue;
         }
         rendered_any_session = true;
-        let mut group = col().w_full().gap(3.0).child(
+        let mut group = col().w_full().gap(2.0).child(
             text(format!("Attempt {}", attempt.number))
                 .font(theme.kit.ty.small)
                 .color(theme.colors.text_muted),
@@ -160,11 +157,8 @@ pub fn usage_breakdown_el(
         sessions_sec = sessions_sec.child(group);
     }
     if !rendered_any_session {
-        sessions_sec = sessions_sec.child(
-            text("No session usage recorded yet.")
-                .font(theme.kit.ty.small)
-                .color(theme.colors.text_faint),
-        );
+        sessions_sec =
+            sessions_sec.child(compact_empty_state("No session usage recorded yet.", theme));
     }
     root = root.child(sessions_sec);
 
@@ -201,7 +195,7 @@ fn session_usage_row_el(sess: &SessionUsageView, theme: &UsineTheme) -> El {
 
     row()
         .w_full()
-        .gap(10.0)
+        .gap(12.0)
         .center_y()
         .child(
             row()

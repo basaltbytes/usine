@@ -5,6 +5,7 @@
 mod diff;
 mod rows;
 
+use crate::ui::components::{inset_header_corners, panel_card};
 use rune::{Color, Cursor, El, Tx, col, el, icon, row, text};
 use std::collections::HashMap;
 use usine_rune_core::walkthrough::{
@@ -12,7 +13,7 @@ use usine_rune_core::walkthrough::{
 };
 
 use crate::state::{AppState, BlobLoadCache};
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::task_detail::outputs;
 use crate::ui::task_detail::walkthrough::{
     WalkthroughCtx, file_status_tone, inline, jump_to_section, toggle_file_reviewed,
@@ -56,9 +57,10 @@ pub fn render_files_block(
         .key(format!("{block_key}-summary"))
         .w_full()
         .px(12.0)
-        .py(9.0)
+        .py(8.0)
         .gap(8.0)
         .center_y()
+        .corners(inset_header_corners(theme.kit.radius.md))
         .fill(theme.colors.panel)
         .child(icon(&icons::FILE_DIFF, 14.0).color(theme.colors.text_muted))
         .child(
@@ -67,13 +69,11 @@ pub fn render_files_block(
                 .color(theme.colors.text),
         );
 
-    let mut card = col()
+    let mut card = panel_card(col(), theme)
         .key(block_key)
         .w_full()
-        .radius(8.0)
-        .clip_rounded(8.0)
-        .fill(theme.colors.canvas)
-        .border(1.0, theme.colors.border_subtle)
+        .border_layout()
+        .clip_rounded(theme.kit.radius.md)
         .child(summary_header);
 
     // Collapsible file groups first (default collapsed).
@@ -215,7 +215,7 @@ fn render_entry_slot(
             .key(file_key)
             .w_full()
             .px(12.0)
-            .py(9.0)
+            .py(8.0)
             .gap(8.0)
             .center_y()
             .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
@@ -255,7 +255,11 @@ fn change_bar(additions: u64, deletions: u64, theme: &UsineTheme) -> El {
         } else {
             theme.colors.run_failed
         };
-        bar = bar.child(el().size(8.0, 8.0).radius(2.0).fill(color));
+        bar = bar.child(
+            el().size(8.0, 8.0)
+                .radius(crate::theme::RADIUS_XXS)
+                .fill(color),
+        );
     }
     bar
 }
@@ -308,10 +312,10 @@ fn render_entry_row(
     let status_pill = row()
         .size(18.0, 18.0)
         .center()
-        .radius(4.0)
+        .radius(theme.kit.radius.xs)
         .fill(tone.alpha(0.14))
-        .border(1.0, tone.alpha(0.35))
-        .child(text(file.status.as_str()).font(theme.mono_xs()).color(tone));
+        .border(1.0, tone_border(tone))
+        .child(text(file.status.as_str()).font(theme.mono_sm()).color(tone));
 
     let toggle_key = file_key.to_owned();
     let project_for_blob = ctx.project_id.to_owned();
@@ -397,7 +401,7 @@ fn render_entry_row(
                 .fill(theme.colors.surface)
                 .child(
                     text(ctx.strings.generated_tag())
-                        .font(theme.badge_xs())
+                        .font(theme.mono_sm())
                         .color(theme.colors.text_muted),
                 ),
         );
@@ -412,7 +416,7 @@ fn render_entry_row(
                 .key(format!("{file_key}-jump"))
                 .size(22.0, 22.0)
                 .center()
-                .radius(4.0)
+                .radius(theme.kit.radius.xs)
                 .hover(theme.colors.surface)
                 .cursor(Cursor::Pointer)
                 .help("Jump to section")
@@ -440,7 +444,7 @@ fn render_entry_row(
     let checkbox_box = row()
         .size(14.0, 14.0)
         .center()
-        .radius(3.0)
+        .radius(theme.kit.radius.xs)
         .fill(if viewed {
             theme.colors.run_succeeded.alpha(0.18)
         } else {
@@ -449,7 +453,7 @@ fn render_entry_row(
         .border(
             1.0,
             if viewed {
-                theme.colors.run_succeeded
+                tone_border(theme.colors.run_succeeded)
             } else {
                 theme.colors.border_strong
             },
@@ -460,9 +464,9 @@ fn render_entry_row(
         .key(format!("{file_key}-viewed"))
         .h(22.0)
         .px(6.0)
-        .gap(5.0)
+        .gap(4.0)
         .center_y()
-        .radius(4.0)
+        .radius(theme.kit.radius.xs)
         .fill(if viewed {
             theme.colors.run_succeeded.alpha(0.08)
         } else {
@@ -471,7 +475,7 @@ fn render_entry_row(
         .child(checkbox_box)
         .child(
             text(ctx.strings.viewed())
-                .font(theme.badge_xs())
+                .font(theme.mono_sm())
                 .color(if viewed {
                     theme.colors.run_succeeded
                 } else {
@@ -512,7 +516,7 @@ fn render_entry_row(
         .child(
             row()
                 .w_full()
-                .gap(10.0)
+                .gap(12.0)
                 .center_y()
                 .justify_between()
                 .flex_wrap()
@@ -523,7 +527,7 @@ fn render_entry_row(
     if let Some(why) = &file.why {
         header_wrap = header_wrap.child(
             row()
-                .pl(22.0)
+                .pl(20.0)
                 .w_full()
                 .child(inline::render_inline_small(why, theme)),
         );

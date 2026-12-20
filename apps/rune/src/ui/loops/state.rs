@@ -48,6 +48,12 @@ pub enum DrawerEditorMode {
     Yaml,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DrawerOverlay {
+    Menu,
+    ConfirmDelete,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ApprovalMode {
     #[default]
@@ -59,6 +65,7 @@ pub enum ApprovalMode {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PendingLeave {
     Route(Route),
+    LoopSource(String),
     ViewMode(LoopsViewMode),
     ConnectionSwitch(crate::state::PendingConnectionSwitch),
 }
@@ -66,8 +73,10 @@ pub enum PendingLeave {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PayloadPickerTarget {
     Condition,
+    Priority,
     Prompt,
     Approval,
+    Selector,
 }
 
 #[derive(Clone, Debug)]
@@ -79,6 +88,7 @@ pub struct LabelFormState {
     pub color_hex: Option<String>,
     pub color_edit: TextEdit,
     pub desc_edit: TextEdit,
+    pub field_stream: Option<String>,
     pub lane: Option<String>,
     pub new_lane_edit: TextEdit,
     pub confirm_delete: bool,
@@ -173,6 +183,8 @@ pub struct LoopsUiState {
     pub condition_edit: TextEdit,
     pub prompt_edit: TextEdit,
     pub yaml_edit: TextEdit,
+    // The PUT returns only the revision. The project refresh supplies the parsed form.
+    pub(super) saved_yaml: HashMap<String, (u64, String)>,
     pub approval_cel_edit: TextEdit,
     pub check_edit: TextEdit,
     pub priority_edit: TextEdit,
@@ -185,7 +197,7 @@ pub struct LoopsUiState {
     pub payload_picker_open: Option<PayloadPickerTarget>,
     pub payload_filter_edit: TextEdit,
     pub prompt_editing: bool,
-    pub confirm_delete_loop: bool,
+    pub drawer_overlay: Option<DrawerOverlay>,
     pub trigger_add_picker: Option<TriggerLabelKey>,
 
     // Live check diagnostics
@@ -242,6 +254,7 @@ impl Default for LoopsUiState {
             condition_edit: TextEdit::default(),
             prompt_edit: TextEdit::default(),
             yaml_edit: TextEdit::default(),
+            saved_yaml: HashMap::new(),
             approval_cel_edit: TextEdit::default(),
             check_edit: TextEdit::default(),
             priority_edit: TextEdit::default(),
@@ -254,7 +267,7 @@ impl Default for LoopsUiState {
             payload_picker_open: None,
             payload_filter_edit: TextEdit::default(),
             prompt_editing: false,
-            confirm_delete_loop: false,
+            drawer_overlay: None,
             trigger_add_picker: None,
             next_check_id: 1,
             active_check_id: None,
@@ -269,18 +282,6 @@ impl Default for LoopsUiState {
 }
 
 impl LoopsUiState {
-    pub fn is_yaml_dirty(&self) -> bool {
-        if self.drawer_mode != DrawerEditorMode::Yaml {
-            return false;
-        }
-        let Some(loop_id) = self.drawer_loop.as_deref() else {
-            return false;
-        };
-        self.stored_loops
-            .get(loop_id)
-            .is_some_and(|(stored, _)| self.yaml_edit.text != stored.text)
-    }
-
     pub fn has_unsaved_changes(&self) -> bool {
         self.drafts.is_dirty() || self.is_yaml_dirty()
     }
@@ -292,7 +293,7 @@ impl LoopsUiState {
         self.open_label = None;
         self.outcome_form = None;
         self.payload_picker_open = None;
-        self.confirm_delete_loop = false;
+        self.drawer_overlay = None;
         self.trigger_add_picker = None;
         self.new_loop = None;
         self.preview = None;
@@ -311,6 +312,7 @@ impl LoopsUiState {
         self.stored_lanes.clear();
         self.stored_labels.clear();
         self.stored_loops.clear();
+        self.saved_yaml.clear();
         self.entities_hydrated = false;
         self.loading_entities = true;
         self.saving = false;
@@ -335,7 +337,7 @@ impl LoopsUiState {
             return;
         };
         if let Some(proj) = cfg.projects.iter().find(|p| p.id == project_id) {
-            self.stored_labels = proj.labels.iter().map(LabelFields::from).collect();
+            self.stored_labels = proj.labels.clone();
             if self.stored_project.is_none() {
                 self.stored_lanes = proj.lanes.iter().map(FlowLane::from).collect();
             }
@@ -372,6 +374,7 @@ impl LoopsUiState {
             let id = ent.key.identifier.clone();
             match read_flow_loop(&id, &ent.value) {
                 Ok(parsed) => {
+                    self.reconcile_saved_yaml(&ent);
                     next_loops.insert(id, (StoredEntity::from(ent), parsed));
                 }
                 Err(err) => {
@@ -395,7 +398,7 @@ impl LoopsUiState {
                 self.writing_sheet_open = false;
                 self.open_moment = None;
                 self.open_moment_anchor = None;
-                self.confirm_delete_loop = false;
+                self.drawer_overlay = None;
                 if matches!(&self.selected, Some(Focus::Loop(sel)) if sel == &open_id) {
                     self.selected = None;
                 }
@@ -434,6 +437,7 @@ impl LoopsUiState {
                         warn!(loop_id = %id, error = %err, "Failed to parse reloaded loop entity for flow view");
                     }
                 }
+                self.saved_yaml.remove(&id);
                 self.drafts.reload_loop(&entity);
                 self.save_errors.remove(&format!("loop:{id}"));
                 self.loop_problems.remove(&id);
@@ -474,22 +478,7 @@ impl LoopsUiState {
                 }
                 // Update `stored_labels` directly from the reloaded entity JSON so the latest
                 // color/description is immediately visible without waiting for ConfigurationLoaded.
-                if let Some(obj) = entity.value.as_object() {
-                    let reloaded = LabelFields {
-                        name: obj
-                            .get("name")
-                            .and_then(Value::as_str)
-                            .unwrap_or(target_name)
-                            .to_owned(),
-                        color: obj
-                            .get("color")
-                            .and_then(Value::as_str)
-                            .map(ToOwned::to_owned),
-                        description: obj
-                            .get("description")
-                            .and_then(Value::as_str)
-                            .map(ToOwned::to_owned),
-                    };
+                if let Ok(reloaded) = serde_json::from_value::<LabelFields>(entity.value) {
                     if let Some(slot) = self
                         .stored_labels
                         .iter_mut()
@@ -680,13 +669,14 @@ impl LoopsUiState {
             return;
         }
         self.stored_loops.remove(name);
+        self.saved_yaml.remove(name);
         self.drafts.loops.remove(name);
         self.loop_problems.remove(name);
         self.save_errors.remove(&format!("loop:{name}"));
         if self.drawer_loop.as_deref() == Some(name) {
             self.drawer_loop = None;
             self.writing_sheet_open = false;
-            self.confirm_delete_loop = false;
+            self.drawer_overlay = None;
         }
         if matches!(&self.selected, Some(Focus::Loop(id)) if id == name) {
             self.selected = None;
@@ -703,6 +693,7 @@ impl LoopsUiState {
             "lanes": usine_rune_core::flow::lanes_array_json(&self.stored_lanes),
         });
         StoredEntity {
+            can: None,
             value: base,
             text: String::new(),
             number: self.head_number,
@@ -719,7 +710,7 @@ impl LoopsUiState {
             if !self.entities_hydrated && self.stored_labels.is_empty() {
                 config
                     .and_then(|cfg| cfg.projects.iter().find(|p| p.id == project_id))
-                    .map(|p| p.labels.iter().map(LabelFields::from).collect())
+                    .map(|p| p.labels.clone())
                     .unwrap_or_default()
             } else {
                 self.stored_labels.clone()

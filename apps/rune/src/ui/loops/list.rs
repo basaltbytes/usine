@@ -2,20 +2,15 @@
 //! resume, and jump straight into the Flow canvas or LoopDrawer editor.
 
 use rune::{El, ScrollSpec, col, icon, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, ScrollBar};
+use rune_kit::{Button, ButtonVariant, Callout, ControlSize, ScrollBar};
 use usine_rune_core::api::types::{LoopFileView, QuarantinedLoopView};
-use usine_rune_core::commands::AppCommand;
 use usine_rune_core::flow::{FlowStream, project_loops, project_quarantined, short_name};
 
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{
-    compact_pill, described_label_chip, empty_state, panel_card, section_heading, status_badge,
-};
+use crate::ui::components::{described_label_chip, empty_state, standard_card, status_badge};
 use crate::ui::loops::nodes::{stream_icon, stream_short_label};
-use crate::ui::loops::state::{
-    LoopsViewMode, open_loop_drawer, open_new_loop_modal, open_preview_modal,
-};
+use crate::ui::loops::state::{LoopsViewMode, open_loop_drawer, open_new_loop_modal};
 
 pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme) -> El {
     let config = state.configuration.as_ref();
@@ -26,7 +21,7 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme) -> El {
         .map(|cfg| project_quarantined(cfg, project_id))
         .unwrap_or_default();
 
-    let mut content = col().w_full().px(24.0).pb(20.0).gap(16.0);
+    let mut content = col().w_full().px(24.0).pb(20.0).gap(20.0);
 
     if loops.is_empty() && quarantined.is_empty() {
         content = content.child(empty_state(
@@ -51,12 +46,21 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme) -> El {
     }
 
     if !quarantined.is_empty() {
-        let mut q_section = col().w_full().gap(10.0).pt(8.0).child(section_heading(
-            "Not loaded",
-            Some(quarantined.len()),
-            None,
-            theme,
-        ));
+        let mut q_section = col().w_full().gap(12.0).pt(8.0).child(
+            row()
+                .gap(8.0)
+                .center_y()
+                .child(
+                    text("Not loaded")
+                        .font(theme.heading_lg())
+                        .color(theme.colors.text),
+                )
+                .child(
+                    text("No runs until the file loads.")
+                        .font(theme.kit.ty.small)
+                        .color(theme.colors.text_muted),
+                ),
+        );
         for q in quarantined {
             q_section = q_section.child(quarantined_card(q, theme));
         }
@@ -73,7 +77,7 @@ pub fn view(state: &AppState, project_id: &str, theme: &UsineTheme) -> El {
             stick_bottom: false,
         })
         .child(content)
-        .scroll_bar(&theme.kit)
+        .scroll_bar_styled(theme.scroll_bar())
 }
 
 fn loop_list_row(state: &AppState, project_id: &str, lp: &LoopFileView, theme: &UsineTheme) -> El {
@@ -92,7 +96,6 @@ fn loop_list_row(state: &AppState, project_id: &str, lp: &LoopFileView, theme: &
         .as_ref()
         .and_then(|cfg| cfg.agents.iter().find(|a| a.name == lp.agent));
 
-    let name_for_pause = lp.name.clone();
     let name_for_flow = lp.name.clone();
     let name_for_edit = lp.name.clone();
     let is_item_stream = stream.is_item_stream();
@@ -113,7 +116,7 @@ fn loop_list_row(state: &AppState, project_id: &str, lp: &LoopFileView, theme: &
         triggers = triggers.child(
             row()
                 .h(20.0)
-                .px(7.0)
+                .px(6.0)
                 .shrink()
                 .min_w(0.0)
                 .max_w(260.0)
@@ -135,12 +138,12 @@ fn loop_list_row(state: &AppState, project_id: &str, lp: &LoopFileView, theme: &
         triggers = triggers.child(
             row()
                 .h(20.0)
-                .px(7.0)
+                .px(6.0)
                 .shrink()
                 .min_w(0.0)
                 .max_w(260.0)
                 .center_y()
-                .radius(4.0)
+                .radius(theme.kit.radius.xs)
                 .fill(theme.colors.canvas)
                 .border(1.0, theme.colors.border_subtle)
                 .help(cond.clone())
@@ -159,7 +162,7 @@ fn loop_list_row(state: &AppState, project_id: &str, lp: &LoopFileView, theme: &
         triggers = triggers.child(
             row()
                 .h(20.0)
-                .px(7.0)
+                .px(6.0)
                 .shrink()
                 .min_w(0.0)
                 .max_w(260.0)
@@ -179,25 +182,7 @@ fn loop_list_row(state: &AppState, project_id: &str, lp: &LoopFileView, theme: &
 
     let mut actions = row().gap(6.0).center_y().shrink_by(0.0).flex_wrap();
     actions = actions.child(
-        Button::new(if paused { "Resume" } else { "Pause" })
-            .icon(if paused { &icons::PLAY } else { &icons::PAUSE })
-            .variant(if paused {
-                ButtonVariant::Contrast
-            } else {
-                ButtonVariant::Neutral
-            })
-            .control_size(ControlSize::Small)
-            .on_press(move |s: &mut AppState| {
-                if paused {
-                    open_preview_modal(s, &name_for_pause, true);
-                } else {
-                    s.send(AppCommand::ToggleLoopPause {
-                        loop_name: name_for_pause.clone(),
-                        pause: true,
-                    });
-                }
-            })
-            .build(&theme.kit)
+        super::pause_resume_button(&lp.name, paused, lp.can.as_ref(), theme)
             .key(format!("list-loop-toggle-{}", lp.name)),
     );
 
@@ -233,7 +218,7 @@ fn loop_list_row(state: &AppState, project_id: &str, lp: &LoopFileView, theme: &
     // Essential mode: agent name and brain are plain text — never links to hidden Agent pages.
     let mut meta_row = row()
         .w_full()
-        .gap(10.0)
+        .gap(12.0)
         .center_y()
         .flex_wrap()
         .child(
@@ -271,7 +256,7 @@ fn loop_list_row(state: &AppState, project_id: &str, lp: &LoopFileView, theme: &
                 .color(theme.colors.text_faint),
         );
 
-    panel_card(theme)
+    standard_card(theme)
         .key(format!("list-loop-card-{}", lp.name))
         .child(
             row()
@@ -306,13 +291,11 @@ fn loop_list_row(state: &AppState, project_id: &str, lp: &LoopFileView, theme: &
 
 fn quarantined_card(q: &QuarantinedLoopView, theme: &UsineTheme) -> El {
     let name = q.name.clone();
-    panel_card(theme)
-        .key(format!("list-quarantined-{}", q.name))
-        .border(1.0, theme.colors.run_failed.alpha(0.45))
+    Callout::danger()
         .child(
             row()
                 .w_full()
-                .gap(10.0)
+                .gap(12.0)
                 .center_y()
                 .justify_between()
                 .child(
@@ -324,19 +307,25 @@ fn quarantined_card(q: &QuarantinedLoopView, theme: &UsineTheme) -> El {
                         .min_w(0.0)
                         .help(q.name.clone()),
                 )
-                .child(compact_pill("Not loaded", theme.colors.run_failed, theme)),
+                .child(
+                    row()
+                        .h(20.0)
+                        .px(6.0)
+                        .shrink_by(0.0)
+                        .center()
+                        .radius(999.0)
+                        .fill(theme.colors.run_failed.alpha(0.14))
+                        .child(
+                            text("Not loaded")
+                                .font(theme.kit.ty.small_medium)
+                                .color(theme.colors.run_failed),
+                        ),
+                ),
         )
         .child(
             Button::new("Open loop")
                 .variant(ButtonVariant::Outline)
-                .on_press(move |s: &mut AppState| {
-                    s.entity_editor.open_for("loop", name.clone(), true);
-                    s.entity_editor.text_mode = true;
-                    s.send(AppCommand::LoadConfigurationEntity {
-                        kind: "loop".into(),
-                        identifier: name.clone(),
-                    });
-                })
+                .on_press(move |s: &mut AppState| super::source::open(s, &name))
                 .build(&theme.kit)
                 .key(format!(
                     "open-quarantined-{}",
@@ -349,53 +338,6 @@ fn quarantined_card(q: &QuarantinedLoopView, theme: &UsineTheme) -> El {
                 .color(theme.colors.run_failed)
                 .wrap(),
         )
-}
-
-pub(super) fn repair(state: &AppState, project: &str, theme: &UsineTheme) -> El {
-    use crate::ui::settings::editor::{
-        EditorLayout, EntityEditorConfig, PageKind, entity_editor_shell, settings_page,
-    };
-
-    let ed = &state.entity_editor;
-    let permissions = ed.entity.as_ref().and_then(|entity| entity.can.as_ref());
-    let writable = state.can_edit_entity("loop", Some(project));
-    let config = EntityEditorConfig {
-        title: format!("Repair {}", ed.identifier),
-        subtitle: None,
-        file_path: None,
-        kind: "loop".into(),
-        identifier: ed.identifier.clone(),
-        can_edit: permissions.map_or(writable, |p| p.replace_configuration_entity.allowed),
-        can_delete: permissions.map_or(writable, |p| p.delete_configuration_entity.allowed),
-        direct_edit: true,
-        history_route: None,
-        references: Vec::new(),
-        allow_text_toggle: false,
-    };
-    let back = Button::new("Back to loops")
-        .icon(&icons::ARROW_LEFT)
-        .disabled(ed.saving || ed.deleting)
-        .on_press(|s: &mut AppState| {
-            if s.entity_editor.dirty {
-                s.entity_editor.leave_guard =
-                    Some(crate::state::PendingEditorLeave::Route(s.route.clone()));
-            } else {
-                s.entity_editor.reset();
-            }
-        })
         .build(&theme.kit)
-        .key("loop-repair-back");
-    let source = text(ed.source_input.text.clone())
-        .font(theme.mono_sm())
-        .wrap();
-    let editor = entity_editor_shell(
-        state,
-        &config,
-        EditorLayout::Page(vec![row().child(back)]),
-        None,
-        source,
-        |_| {},
-        theme,
-    );
-    settings_page("loop-repair", PageKind::Form, editor, theme)
+        .key(format!("list-quarantined-{}", q.name))
 }

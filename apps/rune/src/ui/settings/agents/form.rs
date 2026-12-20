@@ -3,13 +3,13 @@ use super::{
     ensure_agent_object, form_str, suggested_models_for_harness,
 };
 use crate::state::AppState;
-use crate::theme::{UsineTheme, icons};
-use crate::ui::components::brand_mark_el;
+use crate::theme::{UsineTheme, icons, tone_border};
+use crate::ui::components::{brand_mark_el, compact_empty_state, surface_card};
 use crate::ui::markdown::{plain_markdown_el, sanitize_key_segment};
 use crate::ui::settings::editor::{
     choice_pills, field_block, field_divider, field_problem, settings_card,
 };
-use rune::{Color, Cursor, El, TextEdit, col, row, text};
+use rune::{Cursor, El, TextEdit, col, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, TextArea, TextInput};
 use serde_json::Value;
 
@@ -31,22 +31,17 @@ fn harness_selector(
     }
 
     if options.is_empty() {
-        return text("No harnesses reported by server capabilities yet.")
-            .font(theme.kit.ty.small)
-            .color(theme.colors.text_muted);
+        return compact_empty_state("No harnesses reported by server capabilities yet.", theme);
     }
 
-    let mut group = row()
+    let mut group = surface_card(row(), theme)
         .key(format!("agent-harness-picker-{safe_agent}"))
         .role("radiogroup")
         .shrink_by(0.0)
-        .padding(3.0)
-        .gap(3.0)
+        .padding(2.0)
+        .gap(2.0)
         .center_y()
-        .flex_wrap()
-        .radius(theme.kit.radius.sm)
-        .fill(theme.colors.sunken.alpha(0.65))
-        .border(1.0, theme.colors.border_subtle);
+        .flex_wrap();
 
     for (id, label) in options {
         let active = id == selected;
@@ -64,7 +59,7 @@ fn harness_selector(
             .role("radio")
             .label(label.clone())
             .h(28.0)
-            .px(10.0)
+            .px(8.0)
             .gap(6.0)
             .center_y()
             .radius(theme.kit.radius.xs);
@@ -90,12 +85,9 @@ fn harness_selector(
         if active {
             pill = pill
                 .fill(theme.colors.surface)
-                .border(1.0, theme.colors.accent.alpha(0.45));
-        } else {
-            pill = pill.border(1.0, Color::TRANSPARENT);
-            if !disabled {
-                pill = pill.hover_fill(theme.colors.hover_subtle);
-            }
+                .border(1.0, tone_border(theme.colors.accent));
+        } else if !disabled {
+            pill = pill.hover_fill(theme.colors.hover_subtle);
         }
 
         if disabled {
@@ -192,7 +184,7 @@ pub(super) fn agent_form_body(state: &AppState, agent_name: &str, theme: &UsineT
                 .border(
                     1.0,
                     if active {
-                        theme.colors.accent.alpha(0.45)
+                        tone_border(theme.colors.accent)
                     } else {
                         theme.colors.border_subtle
                     },
@@ -248,7 +240,7 @@ pub(super) fn agent_form_body(state: &AppState, agent_name: &str, theme: &UsineT
         None,
         col()
             .w_full()
-            .gap(14.0)
+            .gap(12.0)
             .child(field_block(
                 "Harness",
                 None,
@@ -319,13 +311,10 @@ pub(super) fn agent_form_body(state: &AppState, agent_name: &str, theme: &UsineT
                 theme,
             )
         };
-        col()
+        surface_card(col(), theme)
             .key(format!("agent-persona-preview-{safe_agent}"))
             .w_full()
-            .padding(14.0)
-            .radius(theme.kit.radius.sm)
-            .fill(theme.colors.sunken.alpha(0.55))
-            .border(1.0, theme.colors.border_subtle)
+            .padding(16.0)
             .child(rendered)
     } else {
         let mut persona_col = col().w_full().gap(6.0).child(
@@ -335,7 +324,7 @@ pub(super) fn agent_form_body(state: &AppState, agent_name: &str, theme: &UsineT
                 .rows(12)
                 .max_height(420.0)
                 .return_inserts_newline(true)
-                .scroll_bar(true)
+                .scroll_bar_styled(theme.scroll_bar())
                 .read_only(busy)
                 .on_edit(move |s: &mut AppState| {
                     let cur = form_str(&s.entity_editor.form_value, "persona", STARTER_PERSONA);
@@ -376,7 +365,7 @@ pub(super) fn agent_form_body(state: &AppState, agent_name: &str, theme: &UsineT
     col()
         .key(format!("agent-form-body-{safe_agent}"))
         .w_full()
-        .gap(16.0)
+        .gap(20.0)
         .child(execution_card)
         .child(persona_card)
 }

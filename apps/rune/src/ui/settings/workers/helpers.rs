@@ -12,8 +12,9 @@ use usine_rune_core::api::types::{
 use usine_rune_core::commands::AppCommand;
 
 use crate::state::{AppState, day_time_label};
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::markdown::sanitize_key_segment;
+use crate::ui::palette::page::{self, PageButton};
 use crate::ui::settings::editor::status_pill;
 
 pub(super) const BOAT_SIZES: &[&str] = &["small", "default", "large", "xlarge"];
@@ -56,15 +57,6 @@ pub(super) fn prov_str<'a>(prov: &'a Value, camel: &str, snake: &str) -> Option<
 
 pub(super) fn prov_bool(prov: &Value, key: &str, default: bool) -> bool {
     prov.get(key).and_then(Value::as_bool).unwrap_or(default)
-}
-
-pub(super) fn prov_provider_label(tag: &str) -> &str {
-    match tag {
-        "hetzner" => "Hetzner",
-        "boat" => "Boat",
-        "boxd" => "boxd",
-        other => other,
-    }
 }
 
 /// Human-readable location summary matching `apps/web/src/features/configuration/strings.ts::workerPlace`.
@@ -281,12 +273,12 @@ pub(super) fn workers_snapshot(
 pub(super) fn slot_cells_el(slots: &WorkerSlots, theme: &UsineTheme) -> El {
     let total = slots.capacity.max(slots.leased).min(24) as usize;
     let leased = slots.leased as usize;
-    let mut cells = row().gap(3.0).center_y().shrink_by(0.0).a11y_hidden();
+    let mut cells = row().gap(2.0).center_y().shrink_by(0.0).a11y_hidden();
     for idx in 0..total {
         let filled = idx < leased;
         cells = cells.child(
             el().size(9.0, 9.0)
-                .radius(2.5)
+                .radius(crate::theme::RADIUS_XXS)
                 .fill(if filled {
                     theme.colors.run_active
                 } else {
@@ -295,7 +287,7 @@ pub(super) fn slot_cells_el(slots: &WorkerSlots, theme: &UsineTheme) -> El {
                 .border(
                     1.0,
                     if filled {
-                        theme.colors.run_active
+                        tone_border(theme.colors.run_active)
                     } else {
                         theme.colors.border_strong
                     },
@@ -346,6 +338,9 @@ pub(super) fn run_preflight_button(
         None
     };
 
+    let title = format!("Run preflight · {}", worker.name);
+    let enabled = disabled_reason.is_none()
+        && page::permitted(&title, worker.can.as_ref().map(|c| &c.run_preflight));
     let worker_name = worker.name.clone();
     let mut wrap = col().gap(4.0).items_start().child(
         Button::new(if running {
@@ -356,8 +351,7 @@ pub(super) fn run_preflight_button(
         .icon(&icons::REFRESH)
         .variant(ButtonVariant::Outline)
         .control_size(ControlSize::Small)
-        .disabled(disabled_reason.is_some())
-        .on_press(move |s: &mut AppState| {
+        .page_action(title, enabled, move |s: &mut AppState| {
             s.workers_ui.preflighting.insert(worker_name.clone());
             s.workers_ui.preflight_errors.remove(&worker_name);
             s.send(AppCommand::RunWorkerPreflight {

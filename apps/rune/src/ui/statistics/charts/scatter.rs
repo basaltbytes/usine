@@ -540,8 +540,7 @@ pub(super) fn task_scatter_chart(
         .inert()
         .a11y_hidden();
 
-        let tooltip =
-            floating_chart_tooltip("stats-scatter-tooltip", SCATTER_TIP_W, true, hover, theme);
+        let tooltip = floating_chart_tooltip("stats-scatter-tooltip", SCATTER_TIP_W, hover, theme);
 
         let hover_move = hover.clone();
         let hover_leave = hover.clone();
@@ -637,7 +636,7 @@ pub(super) fn task_scatter_chart(
         }
 
         // X-axis day ticks across the window.
-        let mut x_axis = row().w_full().pl(56.0).justify_between().center_y();
+        let mut x_axis = row().w_full().pl(24.0).justify_between().center_y();
         for lbl in &scatter.x_labels {
             x_axis = x_axis.child(
                 text(lbl.clone())
@@ -647,43 +646,53 @@ pub(super) fn task_scatter_chart(
             );
         }
 
-        // Header legend row.
+        // Header legend row with subtle interaction hint.
         let legend = row()
             .w_full()
-            .justify_end()
+            .justify_between()
             .flex_wrap()
-            .gap(14.0)
+            .gap(12.0)
             .center_y()
             .child(
-                row()
-                    .gap(5.0)
-                    .center_y()
-                    .child(
-                        el().size(7.0, 7.0)
-                            .radius(3.5)
-                            .fill(theme.colors.info)
-                            .a11y_hidden(),
-                    )
-                    .child(
-                        text("Completed task")
-                            .font(theme.kit.ty.small)
-                            .color(theme.colors.text_muted),
-                    ),
+                text("Hover dots to inspect · click to open task")
+                    .font(theme.kit.ty.small)
+                    .color(theme.colors.text_faint),
             )
             .child(
                 row()
-                    .gap(5.0)
+                    .gap(12.0)
                     .center_y()
                     .child(
-                        el().size(12.0, 2.0)
-                            .radius(1.0)
-                            .fill(theme.colors.accent)
-                            .a11y_hidden(),
+                        row()
+                            .gap(4.0)
+                            .center_y()
+                            .child(
+                                el().size(7.0, 7.0)
+                                    .radius(999.0)
+                                    .fill(theme.colors.info)
+                                    .a11y_hidden(),
+                            )
+                            .child(
+                                text("Completed task")
+                                    .font(theme.kit.ty.small)
+                                    .color(theme.colors.text_muted),
+                            ),
                     )
                     .child(
-                        text("Median time")
-                            .font(theme.kit.ty.small)
-                            .color(theme.colors.text_muted),
+                        row()
+                            .gap(4.0)
+                            .center_y()
+                            .child(
+                                el().size(12.0, 2.0)
+                                    .radius(crate::theme::RADIUS_XXS)
+                                    .fill(theme.colors.accent)
+                                    .a11y_hidden(),
+                            )
+                            .child(
+                                text("Median time")
+                                    .font(theme.kit.ty.small)
+                                    .color(theme.colors.text_muted),
+                            ),
                     ),
             );
 

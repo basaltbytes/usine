@@ -1,15 +1,16 @@
 use rune::{El, col, row};
-use rune_kit::{Button, ButtonVariant, ControlSize, TextArea};
-use usine_rune_core::api::types::SetupStateView;
+use rune_kit::{Button, ButtonVariant, TextArea};
+use usine_rune_core::api::types::AccessProblemEntry;
 use usine_rune_core::commands::AppCommand;
 
-use super::{muted_small, nested_card, title_text};
+use super::{muted_small, title_text};
 use crate::state::AppState;
 use crate::theme::UsineTheme;
+use crate::ui::components::{nested_standard_card, status_badge};
 use crate::ui::settings::{editor, instance};
 
 pub(super) fn restore(state: &AppState, theme: &UsineTheme) -> El {
-    nested_card(theme)
+    nested_standard_card(theme)
         .child(title_text("Restore GitHub App credentials", theme))
         .child(
             TextArea::new(&state.setup_credentials)
@@ -25,8 +26,6 @@ pub(super) fn restore(state: &AppState, theme: &UsineTheme) -> El {
         .child(
             row().child(
                 Button::new("Restore credentials")
-                    .variant(ButtonVariant::Contrast)
-                    .control_size(ControlSize::Regular)
                     .disabled(state.setup_credentials.text.trim().is_empty())
                     .on_press(|s: &mut AppState| {
                         let credentials = std::mem::take(&mut s.setup_credentials).text.clone();
@@ -38,42 +37,39 @@ pub(super) fn restore(state: &AppState, theme: &UsineTheme) -> El {
         )
 }
 
-pub(super) fn replace(state: &AppState, setup: &SetupStateView, theme: &UsineTheme) -> Option<El> {
-    if !setup.problems().iter().any(|entry| {
-        matches!(
-            entry.problem["_tag"].as_str(),
-            Some("AppOwnedByOtherAccount" | "AppCredentialsRejected")
-        )
-    }) {
+pub(super) fn replace(
+    state: &AppState,
+    entry: &AccessProblemEntry,
+    theme: &UsineTheme,
+) -> Option<El> {
+    if !entry.allows_replacement() || state.setup_runtime_running != Some(false) {
         return None;
     }
     let mut body = col().w_full().gap(8.0);
-    if state.confirm_replace_app {
+    if state.confirming_replacement.as_ref() == Some(&entry.problem) {
         body = body.child(muted_small(
             "usine moves the saved credentials to a backup file. The old App remains on GitHub.",
             theme,
         )).child(row().gap(8.0)
             .child(Button::new("Keep current App")
-                .variant(ButtonVariant::GhostMuted)
-                .control_size(ControlSize::Regular)
-                .on_press(|s: &mut AppState| s.confirm_replace_app = false)
+                .on_press(|s: &mut AppState| s.confirming_replacement = None)
                 .build(&theme.kit))
             .child(Button::new("Set aside credentials")
                 .variant(ButtonVariant::Danger)
-                .control_size(ControlSize::Regular)
                 .on_press(|s: &mut AppState| {
-                    s.confirm_replace_app = false;
+                    s.confirming_replacement = None;
                     s.send(AppCommand::ReplaceSetupApp);
                 })
                 .build(&theme.kit)
                 .key("setup-confirm-replace")));
     } else {
+        let problem = entry.problem.clone();
         body = body.child(
             row().child(
-                Button::new("Create another GitHub App")
-                    .variant(ButtonVariant::Contrast)
-                    .control_size(ControlSize::Regular)
-                    .on_press(|s: &mut AppState| s.confirm_replace_app = true)
+                Button::new("Create another App")
+                    .on_press(move |s: &mut AppState| {
+                        s.confirming_replacement = Some(problem.clone())
+                    })
                     .build(&theme.kit)
                     .key("setup-replace"),
             ),
@@ -97,12 +93,21 @@ pub(super) fn supervisor(state: &AppState, theme: &UsineTheme) -> El {
         references: Vec::new(),
         allow_text_toggle: false,
     };
+    let form = col()
+        .w_full()
+        .gap(12.0)
+        .children(supervisor_status(state, theme))
+        .child(instance::supervisor_fields(
+            state,
+            ed.saving || ed.entity.is_none(),
+            theme,
+        ));
     editor::entity_editor_shell(
         state,
         &cfg,
         editor::EditorLayout::Embedded(vec![]),
         None,
-        instance::supervisor_fields(state, ed.saving || ed.entity.is_none(), theme),
+        form,
         |s| {
             let ed = &s.entity_editor;
             let value = instance::serialize_settings_value(&ed.form_value, &ed.form_inputs);
@@ -110,4 +115,26 @@ pub(super) fn supervisor(state: &AppState, theme: &UsineTheme) -> El {
         },
         theme,
     )
+}
+
+fn supervisor_status(state: &AppState, theme: &UsineTheme) -> Option<El> {
+    if !state.setup_runtime_running? {
+        return Some(muted_small("Checked when usine opens", theme).key("setup-supervisor-status"));
+    }
+    let status = state.conversation_status.as_ref()?;
+    let ready = status.is_ready();
+    let badge = if ready {
+        status_badge("live", Some("Ready"), theme)
+    } else {
+        status_badge("needs-you", Some("Not ready"), theme)
+    };
+    let mut line = row()
+        .w_full()
+        .center_y()
+        .gap(8.0)
+        .child(badge.shrink_by(0.0));
+    if !ready && let Some(reason) = &status.reason {
+        line = line.child(col().grow(1.0).min_w(0.0).child(muted_small(reason, theme)));
+    }
+    Some(line.key("setup-supervisor-status"))
 }

@@ -1,8 +1,8 @@
 //! Floating non-modal `RunDrawer` overlay (`Result`, `Transcript`, `Prompt`, `Trigger`, and
 //! supervisor `Steer` footer).
 
-use rune::{Color, Cursor, El, ScrollSpec, Spring, SpringPair, Transition, Tx, col, row, text};
-use rune_kit::{ControlSize, IconButton, IconButtonVariant, ScrollBar, TextArea};
+use rune::{Cursor, El, ScrollSpec, Spring, SpringPair, Transition, Tx, col, row, text};
+use rune_kit::{ControlSize, IconButton, IconButtonVariant, ScrollBar, SegmentedControl, TextArea};
 use usine_rune_core::api::types::{ConversationAnchorPayload, RunDetailView};
 use usine_rune_core::commands::{AppCommand, ConversationCreateOrigin};
 
@@ -10,19 +10,17 @@ use crate::state::{
     AppState, Route, RunDrawerState, RunDrawerTab, RunState, day_time_label, full_time_label,
 };
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{
-    item_mark_el, loading_skeleton_panel, usine_mark_running_el, with_raised_shadow,
-};
+use crate::ui::components::{item_mark_el, loading_skeleton_panel, overlay_surface};
 use crate::ui::run::parts::{
     ResolvedTaskHeading, RunTarget, contextual_actions_el, duration_fact_el, edit_and_retry_el,
-    event_document_el, latest_run_message_el, personal_token_badge_el, provider_retry_banner_el,
-    resolve_run_task_heading, result_message_el, run_issues_strip_el, run_item_ref_el,
-    run_markdown_el, run_summary_el, run_verdict_el, run_who_el, short_loop_name, usage_fact_el,
-    verdict_for_run,
+    event_document_el, latest_run_message_el, personal_token_badge_el, personal_token_warning_el,
+    provider_retry_banner_el, resolve_run_task_heading, result_message_el, run_issues_strip_el,
+    run_item_ref_el, run_markdown_el, run_state_line_el, run_summary_el, run_who_el,
+    short_loop_name, usage_fact_el, wait_line,
 };
 use crate::ui::transcript::{
     ConversationParams, conversation_view, current_activity_el, reader_document_for,
-    update_navigation_el,
+    session_composer_view, update_navigation_el,
 };
 
 const DRAWER_WIDTH: f32 = 552.0;
@@ -46,69 +44,46 @@ pub fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut Vec<El
         (Some(rs), Some(detail)) => {
             loaded_drawer_card(state, drawer, rs, detail, theme, &mut drawer_overlays)
         }
-        _ => loading_drawer_card(theme),
+        _ => loading_drawer_card(run_state.and_then(|r| r.preview.as_deref()), theme),
     };
 
-    let positioned = with_raised_shadow(
-        card.key("run-drawer")
-            .role("dialog")
-            .label("Run details")
-            .w(DRAWER_WIDTH)
-            .min_h(0.0)
-            .fill(theme.colors.canvas)
-            .radius(12.0)
-            .clip_rounded(12.0)
-            .border(1.0, theme.colors.border_overlay)
-            // Children lay out inside the border, so a filled child can't paint over it.
-            .border_layout()
-            .hit()
-            .on_press(|_: &mut AppState| {}),
-        theme,
-    )
-    .pin(None, Some(64.0), Some(16.0), Some(16.0))
-    .transition(
-        Transition::offset(DRAWER_WIDTH + 24.0, 0.0)
-            .fade_last(0.01)
-            .springs(SpringPair::new(
-                Spring::new(0.42, 0.0),
-                Spring::new(0.42, 0.0),
-            )),
-    );
+    let positioned = overlay_surface(card, theme)
+        .key("run-drawer")
+        .role("dialog")
+        .label("Run details")
+        .w(DRAWER_WIDTH)
+        .min_h(0.0)
+        .hit()
+        .on_press(|_: &mut AppState| {})
+        .pin(None, Some(64.0), Some(16.0), Some(16.0))
+        .transition(
+            Transition::offset(DRAWER_WIDTH + 24.0, 0.0)
+                .fade_last(0.01)
+                .springs(SpringPair::new(
+                    Spring::new(0.42, 0.0),
+                    Spring::new(0.42, 0.0),
+                )),
+        );
 
     overlays.push(positioned);
     overlays.extend(drawer_overlays);
 }
 
-fn loading_drawer_card(theme: &UsineTheme) -> El {
-    let header = row()
-        .key("run-drawer-header")
-        .w_full()
-        .px(18.0)
-        .py(14.0)
-        .gap(8.0)
-        .center_y()
-        .justify_between()
-        .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
+fn loading_drawer_card(preview: Option<&str>, theme: &UsineTheme) -> El {
+    col()
+        .padding(16.0)
+        .gap(12.0)
         .child(
             row()
-                .gap(8.0)
-                .center_y()
-                .child(usine_mark_running_el(14.0, theme))
-                .child(
-                    text("Loading run…")
-                        .font(theme.heading_lg())
-                        .color(theme.colors.text),
-                ),
+                .w_full()
+                .justify_end()
+                .child(drawer_window_controls(theme)),
         )
-        .child(drawer_window_controls(theme));
-
-    col().min_h(0.0).child(header).child(
-        col()
-            .w_full()
-            .grow(1.0)
-            .padding(18.0)
-            .child(loading_skeleton_panel("Loading run…", "", 4, theme)),
-    )
+        .child(loading_skeleton_panel(
+            preview.unwrap_or("Loading run…"),
+            4,
+            theme,
+        ))
 }
 
 fn loaded_drawer_card(
@@ -120,7 +95,6 @@ fn loaded_drawer_card(
     drawer_overlays: &mut Vec<El>,
 ) -> El {
     let run = &detail.run;
-    let verdict = verdict_for_run(run);
     let task_heading = resolve_run_task_heading(detail, state);
     let latest_brain = run
         .attempts
@@ -134,28 +108,21 @@ fn loaded_drawer_card(
         .items_start()
         .justify_between()
         .child(
-            row()
-                .gap(10.0)
-                .center_y()
-                .flex_wrap()
+            text(short_loop_name(&run.loop_name).to_owned())
+                .font(theme.heading_lg())
+                .color(theme.colors.text)
                 .grow(1.0)
                 .shrink()
                 .min_w(0.0)
-                .child(
-                    text(short_loop_name(&run.loop_name).to_owned())
-                        .font(theme.heading_lg())
-                        .color(theme.colors.text)
-                        .wrap(),
-                )
-                .child(run_verdict_el(&verdict, theme)),
+                .wrap(),
         )
         .child(drawer_window_controls(theme));
 
     let mut header = col()
         .key("run-drawer-header")
         .w_full()
-        .px(18.0)
-        .pt(14.0)
+        .px(16.0)
+        .pt(12.0)
         .pb(12.0)
         .gap(8.0)
         .child(title_row);
@@ -170,6 +137,8 @@ fn loaded_drawer_card(
     {
         header = header.child(row().w_full().child(chip));
     }
+
+    header = header.child(run_state_line_el(detail, theme));
 
     let mut facts = row()
         .key("run-drawer-facts")
@@ -208,7 +177,12 @@ fn loaded_drawer_card(
             theme,
         ));
     }
-    header = header.child(facts);
+    header = header.child(facts).children(
+        detail
+            .personal_token
+            .as_ref()
+            .map(|token| personal_token_warning_el(token, theme)),
+    );
 
     if let Some(issues_strip) = run_issues_strip_el(&run.issues, "run-drawer", theme) {
         header = header.child(issues_strip);
@@ -264,17 +238,29 @@ fn loaded_drawer_card(
         .child(tabs_bar)
         .child(tab_body);
 
-    // Supervisor Steer footer: shown ONLY when conversations are active, project resolves, and no refusal.
     let supervisor_unblocked = state
         .conversation_status
         .as_ref()
         .is_none_or(|st| st.refusal.is_none());
     if state.shows_conversations()
-        && supervisor_unblocked
         && let Some(project) = state.project_for_repository(&run.repository)
     {
-        let item_number = task_heading.as_ref().map(|t| t.number);
-        card = card.child(steer_footer(drawer, detail, &project, item_number, theme));
+        if let Some(reason) =
+            crate::ui::conversations::composer::read_only_reason(state, Some(&project))
+        {
+            card = card.child(
+                text(reason)
+                    .font(theme.kit.ty.small)
+                    .color(theme.colors.text_muted)
+                    .wrap()
+                    .w_full()
+                    .px(16.0)
+                    .py(8.0),
+            );
+        } else if supervisor_unblocked {
+            let item_number = task_heading.as_ref().map(|t| t.number);
+            card = card.child(steer_footer(drawer, detail, &project, item_number, theme));
+        }
     }
 
     card
@@ -321,7 +307,7 @@ fn clickable_task_heading(task: &ResolvedTaskHeading, state: &AppState, theme: &
         .key("run-drawer-task-link")
         .w_full()
         .px(4.0)
-        .py(3.0)
+        .py(2.0)
         .gap(6.0)
         .center_y()
         .radius(theme.kit.radius.sm)
@@ -355,74 +341,36 @@ fn clickable_task_heading(task: &ResolvedTaskHeading, state: &AppState, theme: &
 
 fn drawer_tabs_bar(active: RunDrawerTab, theme: &UsineTheme) -> El {
     let tabs = [
-        (RunDrawerTab::Result, "Result", "run-drawer-tab-result"),
-        (
-            RunDrawerTab::Transcript,
-            "Transcript",
-            "run-drawer-tab-transcript",
-        ),
-        (RunDrawerTab::Prompt, "Prompt", "run-drawer-tab-prompt"),
-        (RunDrawerTab::Trigger, "Trigger", "run-drawer-tab-trigger"),
+        RunDrawerTab::Result,
+        RunDrawerTab::Transcript,
+        RunDrawerTab::Prompt,
+        RunDrawerTab::Trigger,
     ];
-
-    let mut strip = row()
-        .key("run-drawer-tabs")
-        .role("tablist")
-        .w_full()
-        .padding(3.0)
-        .gap(3.0)
-        .radius(theme.kit.radius.md)
-        .fill(theme.colors.panel)
-        .border(1.0, theme.colors.border_subtle);
-
-    for (tab, label, key) in tabs {
-        let is_active = tab == active;
-        strip = strip.child(
-            row()
-                .key(key)
-                .role("tab")
-                .a11y_selected(is_active)
-                .grow(1.0)
-                .h(26.0)
-                .px(8.0)
-                .center()
-                .radius(theme.kit.radius.sm)
-                .fill(if is_active {
-                    theme.colors.surface
-                } else {
-                    Color::TRANSPARENT
-                })
-                .hover(if is_active {
-                    theme.colors.surface
-                } else {
-                    theme.colors.hover_subtle
-                })
-                .cursor(Cursor::Pointer)
-                .on_press(move |s: &mut AppState| {
-                    if let Some(d) = s.run_drawer.as_mut() {
-                        d.tab = tab;
-                    }
-                })
-                .child(
-                    text(label)
-                        .font(if is_active {
-                            theme.kit.ty.small_medium
-                        } else {
-                            theme.kit.ty.small
-                        })
-                        .color(if is_active {
-                            theme.colors.text
-                        } else {
-                            theme.colors.text_muted
-                        }),
-                ),
-        );
-    }
+    let strip = SegmentedControl::new(
+        &["Result", "Transcript", "Prompt", "Trigger"],
+        tabs.iter().position(|&tab| tab == active),
+    )
+    .as_tabs()
+    .label("Run details")
+    .width(None)
+    .on_pick(move |s: &mut AppState, index, _| {
+        if let Some(drawer) = s.run_drawer.as_mut() {
+            if drawer.tab == RunDrawerTab::Transcript
+                && tabs[index] != drawer.tab
+                && let Some(run) = &mut s.active_run
+            {
+                run.reader.pause_transcript();
+            }
+            drawer.tab = tabs[index];
+        }
+    })
+    .build(&theme.segmented_kit())
+    .key("run-drawer-tabs");
 
     col()
         .w_full()
-        .px(18.0)
-        .pb(10.0)
+        .px(16.0)
+        .pb(8.0)
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
         .child(strip)
 }
@@ -440,10 +388,10 @@ fn result_tab_body(
         .key("run-drawer-result-body")
         .w_full()
         .min_w(0.0)
-        .px(18.0)
+        .px(16.0)
         .pt(12.0)
         .pb(16.0)
-        .gap(14.0);
+        .gap(12.0);
 
     if let Some(form) = &drawer.editing
         && let Some(editor) = edit_and_retry_el(
@@ -465,7 +413,7 @@ fn result_tab_body(
             state,
             theme,
         ));
-    } else if run.state == "Running" && run.upgrade_wait.is_none() && run.machine_wait.is_none() {
+    } else if run.state == "Running" && wait_line(detail).is_none() {
         let document = reader_document_for(detail, run_state, state);
         if let Some(live_chapter) = document
             .chapters
@@ -504,7 +452,7 @@ fn result_tab_body(
             stick_bottom: false,
         })
         .child(inner)
-        .scroll_bar(&theme.kit)
+        .scroll_bar_styled(theme.scroll_bar())
 }
 
 fn transcript_tab_body(
@@ -521,6 +469,8 @@ fn transcript_tab_body(
             "Running" | "Pending" | "Queued" | "Waiting"
         );
 
+    let selection = super::detail::resolve_effective_selection(run_state, &document);
+    let composer = session_composer_view(run_state, &document, &selection, theme);
     let stream_col = conversation_view(ConversationParams {
         state,
         detail,
@@ -532,7 +482,7 @@ fn transcript_tab_body(
         theme,
     })
     .key("run-drawer-transcript-body")
-    .px(18.0)
+    .px(16.0)
     .py(12.0);
 
     let mut wrapper = col()
@@ -552,22 +502,16 @@ fn transcript_tab_body(
                     stick_bottom: is_live,
                 })
                 .scroll_anchor()
-                .on_at_bottom_if(|s: &mut AppState, at_bottom| {
-                    let Some(d) = s.run_drawer.as_mut() else {
-                        return false;
-                    };
-                    let prev_at = d.at_bottom;
-                    let prev_unread = d.unread_count;
-                    d.at_bottom = at_bottom;
-                    if at_bottom {
-                        d.unread_count = 0;
-                    }
-                    prev_at != d.at_bottom || prev_unread != d.unread_count
-                })
+                .drawn_rect_into(&run_state.reader.viewport)
+                .on_at_bottom_if(|s: &mut AppState, at_bottom| s.transcript_bottom(at_bottom))
                 .child(stream_col)
-                .scroll_bar(&theme.kit),
+                .children(composer.map(|input| input.px(16.0).py(12.0)))
+                .scroll_bar_styled(theme.scroll_bar()),
         );
 
+    wrapper = wrapper.children(crate::ui::transcript::conversation::restore_position(
+        run_state, &document,
+    ));
     if let Some(pill) = update_navigation_el(
         "run-drawer-transcript-scroll",
         drawer.at_bottom,
@@ -600,8 +544,8 @@ fn prompt_tab_body(task: &str, repository: &str, state: &AppState, theme: &Usine
         .scroll(ScrollSpec {
             stick_bottom: false,
         })
-        .child(col().w_full().px(18.0).py(14.0).child(md))
-        .scroll_bar(&theme.kit)
+        .child(col().w_full().px(16.0).py(12.0).child(md))
+        .scroll_bar_styled(theme.scroll_bar())
 }
 
 fn trigger_tab_body(detail: &RunDetailView, raw_open: bool, theme: &UsineTheme) -> El {
@@ -617,11 +561,11 @@ fn trigger_tab_body(detail: &RunDetailView, raw_open: bool, theme: &UsineTheme) 
         .child(
             col()
                 .w_full()
-                .px(18.0)
-                .py(14.0)
+                .px(16.0)
+                .py(12.0)
                 .child(event_document_el(detail, raw_open, theme)),
         )
-        .scroll_bar(&theme.kit)
+        .scroll_bar_styled(theme.scroll_bar())
 }
 
 fn steer_footer(
@@ -685,9 +629,9 @@ fn steer_footer(
         .key("run-drawer-steer-footer")
         .w_full()
         .px(16.0)
-        .py(10.0)
+        .py(8.0)
         .fill(theme.colors.panel)
-        .corners([0.0, 0.0, 11.0, 11.0])
+        .corners([0.0, 0.0, theme.kit.radius.lg, theme.kit.radius.lg])
         .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
         .child(with_files(
             composer,
@@ -696,6 +640,7 @@ fn steer_footer(
             sending,
             theme,
         ))
+        .child(crate::ui::transcript::composer::shortcut_hint(theme))
 }
 
 fn submit_drawer_steer(
@@ -706,6 +651,9 @@ fn submit_drawer_steer(
     repository: &str,
     item_number: Option<u64>,
 ) {
+    if !state.can_converse(Some(project)) {
+        return;
+    }
     let Some(drawer) = state.run_drawer.as_mut() else {
         return;
     };

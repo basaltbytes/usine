@@ -1,4 +1,4 @@
-//! Shared rich Markdown renderer with Catppuccin Mocha copyable code frames and inline
+//! Shared rich Markdown renderer with themed copyable code frames and inline
 //! reference chips (`TaskChip`, `RunChip`, `LabelBadge`, `Source`, `ExternalIssue`, `Loop`,
 //! and in full mode `Agent` and `Worker`).
 
@@ -8,8 +8,8 @@ mod inline;
 mod structure;
 
 use crate::state::{AppState, Route};
-use crate::theme::{UsineTheme, icons};
-use crate::ui::components::open_markdown_link;
+use crate::theme::{UsineTheme, icons, tone_border};
+use crate::ui::components::{inset_header_corners, open_markdown_link};
 use blocks::render_blocks;
 use rune::{Color, El, TextStyle, Tx, col, row, text};
 use rune_kit::markdown::{Block, CodeFrame, Inline, MarkdownStyle, Style, parse_cached};
@@ -53,7 +53,7 @@ pub fn sanitize_key_segment(raw: &str) -> String {
 
 /// Shared themed `DiagramStyle` for native `rune-mermaid` rendering across all 17
 /// supported diagram families.
-pub fn catppuccin_diagram_style(theme: &UsineTheme) -> rune_kit::mermaid::DiagramStyle {
+pub fn diagram_style(theme: &UsineTheme) -> rune_kit::mermaid::DiagramStyle {
     let c = &theme.colors;
     let mut style = rune_kit::mermaid::DiagramStyle::neutral(theme.kit.dark).min_scale(0.65);
     style.text = c.text;
@@ -62,13 +62,11 @@ pub fn catppuccin_diagram_style(theme: &UsineTheme) -> rune_kit::mermaid::Diagra
     style.surface = c.panel;
     style.surface_border = c.border_subtle;
     style.node_fill = c.surface;
-    style.node_border = c.surface_hover;
+    style.node_border = c.border_strong;
     style.line = c.text_secondary;
     style.cluster_fill = c.surface.alpha(0.32);
-    // Opaque warm note card over `panel` so sequence lifelines
-    // and graph edges never bleed behind notes or git tag badges.
     style.note_fill = c.note_fill;
-    style.note_border = c.warning.alpha(0.42);
+    style.note_border = tone_border(c.warning);
     style.font = TextStyle {
         size: 12.5,
         line_height: 17.0,
@@ -78,11 +76,17 @@ pub fn catppuccin_diagram_style(theme: &UsineTheme) -> rune_kit::mermaid::Diagra
     style
 }
 
-/// Shared themed `MarkdownStyle` with native `rune-mermaid` diagram styling.
-pub fn catppuccin_markdown_style(theme: &UsineTheme, muted: bool) -> MarkdownStyle {
+/// Shared Markdown and Mermaid styles for the active theme.
+pub fn markdown_style(theme: &UsineTheme, muted: bool) -> MarkdownStyle {
     let c = &theme.colors;
-    let diagram = catppuccin_diagram_style(theme);
+    let diagram = diagram_style(theme);
     let mut style = MarkdownStyle::from_kit(&theme.kit)
+        .body_font(theme.body())
+        .code_block_font(theme.kit.ty.mono)
+        .heading_font(1, theme.heading_lg())
+        .heading_font(2, theme.heading_lg())
+        .heading_font(3, theme.kit.ty.ui_medium)
+        .heading_font(4, theme.kit.ty.ui_medium)
         .diagram(diagram.node_fill, diagram.node_border, diagram.line)
         .diagram_surface(
             diagram.surface,
@@ -100,8 +104,8 @@ pub fn catppuccin_markdown_style(theme: &UsineTheme, muted: bool) -> MarkdownSty
     style
 }
 
-/// Renders Markdown using `rune_kit::Markdown` with copyable Catppuccin Mocha fenced code frames
-/// and native Catppuccin-styled `rune-mermaid` diagrams.
+/// Renders Markdown using `rune_kit::Markdown` with copyable themed fenced code frames
+/// and native `rune-mermaid` diagrams.
 pub fn plain_markdown_el(
     body: &str,
     key: &str,
@@ -111,14 +115,14 @@ pub fn plain_markdown_el(
 ) -> El {
     let kit = theme.kit.clone();
     let mono_sm = theme.mono_sm();
-    let mantle = theme.colors.panel;
-    let crust = theme.colors.sunken;
-    let overlay0 = theme.colors.text_faint;
+    let panel = theme.colors.panel;
+    let sunken = theme.colors.sunken;
+    let text_faint = theme.colors.text_faint;
     let border_subtle = theme.colors.border_subtle;
     let radius_sm = theme.kit.radius.sm;
     let key_safe = sanitize_key_segment(key);
 
-    let md_style = catppuccin_markdown_style(theme, muted);
+    let md_style = markdown_style(theme, muted);
 
     let mut md = Markdown::new(body)
         .style(md_style)
@@ -135,14 +139,15 @@ pub fn plain_markdown_el(
             let header = row()
                 .key(format!("md-code-header-{}", frame.index))
                 .w_full()
-                .px(10.0)
+                .px(8.0)
                 .py(4.0)
                 .gap(8.0)
                 .center_y()
                 .justify_between()
-                .fill(mantle)
+                .corners(inset_header_corners(radius_sm))
+                .fill(panel)
                 .border_sides([0.0, 0.0, 1.0, 0.0], border_subtle)
-                .child(text(lang_label).font(mono_sm).color(overlay0))
+                .child(text(lang_label).font(mono_sm).color(text_faint))
                 .child(
                     IconButton::new(&icons::COPY)
                         .variant(IconButtonVariant::GhostMuted)
@@ -162,7 +167,8 @@ pub fn plain_markdown_el(
                 .min_w(0.0)
                 .radius(radius_sm)
                 .clip_rounded(radius_sm)
-                .fill(crust)
+                .fill(sunken)
+                .border_layout()
                 .border(1.0, border_subtle)
                 .child(header)
                 .child(card)
@@ -244,19 +250,20 @@ impl RenderCtx<'_> {
     }
 
     fn body_style(&self) -> TextStyle {
-        TextStyle {
-            line_height: 22.4,
-            ..self.theme.kit.ty.body
-        }
+        self.theme.body()
     }
 
     fn heading_style(&self, level: u8) -> (TextStyle, Color) {
+        let heading = match level {
+            1 | 2 => self.theme.heading_lg(),
+            _ => self.theme.kit.ty.ui_medium,
+        };
         let color = if level >= 4 || self.muted {
             self.theme.colors.text_muted
         } else {
             self.theme.colors.text
         };
-        (self.theme.prose_heading(level), color)
+        (heading, color)
     }
 
     fn take_code_lang(&mut self) -> Option<&str> {

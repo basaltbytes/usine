@@ -3,22 +3,15 @@ name: Desktop release
 # Builds, signs, notarizes, verifies, and publishes Usine Desktop (apps/rune)
 # with a strict build/sign/publish trust boundary:
 #
-# - Unprivileged build/verify/stage jobs (plan, stage-server, build-macos-*,
-#   verify-macos, build-linux-*, verify-linux, homebrew-stage) have no
-#   `environment`, no custom secrets, and no `id-token`. They produce artifacts
-#   alongside SHA256SUMS and emit the 64-hex SHA-256 of SHA256SUMS as a job
-#   output.
-# - Privileged jobs (sign-macos, sign-linux, publish-versioned, homebrew,
-#   publish-channel) run in `environment: release`, sparse-checkout ONLY
-#   `.github/release` at the planned commit SHA, verify every downloaded
-#   artifact against the upstream SHA256SUMS digests via
-#   `.github/release/verify-artifacts.sh`, and keep secrets scoped strictly to
-#   the single step that consumes them (never written to $GITHUB_ENV).
-#
-# Future platform legs slot directly into this boundary:
-# - Windows (`build-windows` producing zip + setup.exe, followed by privileged
-#   `sign-windows` Authenticode signing) -> add signed Windows artifacts +
-#   digests to `publish-versioned` and `publish-channel`.
+# - Build, package, and verification jobs have no environment, custom secrets,
+#   or id-token. They pass artifacts with the SHA-256 digest of SHA256SUMS.
+# - Signing, publishing, and Homebrew push jobs use the release environment
+#   and check out only .github/release at the planned commit. They verify all
+#   inputs with verify-artifacts.sh and scope credentials to individual steps.
+# - Only Windows signing jobs request an OIDC token. Azure signs the app,
+#   the Inno Setup engine, and the installer in separate passes. Unsigned
+#   Windows installers get tested but never enter a release or manifest.
+#   Windows failures block publication only on stable with WINDOWS_RELEASE_ENABLED=true.
 
 on:
   workflow_call:
@@ -103,7 +96,7 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
-      - name: Build the API contract for both desktop binaries
+      - name: Build the API contract for all desktop binaries
         id: contract
         run: |
           set -euo pipefail
@@ -780,12 +773,459 @@ jobs:
             desktop-signed-linux-arm64=${{ needs.sign-linux.outputs.digest_arm64 }}
         run: .github/release/verify-linux-artifacts.sh "$RUNNER_TEMP/signed"
 
-  # Future legs (build-windows/sign-windows) feed into `publish-versioned` and
-  # `publish-channel` alongside macOS and Linux via their SHA256SUMS digests.
+  build-windows-x64:
+    name: Build Windows (x64)
+    needs: [plan, stage-server]
+    runs-on: windows-2025
+    timeout-minutes: 60
+    env:
+      ARCH: x64
+    outputs:
+      digest: ${{ steps.checksums.outputs.digest }}
+    steps: &windows-build
+      - &windows-checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.commit_sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: 1.99.1
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: "apps/rune -> target"
+          key: windows-${{ env.ARCH }}
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: desktop-staged-server
+          path: staged
+      - name: Verify the staged server
+        shell: bash
+        env:
+          USINE_DIGESTS: .=${{ needs.stage-server.outputs.digest }}
+        run: .github/release/verify-artifacts.sh staged
+      - name: Build and smoke-test the bundled desktop
+        env:
+          USINE_RELEASE: ${{ needs.plan.outputs.version }}
+          USINE_API_CONTRACT_HASH: ${{ needs.plan.outputs.contract }}
+          USINE_BUILD_CHANNEL: ${{ needs.plan.outputs.build_channel }}
+          USINE_WINDOWS_PUBLISHER: ${{ vars.USINE_WINDOWS_PUBLISHER }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          cargo build --release --locked --manifest-path apps/rune/Cargo.toml -p usine-rune
+          New-Item -ItemType Directory -Path app/resources/server -Force
+          Copy-Item apps/rune/target/release/usine-rune.exe app/
+          tar -xzf staged/usine-server-staged.tar.gz -C app/resources/server
+          node apps/rune/scripts/stage-node.mjs --target "windows-$env:ARCH" --out-dir app/resources/node
+          ./app/usine-rune.exe --smoke-test "$env:RUNNER_TEMP\build-smoke"
+          # Keep the server tree in one file across the signing boundary.
+          tar -cf app/resources.tar -C app resources
+          Remove-Item app/resources -Recurse -Force
+      - id: checksums
+        shell: bash
+        run: |
+          digest=$(.github/release/write-checksums.sh app)
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: desktop-unsigned-windows-${{ env.ARCH }}
+          path: app
+          retention-days: 5
+          if-no-files-found: error
+
+  build-windows-arm64:
+    name: Build Windows (arm64)
+    needs: [plan, stage-server]
+    runs-on: windows-11-arm
+    timeout-minutes: 60
+    env:
+      ARCH: arm64
+    outputs:
+      digest: ${{ steps.checksums.outputs.digest }}
+    steps: *windows-build
+
+  sign-windows:
+    name: Sign Windows executables
+    needs: [plan, build-windows-x64, build-windows-arm64]
+    runs-on: windows-2025
+    timeout-minutes: 20
+    environment: release
+    permissions: &windows-permissions
+      contents: read
+      id-token: write
+    outputs:
+      signed: ${{ steps.credentials.outputs.signed }}
+      digest_x64: ${{ steps.checksums.outputs.digest_x64 }}
+      digest_arm64: ${{ steps.checksums.outputs.digest_arm64 }}
+    steps:
+      - name: Check Windows signing configuration
+        id: credentials
+        shell: bash
+        env:
+          CHANNEL: ${{ needs.plan.outputs.channel }}
+          WINDOWS_RELEASE_ENABLED: ${{ vars.WINDOWS_RELEASE_ENABLED }}
+          USINE_WINDOWS_PUBLISHER: ${{ vars.USINE_WINDOWS_PUBLISHER != '' }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID != '' }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID != '' }}
+          AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID != '' }}
+          AZURE_TRUSTED_SIGNING_ENDPOINT: ${{ secrets.AZURE_TRUSTED_SIGNING_ENDPOINT != '' }}
+          AZURE_TRUSTED_SIGNING_ACCOUNT_NAME: ${{ secrets.AZURE_TRUSTED_SIGNING_ACCOUNT_NAME != '' }}
+          AZURE_TRUSTED_SIGNING_CERTIFICATE_PROFILE: ${{ secrets.AZURE_TRUSTED_SIGNING_CERTIFICATE_PROFILE != '' }}
+        run: |
+          missing=()
+          for name in USINE_WINDOWS_PUBLISHER AZURE_CLIENT_ID AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID \
+            AZURE_TRUSTED_SIGNING_ENDPOINT AZURE_TRUSTED_SIGNING_ACCOUNT_NAME AZURE_TRUSTED_SIGNING_CERTIFICATE_PROFILE; do
+            if [ "${!name}" != true ]; then missing+=("$name"); fi
+          done
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "### Warning: Windows publication skipped" >> "$GITHUB_STEP_SUMMARY"
+            echo "Missing Windows signing values: ${missing[*]}" >> "$GITHUB_STEP_SUMMARY"
+            if [ "$CHANNEL" = stable ] && [ "$WINDOWS_RELEASE_ENABLED" = true ]; then
+              echo "::error::Stable releases require Windows signing."
+              exit 1
+            fi
+          else
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          fi
+      - &signing-checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.commit_sha }}
+          sparse-checkout: .github/release
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - if: steps.credentials.outputs.signed == 'true'
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: desktop-unsigned-windows-x64
+          path: input/x64
+      - if: steps.credentials.outputs.signed == 'true'
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: desktop-unsigned-windows-arm64
+          path: input/arm64
+      - name: Verify both unsigned builds
+        id: verify
+        if: steps.credentials.outputs.signed == 'true'
+        shell: bash
+        env:
+          USINE_DIGESTS: x64=${{ needs.build-windows-x64.outputs.digest }} arm64=${{ needs.build-windows-arm64.outputs.digest }}
+        run: .github/release/verify-artifacts.sh input
+      - &azure-login
+        if: steps.verify.outcome == 'success'
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - &azure-sign
+        if: steps.verify.outcome == 'success'
+        uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
+        with:
+          endpoint: ${{ secrets.AZURE_TRUSTED_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ secrets.AZURE_TRUSTED_SIGNING_ACCOUNT_NAME }}
+          certificate-profile-name: ${{ secrets.AZURE_TRUSTED_SIGNING_CERTIFICATE_PROFILE }}
+          files: |
+            ${{ github.workspace }}\input\x64\${{ env.FILE_X64 }}
+            ${{ github.workspace }}\input\arm64\${{ env.FILE_ARM64 }}
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+      - &windows-digests
+        id: checksums
+        if: steps.verify.outcome == 'success'
+        shell: bash
+        run: |
+          for arch in x64 arm64; do
+            digest=$(.github/release/write-checksums.sh "input/$arch")
+            echo "digest_$arch=$digest" >> "$GITHUB_OUTPUT"
+          done
+      - if: steps.credentials.outputs.signed == 'true'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: desktop-windows-x64-app
+          path: input/x64
+          retention-days: 5
+          if-no-files-found: error
+      - if: steps.credentials.outputs.signed == 'true'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: desktop-windows-arm64-app
+          path: input/arm64
+          retention-days: 5
+          if-no-files-found: error
+    env:
+      FILE_X64: usine-rune.exe
+      FILE_ARM64: usine-rune.exe
+
+  windows-setup-engine:
+    name: Extract Inno Setup engine (${{ matrix.arch }})
+    needs: [plan, sign-windows]
+    if: needs.sign-windows.outputs.signed == 'true'
+    strategy: &windows-strategy
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: windows-2025
+          - arch: arm64
+            runner: windows-11-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    outputs: &windows-digest-outputs
+      digest_x64: ${{ steps.checksums.outputs.digest_x64 }}
+      digest_arm64: ${{ steps.checksums.outputs.digest_arm64 }}
+    steps:
+      - *windows-checkout
+      - &download-signed-app
+        if: needs.sign-windows.outputs.signed == 'true'
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: desktop-windows-${{ matrix.arch }}-app
+          path: app
+      - &verify-signed-app
+        if: needs.sign-windows.outputs.signed == 'true'
+        shell: bash
+        env:
+          USINE_DIGESTS: .=${{ needs.sign-windows.outputs[format('digest_{0}', matrix.arch)] }}
+        run: .github/release/verify-artifacts.sh app
+      - name: Compile the unsigned engine
+        env:
+          BUILD_CHANNEL: ${{ needs.plan.outputs.build_channel }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          ARCH: ${{ matrix.arch }}
+        run: ./apps/rune/scripts/package-windows.ps1 -Version $env:VERSION -Channel $env:BUILD_CHANNEL -Arch $env:ARCH -Executable app/usine-rune.exe -OutDir out -ExtractSignedEngine
+      - &windows-matrix-checksums
+        id: checksums
+        shell: bash
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          digest=$(.github/release/write-checksums.sh out)
+          echo "digest_$ARCH=$digest" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: desktop-windows-${{ matrix.arch }}-engine
+          path: out
+          retention-days: 5
+          if-no-files-found: error
+
+  sign-windows-engine:
+    name: Sign Inno Setup engines
+    needs: [plan, sign-windows, windows-setup-engine]
+    if: needs.sign-windows.outputs.signed == 'true'
+    runs-on: windows-2025
+    timeout-minutes: 15
+    environment: release
+    permissions: *windows-permissions
+    outputs: *windows-digest-outputs
+    env:
+      FILE_X64: engine.exe
+      FILE_ARM64: engine.exe
+    steps:
+      - *signing-checkout
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: desktop-windows-x64-engine
+          path: input/x64
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: desktop-windows-arm64-engine
+          path: input/arm64
+      - name: Verify the engines and give SignTool PE filenames
+        id: verify
+        shell: bash
+        env:
+          USINE_DIGESTS: x64=${{ needs.windows-setup-engine.outputs.digest_x64 }} arm64=${{ needs.windows-setup-engine.outputs.digest_arm64 }}
+        run: |
+          .github/release/verify-artifacts.sh input
+          for arch in x64 arm64; do
+            files=(input/"$arch"/uninst-*.e32)
+            [ "${#files[@]}" -eq 1 ]
+            name=$(basename "${files[0]}")
+            [[ "$name" =~ ^uninst-[0-9A-Za-z.-]+\.e32$ ]]
+            echo "$arch=$name" >> "$GITHUB_OUTPUT"
+            mv "${files[0]}" "input/$arch/engine.exe"
+          done
+      - *azure-login
+      - *azure-sign
+      - name: Restore Inno Setup filenames
+        env:
+          X64: ${{ steps.verify.outputs.x64 }}
+          ARM64: ${{ steps.verify.outputs.arm64 }}
+        run: |
+          Rename-Item input/x64/engine.exe $env:X64
+          Rename-Item input/arm64/engine.exe $env:ARM64
+      - *windows-digests
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: desktop-windows-x64-signed-engine
+          path: input/x64
+          retention-days: 5
+          if-no-files-found: error
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: desktop-windows-arm64-signed-engine
+          path: input/arm64
+          retention-days: 5
+          if-no-files-found: error
+
+  windows-installers:
+    name: Package and test Windows (${{ matrix.arch }})
+    needs: [plan, build-windows-x64, build-windows-arm64, sign-windows, sign-windows-engine]
+    if: >-
+      !cancelled() && needs.sign-windows.result == 'success' &&
+      (needs.sign-windows.outputs.signed == 'false' || needs.sign-windows-engine.result == 'success')
+    strategy: *windows-strategy
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    outputs: *windows-digest-outputs
+    env:
+      ARCH: ${{ matrix.arch }}
+      BUILD_CHANNEL: ${{ needs.plan.outputs.build_channel }}
+      VERSION: ${{ needs.plan.outputs.version }}
+      SIGNED: ${{ needs.sign-windows.outputs.signed }}
+    steps:
+      - *windows-checkout
+      - *download-signed-app
+      - *verify-signed-app
+      - if: env.SIGNED == 'true'
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: desktop-windows-${{ matrix.arch }}-signed-engine
+          path: engine
+      - if: env.SIGNED == 'true'
+        shell: bash
+        env:
+          USINE_DIGESTS: .=${{ needs.sign-windows-engine.outputs[format('digest_{0}', matrix.arch)] }}
+        run: .github/release/verify-artifacts.sh engine
+      - if: env.SIGNED == 'false'
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: desktop-unsigned-windows-${{ matrix.arch }}
+          path: app
+      - if: env.SIGNED == 'false'
+        shell: bash
+        env:
+          USINE_DIGESTS: .=${{ needs[format('build-windows-{0}', matrix.arch)].outputs.digest }}
+        run: .github/release/verify-artifacts.sh app
+      - name: Compile the installer and run the installed application
+        run: |
+          tar -xf app/resources.tar -C app
+          if ($LASTEXITCODE) { throw 'Resource extraction failed' }
+          $options = @{}
+          if ($env:SIGNED -eq 'true') { $options.SignedEngineDir = 'engine' }
+          ./apps/rune/scripts/package-windows.ps1 -Version $env:VERSION -Channel $env:BUILD_CHANNEL -Arch $env:ARCH -Executable app/usine-rune.exe -ResourcesDir app/resources -OutDir out @options
+          ./apps/rune/scripts/test-windows-installer.ps1 -Setup "out/usine-$env:VERSION-windows-$env:ARCH-setup.exe" -Version $env:VERSION -Channel $env:BUILD_CHANNEL
+      - *windows-matrix-checksums
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: desktop-unsigned-windows-${{ matrix.arch }}-installer
+          path: out
+          retention-days: 5
+          if-no-files-found: error
+
+  sign-windows-installers:
+    name: Sign Windows installers
+    needs: [plan, sign-windows, windows-installers]
+    if: needs.sign-windows.outputs.signed == 'true'
+    runs-on: windows-2025
+    timeout-minutes: 20
+    environment: release
+    permissions: *windows-permissions
+    outputs: *windows-digest-outputs
+    env:
+      FILE_X64: usine-${{ needs.plan.outputs.version }}-windows-x64-setup.exe
+      FILE_ARM64: usine-${{ needs.plan.outputs.version }}-windows-arm64-setup.exe
+    steps:
+      - *signing-checkout
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: desktop-unsigned-windows-x64-installer
+          path: input/x64
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: desktop-unsigned-windows-arm64-installer
+          path: input/arm64
+      - name: Verify the tested installers and update archives
+        id: verify
+        shell: bash
+        env:
+          USINE_DIGESTS: x64=${{ needs.windows-installers.outputs.digest_x64 }} arm64=${{ needs.windows-installers.outputs.digest_arm64 }}
+        run: .github/release/verify-artifacts.sh input
+      - *azure-login
+      - *azure-sign
+      - *windows-digests
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: desktop-signed-windows-x64
+          path: input/x64
+          retention-days: 5
+          if-no-files-found: error
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: desktop-signed-windows-arm64
+          path: input/arm64
+          retention-days: 5
+          if-no-files-found: error
+
+  verify-windows:
+    name: Verify signed Windows release (${{ matrix.arch }})
+    needs: [plan, sign-windows, sign-windows-installers]
+    if: needs.sign-windows.outputs.signed == 'true'
+    strategy: *windows-strategy
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - *windows-checkout
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: desktop-signed-windows-${{ matrix.arch }}
+          path: signed
+      - shell: bash
+        env:
+          USINE_DIGESTS: .=${{ needs.sign-windows-installers.outputs[format('digest_{0}', matrix.arch)] }}
+        run: .github/release/verify-artifacts.sh signed
+      - name: Verify Authenticode and test signed installation and removal
+        env:
+          BUILD_CHANNEL: ${{ needs.plan.outputs.build_channel }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          ARCH: ${{ matrix.arch }}
+          USINE_WINDOWS_PUBLISHER: ${{ vars.USINE_WINDOWS_PUBLISHER }}
+        run: |
+          $base = "signed/usine-$env:VERSION-windows-$env:ARCH"
+          [IO.Compression.ZipFile]::ExtractToDirectory("$base.zip", 'update')
+          foreach ($file in @("$base-setup.exe", 'update/usine-rune.exe')) {
+            ./.github/release/verify-authenticode.ps1 -Path $file -Publisher $env:USINE_WINDOWS_PUBLISHER
+          }
+          ./apps/rune/scripts/test-windows-installer.ps1 -Setup "$base-setup.exe" -Version $env:VERSION -Channel $env:BUILD_CHANNEL
+
   publish-versioned:
     name: Publish versioned GitHub release
-    needs: [plan, sign-macos, verify-macos, sign-linux, verify-linux]
-    if: ${{ !cancelled() && needs.plan.outputs.channel != 'check' && needs.sign-macos.result == 'success' && (needs.verify-macos.result == 'success' || needs.verify-macos.result == 'skipped') && needs.sign-linux.result == 'success' && (needs.verify-linux.result == 'success' || needs.verify-linux.result == 'skipped') }}
+    needs:
+      [
+        plan,
+        sign-macos,
+        verify-macos,
+        sign-linux,
+        verify-linux,
+        build-windows-x64,
+        build-windows-arm64,
+        sign-windows,
+        windows-setup-engine,
+        sign-windows-engine,
+        windows-installers,
+        sign-windows-installers,
+        verify-windows,
+      ]
+    if: >-
+      !cancelled() && needs.plan.outputs.channel != 'check' &&
+      needs.sign-macos.result == 'success' && (needs.verify-macos.result == 'success' || needs.verify-macos.result == 'skipped') &&
+      needs.sign-linux.result == 'success' && (needs.verify-linux.result == 'success' || needs.verify-linux.result == 'skipped')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: release
@@ -794,6 +1234,7 @@ jobs:
     outputs:
       published: ${{ steps.publish.outputs.published }}
       include_linux: ${{ steps.guard.outputs.include_linux }}
+      include_windows: ${{ steps.guard.outputs.include_windows }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -812,6 +1253,9 @@ jobs:
           USINE_VERSION: ${{ needs.plan.outputs.version }}
           SIGNED_MACOS: ${{ needs.sign-macos.outputs.signed }}
           SIGNED_LINUX: ${{ needs.sign-linux.outputs.signed }}
+          SIGNED_WINDOWS: ${{ needs.sign-windows.outputs.signed }}
+          WINDOWS_RELEASE_ENABLED: ${{ vars.WINDOWS_RELEASE_ENABLED }}
+          RESULTS: ${{ toJSON(needs) }}
         run: |
           set -euo pipefail
           if [ "$SIGNED_MACOS" != "true" ]; then
@@ -825,6 +1269,7 @@ jobs:
               echo ""
               echo "Signed macOS artifacts were not produced, so \`desktop-v${USINE_VERSION}\` and \`desktop-${USINE_CHANNEL}\` were not updated."
             } >> "$GITHUB_STEP_SUMMARY"
+            echo "include_windows=false" >> "$GITHUB_OUTPUT"
             echo "should_publish=false" >> "$GITHUB_OUTPUT"
             echo "include_linux=false" >> "$GITHUB_OUTPUT"
             exit 0
@@ -838,6 +1283,27 @@ jobs:
             echo "include_linux=false" >> "$GITHUB_OUTPUT"
           else
             echo "include_linux=true" >> "$GITHUB_OUTPUT"
+          fi
+          incomplete=$(jq -r '
+            to_entries
+            | map(select((.key | contains("windows")) and .value.result != "success")
+                  | "\(.key) (\(.value.result))")
+            | join(", ")
+          ' <<< "$RESULTS")
+          if [ "$SIGNED_WINDOWS" = true ] && [ -z "$incomplete" ]; then
+            echo "include_windows=true" >> "$GITHUB_OUTPUT"
+          else
+            reason=${incomplete:-Windows signing did not produce signed artifacts}
+            {
+              echo "### Warning: Windows publication skipped"
+              echo ""
+              echo "$reason"
+            } >> "$GITHUB_STEP_SUMMARY"
+            if [ "$USINE_CHANNEL" = stable ] && [ "$WINDOWS_RELEASE_ENABLED" = true ]; then
+              echo "::error::Stable releases require signed and verified Windows artifacts. $reason" >&2
+              exit 1
+            fi
+            echo "include_windows=false" >> "$GITHUB_OUTPUT"
           fi
           echo "should_publish=true" >> "$GITHUB_OUTPUT"
       - name: Download signed arm64 artifacts
@@ -864,6 +1330,18 @@ jobs:
         with:
           name: desktop-signed-linux-arm64
           path: ${{ runner.temp }}/signed/desktop-signed-linux-arm64
+      - name: Download signed Windows x64 artifacts
+        if: steps.guard.outputs.should_publish == 'true' && steps.guard.outputs.include_windows == 'true'
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: desktop-signed-windows-x64
+          path: ${{ runner.temp }}/signed/desktop-signed-windows-x64
+      - name: Download signed Windows arm64 artifacts
+        if: steps.guard.outputs.should_publish == 'true' && steps.guard.outputs.include_windows == 'true'
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: desktop-signed-windows-arm64
+          path: ${{ runner.temp }}/signed/desktop-signed-windows-arm64
       - name: Verify signed artifacts and publish versioned release
         id: publish
         if: steps.guard.outputs.should_publish == 'true'
@@ -876,16 +1354,22 @@ jobs:
           USINE_RELEASE_TAG: ${{ needs.plan.outputs.release_tag }}
           USINE_CHANNEL_TAG: ${{ needs.plan.outputs.channel_tag }}
           USINE_INCLUDE_LINUX: ${{ steps.guard.outputs.include_linux }}
+          USINE_INCLUDE_WINDOWS: ${{ steps.guard.outputs.include_windows }}
           USINE_LINUX_SIGNING_KEY: ${{ vars.USINE_LINUX_SIGNING_KEY }}
           DIGEST_MACOS_ARM64: ${{ needs.sign-macos.outputs.digest_arm64 }}
           DIGEST_MACOS_X64: ${{ needs.sign-macos.outputs.digest_x64 }}
           DIGEST_LINUX_X64: ${{ needs.sign-linux.outputs.digest_x64 }}
           DIGEST_LINUX_ARM64: ${{ needs.sign-linux.outputs.digest_arm64 }}
+          DIGEST_WINDOWS_X64: ${{ needs.sign-windows-installers.outputs.digest_x64 }}
+          DIGEST_WINDOWS_ARM64: ${{ needs.sign-windows-installers.outputs.digest_arm64 }}
         run: |
           set -euo pipefail
           USINE_DIGESTS="desktop-signed-macos-arm64=${DIGEST_MACOS_ARM64} desktop-signed-macos-x64=${DIGEST_MACOS_X64}"
           if [ "$USINE_INCLUDE_LINUX" = "true" ]; then
             USINE_DIGESTS="${USINE_DIGESTS} desktop-signed-linux-x64=${DIGEST_LINUX_X64} desktop-signed-linux-arm64=${DIGEST_LINUX_ARM64}"
+          fi
+          if [ "$USINE_INCLUDE_WINDOWS" = "true" ]; then
+            USINE_DIGESTS="${USINE_DIGESTS} desktop-signed-windows-x64=${DIGEST_WINDOWS_X64} desktop-signed-windows-arm64=${DIGEST_WINDOWS_ARM64}"
           fi
           export USINE_DIGESTS
           .github/release/verify-artifacts.sh "$RUNNER_TEMP/signed"
@@ -971,7 +1455,9 @@ jobs:
   homebrew:
     name: Push Homebrew cask to tap
     needs: [plan, publish-versioned, homebrew-stage]
-    if: needs.plan.outputs.channel == 'stable' && needs.publish-versioned.outputs.published == 'true' && needs.homebrew-stage.result == 'success'
+    if: >-
+      !cancelled() && needs.plan.outputs.channel == 'stable' && needs.homebrew-stage.result == 'success' &&
+      needs.publish-versioned.result == 'success' && needs.publish-versioned.outputs.published == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: release
@@ -1024,8 +1510,10 @@ jobs:
 
   publish-channel:
     name: Publish channel manifest
-    needs: [plan, sign-macos, sign-linux, publish-versioned, homebrew]
-    if: ${{ !cancelled() && needs.publish-versioned.outputs.published == 'true' && (needs.plan.outputs.channel != 'stable' || needs.homebrew.result == 'success') }}
+    needs: [plan, sign-macos, sign-linux, sign-windows-installers, publish-versioned, homebrew]
+    if: >-
+      !cancelled() && needs.publish-versioned.result == 'success' && needs.publish-versioned.outputs.published == 'true' &&
+      (needs.plan.outputs.channel != 'stable' || needs.homebrew.result == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: release
@@ -1064,6 +1552,18 @@ jobs:
         with:
           name: desktop-signed-linux-arm64
           path: ${{ runner.temp }}/signed/desktop-signed-linux-arm64
+      - name: Download signed Windows x64 artifacts
+        if: needs.publish-versioned.outputs.include_windows == 'true'
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: desktop-signed-windows-x64
+          path: ${{ runner.temp }}/signed/desktop-signed-windows-x64
+      - name: Download signed Windows arm64 artifacts
+        if: needs.publish-versioned.outputs.include_windows == 'true'
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: desktop-signed-windows-arm64
+          path: ${{ runner.temp }}/signed/desktop-signed-windows-arm64
       - name: Verify signed artifacts, build manifest, and update channel release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -1075,6 +1575,7 @@ jobs:
           USINE_RELEASE_TAG: ${{ needs.plan.outputs.release_tag }}
           USINE_CHANNEL_TAG: ${{ needs.plan.outputs.channel_tag }}
           USINE_INCLUDE_LINUX: ${{ needs.publish-versioned.outputs.include_linux }}
+          USINE_INCLUDE_WINDOWS: ${{ needs.publish-versioned.outputs.include_windows }}
           USINE_LINUX_SIGNING_KEY: ${{ vars.USINE_LINUX_SIGNING_KEY }}
           HOMEBREW_CASK_ENABLED: ${{ vars.HOMEBREW_CASK_ENABLED }}
           HOMEBREW_PUSHED: ${{ needs.homebrew.outputs.pushed }}
@@ -1082,11 +1583,16 @@ jobs:
           DIGEST_MACOS_X64: ${{ needs.sign-macos.outputs.digest_x64 }}
           DIGEST_LINUX_X64: ${{ needs.sign-linux.outputs.digest_x64 }}
           DIGEST_LINUX_ARM64: ${{ needs.sign-linux.outputs.digest_arm64 }}
+          DIGEST_WINDOWS_X64: ${{ needs.sign-windows-installers.outputs.digest_x64 }}
+          DIGEST_WINDOWS_ARM64: ${{ needs.sign-windows-installers.outputs.digest_arm64 }}
         run: |
           set -euo pipefail
           USINE_DIGESTS="desktop-signed-macos-arm64=${DIGEST_MACOS_ARM64} desktop-signed-macos-x64=${DIGEST_MACOS_X64}"
           if [ "$USINE_INCLUDE_LINUX" = "true" ]; then
             USINE_DIGESTS="${USINE_DIGESTS} desktop-signed-linux-x64=${DIGEST_LINUX_X64} desktop-signed-linux-arm64=${DIGEST_LINUX_ARM64}"
+          fi
+          if [ "$USINE_INCLUDE_WINDOWS" = "true" ]; then
+            USINE_DIGESTS="${USINE_DIGESTS} desktop-signed-windows-x64=${DIGEST_WINDOWS_X64} desktop-signed-windows-arm64=${DIGEST_WINDOWS_ARM64}"
           fi
           export USINE_DIGESTS
           .github/release/verify-artifacts.sh "$RUNNER_TEMP/signed"

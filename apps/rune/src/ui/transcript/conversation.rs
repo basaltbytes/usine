@@ -45,6 +45,9 @@ pub struct ConversationParams<'a> {
     pub theme: &'a UsineTheme,
 }
 
+mod reading;
+pub(crate) use reading::{restore_position, virtual_key};
+
 enum TranscriptVirtualItem {
     ErrorBanner {
         row_key: String,
@@ -72,6 +75,7 @@ enum TranscriptVirtualItem {
         row_key: String,
         chapter_idx: usize,
         row_idx: usize,
+        checkpoint: Option<usize>,
         changed_speaker: Option<String>,
         is_last_overall: bool,
         is_live_tail: bool,
@@ -241,7 +245,7 @@ pub fn conversation_view(params: ConversationParams<'_>) -> El {
         is_empty_placeholder.hash(&mut version_hasher);
         visible_rows
             .first()
-            .map(|(_, row)| virtual_row_key_for_chapter_row(row))
+            .map(|(_, row)| row.key())
             .hash(&mut version_hasher);
         if !is_last_visible || chapter.live {
             visible_rows.len().hash(&mut version_hasher);
@@ -256,6 +260,8 @@ pub fn conversation_view(params: ConversationParams<'_>) -> El {
         }
 
         let total_visible = visible_rows.len();
+        let mut checkpoint = 0;
+        let mut next_row = 0;
         let mut prev_speaker: Option<&Speaker> = None;
         for (vis_row_idx, (row_idx, row_item)) in visible_rows.into_iter().enumerate() {
             prebind_row_live_clocks(row_item, params.state);
@@ -276,8 +282,20 @@ pub fn conversation_view(params: ConversationParams<'_>) -> El {
                 .flatten();
             let is_live_tail = chapter.live && vis_row_idx + 1 == total_visible;
 
+            // Include intervening rows hidden by a session filter.
+            for row in &chapter.rows[next_row..=row_idx] {
+                if chapter
+                    .checkpoints
+                    .get(checkpoint)
+                    .is_some_and(|cp| cp.key == row.key())
+                {
+                    checkpoint += 1;
+                }
+            }
+            next_row = row_idx + 1;
             items.push(TranscriptVirtualItem::Row {
-                row_key: virtual_row_key_for_chapter_row(row_item),
+                checkpoint: checkpoint.checked_sub(1),
+                row_key: row_item.key().to_owned(),
                 chapter_idx,
                 row_idx,
                 changed_speaker,
@@ -335,49 +353,54 @@ pub fn conversation_view(params: ConversationParams<'_>) -> El {
     if !has_tail_live_activity {
         rows_list = rows_list.virtual_rows_append_only();
     }
-    rows_list.virtual_rows(
-        item_count,
-        64.0,
-        move |_: &AppState, i| {
-            items_for_key
-                .get(i)
-                .map(|item| Cow::Owned(format!("vrow-{}", item.row_key())))
-                .unwrap_or_else(|| Cow::Owned(format!("transcript-item-missing-{i}")))
-        },
-        move |s: &AppState, i| {
-            let Some(item) = items_for_build.get(i) else {
-                return el().w_full().h(64.0);
+    let reading_doc = Arc::clone(&doc);
+    rows_list
+        .on_visible_rows(move |s: &mut AppState, range| {
+            let Some(run) = &mut s.active_run else {
+                return false;
             };
-            let Some(run_state) = s.active_run.as_ref() else {
-                return el().w_full().h(64.0);
-            };
-            let Some(detail) = run_state.detail.as_ref().filter(|d| d.run.id == run_id) else {
-                return el().w_full().h(64.0);
-            };
-            render_virtual_item(s, detail, run_state, &doc, item, compact)
-        },
-    )
+            reading::follow(run, &reading_doc, &items[range], compact)
+        })
+        .virtual_rows(
+            item_count,
+            64.0,
+            move |_: &AppState, i| {
+                items_for_key
+                    .get(i)
+                    .map(|item| Cow::Owned(reading::virtual_key(item.row_key())))
+                    .unwrap_or_else(|| Cow::Owned(format!("transcript-item-missing-{i}")))
+            },
+            move |s: &AppState, i| {
+                let Some(item) = items_for_build.get(i) else {
+                    return el().w_full().h(64.0);
+                };
+                let Some(run_state) = s.active_run.as_ref() else {
+                    return el().w_full().h(64.0);
+                };
+                let Some(detail) = run_state.detail.as_ref().filter(|d| d.run.id == run_id) else {
+                    return el().w_full().h(64.0);
+                };
+                let row = render_virtual_item(s, detail, run_state, &doc, item, compact);
+                if let TranscriptVirtualItem::Row {
+                    chapter_idx,
+                    row_idx,
+                    ..
+                } = item
+                    && let Some((id, first)) = &run_state.reader.first
+                    && doc.chapters[*chapter_idx].attempt_id == *id
+                    && reading::sequence(&doc.chapters[*chapter_idx].rows[*row_idx]) == Some(*first)
+                {
+                    return row.drawn_rect_into(&run_state.reader.row);
+                }
+                row
+            },
+        )
 }
 
 mod fingerprint;
 #[cfg(test)]
 pub(crate) use fingerprint::github_changes_version_hash;
 use fingerprint::*;
-fn virtual_row_key_for_chapter_row(row_item: &ChapterRow) -> String {
-    match row_item {
-        ChapterRow::Message { key, .. } => format!("row-msg-{key}"),
-        ChapterRow::Note { key, .. } => format!("row-note-{key}"),
-        ChapterRow::Burst { key, .. } => format!("burst-{key}"),
-        ChapterRow::Delegation { key, .. } => format!("delegation-{key}"),
-        ChapterRow::GitHubChange { key, .. } => format!("row-gh-{key}"),
-        ChapterRow::BoardMove { key, .. } => format!("row-board-move-{key}"),
-        ChapterRow::LoopLabels { key, .. } => format!("row-loop-labels-{key}"),
-        ChapterRow::EffectApplied { key, .. } => format!("row-effect-applied-{key}"),
-        ChapterRow::ToolAction { key, .. } => format!("row-tool-action-{key}"),
-        ChapterRow::Ending { key, .. } => format!("row-ending-{key}"),
-    }
-}
-
 fn prebind_row_live_clocks(row_item: &ChapterRow, state: &AppState) {
     match row_item {
         ChapterRow::Burst { key, tools, .. } => {
@@ -495,6 +518,13 @@ fn chapter_row_memo_version(
         .map(|o| o.projects().len())
         .hash(&mut hasher);
     let selected_error = run_state.selected_error.as_deref();
+    // Show all adds a panel disclosure without changing the enclosing tool disclosure.
+    if matches!(
+        row_item,
+        ChapterRow::Burst { .. } | ChapterRow::Delegation { .. }
+    ) {
+        run_state.disclosures.len().hash(&mut hasher);
+    }
 
     match row_item {
         ChapterRow::Message {

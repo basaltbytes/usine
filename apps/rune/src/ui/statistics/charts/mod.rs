@@ -22,7 +22,7 @@ use usine_rune_core::api::types::StatisticsView;
 
 use crate::state::AppState;
 use crate::theme::UsineTheme;
-use crate::ui::components::with_raised_shadow;
+use crate::ui::components::overlay_surface;
 use crate::ui::statistics::utc_day_label;
 
 pub(crate) use self::bars::{needs_attention_chart, throughput_chart};
@@ -327,59 +327,55 @@ fn clamp_tooltip_pos(
     [tip_x.round(), tip_y.round()]
 }
 
-/// Builds a native Catppuccin floating tooltip card sibling for interactive charts.
+/// Builds a floating tooltip card sibling for interactive charts.
 ///
 /// Every `LiveText` line carries an explicit fixed width (`width - 20.0`) + `.truncate()` +
 /// single-line placeholder so Taffy reserves full line box dimensions without unexpected clipping.
 fn floating_chart_tooltip(
     key: &str,
     width: f32,
-    third_line: bool,
     hover: &ChartHoverState,
     theme: &UsineTheme,
 ) -> El {
     let inner_w = (width - 20.0).max(40.0);
-    let mut card = col()
-        .w(width)
-        .px(10.0)
-        .py(8.0)
-        .gap(3.0)
-        .radius(8.0)
-        .fill(theme.colors.sunken)
-        .border(1.0, theme.colors.border_strong)
-        .child(
-            text("#0000 · 00 min")
-                .w(inner_w)
-                .font(theme.kit.ty.ui_medium)
-                .color(theme.colors.text)
-                .truncate()
-                .live_text(&hover.tip_line1),
-        )
-        .child(
-            text("Task summary placeholder")
-                .w(inner_w)
-                .font(theme.kit.ty.small)
-                .color(theme.colors.text_secondary)
-                .truncate()
-                .live_text(&hover.tip_line2),
-        );
-    if third_line {
-        card = card.child(
-            text("Merged 10 Dec · Click to open")
-                .w(inner_w)
-                .font(theme.kit.ty.small)
-                .color(theme.colors.text_muted)
-                .truncate()
-                .live_text(&hover.tip_line3),
-        );
-    }
-    with_raised_shadow(card, theme)
-        .key(key.to_owned())
-        .absolute(0.0, 0.0)
-        .inert()
-        .a11y_hidden()
-        .live_offset(&hover.tip_pos)
-        .live_opacity(&hover.tip_opacity)
+    overlay_surface(
+        col()
+            .w(width)
+            .px(8.0)
+            .py(8.0)
+            .gap(2.0)
+            .child(
+                text("#0000 · 00 min")
+                    .w(inner_w)
+                    .font(theme.kit.ty.ui_medium)
+                    .color(theme.colors.text)
+                    .truncate()
+                    .live_text(&hover.tip_line1),
+            )
+            .child(
+                text("Task summary placeholder")
+                    .w(inner_w)
+                    .font(theme.kit.ty.small)
+                    .color(theme.colors.text_secondary)
+                    .truncate()
+                    .live_text(&hover.tip_line2),
+            )
+            .child(
+                text("Merged 10 Dec · Click to open")
+                    .w(inner_w)
+                    .font(theme.kit.ty.small)
+                    .color(theme.colors.text_muted)
+                    .truncate()
+                    .live_text(&hover.tip_line3),
+            ),
+        theme,
+    )
+    .key(key.to_owned())
+    .absolute(0.0, 0.0)
+    .inert()
+    .a11y_hidden()
+    .live_offset(&hover.tip_pos)
+    .live_opacity(&hover.tip_opacity)
 }
 
 /// Maps local pointer `x` inside a padded bar chart `[0..w]` into column slot `0..n`.

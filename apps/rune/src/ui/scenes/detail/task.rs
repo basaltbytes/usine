@@ -129,7 +129,7 @@ pub(crate) fn scene_task(state: &mut AppState) {
                     path: None,
                     text: "Append incoming transcript events using `after=<seq>` instead of refetching the full payload on every SSE notification.\n\n- Keep duplicate sequences out of the list\n- Preserve expanded tool calls across updates".to_owned(),
                     offset: 0,
-                    length: 214,
+                    length: 209,
                 },
                 ItemEntryView {
                     entry: 2,
@@ -183,6 +183,12 @@ pub(crate) fn scene_task(state: &mut AppState) {
             next: None,
         });
     }
+}
+
+pub(crate) fn scene_task_palette(state: &mut AppState) {
+    scene_task(state);
+    state.palette_open = true;
+    state.palette_query.focused = true;
 }
 
 pub(crate) fn scene_task_files(state: &mut AppState) {
@@ -255,6 +261,43 @@ pub(crate) fn scene_task_files(state: &mut AppState) {
 }
 
 pub(crate) fn scene_task_walkthrough(state: &mut AppState) {
+    walkthrough(state, None);
+}
+
+pub(crate) fn scene_walkthrough_tables(state: &mut AppState) {
+    walkthrough(
+        state,
+        Some(json!([
+            {
+                "b": "matrix", "head": ["Fetch", "Merge"],
+                "rows": [{ "label": "Live tail", "cells": [true, true] }]
+            },
+            {
+                "b": "i18n",
+                "rows": [{
+                    "path": "i18n/fr.po", "status": "M", "lang": "fr",
+                    "additions": 2, "deletions": 1,
+                    "entries": { "new": 1, "updated": 1, "removed": 0 }
+                }]
+            },
+            {
+                "b": "diagram",
+                "intro": ["Transcript fields"],
+                "hint": ["The sequence number orders incoming events."],
+                "nodes": [{
+                    "id": "tail", "model": "Transcript", "change": "ctx",
+                    "col": 0, "row": 0,
+                    "compartments": [{ "label": "Fields", "rows": [["sequence"]] }]
+                }],
+                "edges": []
+            },
+            { "b": "table", "head": [["Field"], ["Type"]], "rows": [[["sequence"], ["u64"]]] },
+            { "b": "fence", "lang": "rust", "source": "let cursor = event.sequence;" }
+        ])),
+    );
+}
+
+fn walkthrough(state: &mut AppState, blocks: Option<serde_json::Value>) {
     scene_task(state);
     let Some(ts) = state.active_task.as_mut() else {
         return;
@@ -278,7 +321,7 @@ pub(crate) fn scene_task_walkthrough(state: &mut AppState) {
         );
     }
 
-    let payload_json = json!({
+    let mut payload_json = json!({
         "payload": {
             "format": 2,
             "walkthrough": 1,
@@ -487,6 +530,9 @@ pub(crate) fn scene_task_walkthrough(state: &mut AppState) {
         }
     });
 
+    if let Some(blocks) = blocks {
+        payload_json["payload"]["sections"][1]["blocks"] = blocks;
+    }
     ts.active_tab = Some(TaskTab::Walkthrough);
     ts.walkthrough.active_section = Some("architecture".to_owned());
     ts.outputs_cache.insert(

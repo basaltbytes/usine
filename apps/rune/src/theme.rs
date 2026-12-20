@@ -6,9 +6,24 @@
 
 pub mod icons;
 
+mod overlay;
+mod typography;
+
+pub use overlay::{ThemedOverlay, raised_shadow};
+
 use rune::color::srgb_decode;
 use rune::{Color, TextStyle};
-use rune_kit::{Kit, PaletteFocus, PaletteSeed, StateColors};
+use rune_kit::{
+    DialogMetrics, Kit, PaletteFocus, PaletteSeed, ScrollBarStyle, SegmentedMetrics, StateColors,
+    SwitchMetrics, TextAreaMetrics,
+};
+
+pub const RADIUS_XXS: f32 = 2.0;
+pub const SEGMENT_PADDING: f32 = 6.0;
+
+pub fn tone_border(color: Color) -> Color {
+    color.alpha(0.34)
+}
 
 /// Semantic color tokens driving every surface, ink level, status tone, border, and chart series.
 #[derive(Clone, Copy, Debug)]
@@ -326,7 +341,9 @@ impl UsineTheme {
         kit.c.border_strong = colors.border_strong;
         kit.c.border_focus = colors.accent;
         kit.c.border_active = colors.accent;
-        kit.c.std_border = colors.surface_hover;
+        kit.c.std_border = colors.border_subtle;
+        // Rune Kit uses the top of the knob gradient for the switch thumb border.
+        kit.c.depth_top = colors.border_strong;
 
         kit.c.hover = colors.hover_subtle;
         kit.c.pressed = colors.hover_strong;
@@ -337,6 +354,7 @@ impl UsineTheme {
         kit.c.surface_raised_base = colors.surface;
         kit.c.surface_raised_hover = colors.surface_hover;
         kit.c.scrim = colors.overlay_scrim;
+        kit.elevation.overlay = raised_shadow(colors.shadow, dark).into();
 
         kit.c.success = make_state(colors.run_succeeded);
         kit.c.warning = make_state(colors.warning);
@@ -364,6 +382,22 @@ impl UsineTheme {
         kit.ty.body = TextStyle::new(14.0, 400.0).lh(20.0);
         kit.ty.body_medium = TextStyle::new(14.0, 500.0).lh(20.0);
         kit.ty.mono = TextStyle::new(12.0, 400.0).mono().lh(16.0);
+
+        kit.ty.text_xsmall_medium = kit.ty.small_medium;
+        kit.ty.text_small_medium = kit.ty.ui_medium;
+        kit.metrics.text_area = Some(TextAreaMetrics {
+            style: kit.ty.ui,
+            ..TextAreaMetrics::kit(&kit)
+        });
+        let mut switches = SwitchMetrics::NS_SWITCH;
+        switches.mini.knob_height = 2.0 * kit.radius.sm;
+        switches.mini.inset = 2.0;
+        kit.metrics.switch = Some(switches);
+        kit.metrics.dialog = Some(DialogMetrics {
+            radius: kit.radius.lg,
+            title: Some(kit.ty.ui_medium),
+            ..DialogMetrics::kit(&kit)
+        });
 
         Self {
             name,
@@ -407,106 +441,22 @@ impl UsineTheme {
         }
     }
 
-    pub fn heading_xl(&self) -> TextStyle {
-        TextStyle::new(20.0, 600.0).lh(28.0).tracking(-0.2)
+    pub fn scroll_bar(&self) -> ScrollBarStyle {
+        // Rune rounds the thumb to half its widest dimension on hover.
+        ScrollBarStyle::from_kit(&self.kit).hover_width(self.kit.radius.xs * 2.0)
     }
 
-    pub fn heading_lg(&self) -> TextStyle {
-        TextStyle::new(16.0, 600.0).lh(24.0).tracking(-0.1)
-    }
-
-    pub fn heading_md(&self) -> TextStyle {
-        TextStyle::new(14.0, 600.0).lh(20.0).tracking(-0.1)
-    }
-
-    pub fn heading_sm(&self) -> TextStyle {
-        TextStyle::new(13.0, 600.0).lh(18.0)
-    }
-
-    pub fn display_lg(&self) -> TextStyle {
-        TextStyle::new(24.0, 600.0).lh(28.0).features("'tnum' 1")
-    }
-
-    pub fn display_md(&self) -> TextStyle {
-        TextStyle::new(20.0, 600.0).lh(24.0).features("'tnum' 1")
-    }
-
-    pub fn display_sm(&self) -> TextStyle {
-        TextStyle::new(16.0, 600.0).lh(20.0).features("'tnum' 1")
-    }
-
-    pub fn table_cell(&self) -> TextStyle {
-        TextStyle::new(12.0, 400.0).lh(20.0)
-    }
-
-    pub fn table_cell_medium(&self) -> TextStyle {
-        TextStyle::new(12.0, 500.0).lh(20.0)
-    }
-
-    pub fn table_cell_tabular(&self) -> TextStyle {
-        TextStyle::new(12.0, 400.0).lh(20.0).features("'tnum' 1")
-    }
-
-    pub fn table_cell_tabular_medium(&self) -> TextStyle {
-        TextStyle::new(12.0, 500.0).lh(20.0).features("'tnum' 1")
-    }
-
-    pub fn mono_md(&self) -> TextStyle {
-        TextStyle::new(13.0, 500.0).mono().lh(20.0)
-    }
-
-    pub fn mono_sm(&self) -> TextStyle {
-        TextStyle::new(11.5, 500.0)
-            .mono()
-            .lh(16.0)
-            .features("'tnum' 1")
-    }
-
-    pub fn mono_xs(&self) -> TextStyle {
-        TextStyle::new(10.5, 600.0)
-            .mono()
-            .lh(14.0)
-            .features("'tnum' 1")
-    }
-
-    pub fn tabular_sm(&self) -> TextStyle {
-        TextStyle::new(12.0, 500.0).lh(16.0).features("'tnum' 1")
-    }
-
-    pub fn tabular_xs(&self) -> TextStyle {
-        TextStyle::new(12.0, 400.0).lh(16.0).features("'tnum' 1")
-    }
-
-    pub fn mono_table(&self) -> TextStyle {
-        TextStyle::new(12.0, 400.0)
-            .mono()
-            .lh(20.0)
-            .features("'tnum' 1")
-    }
-
-    pub fn badge_xs(&self) -> TextStyle {
-        TextStyle::new(11.0, 500.0).lh(14.0)
-    }
-
-    pub fn badge_xs_bold(&self) -> TextStyle {
-        TextStyle::new(11.0, 600.0).lh(14.0)
-    }
-
-    pub fn overline(&self) -> TextStyle {
-        TextStyle::new(11.0, 600.0).lh(16.0).tracking(0.5)
-    }
-
-    pub fn prose_body(&self) -> TextStyle {
-        TextStyle::new(14.0, 400.0).lh(22.0)
-    }
-
-    pub fn prose_heading(&self, level: u8) -> TextStyle {
-        let (size, lh) = match level {
-            1 => (17.0, 24.0),
-            2 => (15.0, 22.0),
-            _ => (13.0, 20.0),
-        };
-        TextStyle::new(size, 600.0).lh(lh).tracking(-0.1)
+    pub fn segmented_kit(&self) -> Kit {
+        // SegmentedControl sets the line height to 13 scaled points independently of ty.ui.
+        let label = self.kit.ty.ui_compact;
+        let mut kit = self.kit.with_text_scale(label.line_height / 13.0);
+        kit.ty.ui = label;
+        kit.metrics.segmented = Some(SegmentedMetrics {
+            padding_x: SEGMENT_PADDING,
+            ..SegmentedMetrics::kit(&self.kit)
+        });
+        kit.segments_fit_labels = true;
+        kit
     }
 
     /// Picks readable dark or light ink for a badge background color.

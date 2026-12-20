@@ -1,7 +1,11 @@
-//! `⌘K` Command Palette overlay for fast navigation, full-mode destinations, cached Task/Run
-//! search, and global actions.
+//! Command palette for page actions, navigation, cached task and run search, and global actions.
 
+pub(crate) mod page;
+
+use crate::ui::components::read::DetailPrefetch;
+use page::PageCommands;
 use std::collections::HashSet;
+use std::rc::Rc;
 
 use rune::{El, Key, KeyEvent, ScrollSpec, Tx, col, el, row, text};
 use rune_kit::{ScrollBar, TextInput, scrim};
@@ -10,7 +14,7 @@ use usine_rune_core::commands::AppCommand;
 
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::keycap;
+use crate::ui::components::{compact_empty_state, keycap, overlay_surface};
 use crate::ui::run::parts::{short_loop_name, short_prefix};
 
 const MAX_DYNAMIC_TASK_RESULTS: usize = 12;
@@ -18,6 +22,8 @@ const MAX_DYNAMIC_RUN_RESULTS: usize = 12;
 
 #[derive(Clone)]
 enum PaletteAction {
+    Page(page::Handler),
+    Denied,
     Navigate(Route),
     OpenRun(String),
     RefreshAll,
@@ -28,45 +34,52 @@ enum PaletteAction {
 struct PaletteEntry {
     id: String,
     title: String,
-    subtitle: Option<String>,
-    shortcut: Option<&'static str>,
+    subtitle: String,
     action: PaletteAction,
 }
 
-pub fn handle_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    let items = palette_entries(state);
+fn handle_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx, items: &[PaletteEntry]) -> bool {
     match ev.key {
         Key::Escape => {
             state.palette_open = false;
             true
         }
-        Key::Down => {
-            if !items.is_empty() {
-                state.palette_index = (state.palette_index + 1).min(items.len() - 1);
-            }
-            true
-        }
-        Key::Up => {
-            state.palette_index = state.palette_index.saturating_sub(1);
+        Key::Down | Key::Up => {
+            let last = items.len().saturating_sub(1);
+            let current = state.palette_index.min(last);
+            state.palette_index = if ev.key == Key::Down {
+                (current + 1).min(last)
+            } else {
+                current.saturating_sub(1)
+            };
+            tx.scroll_into_view_in(
+                "palette-list-scroll",
+                format!("palette-row-{}", state.palette_index),
+            );
             true
         }
         Key::Enter => {
-            if let Some(item) = items.get(state.palette_index) {
-                execute_palette_action(state, item.action.clone(), tx);
-            }
-            state.palette_open = false;
+            submit(state, items, tx);
             true
         }
         _ => false,
     }
 }
 
-pub fn overlay(state: &AppState, theme: &UsineTheme) -> El {
-    let entries = palette_entries(state);
+fn submit(state: &mut AppState, items: &[PaletteEntry], tx: &mut Tx) {
+    if let Some(item) = items.get(state.palette_index.min(items.len().saturating_sub(1))) {
+        execute_palette_action(state, item.action.clone(), tx);
+    }
+}
+
+pub(crate) fn overlay(state: &AppState, theme: &UsineTheme, page: PageCommands) -> El {
+    let entries = Rc::new(palette_entries(state, page));
+    let keys = entries.clone();
+    let submit_items = entries.clone();
     let selected_idx = state.palette_index.min(entries.len().saturating_sub(1));
 
     let search_input = TextInput::new(&state.palette_query)
-        .label("Jump to destination")
+        .label("Search commands")
         .placeholder("Jump to…")
         .leading_icon(&icons::SEARCH)
         .width(None)
@@ -74,53 +87,41 @@ pub fn overlay(state: &AppState, theme: &UsineTheme) -> El {
         .autofocus()
         .on_edit(|s: &mut AppState| &mut s.palette_query)
         .on_change(|s: &mut AppState, _| s.palette_index = 0)
-        .on_key(|s: &mut AppState, ev, tx| handle_key(s, ev, tx))
-        .on_submit(|s: &mut AppState, tx| {
-            let items = palette_entries(s);
-            let idx = s.palette_index.min(items.len().saturating_sub(1));
-            if let Some(item) = items.get(idx) {
-                execute_palette_action(s, item.action.clone(), tx);
-            }
-            s.palette_open = false;
-        })
+        .on_key(move |s: &mut AppState, ev, tx| handle_key(s, ev, tx, &keys))
+        .on_submit(move |s: &mut AppState, tx| submit(s, &submit_items, tx))
         .build(&theme.kit)
         .key("palette-search");
 
     let mut list = col().w_full().padding(6.0).gap(2.0);
     if entries.is_empty() {
-        list = list.child(
-            row().w_full().py(18.0).center().child(
-                text("No matching destinations")
-                    .font(theme.kit.ty.ui)
-                    .color(theme.colors.text_muted),
-            ),
-        );
+        list = list.child(compact_empty_state("No matching commands", theme));
     } else {
+        let mut previous_group = None;
         for (idx, item) in entries.iter().enumerate() {
+            let disabled = matches!(item.action, PaletteAction::Denied);
+            let group = match item.action {
+                PaletteAction::Page(_) | PaletteAction::Denied => "On this page",
+                PaletteAction::RefreshAll | PaletteAction::ToggleSidebar => "Actions",
+                PaletteAction::OpenRun(_) => "Runs",
+                PaletteAction::Navigate(Route::TaskDetail { .. }) => "Tasks",
+                PaletteAction::Navigate(_) => "Destinations",
+            };
+            if previous_group != Some(group) {
+                list = list.child(
+                    row().px(8.0).py(6.0).child(
+                        text(group)
+                            .font(theme.kit.ty.small_medium)
+                            .color(theme.colors.text_muted),
+                    ),
+                );
+                previous_group = Some(group);
+            }
             let is_sel = idx == selected_idx;
             let action = item.action.clone();
-            let mut label_col = col().gap(2.0).grow(1.0).shrink().min_w(0.0).child(
-                text(item.title.clone())
-                    .font(theme.kit.ty.ui_medium)
-                    .color(if is_sel {
-                        theme.colors.accent
-                    } else {
-                        theme.colors.text
-                    })
-                    .truncate(),
-            );
-            if let Some(sub) = &item.subtitle {
-                label_col = label_col.child(
-                    text(sub.clone())
-                        .font(theme.kit.ty.small)
-                        .color(theme.colors.text_muted)
-                        .truncate(),
-                );
-            }
             let mut row_el = row()
                 .key(format!("palette-item-{}", item.id))
                 .w_full()
-                .px(10.0)
+                .px(8.0)
                 .py(8.0)
                 .gap(8.0)
                 .center_y()
@@ -131,32 +132,79 @@ pub fn overlay(state: &AppState, theme: &UsineTheme) -> El {
                 } else {
                     rune::Color::TRANSPARENT
                 })
-                .hover(theme.colors.surface)
-                .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
-                    execute_palette_action(s, action.clone(), tx);
-                    s.palette_open = false;
-                })
-                .child(label_col);
-            if let Some(sc) = item.shortcut {
-                row_el = row_el.child(keycap(sc, theme));
+                .role("button")
+                .label(item.title.clone())
+                .disabled(disabled)
+                .child(
+                    col()
+                        .gap(2.0)
+                        .grow(1.0)
+                        .shrink()
+                        .min_w(0.0)
+                        .child(
+                            text(item.title.clone())
+                                .font(theme.kit.ty.ui_medium)
+                                .color(if disabled {
+                                    theme.colors.text_faint
+                                } else if is_sel {
+                                    theme.colors.accent
+                                } else {
+                                    theme.colors.text
+                                })
+                                .truncate(),
+                        )
+                        .children((!item.subtitle.is_empty()).then(|| {
+                            text(item.subtitle.clone())
+                                .font(theme.kit.ty.small)
+                                .color(theme.colors.text_muted)
+                                .wrap()
+                                .w_full()
+                        })),
+                );
+            let shortcut = match item.action {
+                PaletteAction::RefreshAll => Some("⌘R"),
+                PaletteAction::ToggleSidebar => Some("⇧⌘B"),
+                _ => None,
+            };
+            if let Some(keys) = shortcut {
+                row_el = row_el.child(keycap(keys, theme));
             }
-            list = list.child(row_el);
+            if !disabled {
+                row_el = match &item.action {
+                    PaletteAction::OpenRun(id) => row_el.prefetch_run(id),
+                    PaletteAction::Navigate(Route::TaskDetail {
+                        repository, number, ..
+                    }) => row_el.prefetch_task(repository, *number),
+                    _ => row_el,
+                };
+                row_el = row_el.hover(theme.colors.surface).on_press_tx(
+                    move |s: &mut AppState, tx: &mut Tx| {
+                        execute_palette_action(s, action.clone(), tx);
+                    },
+                );
+            }
+            list = list.child(
+                col()
+                    .w_full()
+                    .key(format!("palette-row-{idx}"))
+                    .child(row_el),
+            );
         }
     }
 
-    let modal_panel = col()
+    let modal_panel = overlay_surface(col(), theme)
         .key("command-palette-panel")
-        .w(540.0)
+        .role("dialog")
+        .label("Command palette")
+        .hit()
+        .on_press(|_: &mut AppState| {})
+        .w(theme.layout.modal_md_w)
         .max_h(440.0)
-        .radius(theme.kit.radius.lg)
-        .fill(theme.colors.panel)
-        .border(1.0, theme.colors.border_strong)
-        .clip_rounded(theme.kit.radius.lg)
         .child(
             row()
                 .w_full()
                 .px(12.0)
-                .py(10.0)
+                .py(8.0)
                 .center_y()
                 .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
                 .child(search_input),
@@ -172,7 +220,7 @@ pub fn overlay(state: &AppState, theme: &UsineTheme) -> El {
                     stick_bottom: false,
                 })
                 .child(list)
-                .scroll_bar(&theme.kit),
+                .scroll_bar_styled(theme.scroll_bar()),
         )
         .child(
             row()
@@ -181,7 +229,7 @@ pub fn overlay(state: &AppState, theme: &UsineTheme) -> El {
                 .py(8.0)
                 .gap(12.0)
                 .center_y()
-                .fill(theme.colors.sunken)
+                .fill(theme.colors.panel)
                 .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
                 .child(keycap("↑↓", theme))
                 .child(
@@ -191,7 +239,7 @@ pub fn overlay(state: &AppState, theme: &UsineTheme) -> El {
                 )
                 .child(keycap("↵", theme))
                 .child(
-                    text("Open")
+                    text("Select")
                         .font(theme.kit.ty.small)
                         .color(theme.colors.text_muted),
                 )
@@ -215,27 +263,26 @@ pub fn overlay(state: &AppState, theme: &UsineTheme) -> El {
             col()
                 .w_full()
                 .h_full()
-                .pt(88.0)
+                .pt(24.0)
                 .items_center()
                 .child(modal_panel),
         )
 }
 
-fn palette_entries(state: &AppState) -> Vec<PaletteEntry> {
-    let mut all = vec![PaletteEntry {
+fn palette_entries(state: &AppState, page: PageCommands) -> Vec<PaletteEntry> {
+    let mut all = page.entries();
+    all.push(PaletteEntry {
         id: "overview".to_owned(),
         title: "Overview".to_owned(),
-        subtitle: Some("Attention, active runs, and workers".to_owned()),
-        shortcut: None,
+        subtitle: "Attention, active runs, and workers".to_owned(),
         action: PaletteAction::Navigate(Route::Overview),
-    }];
+    });
 
     if state.shows_conversations() {
         all.push(PaletteEntry {
             id: "conversations".to_owned(),
             title: "Conversations".to_owned(),
-            subtitle: Some("Supervisor threads".to_owned()),
-            shortcut: None,
+            subtitle: "Supervisor threads".to_owned(),
             action: PaletteAction::Navigate(Route::Conversations),
         });
     }
@@ -244,8 +291,7 @@ fn palette_entries(state: &AppState) -> Vec<PaletteEntry> {
         all.push(PaletteEntry {
             id: "setup".to_owned(),
             title: "Setup".to_owned(),
-            subtitle: Some("GitHub identity and providers".to_owned()),
-            shortcut: None,
+            subtitle: "GitHub identity and providers".to_owned(),
             action: PaletteAction::Navigate(Route::Setup),
         });
     }
@@ -256,8 +302,7 @@ fn palette_entries(state: &AppState) -> Vec<PaletteEntry> {
         all.push(PaletteEntry {
             id: format!("board-{pid}"),
             title: format!("{name} · Board"),
-            subtitle: Some("Lanes and tasks".to_owned()),
-            shortcut: None,
+            subtitle: "Lanes and tasks".to_owned(),
             action: PaletteAction::Navigate(Route::Board {
                 project: pid.clone(),
             }),
@@ -265,8 +310,7 @@ fn palette_entries(state: &AppState) -> Vec<PaletteEntry> {
         all.push(PaletteEntry {
             id: format!("tasks-{pid}"),
             title: format!("{name} · Tasks"),
-            subtitle: Some("Tasks, runs, and usage".to_owned()),
-            shortcut: None,
+            subtitle: "Tasks, runs, and usage".to_owned(),
             action: PaletteAction::Navigate(Route::Tasks {
                 project: pid.clone(),
             }),
@@ -274,8 +318,7 @@ fn palette_entries(state: &AppState) -> Vec<PaletteEntry> {
         all.push(PaletteEntry {
             id: format!("loops-{pid}"),
             title: format!("{name} · Loops"),
-            subtitle: Some("Triggers and pause state".to_owned()),
-            shortcut: None,
+            subtitle: "Triggers and pause state".to_owned(),
             action: PaletteAction::Navigate(Route::Loops {
                 project: pid.clone(),
             }),
@@ -284,8 +327,7 @@ fn palette_entries(state: &AppState) -> Vec<PaletteEntry> {
             all.push(PaletteEntry {
                 id: format!("project-settings-{pid}"),
                 title: format!("{name} · Settings"),
-                subtitle: Some("Repositories and labels".to_owned()),
-                shortcut: None,
+                subtitle: "Repositories and labels".to_owned(),
                 action: PaletteAction::Navigate(Route::ProjectSettings {
                     project: pid.clone(),
                 }),
@@ -293,8 +335,7 @@ fn palette_entries(state: &AppState) -> Vec<PaletteEntry> {
             all.push(PaletteEntry {
                 id: format!("project-access-{pid}"),
                 title: format!("{name} · Access"),
-                subtitle: Some("Role bindings and grants".to_owned()),
-                shortcut: None,
+                subtitle: "Role bindings and grants".to_owned(),
                 action: PaletteAction::Navigate(Route::ProjectAccess {
                     project: pid.clone(),
                 }),
@@ -303,8 +344,7 @@ fn palette_entries(state: &AppState) -> Vec<PaletteEntry> {
                 all.push(PaletteEntry {
                     id: format!("project-history-{pid}"),
                     title: format!("{name} · History"),
-                    subtitle: Some("Configuration revisions".to_owned()),
-                    shortcut: None,
+                    subtitle: "Configuration revisions".to_owned(),
                     action: PaletteAction::Navigate(Route::ProjectHistory { project: pid }),
                 });
             }
@@ -316,29 +356,25 @@ fn palette_entries(state: &AppState) -> Vec<PaletteEntry> {
             all.push(PaletteEntry {
                 id: "new-project".to_owned(),
                 title: "New project".to_owned(),
-                subtitle: None,
-                shortcut: None,
+                subtitle: String::new(),
                 action: PaletteAction::Navigate(Route::NewProject),
             });
             all.push(PaletteEntry {
                 id: "instance-agents".to_owned(),
                 title: "Instance · Agents".to_owned(),
-                subtitle: Some("Models and personas".to_owned()),
-                shortcut: None,
+                subtitle: "Models and personas".to_owned(),
                 action: PaletteAction::Navigate(Route::Agents),
             });
             all.push(PaletteEntry {
                 id: "instance-workers".to_owned(),
                 title: "Instance · Workers".to_owned(),
-                subtitle: Some("Pools and preflight".to_owned()),
-                shortcut: None,
+                subtitle: "Pools and preflight".to_owned(),
                 action: PaletteAction::Navigate(Route::Workers),
             });
             all.push(PaletteEntry {
                 id: "instance-plugins".to_owned(),
                 title: "Instance · Plugins".to_owned(),
-                subtitle: Some("Installed plugins".to_owned()),
-                shortcut: None,
+                subtitle: "Installed plugins".to_owned(),
                 action: PaletteAction::Navigate(Route::Plugins),
             });
         }
@@ -346,8 +382,7 @@ fn palette_entries(state: &AppState) -> Vec<PaletteEntry> {
             all.push(PaletteEntry {
                 id: "instance-members".to_owned(),
                 title: "Instance · Members".to_owned(),
-                subtitle: Some("Members and GitHub logins".to_owned()),
-                shortcut: None,
+                subtitle: "Members and GitHub logins".to_owned(),
                 action: PaletteAction::Navigate(Route::Members),
             });
         }
@@ -356,24 +391,21 @@ fn palette_entries(state: &AppState) -> Vec<PaletteEntry> {
                 all.push(PaletteEntry {
                     id: "instance-settings".to_owned(),
                     title: "Instance · Settings".to_owned(),
-                    subtitle: Some("Providers, repositories, and upgrades".to_owned()),
-                    shortcut: None,
+                    subtitle: "Providers, repositories, and upgrades".to_owned(),
                     action: PaletteAction::Navigate(Route::InstanceSettings),
                 });
             }
             all.push(PaletteEntry {
                 id: "instance-access".to_owned(),
                 title: "Instance · Access".to_owned(),
-                subtitle: Some("Role bindings and grants".to_owned()),
-                shortcut: None,
+                subtitle: "Role bindings and grants".to_owned(),
                 action: PaletteAction::Navigate(Route::InstanceAccess),
             });
             if state.is_admin() {
                 all.push(PaletteEntry {
                     id: "instance-history".to_owned(),
                     title: "Instance · History".to_owned(),
-                    subtitle: Some("Configuration revisions".to_owned()),
-                    shortcut: None,
+                    subtitle: "Configuration revisions".to_owned(),
                     action: PaletteAction::Navigate(Route::InstanceHistory),
                 });
             }
@@ -382,8 +414,7 @@ fn palette_entries(state: &AppState) -> Vec<PaletteEntry> {
             all.push(PaletteEntry {
                 id: "tokens".to_owned(),
                 title: "Tokens".to_owned(),
-                subtitle: Some("API access tokens".to_owned()),
-                shortcut: None,
+                subtitle: "API access tokens".to_owned(),
                 action: PaletteAction::Navigate(Route::Tokens),
             });
         }
@@ -392,15 +423,13 @@ fn palette_entries(state: &AppState) -> Vec<PaletteEntry> {
     all.push(PaletteEntry {
         id: "refresh".to_owned(),
         title: "Refresh all".to_owned(),
-        subtitle: None,
-        shortcut: Some("⌘R"),
+        subtitle: String::new(),
         action: PaletteAction::RefreshAll,
     });
     all.push(PaletteEntry {
         id: "toggle-sidebar".to_owned(),
         title: "Toggle sidebar".to_owned(),
-        subtitle: None,
-        shortcut: Some("⇧⌘B"),
+        subtitle: String::new(),
         action: PaletteAction::ToggleSidebar,
     });
 
@@ -413,9 +442,7 @@ fn palette_entries(state: &AppState) -> Vec<PaletteEntry> {
         .into_iter()
         .filter(|e| {
             e.title.to_ascii_lowercase().contains(&q)
-                || e.subtitle
-                    .as_deref()
-                    .is_some_and(|s| s.to_ascii_lowercase().contains(&q))
+                || e.subtitle.to_ascii_lowercase().contains(&q)
         })
         .collect();
 
@@ -451,8 +478,7 @@ fn append_matching_tasks(state: &AppState, q: &str, out: &mut Vec<PaletteEntry>)
         out.push(PaletteEntry {
             id: format!("task-{repository}-{number}"),
             title: format!("#{number} {title}"),
-            subtitle: Some(format!("Task · {repository}")),
-            shortcut: None,
+            subtitle: format!("Task · {repository}"),
             action: PaletteAction::Navigate(Route::TaskDetail {
                 project: project_id.to_owned(),
                 repository: repository.to_owned(),
@@ -529,8 +555,7 @@ fn append_matching_runs(state: &AppState, q: &str, out: &mut Vec<PaletteEntry>) 
                 short_prefix(run_id, 8),
                 short_loop_name(loop_name)
             ),
-            subtitle: Some(format!("{repository} · {item_key}")),
-            shortcut: None,
+            subtitle: format!("{repository} · {item_key}"),
             action: PaletteAction::OpenRun(run_id.to_owned()),
         });
     };
@@ -567,9 +592,12 @@ fn append_matching_runs(state: &AppState, q: &str, out: &mut Vec<PaletteEntry>) 
 
 fn execute_palette_action(state: &mut AppState, action: PaletteAction, tx: &mut Tx) {
     match action {
+        PaletteAction::Denied => return,
+        PaletteAction::Page(run) => run(state, tx),
         PaletteAction::Navigate(route) => state.request_navigate_tx(route, tx),
         PaletteAction::OpenRun(run_id) => state.open_run_drawer(run_id),
         PaletteAction::RefreshAll => state.send(AppCommand::RefreshAll),
         PaletteAction::ToggleSidebar => state.sidebar.toggle(),
     }
+    state.palette_open = false;
 }

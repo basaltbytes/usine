@@ -2,14 +2,14 @@ use super::form::agent_form_body;
 use super::{build_agent_json, effort_tone, harness_badge_el};
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::empty_state;
+use crate::ui::components::{Column, data_table, empty_state, surface_card};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
-    EditorLayout, PageKind, create_entity_panel, dispatch_entity_save, settings_page,
-    settings_page_header, status_pill,
+    EditorLayout, create_entity_panel, dispatch_entity_save, settings_page, settings_page_header,
+    status_pill,
 };
-use rune::{Cursor, El, col, icon, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune::{Cursor, El, col, row, text};
+use rune_kit::{Button, ButtonVariant, Callout, ControlSize};
 use usine_rune_core::api::types::{AgentConfigSummary, InvalidAgentView};
 
 // ---------------------------------------------------------------------------
@@ -30,47 +30,25 @@ fn agent_counts_subtitle(valid: usize, invalid: usize) -> String {
 }
 
 fn invalid_agents_alert_card(invalid: &[InvalidAgentView], theme: &UsineTheme) -> El {
-    let mut list = col()
-        .key("agents-invalid-card")
-        .role("alert")
-        .w_full()
-        .padding(14.0)
-        .gap(10.0)
-        .radius(theme.kit.radius.md)
-        .fill(theme.colors.run_failed.alpha(0.08))
-        .border(1.0, theme.colors.run_failed.alpha(0.38))
-        .child(
-            row()
-                .gap(8.0)
-                .center_y()
-                .child(icon(&icons::ALERT, 15.0).color(theme.colors.run_failed))
-                .child(
-                    text(if invalid.len() == 1 {
-                        "1 agent file failed to load".to_owned()
-                    } else {
-                        format!("{} agent files failed to load", invalid.len())
-                    })
-                    .font(theme.kit.ty.ui_medium)
-                    .color(theme.colors.run_failed),
-                ),
-        );
+    let mut list = Callout::danger().title(if invalid.len() == 1 {
+        "1 agent file failed to load".to_owned()
+    } else {
+        format!("{} agent files failed to load", invalid.len())
+    });
 
     for (idx, inv) in invalid.iter().enumerate() {
         let target_name = inv.name.clone();
         let safe_name = sanitize_key_segment(&inv.name);
-        let row_el = row()
+        let row_el = surface_card(row(), theme)
             .key(format!("invalid-agent-row-{safe_name}-{idx}"))
             .role("button")
             .label(format!("Inspect invalid agent {}", inv.name))
             .w_full()
-            .px(10.0)
+            .px(8.0)
             .py(8.0)
-            .gap(10.0)
+            .gap(12.0)
             .center_y()
             .flex_wrap()
-            .radius(theme.kit.radius.sm)
-            .fill(theme.colors.sunken.alpha(0.55))
-            .border(1.0, theme.colors.run_failed.alpha(0.28))
             .cursor(Cursor::Pointer)
             .focusable(true)
             .hover_fill(theme.colors.run_failed.alpha(0.14))
@@ -103,57 +81,22 @@ fn invalid_agents_alert_card(invalid: &[InvalidAgentView], theme: &UsineTheme) -
         list = list.child(row_el);
     }
 
-    list
+    list.build(&theme.kit).key("agents-invalid-alert")
 }
 
 fn agents_table_card(state: &AppState, agents: &[AgentConfigSummary], theme: &UsineTheme) -> El {
-    let header = row()
-        .w_full()
-        .px(16.0)
-        .py(9.0)
-        .gap(12.0)
-        .center_y()
-        .fill(theme.colors.surface.alpha(0.32))
-        .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
-        .child(
-            row().w(160.0).shrink_by(0.0).child(
-                text("Agent")
-                    .font(theme.kit.ty.small_medium)
-                    .color(theme.colors.text_muted),
-            ),
-        )
-        .child(
-            row().w(150.0).shrink_by(0.0).child(
-                text("Harness")
-                    .font(theme.kit.ty.small_medium)
-                    .color(theme.colors.text_muted),
-            ),
-        )
-        .child(
-            row().grow(1.2).min_w(160.0).child(
-                text("Model")
-                    .font(theme.kit.ty.small_medium)
-                    .color(theme.colors.text_muted),
-            ),
-        )
-        .child(
-            row().w(92.0).shrink_by(0.0).child(
-                text("Effort")
-                    .font(theme.kit.ty.small_medium)
-                    .color(theme.colors.text_muted),
-            ),
-        )
-        .child(
-            row().grow(1.0).min_w(120.0).child(
-                text("Loops")
-                    .font(theme.kit.ty.small_medium)
-                    .color(theme.colors.text_muted),
-            ),
-        );
-
-    let mut table_inner = col().w_full().min_w(760.0).child(header);
-
-    for (idx, agent) in agents.iter().enumerate() {
+    let table = data_table(
+        "agents-list",
+        [
+            Column::Flex("Agent", 160.0),
+            Column::Left("Harness", 150.0),
+            Column::Left("Model", 208.0),
+            Column::Left("Effort", 92.0),
+            Column::Left("Loops", 200.0),
+        ],
+    );
+    let mut rows = Vec::new();
+    for agent in agents {
         let safe_name = sanitize_key_segment(&agent.name);
         let target = agent.name.clone();
         let loops_text = if agent.loops.is_empty() {
@@ -167,42 +110,34 @@ fn agents_table_card(state: &AppState, agents: &[AgentConfigSummary], theme: &Us
             theme.colors.text_muted
         };
 
-        let mut row_el = row()
-            .key(format!("agent-row-{safe_name}"))
-            .role("button")
-            .label(format!("Open agent {}", agent.name))
-            .w_full()
-            .px(16.0)
-            .py(11.0)
-            .gap(12.0)
-            .center_y()
-            .cursor(Cursor::Pointer)
-            .focusable(true)
-            .hover_fill(theme.colors.hover_subtle)
-            .on_press(move |s: &mut AppState| {
-                s.request_navigate(Route::AgentDetail {
-                    agent: target.clone(),
-                });
-            })
-            .child(
-                row().w(160.0).shrink_by(0.0).child(
+        let row_el = table.row(
+            row()
+                .key(format!("agent-row-{safe_name}"))
+                .role("button")
+                .label(format!("Open agent {}", agent.name))
+                .py(12.0)
+                .center_y()
+                .cursor(Cursor::Pointer)
+                .focusable(true)
+                .hover_fill(theme.colors.hover_subtle)
+                .on_press(move |s: &mut AppState| {
+                    s.request_navigate(Route::AgentDetail {
+                        agent: target.clone(),
+                    });
+                }),
+            [
+                row().child(
                     text(agent.name.clone())
-                        .font(theme.kit.ty.ui_medium)
+                        .font(theme.body_sm())
                         .color(theme.colors.text)
                         .truncate()
                         .shrink()
                         .min_w(0.0),
                 ),
-            )
-            .child(
                 row()
-                    .w(150.0)
-                    .shrink_by(0.0)
                     .center_y()
                     .child(harness_badge_el(state, &agent.harness, theme)),
-            )
-            .child(
-                row().grow(1.2).shrink().min_w(160.0).child(
+                row().child(
                     text(agent.model.clone())
                         .font(theme.mono_sm())
                         .color(theme.colors.text_secondary)
@@ -210,37 +145,24 @@ fn agents_table_card(state: &AppState, agents: &[AgentConfigSummary], theme: &Us
                         .shrink()
                         .min_w(0.0),
                 ),
-            )
-            .child(row().w(92.0).shrink_by(0.0).center_y().child(status_pill(
-                &agent.effort,
-                effort_tone(&agent.effort, theme),
-                theme,
-            )))
-            .child(
-                row().grow(1.0).shrink().min_w(120.0).child(
+                row().center_y().child(status_pill(
+                    &agent.effort,
+                    effort_tone(&agent.effort, theme),
+                    theme,
+                )),
+                row().child(
                     text(loops_text)
-                        .font(theme.kit.ty.small)
+                        .font(theme.body_sm())
                         .color(loops_color)
                         .truncate()
                         .shrink()
                         .min_w(0.0),
                 ),
-            );
-
-        if idx + 1 < agents.len() {
-            row_el = row_el.border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle);
-        }
-        table_inner = table_inner.child(row_el);
+            ],
+        );
+        rows.push(row_el);
     }
-
-    col()
-        .key("agents-list-table")
-        .w_full()
-        .radius(theme.kit.radius.md)
-        .fill(theme.colors.panel)
-        .border(1.0, theme.colors.border_subtle)
-        .clip_soft(0.0)
-        .child(col().w_full().scroll_x().child(table_inner))
+    table.build(rows, theme)
 }
 
 // ---------------------------------------------------------------------------
@@ -272,7 +194,7 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
             },
             theme,
         );
-        return settings_page("agents-create-scroll", PageKind::Form, panel, theme);
+        return settings_page("agents-create-scroll", panel, theme);
     }
 
     let valid_agents: &[AgentConfigSummary] = state
@@ -297,15 +219,18 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
             .key("agents-new-button")
     });
 
-    let mut content = col()
-        .key("agents-list-content")
-        .w_full()
-        .child(settings_page_header(
-            "Agents",
-            Some(&subtitle),
-            new_btn,
-            theme,
-        ));
+    let mut content =
+        col()
+            .key("agents-list-content")
+            .w_full()
+            .gap(16.0)
+            .child(settings_page_header(
+                state,
+                "Agents",
+                Some(&subtitle),
+                new_btn,
+                theme,
+            ));
 
     if !invalid_agents.is_empty() {
         content = content.child(invalid_agents_alert_card(invalid_agents, theme));
@@ -334,5 +259,5 @@ pub fn list_view(state: &AppState, theme: &UsineTheme, _overlays: &mut Vec<El>) 
         content = content.child(agents_table_card(state, valid_agents, theme));
     }
 
-    settings_page("agents-list-scroll", PageKind::List, content, theme)
+    settings_page("agents-list-scroll", content, theme)
 }

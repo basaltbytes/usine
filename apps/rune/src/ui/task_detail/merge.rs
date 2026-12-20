@@ -9,7 +9,8 @@ use usine_rune_core::api::types::{PullRequestMergeCheckView, TaskItemView, TaskV
 use usine_rune_core::commands::AppCommand;
 
 use crate::state::{AppState, TaskState};
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{ThemedOverlay, UsineTheme, icons};
+use crate::ui::palette::page::{self, PageButton};
 use crate::ui::run::parts::short_prefix;
 
 const MERGE_BRANCH_DELETED_NOTE: &str =
@@ -79,7 +80,7 @@ fn pr_merge_control(
             row()
                 .key(format!("task-merging-{pr_num}"))
                 .h(28.0)
-                .px(10.0)
+                .px(8.0)
                 .center_y()
                 .radius(theme.kit.radius.sm)
                 .fill(theme.colors.surface)
@@ -168,14 +169,17 @@ fn pr_merge_control(
                 .icon(&icons::CHECK)
                 .variant(ButtonVariant::Contrast)
                 .control_size(ControlSize::Regular)
-                .disabled(task_state.merging_pr.is_some())
                 .help(tip)
-                .on_press(move |s: &mut AppState| {
-                    if let Some(active) = s.active_task.as_mut() {
-                        active.merge_error = None;
-                        active.confirm_merge_pr = Some((pr_num, head.clone()));
-                    }
-                })
+                .page_action(
+                    format!("Merge #{pr_num}"),
+                    task_state.merging_pr.is_none(),
+                    move |s: &mut AppState| {
+                        if let Some(active) = s.active_task.as_mut() {
+                            active.merge_error = None;
+                            active.confirm_merge_pr = Some((pr_num, head.clone()));
+                        }
+                    },
+                )
                 .build(&theme.kit)
                 .key(format!("task-merge-btn-{pr_num}"))
                 .label(a11y_label);
@@ -197,6 +201,7 @@ fn pr_merge_control(
                     .as_deref()
                     .is_some_and(|r| r.code == "access.denied") =>
         {
+            page::denied(format!("Merge #{pr_num}"), &c.can.merge);
             None
         }
         Some(c) => {
@@ -263,7 +268,7 @@ fn mount_merge_confirm_dialog(
     let body = col()
         .key("task-merge-confirm-body")
         .w_full()
-        .gap(10.0)
+        .gap(12.0)
         .child(
             text(format!(
                 "#{pr_num} {pr_title} — {} ({method}).",
@@ -287,9 +292,9 @@ fn mount_merge_confirm_dialog(
                     row()
                         .h(22.0)
                         .px(8.0)
-                        .gap(5.0)
+                        .gap(4.0)
                         .center_y()
-                        .radius(4.0)
+                        .radius(theme.kit.radius.xs)
                         .fill(theme.colors.surface)
                         .child(
                             text(short_head)
@@ -302,7 +307,7 @@ fn mount_merge_confirm_dialog(
                         .h(22.0)
                         .px(8.0)
                         .center_y()
-                        .radius(4.0)
+                        .radius(theme.kit.radius.xs)
                         .fill(theme.colors.surface)
                         .child(
                             text(method.to_owned())
@@ -359,7 +364,6 @@ fn mount_merge_confirm_dialog(
         format!("Merge pull request #{pr_num}?"),
     )
     .open(true)
-    .width(460.0)
     .fit()
     .body_padded(true)
     .on_close(|s: &mut AppState| {
@@ -369,7 +373,7 @@ fn mount_merge_confirm_dialog(
     })
     .child(body)
     .footer(footer)
-    .build(&theme.kit, overlays);
+    .mount(theme, overlays);
 }
 
 /// Renders an inline danger callout when `task_state.merge_error` is set.

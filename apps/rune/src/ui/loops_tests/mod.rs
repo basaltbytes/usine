@@ -1,6 +1,9 @@
 //! Headless `Runtime` tests for the Loops Flow canvas, camera gestures, popovers, LoopDrawer,
 //! LeaveGuard, and New loop dialog.
 
+mod drawer;
+mod menu;
+
 use std::path::PathBuf;
 
 use rune::{Env, Key, KeyEvent, MagnifyEvent, Mods, Runtime, WheelEvent};
@@ -228,119 +231,6 @@ fn camera_hud_drag_wheel_magnify_and_fit_update_camera_with_zero_live_only_warni
 }
 
 #[test]
-fn clicking_loop_header_opens_drawer_and_close_or_escape_dismisses_it() {
-    let (mut rt, _rx) = build_loops_runtime("loops");
-    assert!(rt.state.loops_ui.drawer_loop.is_none());
-    assert!(rt.find("flow-loop-drawer").is_none());
-
-    // Clicking header selects loop and opens LoopDrawer
-    click_key(&mut rt, "flow-loop-header-core/implement");
-    assert_eq!(
-        rt.state.loops_ui.drawer_loop.as_deref(),
-        Some("core/implement")
-    );
-    assert!(
-        rt.find("flow-loop-drawer").is_some(),
-        "LoopDrawer should mount after clicking loop header"
-    );
-
-    // Clicking Close dismisses drawer
-    click_key(&mut rt, "drawer-close-btn");
-    assert!(rt.state.loops_ui.drawer_loop.is_none());
-    assert!(rt.find("flow-loop-drawer").is_none());
-
-    // Re-open, then press Escape to close
-    click_key(&mut rt, "flow-zoom-fit");
-    rt.settle_all();
-    click_key(&mut rt, "flow-loop-header-core/review");
-    assert_eq!(
-        rt.state.loops_ui.drawer_loop.as_deref(),
-        Some("core/review")
-    );
-    rt.key(KeyEvent::from(Key::Escape));
-    rt.frame(1.0 / 60.0);
-    assert!(
-        rt.state.loops_ui.drawer_loop.is_none(),
-        "Escape should close the open LoopDrawer"
-    );
-}
-
-#[test]
-fn editing_drawer_field_marks_dirty_dispatches_check_and_discard_reverts() {
-    let (mut rt, mut rx) = build_loops_runtime("loops-drawer");
-    while rx.try_recv().is_ok() {}
-
-    assert!(!rt.state.loops_ui.has_unsaved_changes());
-    assert!(rt.find("loops-save-btn").is_none());
-    assert!(rt.find("loops-discard-btn").is_none());
-
-    // Remove a skip-label chip (`blocked`) in Triggers section (visible at top of LoopDrawer)
-    click_key(&mut rt, "drawer-trig-without-rm-blocked");
-
-    assert!(
-        rt.state.loops_ui.has_unsaved_changes(),
-        "editing a drawer field should mark drafts dirty"
-    );
-    assert!(
-        rt.find("loops-save-btn").is_some(),
-        "Save button should appear once drafts are dirty"
-    );
-    assert!(
-        rt.find("loops-discard-btn").is_some(),
-        "Discard button should appear once drafts are dirty"
-    );
-
-    let mut saw_check = false;
-    while let Ok(cmd) = rx.try_recv() {
-        if matches!(
-            cmd,
-            AppCommand::CheckLoopDraft { ref name, .. } if name == "core/implement"
-        ) {
-            saw_check = true;
-        }
-    }
-    assert!(
-        saw_check,
-        "editing a drawer field should dispatch CheckLoopDraft for live validation"
-    );
-
-    // Verify Cmd+S dispatches SaveFlowBatch when dirty
-    rt.key(KeyEvent {
-        key: Key::Command('s'),
-        mods: Mods {
-            cmd: true,
-            ..Mods::default()
-        },
-    });
-    rt.frame(1.0 / 60.0);
-    let mut saw_save = false;
-    while let Ok(cmd) = rx.try_recv() {
-        if matches!(cmd, AppCommand::SaveFlowBatch { ref project, .. } if project == "core") {
-            saw_save = true;
-        }
-    }
-    assert!(saw_save, "Cmd+S while dirty should dispatch SaveFlowBatch");
-    rt.state.loops_ui.saving = false;
-    rt.invalidate();
-    rt.frame(1.0 / 60.0);
-
-    // Clicking Discard reverts edits and hides Save/Discard buttons
-    click_key(&mut rt, "loops-discard-btn");
-    assert!(
-        !rt.state.loops_ui.has_unsaved_changes(),
-        "Discard should clear unsaved drafts"
-    );
-    assert!(rt.find("loops-save-btn").is_none());
-    let Some((flow, _, _)) = rt.state.loops_ui.effective_loop_pair("core/implement") else {
-        panic!("core/implement should still be stored");
-    };
-    assert!(
-        flow.without.iter().any(|l| l == "blocked"),
-        "Discard should restore removed `blocked` skip label"
-    );
-}
-
-#[test]
 fn clicking_moment_row_opens_change_editor_and_adding_label_updates_graph() {
     let (mut rt, _rx) = build_loops_runtime("loops");
     let before_edges = rt
@@ -520,7 +410,8 @@ fn clicking_new_loop_button_opens_creation_dialog() {
 fn hovering_flow_labels_loops_and_edges_triggers_zero_rebuilds_and_preserves_selection() {
     use usine_rune_core::flow::Focus;
 
-    let (mut rt, _rx) = build_loops_runtime("loops");
+    // Keep both loop centers in view without panning between hover targets.
+    let (mut rt, _rx) = super::tests_layout::mount_scene("loops", (1360.0, 1080.0), |_| {});
 
     let Some((label_x, label_y)) = rt.find("flow-label-ready") else {
         panic!("ready label mounted");
@@ -528,15 +419,12 @@ fn hovering_flow_labels_loops_and_edges_triggers_zero_rebuilds_and_preserves_sel
     let Some((loop_x, loop_y)) = rt.find("flow-loop-node-core/implement") else {
         panic!("implement loop mounted");
     };
-    let Some((review_rect, _)) = rt.presented("flow-loop-node-core/review") else {
+    let Some((review_loop_x, review_loop_y)) = rt.find("flow-loop-node-core/review") else {
         panic!("review loop mounted");
     };
     let Some((vp_rect, _)) = rt.presented("flow-viewport-core") else {
         panic!("viewport mounted");
     };
-    // Target the visible upper portion of `core/review` inside the clipped viewport.
-    let review_loop_x = review_rect[0] + review_rect[2] * 0.5;
-    let review_loop_y = (review_rect[1] + 24.0).min(vp_rect[1] + vp_rect[3] - 12.0);
     let empty_x = vp_rect[0] + 4.0;
     let empty_y = vp_rect[1] + vp_rect[3] - 4.0;
 
@@ -819,8 +707,8 @@ fn flow_edge_hover_clears_on_viewport_leave_and_view_mode_switch_with_zero_live_
 #[test]
 fn quarantined_loop_repairs_and_deletes_use_the_loaded_revision() {
     use usine_rune_core::api::types::{
-        Can, ConfigurationEntityCan, ConfigurationEntityKey, ConfigurationEntityView,
-        ConfigurationRevisionView, QuarantinedLoopView,
+        Can, ConfigFileError, ConfigurationEntityCan, ConfigurationEntityKey,
+        ConfigurationEntityView, ConfigurationRevisionView, QuarantinedLoopView,
     };
     use usine_rune_core::commands::BackendEvent;
 
@@ -839,6 +727,11 @@ fn quarantined_loop_repairs_and_deletes_use_the_loaded_revision() {
         }];
         rt.invalidate();
         rt.frame(0.1);
+        assert!(
+            rt.elements()
+                .iter()
+                .any(|e| e.text.as_deref() == Some("0 loops, 1 not loaded"))
+        );
         click_key(&mut rt, "open-quarantined-core_broken");
         assert!(std::iter::from_fn(|| rx.try_recv().ok()).any(|cmd| matches!(
             cmd, AppCommand::LoadConfigurationEntity { kind, identifier } if kind=="loop" && identifier == name
@@ -852,7 +745,10 @@ fn quarantined_loop_repairs_and_deletes_use_the_loaded_revision() {
                         key: ConfigurationEntityKey::new("loop", name),
                         value: serde_json::Value::Null,
                         text: "---\nagent: dev\n---\n".into(),
-                        quarantine: Some(serde_json::json!({"message":"Missing prompt"})),
+                        quarantine: Some(ConfigFileError {
+                            message: "Missing prompt".into(),
+                            ..Default::default()
+                        }),
                         number: 42,
                         can: (!delete).then(|| ConfigurationEntityCan {
                             replace_configuration_entity: Can::allowed(),
@@ -904,56 +800,4 @@ fn quarantined_loop_repairs_and_deletes_use_the_loaded_revision() {
             );
         }
     }
-}
-
-#[test]
-fn drawer_switches_to_schedule_and_edits_a_registered_plugin_stream() {
-    use usine_rune_core::api::types::{StreamCapabilityView, StreamSettingField};
-    let (mut rt, _rx) = build_loops_runtime("loops-drawer");
-    rt.state.capabilities.streams.push(StreamCapabilityView {
-        name: "alerts.event".into(),
-        label: "Alerts".into(),
-        subject: "item".into(),
-        condition: "required".into(),
-        setting_fields: vec![StreamSettingField {
-            key: "depth".into(),
-            label: "Depth".into(),
-            default: 1.into(),
-        }],
-        ..Default::default()
-    });
-    rt.state.capabilities.streams.push(StreamCapabilityView {
-        name: "alerts.tick".into(),
-        label: "Tick".into(),
-        subject: "none".into(),
-        ..Default::default()
-    });
-    rt.invalidate();
-    rt.frame(0.1);
-    click_key(&mut rt, "drawer-stream-schedule");
-    assert!(rt.find("drawer-trigger-cron").is_some());
-    assert!(rt.find("drawer-trigger-tz").is_some());
-    click_key(&mut rt, "drawer-stream-alerts.event");
-    click_key(&mut rt, "drawer-backfill/segment1");
-    let Some(id) = rt.state.loops_ui.drawer_loop.clone() else {
-        panic!("missing drawer")
-    };
-    crate::ui::loops::state::edit_loop_field_and_check(
-        &mut rt.state,
-        &id,
-        "item",
-        Some("shared".into()),
-    );
-    let value = &rt.state.loops_ui.drafts.loops[&id].value;
-    assert_eq!(value["item"], "shared");
-    assert_eq!(value["trigger"]["on"], "alerts.event");
-    assert_eq!(value["trigger"]["depth"], 1);
-    assert_eq!(value["trigger"]["backfill"], true);
-    assert!(value["trigger"].get("cron").is_none());
-
-    click_key(&mut rt, "drawer-stream-alerts.tick");
-    let value = &rt.state.loops_ui.drafts.loops[&id].value;
-    assert_eq!(value["trigger"]["on"], "alerts.tick");
-    assert!(value.get("item").is_none());
-    assert!(value["trigger"].get("backfill").is_none());
 }

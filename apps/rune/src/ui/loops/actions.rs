@@ -3,6 +3,7 @@
 use rune::{Key, KeyEvent, TextEdit, Tx};
 use rune_kit::{NumberFieldState, SelectState};
 use serde_json::Value;
+use usine_rune_core::api::types::ConfigurationEntityView;
 use usine_rune_core::commands::AppCommand;
 use usine_rune_core::flow::{
     FLOW_SIZES, FlowLabel, FlowLayout, FlowLoop, Focus, LayoutNode, LoopEdit, MomentRef,
@@ -17,14 +18,83 @@ use crate::ui::loops::state::{
 };
 
 impl LoopsUiState {
+    fn yaml_base(&self, id: &str) -> Option<(u64, &str)> {
+        if let Some((revision, text)) = self.saved_yaml.get(id) {
+            return Some((*revision, text));
+        }
+        let (stored, _) = self.stored_loops.get(id)?;
+        Some((stored.number, &stored.text))
+    }
+
+    pub fn is_yaml_dirty(&self) -> bool {
+        self.drawer_mode == DrawerEditorMode::Yaml
+            && self
+                .drawer_loop
+                .as_deref()
+                .and_then(|id| self.yaml_base(id))
+                .is_some_and(|(_, text)| self.yaml_edit.text != text)
+    }
+
+    pub fn handle_loop_text_saved(
+        &mut self,
+        project: &str,
+        name: String,
+        revision: u64,
+        text: String,
+    ) {
+        if self.project.as_deref() != Some(project)
+            || self
+                .saved_yaml
+                .get(&name)
+                .is_some_and(|(saved, _)| *saved > revision)
+        {
+            return;
+        }
+        self.head_number = self.head_number.max(revision);
+        self.save_errors.remove(&format!("loop:{name}"));
+        self.loop_problems.remove(&name);
+        self.check_errors.remove(&name);
+        self.drafts.loops.remove(&name);
+        if self
+            .stored_loops
+            .get(&name)
+            .is_some_and(|(stored, _)| stored.number >= revision)
+        {
+            if self.drawer_loop.as_ref() == Some(&name) && self.yaml_edit.text == text {
+                self.sync_drawer_buffers(&name);
+            }
+        } else {
+            self.saved_yaml.insert(name, (revision, text));
+        }
+    }
+
+    pub(super) fn reconcile_saved_yaml(&mut self, entity: &ConfigurationEntityView) {
+        let id = &entity.key.identifier;
+        if let Some((revision, text)) = self.saved_yaml.get(id)
+            && entity.number >= *revision
+        {
+            if self.drawer_loop.as_ref() == Some(id) && self.yaml_edit.text == *text {
+                self.yaml_edit = TextEdit::new(entity.text.clone());
+            }
+            self.saved_yaml.remove(id);
+            if !self.drafts.loops.contains_key(id) {
+                self.drafts.reload_loop(entity);
+            }
+        }
+    }
+
     pub fn sync_drawer_buffers(&mut self, loop_id: &str) {
-        let Some((flow, _val, stored)) = self.effective_loop_pair(loop_id) else {
+        let Some((_, stored_loop)) = self.stored_loops.get(loop_id) else {
             return;
         };
+        let Some((_, text)) = self.yaml_base(loop_id) else {
+            return;
+        };
+        let flow = self.drafts.effective_loop(loop_id, stored_loop);
+        self.yaml_edit = TextEdit::new(text.to_owned());
         self.trigger_inputs.clear();
         self.condition_edit = TextEdit::new(flow.condition.clone().unwrap_or_default());
         self.prompt_edit = TextEdit::new(flow.body.clone());
-        self.yaml_edit = TextEdit::new(stored.text.clone());
         self.approval_mode = if flow.approval == "none" {
             ApprovalMode::None
         } else if flow.approval == "required" {
@@ -58,7 +128,7 @@ impl LoopsUiState {
         self.payload_picker_open = None;
         self.payload_filter_edit = TextEdit::default();
         self.prompt_editing = false;
-        self.confirm_delete_loop = false;
+        self.drawer_overlay = None;
         self.trigger_add_picker = None;
     }
 
@@ -221,7 +291,7 @@ pub fn close_loop_drawer(state: &mut AppState) {
     state.loops_ui.writing_sheet_open = false;
     state.loops_ui.outcome_form = None;
     state.loops_ui.payload_picker_open = None;
-    state.loops_ui.confirm_delete_loop = false;
+    state.loops_ui.drawer_overlay = None;
     state.loops_ui.trigger_add_picker = None;
 }
 
@@ -242,6 +312,7 @@ pub fn open_label_popover(state: &mut AppState, label: Option<&FlowLabel>, ancho
                 desc_edit: TextEdit::new(lbl.description.clone().unwrap_or_default()),
                 lane: lbl.lane.clone(),
                 new_lane_edit: TextEdit::default(),
+                field_stream: None,
                 confirm_delete: false,
                 tried_submit: false,
             }
@@ -258,11 +329,13 @@ pub fn open_label_popover(state: &mut AppState, label: Option<&FlowLabel>, ancho
                 desc_edit: TextEdit::default(),
                 lane: None,
                 new_lane_edit: TextEdit::default(),
+                field_stream: None,
                 confirm_delete: false,
                 tried_submit: false,
             }
         }
     };
+    state.loops_ui.payload_picker_open = None;
     state.loops_ui.open_label = Some(form);
 }
 
@@ -371,14 +444,14 @@ pub fn save_flow_changes(state: &mut AppState) {
     };
     if state.loops_ui.is_yaml_dirty()
         && let Some(loop_id) = state.loops_ui.drawer_loop.clone()
-        && let Some((stored, _)) = state.loops_ui.stored_loops.get(&loop_id).cloned()
+        && let Some((expected, original_text)) = state.loops_ui.yaml_base(&loop_id)
     {
         let raw = state.loops_ui.yaml_edit.text.clone();
         state.send(AppCommand::SaveLoopText {
             project,
             name: loop_id,
-            expected: stored.number,
-            original_text: stored.text,
+            expected,
+            original_text: original_text.to_owned(),
             text: raw,
             message: None,
         });
@@ -467,6 +540,9 @@ pub fn request_view_mode(state: &mut AppState, mode: LoopsViewMode) {
 
 /// Loops-scoped keyboard handler called from `shell::on_key` while on `Route::Loops`.
 pub fn handle_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if state.entity_editor.kind == "loop" {
+        return false;
+    }
     if ev.is_command('s') && state.loops_ui.has_unsaved_changes() {
         save_flow_changes(state);
         return true;
@@ -586,8 +662,7 @@ fn handle_escape_cascade(state: &mut AppState) -> bool {
         state.loops_ui.writing_sheet_open = false;
         return true;
     }
-    if state.loops_ui.confirm_delete_loop {
-        state.loops_ui.confirm_delete_loop = false;
+    if state.loops_ui.drawer_overlay.take().is_some() {
         return true;
     }
     if state.loops_ui.outcome_form.is_some() {

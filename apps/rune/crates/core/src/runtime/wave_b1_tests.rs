@@ -101,6 +101,14 @@ async fn spawn_mock_server<F>(handler: F) -> (String, Arc<Mutex<Vec<RecordedReq>
 where
     F: Fn(&RecordedReq) -> MockReply + Send + Sync + 'static,
 {
+    spawn_async_mock_server(move |req| std::future::ready(handler(&req))).await
+}
+
+async fn spawn_async_mock_server<F, Fut>(handler: F) -> (String, Arc<Mutex<Vec<RecordedReq>>>)
+where
+    F: Fn(RecordedReq) -> Fut + Send + Sync + 'static,
+    Fut: Future<Output = MockReply> + Send,
+{
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
     let port = listener.local_addr().expect("addr").port();
     let recorded = Arc::new(Mutex::new(Vec::new()));
@@ -116,7 +124,7 @@ where
                     return;
                 };
                 recorded.lock().expect("lock").push(req.clone());
-                match handler(&req) {
+                match handler(req).await {
                     MockReply::Json { status, body } => {
                         let body_str = body.to_string();
                         let resp = format!(
@@ -965,6 +973,7 @@ async fn remote_browser_signin_handles_pkce_guards_loopback_noweb_sse_signout_an
 #[tokio::test]
 async fn local_setup_manifest_polling_personal_cutover_and_first_member_enrolment() {
     struct LocalMockState {
+        setup_unavailable: bool,
         setup_tag: String,
         last_manifest_return_to: Option<String>,
         last_app_req_auth: Option<String>,
@@ -979,6 +988,7 @@ async fn local_setup_manifest_polling_personal_cutover_and_first_member_enrolmen
     let enrolled_token = "enrolled-app-member-tok".to_owned();
 
     let st = Arc::new(Mutex::new(LocalMockState {
+        setup_unavailable: false,
         setup_tag: "NoApp".to_owned(),
         last_manifest_return_to: None,
         last_app_req_auth: None,
@@ -1006,13 +1016,20 @@ async fn local_setup_manifest_polling_personal_cutover_and_first_member_enrolmen
             ("GET", "/api/auth/info") => {
                 MockReply::json(200, json!({ "github": true, "uiUrl": null }))
             }
-            ("GET", "/api/views/overview") => MockReply::json(
+            ("GET", "/api/views/overview" | "/api/views/navigation") => MockReply::json(
                 200,
                 json!({ "_tag": "NeedsSetup", "webPages": "essential" }),
             ),
+            ("GET", "/api/views/attention") => {
+                MockReply::json(200, json!({ "needsYou": [], "dismissedNeeds": [] }))
+            }
             ("GET", "/api/views/desk") => MockReply::json(200, json!({})),
             ("GET", "/api/providers") => {
                 MockReply::json(200, json!({ "targets": [], "logins": [] }))
+            }
+            ("GET", "/api/setup/runtime") => MockReply::json(200, json!({"ready": false})),
+            ("GET", "/api/setup") if s.setup_unavailable => {
+                MockReply::json(503, json!({"message":"Setup unavailable"}))
             }
             ("GET", "/api/setup") => {
                 let tag = s.setup_tag.clone();
@@ -1033,7 +1050,10 @@ async fn local_setup_manifest_polling_personal_cutover_and_first_member_enrolmen
                     }),
                 )
             }
-            ("POST", "/api/setup/identity") => MockReply::json(200, json!({ "_tag": "Saved" })),
+            ("POST", "/api/setup/identity") => {
+                s.setup_tag = "Repositories".to_owned();
+                MockReply::json(200, json!({ "_tag": "Saved" }))
+            }
             ("POST", "/api/auth/link") => {
                 MockReply::json(200, json!({ "url": "one-time-link-token" }))
             }
@@ -1228,6 +1248,15 @@ async fn local_setup_manifest_polling_personal_cutover_and_first_member_enrolmen
         .await;
 
         // 4. SaveSetupIdentity("personal") cuts over client from admin token to member token.
+        st.lock().expect("lock").setup_tag = "PersonalReady".to_owned();
+        let idx = sink.len();
+        handle.send(AppCommand::OpenSetup);
+        sink.wait_for(idx, |ev| {
+            matches!(ev, BackendEvent::SetupLoaded { setup, .. } if setup.tag() == "PersonalReady")
+                .then_some(())
+        })
+        .await;
+
         let req_count_before = recorded.lock().expect("lock").len();
         let idx = sink.len();
         handle.send(AppCommand::SaveSetupIdentity {
@@ -1251,7 +1280,16 @@ async fn local_setup_manifest_polling_personal_cutover_and_first_member_enrolmen
         })
         .await;
         sink.wait_for(idx, |ev| {
-            matches!(ev, BackendEvent::OverviewLoaded(_)).then_some(())
+            matches!(ev, BackendEvent::OverviewShellLoaded(_)).then_some(())
+        })
+        .await;
+        sink.wait_for(idx, |ev| {
+            matches!(ev, BackendEvent::AttentionLoaded { .. }).then_some(())
+        })
+        .await;
+        sink.wait_for(idx, |ev| {
+            matches!(ev, BackendEvent::SetupLoaded { setup, .. } if setup.tag() == "Repositories")
+                .then_some(())
         })
         .await;
 
@@ -1266,6 +1304,15 @@ async fn local_setup_manifest_polling_personal_cutover_and_first_member_enrolmen
             upgraded_setup_call,
             "subsequent /api/setup must carry upgraded personal member token"
         );
+
+        st.lock().expect("lock").setup_unavailable = true;
+        let idx = sink.len();
+        handle.send(AppCommand::CheckSetup);
+        sink.wait_for(idx, |ev| {
+            matches!(ev, BackendEvent::SetupLoadFailed(_)).then_some(())
+        })
+        .await;
+        st.lock().expect("lock").setup_unavailable = false;
 
         handle.shutdown_and_wait();
     }
@@ -1647,6 +1694,8 @@ async fn version_gate_blocks_incompatible_before_any_followup_and_allows_compati
     .await;
     handle.shutdown_and_wait();
 }
+
+mod reconnect;
 
 #[tokio::test]
 async fn startup_401_on_stored_remote_token_clears_keychain_and_lands_signed_out() {

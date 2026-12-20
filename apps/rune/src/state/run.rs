@@ -16,6 +16,77 @@ use super::AppState;
 
 const MAX_TRANSCRIPT_EVENTS: usize = 1500;
 
+fn cap_transcript(
+    merged: &mut Vec<TranscriptEventView>,
+    merged_earlier: &mut Vec<EarlierTranscriptCursor>,
+) {
+    // Cap automatic live-tail appends, but never slice active tail events when the
+    // operator explicitly paginates earlier history (which would desync run_last_seq).
+    let mut evicted_max_by_attempt: HashMap<String, u64> = HashMap::new();
+    if merged.len() > MAX_TRANSCRIPT_EVENTS {
+        let drop_count = merged.len() - MAX_TRANSCRIPT_EVENTS;
+        for ev in merged.drain(..drop_count) {
+            let slot = evicted_max_by_attempt
+                .entry(ev.attempt_id)
+                .or_insert(ev.sequence);
+            *slot = (*slot).max(ev.sequence);
+        }
+    }
+
+    // Record or advance earlier_transcript cursors for any attempts trimmed by
+    // MAX_TRANSCRIPT_EVENTS so "Load earlier transcript" never disappears mid-run.
+    for (aid, max_evicted) in evicted_max_by_attempt {
+        let before = merged
+            .iter()
+            .filter(|ev| ev.attempt_id == aid)
+            .map(|ev| ev.sequence)
+            .min()
+            .unwrap_or_else(|| max_evicted.saturating_add(1));
+        if let Some(cursor) = merged_earlier.iter_mut().find(|c| c.attempt_id == aid) {
+            cursor.before = before;
+        } else {
+            merged_earlier.push(EarlierTranscriptCursor {
+                attempt_id: aid,
+                before,
+            });
+        }
+    }
+}
+
+impl RunState {
+    fn follows_latest(&self, latest: Option<&str>) -> bool {
+        self.following_latest_attempt
+            && (!self.reader.restoring() || self.selected_attempt.as_deref() == latest)
+    }
+
+    pub(super) fn cap_transcript(&mut self) {
+        if let Some(d) = self.detail.as_mut()
+            && d.transcript.len() > MAX_TRANSCRIPT_EVENTS
+        {
+            cap_transcript(&mut d.transcript, &mut d.earlier_transcript);
+            self.detail_revision = self.detail_revision.wrapping_add(1);
+            self.cached_document.get_mut().take();
+        }
+    }
+
+    pub(super) fn merge_inactive_tail(&mut self, mut detail: RunDetailView) {
+        if let Some(previous) = self.detail.take() {
+            detail.earlier_transcript = previous.earlier_transcript;
+            detail.transcript.extend(previous.transcript);
+            detail
+                .transcript
+                .sort_by(|a, b| (a.sequence, &a.attempt_id).cmp(&(b.sequence, &b.attempt_id)));
+            detail
+                .transcript
+                .dedup_by(|a, b| a.sequence == b.sequence && a.attempt_id == b.attempt_id);
+            self.detail = Some(detail);
+            self.detail_revision = self.detail_revision.wrapping_add(1);
+            self.cached_document.get_mut().take();
+            self.cap_transcript();
+        }
+    }
+}
+
 /// Active selection inside the full-page `RunWorkspace` left outline.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum OutlineSelection {
@@ -32,13 +103,7 @@ pub enum OutlineSelection {
     },
 }
 
-/// Disclosure state for expandable transcript rows (bursts, tools, delegations, raw output).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DisclosureState {
-    Closed,
-    Open,
-    Raw,
-}
+pub use usine_rune_core::config::DisclosureState;
 
 /// Which edit form intent is open on a Run (`Edit and retry` vs `Edit and run again`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -199,6 +264,7 @@ impl ReaderDocumentCacheKey {
 
 #[derive(Clone, Debug)]
 pub struct RunState {
+    pub preview: Option<String>,
     pub detail: Option<RunDetailView>,
     pub github_changes: Option<RunGitHubChangesView>,
     pub github_changes_error: Option<String>,
@@ -218,6 +284,7 @@ pub struct RunState {
     pub composer_sending: bool,
     pub composer_error: Option<String>,
     pub resume_popover_session: Option<String>,
+    pub reader: super::reader::Reader,
     pub unread_through: Option<u64>,
     pub read_through: Option<u64>,
     pub at_bottom: bool,
@@ -235,6 +302,7 @@ pub struct RunState {
 impl RunState {
     pub fn loading() -> Self {
         Self {
+            preview: None,
             detail: None,
             github_changes: None,
             github_changes_error: None,
@@ -254,6 +322,7 @@ impl RunState {
             composer_sending: false,
             composer_error: None,
             resume_popover_session: None,
+            reader: Default::default(),
             unread_through: None,
             read_through: None,
             at_bottom: true,
@@ -329,6 +398,24 @@ impl RunState {
 }
 
 impl AppState {
+    pub fn run_again_unchanged(&self, run_id: &str, item_key: Option<String>) {
+        let loaded = self
+            .active_run
+            .as_ref()
+            .and_then(|state| state.detail.as_ref())
+            .filter(|detail| detail.run.id == run_id)
+            .map(|detail| usine_rune_core::api::types::EditAndRetryRequest {
+                task: detail.run.task.clone(),
+                agent: detail.run.agent.clone(),
+            });
+        self.send(usine_rune_core::commands::AppCommand::RunAgainUnchanged {
+            run_id: run_id.to_owned(),
+            loaded,
+            item_key,
+            open_on_claim: true,
+        });
+    }
+
     /// Recomputes and stores the cached [`ReaderDocument`] on `self.active_run` when loaded.
     pub fn rebuild_active_run_document_cache(&mut self) {
         if let Some(rs) = self.active_run.as_ref()
@@ -385,19 +472,6 @@ impl AppState {
                 };
                 merged.sort_by_key(|ev| (ev.sequence, ev.attempt_id.clone()));
                 merged.dedup_by(|a, b| a.sequence == b.sequence && a.attempt_id == b.attempt_id);
-                // Cap automatic live-tail appends, but never slice active tail events when the
-                // operator explicitly paginates earlier history (which would desync run_last_seq).
-                let mut evicted_max_by_attempt: HashMap<String, u64> = HashMap::new();
-                if !prepend_earlier && merged.len() > MAX_TRANSCRIPT_EVENTS {
-                    let drop_count = merged.len() - MAX_TRANSCRIPT_EVENTS;
-                    for ev in merged.drain(..drop_count) {
-                        let slot = evicted_max_by_attempt
-                            .entry(ev.attempt_id)
-                            .or_insert(ev.sequence);
-                        *slot = (*slot).max(ev.sequence);
-                    }
-                }
-
                 // Preserve existing earlier_transcript cursors on live tailing (`?after=` always
                 // returns `[]`), and update only the requested attempt's cursor on `?before=`.
                 let mut merged_earlier = if append_tail {
@@ -419,25 +493,13 @@ impl AppState {
                     cursors
                 };
 
-                // Record or advance earlier_transcript cursors for any attempts trimmed by
-                // MAX_TRANSCRIPT_EVENTS so "Load earlier transcript" never disappears mid-run.
-                for (aid, max_evicted) in evicted_max_by_attempt {
-                    let before = merged
-                        .iter()
-                        .filter(|ev| ev.attempt_id == aid)
-                        .map(|ev| ev.sequence)
-                        .min()
-                        .unwrap_or_else(|| max_evicted.saturating_add(1));
-                    if let Some(cursor) = merged_earlier.iter_mut().find(|c| c.attempt_id == aid) {
-                        cursor.before = before;
-                    } else {
-                        merged_earlier.push(EarlierTranscriptCursor {
-                            attempt_id: aid,
-                            before,
-                        });
-                    }
+                // Keep explicitly loaded history in place through a concurrent tail refresh.
+                if !prepend_earlier
+                    && !run_state.reader.restoring()
+                    && (run_state.at_bottom || existing.transcript.len() <= MAX_TRANSCRIPT_EVENTS)
+                {
+                    cap_transcript(&mut merged, &mut merged_earlier);
                 }
-
                 if prepend_earlier {
                     // Loading earlier history must never regress live run or session_state snapshots.
                     existing.transcript = merged;
@@ -468,6 +530,8 @@ impl AppState {
                         earlier_transcript: merged_earlier,
                         ..detail
                     };
+                    run_state.following_latest_attempt =
+                        run_state.follows_latest(latest_attempt.as_deref());
                 }
 
                 // Auto-follow a newly started Attempt when the operator has not pinned an older one.
@@ -514,6 +578,15 @@ impl AppState {
                     drawer.unread_count = drawer.unread_count.saturating_add(appended_delta);
                 }
             }
+            if prepend_earlier
+                && let Some(attempt) = earlier_attempt_id.as_deref()
+                && self
+                    .active_run
+                    .as_ref()
+                    .is_some_and(|run| run.reader.waiting_for(attempt))
+            {
+                self.resume_restore();
+            }
             self.rebuild_active_run_document_cache();
             return;
         }
@@ -539,7 +612,8 @@ impl AppState {
         let prev_error = prev.and_then(|r| r.action_error.clone());
         let prev_blocked = prev.is_some_and(|r| r.cycle_blocked);
         let prev_return_to = prev.and_then(|r| r.return_to_attempt.clone());
-        let prev_following = prev.is_none_or(|r| r.following_latest_attempt);
+        let restoring = prev.is_some_and(|r| r.reader.restoring());
+        let prev_following = prev.is_none_or(|r| r.follows_latest(latest_attempt.as_deref()));
         let prev_at_bottom = prev.is_none_or(|r| r.at_bottom);
         let prev_unread_count = prev.map_or(0, |r| r.unread_count);
         let reload_delta = prev
@@ -611,6 +685,7 @@ impl AppState {
         };
         let run_id = detail.run.id.clone();
         self.active_run = Some(RunState {
+            preview: None,
             detail: Some(detail),
             github_changes: prev_github_changes,
             github_changes_error: prev_github_changes_error,
@@ -630,6 +705,7 @@ impl AppState {
             composer_sending: prev_composer_sending,
             composer_error: prev_composer_error,
             resume_popover_session: prev_resume_popover,
+            reader: prev.map(|r| r.reader.clone()).unwrap_or_default(),
             unread_through: prev_unread_through,
             read_through: prev_read_through,
             at_bottom: if switched_to_new_attempt {
@@ -651,8 +727,11 @@ impl AppState {
             action_error: prev_error,
             cycle_blocked: prev_blocked,
         });
-        if same_run
-            && reload_delta > 0
+        if !same_run {
+            self.restore_reader();
+        } else if restoring {
+            self.resume_restore();
+        } else if reload_delta > 0
             && let Some(drawer) = self.run_drawer.as_mut()
             && drawer.run_id == run_id
         {
@@ -668,7 +747,7 @@ impl AppState {
 
 /// Returns `true` when a raw transcript event produces visible transcript activity (excluding
 /// background telemetry such as token updates, rate-limit polls, and read receipts).
-fn is_visible_transcript_event(ev: &TranscriptEventView) -> bool {
+pub(super) fn is_visible_transcript_event(ev: &TranscriptEventView) -> bool {
     match ev.payload_tag() {
         "SessionEvent" => matches!(
             ev.session_event_tag(),

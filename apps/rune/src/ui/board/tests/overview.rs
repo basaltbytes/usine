@@ -83,6 +83,11 @@ fn uncarded_runs_banners_multi_repo_and_label_overflow_render_and_open_drawer() 
     assert!(texts.iter().any(|t| t == "+1"));
     assert!(texts.iter().any(|t| t == "Conflicts with base"));
     assert!(texts.iter().any(|t| t == "Runs without a card"));
+    assert!(
+        rt.elements()
+            .iter()
+            .any(|e| e.path.contains("board-uncarded-runs") && e.text.as_deref() == Some("1"))
+    );
 
     rt.update(|_, tx| tx.scroll_to_bottom_instant("board-scroll-y"));
     click_key(&mut rt, "uncarded-open-run-run-sched-1");

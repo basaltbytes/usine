@@ -18,10 +18,11 @@ use serde_json::{Value, json};
 use statistics::demo_statistics_view;
 pub(crate) use statistics::scene_overview_stats;
 use usine_rune_core::api::types::{
-    ConfigurationEntityKey, ConfigurationEntityView, ConfigurationRevisionChange,
+    ConfigFileError, ConfigurationEntityKey, ConfigurationEntityView, ConfigurationRevisionChange,
     ConfigurationRevisionSummary, ConfigurationRevisionView, FactoryOverview, GitHubIdentityView,
-    PermissionGrant, PermissionScope, ProviderAccepts, ProviderEntryView, ProviderLoginView,
-    ProviderStatusView, ProviderTargetView, RepositoryLabelView, StatisticsWindow,
+    LabelStateView, PermissionGrant, PermissionScope, ProviderAccepts, ProviderEntryView,
+    ProviderLoginView, ProviderStatusView, ProviderTargetView, RepositoryConfigView,
+    RepositoryLabelView, RepositoryLaneConfigView, RepositoryLaneSourceView, StatisticsWindow,
     UpgradeOutcomeView, UpgradeView,
 };
 
@@ -130,7 +131,7 @@ fn seed_full_mode_base(state: &mut AppState) {
     state.providers = Some(demo_providers());
 }
 
-fn load_editor_entity(
+pub(super) fn load_editor_entity(
     state: &mut AppState,
     kind: &str,
     identifier: &str,
@@ -161,10 +162,53 @@ pub(crate) fn scene_project_settings(state: &mut AppState) {
     state.route = Route::ProjectSettings {
         project: "core".to_owned(),
     };
+    let Some(config) = &mut state.configuration else {
+        return;
+    };
+    let repositories = &mut config.projects[0].repositories;
+    for (name, present, failed) in [
+        ("acme/docs", None, false),
+        ("acme/web", Some(false), false),
+        ("acme/api", Some(true), true),
+        ("acme/mobile", Some(false), true),
+    ] {
+        let label = LabelStateView {
+            name: "ready".to_owned(),
+            on_github: present,
+            failure: failed.then(|| json!({"message": "Permission denied"})),
+            ..Default::default()
+        };
+        repositories.push(name.to_owned());
+        config.repositories.push(RepositoryConfigView {
+            name: name.to_owned(),
+            lanes: if present == Some(true) {
+                Vec::new()
+            } else {
+                vec![RepositoryLaneConfigView {
+                    name: "Ready".to_owned(),
+                    sources: vec![RepositoryLaneSourceView::Label {
+                        label: label.clone(),
+                    }],
+                }]
+            },
+            declared_labels: if failed {
+                vec![LabelStateView {
+                    name: "Ready".to_owned(),
+                    ..label
+                }]
+            } else {
+                Vec::new()
+            },
+            ..Default::default()
+        });
+    }
+    if let Some(project) = state.projects.get_mut("core") {
+        project.repositories.clone_from(repositories);
+    }
     let project_val = json!({
         "id": "core",
         "name": "Core",
-        "repositories": ["acme/core", "acme/cli"],
+        "repositories": repositories,
         "lanes": [
             { "name": "Ready", "sources": [{ "label": "ready" }] },
             { "name": "Working", "sources": [{ "label": "working" }] },
@@ -179,6 +223,10 @@ name: Core
 repositories:
   - acme/core
   - acme/cli
+  - acme/docs
+  - acme/web
+  - acme/api
+  - acme/mobile
 lanes:
   - name: Ready
     sources:
@@ -285,6 +333,60 @@ You own end-to-end feature implementation across `acme/core` and `acme/cli`.
         .statistics
         .data_by_window
         .insert(StatisticsWindow::Days30, demo_statistics_view());
+}
+
+pub(crate) fn scene_source(state: &mut AppState, lines: usize) {
+    scene_agent_detail(state);
+    let ed = &mut state.entity_editor;
+    ed.editing = true;
+    ed.text_mode = true;
+    let mut source = String::from(
+        "---\nharness: primary-harness\nmodel: primary-model-v2\n---\n\n# Review checklist",
+    );
+    for i in 1..=lines - 6 {
+        source.push_str(&format!("\n- Review change {i}."));
+    }
+    ed.source_input = TextEdit::new(&source);
+    if let Some(entity) = &mut ed.entity {
+        entity.text = source;
+    }
+}
+
+pub(crate) fn scene_changed_by(state: &mut AppState) {
+    scene_project_settings(state);
+    state.entity_editor.latest_revision = Some(ConfigurationRevisionSummary {
+        number: 18,
+        actor: Some("Alex".into()),
+        time: "2026-12-10T17:48:00Z".into(),
+        message: None,
+        entities: vec![ConfigurationEntityKey::new("project", "core")],
+    });
+}
+
+pub(crate) fn scene_file_error(state: &mut AppState) {
+    seed_full_mode_base(state);
+    state.route = Route::Loops {
+        project: "core".into(),
+    };
+    load_editor_entity(
+        state,
+        "loop",
+        "core/review",
+        Value::Null,
+        "---\ntrigger:\n  if: issue.number >\nagent: coding-agent\n---\nReview the issue.".into(),
+        18,
+        true,
+    );
+    state.entity_editor.text_mode = true;
+    if let Some(entity) = &mut state.entity_editor.entity {
+        entity.quarantine = Some(ConfigFileError {
+            file: "loops/core/review.md".into(),
+            stage: "expression".into(),
+            message: "Line 3: expected a value after >.".into(),
+            expression: Some("issue.number >".into()),
+            ..Default::default()
+        });
+    }
 }
 
 /// 5. Workers list showing Local, SSH/Hetzner, Cloudflare workers, live slots, preflight statuses, and 1 removed worker.

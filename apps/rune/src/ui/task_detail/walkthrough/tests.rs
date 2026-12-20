@@ -11,6 +11,7 @@ use usine_rune_core::commands::{AppCommand, BackendEvent};
 use usine_rune_core::walkthrough::{CodeView, ReviewMark, WalkthroughReviewState};
 
 use crate::state::{AppState, StepOutputCache, TaskTab, WalkthroughReviewCache, scenes};
+use crate::ui::tests_design::keyed;
 use crate::ui::{on_key, view as app_view};
 
 fn build_scene(scene_name: &str) -> (Runtime<AppState>, mpsc::UnboundedReceiver<AppCommand>) {
@@ -339,6 +340,10 @@ fn all_sixteen_blocks_preset_placeholder_and_hostile_xss_render_safely() {
             .any(|t| t == "No renderer for “custom/widget” blocks.")
     );
     assert!(texts.iter().any(|t| t == "E_REF"));
+    assert_eq!(
+        keyed(&rt.elements(), "walkthrough-section-error-sec-all-0").role,
+        "note"
+    );
     assert!(
         texts
             .iter()
@@ -428,7 +433,7 @@ fn code_block_switches_views_and_shows_expect_mismatch_banner() {
     assert!(texts.iter().any(|t| t == "expect mismatch"));
 
     // Switch plain -> change -> diff.
-    click_key(&mut rt, "wt-block-0-0-view-change");
+    click_key(&mut rt, "wt-block-0-0-view/segment1");
     assert_eq!(
         rt.state
             .active_task
@@ -438,7 +443,7 @@ fn code_block_switches_views_and_shows_expect_mismatch_banner() {
         Some(CodeView::Change)
     );
 
-    click_key(&mut rt, "wt-block-0-0-view-diff");
+    click_key(&mut rt, "wt-block-0-0-view/segment2");
     assert_eq!(
         rt.state
             .active_task
@@ -547,7 +552,7 @@ fn file_browser_groups_blob_load_unified_split_gap_expand_and_viewed() {
 
     // Switch Unified -> Split.
     assert!(rt.find(&format!("{file_key}-unified")).is_some());
-    click_key(&mut rt, &format!("{file_key}-mode-split"));
+    click_key(&mut rt, "wt-block-0-0_g0_0_src_big.rs-mode/segment1");
     assert!(rt.find(&format!("{file_key}-split")).is_some());
     assert!(rt.find(&format!("{file_key}-unified")).is_none());
 
@@ -1441,7 +1446,7 @@ fn pinned_split_layout_timeline_rail_split_diff_columns_and_diagram_hardening() 
     let (mut rt, _rx) = build_with_payload(payload, true);
     let fk = "wt-block-0-0:p0:src/wide.rs";
     click_key(&mut rt, &format!("{fk}-toggle"));
-    click_key(&mut rt, &format!("{fk}-mode-split"));
+    click_key(&mut rt, "wt-block-0-0_p0_src_wide.rs-mode/segment1");
 
     let left_rect = rt
         .presented(&format!("{fk}-split-l-1"))

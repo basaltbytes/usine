@@ -2,7 +2,7 @@ use super::{
     FILE_HEADER_HEIGHT, WireStatus, diff_file_key, file_default_expanded, status_badge_spec,
 };
 use crate::state::AppState;
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::components::open_external_url;
 use rune::{Color, Cursor, El, Tx, el, icon, row, text};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant};
@@ -110,9 +110,9 @@ pub(super) fn render_file_header(
         .w(20.0)
         .shrink_by(0.0)
         .center()
-        .radius(4.0)
+        .radius(theme.kit.radius.xs)
         .fill(badge_tone.alpha(0.14))
-        .border(1.0, badge_tone.alpha(0.35))
+        .border(1.0, tone_border(badge_tone))
         .child(text(badge_letter).font(theme.mono_sm()).color(badge_tone));
 
     let mut left = row()
@@ -201,7 +201,7 @@ pub(super) fn render_file_header(
         .child(
             IconButton::new(&icons::COPY)
                 .variant(IconButtonVariant::GhostMuted)
-                .control_size(ControlSize::Mini)
+                .control_size(ControlSize::Small)
                 .label(format!("Copy path {path}"))
                 .help("Copy file path")
                 .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
@@ -216,7 +216,7 @@ pub(super) fn render_file_header(
         right = right.child(
             IconButton::new(&icons::EXTERNAL)
                 .variant(IconButtonVariant::GhostMuted)
-                .control_size(ControlSize::Mini)
+                .control_size(ControlSize::Small)
                 .label(format!("Open {path} on GitHub"))
                 .help("Open file on GitHub")
                 .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
@@ -231,7 +231,7 @@ pub(super) fn render_file_header(
         .w_full()
         .h(FILE_HEADER_HEIGHT)
         .px(16.0)
-        .gap(10.0)
+        .gap(12.0)
         .center_y()
         .justify_between()
         .fill(theme.colors.panel)

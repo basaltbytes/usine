@@ -4,7 +4,7 @@ use usine_rune_core::api::types::ConversationView;
 use usine_rune_core::conversations::{ConversationUsage, conversation_usage};
 
 use crate::state::{AppState, format_cost, format_tokens};
-use crate::theme::UsineTheme;
+use crate::theme::{ThemedOverlay, UsineTheme};
 use crate::ui::run::parts::format_commas;
 
 const TRIGGER: &str = "conversation-usage";
@@ -76,7 +76,7 @@ pub(super) fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut
     let body = col()
         .w_full()
         .gap(6.0)
-        .padding(10.0)
+        .padding(8.0)
         .children(rows.into_iter().map(|(label, n)| {
             row()
                 .w_full()
@@ -99,7 +99,7 @@ pub(super) fn mount_overlay(state: &AppState, theme: &UsineTheme, overlays: &mut
         .open(true)
         .on_close(|s: &mut AppState| s.conversation_ui.usage_open = None)
         .child(body)
-        .build_overlay(&theme.kit, overlays);
+        .mount(theme, overlays);
 }
 
 pub(super) fn context_meter(usage: &ConversationUsage, theme: &UsineTheme) -> Option<El> {

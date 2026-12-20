@@ -3,8 +3,9 @@ use std::path::PathBuf;
 use rune::{Env, Runtime};
 use serde_json::json;
 use usine_rune_core::api::types::{
-    ATTACHMENT_LIMIT, AttachmentUpload, AuthMember, ConversationMessageView, ConversationRecord,
-    ConversationStatusView, ConversationView, MAX_ATTACHMENT_BYTES, TurnView, Uploads,
+    ATTACHMENT_LIMIT, AttachmentUpload, AuthMember, Can, ConversationMessageView,
+    ConversationRecord, ConversationStatusView, ConversationView, InstanceCan,
+    MAX_ATTACHMENT_BYTES, TurnView, Uploads,
 };
 use usine_rune_core::commands::{AppCommand, BackendEvent};
 
@@ -213,6 +214,16 @@ fn conversation_thread_virtualizes_80_turns_and_preserves_scroll_anchor_with_zer
 
 #[test]
 fn optimistic_pending_turn_with_interleaved_server_turn_bumps_version_and_renders_cleanly() {
+    check_pending_turn(DeliveryOrder::PostFirst);
+    check_pending_turn(DeliveryOrder::StreamFirst);
+}
+
+enum DeliveryOrder {
+    PostFirst,
+    StreamFirst,
+}
+
+fn check_pending_turn(order: DeliveryOrder) {
     use usine_rune_core::conversations::{PendingMessage, build_conversation_timeline};
 
     use super::conversation_feed_version;
@@ -375,11 +386,37 @@ fn optimistic_pending_turn_with_interleaved_server_turn_bumps_version_and_render
     assert!(rt.find("conv-turn-pending_7").is_some());
     assert_eq!(rt.paint_keep_mismatches(), 0);
 
-    // POST finishes and pending clears -> feed_version bumps again and append-only resumes.
-    rt.state
-        .conversation_ui
-        .posting_pending
-        .remove("conv-pending");
+    let mut loaded = rt.state.active_conversation.clone().unwrap();
+    loaded.messages.push(ConversationMessageView {
+        sequence: 7,
+        turn: "turn-4".into(),
+        body: json!(pending.body),
+        ..loaded.messages[0].clone()
+    });
+    loaded.turns.push(TurnView {
+        id: "turn-4".into(),
+        message: 7,
+        state: json!({"_tag":"Queued"}),
+        ..loaded.turns[0].clone()
+    });
+    let posted = BackendEvent::ConversationMessagePosted {
+        conversation_id: "conv-pending".into(),
+        sequence: 7,
+    };
+    let loaded = BackendEvent::ConversationLoaded(loaded);
+    rt.state.conversation_ui.selected_conversation_id = Some("conv-pending".into());
+    match order {
+        DeliveryOrder::PostFirst => {
+            rt.update(|s, tx| s.apply_backend_event(posted, tx));
+            rt.frame(1.0 / 60.0);
+            assert!(rt.find("conv-turn-pending_7").is_some());
+            rt.update(|s, tx| s.apply_backend_event(loaded, tx));
+        }
+        DeliveryOrder::StreamFirst => {
+            rt.update(|s, tx| s.apply_backend_event(loaded, tx));
+            rt.update(|s, tx| s.apply_backend_event(posted, tx));
+        }
+    }
     let v_settled = {
         let conv = rt.state.active_conversation.as_ref().unwrap();
         let tl = build_conversation_timeline(conv, &[], Some("operator"), None);
@@ -390,6 +427,8 @@ fn optimistic_pending_turn_with_interleaved_server_turn_bumps_version_and_render
     rt.settle_all();
     rt.frame(1.0 / 60.0);
     assert!(rt.find("conv-turn-pending_7").is_none());
+    assert!(rt.find("conv-turn-pending_8").is_none());
+    assert!(rt.find("conv-turn-turn-4").is_some());
     assert_eq!(rt.paint_keep_mismatches(), 0);
 }
 
@@ -410,6 +449,11 @@ fn supervisor_runtime() -> (
     let mut state = AppState::new(PathBuf::from("/tmp/usine-supervisor"), Some(tx));
     state.route = Route::Conversations;
     state.server.phase = ServerPhase::Ready;
+    state.server.member_login = Some("ada".into());
+    state.session_can = Some(InstanceCan {
+        converse: Can::allowed(),
+        ..InstanceCan::default()
+    });
     state.conversation_status = Some(serde_json::from_value(json!({"state":"ready"})).unwrap());
     state.conversation_ui.selected_conversation_id = Some("c".into());
     state.active_conversation = Some(serde_json::from_value(json!({
@@ -447,6 +491,30 @@ fn click(rt: &mut Runtime<AppState>, key: &str) {
 }
 
 #[test]
+fn show_all_expands_a_long_permission_result_in_the_open_turn() {
+    let result = format!("{}All labels reconciled.", "Checking labels\n".repeat(1000));
+    let (mut rt, _rx) =
+        crate::ui::tests_layout::mount_scene("conversations", (1360.0, 1800.0), |state| {
+            let conversation = state.active_conversation.as_mut().unwrap();
+            let request = conversation
+                .requests
+                .iter_mut()
+                .find(|r| r.id == "perm-ran")
+                .unwrap();
+            request.state["result"] = json!(result);
+        });
+    rt.click("perm-result-toggle-perm-ran");
+    let shows_full_result = |rt: &Runtime<AppState>| {
+        rt.elements()
+            .iter()
+            .any(|el| el.text.as_deref() == Some(result.as_str()))
+    };
+    assert!(!shows_full_result(&rt));
+    rt.click("tool-show-all-perm-res-perm-ran");
+    assert!(shows_full_result(&rt));
+}
+
+#[test]
 fn conversation_displays_attachments_live_reasoning_usage_and_server_unread_count() {
     let (mut rt, mut rx) = supervisor_runtime();
     let texts = |rt: &Runtime<AppState>| {
@@ -468,6 +536,7 @@ fn conversation_displays_attachments_live_reasoning_usage_and_server_unread_coun
         "Last turn +150",
         "Context window",
         "25%",
+        "Shift+Enter",
     ] {
         assert!(labels.contains(expected), "missing {expected} in {labels}");
     }
@@ -588,6 +657,7 @@ fn conversation_pasted_files_can_be_removed_and_sent_without_a_caption_during_a_
     rt.update(|s, tx| {
         s.apply_backend_event(
             BackendEvent::ConversationMessagePosted {
+                sequence: 10,
                 conversation_id: "c".into(),
             },
             tx,

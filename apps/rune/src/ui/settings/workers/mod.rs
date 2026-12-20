@@ -22,13 +22,12 @@ use self::live::worker_read_body;
 use crate::state::{AppState, Route};
 use crate::theme::UsineTheme;
 use crate::ui::settings::editor::{
-    EditorLayout, EntityEditorConfig, PageKind, dispatch_entity_save, entity_editor_shell,
-    settings_page,
+    EditorLayout, EntityEditorConfig, dispatch_entity_save, entity_editor_shell, settings_page,
 };
 
 pub(crate) use self::helpers::worker_location_summary;
 pub use self::list::list_view;
-pub(crate) use self::serialize::{build_worker_json, validate_worker_numeric_fields};
+pub(crate) use self::serialize::{WorkerMode, build_worker_json, validate_worker_numeric_fields};
 
 /// Renders `Route::WorkerDetail`.
 pub fn detail_view(
@@ -83,16 +82,15 @@ pub fn detail_view(
                 });
                 return;
             }
-            let payload = build_worker_json(&s.entity_editor.form_value, &worker_for_save);
+            let payload = build_worker_json(
+                &s.entity_editor.form_value,
+                &worker_for_save,
+                WorkerMode::Edit,
+            );
             dispatch_entity_save(s, "worker", &worker_for_save, Some(payload), None);
         },
         theme,
     );
 
-    settings_page(
-        &format!("worker-detail-scroll-{worker}"),
-        PageKind::Form,
-        shell,
-        theme,
-    )
+    settings_page(&format!("worker-detail-scroll-{worker}"), shell, theme)
 }

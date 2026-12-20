@@ -1,5 +1,6 @@
 //! Unified line diff engine and scrollable diff card shared by conflict resolution and history.
 
+use crate::ui::components::{compact_empty_state, inset_header_corners, surface_card};
 use rune::{Color, El, Tx, col, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, ScrollBar};
 use serde_json::Value;
@@ -212,7 +213,7 @@ fn collapse_to_hunks(raw: &[(DiffLineKind, &str)], context: usize) -> Vec<DiffLi
     out
 }
 
-/// Renders a bounded, scrollable Catppuccin Mocha unified diff card with `+` / `-` counts and a
+/// Renders a bounded, scrollable themed unified diff card with `+` / `-` counts and a
 /// native Copy button.
 pub fn unified_diff_view(
     key: &str,
@@ -297,21 +298,18 @@ pub fn unified_diff_view(
     let header = row()
         .w_full()
         .px(12.0)
-        .py(7.0)
+        .py(6.0)
         .gap(8.0)
         .justify_between()
         .center_y()
+        .corners(inset_header_corners(theme.kit.radius.sm))
         .fill(theme.colors.surface.alpha(0.35))
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
         .child(header_left)
         .child(copy_btn);
 
     let body = if lines.is_empty() {
-        row().w_full().px(12.0).py(10.0).child(
-            text("No text changes")
-                .font(theme.kit.ty.small)
-                .color(theme.colors.text_muted),
-        )
+        compact_empty_state("No text changes", theme)
     } else {
         let mut rows = col().w_full().py(4.0);
         for (idx, line) in lines.iter().enumerate() {
@@ -350,7 +348,7 @@ pub fn unified_diff_view(
                 .key(format!("{safe_key}-ln-{idx}"))
                 .w_full()
                 .px(12.0)
-                .py(1.0)
+                .py(2.0)
                 .child(
                     text(display)
                         .font(theme.mono_table())
@@ -372,15 +370,13 @@ pub fn unified_diff_view(
             .max_h(340.0)
             .scroll_xy()
             .child(rows)
-            .scroll_bar(&theme.kit)
+            .scroll_bar_styled(theme.scroll_bar())
     };
 
-    col()
+    surface_card(col(), theme)
         .key(safe_key)
         .w_full()
-        .radius(theme.kit.radius.sm)
-        .fill(theme.colors.sunken.alpha(0.75))
-        .border(1.0, theme.colors.border_subtle)
+        .border_layout()
         .clip_soft(0.0)
         .child(header)
         .child(body)

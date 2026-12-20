@@ -6,12 +6,15 @@ use tracing::{debug, info, warn};
 
 use crate::api::client::ApiError;
 use crate::api::types::{
-    AddMemberRequest, ConfigurationReplacement, ConfigurationWrite, EditAndRetryRequest,
-    RunAgainResult, SetupIdentityOutcome, UpgradeRequest,
+    AddMemberRequest, AttentionRef, ConfigurationReplacement, ConfigurationWrite,
+    EditAndRetryRequest, RunAgainResult, SetupIdentityOutcome, UpgradeRequest,
 };
-use crate::commands::{AppCommand, BackendEvent, ConfigurationWriteError, RunActionKind};
+use crate::commands::{
+    AppCommand, AttentionTarget, BackendEvent, ConfigurationWriteError, RunActionKind,
+};
 use crate::flow::{execute_flow_saves, new_save_id, summarize_save_results};
 use crate::runtime::fetch::{ActiveView, FetchCtx, InternalEvent};
+use crate::runtime::invalidation::RefreshPlan;
 use crate::walkthrough::WalkthroughReviewState;
 
 mod admin;
@@ -19,61 +22,94 @@ mod attachments;
 mod board;
 pub(super) use attachments::read_uploads;
 
+impl RefreshPlan {
+    fn navigation() -> Self {
+        Self {
+            overview_shell: true,
+            attention: true,
+            ..Self::default()
+        }
+    }
+
+    fn board() -> Self {
+        Self {
+            project: true,
+            unfolded_lanes: true,
+            ..Self::navigation()
+        }
+    }
+
+    fn work() -> Self {
+        Self {
+            desk: true,
+            task: true,
+            ..Self::board()
+        }
+    }
+
+    fn flow() -> Self {
+        Self {
+            flow_project: true,
+            ..Self::navigation()
+        }
+    }
+
+    fn configuration_write(kind: &str, view: &ActiveView) -> Self {
+        Self {
+            session: true,
+            configuration: true,
+            agents: true,
+            workers: true,
+            desk: matches!(kind, "worker" | "revision") || view.is_workers_active(),
+            plugins: true,
+            plugin_operations: matches!(kind, "plugin" | "revision"),
+            config_revisions: true,
+            ..Self::navigation()
+        }
+    }
+}
+
 impl FetchCtx {
-    pub(crate) async fn execute_mutation(&self, cmd: AppCommand, view: ActiveView) {
+    pub(crate) async fn execute_mutation(&self, cmd: AppCommand, view: ActiveView) -> RefreshPlan {
+        let mut plan = RefreshPlan::default();
         match cmd {
             AppCommand::DismissNeed { id, revision } => {
                 let res = self.client.dismiss_need(&id, &revision).await;
-                self.finish_action("Dismiss attention item", res.map(|_| ()));
-                self.fetch_overview(false).await;
-                self.fetch_desk().await;
-                if let Some(project) = view.project {
-                    self.fetch_project_for_view(&project, view.project_full)
-                        .await;
-                }
-                if let Some(task_key) = view.task {
-                    self.fetch_task(task_key).await;
-                }
+                plan = self.finish_attention(
+                    AttentionTarget::Entry(AttentionRef { id, revision }),
+                    "Dismiss attention item",
+                    res.map(|_| ()),
+                );
             }
             AppCommand::UndoDismissNeed { id, revision } => {
                 let res = self.client.undo_dismiss_need(&id, &revision).await;
-                self.finish_action("Restore attention item", res.map(|_| ()));
-                self.fetch_overview(false).await;
-                self.fetch_desk().await;
-                if let Some(project) = view.project {
-                    self.fetch_project_for_view(&project, view.project_full)
-                        .await;
-                }
-                if let Some(task_key) = view.task {
-                    self.fetch_task(task_key).await;
-                }
+                plan = self.finish_attention(
+                    AttentionTarget::Entry(AttentionRef { id, revision }),
+                    "Restore attention item",
+                    res.map(|_| ()),
+                );
             }
             AppCommand::ResetCycleBudget { ask_id } => {
-                match self.client.reset_cycle_budget(&ask_id).await {
-                    Ok(reset) => {
-                        let count = reset.replayed_ci_fix_event_ids.len();
-                        let label = if count == 0 {
-                            "Reset cycle budget".to_owned()
-                        } else {
-                            let noun = if count == 1 { "fix" } else { "fixes" };
-                            format!("Reset cycle budget · Replayed {count} CI {noun}")
-                        };
-                        self.finish_action(&label, Ok(()));
-                    }
-                    Err(err) => self.finish_action("Reset cycle budget", Err(err)),
-                }
-                self.fetch_overview(false).await;
-                self.fetch_desk().await;
-                if let Some(project) = view.project {
-                    self.fetch_project_for_view(&project, view.project_full)
-                        .await;
-                }
-                if let Some(task_key) = view.task {
-                    self.fetch_task(task_key).await;
-                }
+                let res = self.client.reset_cycle_budget(&ask_id).await;
+                let count = res
+                    .as_ref()
+                    .map_or(0, |reset| reset.replayed_ci_fix_event_ids.len());
+                let label = if count == 0 {
+                    "Reset cycle budget".to_owned()
+                } else {
+                    let noun = if count == 1 { "fix" } else { "fixes" };
+                    format!("Reset cycle budget · Replayed {count} CI {noun}")
+                };
+                plan = self.finish_attention(
+                    AttentionTarget::CycleBudget(ask_id),
+                    &label,
+                    res.map(|_| ()),
+                );
             }
             AppCommand::CreateIssue { project, draft } => {
-                self.create_issue(project, draft, &view).await;
+                if self.create_issue(project, draft).await {
+                    plan = RefreshPlan::board();
+                }
             }
             AppCommand::MoveItemLane {
                 project,
@@ -94,12 +130,11 @@ impl FetchCtx {
                         to_lane = %to_lane,
                         "Moved item to lane"
                     );
-                    self.refresh_board(&project, &view).await;
-                    if let Some(task_key) = view.task
-                        && task_key.repository == repository
-                    {
-                        self.fetch_task(task_key).await;
-                    }
+                    plan = RefreshPlan::board();
+                    plan.task = view
+                        .task
+                        .as_ref()
+                        .is_some_and(|key| key.repository == repository);
                     self.emit(BackendEvent::BoardMoveFinished {
                         project,
                         item_key,
@@ -123,25 +158,6 @@ impl FetchCtx {
                     });
                 }
             },
-            AppCommand::CheckMerge {
-                repository,
-                pull_number,
-                head,
-            } => match self
-                .client
-                .check_merge(&repository, pull_number, head.as_deref())
-                .await
-            {
-                Ok(merge) => {
-                    self.emit(BackendEvent::MergeCheckLoaded {
-                        repository,
-                        pull_number,
-                        merge,
-                    });
-                    self.finish_action("Check merge", Ok(()));
-                }
-                Err(err) => self.finish_action("Check merge", Err(err)),
-            },
             AppCommand::MergePull {
                 repository,
                 pull_number,
@@ -160,112 +176,54 @@ impl FetchCtx {
                     pull_number,
                     error,
                 });
-                self.fetch_overview(false).await;
-                self.fetch_desk().await;
-                if let Some(project) = view.project {
-                    self.fetch_project_for_view(&project, view.project_full)
-                        .await;
-                }
-                if let Some(task_key) = view.task {
-                    self.fetch_task(task_key).await;
+                if res.is_ok() {
+                    plan = RefreshPlan::work();
                 }
             }
-            AppCommand::RunAction { run_id, action } => match action {
-                RunActionKind::RunAgain { task, agent } => {
-                    let result = self
-                        .client
-                        .run_again(&run_id, &EditAndRetryRequest { task, agent })
-                        .await
-                        .map_err(|err| err.to_string());
-                    match &result {
-                        Ok(RunAgainResult::Claimed {
-                            run_id: new_run_id, ..
-                        }) => {
-                            info!(from_run = %run_id, new_run = %new_run_id, "Run again claimed new run");
-                            self.refresh_after_run_mutation(&view).await;
-                        }
-                        Ok(RunAgainResult::CycleBlocked { .. }) => {
-                            info!(from_run = %run_id, "Run again blocked by cycle budget");
-                            self.refresh_after_run_mutation(&view).await;
-                        }
-                        Err(err) => {
-                            warn!(from_run = %run_id, error = %err, "Run again failed");
-                        }
+            AppCommand::RunAction {
+                run_id,
+                action: RunActionKind::RunAgain { task, agent },
+            } => {
+                plan = self
+                    .run_again(
+                        run_id,
+                        Some(EditAndRetryRequest { task, agent }),
+                        None,
+                        true,
+                    )
+                    .await;
+            }
+            AppCommand::RunAction { run_id, action } => {
+                let label = run_action_label(&action);
+                let error = match self.client.run_action(&run_id, &action).await {
+                    Ok(()) => {
+                        info!(action = label, run_id = %run_id, "Run action completed");
+                        plan = RefreshPlan::work();
+                        plan.run_tail = view.run_id.as_deref() == Some(&run_id);
+                        plan.run_github_changes = plan.run_tail;
+                        None
                     }
-                    self.emit(BackendEvent::RunAgainFinished {
-                        item_key: None,
-                        run_id,
-                        result,
-                        open_on_claim: true,
-                    });
-                }
-                other => {
-                    let label = run_action_label(&other);
-                    let res = self.client.run_action(&run_id, &other).await;
-                    let error = match res {
-                        Ok(()) => {
-                            info!(action = label, run_id = %run_id, "Run action completed");
-                            let gh_ctx = self.clone();
-                            let gh_run_id = run_id.clone();
-                            tokio::spawn(async move {
-                                gh_ctx.fetch_run_github_changes(&gh_run_id).await;
-                            });
-                            self.fetch_run(&run_id, None).await;
-                            self.refresh_after_run_mutation(&view).await;
-                            None
-                        }
-                        Err(err) => {
-                            self.observe_api_error(&err);
-                            warn!(action = label, run_id = %run_id, error = %err, "Run action failed");
-                            Some(err.to_string())
-                        }
-                    };
-                    self.emit(BackendEvent::RunActionFinished {
-                        run_id,
-                        label: label.to_owned(),
-                        error,
-                    });
-                }
-            },
+                    Err(err) => {
+                        self.observe_api_error(&err);
+                        warn!(action = label, run_id = %run_id, error = %err, "Run action failed");
+                        Some(err.to_string())
+                    }
+                };
+                self.emit(BackendEvent::RunActionFinished {
+                    run_id,
+                    label: label.to_owned(),
+                    error,
+                });
+            }
             AppCommand::RunAgainUnchanged {
                 item_key,
                 run_id,
                 open_on_claim,
+                loaded,
             } => {
-                let result = match self.client.run_detail(&run_id).await {
-                    Ok(detail) => {
-                        let req = EditAndRetryRequest {
-                            task: detail.run.task,
-                            agent: detail.run.agent,
-                        };
-                        self.client
-                            .run_again(&run_id, &req)
-                            .await
-                            .map_err(|err| err.to_string())
-                    }
-                    Err(err) => Err(err.to_string()),
-                };
-                match &result {
-                    Ok(RunAgainResult::Claimed {
-                        run_id: new_run_id, ..
-                    }) => {
-                        info!(from_run = %run_id, new_run = %new_run_id, "Run again unchanged claimed new run");
-                        self.refresh_after_run_mutation(&view).await;
-                    }
-                    Ok(RunAgainResult::CycleBlocked { .. }) => {
-                        info!(from_run = %run_id, "Run again unchanged blocked by cycle budget");
-                        self.refresh_after_run_mutation(&view).await;
-                    }
-                    Err(err) => {
-                        warn!(from_run = %run_id, error = %err, "Run again unchanged failed");
-                    }
-                }
-                self.emit(BackendEvent::RunAgainFinished {
-                    item_key,
-                    run_id,
-                    result,
-                    open_on_claim,
-                });
+                plan = self
+                    .run_again(run_id, loaded, item_key, open_on_claim)
+                    .await;
             }
             AppCommand::Intervene {
                 run_id,
@@ -286,46 +244,40 @@ impl FetchCtx {
                     clear_draft,
                     error,
                 });
-                self.finish_action("Send intervention", res.map(|_| ()));
-                if matches!(action, crate::commands::InterveneKind::ReturnAnswer) {
-                    self.fetch_attention().await;
-                    if view.run_id.as_deref() != Some(&run_id) {
-                        return;
-                    }
+                if res.is_ok() {
+                    plan.attention = matches!(action, crate::commands::InterveneKind::ReturnAnswer);
+                    plan.run_tail = view.run_id.as_deref() == Some(&run_id);
                 }
-                let tail_after = (view.run_id.as_deref() == Some(run_id.as_str())
-                    && view.run_last_seq > 0)
-                    .then_some(view.run_last_seq);
-                self.fetch_run(&run_id, tail_after).await;
+                self.finish_action("Send intervention", res.map(|_| ()));
             }
             AppCommand::ToggleLoopPause { loop_name, pause } => {
                 let label = if pause { "Pause loop" } else { "Resume loop" };
                 let res = self.client.toggle_loop_pause(&loop_name, pause).await;
+                if res.is_ok() {
+                    plan = RefreshPlan::work();
+                    plan.configuration = true;
+                }
                 self.finish_action(label, res.map(|_| ()));
-                self.fetch_configuration().await;
-                self.fetch_overview(false).await;
-                self.fetch_desk().await;
-                if let Some(project) = view.project {
-                    self.fetch_project_for_view(&project, view.project_full)
-                        .await;
-                }
-                if let Some(task_key) = view.task {
-                    self.fetch_task(task_key).await;
-                }
             }
             AppCommand::SaveFlowBatch { project, saves } => {
                 let _ = self.ensure_member_session().await;
                 let results = execute_flow_saves(&self.client, saves).await;
                 let summary = summarize_save_results(&results);
                 info!(project = %project, summary = %summary, count = results.len(), "Flow save batch finished");
+                if results
+                    .iter()
+                    .any(|r| matches!(r.status, crate::flow::EntitySaveStatus::Saved { .. }))
+                {
+                    plan = RefreshPlan::flow();
+                    plan.project = true;
+                } else {
+                    info!(%project, "Skipped flow refresh because no entity was saved");
+                }
                 self.emit(BackendEvent::FlowSaveFinished {
                     project: project.clone(),
                     results,
                     summary,
                 });
-                self.fetch_flow_project(&project).await;
-                self.fetch_overview(false).await;
-                self.fetch_project(&project).await;
             }
             AppCommand::CreateLoop {
                 project,
@@ -357,7 +309,7 @@ impl FetchCtx {
                                         "Failed to load loop template"
                                     );
                                     self.emit(BackendEvent::LoopCreateFailed { project, message });
-                                    return;
+                                    return plan;
                                 }
                             };
                         value["agent"] = agent.into();
@@ -376,38 +328,22 @@ impl FetchCtx {
                             .await
                         {
                             Ok(rev) => {
-                                let entity = match self
-                                    .client
-                                    .configuration_entity("loop", &full_name)
-                                    .await
-                                {
-                                    Ok(entity) => entity,
-                                    Err(err) => {
-                                        warn!(
-                                            project = %project,
-                                            loop_name = %full_name,
-                                            error = %err,
-                                            "Created loop but post-create entity fetch failed; using local fallback"
-                                        );
-                                        crate::api::types::ConfigurationEntityView {
-                                            key: crate::api::types::ConfigurationEntityKey::new(
-                                                "loop", &full_name,
-                                            ),
-                                            value,
-                                            text: String::new(),
-                                            number: rev.number,
-                                            quarantine: None,
-                                            can: None,
-                                        }
-                                    }
+                                let entity = crate::api::types::ConfigurationEntityView {
+                                    key: crate::api::types::ConfigurationEntityKey::new(
+                                        "loop", &full_name,
+                                    ),
+                                    value,
+                                    text: String::new(),
+                                    number: rev.number,
+                                    quarantine: None,
+                                    can: None,
                                 };
                                 self.emit(BackendEvent::LoopCreated {
                                     project: project.clone(),
                                     name: full_name,
                                     entity,
                                 });
-                                self.fetch_flow_project(&project).await;
-                                self.fetch_overview(false).await;
+                                plan = RefreshPlan::flow();
                             }
                             Err(err) => {
                                 warn!(project = %project, error = %err, "Failed to create loop");
@@ -464,7 +400,7 @@ impl FetchCtx {
                             &ConfigurationReplacement {
                                 expected: current.number,
                                 value: None,
-                                text: Some(text),
+                                text: Some(text.clone()),
                                 message,
                                 save: Some(save_id),
                                 position: None,
@@ -472,18 +408,16 @@ impl FetchCtx {
                         )
                         .await;
                 }
-                let ok = res.is_ok();
-                self.finish_action("Save loop", res.map(|_| ()));
-                if ok {
-                    if let Ok(entity) = self.client.configuration_entity("loop", &name).await {
-                        self.emit(BackendEvent::LoopTextSaved {
-                            project: project.clone(),
-                            entity,
-                        });
-                    }
-                    self.fetch_flow_project(&project).await;
-                    self.fetch_overview(false).await;
+                if let Ok(revision) = &res {
+                    self.emit(BackendEvent::LoopTextSaved {
+                        project,
+                        name,
+                        revision: revision.number,
+                        text,
+                    });
+                    plan = RefreshPlan::flow();
                 }
+                self.finish_action("Save loop", res.map(|_| ()));
             }
             AppCommand::DeleteLoop {
                 project,
@@ -532,9 +466,8 @@ impl FetchCtx {
                                 name,
                             });
                             self.finish_action("Delete loop", Ok(()));
-                            self.fetch_flow_project(&project).await;
-                            self.fetch_overview(false).await;
-                            return;
+                            plan = RefreshPlan::flow();
+                            return plan;
                         }
                         _ => {}
                     }
@@ -546,13 +479,79 @@ impl FetchCtx {
                             name,
                         });
                         self.finish_action("Delete loop", Ok(()));
-                        self.fetch_flow_project(&project).await;
-                        self.fetch_overview(false).await;
+                        plan = RefreshPlan::flow();
                     }
                     Err(err) => self.finish_action("Delete loop", Err(err)),
                 }
             }
-            other => self.execute_admin_mutation(other, view).await,
+            other => return self.execute_admin_mutation(other, view).await,
+        }
+        plan
+    }
+
+    fn finish_attention(
+        &self,
+        target: AttentionTarget,
+        label: &str,
+        result: Result<(), ApiError>,
+    ) -> RefreshPlan {
+        let success = result.is_ok();
+        self.emit(BackendEvent::AttentionActionFinished { target, success });
+        self.finish_action(label, result);
+        if success {
+            RefreshPlan::work()
+        } else {
+            RefreshPlan::default()
+        }
+    }
+
+    async fn run_again(
+        &self,
+        run_id: String,
+        loaded: Option<EditAndRetryRequest>,
+        item_key: Option<String>,
+        open_on_claim: bool,
+    ) -> RefreshPlan {
+        let request = match loaded {
+            Some(request) => Ok(request),
+            None => self
+                .client
+                .run_detail(&run_id)
+                .await
+                .map(|detail| EditAndRetryRequest {
+                    task: detail.run.task,
+                    agent: detail.run.agent,
+                }),
+        };
+        let result = match request {
+            Ok(request) => self.client.run_again(&run_id, &request).await,
+            Err(error) => Err(error),
+        };
+        match &result {
+            Ok(RunAgainResult::Claimed {
+                run_id: new_run_id, ..
+            }) => {
+                info!(from_run = %run_id, new_run = %new_run_id, "Run again claimed new run");
+            }
+            Ok(RunAgainResult::CycleBlocked { .. }) => {
+                info!(from_run = %run_id, "Run again blocked by cycle budget");
+            }
+            Err(err) => {
+                self.observe_api_error(err);
+                warn!(from_run = %run_id, error = %err, "Run again failed");
+            }
+        }
+        let success = result.is_ok();
+        self.emit(BackendEvent::RunAgainFinished {
+            item_key,
+            run_id,
+            result: result.map_err(|err| err.to_string()),
+            open_on_claim,
+        });
+        if success {
+            RefreshPlan::work()
+        } else {
+            RefreshPlan::default()
         }
     }
 
@@ -592,12 +591,13 @@ impl FetchCtx {
         }
     }
 
-    async fn execute_save_setup_identity(&self, identity: &str) {
+    async fn execute_save_setup_identity(&self, identity: &str) -> RefreshPlan {
         match self.client.save_setup_identity_outcome(identity).await {
             Ok(outcome) => {
                 self.emit(BackendEvent::SetupIdentityOutcomeLoaded(outcome.clone()));
                 match outcome {
                     SetupIdentityOutcome::Saved => {
+                        self.finish_action("Save GitHub identity", Ok(()));
                         if identity == "personal" && self.client.is_local_admin_mode() {
                             match self.client.upgrade_to_member_session().await {
                                 Ok(Some(login)) => {
@@ -620,7 +620,6 @@ impl FetchCtx {
                                 }
                             }
                         }
-                        self.finish_action("Save GitHub identity", Ok(()));
                     }
                     SetupIdentityOutcome::AccessRefused { repositories } => {
                         let details = repositories
@@ -641,9 +640,11 @@ impl FetchCtx {
             }
             Err(err) => self.finish_action("Save GitHub identity", Err(err)),
         }
-        self.fetch_session().await;
-        self.fetch_setup().await;
-        self.fetch_overview(false).await;
+        RefreshPlan {
+            session: true,
+            setup: true,
+            ..RefreshPlan::navigation()
+        }
     }
 
     async fn execute_activate_setup(&self) {
@@ -651,6 +652,7 @@ impl FetchCtx {
             self.finish_action("Activate setup", Err(err));
             return;
         }
+        self.finish_action("Activate setup", Ok(()));
         let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
         let mut ready = false;
         while tokio::time::Instant::now() < deadline && self.is_current() {
@@ -666,70 +668,18 @@ impl FetchCtx {
         }
         if ready {
             info!("Setup activation completed and runtime reported ready");
-            self.finish_action("Activate setup", Ok(()));
             self.send_internal(InternalEvent::SetupActivated {
                 generation: self.my_gen,
             });
         } else {
-            self.emit(BackendEvent::ActionFinished {
-                label: "Activate setup".to_owned(),
-                error: Some("Timed out waiting for runtime activation".to_owned()),
-            });
+            warn!("Timed out waiting for runtime activation");
+            self.emit(BackendEvent::ErrorBanner(Some(
+                "Timed out waiting for runtime activation".to_owned(),
+            )));
         }
     }
 
-    async fn refresh_providers_for_view(&self, view: &ActiveView) {
-        if view.setup_open {
-            self.fetch_setup().await;
-        } else {
-            self.fetch_providers().await;
-        }
-    }
-
-    async fn refresh_after_configuration_write(&self, kind: &str, view: &ActiveView) {
-        self.fetch_configuration().await;
-        self.fetch_overview(false).await;
-        self.fetch_agents().await;
-        self.fetch_session().await;
-        if kind == "worker" || kind == "revision" || view.is_workers_active() {
-            self.fetch_workers().await;
-            self.fetch_desk().await;
-        }
-        if kind == "plugin" || kind == "revision" || view.is_configuration_active() {
-            self.fetch_plugins().await;
-        }
-        if kind == "plugin" || kind == "revision" {
-            self.fetch_plugin_operations().await;
-        }
-        if view.is_history_active() || kind == "revision" {
-            self.fetch_configuration_revisions(
-                view.revisions_filter.project.clone(),
-                view.revisions_filter.kind.clone(),
-                view.revisions_filter.identifier.clone(),
-                None,
-            )
-            .await;
-        }
-    }
-
-    async fn refresh_after_run_mutation(&self, view: &ActiveView) {
-        self.fetch_overview(false).await;
-        self.fetch_desk().await;
-        if let Some(project) = view.project.as_deref() {
-            self.fetch_project_for_view(project, view.project_full)
-                .await;
-            if !view.project_full {
-                for lane in view.unfolded_lanes_for(project) {
-                    self.fetch_folded_lane(project, &lane, 0).await;
-                }
-            }
-        }
-        if let Some(task_key) = view.task.clone() {
-            self.fetch_task(task_key).await;
-        }
-    }
-
-    fn finish_action(&self, label: &str, result: Result<(), ApiError>) {
+    pub(super) fn finish_action(&self, label: &str, result: Result<(), ApiError>) {
         match result {
             Ok(()) => {
                 info!(action = label, "Operator action completed");

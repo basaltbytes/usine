@@ -53,6 +53,10 @@ struct RuneEventSink {
 }
 
 impl EventSink for RuneEventSink {
+    fn is_visible(&self) -> bool {
+        self.handle.is_visible()
+    }
+
     fn emit(&self, event: BackendEvent) {
         self.handle.update(move |state, tx| {
             state.apply_backend_event(event, tx);
@@ -342,6 +346,11 @@ fn main() -> ExitCode {
         }
         state
     })
+    .on_visibility(|state, visible, _| {
+        state.send(usine_rune_core::commands::AppCommand::WindowVisible(
+            visible,
+        ))
+    })
     .on_focus(AppState::on_window_focus)
     .on_key_up_capture(ui::on_key_up)
     .on_open_url(handle_open_url)
@@ -379,6 +388,7 @@ fn main() -> ExitCode {
             state.set_cmd_tx(cmd_tx);
         });
     })
+    .on_quit(|state, _| state.remember_run())
     .on_quit_cleanup(Duration::from_secs(9), handle_quit_cleanup)
     .run();
 

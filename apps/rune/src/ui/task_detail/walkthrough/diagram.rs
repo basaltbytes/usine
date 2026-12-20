@@ -1,6 +1,7 @@
 //! Native GPU Grid UML Card Diagram (`Block::Diagram`) with deterministic grid layout,
 //! zero-rebuild vector `rune::Shape` edges, live hover neighbourhood isolation, and section-jump cards.
 
+use crate::ui::components::{inset_header_corners, panel_card, surface_card};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -15,7 +16,7 @@ use usine_rune_core::walkthrough::{
 };
 
 use crate::state::AppState;
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{UsineTheme, icons, tone_border};
 use crate::ui::task_detail::walkthrough::{WalkthroughCtx, inline, jump_to_section};
 
 const CARD_W: f32 = 204.0;
@@ -299,8 +300,8 @@ fn estimate_node_height(node: &DiagramNode) -> f32 {
         h += 18.0;
     }
     for comp in &node.compartments {
-        // Compartment padding (12) + border (1) + uppercase label (12) + gap (4).
-        h += 29.0;
+        // Compartment padding (12) + border (1) + uppercase label (16) + gap (4).
+        h += 33.0;
         for row_inlines in &comp.rows {
             let plain = inline_plain_text(row_inlines);
             // Conservative 7.2px char width accounts for mixed mono/code/body spans.
@@ -339,7 +340,7 @@ pub fn render_diagram_block(
     diagram_key: &str,
 ) -> El {
     let theme = ctx.theme;
-    let mut outer = col().key(diagram_key).w_full().gap(10.0);
+    let mut outer = col().key(diagram_key).w_full().gap(12.0);
 
     if let Some(intro_inlines) = intro
         && !intro_inlines.is_empty()
@@ -515,7 +516,7 @@ pub fn render_diagram_block(
         edge_label_endpoints,
     });
 
-    let mut stage = el().size(canvas_w, total_h);
+    let mut stage = el().key("diagram").size(canvas_w, total_h);
 
     let hover_dim = hover.clone();
     stage = stage.child(
@@ -568,18 +569,15 @@ pub fn render_diagram_block(
             .center()
             .radius(999.0)
             .fill(theme.colors.canvas)
-            .border(1.0, color.alpha(0.45))
+            .border(1.0, tone_border(color))
             .live_opacity(&opacity)
-            .child(text(label).font(theme.badge_xs()).color(color));
+            .child(text(label).font(theme.mono_sm()).color(color));
         stage = stage.child(pill);
     }
 
-    let frame = col()
+    let frame = panel_card(col(), theme)
         .w_full()
-        .radius(theme.kit.radius.md)
         .clip_rounded(theme.kit.radius.md)
-        .fill(theme.colors.panel)
-        .border(1.0, theme.colors.border_subtle)
         .scroll_x()
         .child(stage);
 
@@ -610,14 +608,14 @@ fn render_node_card(
 ) -> El {
     let tone = change_tone(node.change, theme);
     let border_color = match node.change {
-        DiagramChange::New => theme.colors.run_succeeded.alpha(0.48),
-        DiagramChange::Mod => theme.colors.warning.alpha(0.48),
+        DiagramChange::New => tone_border(theme.colors.run_succeeded),
+        DiagramChange::Mod => tone_border(theme.colors.warning),
         DiagramChange::Ctx => theme.colors.border_input,
     };
 
     let mut header = row().w_full().gap(6.0).center_y().justify_between().child(
         text(node.model.clone())
-            .font(theme.mono_sm())
+            .font(theme.kit.ty.mono)
             .color(theme.colors.text)
             .truncate()
             .grow(1.0)
@@ -629,11 +627,11 @@ fn render_node_card(
         header = header.child(
             row()
                 .h(17.0)
-                .px(5.0)
+                .px(4.0)
                 .center()
                 .radius(999.0)
                 .fill(tone.alpha(0.15))
-                .child(text(badge.clone()).font(theme.badge_xs_bold()).color(tone)),
+                .child(text(badge.clone()).font(theme.mono_sm()).color(tone)),
         );
     }
 
@@ -643,9 +641,10 @@ fn render_node_card(
 
     let mut top = col()
         .w_full()
-        .px(10.0)
+        .px(8.0)
         .py(8.0)
         .gap(2.0)
+        .corners(inset_header_corners(theme.kit.radius.sm))
         .fill(match node.change {
             DiagramChange::New => theme.colors.run_succeeded.alpha(0.08),
             DiagramChange::Mod => theme.colors.warning.alpha(0.08),
@@ -656,7 +655,7 @@ fn render_node_card(
     if let Some(nlabel) = &node.nlabel {
         top = top.child(
             text(nlabel.clone())
-                .font(theme.badge_xs())
+                .font(theme.mono_sm())
                 .color(theme.colors.text_muted)
                 .truncate(),
         );
@@ -664,15 +663,14 @@ fn render_node_card(
 
     let nid = node.id.clone();
 
-    let mut card = col()
+    let mut card = surface_card(col(), theme)
         .key(format!("{diagram_key}-node-{idx}-{}", node.id))
         .absolute(rect[0], rect[1])
         .w(rect[2])
-        .radius(theme.kit.radius.sm)
+        .border_layout()
         .clip_rounded(theme.kit.radius.sm)
-        .fill(theme.colors.canvas)
         .border(1.0, border_color)
-        .hover_border(theme.colors.accent)
+        .hover_border(tone_border(theme.colors.accent))
         .live_opacity(opacity)
         .on_hover_change(move |_s: &mut AppState, entering: bool, tx: &mut Tx| {
             hover.set_hovered_for(&nid, entering);
@@ -683,19 +681,19 @@ fn render_node_card(
     for comp in &node.compartments {
         let mut comp_col = col()
             .w_full()
-            .px(10.0)
+            .px(8.0)
             .py(6.0)
-            .gap(3.0)
+            .gap(2.0)
             .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
             .child(
                 text(comp.label.to_ascii_uppercase())
-                    .font(theme.overline())
+                    .font(theme.mono_sm())
                     .color(theme.colors.text_faint),
             );
         for row_inlines in &comp.rows {
             comp_col = comp_col.child(inline::render_inlines_styled(
                 row_inlines,
-                theme.badge_xs(),
+                theme.mono_sm(),
                 theme.colors.text_secondary,
                 theme,
             ));

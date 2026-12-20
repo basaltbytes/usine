@@ -1,11 +1,11 @@
-use super::{parse_window, window_options};
+use super::window_switch;
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{choice_pills, error_retry_callout, panel_card};
+use crate::ui::components::{compact_empty_state, loading_skeleton_row, standard_card};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::statistics::models::model_comparison_table;
 use rune::{El, col, icon, row, text};
-use rune_kit::Skeleton;
+use rune_kit::{Button, ButtonVariant, Callout, ControlSize};
 use usine_rune_core::commands::AppCommand;
 
 // ---------------------------------------------------------------------------
@@ -17,15 +17,9 @@ pub fn agent_models_section(state: &AppState, agent: &str, theme: &UsineTheme) -
     let safe_agent = sanitize_key_segment(agent);
     let stats = &state.statistics;
     let agent_data = stats.data_for(stats.agent_window);
-    let opts = window_options();
-
-    let toggle = choice_pills(
-        &format!("agent-stats-window-{safe_agent}"),
-        &opts,
-        stats.agent_window.as_query_str(),
-        false,
-        |s: &mut AppState, val: String| {
-            let next = parse_window(&val);
+    let toggle = window_switch(
+        stats.agent_window,
+        |s, next| {
             if s.statistics.agent_window == next
                 && s.statistics.data_for(next).is_some()
                 && !s.statistics.agent_loading
@@ -33,12 +27,13 @@ pub fn agent_models_section(state: &AppState, agent: &str, theme: &UsineTheme) -
                 return;
             }
             s.statistics.agent_window = next;
-            s.statistics.agent_loading = true;
+            s.statistics.agent_loading = s.statistics.data_for(next).is_none();
             s.statistics.agent_error = None;
             s.send(AppCommand::LoadStatistics { window: next });
         },
         theme,
-    );
+    )
+    .key(format!("agent-stats-window-{safe_agent}"));
 
     let configured_pair = state
         .configuration
@@ -54,54 +49,60 @@ pub fn agent_models_section(state: &AppState, agent: &str, theme: &UsineTheme) -
         .flex_wrap()
         .gap(12.0)
         .child(
-            row()
-                .gap(8.0)
-                .center_y()
-                .child(icon(&icons::CHART, 15.0).color(theme.colors.accent))
+            col()
+                .gap(2.0)
                 .child(
-                    text("Model outcomes")
-                        .font(theme.heading_lg())
-                        .color(theme.colors.text),
+                    row()
+                        .gap(8.0)
+                        .center_y()
+                        .child(icon(&icons::CHART, 15.0).color(theme.colors.accent))
+                        .child(
+                            text("Model outcomes")
+                                .font(theme.heading_lg())
+                                .color(theme.colors.text),
+                        ),
+                )
+                .child(
+                    text("Merged tasks grouped by the model of this agent's first attempt.")
+                        .font(theme.kit.ty.small)
+                        .color(theme.colors.text_muted),
                 ),
         )
         .child(toggle);
 
     let body = if stats.agent_loading && agent_data.is_none() {
-        let shimmer = theme.colors.surface.alpha(0.70);
-        col()
-            .w_full()
-            .gap(10.0)
-            .child(
-                Skeleton::new()
-                    .width(200.0)
-                    .height(14.0)
-                    .color(shimmer)
-                    .build(&theme.kit),
-            )
-            .child(
-                Skeleton::new()
-                    .lines(3)
-                    .height(12.0)
-                    .color(shimmer)
-                    .build(&theme.kit),
-            )
+        loading_skeleton_row(3, theme).key("loading-skeleton")
     } else if let Some(err) = &stats.agent_error
         && agent_data.is_none()
     {
-        error_retry_callout(
-            &format!("agent-models-error-{safe_agent}"),
-            "Could not load model outcomes",
-            err.clone(),
-            &format!("agent-models-retry-{safe_agent}"),
-            |s: &mut AppState| {
-                s.statistics.agent_loading = true;
-                s.statistics.agent_error = None;
-                s.send(AppCommand::LoadStatistics {
-                    window: s.statistics.agent_window,
-                });
-            },
-            theme,
-        )
+        col()
+            .w_full()
+            .gap(8.0)
+            .child(
+                Callout::danger()
+                    .role("alert")
+                    .title("Could not load model outcomes")
+                    .description(err.clone())
+                    .build(&theme.kit)
+                    .key(format!("agent-models-error-{safe_agent}")),
+            )
+            .child(
+                row().child(
+                    Button::new("Retry")
+                        .icon(&icons::REFRESH)
+                        .variant(ButtonVariant::Outline)
+                        .control_size(ControlSize::Regular)
+                        .on_press(|s: &mut AppState| {
+                            s.statistics.agent_loading = true;
+                            s.statistics.agent_error = None;
+                            s.send(AppCommand::LoadStatistics {
+                                window: s.statistics.agent_window,
+                            });
+                        })
+                        .build(&theme.kit)
+                        .key(format!("agent-models-retry-{safe_agent}")),
+                ),
+            )
     } else if let Some(entry) = agent_data
         .and_then(|d| d.agents.iter().find(|a| a.agent == agent))
         .filter(|a| !a.models.is_empty())
@@ -118,14 +119,11 @@ pub fn agent_models_section(state: &AppState, agent: &str, theme: &UsineTheme) -
         }
         inner
     } else {
-        text("No model outcomes recorded in this window.")
-            .font(theme.kit.ty.ui)
-            .color(theme.colors.text_muted)
+        compact_empty_state("No model outcomes recorded in this window.", theme)
     };
 
-    panel_card(theme)
+    standard_card(theme)
         .key(format!("section-agent-models-{safe_agent}"))
-        .gap(14.0)
         .child(header)
         .child(body)
 }

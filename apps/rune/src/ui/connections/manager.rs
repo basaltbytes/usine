@@ -8,11 +8,11 @@ use usine_rune_core::commands::{AppCommand, TokenView};
 use usine_rune_core::config::SavedConnection;
 
 use crate::state::{AppState, PendingConnectionSwitch};
-use crate::theme::{UsineTheme, icons};
-use crate::ui::components::field_block;
+use crate::theme::{ThemedOverlay, UsineTheme, icons, tone_border};
+use crate::ui::components::{compact_empty_state, standard_card};
 
 use super::{
-    base_row, format_token_expiry, is_remote_connection, keychain_notice_callout,
+    base_row, format_token_expiry, is_remote_connection, keychain_notice_callout, labeled_input,
     pick_instance_folder,
 };
 
@@ -60,7 +60,6 @@ pub fn mount_connections_modal(state: &AppState, theme: &UsineTheme, overlays: &
     Dialog::new("connections-modal", "Connections")
         .open(true)
         .description("Switch between local folders and remote usine instances.")
-        .width(540.0)
         .fit()
         .body_padded(true)
         .body_scrollable(true)
@@ -70,7 +69,7 @@ pub fn mount_connections_modal(state: &AppState, theme: &UsineTheme, overlays: &
             s.renaming_connection_id = None;
         })
         .child(body)
-        .build(&theme.kit, overlays);
+        .mount(theme, overlays);
 }
 
 pub(super) fn device_token_card(
@@ -90,7 +89,7 @@ pub(super) fn device_token_card(
     };
     let title = prefix.map_or_else(|| tok.name.clone(), |p| format!("{p}{}", tok.name));
     let info = row()
-        .gap(10.0)
+        .gap(12.0)
         .center_y()
         .grow(1.0)
         .shrink()
@@ -121,8 +120,8 @@ pub(super) fn device_token_card(
         );
     let mut card = base_row(theme)
         .px(12.0)
-        .py(9.0)
-        .gap(10.0)
+        .py(8.0)
+        .gap(12.0)
         .justify_between()
         .child(info);
     if let Some(btn) = trailing {
@@ -152,14 +151,10 @@ fn saved_connections_section(state: &AppState, theme: &UsineTheme) -> El {
 
     let mut list = col().key("connections-list").w_full().gap(6.0);
     if state.connections.is_empty() {
-        list = list.child(
-            base_row(theme).padding(12.0).child(
-                text("No saved connections yet. Add a local folder or remote instance below.")
-                    .font(theme.kit.ty.small)
-                    .color(theme.colors.text_muted)
-                    .wrap(),
-            ),
-        );
+        list = list.child(base_row(theme).padding(12.0).child(compact_empty_state(
+            "No saved connections yet. Add a local folder or remote instance below.",
+            theme,
+        )));
     } else {
         let can_remove = state.connections.len() > 1;
         let running_id = state.effective_connection_id();
@@ -217,7 +212,7 @@ fn saved_connection_row(
     let (fill, border) = if is_active {
         (
             theme.colors.accent.alpha(0.09),
-            theme.colors.accent.alpha(0.32),
+            tone_border(theme.colors.accent),
         )
     } else {
         (theme.colors.canvas, theme.colors.border_subtle)
@@ -261,9 +256,9 @@ fn saved_connection_row(
         return row()
             .key(format!("connection-row-{}", conn.id))
             .w_full()
-            .px(10.0)
+            .px(8.0)
             .py(8.0)
-            .gap(10.0)
+            .gap(12.0)
             .center_y()
             .radius(theme.kit.radius.md)
             .fill(fill)
@@ -303,6 +298,7 @@ fn saved_connection_row(
     if is_active {
         title_row = title_row.child(
             Badge::new("Active")
+                .standard()
                 .variant(BadgeVariant::Accent)
                 .build(&theme.kit),
         );
@@ -313,9 +309,9 @@ fn saved_connection_row(
         .grow(1.0)
         .shrink()
         .min_w(0.0)
-        .px(10.0)
+        .px(8.0)
         .py(8.0)
-        .gap(10.0)
+        .gap(12.0)
         .center_y()
         .radius(theme.kit.radius.sm)
         .child(icon(glyph, 15.0).color(icon_color).a11y_hidden())
@@ -452,27 +448,15 @@ fn add_remote_section(state: &AppState, theme: &UsineTheme) -> El {
         .build(&theme.kit)
         .key("connections-add-remote-btn");
 
-    let mut form = col()
+    let mut form = standard_card(theme)
         .key("connections-add-remote-form")
-        .w_full()
-        .padding(14.0)
-        .gap(10.0)
-        .radius(theme.kit.radius.md)
-        .fill(theme.colors.canvas)
-        .border(1.0, theme.colors.border_subtle)
         .child(
             text("Add remote instance")
                 .font(theme.kit.ty.small_medium)
                 .color(theme.colors.text),
         )
-        .child(field_block("Origin URL", None, None, origin_input, theme))
-        .child(field_block(
-            "Display name (optional)",
-            None,
-            None,
-            name_input,
-            theme,
-        ));
+        .child(labeled_input("Origin URL", origin_input, theme))
+        .child(labeled_input("Display name (optional)", name_input, theme));
 
     if let Some(err) = &state.add_remote_error {
         form = form.child(

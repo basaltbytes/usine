@@ -7,12 +7,15 @@ mod machines;
 
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{error_retry_callout, loading_skeleton_panel, panel_card};
+use crate::ui::components::{
+    compact_empty_state, loading_skeleton_panel, panel_card, standard_card, surface_card,
+};
 use crate::ui::statistics::charts::{needs_attention_chart, throughput_chart};
 use crate::ui::statistics::{count_label, format_int, percent_label, span_label, window_phrase};
 use breakdown::render_breakdown_card;
 use machines::{render_machine_starts_card, render_utilization_meters};
 use rune::{Color, Cursor, El, col, el, icon, row, text};
+use rune_kit::{Button, ButtonVariant, Callout, ControlSize};
 use usine_rune_core::api::types::{
     AttemptCountView, DurationSummaryView, OutcomeCountsView, RunStatisticsView,
 };
@@ -55,7 +58,7 @@ pub(crate) fn run_details_disclosure(state: &AppState, theme: &UsineTheme) -> El
         .key("stats-details-toggle")
         .role("button")
         .h(30.0)
-        .px(10.0)
+        .px(8.0)
         .gap(6.0)
         .center_y()
         .radius(theme.kit.radius.sm)
@@ -81,12 +84,10 @@ pub(crate) fn run_details_disclosure(state: &AppState, theme: &UsineTheme) -> El
             if !next_open {
                 s.statistics.throughput_hover.clear();
                 s.statistics.attention_hover.clear();
-            }
-            if next_open
-                && s.statistics.runs_data_for(s.statistics.window).is_none()
-                && !s.statistics.runs_loading
-            {
-                s.statistics.runs_loading = true;
+                s.send(AppCommand::CloseRunStatistics);
+            } else {
+                s.statistics.runs_loading =
+                    s.statistics.runs_data_for(s.statistics.window).is_none();
                 s.statistics.runs_error = None;
                 s.send(AppCommand::LoadRunStatistics {
                     window: s.statistics.window,
@@ -98,12 +99,17 @@ pub(crate) fn run_details_disclosure(state: &AppState, theme: &UsineTheme) -> El
             text("Details")
                 .font(theme.kit.ty.ui_medium)
                 .color(theme.colors.text),
+        )
+        .child(
+            text("Run metrics, breakdown & workers")
+                .font(theme.kit.ty.small)
+                .color(theme.colors.text_faint),
         );
 
     let mut wrapper = col()
         .key("stats-details-disclosure")
         .w_full()
-        .gap(14.0)
+        .gap(12.0)
         .child(row().w_full().child(trigger));
 
     if !open {
@@ -125,27 +131,38 @@ pub(crate) fn run_details_disclosure(state: &AppState, theme: &UsineTheme) -> El
         }
         wrapper = wrapper.child(body);
     } else if let Some(err) = &stats.runs_error {
-        wrapper = wrapper.child(error_retry_callout(
-            "stats-details-error",
-            "Could not load run statistics",
-            err.clone(),
-            "stats-details-retry",
-            |s: &mut AppState| {
-                s.statistics.runs_loading = true;
-                s.statistics.runs_error = None;
-                s.send(AppCommand::LoadRunStatistics {
-                    window: s.statistics.window,
-                });
-            },
-            theme,
-        ));
+        wrapper = wrapper.child(
+            col()
+                .w_full()
+                .gap(8.0)
+                .child(
+                    Callout::danger()
+                        .role("alert")
+                        .title("Could not load run statistics")
+                        .description(err.clone())
+                        .build(&theme.kit)
+                        .key("stats-details-error"),
+                )
+                .child(
+                    row().child(
+                        Button::new("Retry")
+                            .icon(&icons::REFRESH)
+                            .variant(ButtonVariant::Outline)
+                            .control_size(ControlSize::Regular)
+                            .on_press(|s: &mut AppState| {
+                                s.statistics.runs_loading = true;
+                                s.statistics.runs_error = None;
+                                s.send(AppCommand::LoadRunStatistics {
+                                    window: s.statistics.window,
+                                });
+                            })
+                            .build(&theme.kit)
+                            .key("stats-details-retry"),
+                    ),
+                ),
+        );
     } else {
-        wrapper = wrapper.child(loading_skeleton_panel(
-            "Loading run statistics…",
-            "",
-            4,
-            theme,
-        ));
+        wrapper = wrapper.child(loading_skeleton_panel("Loading run statistics…", 4, theme));
     }
 
     wrapper
@@ -202,9 +219,7 @@ fn render_run_details(state: &AppState, runs: &RunStatisticsView, theme: &UsineT
         &format!("Runs closed per {period_word}"),
         None,
         if closed == 0 {
-            text(format!("No closed runs {phrase}."))
-                .font(theme.kit.ty.small)
-                .color(theme.colors.text_muted)
+            compact_empty_state(format!("No closed runs {phrase}."), theme)
         } else {
             throughput_chart(
                 data_revision,
@@ -218,9 +233,7 @@ fn render_run_details(state: &AppState, runs: &RunStatisticsView, theme: &UsineT
     );
 
     let attention_body = if attention.approvals + attention.failures == 0 {
-        text(format!("No approvals or failures {phrase}."))
-            .font(theme.kit.ty.small)
-            .color(theme.colors.text_muted)
+        compact_empty_state(format!("No approvals or failures {phrase}."), theme)
     } else {
         col()
             .w_full()
@@ -282,9 +295,7 @@ fn render_run_details(state: &AppState, runs: &RunStatisticsView, theme: &UsineT
         "Attempts per run",
         None,
         if runs.attempts_per_run.is_empty() {
-            text(format!("No closed runs with an attempt {phrase}."))
-                .font(theme.kit.ty.small)
-                .color(theme.colors.text_muted)
+            compact_empty_state(format!("No closed runs with an attempt {phrase}."), theme)
         } else {
             render_attempts_distribution(&runs.attempts_per_run, theme)
         },
@@ -295,9 +306,7 @@ fn render_run_details(state: &AppState, runs: &RunStatisticsView, theme: &UsineT
         "Queue wait",
         None,
         if runs.queue_wait.is_empty() {
-            text(format!("No attempts started {phrase}."))
-                .font(theme.kit.ty.small)
-                .color(theme.colors.text_muted)
+            compact_empty_state(format!("No attempts started {phrase}."), theme)
         } else {
             let mut list = col().w_full().gap(8.0);
             for item in &runs.queue_wait {
@@ -306,7 +315,7 @@ fn render_run_details(state: &AppState, runs: &RunStatisticsView, theme: &UsineT
                         .w_full()
                         .justify_between()
                         .center_y()
-                        .gap(10.0)
+                        .gap(12.0)
                         .child(
                             text(item.worker.clone())
                                 .font(theme.mono_sm())
@@ -330,9 +339,7 @@ fn render_run_details(state: &AppState, runs: &RunStatisticsView, theme: &UsineT
         "Worker utilization",
         None,
         if runs.utilization.is_empty() {
-            text("No configured workers in this window.")
-                .font(theme.kit.ty.small)
-                .color(theme.colors.text_muted)
+            compact_empty_state("No configured workers in this window.", theme)
         } else {
             render_utilization_meters(&runs.utilization, theme)
         },
@@ -356,7 +363,13 @@ fn render_run_details(state: &AppState, runs: &RunStatisticsView, theme: &UsineT
 
     let mut content = col()
         .w_full()
-        .gap(14.0)
+        .gap(12.0)
+        .child(
+            text("First time right means no loop succeeded twice on the same item in a task.")
+                .font(theme.kit.ty.small)
+                .color(theme.colors.text_muted)
+                .wrap(),
+        )
         .child(kpi_row)
         .child(charts_row)
         .child(breakdown)
@@ -367,10 +380,15 @@ fn render_run_details(state: &AppState, runs: &RunStatisticsView, theme: &UsineT
     }
 
     if runs.unmeasured_attempts > 0 {
+        let verb = if runs.unmeasured_attempts == 1 {
+            "is"
+        } else {
+            "are"
+        };
         content = content.child(
             text(format!(
-                "{} missing end time",
-                format_int(runs.unmeasured_attempts)
+                "{} without an end time {verb} left out of attempt time.",
+                count_label(runs.unmeasured_attempts, "attempt", "attempts")
             ))
             .font(theme.kit.ty.small)
             .color(theme.colors.text_faint),
@@ -400,8 +418,8 @@ fn render_attempts_distribution(counts: &[AttemptCountView], theme: &UsineTheme)
                 .py(4.0)
                 .gap(8.0)
                 .center_y()
-                .radius(4.0)
-                .hover(theme.colors.hover_subtle)
+                .radius(theme.kit.radius.xs)
+                .hover(theme.colors.surface.alpha(0.45))
                 .help(tip)
                 .child(
                     text(count_label(item.attempts, "attempt", "attempts"))
@@ -415,13 +433,13 @@ fn render_attempts_distribution(counts: &[AttemptCountView], theme: &UsineTheme)
                         .grow(1.0)
                         .min_w(40.0)
                         .h(8.0)
-                        .radius(4.0)
+                        .radius(999.0)
                         .fill(theme.colors.surface)
                         .clip_soft(0.0)
                         .child(
                             el().grow(ratio.max(0.02))
                                 .h_full()
-                                .radius(4.0)
+                                .radius(theme.kit.radius.xs)
                                 .fill(theme.colors.run_active),
                         )
                         .child(el().grow((1.0 - ratio).max(0.0)).h_full()),
@@ -439,15 +457,12 @@ fn render_attempts_distribution(counts: &[AttemptCountView], theme: &UsineTheme)
 }
 
 fn kpi_card(label: &str, value: String, detail: Option<&str>, theme: &UsineTheme) -> El {
-    let mut card = col()
+    let mut card = panel_card(col(), theme)
         .grow(1.0)
         .shrink()
         .min_w(150.0)
-        .padding(14.0)
+        .padding(16.0)
         .gap(4.0)
-        .radius(theme.kit.radius.md)
-        .fill(theme.colors.panel)
-        .border(1.0, theme.colors.border_subtle)
         .child(
             text(label.to_owned())
                 .font(theme.kit.ty.small)
@@ -455,7 +470,7 @@ fn kpi_card(label: &str, value: String, detail: Option<&str>, theme: &UsineTheme
         )
         .child(
             text(value)
-                .font(theme.display_md())
+                .font(theme.heading_xl())
                 .color(theme.colors.text),
         );
     if let Some(sub) = detail {
@@ -469,14 +484,11 @@ fn kpi_card(label: &str, value: String, detail: Option<&str>, theme: &UsineTheme
 }
 
 fn wait_stat_cell(label: &str, value: String, theme: &UsineTheme) -> El {
-    col()
+    surface_card(col(), theme)
         .grow(1.0)
         .min_w(110.0)
         .padding(8.0)
         .gap(2.0)
-        .radius(theme.kit.radius.sm)
-        .fill(theme.colors.surface.alpha(0.35))
-        .border(1.0, theme.colors.border_subtle)
         .child(
             text(label.to_owned())
                 .font(theme.kit.ty.small)
@@ -504,5 +516,5 @@ fn detail_card(title: &str, trailing: Option<El>, body: El, theme: &UsineTheme) 
     if let Some(right) = trailing {
         header = header.child(right);
     }
-    panel_card(theme).padding(14.0).child(header).child(body)
+    standard_card(theme).child(header).child(body)
 }

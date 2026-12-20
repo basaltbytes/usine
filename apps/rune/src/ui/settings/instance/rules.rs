@@ -9,10 +9,11 @@ use usine_rune_core::flow::{field_value, with_field};
 use crate::state::{AppState, CreateEntityStep, HistoryUiState, Route};
 use crate::theme::UsineTheme;
 use crate::ui::markdown::sanitize_key_segment;
+use crate::ui::settings::access::scope_value;
 use crate::ui::settings::editor::{
-    EditorLayout, EntityEditorConfig, PageKind, choice_pills, create_entity_panel,
-    dispatch_entity_save, entity_editor_shell, field_block, field_divider, field_problem,
-    field_row, settings_card, settings_page, status_pill, toggle_switch,
+    EditorLayout, EntityEditorConfig, choice_pills, create_entity_panel, dispatch_entity_save,
+    entity_editor_shell, field_block, field_divider, field_problem, field_row, settings_card,
+    settings_page, status_pill, toggle_switch,
 };
 use crate::ui::settings::tabs::instance_settings_tabs;
 
@@ -32,7 +33,7 @@ pub(super) fn rules_card(state: &AppState, theme: &UsineTheme) -> Option<El> {
             .build(&theme.kit)
             .key("new-supervisor-rule")
     });
-    let mut body = col().w_full().gap(10.0).child(
+    let mut body = col().w_full().gap(12.0).child(
         text(format!(
             "Event turns queued today (UTC) · {}",
             config.supervisor_event_turns_today
@@ -55,7 +56,7 @@ pub(super) fn rules_card(state: &AppState, theme: &UsineTheme) -> Option<El> {
         let key = sanitize_key_segment(&rule.name);
         let mut line = row()
             .w_full()
-            .gap(10.0)
+            .gap(12.0)
             .center_y()
             .flex_wrap()
             .child(
@@ -124,12 +125,16 @@ pub(super) fn rules_card(state: &AppState, theme: &UsineTheme) -> Option<El> {
 }
 
 pub(crate) fn rule_view(state: &AppState, theme: &UsineTheme) -> El {
-    settings_page(
-        "rule-editor-scroll",
-        PageKind::Form,
-        editor(state, theme),
-        theme,
-    )
+    col()
+        .w_full()
+        .grow(1.0)
+        .shrink()
+        .min_h(0.0)
+        .child(settings_page(
+            "rule-editor-scroll",
+            editor(state, theme),
+            theme,
+        ))
 }
 
 fn editor(state: &AppState, theme: &UsineTheme) -> El {
@@ -177,7 +182,7 @@ fn editor(state: &AppState, theme: &UsineTheme) -> El {
         can_edit,
         can_delete: false,
         direct_edit: true,
-        history_route: None,
+        history_route: state.is_admin().then_some(Route::InstanceHistory),
         references: Vec::new(),
         allow_text_toggle: true,
     };
@@ -220,7 +225,7 @@ fn rule_form(state: &AppState, disabled: bool, theme: &UsineTheme) -> El {
     }
     let mut body = col()
         .w_full()
-        .gap(14.0)
+        .gap(12.0)
         .child(field_row(
             "Paused",
             None,
@@ -244,11 +249,12 @@ fn rule_form(state: &AppState, disabled: bool, theme: &UsineTheme) -> El {
                 disabled,
                 |s, project| {
                     let scope = if project.is_empty() {
-                        json!({"_tag": "Instance"})
+                        PermissionScope::Instance
                     } else {
-                        json!({"_tag": "Project", "project": project})
+                        PermissionScope::Project { project }
                     };
-                    update(s, "scope", Some(scope));
+                    let value = scope_value(&s.entity_editor.form_value["scope"], scope);
+                    update(s, "scope", Some(value));
                 },
                 theme,
             ),
@@ -346,7 +352,7 @@ fn input(
             .width(None)
             .rows(4)
             .return_inserts_newline(true)
-            .scroll_bar(true)
+            .scroll_bar_styled(theme.scroll_bar())
             .invalid(invalid)
             .read_only(disabled)
             .on_edit(move |s: &mut AppState| {

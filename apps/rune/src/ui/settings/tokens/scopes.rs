@@ -1,5 +1,6 @@
 use crate::state::AppState;
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{UsineTheme, icons, tone_border};
+use crate::ui::components::surface_card;
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::toggle_switch;
 use rune::{Cursor, El, col, icon, row, text};
@@ -99,10 +100,10 @@ fn scope_toggle_pill(
         .role("checkbox")
         .label(label.to_owned())
         .h(26.0)
-        .px(10.0)
-        .gap(5.0)
+        .px(8.0)
+        .gap(4.0)
         .center_y()
-        .radius(theme.kit.radius.sm)
+        .radius(999.0)
         .fill(if checked {
             theme.colors.accent.alpha(0.16)
         } else {
@@ -111,7 +112,7 @@ fn scope_toggle_pill(
         .border(
             1.0,
             if checked {
-                theme.colors.accent.alpha(0.55)
+                tone_border(theme.colors.accent)
             } else {
                 theme.colors.border_subtle
             },
@@ -181,25 +182,32 @@ pub(super) fn scope_matrix_el(
         let mut matrix = col()
             .key(format!("{safe_prefix}-scope-matrix"))
             .w_full()
-            .gap(10.0)
+            .gap(12.0)
             .child(
-                row()
+                surface_card(row(), theme)
                     .w_full()
                     .px(12.0)
-                    .py(10.0)
+                    .py(8.0)
                     .gap(12.0)
                     .justify_between()
                     .center_y()
-                    .radius(theme.kit.radius.sm)
-                    .fill(theme.colors.surface.alpha(0.35))
-                    .border(1.0, theme.colors.border_subtle)
                     .child(
-                        text("Instance admin")
-                            .font(theme.kit.ty.ui_medium)
-                            .color(theme.colors.text)
+                        col()
                             .grow(1.0)
                             .shrink()
-                            .min_w(0.0),
+                            .min_w(0.0)
+                            .gap(2.0)
+                            .child(
+                                text("Instance admin")
+                                    .font(theme.kit.ty.ui_medium)
+                                    .color(theme.colors.text),
+                            )
+                            .child(
+                                text("Full administrative access across the instance and all projects.")
+                                    .font(theme.kit.ty.small)
+                                    .color(theme.colors.text_muted)
+                                    .wrap(),
+                            ),
                     )
                     .child(admin_toggle),
             );
@@ -348,9 +356,9 @@ fn plugin_operation_checkbox(
         .role("checkbox")
         .label(spec.a11y_label)
         .w_full()
-        .px(10.0)
+        .px(8.0)
         .py(8.0)
-        .gap(10.0)
+        .gap(12.0)
         .center_y()
         .radius(theme.kit.radius.sm)
         .fill(if checked {
@@ -361,7 +369,7 @@ fn plugin_operation_checkbox(
         .border(
             1.0,
             if checked {
-                theme.colors.accent.alpha(0.50)
+                tone_border(theme.colors.accent)
             } else {
                 theme.colors.border_subtle
             },
@@ -371,7 +379,7 @@ fn plugin_operation_checkbox(
         .size(16.0, 16.0)
         .shrink_by(0.0)
         .center()
-        .radius(4.0)
+        .radius(theme.kit.radius.xs)
         .fill(if checked {
             theme.colors.accent
         } else {
@@ -380,13 +388,13 @@ fn plugin_operation_checkbox(
         .border(
             1.0,
             if checked {
-                theme.colors.accent
+                tone_border(theme.colors.accent)
             } else {
                 theme.colors.border_input
             },
         )
         .a11y_hidden()
-        .children(checked.then(|| icon(&icons::CHECK, 11.0).color(theme.colors.sunken)));
+        .children(checked.then(|| icon(&icons::CHECK, 11.0).color(theme.colors.ink_on_accent)));
 
     let mut label_row = row().gap(8.0).center_y().flex_wrap().child(
         text(spec.title)

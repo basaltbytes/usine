@@ -10,13 +10,14 @@ use usine_rune_core::api::types::{ConfigProjectView, LabelStateView, RepositoryC
 use usine_rune_core::flow::parse_hex_rgb;
 
 use crate::state::{AppState, Route};
-use crate::theme::{UsineTheme, rgb};
-use crate::ui::components::{github_label_chip, mono_chip, repository_mark_with_pixels};
+use crate::theme::{UsineTheme, rgb, tone_border};
+use crate::ui::components::{
+    compact_empty_state, github_label_chip, repository_mark_with_pixels, surface_card,
+};
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{
-    EditorLayout, EntityEditorConfig, PageKind, choice_pills, dispatch_entity_save,
-    entity_editor_shell, fact_row, field_block, field_divider, field_problem, settings_card,
-    settings_page, status_pill,
+    EditorLayout, EntityEditorConfig, choice_pills, dispatch_entity_save, entity_editor_shell,
+    fact_row, field_block, field_divider, field_problem, settings_card, settings_page, status_pill,
 };
 use crate::ui::settings::tabs::{instance_settings_tabs, project_settings_tabs};
 
@@ -71,13 +72,8 @@ fn form_merge_method(form: &Value) -> String {
         .to_owned()
 }
 
-/// Builds the strict `ManagedRepoFromYaml` JSON payload for
-/// `PUT /api/configuration/entities/repository/:name`.
-///
-/// Emits only `name`, `tags`, and optional `merge_method` (omitted when Default/unset so strict
-/// `onExcessProperty: "error"` validation accepts the payload).
 pub(crate) fn build_repository_json(form: &Value, name: &str) -> Value {
-    let mut out = Map::new();
+    let mut out = form.as_object().cloned().unwrap_or_default();
     out.insert("name".to_owned(), Value::String(name.trim().to_owned()));
 
     let mut seen: HashSet<String> = HashSet::new();
@@ -90,9 +86,12 @@ pub(crate) fn build_repository_json(form: &Value, name: &str) -> Value {
         .collect();
     out.insert("tags".to_owned(), Value::Array(tags));
 
-    let method = form_merge_method(form);
-    if !method.is_empty() {
-        out.insert("merge_method".to_owned(), Value::String(method));
+    if out
+        .get("merge_method")
+        .and_then(Value::as_str)
+        .is_some_and(|s| s.trim().is_empty())
+    {
+        out.remove("merge_method");
     }
 
     Value::Object(out)
@@ -135,7 +134,7 @@ fn loop_project_for_link(loop_name: &str, fallback_project: Option<&str>) -> Opt
 fn repository_identity_header(state: &AppState, repository: &str, theme: &UsineTheme) -> El {
     row()
         .w_full()
-        .gap(10.0)
+        .gap(12.0)
         .center_y()
         .child(repository_mark_with_pixels(
             repository,
@@ -143,7 +142,20 @@ fn repository_identity_header(state: &AppState, repository: &str, theme: &UsineT
             state.owner_avatar_pixels(repository),
             theme,
         ))
-        .child(mono_chip(repository, theme))
+        .child(
+            row()
+                .h(24.0)
+                .px(8.0)
+                .center_y()
+                .radius(theme.kit.radius.xs)
+                .fill(theme.colors.surface)
+                .border(1.0, theme.colors.border_subtle)
+                .child(
+                    text(repository.to_owned())
+                        .font(theme.mono_sm())
+                        .color(theme.colors.text),
+                ),
+        )
 }
 
 fn repository_form_card(state: &AppState, repository: &str, theme: &UsineTheme) -> El {
@@ -225,7 +237,7 @@ fn repository_form_card(state: &AppState, repository: &str, theme: &UsineTheme) 
 
     let body = col()
         .w_full()
-        .gap(14.0)
+        .gap(12.0)
         .child(fact_row(
             "Repository",
             repository_identity_header(state, repository, theme),
@@ -333,7 +345,7 @@ fn label_status_pill(label: &LabelStateView, theme: &UsineTheme) -> El {
         .center_y()
         .radius(999.0)
         .fill(tone.alpha(0.14))
-        .border(1.0, tone.alpha(0.32))
+        .border(1.0, tone_border(tone))
         .help(msg.to_owned())
         .child(
             text(msg.to_owned())
@@ -362,7 +374,7 @@ fn hex_swatch_el(hex_opt: Option<&str>, theme: &UsineTheme) -> El {
         .shrink_by(0.0)
         .child(
             el().size(10.0, 10.0)
-                .radius(5.0)
+                .radius(theme.kit.radius.sm)
                 .fill(dot_color)
                 .border(1.0, theme.colors.border_strong)
                 .a11y_hidden(),
@@ -388,7 +400,7 @@ fn facts_and_labels_section(
         let proj_id_settings = proj.id.clone();
         let proj_id_board = proj.id.clone();
         row()
-            .gap(10.0)
+            .gap(12.0)
             .center_y()
             .flex_wrap()
             .child(
@@ -397,7 +409,7 @@ fn facts_and_labels_section(
                     .role("link")
                     .px(6.0)
                     .py(2.0)
-                    .radius(4.0)
+                    .radius(theme.kit.radius.xs)
                     .cursor(Cursor::Pointer)
                     .focusable(true)
                     .hover_fill(theme.colors.accent.alpha(0.14))
@@ -418,7 +430,7 @@ fn facts_and_labels_section(
                     .role("link")
                     .px(6.0)
                     .py(2.0)
-                    .radius(4.0)
+                    .radius(theme.kit.radius.xs)
                     .cursor(Cursor::Pointer)
                     .focusable(true)
                     .hover_fill(theme.colors.hover_subtle)
@@ -458,7 +470,7 @@ fn facts_and_labels_section(
                         .center_y()
                         .radius(999.0)
                         .fill(theme.colors.accent.alpha(0.12))
-                        .border(1.0, theme.colors.accent.alpha(0.32))
+                        .border(1.0, tone_border(theme.colors.accent))
                         .cursor(Cursor::Pointer)
                         .focusable(true)
                         .hover_fill(theme.colors.accent.alpha(0.20))
@@ -508,9 +520,7 @@ fn facts_and_labels_section(
         live_count.map(|n| status_pill(&format!("{n} on GitHub"), theme.colors.text_muted, theme));
 
     let labels_body = if declared.is_empty() {
-        text("No declared labels for this repository.")
-            .font(theme.kit.ty.small)
-            .color(theme.colors.text_muted)
+        compact_empty_state("No declared labels for this repository.", theme)
     } else {
         let mut table_inner = col().w_full().min_w(540.0).child(
             row()
@@ -556,7 +566,7 @@ fn facts_and_labels_section(
                         .grow(1.2)
                         .shrink()
                         .min_w(140.0)
-                        .gap(3.0)
+                        .gap(2.0)
                         .child(row().child(github_label_chip(
                             &lbl.name,
                             lbl.color.as_deref(),
@@ -595,12 +605,9 @@ fn facts_and_labels_section(
             }
             table_inner = table_inner.child(r);
         }
-        col()
+        surface_card(col(), theme)
             .key(format!("repo-declared-labels-table-{safe_repo}"))
             .w_full()
-            .radius(theme.kit.radius.sm)
-            .fill(theme.colors.sunken.alpha(0.42))
-            .border(1.0, theme.colors.border_subtle)
             .clip_soft(0.0)
             .child(col().w_full().scroll_x().child(table_inner))
     };
@@ -693,6 +700,13 @@ fn repository_detail_page(
             theme,
         ));
 
+    let page_key = match project {
+        Some(proj) => format!(
+            "project-repo-page-{}-{safe_repo}",
+            sanitize_key_segment(proj)
+        ),
+        None => format!("instance-repo-page-{safe_repo}"),
+    };
     let scroll_key = match project {
         Some(proj) => format!(
             "project-repo-scroll-{}-{safe_repo}",
@@ -701,7 +715,13 @@ fn repository_detail_page(
         None => format!("instance-repo-scroll-{safe_repo}"),
     };
 
-    settings_page(&scroll_key, PageKind::Form, page_content, theme)
+    col()
+        .key(page_key)
+        .w_full()
+        .grow(1.0)
+        .shrink()
+        .min_h(0.0)
+        .child(settings_page(&scroll_key, page_content, theme))
 }
 
 // ---------------------------------------------------------------------------
@@ -759,7 +779,7 @@ mod tests {
     }
 
     #[test]
-    fn build_repository_json_omits_default_merge_method_and_excess_properties() {
+    fn build_repository_json_omits_default_merge_method_and_deduplicates_tags() {
         let default_payload = build_repository_json(
             &json!({
                 "name": "acme/web",
@@ -770,12 +790,12 @@ mod tests {
             "acme/web",
         );
         let obj = default_payload.as_object().expect("repo json");
-        assert_eq!(obj.len(), 2);
+        assert_eq!(obj.len(), 4);
         assert_eq!(obj["name"], json!("acme/web"));
         assert_eq!(obj["tags"], json!(["frontend", "ts"]));
         assert!(obj.get("merge_method").is_none());
-        assert!(obj.get("lanes").is_none());
-        assert!(obj.get("extra").is_none());
+        assert_eq!(obj["lanes"][0]["name"], "legacy");
+        assert_eq!(obj["extra"], true);
 
         let with_method = build_repository_json(
             &json!({
@@ -825,15 +845,16 @@ mod tests {
         });
         state.entity_editor.kind = "repository".to_owned();
         state.entity_editor.identifier = "acme/web".to_owned();
+        let loaded = json!({ "name": "acme/web", "tags": ["ui"], "archived": false, "policy": {"checks": 2} });
         state.entity_editor.entity = Some(ConfigurationEntityView {
             key: ConfigurationEntityKey::new("repository", "acme/web"),
-            value: json!({ "name": "acme/web", "tags": ["ui"] }),
+            value: loaded.clone(),
             text: "name: acme/web\ntags:\n  - ui\n".to_owned(),
             number: 2,
             quarantine: None,
             can: None,
         });
-        state.entity_editor.form_value = json!({ "name": "acme/web", "tags": ["ui"] });
+        state.entity_editor.form_value = loaded;
 
         fn view(state: &AppState, _cx: &mut Cx<AppState>) -> El {
             let mut overlays = Vec::new();
@@ -877,7 +898,7 @@ mod tests {
                 let val = replacement.value.expect("json payload");
                 assert_eq!(
                     val,
-                    json!({ "name": "acme/web", "tags": ["ui"], "merge_method": "rebase" })
+                    json!({ "name": "acme/web", "tags": ["ui"], "merge_method": "rebase", "archived": false, "policy": {"checks": 2} })
                 );
             }
             _ => panic!("expected SaveConfigurationEntity"),

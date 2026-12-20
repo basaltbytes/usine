@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::{BrandMark, Notice, plain_text};
+use super::{BrandMark, Notice};
 
 /// One GitHub access problem paired with its rendered [`Notice`] (`@usine/api/AccessProblemEntry`).
 #[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
@@ -12,6 +12,15 @@ pub struct AccessProblemEntry {
     pub problem: Value,
     #[serde(default)]
     pub notice: Notice,
+}
+
+impl AccessProblemEntry {
+    pub fn allows_replacement(&self) -> bool {
+        matches!(
+            self.problem["_tag"].as_str(),
+            Some("AppOwnedByOtherAccount" | "AppCredentialsRejected")
+        )
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
@@ -42,6 +51,13 @@ impl SetupStateView {
 
     pub fn personal_source(&self) -> Option<&str> {
         self.personal()?.get("source")?.as_str()
+    }
+
+    pub fn personal_workflows_withheld(&self) -> bool {
+        self.personal()
+            .and_then(|p| p.get("workflows"))
+            .and_then(Value::as_str)
+            == Some("withheld")
     }
 
     pub fn personal_unavailable_message(&self) -> Option<&str> {
@@ -120,6 +136,13 @@ impl SetupStateView {
             .unwrap_or_default()
     }
 
+    pub fn suggested_organization(&self) -> Option<String> {
+        match self.owners().as_slice() {
+            [owner] if owner.account_type == "Organization" => Some(owner.login.clone()),
+            _ => None,
+        }
+    }
+
     /// Decodes `problems` entries from setup state, supporting both `{ problem, notice }` entries
     /// (`#1664`) and legacy flat problem objects.
     pub fn problems(&self) -> Vec<AccessProblemEntry> {
@@ -150,40 +173,6 @@ impl SetupStateView {
                         message,
                         ..Notice::default()
                     },
-                }
-            })
-            .collect()
-    }
-
-    /// Returns the rendered [`Notice`] for each access problem reported on the setup state.
-    pub fn problem_notices(&self) -> Vec<Notice> {
-        self.problems()
-            .into_iter()
-            .map(|entry| entry.notice)
-            .collect()
-    }
-
-    /// Returns plain-text descriptions of each access problem from its [`Notice`] title and message.
-    pub fn problem_messages(&self) -> Vec<String> {
-        self.problems()
-            .into_iter()
-            .filter_map(|entry| {
-                let title = entry.notice.title_plain();
-                let msg = entry.notice.message_plain();
-                let title_trimmed = title.trim();
-                let msg_trimmed = msg.trim();
-                match (!title_trimmed.is_empty(), !msg_trimmed.is_empty()) {
-                    (true, true) if title_trimmed != msg_trimmed => {
-                        Some(format!("{title_trimmed}: {msg_trimmed}"))
-                    }
-                    (_, true) => Some(msg_trimmed.to_owned()),
-                    (true, false) => Some(title_trimmed.to_owned()),
-                    (false, false) => entry
-                        .problem
-                        .get("message")
-                        .and_then(Value::as_str)
-                        .or_else(|| entry.problem.get("_tag").and_then(Value::as_str))
-                        .map(plain_text),
                 }
             })
             .collect()
@@ -330,6 +319,31 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn only_a_single_organization_prefills_the_app_owner() {
+        let suggestion = |owners| {
+            SetupStateView {
+                raw: json!({"_tag": "NoApp", "owners": owners}),
+            }
+            .suggested_organization()
+        };
+        let humans = json!({"login": "Humans-Connexion", "type": "Organization"});
+        assert_eq!(
+            suggestion(json!([humans])).as_deref(),
+            Some("Humans-Connexion")
+        );
+        assert_eq!(
+            suggestion(json!([{"login":"andril-huco","type":"User"}])),
+            None
+        );
+        assert_eq!(suggestion(json!([{"login":"acme","type":"Unknown"}])), None);
+        assert_eq!(
+            suggestion(json!([humans, {"login":"acme","type":"Organization"}])),
+            None
+        );
+        assert_eq!(suggestion(json!([])), None);
+    }
+
+    #[test]
     fn setup_activation_allows_ready_and_signed_in_repositories_not_personal_ready() {
         let personal_ready = SetupStateView {
             raw: json!({ "_tag": "PersonalReady", "login": "alice", "source": "gh", "workflows": "granted" }),
@@ -438,17 +452,11 @@ mod tests {
         assert_eq!(entries[0].notice.actions.len(), 1);
         assert_eq!(entries[1].notice.title, "LegacyFlatProblem");
 
-        let notices = state.problem_notices();
-        assert_eq!(notices.len(), 2);
-        assert_eq!(notices[0].severity, "error");
-
-        let messages = state.problem_messages();
+        assert_eq!(entries[0].notice.severity, "error");
         assert_eq!(
-            messages,
-            vec![
-                "Repository acme\\/missing unavailable: Check access to acme_missing.",
-                "LegacyFlatProblem: Legacy error",
-            ]
+            entries[0].notice.message_plain(),
+            "Check access to acme_missing."
         );
+        assert_eq!(entries[1].notice.message_plain(), "Legacy error");
     }
 }

@@ -1,4 +1,4 @@
-//! Top-level application shell: Catppuccin Mocha `SplitView`, `Sidebar`, `Toolbar`,
+//! Top-level application shell: themed `SplitView`, `Sidebar`, `Toolbar`,
 //! and global keyboard shortcuts.
 
 mod breadcrumbs;
@@ -7,7 +7,9 @@ mod sidebar;
 
 use std::time::Duration;
 
-use rune::{Cursor, Cx, El, Key, KeyEvent, Spring, Tx, col, icon, row};
+use rune::{
+    Align, Cursor, Curve, Cx, Easing, El, Key, KeyEvent, Side, Spring, Tx, col, el, icon, row, text,
+};
 use rune_kit::shell::{self, PaneMotion, SidebarPeek, SidebarToggle, SplitView, Toolbar};
 use rune_kit::{Button, ButtonVariant, Callout, ControlSize, IconButton, IconButtonVariant, root};
 use usine_rune_core::api::types::OperatorView;
@@ -15,33 +17,35 @@ use usine_rune_core::commands::{AppCommand, ServerPhase};
 
 use crate::state::{AppState, Route};
 use crate::theme::{UsineTheme, icons};
+use crate::ui::palette::page::PageCommands;
 use crate::ui::{
     board, boot,
-    components::{count_pill, empty_state, keycap, open_external_url, toast_stack_overlay},
-    connections, conversations, first_launch, loops, notification_tray, overview, palette, run,
-    settings, setup, task_detail, tasks, updates,
+    components::{
+        empty_state, keycap, open_external_url, page_header, page_scroll, toast_stack_overlay,
+    },
+    connections, conversations, first_launch, loops, notification_tray, overview, overview_needs,
+    palette, run, settings, setup, task_detail, tasks, updates,
 };
 
 /// Main Rune view entry point for `usine-rune`.
 pub fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     cx.keyboard_focus_only();
     state.live_clocks.begin_frame();
-    let theme = &state.theme;
     let mut overlays = Vec::new();
+    let body = shell_body(state, cx, &mut overlays);
+    if let Some(toasts) = toast_stack_overlay(state, &state.theme) {
+        overlays.push(toasts);
+    }
+    let tree = root(body, overlays).hover_motion_within(rune::Anim::INSTANT, rune::Anim::INSTANT);
+    state.live_clocks.end_frame();
+    tree
+}
 
+fn shell_body(state: &AppState, cx: &mut Cx<AppState>, overlays: &mut Vec<El>) -> El {
+    let theme = &state.theme;
     if state.version_gate.blocks_connection() {
-        let body = connections::version_gate_view(state, theme, &mut overlays);
-        updates::mount_updates_modal(state, theme, &mut overlays);
-        dialogs::mount_sign_out_dialog(state, theme, &mut overlays);
-        dialogs::mount_entity_leave_guard_dialog(state, theme, &mut overlays);
-        loops::mount_leave_guard_dialog(state, theme, &mut overlays);
-        if let Some(toasts) = toast_stack_overlay(state, theme) {
-            overlays.push(toasts);
-        }
-        let tree =
-            root(body, overlays).hover_motion_within(rune::Anim::INSTANT, rune::Anim::INSTANT);
-        state.live_clocks.end_frame();
-        return tree;
+        mount_shell_dialogs(state, overlays);
+        return connections::version_gate_view(state, theme);
     }
 
     if state.signed_out || (state.server.phase != ServerPhase::Ready && state.overview.is_none()) {
@@ -52,50 +56,82 @@ pub fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
         } else {
             boot::view(state, theme)
         };
-        connections::mount_connections_modal(state, theme, &mut overlays);
-        updates::mount_updates_modal(state, theme, &mut overlays);
-        dialogs::mount_sign_out_dialog(state, theme, &mut overlays);
-        dialogs::mount_entity_leave_guard_dialog(state, theme, &mut overlays);
-        loops::mount_leave_guard_dialog(state, theme, &mut overlays);
-        if let Some(toasts) = toast_stack_overlay(state, theme) {
-            overlays.push(toasts);
-        }
-        let tree =
-            root(body, overlays).hover_motion_within(rune::Anim::INSTANT, rune::Anim::INSTANT);
-        state.live_clocks.end_frame();
-        return tree;
+        mount_shell_dialogs(state, overlays);
+        return body;
     }
 
-    let main_body = main_content(state, theme, cx, &mut overlays);
+    if !state.can_read_overview() {
+        let page = if state.route == Route::Tokens {
+            settings::tokens::view(state, theme, overlays)
+        } else {
+            no_project_access(state, theme)
+        };
+        mount_shell_dialogs(state, overlays);
+        return split_view(
+            state,
+            cx,
+            page_container(state).child(page),
+            Toolbar::new(),
+            false,
+        );
+    }
+
+    let (main_body, mut commands) = if state.palette_open && state.run_drawer.is_none() {
+        PageCommands::collect(cx, |cx| main_content(state, theme, cx, overlays))
+    } else {
+        (
+            main_content(state, theme, cx, overlays),
+            PageCommands::default(),
+        )
+    };
     let toolbar = build_toolbar(state, theme);
-    let sb = sidebar::build_sidebar(state, theme);
 
     // Mount floating overlays in strict priority order:
     // page overlays -> ConversationPanel -> RunDrawer -> Board overlays (card menu, cancel dialog,
     // DraggedCard) -> NotificationTray -> CommandPalette -> modal dialogs -> ToastRegion.
-    conversations::mount_overlay(state, theme, &mut overlays);
-    run::drawer::mount_overlay(state, theme, &mut overlays);
+    conversations::mount_overlay(state, theme, overlays);
+    if state.palette_open && state.run_drawer.is_some() {
+        let (_, drawer_commands) =
+            PageCommands::collect(cx, |_| run::drawer::mount_overlay(state, theme, overlays));
+        commands = drawer_commands;
+    } else {
+        run::drawer::mount_overlay(state, theme, overlays);
+    }
     if let Route::Board { project } = &state.route {
-        board::mount_overlays(state, project, theme, &mut overlays);
+        board::mount_overlays(state, project, theme, overlays);
     }
-    notification_tray::mount_overlay(state, theme, &mut overlays);
+    notification_tray::mount_overlay(state, theme, overlays);
     if state.palette_open {
-        overlays.push(palette::overlay(state, theme));
+        overlays.push(palette::overlay(state, theme, commands));
     }
-    connections::mount_connections_modal(state, theme, &mut overlays);
-    updates::mount_updates_modal(state, theme, &mut overlays);
-    dialogs::mount_sign_out_dialog(state, theme, &mut overlays);
-    dialogs::mount_entity_leave_guard_dialog(state, theme, &mut overlays);
-    loops::mount_leave_guard_dialog(state, theme, &mut overlays);
-    dialogs::mount_operation_confirm_dialog(state, theme, &mut overlays);
-    if let Some(toasts) = toast_stack_overlay(state, theme) {
-        overlays.push(toasts);
-    }
+    mount_shell_dialogs(state, overlays);
+    overview_needs::mount_details(state, theme, overlays);
+    dialogs::mount_operation_confirm_dialog(state, theme, overlays);
 
     let unread_indicator = state.needs_you_total() > 0
         || (state.shows_conversations() && state.unread_conversations_count() > 0);
+    split_view(state, cx, main_body, toolbar, unread_indicator)
+}
 
-    let shell = SplitView::new(main_body)
+fn mount_shell_dialogs(state: &AppState, overlays: &mut Vec<El>) {
+    let theme = &state.theme;
+    connections::mount_connections_modal(state, theme, overlays);
+    updates::mount_updates_modal(state, theme, overlays);
+    dialogs::mount_sign_out_dialog(state, theme, overlays);
+    dialogs::mount_entity_leave_guard_dialog(state, theme, overlays);
+    loops::mount_leave_guard_dialog(state, theme, overlays);
+}
+
+fn split_view(
+    state: &AppState,
+    cx: &Cx<AppState>,
+    main_body: El,
+    toolbar: Toolbar,
+    unread_indicator: bool,
+) -> El {
+    let theme = &state.theme;
+    let sb = sidebar::build_sidebar(state, theme);
+    let split = SplitView::new(main_body)
         .sidebar(&state.sidebar, |s: &mut AppState| &mut s.sidebar, sb)
         .toolbar(toolbar)
         .titlebar_inset(cx.titlebar_inset())
@@ -108,8 +144,7 @@ pub fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
                 .past_lights(14.0)
                 .edge(14.0)
                 .gap(4.0)
-                .in_header()
-                .unread(unread_indicator),
+                .in_header(),
         )
         .pane_motion(
             PaneMotion::new()
@@ -126,10 +161,45 @@ pub fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
         )
         .reduced_motion(cx.is_reduced_motion())
         .build(&theme.kit);
+    if !unread_indicator {
+        return split;
+    }
+    // SidebarToggle hardcodes its unread dot's radius.
+    split.child(
+        el().key("sidebar-toggle-unread")
+            .anchored("sidebar-toggle", Side::Right, Align::Start, -5.0)
+            .size(7.0, 7.0)
+            .radius(999.0)
+            .fill(theme.kit.c.bg_accent)
+            .opacity(if state.sidebar.is_open() { 0.0 } else { 1.0 })
+            .opacity_motion(Curve::tween(0.15, Easing::EASE_IN_OUT))
+            .inert()
+            .a11y_hidden(),
+    )
+}
 
-    let tree = root(shell, overlays).hover_motion_within(rune::Anim::INSTANT, rune::Anim::INSTANT);
-    state.live_clocks.end_frame();
-    tree
+fn dismiss_shell_dialog(state: &mut AppState) -> bool {
+    if state.entity_editor.leave_guard.take().is_some()
+        || state.loops_ui.leave_guard.take().is_some()
+    {
+        return true;
+    }
+    if state.connections_modal_open {
+        state.connections_modal_open = false;
+        state.add_remote_error = None;
+        return true;
+    }
+    if state.updates_modal_open {
+        state.updates_modal_open = false;
+        return true;
+    }
+    if state.sign_out_confirm_open {
+        if !state.signing_out {
+            state.sign_out_confirm_open = false;
+        }
+        return true;
+    }
+    false
 }
 
 /// Global keyboard shortcut handler for `usine-rune`.
@@ -139,17 +209,43 @@ pub fn on_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return true;
     }
 
+    if !state.can_read_overview() {
+        return ev.key == Key::Escape && dismiss_shell_dialog(state);
+    }
+
     if ev.is_command('k') {
+        state.palette_open = !state.palette_open;
         if state.palette_open {
-            state.palette_open = false;
-        } else {
-            open_palette(state);
+            state.connections_modal_open = false;
+            state.updates_modal_open = false;
+            state.sign_out_confirm_open = false;
+            state.notification_tray_open = false;
+            state.tray_confirm_cancel = None;
+            state.close_conversation_panel();
+            state.tasks_pool_popover = None;
+            state.board_ui.open_menu_item = None;
+            state.board_ui.open_menu_sub = None;
+            if let Some(rs) = state.active_run.as_mut() {
+                rs.resume_popover_session = None;
+            }
+            if let Some(ts) = state.active_task.as_mut() {
+                ts.move_menu_open = false;
+                ts.step_menu_run = None;
+                ts.walkthrough.picker_open = false;
+            }
+            state.palette_query = rune::TextEdit::default();
+            state.palette_query.focused = true;
+            state.palette_index = 0;
         }
         return true;
     }
 
     if state.palette_open {
-        return palette::handle_key(state, ev, tx);
+        if ev.key == Key::Escape {
+            state.palette_open = false;
+            return true;
+        }
+        return false;
     }
 
     if ev.key == Key::Escape {
@@ -157,27 +253,7 @@ pub fn on_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
             state.pending_operation_confirm = None;
             return true;
         }
-        if state.entity_editor.leave_guard.is_some() {
-            state.entity_editor.leave_guard = None;
-            return true;
-        }
-        if state.loops_ui.leave_guard.is_some() {
-            state.loops_ui.leave_guard = None;
-            return true;
-        }
-        if state.connections_modal_open {
-            state.connections_modal_open = false;
-            state.add_remote_error = None;
-            return true;
-        }
-        if state.updates_modal_open {
-            state.updates_modal_open = false;
-            return true;
-        }
-        if state.sign_out_confirm_open {
-            if !state.signing_out {
-                state.sign_out_confirm_open = false;
-            }
+        if state.need_details_id.take().is_some() || dismiss_shell_dialog(state) {
             return true;
         }
         if state.notification_tray_open {
@@ -406,21 +482,32 @@ fn main_content(
         }
     };
 
-    let mut container = col()
-        .key("page-container")
-        .w_full()
-        .grow(1.0)
-        .shrink()
-        .min_h(0.0)
-        // The main pane draws a line on its left edge beside an open sidebar, and this container
-        // one under the toolbar. Both are rings inside their box, so a page with its own fill
-        // would paint over them: pages lay out inside both lines.
-        .pl(if state.sidebar.is_open() { 1.0 } else { 0.0 })
-        .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
-        .border_layout();
-
-    if let Some(banner) = connections::version_compatibility_banner(state, theme) {
-        container = container.child(banner);
+    let mut container = page_container(state);
+    if state.in_setup() && state.route != Route::Setup {
+        container = container.child(
+            row()
+                .key("setup-banner")
+                .w_full()
+                .px(24.0)
+                .py(6.0)
+                .gap(8.0)
+                .center_y()
+                .fill(theme.colors.run_waiting.alpha(0.12))
+                .child(
+                    text("GitHub not connected.")
+                        .font(theme.kit.ty.ui)
+                        .color(theme.colors.text),
+                )
+                .child(
+                    Button::new("Finish setup")
+                        .control_size(ControlSize::Small)
+                        .on_press_tx(|state: &mut AppState, tx| {
+                            state.request_navigate_tx(Route::Setup, tx)
+                        })
+                        .build(&theme.kit)
+                        .key("finish-setup"),
+                ),
+        );
     }
 
     if let Some(err) = &state.error_banner {
@@ -440,28 +527,26 @@ fn main_content(
     container.child(page)
 }
 
-fn open_palette(state: &mut AppState) {
-    state.connections_modal_open = false;
-    state.updates_modal_open = false;
-    state.sign_out_confirm_open = false;
-    state.notification_tray_open = false;
-    state.tray_confirm_cancel = None;
-    state.close_conversation_panel();
-    state.tasks_pool_popover = None;
-    state.board_ui.open_menu_item = None;
-    state.board_ui.open_menu_sub = None;
-    if let Some(rs) = state.active_run.as_mut() {
-        rs.resume_popover_session = None;
+fn page_container(state: &AppState) -> El {
+    let theme = &state.theme;
+    let mut container = col()
+        .key("page-container")
+        .w_full()
+        .grow(1.0)
+        .shrink()
+        .min_h(0.0)
+        // The main pane draws a line on its left edge beside an open sidebar, and this container
+        // one under the toolbar. Both are rings inside their box, so a page with its own fill
+        // would paint over them: pages lay out inside both lines.
+        .pl(if state.sidebar.is_open() { 1.0 } else { 0.0 })
+        .border_sides([1.0, 0.0, 0.0, 0.0], theme.colors.border_subtle)
+        .border_layout();
+
+    if let Some(banner) = connections::version_compatibility_banner(state, theme) {
+        container = container.child(banner);
     }
-    if let Some(ts) = state.active_task.as_mut() {
-        ts.move_menu_open = false;
-        ts.step_menu_run = None;
-        ts.walkthrough.picker_open = false;
-    }
-    state.palette_open = true;
-    state.palette_query = rune::TextEdit::default();
-    state.palette_query.focused = true;
-    state.palette_index = 0;
+
+    container
 }
 
 fn build_toolbar(state: &AppState, theme: &UsineTheme) -> Toolbar {
@@ -472,7 +557,26 @@ fn build_toolbar(state: &AppState, theme: &UsineTheme) -> Toolbar {
         .variant(ButtonVariant::GhostMuted)
         .control_size(ControlSize::Regular)
         .trailing(keycap("⌘K", theme))
-        .on_press(open_palette)
+        .on_press(|s: &mut AppState| {
+            s.notification_tray_open = false;
+            s.tray_confirm_cancel = None;
+            s.close_conversation_panel();
+            s.tasks_pool_popover = None;
+            s.board_ui.open_menu_item = None;
+            s.board_ui.open_menu_sub = None;
+            if let Some(rs) = s.active_run.as_mut() {
+                rs.resume_popover_session = None;
+            }
+            if let Some(ts) = s.active_task.as_mut() {
+                ts.move_menu_open = false;
+                ts.step_menu_run = None;
+                ts.walkthrough.picker_open = false;
+            }
+            s.palette_open = true;
+            s.palette_query = rune::TextEdit::default();
+            s.palette_query.focused = true;
+            s.palette_index = 0;
+        })
         .build(&theme.kit)
         .key("toolbar-palette");
 
@@ -489,9 +593,9 @@ fn build_toolbar(state: &AppState, theme: &UsineTheme) -> Toolbar {
         let mut conv_btn = row()
             .key("toolbar-conversations")
             .role("button")
-            .h(28.0)
+            .h(30.0)
             .px(8.0)
-            .gap(6.0)
+            .gap(4.0)
             .center_y()
             .radius(theme.kit.radius.sm)
             .fill(if active {
@@ -499,22 +603,23 @@ fn build_toolbar(state: &AppState, theme: &UsineTheme) -> Toolbar {
             } else {
                 rune::Color::TRANSPARENT
             })
-            .hover(theme.colors.hover_subtle)
+            .hover(theme.colors.surface)
             .cursor(Cursor::Pointer)
             .label(label.clone())
             .help(label)
             .on_press(|s: &mut AppState| s.toggle_conversation_panel())
-            .child(
-                icon(&icons::CONVERSATIONS, 15.0)
-                    .color(if active {
-                        theme.colors.text
-                    } else {
-                        theme.colors.text_secondary
-                    })
-                    .a11y_hidden(),
-            );
+            .child(icon(&icons::CONVERSATIONS, 15.0).color(if active {
+                theme.colors.text
+            } else {
+                theme.colors.text_secondary
+            }));
         if unread_count > 0 {
-            conv_btn = conv_btn.child(count_pill(unread_count, theme.colors.accent, true, theme));
+            conv_btn = conv_btn.child(crate::ui::components::count_pill(
+                unread_count,
+                theme.colors.accent,
+                true,
+                theme,
+            ));
         }
         tb = tb.trailing(conv_btn);
     }
@@ -560,7 +665,7 @@ fn page_not_shown_view(state: &AppState, view: OperatorView, theme: &UsineTheme)
         .grow(1.0)
         .shrink()
         .min_h(0.0)
-        .padding(32.0)
+        .padding(24.0)
         .center()
         .child(
             col().w_full().max_w(520.0).child(empty_state(
@@ -582,6 +687,36 @@ fn page_not_shown_view(state: &AppState, view: OperatorView, theme: &UsineTheme)
         )
 }
 
+fn no_project_access(state: &AppState, theme: &UsineTheme) -> El {
+    let description = text(
+        "Ask an instance admin to grant you a role. You can still manage your tokens or sign out.",
+    )
+    .font(theme.kit.ty.ui)
+    .color(theme.colors.text_muted)
+    .wrap()
+    .w_full();
+    let content = col()
+        .items_start()
+        .child(page_header(
+            state,
+            text("No project access"),
+            None,
+            Some(description),
+            None,
+            theme,
+        ))
+        .child(
+            Button::new("Tokens")
+                .variant(ButtonVariant::Contrast)
+                .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
+                    s.request_navigate_tx(Route::Tokens, tx)
+                })
+                .build(&theme.kit)
+                .key("no-access-tokens"),
+        );
+    page_scroll("no-project-access", content, theme)
+}
+
 fn access_restricted_view(theme: &UsineTheme) -> El {
     col()
         .key("access-restricted")
@@ -589,7 +724,7 @@ fn access_restricted_view(theme: &UsineTheme) -> El {
         .grow(1.0)
         .shrink()
         .min_h(0.0)
-        .padding(32.0)
+        .padding(24.0)
         .center()
         .child(
             col().w_full().max_w(520.0).child(empty_state(
@@ -774,6 +909,12 @@ mod tests {
         rt.frame(1.0 / 60.0);
         assert!(rt.state.pending_operation_confirm.is_none());
         let cmd = rx.try_recv().expect("immediate CallOperation command");
+        let AppCommand::CallOperation {
+            request_id: id1, ..
+        } = cmd
+        else {
+            panic!("expected operation")
+        };
         assert!(matches!(
             cmd,
             AppCommand::CallOperation {
@@ -785,6 +926,18 @@ mod tests {
                 && label == "Refresh source"
                 && repository.as_deref() == Some("acme/core")
         ));
+
+        rt.update(|s, rtx| {
+            s.apply_backend_event(
+                BackendEvent::OperationResult {
+                    request_id: id1,
+                    operation: "github.poll".to_owned(),
+                    label: "Refresh source".to_owned(),
+                    result: Err("upstream timeout".to_owned()),
+                },
+                rtx,
+            );
+        });
 
         // 3. Confirmed operation opens dialog; Cancel clears without dispatching.
         let confirmed_action = Action::Operation {
@@ -823,6 +976,12 @@ mod tests {
         rt.frame(1.0 / 60.0);
         assert!(rt.state.pending_operation_confirm.is_none());
         let cmd = rx.try_recv().expect("confirmed CallOperation command");
+        let AppCommand::CallOperation {
+            request_id: id2, ..
+        } = cmd
+        else {
+            panic!("expected operation")
+        };
         assert!(matches!(
             cmd,
             AppCommand::CallOperation {
@@ -839,6 +998,7 @@ mod tests {
         rt.update(|s, rtx| {
             s.apply_backend_event(
                 BackendEvent::OperationResult {
+                    request_id: id2,
                     operation: "github.reset_cursor".to_owned(),
                     label: "Reset source cursor".to_owned(),
                     result: Ok(Message {
@@ -846,14 +1006,6 @@ mod tests {
                         data: json!({}),
                         message: "Cursor reset for acme/core.".to_owned(),
                     }),
-                },
-                rtx,
-            );
-            s.apply_backend_event(
-                BackendEvent::OperationResult {
-                    operation: "github.reset_cursor".to_owned(),
-                    label: "Reset source cursor".to_owned(),
-                    result: Err("upstream timeout".to_owned()),
                 },
                 rtx,
             );
@@ -866,7 +1018,7 @@ mod tests {
                 .any(|t| !t.options.is_error && t.options.title == "Cursor reset for acme/core.")
         );
         assert!(rt.state.toast_stack.entries().iter().any(|t| {
-            t.options.is_error && t.options.title == "Reset source cursor failed: upstream timeout"
+            t.options.is_error && t.options.title == "Refresh source failed: upstream timeout"
         }));
     }
 }

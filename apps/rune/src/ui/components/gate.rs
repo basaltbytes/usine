@@ -1,20 +1,16 @@
-//! Full-window gate screens shown before the application shell opens.
+//! Full-window screens shown before the application shell opens.
 
+use super::{panel_card, surface_card, usine_mark_badge};
+use crate::theme::UsineTheme;
 use rune::{El, Icon, ScrollSpec, col, el, icon, row, text};
 
-use crate::theme::UsineTheme;
-use crate::ui::components::brand::usine_mark_badge;
-
 pub fn gate_card(key: &str, theme: &UsineTheme) -> El {
-    col()
+    panel_card(col(), theme)
         .key(key)
         .w_full()
         .max_w(theme.layout.gate_card_w)
         .padding(24.0)
         .gap(16.0)
-        .radius(theme.kit.radius.lg)
-        .fill(theme.colors.panel)
-        .border(1.0, theme.colors.border_subtle)
 }
 
 pub fn gate_screen(key: &str, card: El, theme: &UsineTheme) -> El {
@@ -44,9 +40,6 @@ pub fn gate_screen(key: &str, card: El, theme: &UsineTheme) -> El {
                 ),
         )
 }
-
-/// Standard gate card header pairing the `48px` Usine mark badge with a heading and optional
-/// concise subtitle.
 pub fn gate_header(
     title: impl Into<String>,
     subtitle: Option<&str>,
@@ -55,6 +48,7 @@ pub fn gate_header(
 ) -> El {
     let mut copy = col().grow(1.0).shrink().min_w(0.0).gap(3.0).child(
         text(title.into())
+            .role("heading")
             .font(theme.heading_xl())
             .color(theme.colors.text)
             .wrap(),
@@ -71,7 +65,7 @@ pub fn gate_header(
     }
     row()
         .w_full()
-        .gap(14.0)
+        .gap(12.0)
         .center_y()
         .child(usine_mark_badge(48.0, running, theme))
         .child(copy)
@@ -80,15 +74,12 @@ pub fn gate_header(
 /// Compact target summary row (`icon + label + mono origin/path`) shared across boot, sign-in,
 /// and connection gate cards.
 pub fn gate_target_row(glyph: &'static Icon, label: &str, value: &str, theme: &UsineTheme) -> El {
-    row()
+    surface_card(row(), theme)
         .w_full()
         .px(12.0)
-        .py(10.0)
-        .gap(10.0)
+        .py(8.0)
+        .gap(12.0)
         .center_y()
-        .radius(theme.kit.radius.sm)
-        .fill(theme.colors.canvas)
-        .border(1.0, theme.colors.border_subtle)
         .child(
             icon(glyph, 15.0)
                 .color(theme.colors.text_muted)

@@ -8,7 +8,6 @@ use std::sync::Arc;
 
 use crate::ui::settings::editor::DraftCheck;
 use rune::TextEdit;
-use serde_json::{Map, Value};
 use usine_rune_core::api::types::{ConfigProblem, ConfigurationDraftView};
 use usine_rune_core::api::types::{
     ConfigurationEntityKey, ConfigurationEntityView, ConfigurationRevisionSummary,
@@ -168,6 +167,7 @@ pub struct EntityEditorState {
     pub creating: bool,
     pub loading: bool,
     pub entity: Option<ConfigurationEntityView>,
+    pub latest_revision: Option<ConfigurationRevisionSummary>,
     pub load_error: Option<String>,
     pub editing: bool,
     pub text_mode: bool,
@@ -176,6 +176,8 @@ pub struct EntityEditorState {
     pub dirty: bool,
     pub form_value: serde_json::Value,
     pub form_inputs: HashMap<String, TextEdit>,
+    pub lane_rects: HashMap<usize, [f32; 4]>,
+    pub lane_drop_slot: Option<usize>,
     pub saving: bool,
     pub save_id: Option<String>,
     pub save_progress: Option<String>,
@@ -209,6 +211,7 @@ impl Default for EntityEditorState {
             creating: false,
             loading: false,
             entity: None,
+            latest_revision: None,
             load_error: None,
             editing: false,
             text_mode: false,
@@ -217,6 +220,8 @@ impl Default for EntityEditorState {
             dirty: false,
             form_value: serde_json::Value::Null,
             form_inputs: HashMap::new(),
+            lane_rects: HashMap::new(),
+            lane_drop_slot: None,
             saving: false,
             save_id: None,
             save_progress: None,
@@ -422,15 +427,6 @@ pub struct TokensUiState {
     pub revoking: HashSet<String>,
 }
 
-/// Pending plugin operation awaiting explicit operator confirmation in a modal dialog.
-#[derive(Clone, Debug, PartialEq)]
-pub struct PendingOperationConfirm {
-    pub label: String,
-    pub operation: String,
-    pub parameters: Map<String, Value>,
-    pub repository: Option<String>,
-}
-
 /// Cached repository catalog and GitHub label listings used by project/repository editors.
 #[derive(Clone, Debug, Default)]
 pub struct ConfigCatalogState {
@@ -446,6 +442,16 @@ pub struct ConfigCatalogState {
 }
 
 impl AppState {
+    pub fn open_entity_history(&mut self, route: Route, kind: &str, identifier: &str) {
+        self.history_ui = HistoryUiState {
+            project: route.active_project().map(str::to_owned),
+            kind_filter: Some(kind.to_owned()),
+            identifier_filter: TextEdit::new(identifier.to_owned()),
+            ..Default::default()
+        };
+        self.request_navigate(route);
+    }
+
     /// Returns cached pre-parsed [`ScatterPlotData`] for `view` enriched with task titles and
     /// project IDs resolved from cached projects and overview identities (zero network calls).
     pub(crate) fn scatter_plot_data(

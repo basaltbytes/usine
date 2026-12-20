@@ -11,7 +11,7 @@ use usine_rune_core::flow::{
 };
 
 use crate::state::AppState;
-use crate::theme::{UsineTheme, icons, rgb};
+use crate::theme::{UsineTheme, icons, rgb, tone_border};
 pub use crate::ui::components::{brand_mark_el, with_raised_shadow};
 use crate::ui::loops::state::{open_label_popover, open_loop_drawer, open_moment_popover};
 
@@ -163,9 +163,9 @@ pub fn label_node(
     }
 
     let (border_w, border_col) = if selected {
-        (2.0, accent)
+        (2.0, theme.colors.accent)
     } else {
-        (1.0, accent.alpha(0.35))
+        (1.0, theme.colors.border_strong)
     };
 
     col()
@@ -175,7 +175,7 @@ pub fn label_node(
         .px(12.0)
         .justify_center()
         .gap(2.0)
-        .radius(8.0)
+        .radius(theme.kit.radius.md)
         .fill(accent.alpha(0.12))
         .border(border_w, border_col)
         .hover(accent.alpha(0.18))
@@ -202,7 +202,7 @@ pub fn label_node(
 /// Renders the dashed `+ New label` slot node (`200 × 52`) placed below the Flow layout.
 pub fn new_label_node(slot: [f32; 4], open: bool, theme: &UsineTheme) -> El {
     let border_col = if open {
-        theme.colors.accent
+        tone_border(theme.colors.accent)
     } else {
         theme.colors.border_strong
     };
@@ -213,7 +213,7 @@ pub fn new_label_node(slot: [f32; 4], open: bool, theme: &UsineTheme) -> El {
         .px(12.0)
         .gap(8.0)
         .center_y()
-        .radius(8.0)
+        .radius(theme.kit.radius.md)
         .fill(theme.colors.panel.alpha(0.6))
         .border(1.0, border_col)
         .border_dash(4.0, 4.0)
@@ -253,9 +253,9 @@ pub fn loop_node(props: LoopNodeProps<'_>, theme: &UsineTheme) -> El {
     let loop_id_click = flow.id.clone();
 
     let (border_w, border_col) = if props.selected {
-        (2.0, theme.colors.accent.alpha(0.72))
+        (2.0, tone_border(theme.colors.accent))
     } else if props.failed {
-        (1.0, theme.colors.run_failed.alpha(0.65))
+        (1.0, tone_border(theme.colors.run_failed))
     } else {
         (1.0, theme.colors.border_input)
     };
@@ -358,8 +358,8 @@ pub fn loop_node(props: LoopNodeProps<'_>, theme: &UsineTheme) -> El {
     let mut inner = col()
         .w_full()
         .h_full()
-        .radius(8.0)
-        .clip_rounded(8.0)
+        .radius(theme.kit.radius.md)
+        .clip_rounded(theme.kit.radius.md)
         .child(header);
 
     let also_on = other_start_labels(props.labels, flow);
@@ -418,11 +418,12 @@ pub fn loop_node(props: LoopNodeProps<'_>, theme: &UsineTheme) -> El {
     }
 
     with_raised_shadow(
+        theme,
         col()
             .key(format!("flow-loop-node-{}", flow.id))
             .absolute(props.rect[0], props.rect[1])
             .size(props.rect[2], props.rect[3])
-            .radius(8.0)
+            .radius(theme.kit.radius.md)
             .fill(theme.colors.surface)
             .border(border_w, border_col)
             .live_opacity(props.opacity)
@@ -433,7 +434,6 @@ pub fn loop_node(props: LoopNodeProps<'_>, theme: &UsineTheme) -> El {
                 tx.live_only();
             })
             .child(inner.child(rows_col)),
-        theme,
     )
 }
 
@@ -501,7 +501,7 @@ fn moment_row(
     if item_stream != flow.stream {
         lead = lead.child(
             row()
-                .gap(3.0)
+                .gap(2.0)
                 .center_y()
                 .child(icon(stream_icon(&item_stream), 12.0).color(theme.colors.text_muted))
                 .child(
@@ -516,7 +516,7 @@ fn moment_row(
         .grow(1.0)
         .shrink()
         .min_w(0.0)
-        .gap(10.0)
+        .gap(12.0)
         .center_y()
         .clip_soft(0.0);
     for add in &moment.change.add {
@@ -555,7 +555,7 @@ fn moment_row(
 
     if has_problem {
         btn = btn
-            .border(1.0, theme.colors.run_failed.alpha(0.65))
+            .border(1.0, tone_border(theme.colors.run_failed))
             .child(icon(&icons::ALERT, 12.0).color(theme.colors.run_failed));
     }
     btn

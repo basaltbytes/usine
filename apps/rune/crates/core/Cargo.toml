@@ -22,7 +22,10 @@ keyring = { version = "3", features = [
 ] }
 mime_guess = "2"
 reqwest = { version = "0.12", default-features = false, features = [
+  "brotli",
   "charset",
+  "gzip",
+  "http2",
   "json",
   "rustls-tls",
   "stream",
@@ -47,12 +50,16 @@ tracing = "0.1"
 url = "2"
 uuid = { version = "1", features = ["v4"] }
 zeroize = "1"
+zip = { version = "9", default-features = false, features = ["deflate"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 core-foundation = "0.10"
 security-framework = "3.7"
 
 [dev-dependencies]
+tokio = { version = "1", features = ["test-util"] }
+brotli = "9"
+flate2 = "1"
 tempfile = "3"
 
 [lints]

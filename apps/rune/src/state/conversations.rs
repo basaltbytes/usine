@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use rune::TextEdit;
 use usine_rune_core::api::types::{
     ConversationEventEntry, ConversationListEntry, ConversationStatusView, ConversationView,
-    TurnEventPayload,
+    ProjectView, TurnEventPayload,
 };
 use usine_rune_core::commands::{AppCommand, ConversationCreateOrigin};
 use usine_rune_core::conversations::PendingMessage;
@@ -52,11 +52,13 @@ pub struct ConversationUiState {
     pub usage_open: Option<String>,
     pub unread: Option<usize>,
     pub inbox_loading: bool,
+    pub inbox_loaded: bool,
     pub inbox_error: Option<String>,
     pub thread_loading: Option<String>,
     pub creating_pending: Option<PendingMessage>,
     /// Optimistic unsent reply per conversation while POST is in flight.
     pub posting_pending: HashMap<String, PendingMessage>,
+    pub posted_messages: HashMap<String, Vec<(u64, PendingMessage)>>,
     pub last_new_draft: String,
     pub last_post_draft: HashMap<String, String>,
     /// Per-conversation composer draft preserved across thread switches.
@@ -87,10 +89,12 @@ impl Default for ConversationUiState {
             usage_open: None,
             unread: None,
             inbox_loading: false,
+            inbox_loaded: false,
             inbox_error: None,
             thread_loading: None,
             creating_pending: None,
             posting_pending: HashMap::new(),
+            posted_messages: HashMap::new(),
             last_new_draft: String::new(),
             last_post_draft: HashMap::new(),
             composer_drafts: HashMap::new(),
@@ -105,6 +109,23 @@ impl Default for ConversationUiState {
             at_bottom: true,
             unread_updates: 0,
             last_marked_read_seq: HashMap::new(),
+        }
+    }
+}
+
+impl ConversationUiState {
+    fn reconcile_post(&mut self, conv: &ConversationView) {
+        let id = &conv.conversation.id;
+        if let Some(posted) = self.posted_messages.get_mut(id) {
+            posted.retain(|(sequence, _)| {
+                !conv
+                    .messages
+                    .iter()
+                    .any(|message| message.sequence == *sequence)
+            });
+            if posted.is_empty() {
+                self.posted_messages.remove(id);
+            }
         }
     }
 }
@@ -252,7 +273,7 @@ impl AppState {
         self.board_ui.open_menu_sub = None;
         self.conversation_panel.open = true;
         self.conversation_panel.view = view.clone();
-        if self.conversations.is_empty() {
+        if self.conversations.is_empty() && !self.conversation_ui.inbox_loaded {
             self.conversation_ui.inbox_loading = true;
         }
         self.send(AppCommand::RefreshConversations);
@@ -378,17 +399,41 @@ impl AppState {
         self.request_navigate(Route::Conversations);
     }
 
-    /// Resolves the default project scope for a new conversation (`active route's project` ->
-    /// `first project` -> `None` for Instance).
+    pub fn conversation_projects(&self) -> impl Iterator<Item = &ProjectView> {
+        let member = self.server.member_login.is_some() && self.can_read_overview();
+        self.ordered_projects().into_iter().filter(move |project| {
+            member && project.can.as_ref().is_some_and(|can| can.converse.allowed)
+        })
+    }
+
+    pub fn can_converse(&self, project: Option<&str>) -> bool {
+        match project {
+            Some(id) => self.conversation_projects().any(|p| p.project_id() == id),
+            None => {
+                self.server.member_login.is_some()
+                    && self.can_read_overview()
+                    && self
+                        .session_can
+                        .as_ref()
+                        .is_some_and(|can| can.converse.allowed)
+            }
+        }
+    }
+
+    /// Returns the selected scope, even if it is now read-only. Without a selection,
+    /// uses the active project if writable, then the first writable project, then
+    /// the instance (`None`).
     pub fn default_new_conversation_scope(&self) -> Option<String> {
         if let Some(chosen) = &self.conversation_ui.selected_scope {
             return chosen.clone();
         }
-        if let Some(active_proj) = self.route.active_project() {
-            return Some(active_proj.to_owned());
+        if let Some(active) = self.route.active_project()
+            && self.can_converse(Some(active))
+        {
+            return Some(active.to_owned());
         }
-        self.ordered_projects()
-            .first()
+        self.conversation_projects()
+            .next()
             .map(|p| p.project_id().into_owned())
     }
 
@@ -420,6 +465,7 @@ impl AppState {
 
     pub(super) fn on_conversations_loaded(&mut self, list: Vec<ConversationListEntry>) {
         self.conversation_ui.inbox_loading = false;
+        self.conversation_ui.inbox_loaded = true;
         self.conversation_ui.inbox_error = None;
         self.conversations = list;
         if let Some(active) = self.active_conversation.clone()
@@ -437,9 +483,8 @@ impl AppState {
             self.conversation_ui.thread_loading = None;
         }
 
-        // Clear settled permission requests and turns from in-flight tracking even if the
-        // operator already switched away from this thread (`posting_pending` is cleared
-        // explicitly by `ConversationMessagePosted` / `ConversationPostFailed`).
+        self.conversation_ui.reconcile_post(&conv);
+
         for req in &conv.requests {
             if !req.is_waiting() {
                 self.conversation_ui.answering_requests.remove(&req.id);
@@ -582,11 +627,27 @@ impl AppState {
         self.conversation_ui.new_error = Some((title, message));
     }
 
-    pub(super) fn on_conversation_message_posted(&mut self, conversation_id: String) {
+    pub(super) fn on_conversation_message_posted(
+        &mut self,
+        conversation_id: String,
+        sequence: u64,
+    ) {
         self.conversation_ui.reply_files.remove(&conversation_id);
-        self.conversation_ui
+        if let Some(message) = self
+            .conversation_ui
             .posting_pending
-            .remove(&conversation_id);
+            .remove(&conversation_id)
+        {
+            self.conversation_ui
+                .posted_messages
+                .entry(conversation_id.clone())
+                .or_default()
+                .push((sequence, message));
+        }
+        // A stream notice can deliver the new message before the POST response.
+        if let Some(conv) = &self.active_conversation {
+            self.conversation_ui.reconcile_post(conv);
+        }
         self.conversation_ui
             .last_post_draft
             .remove(&conversation_id);

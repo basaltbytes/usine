@@ -10,6 +10,7 @@ use super::serialize::{
 };
 use crate::state::AppState;
 use crate::theme::{UsineTheme, icons};
+use crate::ui::components::surface_card;
 use crate::ui::markdown::sanitize_key_segment;
 use crate::ui::settings::editor::{field_block, field_problem, status_pill};
 
@@ -114,16 +115,13 @@ pub(super) fn provisioner_api_keys_editor(
         let rm_key = prov_id.clone();
         let w_rm = worker_name.to_owned();
         rows = rows.child(
-            row()
+            surface_card(row(), theme)
                 .key(format!("worker-prov-apikey-{safe_w}-{idx}"))
                 .w_full()
-                .px(10.0)
-                .py(7.0)
-                .gap(10.0)
+                .px(8.0)
+                .py(6.0)
+                .gap(12.0)
                 .center_y()
-                .radius(theme.kit.radius.sm)
-                .fill(theme.colors.surface.alpha(0.32))
-                .border(1.0, theme.colors.border_subtle)
                 .child(status_pill(prov_id, theme.colors.accent, theme))
                 .child(
                     text(env_var.clone())
@@ -305,7 +303,7 @@ pub(super) fn provisioner_timings_section(
 ) -> El {
     col()
         .w_full()
-        .gap(10.0)
+        .gap(12.0)
         .child(
             text("Provisioner timings (optional, seconds)")
                 .font(theme.kit.ty.small_medium)

@@ -2,11 +2,12 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::AppState;
+use super::{AppState, Route};
 use rune::{Live, TextEdit};
 use usine_rune_core::api::types::{
     BoardLaneView, BoardTaskView, CreatedIssue, ProjectView, RunSummaryView,
 };
+use usine_rune_core::commands::{AppCommand, ReadError};
 use usine_rune_core::config::lane_fold_key;
 
 /// Phase of an optimistic Board card lane move.
@@ -68,9 +69,26 @@ pub struct BoardCancelConfirm {
 #[derive(Clone, Debug, Default)]
 pub struct FoldedLaneState {
     pub items: Vec<BoardTaskView>,
-    pub next_offset: Option<u64>,
-    pub loading: bool,
-    pub error: Option<String>,
+    pub page: LanePage,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LanePage {
+    #[default]
+    Complete,
+    Next(u64),
+    Loading(u64),
+    Retry(u64),
+}
+
+impl LanePage {
+    // Change notices refresh offset zero independently of scrolling.
+    pub(super) fn accepts(self, offset: u64) -> bool {
+        match self {
+            Self::Loading(requested) | Self::Retry(requested) => requested == offset,
+            Self::Complete | Self::Next(_) => offset == 0,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -218,6 +236,113 @@ impl BoardUiState {
         });
         if list.is_empty() {
             self.moves.remove(pid.as_ref());
+        }
+    }
+}
+
+impl AppState {
+    pub fn load_lane_page(&mut self, project: &str, lane: &str, page: LanePage) -> bool {
+        let (LanePage::Next(offset) | LanePage::Retry(offset)) = page else {
+            return false;
+        };
+        let key = (project.to_owned(), lane.to_owned());
+        let history = self
+            .folded_lanes
+            .entry(key.clone())
+            .or_insert_with(|| FoldedLaneState {
+                page: LanePage::Next(0),
+                ..Default::default()
+            });
+        if history.page != page {
+            return false;
+        }
+        history.page = LanePage::Loading(offset);
+        self.send(AppCommand::LoadFoldedLane {
+            project: key.0,
+            lane: key.1,
+            offset,
+        });
+        true
+    }
+
+    pub(super) fn on_lane_page_loaded(
+        &mut self,
+        project: String,
+        lane: String,
+        offset: u64,
+        items: Vec<BoardTaskView>,
+        next_offset: Option<u64>,
+    ) {
+        let entry = self
+            .folded_lanes
+            .entry((project.clone(), lane))
+            .or_default();
+        if offset == 0 {
+            entry.items = items;
+        } else if entry.page.accepts(offset) {
+            for item in items {
+                if let Some(slot) = entry.items.iter_mut().find(|e| e.item_key == item.item_key) {
+                    *slot = item;
+                } else {
+                    entry.items.push(item);
+                }
+            }
+        } else {
+            return;
+        }
+        entry.page = match entry.page {
+            LanePage::Loading(n) | LanePage::Retry(n) if offset == 0 && next_offset == Some(n) => {
+                entry.page
+            }
+            _ => next_offset.map_or(LanePage::Complete, LanePage::Next),
+        };
+        if let Some(proj) = self.projects.get(&project) {
+            self.board_ui.reconcile_moves(proj, &self.folded_lanes);
+        }
+    }
+
+    pub(super) fn on_project_loaded(
+        &mut self,
+        project: ProjectView,
+        full: bool,
+        tx: &mut rune::Tx,
+    ) {
+        self.request_project_avatars(&project);
+        let id = project.project_id().into_owned();
+        if self.route.shows_project_read(&id, full) {
+            self.project_error = None;
+        }
+        if full {
+            self.projects_full.insert(id.clone(), project.clone());
+            // Preserve paginated lane totals from an existing board projection.
+            self.projects.entry(id).or_insert(project);
+        } else {
+            if self.projects.is_empty() || self.overview.is_none() {
+                tx.instant();
+            }
+            self.board_ui.reconcile_moves(&project, &self.folded_lanes);
+            self.projects.insert(id, project);
+        }
+    }
+
+    pub(super) fn on_project_failed(&mut self, project: &str, full: bool, error: ReadError) {
+        let loaded = if full {
+            self.projects_full.contains_key(project)
+        } else {
+            self.refresh.board_updated.contains_key(project)
+        };
+        if !loaded && self.route.shows_project_read(project, full) {
+            self.project_error = Some(error);
+        }
+    }
+}
+
+impl Route {
+    pub(super) fn shows_project_read(&self, id: &str, full: bool) -> bool {
+        match self {
+            Self::Board { project } => !full && project == id,
+            Self::Tasks { project } => full && project == id,
+            _ => false,
         }
     }
 }

@@ -24,7 +24,7 @@ use crate::walkthrough::WalkthroughReviewState;
 
 use super::{
     BrowserAuthState, ConfigurationEntityProbe, ConfigurationWriteError, ConversationCreateOrigin,
-    LogLine, ServerSnapshot, SetupManifestState, TaskKey, TokenView,
+    LogLine, ReadError, ServerSnapshot, SetupManifestState, TaskKey, TokenView,
 };
 
 /// Asynchronous updates pushed from the Tokio actor into Rune UI state via `AppHandle::update`.
@@ -39,11 +39,18 @@ pub enum BackendEvent {
         needs_you: Vec<NeedView>,
         dismissed_needs: Vec<NeedView>,
     },
+    AttentionLoadFailed(String),
     DeskLoaded(DeskView),
+    DeskLoadFailed(String),
     /// Lightweight `/api/views/projects/:project/board` view (omits folded history lane items).
     ProjectLoaded(ProjectView),
     /// Complete `/api/views/projects/:project` view (includes folded lanes, full runs, and labels).
     ProjectFullLoaded(ProjectView),
+    ProjectLoadFailed {
+        project: String,
+        full: bool,
+        error: ReadError,
+    },
     FoldedLaneLoaded {
         project: String,
         lane: String,
@@ -54,6 +61,7 @@ pub enum BackendEvent {
     FoldedLaneLoadFailed {
         project: String,
         lane: String,
+        offset: u64,
         error: String,
     },
     IssueCreated {
@@ -65,7 +73,9 @@ pub enum BackendEvent {
         item_key: String,
         error: Option<String>,
     },
+    DetailsReset,
     TaskLoaded {
+        etag: Option<String>,
         key: TaskKey,
         task: TaskView,
         item: Option<ItemView>,
@@ -77,6 +87,11 @@ pub enum BackendEvent {
     },
     TaskLoadFailed {
         key: TaskKey,
+        error: ReadError,
+    },
+    TaskDescriptionFailed {
+        key: TaskKey,
+        number: u64,
         error: String,
     },
     TaskPrItemLoaded {
@@ -119,6 +134,16 @@ pub enum BackendEvent {
         prepend_earlier: bool,
         earlier_attempt_id: Option<String>,
     },
+    EarlierTranscriptFailed {
+        run_id: String,
+        attempt_id: String,
+        before: u64,
+        error: String,
+    },
+    RunLoadFailed {
+        run_id: String,
+        error: String,
+    },
     RunGitHubChangesLoaded {
         run_id: String,
         result: Result<RunGitHubChangesView, String>,
@@ -155,6 +180,10 @@ pub enum BackendEvent {
         clear_draft: bool,
         error: Option<String>,
     },
+    AttentionActionFinished {
+        target: super::AttentionTarget,
+        success: bool,
+    },
     RunActionFinished {
         run_id: String,
         label: String,
@@ -167,10 +196,14 @@ pub enum BackendEvent {
         open_on_claim: bool,
     },
     ConfigurationLoaded(ConfigurationView),
+    ConfigurationLoadFailed(String),
+    CapabilitiesLoadFailed(String),
+    AgentsLoadFailed(String),
     CapabilitiesLoaded(ConfigurationCapabilitiesView),
     AgentsLoaded(Vec<String>),
     FlowProjectLoaded {
         project: String,
+        error: Option<String>,
         head_number: u64,
         project_entity: Option<ConfigurationEntityView>,
         loop_entities: Vec<ConfigurationEntityView>,
@@ -178,6 +211,12 @@ pub enum BackendEvent {
     FlowEntityReloaded {
         project: String,
         entity: ConfigurationEntityView,
+    },
+    LoopTextSaved {
+        project: String,
+        name: String,
+        revision: u64,
+        text: String,
     },
     LoopCheckLoaded {
         request_id: u64,
@@ -202,10 +241,6 @@ pub enum BackendEvent {
     LoopCreateFailed {
         project: String,
         message: String,
-    },
-    LoopTextSaved {
-        project: String,
-        entity: ConfigurationEntityView,
     },
     LoopDeleted {
         project: String,
@@ -236,6 +271,7 @@ pub enum BackendEvent {
         not_ready: bool,
     },
     ConversationMessagePosted {
+        sequence: u64,
         conversation_id: String,
     },
     ConversationPostFailed {
@@ -257,6 +293,7 @@ pub enum BackendEvent {
         bytes: Vec<u8>,
     },
     PreferencesLoaded {
+        reader: crate::config::ReaderMemory,
         folded_lanes: std::collections::BTreeMap<String, bool>,
     },
     ConversationEventsLoaded {
@@ -264,7 +301,10 @@ pub enum BackendEvent {
         events: Vec<ConversationEventEntry>,
         next: u64,
     },
+    SetupReading,
+    SetupLoadFailed(String),
     SetupLoaded {
+        runtime_running: Option<bool>,
         setup: SetupStateView,
         providers: Option<ProviderStatusView>,
     },
@@ -284,6 +324,7 @@ pub enum BackendEvent {
         identifier: String,
         result: Result<ConfigurationEntityView, String>,
     },
+    EntityRevisionLoaded(super::EntityRevision),
     ConfigurationDraftChecked {
         request: String,
         result: Result<crate::api::types::ConfigurationDraftView, String>,
@@ -387,6 +428,7 @@ pub enum BackendEvent {
     SetupIdentityOutcomeLoaded(SetupIdentityOutcome),
     VersionsLoaded(ApiVersions),
     OperationResult {
+        request_id: u64,
         operation: String,
         label: String,
         result: Result<Message, String>,
@@ -410,4 +452,9 @@ pub enum BackendEvent {
 /// and to an in-memory channel in tests/smoke runs.
 pub trait EventSink: Send + Sync + 'static {
     fn emit(&self, event: BackendEvent);
+
+    /// Minimized and covered windows still count as visible.
+    fn is_visible(&self) -> bool {
+        true
+    }
 }

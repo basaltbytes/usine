@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import { join, parse as parsePath } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { runInNewContext } from "node:vm";
 import { parse } from "yaml";
 import { generateManifest } from "../../.github/release/generate-manifest.mjs";
 import {
@@ -349,7 +350,7 @@ test("generate-manifest.mjs produces valid schema-1 manifests and rejects unexpe
     },
   });
 
-  // Future Linux and Windows target keys map cleanly on next channel.
+  // The same channel can ship with or without signed Windows downloads.
   const multiDir = join(scratch, "multi-next");
   mkdirSync(multiDir);
   const nextVersion = "0.10.1-next.99.gabcdef1.1.1";
@@ -372,20 +373,31 @@ test("generate-manifest.mjs produces valid schema-1 manifests and rejects unexpe
     const platform = key.replace(/-(?:sig|deb|rpm|setup)$/u, "");
     writeFileSync(join(multiDir, `usine-${nextVersion}-${platform}${ext}`), `payload-${key}`);
   }
-  const nextManifest = generateManifest({
+  const nextOptions = {
     channel: "next",
     version: nextVersion,
     apiContract: "455bdcdcb7df3ca8",
     tag: `desktop-v${nextVersion}`,
     artifactsDir: multiDir,
     publishedAt: "2026-12-13T12:30:00Z",
-  });
+  };
+  const nextManifest = generateManifest(nextOptions);
   assert.deepEqual(
     Object.keys(nextManifest.release.targets),
     allTargets.map(([key]) => key).sort(),
   );
   assert.deepEqual(nextManifest.release.distributions, [{ kind: "direct" }]);
   assert.equal(nextManifest.release.api_contract, "455bdcdcb7df3ca8");
+
+  for (const arch of ["x64", "arm64"]) {
+    const base = `usine-${nextVersion}-windows-${arch}`;
+    rmSync(join(multiDir, `${base}.zip`));
+    rmSync(join(multiDir, `${base}-setup.exe`));
+  }
+  assert.deepEqual(
+    Object.keys(generateManifest(nextOptions).release.targets),
+    Object.keys(nextManifest.release.targets).filter((key) => !key.startsWith("windows-")),
+  );
 
   // Fails closed on --brew-published for next, empty dirs, or unrecognized files.
   assert.throws(
@@ -1092,6 +1104,176 @@ test("stage-server.mjs resolves Next and prerelease closure versions, restores m
   );
 });
 
+test("Windows job failures block publication only when stable requires Windows", (t) => {
+  const { jobs } = parse(
+    readFileSync(join(rootDir, ".github/workflows/desktop-release.yml"), "utf8"),
+  );
+  const versioned = jobs["publish-versioned"];
+  const guard = versioned.steps.find(({ id }) => id === "guard");
+  const scratch = makeScratch(t, "usine-windows-publication-");
+  const output = join(scratch, "output");
+  const summary = join(scratch, "summary");
+
+  function check(channel, enabled, signed, results, expected) {
+    const scenario = JSON.stringify({ channel, enabled, signed, results });
+    const needs = Object.fromEntries(
+      versioned.needs.map((id) => [id, { result: results[id] ?? "success", outputs: {} }]),
+    );
+    needs.plan.outputs = { channel, version: "1.0.0" };
+    needs["sign-macos"].outputs.signed = "true";
+    needs["sign-linux"].outputs.signed = "true";
+    needs["sign-windows"].outputs.signed = signed;
+    const vars = { WINDOWS_RELEASE_ENABLED: enabled };
+
+    // These expressions compare lowercase strings. Quote hyphenated job IDs for JavaScript.
+    function evaluate(expression) {
+      const code = expression
+        .replace(/^\$\{\{(.*)\}\}$/su, "$1")
+        .replace(/needs\.([\w-]+)/gu, "needs['$1']");
+      return runInNewContext(code, { needs, vars, cancelled: () => false, toJSON: JSON.stringify });
+    }
+
+    assert.equal(evaluate(versioned.if), true, scenario);
+    writeFileSync(output, "");
+    writeFileSync(summary, "");
+    const env = Object.fromEntries(
+      Object.entries(guard.env).map(([name, expression]) => [name, evaluate(expression)]),
+    );
+    const run = spawnSync("bash", ["-c", guard.run], {
+      env: { ...process.env, ...env, GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: summary },
+      encoding: "utf8",
+    });
+    const outputs = readFileSync(output, "utf8").trim().split("\n");
+    if (expected === "blocked") {
+      assert.equal(run.status, 1, scenario);
+      assert.match(run.stderr, /Windows/u);
+      assert.ok(!outputs.includes("should_publish=true"), scenario);
+      return;
+    }
+    assert.equal(run.status, 0, run.stderr || scenario);
+    assert.ok(outputs.includes("should_publish=true"), scenario);
+    assert.ok(outputs.includes("include_linux=true"), scenario);
+    assert.ok(outputs.includes(`include_windows=${expected === "with Windows"}`), scenario);
+    const warning = readFileSync(summary, "utf8");
+    for (const id of Object.keys(results)) {
+      assert.match(warning, /warning/iu);
+      assert.ok(warning.includes(id), scenario);
+    }
+
+    needs["publish-versioned"] = { result: "success", outputs: { published: "true" } };
+    needs["homebrew-stage"] = { result: "success" };
+    const brew = evaluate(jobs.homebrew.if);
+    assert.equal(brew, channel === "stable", scenario);
+    needs.homebrew = { result: brew ? "success" : "skipped" };
+    assert.equal(evaluate(jobs["publish-channel"].if), true, scenario);
+  }
+
+  // Without a status function, Actions implicitly requires every upstream job to succeed.
+  for (const job of [versioned, jobs.homebrew, jobs["publish-channel"]]) {
+    assert.match(job.if, /!cancelled\(\)/u);
+  }
+  for (const id of Object.keys(jobs).filter((name) => name.includes("windows"))) {
+    for (const result of ["failure", "skipped", "cancelled"]) {
+      check("next", "true", "true", { [id]: result }, "without Windows");
+      check("stable", "true", "true", { [id]: result }, "blocked");
+    }
+  }
+  check(
+    "stable",
+    "false",
+    "",
+    { "sign-windows": "failure", "verify-windows": "skipped" },
+    "without Windows",
+  );
+  check("stable", "true", "true", {}, "with Windows");
+  check("next", "false", "false", {}, "without Windows");
+});
+
+test("Windows verification checks Authenticode on both the installer and the extracted app", () => {
+  const { jobs } = parse(
+    readFileSync(join(rootDir, ".github/workflows/desktop-release.yml"), "utf8"),
+  );
+  const verify = jobs["verify-windows"].steps.find(({ run }) =>
+    run?.includes("verify-authenticode.ps1"),
+  );
+  assert.ok(verify, "verify-windows must check signatures");
+  assert.match(
+    verify.run,
+    /foreach \(\$file in @\("\$base-setup\.exe", 'update\/usine-rune\.exe'\)\) \{\s+\.\/\.github\/release\/verify-authenticode\.ps1 -Path \$file -Publisher \$env:USINE_WINDOWS_PUBLISHER/u,
+  );
+});
+
+test("missing Windows signing values skip publication unless stable requires them", (t) => {
+  const { jobs } = parse(
+    readFileSync(join(rootDir, ".github/workflows/desktop-release.yml"), "utf8"),
+  );
+  const credentials = jobs["sign-windows"].steps.find(({ id }) => id === "credentials");
+  const scratch = makeScratch(t, "usine-windows-signing-");
+  const values = Object.fromEntries(Object.keys(credentials.env).map((name) => [name, "true"]));
+  const output = join(scratch, "output");
+  const summary = join(scratch, "summary");
+  function check(channel, enabled, missing) {
+    writeFileSync(output, "");
+    writeFileSync(summary, "");
+    return spawnSync("bash", ["-eu", "-c", credentials.run], {
+      env: {
+        ...process.env,
+        ...values,
+        ...(missing && { [missing]: "false" }),
+        CHANNEL: channel,
+        WINDOWS_RELEASE_ENABLED: enabled,
+        GITHUB_OUTPUT: output,
+        GITHUB_STEP_SUMMARY: summary,
+      },
+      encoding: "utf8",
+    });
+  }
+  assert.equal(check("stable", "true").status, 0);
+  assert.equal(readFileSync(output, "utf8").trim(), "signed=true");
+  for (const name of [
+    "AZURE_CLIENT_ID",
+    "AZURE_TENANT_ID",
+    "AZURE_SUBSCRIPTION_ID",
+    "AZURE_TRUSTED_SIGNING_ENDPOINT",
+    "AZURE_TRUSTED_SIGNING_ACCOUNT_NAME",
+    "AZURE_TRUSTED_SIGNING_CERTIFICATE_PROFILE",
+    "USINE_WINDOWS_PUBLISHER",
+  ]) {
+    assert.equal(check("stable", "true", name).status, 1);
+    for (const [channel, enabled] of [
+      ["stable", "false"],
+      ["next", "true"],
+      ["check", "true"],
+    ]) {
+      assert.equal(check(channel, enabled, name).status, 0);
+      assert.equal(readFileSync(output, "utf8").trim(), "signed=false");
+      assert.ok(readFileSync(summary, "utf8").includes(name));
+    }
+  }
+});
+
+test("both publication jobs download and verify Windows files only when included", () => {
+  const { jobs } = parse(
+    readFileSync(join(rootDir, ".github/workflows/desktop-release.yml"), "utf8"),
+  );
+  const versioned = jobs["publish-versioned"];
+  for (const job of [versioned, jobs["publish-channel"]]) {
+    const downloads = job.steps.filter((step) =>
+      step.with?.name?.startsWith("desktop-signed-windows-"),
+    );
+    assert.deepEqual(downloads.map((step) => step.with.name).sort(), [
+      "desktop-signed-windows-arm64",
+      "desktop-signed-windows-x64",
+    ]);
+    for (const step of downloads) assert.match(step.if, /outputs\.include_windows == 'true'/u);
+    const publish = job.steps.find(({ run }) => run?.includes("publish-github-release.sh"));
+    assert.match(
+      publish.run,
+      /if \[ "\$USINE_INCLUDE_WINDOWS" = "true" \]; then\s+USINE_DIGESTS=.*desktop-signed-windows-x64=.*desktop-signed-windows-arm64=/u,
+    );
+  }
+});
+
 test("desktop-release.yml enforces strict build/sign/publish trust boundaries and SHA-pinned actions", () => {
   const desktopText = readFileSync(join(rootDir, ".github/workflows/desktop-release.yml"), "utf8");
   const desktop = parse(desktopText);
@@ -1113,11 +1295,19 @@ test("desktop-release.yml enforces strict build/sign/publish trust boundaries an
     "build-linux-x64",
     "build-linux-arm64",
     "verify-linux",
+    "build-windows-x64",
+    "build-windows-arm64",
+    "windows-setup-engine",
+    "windows-installers",
+    "verify-windows",
     "homebrew-stage",
   ];
   const privilegedJobs = [
     "sign-macos",
     "sign-linux",
+    "sign-windows",
+    "sign-windows-engine",
+    "sign-windows-installers",
     "publish-versioned",
     "homebrew",
     "publish-channel",
@@ -1209,11 +1399,24 @@ test("desktop-release.yml enforces strict build/sign/publish trust boundaries an
   for (const jobName of privilegedJobs) {
     const job = desktop.jobs[jobName];
     assert.equal(job.environment, "release", `${jobName} must run in environment: release`);
-    assert.equal(
-      job.permissions?.["id-token"],
-      undefined,
-      `${jobName} must not request id-token permission`,
-    );
+    if (jobName.startsWith("sign-windows")) {
+      assert.deepEqual(job.permissions, { contents: "read", "id-token": "write" });
+      const verify = job.steps.findIndex(({ run }) => run?.includes("verify-artifacts.sh"));
+      const login = job.steps.findIndex(({ uses }) => uses?.startsWith("azure/login@"));
+      const sign = job.steps.findIndex(({ uses }) =>
+        uses?.startsWith("azure/artifact-signing-action@"),
+      );
+      assert.ok(
+        verify >= 0 && verify < login && login < sign,
+        `${jobName} verifies before Azure login and signing`,
+      );
+    } else {
+      assert.equal(
+        job.permissions?.["id-token"],
+        undefined,
+        `${jobName} must not request id-token permission`,
+      );
+    }
 
     const checkout = job.steps.find(({ uses }) => uses?.startsWith("actions/checkout@"));
     assert.ok(checkout, `${jobName} must checkout .github/release`);
@@ -2165,7 +2368,7 @@ test("release.yml preserves npm OIDC trusted publishing and wires desktop stable
     assert.equal(caller.uses, "./.github/workflows/desktop-release.yml");
     assert.equal(caller.with.channel, expectedChannel);
     assert.equal(caller.with.commit_sha, "${{ github.sha }}");
-    assert.deepEqual(caller.permissions, { contents: requiredContents });
+    assert.deepEqual(caller.permissions, { contents: requiredContents, "id-token": "write" });
     assert.equal(caller.secrets, "inherit");
   }
 

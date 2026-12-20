@@ -2,14 +2,14 @@
 
 use rune::{Color, Cursor, El, ScrollSpec, col, el, row, text};
 use rune_kit::{
-    Button, ButtonVariant, Callout, ControlSize, IconButton, IconButtonVariant, ScrollBar, Skeleton,
+    Button, ButtonVariant, Callout, ControlSize, IconButton, IconButtonVariant, ScrollBar,
 };
 use usine_rune_core::api::types::{ConversationListEntry, TurnStateView};
 use usine_rune_core::commands::AppCommand;
 
 use crate::state::{AppState, ConversationPanelView, elapsed_label, full_time_label};
-use crate::theme::{UsineTheme, icons};
-use crate::ui::components::{empty_state, state_dot, usine_mark_running_el};
+use crate::theme::{UsineTheme, icons, tone_border};
+use crate::ui::components::{empty_state, loading_skeleton_row, state_dot, usine_mark_running_el};
 use crate::ui::conversations::composer::setup_required_card;
 use crate::ui::conversations::{scope_display_name, scope_mark_el};
 use crate::ui::markdown::sanitize_key_segment;
@@ -61,11 +61,11 @@ pub fn inbox_list_pane(
                 "conv-unread-pill"
             })
             .h(20.0)
-            .px(7.0)
+            .px(6.0)
             .center_y()
             .radius(999.0)
             .fill(theme.colors.accent.alpha(0.14))
-            .border(1.0, theme.colors.accent.alpha(0.32))
+            .border(1.0, tone_border(theme.colors.accent))
             .child(
                 text(format!("{unread} unread"))
                     .font(theme.tabular_sm())
@@ -139,27 +139,38 @@ pub fn inbox_list_pane(
             ),
         );
     } else if state.conversation_ui.inbox_loading && state.conversations.is_empty() {
-        list = list.child(loading_skeleton_rows(theme));
+        list = list.child(
+            col()
+                .key("loading-skeleton")
+                .w_full()
+                .gap(12.0)
+                .padding(12.0)
+                .children((0..3).map(|idx| {
+                    loading_skeleton_row(2, theme).key(format!("conv-inbox-skel-{idx}"))
+                })),
+        );
     } else if state.conversations.is_empty() {
-        list = list.child(col().w_full().px(4.0).py(8.0).child(empty_state(
-            &icons::CONVERSATIONS,
-            "No conversations yet",
-            "",
-            can_start.then(|| {
-                Button::new("New conversation")
-                    .icon(&icons::PLUS)
-                    .variant(ButtonVariant::Contrast)
-                    .control_size(ControlSize::Small)
-                    .on_press(move |s: &mut AppState| s.start_new_conversation_view(in_panel))
-                    .build(&theme.kit)
-                    .key(if in_panel {
-                        "panel-conv-empty-new"
-                    } else {
-                        "conv-list-empty-new"
-                    })
-            }),
-            theme,
-        )));
+        list = list.child(
+            col().w_full().px(4.0).py(8.0).child(empty_state(
+                &icons::CONVERSATIONS,
+                "No conversations yet",
+                "A conversation asks the supervisor about runs, tasks, and the source. A change runs only after a member allows it.",
+                can_start.then(|| {
+                    Button::new("New conversation")
+                        .icon(&icons::PLUS)
+                        .variant(ButtonVariant::Contrast)
+                        .control_size(ControlSize::Small)
+                        .on_press(move |s: &mut AppState| s.start_new_conversation_view(in_panel))
+                        .build(&theme.kit)
+                        .key(if in_panel {
+                            "panel-conv-empty-new"
+                        } else {
+                            "conv-list-empty-new"
+                        })
+                }),
+                theme,
+            )),
+        );
     } else {
         for (idx, entry) in state.conversations.iter().enumerate() {
             let selected = active_id == Some(entry.conversation.id.as_str());
@@ -184,7 +195,7 @@ pub fn inbox_list_pane(
             stick_bottom: false,
         })
         .child(list)
-        .scroll_bar(&theme.kit);
+        .scroll_bar_styled(theme.scroll_bar());
 
     let mut pane = col()
         .key(if in_panel {
@@ -224,7 +235,7 @@ fn inbox_row(
     let project_scope = entry.conversation.project_scope();
     let scope_name = scope_display_name(state, project_scope);
     let title_font = if unread {
-        theme.heading_sm()
+        theme.kit.ty.ui_medium
     } else {
         theme.kit.ty.ui
     };
@@ -236,7 +247,7 @@ fn inbox_row(
         .shrink_by(0.0)
         .children(unread.then(|| {
             el().size(7.0, 7.0)
-                .radius(3.5)
+                .radius(999.0)
                 .fill(theme.colors.accent)
                 .a11y_hidden()
         }));
@@ -285,7 +296,7 @@ fn inbox_row(
 
     let mut footer_line = row().w_full().center_y().justify_between().gap(8.0).child(
         row()
-            .gap(5.0)
+            .gap(4.0)
             .center_y()
             .grow(1.0)
             .shrink()
@@ -315,8 +326,8 @@ fn inbox_row(
     let mut row_el = row()
         .key(inbox_row_key(&entry.conversation.id, in_panel))
         .w_full()
-        .px(10.0)
-        .py(9.0)
+        .px(8.0)
+        .py(8.0)
         .gap(8.0)
         .items_start()
         .radius(theme.kit.radius.sm)
@@ -333,14 +344,14 @@ fn inbox_row(
                 .grow(1.0)
                 .shrink()
                 .min_w(0.0)
-                .gap(3.0)
+                .gap(2.0)
                 .child(top_line)
                 .child(preview_line)
                 .child(footer_line),
         );
 
     if kb_focused && !selected {
-        row_el = row_el.border(1.0, theme.colors.accent.alpha(0.45));
+        row_el = row_el.border(1.0, tone_border(theme.colors.accent));
     }
 
     row_el
@@ -363,7 +374,7 @@ fn last_turn_badge(entry: &ConversationListEntry, theme: &UsineTheme) -> Option<
         ),
         TurnStateView::Running { .. } => Some(
             row()
-                .gap(5.0)
+                .gap(4.0)
                 .center_y()
                 .shrink_by(0.0)
                 .child(usine_mark_running_el(11.0, theme))
@@ -389,44 +400,4 @@ fn last_turn_badge(entry: &ConversationListEntry, theme: &UsineTheme) -> Option<
         | TurnStateView::Canceled { .. }
         | TurnStateView::Unknown(_) => None,
     }
-}
-
-fn loading_skeleton_rows(theme: &UsineTheme) -> El {
-    let shimmer = theme.colors.surface.alpha(0.68);
-    let mut stack = col().key("conv-inbox-skeletons").w_full().gap(6.0);
-    for idx in 0..3 {
-        stack = stack.child(
-            col()
-                .key(format!("conv-inbox-skel-{idx}"))
-                .w_full()
-                .px(12.0)
-                .py(10.0)
-                .gap(7.0)
-                .child(
-                    Skeleton::new()
-                        .width(180.0)
-                        .height(13.0)
-                        .color(shimmer)
-                        .build(&theme.kit)
-                        .key(format!("conv-skel-title-{idx}")),
-                )
-                .child(
-                    Skeleton::new()
-                        .width(240.0)
-                        .height(11.0)
-                        .color(shimmer)
-                        .build(&theme.kit)
-                        .key(format!("conv-skel-prev-{idx}")),
-                )
-                .child(
-                    Skeleton::new()
-                        .width(96.0)
-                        .height(10.0)
-                        .color(shimmer)
-                        .build(&theme.kit)
-                        .key(format!("conv-skel-meta-{idx}")),
-                ),
-        );
-    }
-    stack
 }

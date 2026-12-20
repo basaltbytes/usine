@@ -17,8 +17,8 @@ fn render_hunk_gap_row(file_key: &str, gap: &HunkGap, theme: &UsineTheme) -> El 
         .key(format!("{file_key}-gap-{}", gap.gap_index))
         .w_full()
         .px(12.0)
-        .py(5.0)
-        .gap(10.0)
+        .py(4.0)
+        .gap(12.0)
         .center_y()
         .justify_between()
         .flex_wrap()
@@ -48,7 +48,7 @@ fn render_hunk_gap_row(file_key: &str, gap: &HunkGap, theme: &UsineTheme) -> El 
                     .h(22.0)
                     .px(8.0)
                     .center()
-                    .radius(4.0)
+                    .radius(theme.kit.radius.xs)
                     .fill(theme.colors.surface.alpha(0.75))
                     .border(1.0, theme.colors.border_subtle)
                     .hover(theme.colors.surface_hover)
@@ -66,7 +66,7 @@ fn render_hunk_gap_row(file_key: &str, gap: &HunkGap, theme: &UsineTheme) -> El 
                             active.recompute_open_file_diffs();
                         }
                     })
-                    .child(text(label).font(theme.badge_xs()).color(theme.colors.info))
+                    .child(text(label).font(theme.mono_sm()).color(theme.colors.info))
             };
 
         let mut btns = row().gap(6.0).center_y();
@@ -219,7 +219,7 @@ fn unified_code_line(
     let new_str = new_num.map(|n| n.to_string()).unwrap_or_default();
     row()
         .w_full()
-        .py(1.5)
+        .py(2.0)
         .px(8.0)
         .gap(6.0)
         .fill(bg)

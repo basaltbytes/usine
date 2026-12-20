@@ -1,4 +1,5 @@
 mod drafts_save;
+mod fields;
 mod layout;
 
 use serde_json::{Value, json};
@@ -172,8 +173,9 @@ pub(super) fn dogfood_lanes() -> Vec<FlowLane> {
     ]
     .into_iter()
     .map(|(name, label)| FlowLane {
+        extra: Default::default(),
         name: name.to_owned(),
-        sources: vec![FlowLaneSource::Label(label.to_owned())],
+        sources: vec![FlowLaneSource::label(label.to_owned())],
     })
     .collect()
 }
@@ -190,36 +192,43 @@ pub(super) fn dogfood_project_json() -> Value {
 pub(super) fn dogfood_declared_labels() -> Vec<LabelFields> {
     vec![
         LabelFields {
+            extra: Default::default(),
             name: "ready-for-agent".to_owned(),
             color: Some("1f883d".to_owned()),
             description: None,
         },
         LabelFields {
+            extra: Default::default(),
             name: "agent-in-progress".to_owned(),
             color: Some("fbca04".to_owned()),
             description: None,
         },
         LabelFields {
+            extra: Default::default(),
             name: "ready-for-review".to_owned(),
             color: Some("0e8a16".to_owned()),
             description: None,
         },
         LabelFields {
+            extra: Default::default(),
             name: "agent-review-findings".to_owned(),
             color: Some("d73a4a".to_owned()),
             description: None,
         },
         LabelFields {
+            extra: Default::default(),
             name: "review-passed".to_owned(),
             color: None,
             description: None,
         },
         LabelFields {
+            extra: Default::default(),
             name: "ready-to-merge".to_owned(),
             color: Some("5319e7".to_owned()),
             description: None,
         },
         LabelFields {
+            extra: Default::default(),
             name: "needs-design".to_owned(),
             color: Some("c5def5".to_owned()),
             description: Some("Waits for a design decision".to_owned()),
@@ -238,6 +247,70 @@ fn round_trips_dogfood_loops_and_preserves_unknown_fields() {
         let written = write_flow_loop(&flow);
         assert!(same_json(&written, &raw), "round-trip mismatch for {name}");
     }
+}
+
+#[test]
+fn loop_edits_preserve_unrecognized_fields_on_options_and_nested_objects() {
+    let name = "usine/start-dev";
+    let mut raw = dogfood_loop_json(name);
+    raw["timeout"] = json!(30);
+    raw["selector"] = json!({"_tag": "Some", "value": {"repos": ["acme/web"], "owner": "acme"}});
+    raw["ci"]["value"]["retries"] = json!(2);
+    raw["labels"]["value"]["onGreen"]["pullRequest"]["notify"] = json!(true);
+    raw["labels"]["value"]["onStart"]["color"] = json!("red");
+    raw["priority"]["extra"] = json!(["low"]);
+    let original = read_flow_loop(name, &raw).expect("loop");
+    let mut edited = original.clone();
+    edited.agent = "other".into();
+    let mut expected = raw.clone();
+    expected["agent"] = json!("other");
+    assert_eq!(write_flow_loop(&edited), expected);
+
+    edited.selector = None;
+    edited.ci.as_mut().expect("ci").timeout_seconds = 900;
+    edited.priority = Some(json!(3));
+    expected["selector"]["value"] = json!({"owner": "acme"});
+    expected["ci"]["value"]["timeoutSeconds"] = json!(900);
+    expected["priority"] = json!({"_tag": "Some", "value": 3, "extra": ["low"]});
+    let patched = crate::flow::model::codec::patch_flow_loop_value(&raw, &raw, &original, &edited);
+    assert_eq!(patched, expected);
+
+    let mut switched = read_flow_loop(name, &patched).expect("patched loop");
+    switched.priority = None;
+    switched.stream = FlowStream::Pr;
+    let saved = write_flow_loop(&switched);
+    assert_eq!(saved["priority"], json!({"_tag": "None", "extra": ["low"]}));
+    assert_eq!(saved["trigger"]["on"], "pr");
+    assert_eq!(
+        saved["labels"]["value"]["onGreen"],
+        json!({"add": [], "remove": ["agent-in-progress"]})
+    );
+}
+
+#[test]
+fn renaming_an_outcome_moves_its_unknown_fields() {
+    let name = "usine/review-pr";
+    let mut raw = dogfood_loop_json(name);
+    raw["extension"] = json!(17);
+    raw["labels"]["value"]["extra"] = json!(true);
+    raw["labels"]["value"]["outcomes"]["passed"]["policy"] = json!({"notify": true});
+    let original = read_flow_loop(name, &raw).expect("loop");
+    let edited = apply_edit(
+        &original,
+        &LoopEdit::RenameOutcome {
+            name: "passed".into(),
+            to: "approved".into(),
+        },
+    );
+    let saved = write_flow_loop_labels(&raw, &edited);
+    assert_eq!(saved["extension"], 17);
+    assert_eq!(saved["labels"]["value"]["extra"], true);
+    let outcomes = &saved["labels"]["value"]["outcomes"];
+    assert_eq!(
+        outcomes["approved"],
+        raw["labels"]["value"]["outcomes"]["passed"]
+    );
+    assert!(outcomes.get("passed").is_none());
 }
 
 #[test]
@@ -429,26 +502,53 @@ fn new_loop_template_decodes_cleanly() {
 }
 
 #[test]
+fn moving_a_label_keeps_project_lane_and_source_fields() {
+    let project = json!({
+        "id": "app", "extra": 7,
+        "lanes": [
+            {"name": "Ready", "sources": [{"label": "queued", "priority": 2}]},
+            {"name": "Review", "color": "blue", "sources": [{"state": "pr-open", "filter": true}]}
+        ]
+    });
+    let lanes = read_lanes(&project).expect("project lanes");
+    let moved = with_lane_label(&lanes, "queued", Some("Review"));
+    let saved = lanes_json(&project, &moved);
+    assert_eq!(saved["extra"], 7);
+    assert_eq!(
+        saved["lanes"],
+        json!([
+            {"name": "Review", "color": "blue", "sources": [
+                {"state": "pr-open", "filter": true}, {"label": "queued", "priority": 2}
+            ]}
+        ])
+    );
+}
+
+#[test]
 fn lane_operations_match_board_rules() {
     let lanes = vec![
         FlowLane {
+            extra: Default::default(),
             name: "Ready".to_owned(),
-            sources: vec![FlowLaneSource::Label("ready-for-agent".to_owned())],
+            sources: vec![FlowLaneSource::label("ready-for-agent".to_owned())],
         },
         FlowLane {
+            extra: Default::default(),
             name: "Review".to_owned(),
             sources: vec![
-                FlowLaneSource::Label("ready-for-review".to_owned()),
-                FlowLaneSource::Label("agent-review-findings".to_owned()),
+                FlowLaneSource::label("ready-for-review".to_owned()),
+                FlowLaneSource::label("agent-review-findings".to_owned()),
             ],
         },
         FlowLane {
+            extra: Default::default(),
             name: "Merge".to_owned(),
-            sources: vec![FlowLaneSource::Label("ready-to-merge".to_owned())],
+            sources: vec![FlowLaneSource::label("ready-to-merge".to_owned())],
         },
         FlowLane {
+            extra: Default::default(),
             name: "Done".to_owned(),
-            sources: vec![FlowLaneSource::State("pr-merged".to_owned())],
+            sources: vec![FlowLaneSource::state("pr-merged".to_owned())],
         },
     ];
 
@@ -637,34 +737,7 @@ fn edits_enforce_disjoint_lists_outcome_validation_and_label_renaming() {
 }
 
 #[test]
-fn payload_fields_and_configuration_view_deserialization() {
-    let issue_fields = payload_fields_for_stream(FlowStream::Issue);
-    assert!(issue_fields.iter().any(|f| f.path == "repo.name"));
-    assert!(
-        issue_fields
-            .iter()
-            .any(|f| f.path == "item.labels.nodes[0].name")
-    );
-    assert!(!issue_fields.iter().any(|f| f.path == "item.mergeable"));
-
-    let pr_fields = payload_fields_for_stream(FlowStream::Pr);
-    assert!(pr_fields.iter().any(|f| f.path == "item.mergeable"));
-    assert!(
-        pr_fields
-            .iter()
-            .any(|f| f.path == "item.statusCheckRollup.state")
-    );
-
-    let sched_fields = payload_fields_for_stream(FlowStream::Schedule);
-    assert!(sched_fields.iter().any(|f| f.path == "item.tick.cron"));
-
-    let (inserted, cursor) = insert_payload_field("Fix #", 5, "item.number", true);
-    assert_eq!(inserted, "Fix #{{ item.number }}");
-    assert_eq!(cursor, inserted.len());
-
-    let (replaced, _) = insert_payload_field("item.la == true", 7, "item.labels.totalCount", false);
-    assert_eq!(replaced, "item.labels.totalCount == true");
-
+fn configuration_view_deserialization() {
     // Full ConfigurationView wire JSON matching apps/web fixture.ts.
     let config: ConfigurationView = serde_json::from_value(json!({
         "projects": [{

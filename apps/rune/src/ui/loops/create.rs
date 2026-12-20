@@ -8,7 +8,8 @@ use usine_rune_core::commands::AppCommand;
 use usine_rune_core::flow::{project_loops, project_quarantined};
 
 use crate::state::AppState;
-use crate::theme::{UsineTheme, icons};
+use crate::theme::{ThemedOverlay, UsineTheme, icons};
+use crate::ui::components::compact_empty_state;
 
 /// Mounts the `New loop` dialog into `overlays` when open.
 pub fn mount_new_loop_dialog(
@@ -75,9 +76,7 @@ pub fn mount_new_loop_dialog(
 
     let has_agents = !agent_options.is_empty();
     let agent_field = if !has_agents {
-        text("No agents configured in the roster yet.")
-            .font(theme.kit.ty.small)
-            .color(theme.colors.warning)
+        compact_empty_state("No agents configured in the roster yet.", theme)
     } else {
         make_agent_select(agent_options.clone()).build_trigger(&theme.kit)
     };
@@ -85,7 +84,7 @@ pub fn mount_new_loop_dialog(
     let mut body = col()
         .key("new-loop-dialog-body")
         .w_full()
-        .gap(14.0)
+        .gap(12.0)
         .child(
             text("Starts paused.")
                 .font(theme.kit.ty.small)
@@ -95,7 +94,7 @@ pub fn mount_new_loop_dialog(
         .child(
             col()
                 .w_full()
-                .gap(5.0)
+                .gap(4.0)
                 .child(
                     text("Loop name")
                         .font(theme.kit.ty.small_medium)
@@ -112,7 +111,7 @@ pub fn mount_new_loop_dialog(
         .child(
             col()
                 .w_full()
-                .gap(5.0)
+                .gap(4.0)
                 .child(
                     text("Agent")
                         .font(theme.kit.ty.small_medium)
@@ -168,13 +167,12 @@ pub fn mount_new_loop_dialog(
 
     Dialog::new("new-loop-dialog", "New loop")
         .open(true)
-        .width(460.0)
         .fit()
         .body_padded(true)
         .on_close(|s: &mut AppState| s.loops_ui.new_loop = None)
         .child(body)
         .footer(footer)
-        .build(&theme.kit, overlays);
+        .mount(theme, overlays);
 
     // Mount the Select dropdown overlay AFTER the Dialog so it paints above the modal scrim.
     if has_agents {

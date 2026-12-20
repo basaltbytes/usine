@@ -3,14 +3,13 @@ use super::{
     theme_fingerprint,
 };
 use crate::state::{format_cost, format_tokens};
-use crate::theme::UsineTheme;
-use crate::ui::components::panel_card;
+use crate::theme::{UsineTheme, icons, tone_border};
+use crate::ui::components::{Column, compact_empty_state, data_table, panel_card, standard_card};
 use crate::ui::statistics::charts::{
     ChartHoverState, ShareBarHoverState, SparkReadoutKind, SparklineSpec, compute_spark_buckets,
     loop_share_parts, share_bar, sparkline_canvas, waiting_share_part,
 };
-use rune::{Align, El, col, el, memo, row, text};
-use rune_kit::Callout;
+use rune::{Align, El, col, el, icon, memo, row, text};
 use usine_rune_core::api::types::{StatisticsView, TaskTimeView};
 
 pub(super) fn kpi_tasks_done_card(
@@ -64,15 +63,12 @@ pub(super) fn kpi_tasks_done_card(
             );
         }
 
-        col()
+        panel_card(col(), theme)
             .grow(1.0)
             .shrink()
             .min_w(220.0)
             .padding(16.0)
-            .gap(10.0)
-            .radius(theme.kit.radius.md)
-            .fill(theme.colors.panel)
-            .border(1.0, theme.colors.border_subtle)
+            .gap(12.0)
             .child(
                 text("Tasks done")
                     .font(theme.kit.ty.small_medium)
@@ -84,14 +80,14 @@ pub(super) fn kpi_tasks_done_card(
                     .items_end()
                     .child(
                         text(format_int(task_count))
-                            .font(theme.display_lg())
+                            .font(theme.heading_xl())
                             .color(theme.colors.text),
                     )
                     .child(
                         text(if task_count == 1 { "task" } else { "tasks" })
                             .font(theme.kit.ty.small)
                             .color(theme.colors.text_muted)
-                            .pb(3.0),
+                            .pb(2.0),
                     ),
             )
             .child(sub_row)
@@ -175,15 +171,12 @@ pub(super) fn kpi_first_time_right_card(
                     .live_opacity(&actions_hover.tip_opacity),
             );
 
-        let mut card = col()
+        let mut card = panel_card(col(), theme)
             .grow(1.2)
             .shrink()
             .min_w(260.0)
             .padding(16.0)
-            .gap(8.0)
-            .radius(theme.kit.radius.md)
-            .fill(theme.colors.panel)
-            .border(1.0, theme.colors.border_subtle)
+            .gap(12.0)
             .child(
                 text("First time right")
                     .font(theme.kit.ty.small_medium)
@@ -201,14 +194,14 @@ pub(super) fn kpi_first_time_right_card(
                             .items_end()
                             .child(
                                 text(ftr_pct)
-                                    .font(theme.display_lg())
+                                    .font(theme.heading_xl())
                                     .color(theme.colors.text),
                             )
                             .child(
                                 text("of tasks")
                                     .font(theme.kit.ty.small)
                                     .color(theme.colors.text_muted)
-                                    .pb(3.0),
+                                    .pb(2.0),
                             ),
                     )
                     .child(sparkline_canvas(
@@ -236,7 +229,7 @@ pub(super) fn kpi_first_time_right_card(
                             .items_end()
                             .child(
                                 text(actions_rate)
-                                    .font(theme.display_sm())
+                                    .font(theme.heading_lg())
                                     .color(theme.colors.text_secondary),
                             )
                             .child(
@@ -262,15 +255,27 @@ pub(super) fn kpi_first_time_right_card(
 
         if data.memory_kills > 0 {
             card = card.child(
-                Callout::warning()
-                    .role("note")
-                    .description(memory_kills_summary(
-                        data.memory_kills,
-                        data.memory_kill_attempts,
-                        data.repeated_memory_kill_attempts,
-                    ))
-                    .build(&theme.kit)
-                    .key("stats-memory-kills-warning"),
+                row()
+                    .key("stats-memory-kills-warning")
+                    .w_full()
+                    .px(8.0)
+                    .py(6.0)
+                    .gap(8.0)
+                    .center_y()
+                    .radius(theme.kit.radius.sm)
+                    .fill(theme.colors.warning.alpha(0.11))
+                    .border(1.0, tone_border(theme.colors.warning))
+                    .child(icon(&icons::ALERT, 14.0).color(theme.colors.warning))
+                    .child(
+                        text(memory_kills_summary(
+                            data.memory_kills,
+                            data.memory_kill_attempts,
+                            data.repeated_memory_kill_attempts,
+                        ))
+                        .font(theme.kit.ty.small_medium)
+                        .color(theme.colors.warning)
+                        .wrap(),
+                    ),
             );
         }
 
@@ -302,15 +307,12 @@ pub(super) fn kpi_tokens_per_task_card(
         theme_fingerprint(theme),
     );
     memo("stats-kpi-tokens", version, || {
-        let mut card = col()
+        let mut card = panel_card(col(), theme)
             .grow(1.1)
             .shrink()
             .min_w(240.0)
             .padding(16.0)
-            .gap(10.0)
-            .radius(theme.kit.radius.md)
-            .fill(theme.colors.panel)
-            .border(1.0, theme.colors.border_subtle)
+            .gap(12.0)
             .child(
                 row()
                     .w_full()
@@ -349,23 +351,22 @@ pub(super) fn kpi_tokens_per_task_card(
                         .items_end()
                         .child(
                             text(median_str)
-                                .font(theme.display_lg())
+                                .font(theme.heading_xl())
                                 .color(theme.colors.text),
                         )
                         .child(
                             text("median")
                                 .font(theme.kit.ty.small)
                                 .color(theme.colors.text_muted)
-                                .pb(3.0),
+                                .pb(2.0),
                         ),
                 )
                 .child(share_bar("stats-tokens-share", &parts, hover, theme));
         } else {
-            card = card.child(
-                text("No token reports in this window.")
-                    .font(theme.kit.ty.small)
-                    .color(theme.colors.text_muted),
-            );
+            card = card.child(compact_empty_state(
+                "No token reports in this window.",
+                theme,
+            ));
         }
 
         card
@@ -401,12 +402,12 @@ pub(super) fn time_per_task_card(
         theme_fingerprint(theme),
     );
     memo("stats-time-per-task", version, || {
-        let mut card = panel_card(theme).child(
+        let mut card = standard_card(theme).child(
             row()
                 .w_full()
                 .justify_between()
                 .center_y()
-                .gap(10.0)
+                .gap(12.0)
                 .child(
                     text("Time per task")
                         .font(theme.kit.ty.ui_medium)
@@ -437,11 +438,10 @@ pub(super) fn time_per_task_card(
         );
 
         let Some(t) = time else {
-            return card.child(
-                text("No task with recorded attempt times.")
-                    .font(theme.kit.ty.small)
-                    .color(theme.colors.text_muted),
-            );
+            return card.child(compact_empty_state(
+                "No task with recorded attempt times.",
+                theme,
+            ));
         };
 
         let mut parts = loop_share_parts(&data.loops, &t.loops, theme);
@@ -460,78 +460,41 @@ pub(super) fn time_per_task_card(
         card = card.child(share_bar("stats-time-share", &parts, hover, theme));
 
         if !t.runs.is_empty() {
-            let mut table = col()
-                .key("stats-time-loops-table")
-                .w_full()
-                .radius(theme.kit.radius.sm)
-                .fill(theme.colors.sunken.alpha(0.42))
-                .border(1.0, theme.colors.border_subtle)
-                .clip_soft(0.0)
-                .child(
-                    row()
-                        .w_full()
-                        .px(12.0)
-                        .py(7.0)
-                        .gap(10.0)
-                        .fill(theme.colors.surface.alpha(0.32))
-                        .border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle)
-                        .child(
-                            row().grow(1.0).min_w(140.0).child(
-                                text("Loop")
-                                    .font(theme.kit.ty.small_medium)
-                                    .color(theme.colors.text_muted),
-                            ),
-                        )
-                        .child(
-                            row().w(96.0).justify_end().child(
-                                text("Closed runs")
-                                    .font(theme.kit.ty.small_medium)
-                                    .color(theme.colors.text_muted),
-                            ),
-                        )
-                        .child(
-                            row().w(112.0).justify_end().child(
-                                text("Median duration")
-                                    .font(theme.kit.ty.small_medium)
-                                    .color(theme.colors.text_muted),
-                            ),
-                        ),
-                );
-
-            for (idx, run_time) in t.runs.iter().enumerate() {
-                let mut r = row()
-                    .w_full()
-                    .px(12.0)
-                    .py(7.0)
-                    .gap(10.0)
-                    .center_y()
-                    .child(
-                        row().grow(1.0).shrink().min_w(140.0).child(
+            let table = data_table(
+                "stats-time-loops",
+                [
+                    Column::Flex("Loop", 140.0),
+                    Column::Right("Closed runs", 96.0),
+                    Column::Right("Median duration", 112.0),
+                ],
+            )
+            .nested();
+            let mut rows = Vec::new();
+            for run_time in &t.runs {
+                let r = table.row(
+                    row().py(6.0).center_y(),
+                    [
+                        row().child(
                             text(run_time.loop_name.clone())
                                 .font(theme.mono_sm())
                                 .color(theme.colors.text)
                                 .truncate(),
                         ),
-                    )
-                    .child(
-                        row().w(96.0).justify_end().child(
+                        row().justify_end().child(
                             text(format_int(run_time.runs))
-                                .font(theme.tabular_sm())
+                                .font(theme.body_sm())
                                 .color(theme.colors.text_secondary),
                         ),
-                    )
-                    .child(
-                        row().w(112.0).justify_end().child(
+                        row().justify_end().child(
                             text(span_label(run_time.median_millis))
-                                .font(theme.tabular_sm())
+                                .font(theme.body_sm())
                                 .color(theme.colors.text),
                         ),
-                    );
-                if idx + 1 < t.runs.len() {
-                    r = r.border_sides([0.0, 0.0, 1.0, 0.0], theme.colors.border_subtle);
-                }
-                table = table.child(r);
+                    ],
+                );
+                rows.push(r);
             }
+            let table = table.build(rows, theme);
             card = card.child(table);
         }
 
